@@ -48,12 +48,19 @@ NAME_ACRONYMS = {"acme": "ACME", "ai": "AI", "api": "API", "cli": "CLI", "mcp": 
 """Words a name keeps in capitals wherever they appear."""
 
 
+_CALLED = {"imap": "Mailbox"}
+"""Names no rule finds: what people connect is a mailbox, whatever its protocol is called."""
+
+
 def display_name(name: str, summary: str = "") -> str:
     """A plugin or module name as people write it: `acme-lisbon` is `ACME Lisbon`, `slack` is `Slack`.
 
-    The rule: drop a `heinzel-` prefix, split on dashes and underscores, write a known acronym (ACME, AI, API, CLI,
-    MCP, UI, URL) in capitals, else keep the casing the summary gives the word (`GitHub`), else capitalise it.
+    The rule, for all but `_CALLED`: drop a `heinzel-` prefix, split on dashes and underscores, write a known acronym
+    (ACME, AI, API, CLI, MCP, UI, URL) in capitals, else keep the casing the summary gives the word (`GitHub`), else
+    capitalise it.
     """
+    if (known := _CALLED.get(name.removeprefix("heinzel-"))) is not None:
+        return known
     words = name.removeprefix("heinzel-").replace("_", "-").split("-")
     shown: list[str] = []
     for word in filter(None, words):

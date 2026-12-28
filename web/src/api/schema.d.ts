@@ -6165,10 +6165,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sign a connector's tool out through its own command; reading and writing through it stop.
-         * @description Sign a connector's tool out through its own command; reading and writing through it stop.
+         * Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop.
+         * @description Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop.
          */
         post: operations["system_connector_disconnect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/connector/enter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign a connector in with what you typed or chose, such as an app password; it is never shown again.
+         * @description Sign a connector in with what you typed or chose, such as an app password; it is never shown again.
+         */
+        post: operations["system_connector_enter"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6229,6 +6249,26 @@ export interface paths {
          * @description Open a sign-in's consent page in the browser of the machine hz runs on, where the vendor returns to.
          */
         post: operations["system_connector_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/connector/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give one of a connector's accounts another name, such as Family.
+         * @description Give one of a connector's accounts another name, such as Family.
+         */
+        post: operations["system_connector_rename"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11110,7 +11150,7 @@ export interface components {
             since: string;
             /**
              * Sources Note
-             * @description Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and the command that may bring a version that can; none when it lists them.
+             * @description Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and an update may bring a version that can; none when it lists them.
              */
             sources_note?: string | null;
             /**
@@ -11321,6 +11361,11 @@ export interface components {
              * @description The calendars that are read.
              */
             read?: string[];
+            /**
+             * Sources Note
+             * @description That only the main calendar is read, because the connector can't list them, and that an update may help; none when it lists them.
+             */
+            sources_note?: string | null;
             /**
              * Switched Off
              * @description The calendars you have switched off; they are not read.
@@ -14027,6 +14072,34 @@ export interface components {
             tools: components["schemas"]["Tool"][];
         };
         /**
+         * ConnectorAccount
+         * @description One of the accounts a connector reads at once, such as Private and Family.
+         */
+        ConnectorAccount: {
+            /**
+             * Account
+             * @description Who it is, as the vendor names them; empty if unsaid.
+             * @default
+             */
+            account: string;
+            /**
+             * First
+             * @description Whether it is the connector's own, which can't be removed.
+             * @default false
+             */
+            first: boolean;
+            /**
+             * Name
+             * @description What you call it.
+             */
+            name: string;
+            /**
+             * Signed In
+             * @description Whether there is a sign-in; none if nothing says.
+             */
+            signed_in?: boolean | null;
+        };
+        /**
          * ConnectorCapability
          * @description A capability one of the connector's adapters provides, and whether that adapter serves it.
          */
@@ -14067,6 +14140,58 @@ export interface components {
              * @description Whether this adapter serves the capability now, for everything or for one module.
              */
             used: boolean;
+        };
+        /**
+         * ConnectorField
+         * @description One thing you give to sign a connector in that its vendor's page does not ask for.
+         */
+        ConnectorField: {
+            /**
+             * File
+             * @description Whether it is a small text file to choose, given as what it says.
+             * @default false
+             */
+            file: boolean;
+            /**
+             * Hint
+             * @description What to type, or where to get it; empty if plain.
+             * @default
+             */
+            hint: string;
+            /**
+             * Id
+             * @description What `enter` takes it as.
+             */
+            id: string;
+            /**
+             * Optional
+             * @description Whether it may stay empty.
+             * @default false
+             */
+            optional: boolean;
+            /**
+             * Secret
+             * @description Whether it is hidden and never shown again.
+             * @default false
+             */
+            secret: boolean;
+            /**
+             * Title
+             * @description What it is, e.g. `App password`.
+             */
+            title: string;
+            /**
+             * Url
+             * @description The vendor's page where it is made; empty if there is none.
+             * @default
+             */
+            url: string;
+            /**
+             * Value
+             * @description What is kept now; always empty for a secret.
+             * @default
+             */
+            value: string;
         };
         /**
          * ConnectorReport
@@ -14994,6 +15119,8 @@ export interface components {
              * @enum {string}
              */
             kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
+            /** @description Where a yes lets it read, as far as hz knows now: every account, and what is wrong. */
+            source?: components["schemas"]["JobSource"] | null;
         };
         /**
          * DataRight
@@ -19806,6 +19933,16 @@ export interface components {
          */
         JobSource: {
             /**
+             * Accounts
+             * @description Every account it is read from, by the person's names, when a connector reads several; else empty.
+             */
+            accounts?: string[];
+            /**
+             * Beside
+             * @description The connectors it is read from too, when several serve it at once; empty for one.
+             */
+            beside?: string[];
+            /**
              * Data
              * @description The kind of data.
              * @enum {string}
@@ -19817,8 +19954,14 @@ export interface components {
              */
             others?: string[];
             /**
+             * Partly
+             * @description Which of several connectors or accounts can't be read now, and what to do; empty while all can.
+             * @default
+             */
+            partly: string;
+            /**
              * Problem
-             * @description Why it can't be read now and what to do, in one line; empty when nothing is missing.
+             * @description Why none of it can be read now and what to do, in one line; empty while some of it can.
              * @default
              */
             problem: string;
@@ -20821,6 +20964,11 @@ export interface components {
          * @description One mail.
          */
         MailLine: {
+            /**
+             * Account
+             * @description Which of your mailboxes it came to, by the name you gave it; none with only one.
+             */
+            account?: string | null;
             /**
              * Beginning
              * @description Its first words, without what it quotes; none if it was not opened.
@@ -28417,6 +28565,12 @@ export interface components {
              */
             account: string;
             /**
+             * Account Name
+             * @description Which of its accounts, by the name you gave it; empty for the connector's own.
+             * @default
+             */
+            account_name: string;
+            /**
              * Connector
              * @description Qualified name of the connector signing in.
              */
@@ -34187,6 +34341,11 @@ export interface components {
          */
         heinzel__modules__system__connector___models__Access: {
             /**
+             * Accounts
+             * @description The accounts it reads at once, its own first; empty when it can have only one.
+             */
+            accounts?: components["schemas"]["ConnectorAccount"][];
+            /**
              * Asks
              * @description The grants a sign-in asks for when nothing else is chosen: what holds or is needed, and what the person allowed last time.
              */
@@ -34197,6 +34356,11 @@ export interface components {
              * @default
              */
             computer: string;
+            /**
+             * Fields
+             * @description What you give to sign it in; when all of it is optional, the vendor's own page follows.
+             */
+            fields?: components["schemas"]["ConnectorField"][];
             /** @description Its sign-in running now or ended last; none. */
             flow?: components["schemas"]["SignInFlow"] | null;
             /**
@@ -36815,6 +36979,11 @@ export interface components {
         /** system_connector_connect_Input */
         system_connector_connect_Input: {
             /**
+             * Account
+             * @description For another account beside its own: what you call it, such as Family; a new name adds one.
+             */
+            account?: string | null;
+            /**
              * Allow
              * @description A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what you allowed last time.
              */
@@ -36840,10 +37009,35 @@ export interface components {
         /** system_connector_disconnect_Input */
         system_connector_disconnect_Input: {
             /**
+             * Account
+             * @description One of its accounts, by the name you gave it, when it reads several; its own without.
+             */
+            account?: string | null;
+            /**
              * Name
              * @description The connector, as `hz system connector list` names it, e.g. `github`.
              */
             name: string;
+        };
+        /** system_connector_enter_Input */
+        system_connector_enter_Input: {
+            /**
+             * Account
+             * @description One of its accounts, by the name you gave it, when it reads several; its own without.
+             */
+            account?: string | null;
+            /**
+             * Name
+             * @description The connector, as `hz system connector list` names it, e.g. `github`.
+             */
+            name: string;
+            /**
+             * Values
+             * @description What you typed or chose, by the field's id.
+             */
+            values: {
+                [key: string]: string;
+            };
         };
         /** system_connector_open_Input */
         system_connector_open_Input: {
@@ -36852,6 +37046,24 @@ export interface components {
              * @description The sign-in, by the id `connect` returned.
              */
             flow: string;
+        };
+        /** system_connector_rename_Input */
+        system_connector_rename_Input: {
+            /**
+             * Account
+             * @description One of its accounts, by the name you gave it.
+             */
+            account: string;
+            /**
+             * Name
+             * @description The connector, as `hz system connector list` names it, e.g. `github`.
+             */
+            name: string;
+            /**
+             * To
+             * @description What to call it from now on.
+             */
+            to: string;
         };
         /** system_connector_store_secret_Input */
         system_connector_store_secret_Input: {
@@ -37225,7 +37437,9 @@ export type SchemaConnectedReadOption = components['schemas']['ConnectedReadOpti
 export type SchemaConnectedReadReview = components['schemas']['ConnectedReadReview'];
 export type SchemaConnectedReadState = components['schemas']['ConnectedReadState'];
 export type SchemaConnector = components['schemas']['Connector'];
+export type SchemaConnectorAccount = components['schemas']['ConnectorAccount'];
 export type SchemaConnectorCapability = components['schemas']['ConnectorCapability'];
+export type SchemaConnectorField = components['schemas']['ConnectorField'];
 export type SchemaConnectorReport = components['schemas']['ConnectorReport'];
 export type SchemaConnectorTest = components['schemas']['ConnectorTest'];
 export type SchemaContextItem = components['schemas']['ContextItem'];
@@ -37930,7 +38144,9 @@ export type SchemaSystemClaudeEnableInput = components['schemas']['system_claude
 export type SchemaSystemConnectorCancelInput = components['schemas']['system_connector_cancel_Input'];
 export type SchemaSystemConnectorConnectInput = components['schemas']['system_connector_connect_Input'];
 export type SchemaSystemConnectorDisconnectInput = components['schemas']['system_connector_disconnect_Input'];
+export type SchemaSystemConnectorEnterInput = components['schemas']['system_connector_enter_Input'];
 export type SchemaSystemConnectorOpenInput = components['schemas']['system_connector_open_Input'];
+export type SchemaSystemConnectorRenameInput = components['schemas']['system_connector_rename_Input'];
 export type SchemaSystemConnectorStoreSecretInput = components['schemas']['system_connector_store_secret_Input'];
 export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_notify_push_register_Input'];
 export type SchemaSystemPlaceForgetInput = components['schemas']['system_place_forget_Input'];
@@ -47247,6 +47463,8 @@ export interface operations {
                 name: string;
                 /** @description Ask the vendor too: confirms the account and which grants hold. */
                 live?: boolean;
+                /** @description One of its accounts, by the name you gave it, when it reads several; its own without. */
+                account?: string | null;
             };
             header?: never;
             path?: never;
@@ -47373,6 +47591,39 @@ export interface operations {
             };
         };
     };
+    system_connector_enter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_connector_enter_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["heinzel__modules__system__connector___models__Access"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_connector_flow: {
         parameters: {
             query: {
@@ -47445,6 +47696,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignInFlow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_connector_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_connector_rename_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["heinzel__modules__system__connector___models__Access"];
                 };
             };
             /** @description Validation Error */

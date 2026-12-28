@@ -34,6 +34,9 @@ class MailLine(BaseModel):
         default=None, description="Its first words, without what it quotes; none if it was not opened."
     )
     url: str | None = Field(default=None, description="Where you open it; none if it has no web address.")
+    account: str | None = Field(
+        default=None, description="Which of your mailboxes it came to, by the name you gave it; none with only one."
+    )
     _id_there: str = PrivateAttr(default="")
 
 

@@ -295,7 +295,7 @@ def render_jobs(result: HeinzelJobs) -> RenderableType:
         parts.append(Text("\nNo jobs yet."))
     else:
         parts.append(Text(f"\n{_limit_line(result.limit, result.session_id)}"))
-    missing = [f"  {each.problem}" for each in result.sources if each.problem]
+    missing = [f"  {said}" for each in result.sources if (said := each.problem or each.partly)]
     parts.append(Text("\n".join(["", "In its jobs:", *_access_lines(result.access), *missing])))
     parts += [Text("\n".join(["", *_ask_lines(ask)])) for ask in result.asks]
     if result.jobs and not result.service:

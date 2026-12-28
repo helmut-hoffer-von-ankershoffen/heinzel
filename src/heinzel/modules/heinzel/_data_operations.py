@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_hour",
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._user_chat",
 ]
@@ -18,7 +19,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import Field
 
-from heinzel import CurrentUser, HeinzelError, Module, clean_text
+from heinzel import CurrentUser, HeinzelError, Kernel, Module, clean_text
 from heinzel.kernel import PRIVATE_WRITE
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._data_hour import hours, until
@@ -31,6 +32,8 @@ from heinzel.modules.heinzel._data_journal import (
     questions,
     take_back,
 )
+from heinzel.modules.heinzel._job_source import JobSource
+from heinzel.modules.heinzel._job_sources import sources
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -63,6 +66,9 @@ class DataQuestion(BaseModel):
 
     id: str = Field(description="The question, as the answer names it.")
     kind: DataKind = Field(description="The kind of data it wants to read.")
+    source: JobSource | None = Field(
+        default=None, description="Where a yes lets it read, as far as hz knows now: every account, and what is wrong."
+    )
 
 
 class DataClosed(BaseModel):
@@ -149,9 +155,11 @@ def register_data_operations(module: Module) -> None:
     """Declare what a person sees and decides about a Heinzel's reading."""
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
-    def data_rights(service: SessionCrud, chat: UserChatService, session_id: Identity) -> DataRights:
+    def data_rights(service: SessionCrud, chat: UserChatService, kernel: Kernel, session_id: Identity) -> DataRights:
         """Show what this Heinzel may read of your data, and what it asks you now."""
         events = service.repository.control_read(session_id).events
+        asked = questions(events)
+        where = {source.data: source for source in sources(kernel, {question.kind for question in asked})}
         return DataRights(
             session_id=session_id,
             ai=_ai(chat, session_id),
@@ -161,7 +169,7 @@ def register_data_operations(module: Module) -> None:
                 for kind, pressed in hours(events, service.clock()).items()
                 if (ends := until(pressed.data)) is not None
             ],
-            questions=[DataQuestion(id=question.id, kind=question.kind) for question in questions(events)],
+            questions=[DataQuestion(id=each.id, kind=each.kind, source=where.get(each.kind)) for each in asked],
             closed=[DataClosed(id=q.id, kind=q.kind, turn_id=q.turn) for q in closed_questions(events)],
             missed=[DataMissed(kind=kind, at=at) for kind, at in missed(events).items()],
             kept_in=kept_in(events),

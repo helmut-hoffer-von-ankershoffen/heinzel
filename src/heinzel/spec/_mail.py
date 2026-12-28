@@ -54,6 +54,11 @@ class MailMessage(BaseModel):
         "say. A list may leave it out, `Mail.read` gives it.",
     )
     url: str | None = Field(default=None, description="Where people open it; none if it has no web address.")
+    account: str | None = Field(
+        default=None,
+        description="Which of the user's mailboxes it is in, by the name they gave it, e.g. `Family`; none when the "
+        "adapter reads only one.",
+    )
 
 
 @published_provider
@@ -267,7 +272,9 @@ class Mail(Protocol):
     def messages(self, query: str, window: Window) -> list[MailMessage]:
         """Messages that match `query` (see `MailQuery`) and were received within `window`, oldest first. Mode: read.
 
-        The window bounds the result (see the module docstring); this is what a contract reads.
+        The window bounds the result (see the module docstring); this is what a contract reads. An adapter of several
+        mailboxes gives the mail of all it could read as one `Gathered` list, whose `failures` name the others by the
+        user's name for them; it raises only when it could read none.
         """
         ...
 

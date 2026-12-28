@@ -50,7 +50,7 @@ class Around:
     to: str
     """The company that gets what is read: a plugin of the same name may be pointed at another one."""
     sources: Callable[[DataKind], list[str]]
-    """The connectors that can serve a kind now."""
+    """The connectors that can serve a kind now, and the accounts it is read from when one reads several."""
 
     def kept(self, kind: DataKind) -> dict[str, JsonValue]:
         """What the question keeps of it, for the press."""
@@ -66,7 +66,8 @@ def around(kernel: "Kernel | None", plugin: "PluginTurnChoice | None") -> Around
         from heinzel.modules.heinzel._job_sources import sources  # noqa: PLC0415 - only for a yes that ends
 
         found = sources(kernel, (kind,))
-        return sorted({name for each in found for name in (each.provider, *each.others) if name})
+        read = [name for each in found for name in (each.provider, *each.beside, *each.accounts, *each.others)]
+        return sorted({name for name in read if name})
 
     source = plugin.source if plugin is not None else None
     return Around(_CLAUDE if source is None else source.name, company(source), of)

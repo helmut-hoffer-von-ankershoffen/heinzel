@@ -530,13 +530,13 @@ const SIGN_IN_ENDED = new Set(["succeeded", "failed", "cancelled", "timed-out"])
 export const signInFlowMissing = (error: unknown): boolean => error instanceof ApiError && error.status === 400;
 
 /** `hz system connector access`: which permissions a connector holds, needs or can ask for. */
-export const useConnectorAccess = (name: string | null, epoch: number, live = false) =>
+export const useConnectorAccess = (name: string | null, epoch: number, live = false, account = "") =>
   useQuery({
-    queryKey: keys.system.connector.access(name, epoch, live),
+    queryKey: keys.system.connector.access(name, epoch, live, account),
     queryFn: ({ signal }) =>
       unwrap(
         api.GET("/system/connector/access", {
-          params: { query: live ? { name: name ?? "", live } : { name: name ?? "" } },
+          params: { query: { name: name ?? "", ...(live && { live }), ...(account && { account }) } },
           middleware: authorityMiddleware(epoch),
           signal,
         }),

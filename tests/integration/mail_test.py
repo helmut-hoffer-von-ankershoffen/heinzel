@@ -1,13 +1,27 @@
 """New mail as one list (`hz mail new`), through an adapter in memory: core ships none (ADR 0094)."""
 
+import io
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
 import pytest
+from rich.console import Console, RenderableType
 
-from heinzel import Config, HeinzelError, Kernel, MailContent, MailMessage, Module, Participant, Window
+from heinzel import (
+    Config,
+    Gathered,
+    HeinzelError,
+    Kernel,
+    MailContent,
+    MailMessage,
+    Module,
+    Participant,
+    SourceFailure,
+    Window,
+)
 from heinzel.kernel import CAPABILITIES
 from heinzel.modules.heinzel._job_reads import readable
+from heinzel.modules.mail import render_new
 from heinzel.modules.mail._models import BEGINNING, LISTED, OPENED, OPENING_SECONDS, NewMail
 from heinzel.modules.mail._service import read_new
 from heinzel.services.session._chat_policy import _result_text
@@ -57,6 +71,12 @@ def _empty(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Mailbox, "opened", [])
     monkeypatch.setattr(Mailbox, "broken", set())
     monkeypatch.setattr(Mailbox, "most", 1000)
+
+
+def printed(shown: RenderableType) -> str:
+    console = Console(width=120, file=io.StringIO())
+    console.print(shown)
+    return console.file.getvalue()  # type: ignore[attr-defined] - the buffer above
 
 
 def came(
@@ -200,6 +220,68 @@ def test_a_slow_mailbox_gives_fewer_first_words_not_an_endless_wait(monkeypatch)
     found = read_new(Mailbox(), 24, NOW)
     assert (Mailbox.opened, [each.subject for each in found.mails]) == ([], ["Mail 1", "Mail 2"])
     assert found.warnings == ["2 mails were not opened; sender and subject are listed."]
+
+
+class Together(Mailbox):
+    """The same mailbox, which opens several mails in one go and leaves out those it can't open."""
+
+    seconds: ClassVar[list[float]] = []
+
+    def read_several(self, messages: list[str], seconds: float) -> list[MailContent]:
+        self.seconds.append(seconds)
+        found = [each for each in self.mails if each.message.id in messages and each.message.id not in self.broken]
+        if not found:
+            msg = "none of them could be opened"
+            raise HeinzelError(msg)
+        return found
+
+
+def test_a_mailbox_that_opens_several_mails_in_one_go_is_asked_once(monkeypatch):
+    monkeypatch.setattr(Together, "seconds", [])
+    for number in (1, 2, 3):
+        came(number, f"Words {number}")
+    Mailbox.broken = {"m2"}
+    found = read_new(Together(), 24, NOW)
+    assert [each.beginning for each in found.mails] == ["Words 1", None, "Words 3"]
+    assert found.warnings == ["1 mail was not opened; sender and subject are listed."]
+    assert (Together.seconds, Mailbox.opened) == ([60], [])
+    Mailbox.broken = {"m1", "m2", "m3"}
+    assert read_new(Together(), 24, NOW).warnings == ["3 mails were not opened; sender and subject are listed."]
+
+
+class Several(Together):
+    """Mail of several mailboxes at once, of which one can't be read."""
+
+    def messages(self, query: str, window: Window) -> list[MailMessage]:
+        failure = SourceFailure(source="Family", reason="its sign-in\nhas ended.")
+        return Gathered(super().messages(query, window), [failure])
+
+
+def test_mail_of_several_mailboxes_says_which_and_what_could_not_be_read():
+    came(1, account="Private")
+    came(2, account="Work")
+    found = read_new(Several(), 24, NOW)
+    assert [each.account for each in found.mails] == ["Private", "Work"]
+    assert found.warnings == ["Family could not be read: its sign-in has ended."]
+    shown = printed(render_new(found))
+    assert "Account" in shown
+    assert "Private" in shown
+    assert "Family could not be read" in shown
+    Mailbox.mails.clear()
+    came(1)
+    assert "Account" not in printed(render_new(read_new(Mailbox(), 24, NOW)))
+
+
+@pytest.mark.parametrize(("adapter", "opened"), [(Mailbox, ["m1"]), (Together, [])])
+def test_through_hz_a_mailbox_is_read_together_only_where_it_can(make_kernel, adapter, opened):
+    module = Module("post", "A mailbox in memory.")
+    module.provides("mail", modes={"read"}, hosts=["mail.invalid"])(adapter)
+    kernel: Kernel = make_kernel(
+        builtins=True, post=module, config=Config(files=(), data={"capabilities": {"mail": "post"}})
+    )
+    came(1, received_at=datetime.now(UTC) - timedelta(hours=1))
+    answer = operate("cli", kernel, "mail.new")
+    assert (answer.payload["mails"][0]["beginning"], Mailbox.opened) == ("Hello.", opened)
 
 
 def test_a_run_may_read_it_and_without_a_mailbox_hz_says_how_to_connect_one(make_kernel):

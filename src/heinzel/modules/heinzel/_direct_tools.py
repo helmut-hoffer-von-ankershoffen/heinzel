@@ -8,6 +8,7 @@ the person confirms it there with the chat's card.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._chat_answers",
     "heinzel.modules.heinzel._data_stop",
     "heinzel.modules.heinzel._lazy_mcp",
     "heinzel.modules.heinzel._side_by_side",
@@ -38,6 +39,7 @@ from heinzel.kernel import (
     chat_tools,
     pydantic_ai_tools,
 )
+from heinzel.modules.heinzel._chat_answers import ChatAnswers
 from heinzel.modules.heinzel._data_rights import INSTRUCTIONS as DATA_INSTRUCTIONS
 from heinzel.modules.heinzel._data_rights import known_to
 from heinzel.modules.heinzel._data_stop import stops
@@ -138,6 +140,8 @@ class TurnToolbox:
     """What hz says of the waiting text the person's message is about; empty when it is about none."""
     texts: WaitingTexts | None = None
     """The texts that wait, for a turn that is offered them."""
+    answers: bool = False
+    """Whether it can write the answer to a mail on a card."""
     wish: str = ""
     """What hz says of the place the person added to their message; empty when they added none."""
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -253,7 +257,7 @@ class TurnToolbox:
             self.capabilities, self._more_reads = places.take(list(zip(own, tools, strict=False)), observe)
             way = _SEARCHED if places.deferred else _ALL_LOADED
             self.instructions = INSTRUCTIONS.replace(_GATEWAY, way + (_GATEWAY if places.gateway else ""))
-        self.instructions += REPLIES if self.texts is not None else ""
+        self.instructions += REPLIES if self.texts is not None and not self.answers else ""
         if self.external is not None and (places is None or places.gateway):
             tools.extend(self._external_tools(observe))
         return tools + self._helper_tools(observe)
@@ -420,6 +424,7 @@ def turn_toolbox(  # noqa: PLR0913 - whose turn it is, and what it may use
         texts, about = (waiting.tools(), waiting.begins()) if waiting is not None else ([], "")
         if waiting is not None:
             texts.append(stops(kernel, session))
+        answers = ChatAnswers(kernel, session, actions, rights, waiting).tools() if waiting and rights else []
     tools: list[TurnTool] = [
         tool
         for tool in chat_tools(kernel, actions, attended=attended, **known_to(chat_tools, rights))
@@ -431,8 +436,8 @@ def turn_toolbox(  # noqa: PLR0913 - whose turn it is, and what it may use
         if kernel.provides(FoundMcpServers) and kernel.provides(ActionGate)
         else None
     )
-    every = [*tools, *cast("list[TurnTool]", texts)]
-    return TurnToolbox(actions, every, sessions, external, cards, about, waiting, rights=rights)
+    every = [*tools, *cast("list[TurnTool]", [*texts, *answers])]
+    return TurnToolbox(actions, every, sessions, external, cards, about, waiting, answers=bool(answers), rights=rights)
 
 
 def _became(card: Card) -> str:

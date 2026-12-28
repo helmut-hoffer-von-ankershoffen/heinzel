@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { requestMenuAction } from "@/about/menu";
 import { afresh } from "@/api/afresh";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
@@ -204,7 +205,7 @@ function Panel({ onClose }: { onClose: () => void }) {
               !signedOut && (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    {/* A connector that can't list calendars says so and how to update it, not a bare "unavailable" (k5azd). */}
+                    {/* A connector that can't list calendars says what is read, not a bare "unavailable" (k5azd). */}
                     {week.data?.sources_note ??
                       t(
                         week.data?.calendars?.length === 0
@@ -212,6 +213,17 @@ function Panel({ onClose }: { onClose: () => void }) {
                           : "calendar.sourcesUnavailable",
                       )}
                   </p>
+                  {week.data?.sources_note && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="pointer-coarse:min-h-11"
+                      onClick={() => requestMenuAction("updates")}
+                    >
+                      {t("updates.check")}
+                    </Button>
+                  )}
                   <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-11" onClick={connect}>
                     <Plug aria-hidden />
                     {t(week.data?.fix ? "calendar.connect" : "calendar.connectorSettings")}

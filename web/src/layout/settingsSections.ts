@@ -45,6 +45,7 @@ const BRANDS: Record<string, string> = {
   github: "GitHub",
   gitlab: "GitLab",
   hz: "hz",
+  imap: "Mailbox", // what it is to a person; the server's language is not
 };
 /** Words written in capitals wherever they appear in a name: `ai access` → `AI access`, never `Ai access`. */
 const ACRONYMS: Record<string, string> = {

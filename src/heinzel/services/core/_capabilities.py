@@ -121,7 +121,15 @@ class Capabilities:
         self.in_flight = _InFlight(self.fan_out_cap)
 
     def adapter_for(self, requirement: Requirement) -> tuple[Adapter | None, str | None]:
-        """The adapter that serves `requirement` (pinned or bound), and why it can't, if it can't."""
+        """The adapter that serves `requirement` (pinned or bound), and why it can't, if it can't.
+
+        With several bound (ADR 0161) it is the first that can: one that is not there or only reads takes nothing from
+        the others (ADR 0200). When none can, the first bound says why, as it does when no mode is asked for.
+        """
+        if requirement.adapter is None and requirement.modes:
+            for adapter in self._serving(requirement.capability, requirement.modes):
+                if requirement.modes <= adapter.let.modes:
+                    return adapter, None
         name = requirement.adapter or self.bound(requirement.capability)
         if name is None or name == NO_ADAPTER:
             return None, "no adapter bound"
@@ -294,6 +302,12 @@ class Capabilities:
             if len(candidates) == 1 and modes & candidates[0].let.modes:
                 serving.append(candidates[0])
         return serving
+
+    def absent(self, capability: str) -> list[tuple[str, str]]:
+        """The bound adapters of `capability` that can't be asked at all, and why: nobody else would name them."""
+        why = {0: "its plugin is not installed or did not load", 2: "two plugins provide it"}
+        counts = ((name, len(self.adapters.get((capability, name), []))) for name in self.bindings(capability)[0])
+        return [(name, why[min(count, 2)]) for name, count in counts if count != 1]
 
     def remember(self, capability: str, refs: Iterable[str | None], source: str) -> None:
         """Note that `source` gave out `refs`, so a later call naming one without a link goes back to it.
