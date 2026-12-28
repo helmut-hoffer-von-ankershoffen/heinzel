@@ -2466,6 +2466,12 @@
       "AnswerDone": {
         "description": "What one answer did that stays.",
         "properties": {
+          "cards_left_out": {
+            "default": false,
+            "description": "Whether what became of some of the Heinzel's cards can't be read now.",
+            "title": "Cards Left Out",
+            "type": "boolean"
+          },
           "did": {
             "description": "Its steps that did more than look, in plain words, each once.",
             "items": {

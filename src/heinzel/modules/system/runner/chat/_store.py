@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.runner.chat._answered",
     "heinzel.modules.system.runner.chat._card",
     "heinzel.modules.system.runner.chat._find",
+    "heinzel.modules.system.runner.chat._left_out",
     "heinzel.modules.system.runner.chat._models",
     "heinzel.modules.system.runner.chat._shown",
     "heinzel.modules.system.runner.chat._unsure",
@@ -48,6 +49,7 @@ from heinzel.modules.system.runner.chat._find import (
     unread_chat,
     with_proposals,
 )
+from heinzel.modules.system.runner.chat._left_out import readable
 from heinzel.modules.system.runner.chat._models import (
     ChatAction,
     ChatContext,
@@ -462,6 +464,10 @@ class ChatStore(McpChatSessions):
         return [
             card_of(chat, action) for chat in self.heinzel_actions_chats(durable_session) for action in chat.actions
         ]
+
+    def readable_cards(self, durable_session: str) -> tuple[list[Card], bool]:
+        """The same as far as it can be read, and whether some may be left out."""
+        return readable(self, durable_session)
 
     def waiting(self) -> dict[str, int]:
         """How many cards of each of the owner's Heinzels wait for a press."""

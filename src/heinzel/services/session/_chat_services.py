@@ -85,6 +85,10 @@ class McpChatSessions:
         del durable_session
         return []
 
+    def readable_cards(self, durable_session: str) -> "tuple[list[Card], bool]":
+        """As `cards`, but a chat that can't be read refuses nothing: whether cards may be left out is said instead."""
+        return self.cards(durable_session), False
+
     def waiting(self) -> dict[str, int]:
         """How many cards of each of the owner's Heinzels wait for a press; none without a provider."""
         return {}

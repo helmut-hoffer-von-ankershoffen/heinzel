@@ -43,6 +43,9 @@ from heinzel.spec._model import BaseModel
 if TYPE_CHECKING:
     from heinzel.spec._run_changes import Card, CardState
 
+    type Cards = tuple[Sequence[Card], bool]
+    """What can be read of them, and whether some can't."""
+
 HEADS: Final = frozenset({"cli", "web", "api-private"})
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
 _ENDS: Final = frozenset({"message.replied", "interactive.abandoned"})
@@ -55,6 +58,7 @@ _AFTER_A_YES: Final["dict[CardState, str]"] = {
 }
 """The cards that stay done or may be, whatever goes; the others did nothing."""
 _NO_CARDS: Final = "What came of your cards can't be read now"
+_SOME_CARDS: Final = "What came of some of your cards can't be read now"
 _BUSY: Final = "A message here still waits for its answer. Stop it first, then go back"
 
 
@@ -77,10 +81,10 @@ class Rewound(BaseModel):
 class Rewinds:
     """Going back in the talk of one Heinzel."""
 
-    def __init__(self, crud: SessionCrud, session: str, cards: "Callable[[], Sequence[Card]] | None" = None) -> None:
-        """`cards`: reads what the Heinzel left for a press, and what became of it."""
+    def __init__(self, crud: SessionCrud, session: str, cards: "Callable[[], Cards] | None" = None) -> None:
+        """`cards`: reads what the Heinzel left for a press, what became of it, and whether some can't be read."""
         self._crud, self._session, self._read_cards = crud, session, cards
-        self._cards: Sequence[Card] | None = ()
+        self._cards: Cards | None = ((), False)
         """As they stood before anything was locked; None: nobody can read them."""
 
     def _events(self) -> list[SessionEvent]:
@@ -127,7 +131,7 @@ class Rewinds:
     def _look_at_cards(self) -> None:
         self._cards = None
         with contextlib.suppress(HeinzelError, OSError):
-            self._cards = self._read_cards() if self._read_cards is not None else ()
+            self._cards = self._read_cards() if self._read_cards is not None else ((), False)
 
     def _goes(self, events: list[SessionEvent], message_id: str) -> tuple[Rewound, int, list[str]]:
         told = answerable(self._crud, self._session, events)
@@ -195,9 +199,11 @@ class Rewinds:
         """What a yes on a card has done since, also on a card from before, and what may have been done."""
         if self._cards is None:  # said, for the person is about to go by it
             return [_NO_CARDS]
-        since = (card for card in self._cards if (card.decided or card.proposed) >= start)
+        cards, left_out = self._cards
+        since = (card for card in cards if (card.decided or card.proposed) >= start)
         named = Counter(_AFTER_A_YES[card.state].format(what=card.what) for card in since if card.state in _AFTER_A_YES)
-        return [what if times == 1 else f"{what} ({times} times)" for what, times in named.items()]
+        said = [what if times == 1 else f"{what} ({times} times)" for what, times in named.items()]
+        return [*said, _SOME_CARDS] if left_out else said
 
     def _told(self, events: list[SessionEvent], key: str) -> Rewound:
         out = gone(events)
@@ -221,8 +227,18 @@ def done_in(events: Sequence[SessionEvent], turns: Sequence[str], most: int | No
     return list(dict.fromkeys(plain(name, done=True) for name in names))[:most]
 
 
-def _cards_of(kernel: Kernel, session: str) -> "Sequence[Card]":
-    return kernel.resolve(McpChatSessions).cards(session) if kernel.provides(McpChatSessions) else ()
+def _cards_of(kernel: Kernel, session: str) -> "Cards":
+    if not kernel.provides(McpChatSessions):
+        return (), False
+    return kernel.resolve(McpChatSessions).readable_cards(session)
+
+
+def cards_left_out(kernel: Kernel, session: str) -> bool:
+    """Whether a card of this Heinzel may be missing from what a person is told, for its file can't be read now."""
+    try:
+        return _cards_of(kernel, session)[1]
+    except (HeinzelError, OSError):
+        return True
 
 
 def register_rewind_operations(module: Module) -> None:
@@ -264,4 +280,4 @@ def register_rewind_operations(module: Module) -> None:
         return Rewound(session_id=session_id, messages=0, exchanges=0)
 
 
-__all__ = ["Rewinds", "Rewound", "done_in", "register_rewind_operations"]
+__all__ = ["Rewinds", "Rewound", "cards_left_out", "done_in", "register_rewind_operations"]

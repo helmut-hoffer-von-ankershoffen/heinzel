@@ -20,7 +20,7 @@ from heinzel import CurrentUser, Kernel, Module
 from heinzel.modules.heinzel._context_operations import person_only
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_did import noted
-from heinzel.modules.heinzel._rewind_operations import done_in
+from heinzel.modules.heinzel._rewind_operations import cards_left_out, done_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.spec._model import BaseModel
@@ -43,6 +43,9 @@ class AnswerDone(BaseModel):
     turn_id: str = Field(description="The turn of that answer.")
     did: list[str] = Field(description="Its steps that did more than look, in plain words, each once.")
     notes: list[AnswerNote] = Field(description="The notes it wrote, the first one first.")
+    cards_left_out: bool = Field(
+        default=False, description="Whether what became of some of the Heinzel's cards can't be read now."
+    )
 
 
 def _notes(kernel: Kernel, crud: SessionCrud, session: str, turn: str) -> list[AnswerNote]:
@@ -84,6 +87,7 @@ def register_answer_done(module: Module) -> None:
             turn_id=turn_id,
             did=done_in(events, [turn_id], most=None),
             notes=_notes(kernel, crud, session_id, turn_id),
+            cards_left_out=cards_left_out(kernel, session_id),
         )
 
 

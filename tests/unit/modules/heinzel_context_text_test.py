@@ -183,6 +183,21 @@ def test_a_tool_that_takes_a_password_still_says_what_that_is(chat):
     assert [(each.name, each.text) for each in shown.fields] == [("password", "What opens the door.")]
 
 
+@pytest.mark.parametrize("key", KEYS)
+def test_a_choice_that_looks_like_a_key_is_in_no_field(chat, key):
+    deep = {"type": "object", "properties": {"with": {"enum": [key, "none"]}, "password": {"default": "plums"}}}
+    schema = {"type": "object", "properties": {"by": {"enum": ["hand", f"or\n{key}"]}, "how": deep}}
+    reader = chat.reader()
+    reader._rules = Rules("", [{"name": "clock", "description": "The time.", "parameters": schema}])
+    shown = reader.text("tool:hz:clock")
+    assert [each.name for each in shown.fields] == ["by", "how"]
+    assert "hand" in shown.fields[0].kind
+    assert "none" in shown.fields[1].kind
+    assert not shows(shown, key)
+    assert "plums" not in shown.model_dump_json()
+    assert shown.hidden
+
+
 def numbered(chat):
     """Every summary is another one."""
     answer, made = chat.respond, []

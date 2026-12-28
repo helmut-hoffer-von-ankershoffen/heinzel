@@ -364,6 +364,9 @@ class ContextReader:
         if tool is None:
             raise HeinzelError(_GONE)
         words = ToolWords(called, str(tool["description"]), tool["parameters"])
+        safe = _tool_hidden(tool)
+        # A kind names the choices there are, and one of them may look like a key.
+        kinds = {each: kind for each, kind, *_ in ToolWords(called, "", safe["parameters"]).arguments}
         as_lines = self._had is not None and self._had.as_lines
 
         def as_got(tool: dict[str, Any]) -> str:
@@ -377,13 +380,13 @@ class ContextReader:
             "tool",
             words.description,
             kept,
-            raw=_Raw(as_got(tool), as_got(_tool_hidden(tool))),
+            raw=_Raw(as_got(tool), as_got(safe)),
             name=called.rsplit("__", 1)[-1],
             place=place,
             form="markdown",
             fields=[
-                ContextField(name=each, kind=kind, needed=needed, text=hidden(text))
-                for each, kind, needed, text in words.arguments
+                ContextField(name=each, kind=kinds[each], needed=needed, text=hidden(text))
+                for each, _, needed, text in words.arguments
             ],
         )
 

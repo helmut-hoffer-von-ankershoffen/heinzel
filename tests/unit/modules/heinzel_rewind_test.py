@@ -1,5 +1,6 @@
 """A person takes a talk back to before one of their messages; nothing is erased, and it can be undone (ADR 0242)."""
 
+import json
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -18,14 +19,14 @@ from heinzel.modules.heinzel._history_fts import indexed_search
 from heinzel.modules.heinzel._history_search import HistorySearchRequest, search_history
 from heinzel.modules.heinzel._inside import ChatSums
 from heinzel.modules.heinzel._rewind import REWOUND, still_told
-from heinzel.modules.heinzel._rewind_operations import Rewinds
+from heinzel.modules.heinzel._rewind_operations import Rewinds, cards_left_out
 from heinzel.modules.heinzel._search_journal import note_asked, waiting
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._transcript import Transcript
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_history import SUMMARY, kept_summary
-from heinzel.modules.system.runner.chat import ChatService
+from heinzel.modules.system.runner.chat import ChatService, _left_out
 from heinzel.spec._run_changes import Card
 from tests.unit.modules.heinzel_context_test import part, room  # noqa: F401 - a fixture
 from tests.unit.modules.heinzel_thing_operations_test import switched_on  # noqa: F401 - a fixture
@@ -220,7 +221,7 @@ def test_how_a_card_stands_says_whether_it_is_named(cards, three, monkeypatch, s
         card("send a mail", state, second, 2 * second),
         card("book a table", "done", -2 * second, -second),  # over before the part that goes
     ]
-    monkeypatch.setattr(type(cards.sessions), "cards", lambda *_: here)
+    monkeypatch.setattr(type(cards.sessions), "readable_cards", lambda *_: (here, False))
     assert cards.says() == named
 
 
@@ -228,16 +229,74 @@ def test_a_card_of_before_that_was_pressed_since_is_named_and_two_alike_are_coun
     began = next(event.ts for event in events(three) if event.data.get("message_id") == "turn-1")
     second = timedelta(seconds=1)
     one = Card("c/a1", "", "", "send a mail", "send", "done", "", began - second, began + second)
-    monkeypatch.setattr(type(cards.sessions), "cards", lambda *_: [one, replace(one, card="c/a2")])
+    monkeypatch.setattr(type(cards.sessions), "readable_cards", lambda *_: ([one, replace(one, card="c/a2")], False))
     assert cards.says() == ["After your yes: send a mail (2 times)"]
 
 
-def test_cards_that_can_not_be_read_are_not_passed_over_in_silence(cards, monkeypatch):
+LEFT_OUT = "What came of some of your cards can't be read now"
+
+
+def newer(file):
+    """As a newer hz may write it: with a word this one does not know."""
+    file.write_text(json.dumps(json.loads(file.read_text()) | {"title": {"words": "of a newer hz"}}))
+
+
+def cut(file):
+    file.write_bytes(file.read_bytes()[:-9])
+
+
+def empty(file):
+    file.write_text("")
+
+
+def shut(file):
+    file.chmod(0)
+
+
+def cut_short(file):
+    """So early that it no longer says whose it is."""
+    file.write_bytes(file.read_bytes()[:20])
+
+
+@pytest.mark.parametrize("breaks", [newer, cut, cut_short, empty, shut])
+def test_a_card_whose_file_is_broken_is_not_passed_over_in_silence(cards, three, breaks):
+    kernel = three.chat._tools_kernel
+    chat, card = cards.left()
+    cards.chats.confirm(chat, card.id, seen=card.shown)
+    assert (cards.says(), cards_left_out(kernel, three.session)) == ([f"After your yes: {card.does}"], False)
+    breaks(cards.sessions.root / chat / "session.json")
+    assert (cards.says(), cards_left_out(kernel, three.session)) == ([LEFT_OUT], True)
+    # What can still be read is named all the same: this one stands in a chat of its own.
+    other, card = cards.left()
+    assert other != chat
+    cards.chats.confirm(other, card.id, seen=card.shown)
+    assert cards.says() == [f"After your yes: {card.does}", LEFT_OUT]
+
+
+def test_a_chat_that_is_found_and_refuses_is_left_out_and_the_others_are_named(cards, monkeypatch):
+    chat, card = cards.left()
+    cards.chats.confirm(chat, card.id, seen=card.shown)
+    monkeypatch.setattr(_left_out, "bound_to", lambda *_: [chat, "0" * 16])
+    assert cards.says() == [f"After your yes: {card.does}", LEFT_OUT]
+
+
+def test_a_broken_chat_of_another_heinzel_or_without_cards_is_no_concern(cards, three):
+    chat, card = cards.left()
+    cards.chats.confirm(chat, card.id, seen=card.shown)
+    root = cards.sessions.root
+    for name, text in (("1" * 16, '{"title": "heinzel hz-01ARZ3NDEKTSV4RRFFQ69G5FAV'), ("2" * 16, "{")):
+        (root / name).mkdir()
+        (root / name / "session.json").write_text(text)
+    (root / ("1" * 16) / "proposals.jsonl").write_text("{}")
+    assert cards.says() == [f"After your yes: {card.does}"]
+
+
+def test_cards_that_can_not_be_read_at_all_are_not_passed_over_in_silence(cards, monkeypatch):
     def refuses(*_):
         msg = "damaged"
         raise HeinzelError(msg)
 
-    monkeypatch.setattr(type(cards.sessions), "cards", refuses)
+    monkeypatch.setattr(type(cards.sessions), "personal_owner", refuses)
     assert cards.says() == ["What came of your cards can't be read now"]
 
 

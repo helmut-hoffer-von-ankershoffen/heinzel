@@ -10560,6 +10560,12 @@ export interface components {
          */
         AnswerDone: {
             /**
+             * Cards Left Out
+             * @description Whether what became of some of the Heinzel's cards can't be read now.
+             * @default false
+             */
+            cards_left_out: boolean;
+            /**
              * Did
              * @description Its steps that did more than look, in plain words, each once.
              */

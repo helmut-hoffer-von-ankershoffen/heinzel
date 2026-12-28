@@ -144,6 +144,25 @@ it("says so when a part of what it changed can't be read, and shows the rest", a
   await waitFor(() => expect(row("What it changed")).toHaveTextContent("Some of what it changed can’t be read now."));
 });
 
+it("says so when hz had to leave a file of cards out, and never calls that nothing", async () => {
+  const done = { session_id: id, turn_id: turn, did: [], notes: [], cards_left_out: true };
+  const { user } = show(answer, { "/api/heinzel/answer-done": done });
+  await user.click(screen.getByText("About this answer"));
+  expect(await screen.findByText("send a mail to Anna")).toBeInTheDocument();
+  await waitFor(() => expect(row("What it changed")).toHaveTextContent("Some of what it changed can’t be read now."));
+});
+
+it("does not say Nothing when only a file of cards can't be read", async () => {
+  const { user } = show(answer, {
+    "/api/heinzel/changes": { session_id: id, changes: [], more: false, elsewhere: [] },
+    "/api/system/runner/chat/heinzel-actions": [],
+    "/api/heinzel/answer-done": { session_id: id, turn_id: turn, did: [], notes: [], cards_left_out: true },
+  });
+  await user.click(screen.getByText("About this answer"));
+  await waitFor(() => expect(row("What it changed")).toHaveTextContent("This can’t be read now."));
+  expect(row("What it changed")).not.toHaveTextContent("Nothing");
+});
+
 it("leads to a note it wrote", async () => {
   const { user, container } = show();
   await user.click(screen.getByText("About this answer"));
@@ -179,6 +198,12 @@ it("says no amount of money while a subscription pays", async () => {
   await user.click(screen.getByText("About this answer"));
   expect(row("Answered by")).toHaveTextContent("Your subscription pays");
   expect(container).not.toHaveTextContent("$");
+});
+
+it("says that a cost is not known, where a key pays and hz knows no price", async () => {
+  const { user } = show({ ...answer, cost_usd: null });
+  await user.click(screen.getByText("About this answer"));
+  expect(row("What it used")).toHaveTextContent("What it cost is not known.");
 });
 
 it("opens what it had in mind for this very answer, each part word for word", async () => {
