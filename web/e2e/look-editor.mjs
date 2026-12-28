@@ -116,7 +116,7 @@ async function walk(browser, width) {
     await editor.waitFor();
   };
   /** hz has the look after `count` more changes; the page says so, and the chat's head shows it as well. */
-  const counts = async (before, count, what) => {
+  const counts = async (before, count, what, words = "Saved") => {
     const until = Date.now() + scaled(10_000);
     let now = await saved();
     while (now.revision < before.revision + count && Date.now() < until) {
@@ -125,7 +125,7 @@ async function walk(browser, width) {
     }
     assert.deepEqual(refused, [], what);
     assert.equal(now.revision, before.revision + count, `hz has saved ${what}`);
-    await header.getByText("Saved", { exact: true }).waitFor();
+    await header.getByText(words, { exact: true }).waitFor();
     assert.equal(await header.getByRole("alert").count(), 0, `nothing is said against ${what}`);
     await shows(figure, now, `the page after ${what}`);
     if (!phone) await shows(head, now, `the chat's head after ${what}`);
@@ -158,6 +158,19 @@ async function walk(browser, width) {
     for (const hat of quick) await press(editor.getByRole("radio", { name: hat, exact: true }));
     now = await counts(now, quick.length, "four quick presses");
     assert.equal(now.appearance.hat, "purple");
+    // Undo stays under the finger: three presses on the spot where it stood first take back three looks.
+    const undo = header.getByRole("button", { name: "Undo", exact: true });
+    await undo.scrollIntoViewIfNeeded();
+    const box = await undo.boundingBox();
+    const spot = [box.x + box.width / 2, box.y + box.height / 2];
+    await picture("undo-before");
+    for (let count = 0; count < 3; count += 1) {
+      await (phone ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
+      await page.waitForTimeout(300);
+    }
+    now = await counts(now, 3, "three presses on the spot of Undo", "Back as it was");
+    assert.equal(now.appearance.hat, "rust");
+    await picture("undo-after");
     await press(editor.getByRole("button", { name: "Surprise me" }));
     const surprised = await counts(now, 1, "Surprise me");
     assert.notDeepEqual(surprised.appearance, now.appearance);

@@ -197,14 +197,15 @@ export function Head({
         </section>
       )}
       <div className="flex flex-wrap items-center gap-2 text-sm empty:hidden">
-        {failed && <p role="alert">{failed}</p>}
-        {state && <p role="status">{t(state === "undone" ? "page.undone" : "jobs.save.saved")}</p>}
+        {/* Before the words, which change with each press: the button stays under the finger. */}
         {canUndo && (
           <Button type="button" variant="ghost" className="min-h-11" onClick={undo}>
             <Undo2 aria-hidden />
             {t("page.undo")}
           </Button>
         )}
+        {failed && <p role="alert">{failed}</p>}
+        {state && <p role="status">{t(state === "undone" ? "page.undone" : "jobs.save.saved")}</p>}
       </div>
       {children}
       {!retired && <SuggestedLook snapshot={snapshot} onUse={change} />}
