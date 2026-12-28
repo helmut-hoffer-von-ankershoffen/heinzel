@@ -1,7 +1,7 @@
 // A Heinzel's question whether it may read a kind of your data, as a card in its chat (ADR 0193). Every word is hz's own:
 // the server names only the question, the kind and the AI. Nothing is preselected, and only a press here answers it.
 import { useId, useRef } from "react";
-import type { SchemaDataQuestion } from "@/api/client";
+import type { SchemaDataClosed, SchemaDataQuestion } from "@/api/client";
 import { type DataAnswer, useAnswerDataQuestion, useDataRights } from "@/api/queries";
 import { onFirstClick } from "@/chat/firstClick";
 import type { HeinzelLook } from "@/components/heinzel";
@@ -121,4 +121,16 @@ export function DataQuestions({
       </ol>
     </section>
   );
+}
+
+/**
+ * What an answer asked and the person left by writing something else (ADR 0193, point 4): it stays where it was asked,
+ * says so, and takes no press. The chat hands the questions in, so that a row it keeps is drawn again when one closes.
+ */
+export function TurnClosedQuestions({ closed, name }: { closed: SchemaDataClosed[]; name: string }) {
+  return closed.map(({ id, kind }) => (
+    <p key={id} className={cn(CARD, "text-muted-foreground")}>
+      {t("data.closed", { name, kind: t(`data.kind.${kind}`) })}
+    </p>
+  ));
 }
