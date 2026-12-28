@@ -75,14 +75,22 @@ sentence, with no number before it and nobody who said something. Any other mess
 a card. What is pasted into such a short line without any of these signs, like a sentence from another chat, can't be
 told from the person's own words.
 
-hz looks up the pieces and does not judge what else the message says of them. “From now on four lines, but ask me first”
-without the word skill is for the AI to understand; if it writes all the same, Undo takes it back.
+A name alone before that colon is not recognised: “Otto: from now on four lines” in one line is read as the person's own.
+
+A limit holds beyond its message. After “change the skill, but ask me first”, or any message with the word skill that is
+no plain wish, nothing said in it or before it is a source that counts at once: hz makes a card. While a card about the
+same skill waits, only what they say after it counts at once, and only if it shall hold. A plain wish always does.
+
+hz looks up the pieces and does not judge what they or the message say. “From now on four lines, but ask me first”
+without the word skill is for the AI to understand. After “leave the skill alone”, a later message without that word is
+a source again where no card waits. If the AI writes all the same, Undo takes it back.
 
 | | What happens |
 | --- | --- |
 | The whole newest message is a plain wish for a skill, and only the person's words are in the turn | at once |
 | It speaks of making or changing a skill in any other way | a card, also where it is switched off or they said no here |
 | Own idea, while the newest message has the word skill in it | what stands below, but never at once: a card |
+| Own idea, with a piece from such a message or from before it, or while a card about that skill waits, unless all pieces are from after it and one says that it shall hold | a card |
 | Own idea: a change, with one piece found | at once |
 | Own idea: a new skill, with pieces from two messages, or one that says it shall hold | at once |
 | The turn holds private data or a stranger's words, or it is a run | a card |

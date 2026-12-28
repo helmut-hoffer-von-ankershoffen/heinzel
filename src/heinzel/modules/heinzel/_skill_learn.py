@@ -34,8 +34,11 @@ from heinzel.modules.heinzel._crew_tools import own_words
 from heinzel.modules.heinzel._job_journal import digest_of
 from heinzel.modules.heinzel._job_records import ANSWERED
 from heinzel.modules.heinzel._models import HeinzelSettings
-from heinzel.modules.heinzel._skill_ask import ASKED
-from heinzel.modules.heinzel._skill_plain import allows_again, wants_it_used
+from heinzel.modules.heinzel._skill_ask import (
+    ASKED,
+    _open,  # pyright: ignore[reportPrivateUsage] - one rule for which cards wait
+)
+from heinzel.modules.heinzel._skill_plain import allows_again, asks_plainly, wants_it_used
 from heinzel.modules.heinzel._skill_reason import Reason, SkillSaid
 from heinzel.modules.heinzel._skill_wish import speaks_of_one, wish
 from heinzel.modules.heinzel._skill_words import (
@@ -68,6 +71,11 @@ _PAUSE: Final = timedelta(hours=1)
 _NEW_A_DAY: Final = 1
 _CHANGES_A_DAY: Final = 3
 _NOT_SURE: Final = "hz is not sure that they asked for it in this message"
+_LIMITED: Final = (
+    "they spoke of a skill in other words than a plain wish, and what this rests on is not from after that, so it may "
+    "be what they set a limit to"
+)
+_WAITS: Final = "a card about it waits for their yes already, and they did not say since then that it shall hold"
 _SAY_IT: Final = (
     "If they asked for it just now, tell them that it counts when they say it plainly, in a message of its own, like "
     "“make a skill of that” or “change the skill”. Else don't bring it up"
@@ -316,10 +324,34 @@ class Ideas:
         messages = list(typed(self.crud, self.session, events, self._no_source(events)))
         place = self._found(messages, pieces)
         self._refused_before(shelf, known, wanted, events)
-        why = _for_a_card(shelf, known, wanted, place, messages)
+        why = _for_a_card(shelf, known, wanted, place, messages) or self._limit(shelf, known, wanted, place, messages)
         if not why and repeats:
             why = "you opened a skill here that was written after reading something private or from outside"
         return Judged(Reason("own", said=place.said), why or self._too_many(wanted, events))
+
+    def _limit(
+        self,
+        shelf: "SkillShelf",
+        known: "Known | None",
+        wanted: "SkillAsk",
+        place: Found,
+        messages: Sequence[Typed],
+    ) -> str:
+        """Why an idea waits for a yes because of what came before it, for the model; empty when it need not.
+
+        “Change the skill, but ask me first” holds beyond its own message: whatever stands in it or before it is no
+        source any more that counts at once. And while a card about the same skill waits, only a rule they said after it
+        does; else the answer after the card would do what the card asks.
+        """
+        first = min((each.seq for each in place.said), default=0)
+        if any(
+            each.seq >= first and speaks_of_one(each.text) and not asks_plainly(each.text, self.called)
+            for each in messages
+        ):
+            return _LIMITED
+        events = self.crud.repository.control_read(self.session).events
+        cards = self._about(shelf, known, wanted, _open(events))
+        return _WAITS if any(each.seq >= first or not place.holds for each in cards) else ""
 
     def _may(self, events: "Sequence[SessionEvent]") -> None:
         """Raises where the person wants none made by itself.
@@ -419,16 +451,29 @@ class Ideas:
             return False
         cards = [e for e in events if e.kind == ASKED and e.key in said_no and e.data.get("did") != "retire"]
         digest = digest_of(wanted.model_dump(mode="json"))
-        if any(e.data.get("digest") == digest for e in cards):
-            return True
+        return any(e.data.get("digest") == digest for e in cards) or bool(self._about(shelf, known, wanted, cards))
+
+    def _about(
+        self, shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", cards: "Sequence[SessionEvent]"
+    ) -> "list[SessionEvent]":
+        """Those of the cards about this skill, under any name it had; for a new one also about one near to it."""
+        if not cards:
+            return []
         if known is None:
-            new = [Near(*self._on_the_card(e), "waits") for e in cards if e.data.get("did") == "new"]
-            return any(e.data.get("skill") == wanted.name for e in cards) or (
-                near(wanted.name, wanted.description, new) is not None
-            )
+            return [
+                e
+                for e in cards
+                if e.data.get("skill") == wanted.name
+                or (
+                    e.data.get("did") == "new"
+                    and near(wanted.name, wanted.description, [Near(*self._on_the_card(e), "waits")]) is not None
+                )
+            ]
         versions = shelf.versions(known)
-        names, made = {known.name, *(each.name for each in versions)}, min((v.at for v in versions), default=since)
-        return any(e.data.get("skill") in names and e.ts >= made for e in cards)  # not of another one before it
+        names = {known.name, *(each.name for each in versions)}
+        made = min((each.at for each in versions), default=None)
+        # not of another one before it
+        return [e for e in cards if e.data.get("skill") in names and (made is None or e.ts >= made)]
 
     def _on_the_card(self, asked: "SessionEvent") -> tuple[str, str]:
         """The name and the purpose of the skill on a card; the name alone where the rest can't be read."""

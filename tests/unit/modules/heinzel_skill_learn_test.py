@@ -478,6 +478,69 @@ def test_no_idea_of_its_own_counts_at_once_where_they_speak_of_the_skill(chats, 
     assert (now.number, now.how, now.yes) == (2, "own", True)
 
 
+STILL_LIMITED = (
+    *LIMITED,
+    "Leave the skill alone.",
+    "Don't change the skill.",
+    "From now on four lines, but ask me before you change the skill.",
+    "Ab jetzt vier Zeilen, aber frag mich, bevor du den Skill änderst.",
+)
+
+
+@pytest.mark.parametrize("card", [True, False], ids=["card", "no card"])
+@pytest.mark.parametrize("message", STILL_LIMITED)
+def test_what_they_said_of_the_skill_holds_beyond_its_message(chats, written, message, card):
+    shelf, helmi = SkillShelf(chats.kernel), written.by.heinzel
+    chats.say(helmi, message, OPEN, *([change(message)] if card else []))
+    assert len(open_skill_asks(chats.crud, helmi)) == card
+    chats.say(helmi, "Good morning.", OPEN, change(message))
+    assert (shelf.named("weekly-report").version, len(open_skill_asks(chats.crud, helmi))) == (1, 1)
+    assert "in other words than a plain wish" in _said(chats)
+    # Their plain wish still counts at once.
+    chats.say(helmi, "Change the skill, Helmi.", OPEN, change())
+    assert shelf.named("weekly-report").version == 2, _said(chats)
+
+
+@pytest.mark.parametrize("card", [True, False], ids=["card", "no card"])
+def test_a_piece_from_before_a_limit_does_not_count_at_once(chats, shelf, helmi, written, card):
+    few = "Three lines were too few"
+    chats.say(helmi, f"{few}.")
+    chats.say(helmi, "Change the skill, but ask me first.", OPEN, *([change(few)] if card else []))
+    chats.say(helmi, "Good morning, Helmi.", OPEN, change(few), change(few, "Good morning, Helmi"))
+    assert shelf.named("weekly-report").version == 1
+    assert len(open_skill_asks(chats.crud, helmi)) == 1
+
+
+def test_a_limit_holds_also_over_their_own_edit_and_for_a_new_skill(chats, shelf, helmi, written):
+    edited = shelf.change(NoteBy(), written, body=f"{STEPS}\n4. Sign it.")
+    rule = "From now on four lines"
+    chats.say(helmi, f"{rule}, but ask me before you change the skill.", OPEN, change(rule))
+    chats.say(helmi, "What is the weather?", OPEN, change(rule))
+    assert shelf.named("weekly-report").version == edited.version
+    noon = "From now on feed the birds at noon"
+    birds = {"name": "feed-the-birds", "description": "Feed the birds.", "text": "1. Seeds."}
+    chats.say(helmi, f"{noon}, but ask me before you make a skill of it.", new(noon, **birds))
+    chats.say(helmi, "Thanks.", new(noon, **birds))
+    chats.say(helmi, "Thanks.", new(noon, **birds | {"name": "food-for-the-birds"}))
+    assert [each.name for each in shelf.all()] == ["weekly-report"]
+
+
+def test_while_a_card_waits_only_a_rule_after_it_counts_at_once(chats, shelf, helmi, written):
+    chats.say(helmi, "Four lines would be nice.", OPEN, change("Four lines would be nice", needs=["web"]))
+    chats.say(helmi, "The weather is nice.", OPEN, change("Four lines would be nice"), change("The weather is nice"))
+    assert (shelf.named("weekly-report").version, len(open_skill_asks(chats.crud, helmi))) == (1, 1)
+    assert "a card about it waits" in _said(chats)
+    rule = "From now on four lines"
+    chats.say(helmi, f"{rule}.", OPEN, change(rule))
+    assert shelf.named("weekly-report").version == 2, _said(chats)
+
+
+def test_after_a_limit_what_they_say_next_is_a_source_again(chats, shelf, helmi, written):
+    chats.say(helmi, "Which skill did you use there?")
+    chats.say(helmi, "Make it four lines, three were too few.", OPEN, change("three were too few"))
+    assert shelf.named("weekly-report").version == 2, _said(chats)
+
+
 def test_what_may_be_a_wish_brings_nothing_back_they_said_no_to(chats, shelf, helmi, written):
     rule = "From now on four lines"
     chats.say(helmi, f"{rule}.", OPEN, change(rule))
