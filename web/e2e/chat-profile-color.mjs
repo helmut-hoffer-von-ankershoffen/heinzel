@@ -66,8 +66,11 @@ try {
     await about;
     await route.continue();
   };
+  // Left first: the page still on screen would take the one hold with a request of its own.
+  const here = page.url();
+  await page.goto("about:blank");
   await page.route("**/api/org/show", held, { times: 1 });
-  await page.reload();
+  await page.goto(here);
   await appTakesInput(page);
   await message.or(chatTab).first().waitFor({ timeout: 30000 });
   if (!(await message.isVisible())) await chatTab.click();
