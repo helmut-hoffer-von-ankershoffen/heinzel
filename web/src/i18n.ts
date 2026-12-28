@@ -9,6 +9,7 @@ import { calendar } from "./messages/calendar";
 import { changes } from "./messages/changes";
 import { chat } from "./messages/chat";
 import { crew } from "./messages/crew";
+import { diagram } from "./messages/diagram";
 import { folders } from "./messages/folders";
 import { heinzel } from "./messages/heinzel";
 import { inside } from "./messages/inside";
@@ -43,6 +44,7 @@ const en = {
   ...changes,
   ...chat,
   ...crew,
+  ...diagram,
   ...todo,
   ...topics,
   ...insideCrew,
