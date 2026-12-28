@@ -45,7 +45,7 @@ from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld
 from heinzel.modules.heinzel._change_models import Author, ChangedElsewhere, HeinzelChange
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_beside import lives_at, mood_of, tags_of, written
-from heinzel.modules.heinzel._crew_words import SEEN, Stand, change_line, look_words
+from heinzel.modules.heinzel._crew_words import SEEN, Stand, change_line, look_words, worn_already
 from heinzel.modules.heinzel._job_first import FIRST
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_records import CREW, STARTED, open_asks
@@ -152,7 +152,13 @@ class Crew:
         """
         themed = self._kernel is None or any(let.theme.heinzel is not None for _, let in self._kernel.lets(ThemeLet))
         seen = {} if themed else {part: colour for part, colour in SEEN.items() if getattr(today, part) is None}
-        return {part: value for part, value in (look or {}).items() if seen.get(part, "") != value}
+        wished = look or {}
+        aged = today.model_copy(update={"age": wished.get("age", today.age)})  # a beard is the usual one of that age
+        return {
+            part: value
+            for part, value in wished.items()
+            if seen.get(part, "") != value and not worn_already(aged, part, value)
+        }
 
     def dressed(self, today: "HeinzelAppearance", look: "Mapping[str, JsonValue] | None") -> "HeinzelAppearance":
         """`today`'s look with what is new in the wished one."""

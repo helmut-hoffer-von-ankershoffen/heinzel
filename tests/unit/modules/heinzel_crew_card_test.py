@@ -66,6 +66,32 @@ def test_the_usual_hat_is_red_already_so_a_red_one_is_no_card(crew):  # noqa: F8
     assert crew.look(crew.of(crew.anton)).hat == "red"
 
 
+@pytest.mark.parametrize(
+    "look", [{"hat_kind": "pointed"}, {"hair_style": "short"}, {"pattern": "plain"}, {"beard": "short"}]
+)
+def test_every_usual_part_is_there_already_so_it_is_no_card(crew, look):  # noqa: F811
+    """The card showed the same picture twice: a part that nobody chose is drawn in its usual way."""
+    assert crew.look(crew.of(crew.anton)).beard is None
+    for more in ({}, {"stranger": True}):
+        with pytest.raises(HeinzelError, match="It is so already"):
+            crew.tools(**more)("heinzel_change", name="Anton", look=look)
+    assert crew.helga("jobs").asks == []
+
+
+def test_a_beard_is_measured_by_the_age_that_is_wished_with_it(crew):  # noqa: F811
+    """An old one has a long beard where nobody chose: a short one is something else, though a grown one has it."""
+    crew.tools()("heinzel_change", name="Anton", look={"age": "old", "beard": "short"})
+    now = crew.look(crew.of(crew.anton))
+    assert (now.age, now.beard) == ("old", "short")
+
+
+def test_the_same_things_in_another_order_are_no_card(crew):  # noqa: F811
+    crew.tools()("heinzel_change", look={"accessories": ["scarf", "glasses"]})
+    with pytest.raises(HeinzelError, match="It is so already"):
+        crew.tools(stranger=True)("heinzel_change", look={"accessories": ["glasses", "scarf"]})
+    assert crew.helga("jobs").asks == []
+
+
 def test_where_a_theme_draws_the_hat_a_red_one_is_new(crew, monkeypatch):  # noqa: F811
     winter = SimpleNamespace(theme=SimpleNamespace(heinzel=object()))
     lets = type(crew.helga.kernel).lets

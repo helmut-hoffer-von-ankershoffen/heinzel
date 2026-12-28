@@ -207,6 +207,16 @@ SEEN: Final = {"hat": "red", "shirt": "green"}
 """What the usual parts look like where no theme draws them otherwise (`HATS`, `SHIRTS` in `heinzel.ts`)."""
 _USUAL: Final = {"hat_kind": "pointed", "hair_style": "short", "pattern": "plain"}
 """What a part is where nobody chose; said only when it is another, or was."""
+_BEARDS: Final = {"baby": "none", "young": "none", "grown": "short", "old": "long"}
+"""The beard each age has where nobody chose one (`BY_AGE` in `heinzel.ts`)."""
+
+
+def worn_already(today: HeinzelAppearance, part: str, value: object) -> bool:
+    """Whether a wished part looks as it does today, in every theme: what nobody chose is drawn in its usual way."""
+    if part == "accessories" and isinstance(value, list):
+        return sorted(map(str, value)) == sorted(today.accessories)
+    usual = _BEARDS.get(today.age) if part == "beard" else _USUAL.get(part)
+    return usual is not None and value == usual and getattr(today, part) is None
 
 
 def part_words(name: str, value: str, language: str = "") -> str:
