@@ -56,6 +56,8 @@ CHOSEN = {
 
 WRITES = re.compile(r"\.(append|_write)\(.*?\b(key|data|turn)=", re.DOTALL)
 """Only a file that has this can write an entry; the others need no look."""
+A_KIND = re.compile(r"""= ["'][a-z-]+\.[a-z-]+["']""")
+"""Only a file that has this can give such a kind a name; a name nobody gave is a KeyError below."""
 
 
 def names_in(trees: dict[str, ast.Module]) -> dict[str, dict[str, str]]:
@@ -94,9 +96,9 @@ def kinds_of(call: ast.AST) -> list[ast.expr]:
 def written() -> dict[str, set[str]]:
     """Every kind of entry hz writes into the record of a Heinzel, with the files that do."""
     texts = {path.stem: path.read_text(encoding="utf-8") for path in PACKAGE.glob("*.py")}
-    trees = {file: ast.parse(text) for file, text in texts.items()}
-    names, found = names_in(trees), dict[str, set[str]]()
     writers = {file for file, text in texts.items() if WRITES.search(text)}
+    trees = {file: ast.parse(text) for file, text in texts.items() if file in writers or A_KIND.search(text)}
+    names, found = names_in(trees), dict[str, set[str]]()
     for file in writers - OTHER_STORES:
         for each in [kind for call in ast.walk(trees[file]) for kind in kinds_of(call)]:
             said = ast.unparse(each)

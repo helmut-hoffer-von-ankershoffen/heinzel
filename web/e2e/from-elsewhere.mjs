@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { chromium, webkit } from "playwright-core";
-import { reportJourneyFailure } from "./chat-ready.mjs";
+import { openAppWithSetupClosed, reportJourneyFailure } from "./chat-ready.mjs";
 import { scaled } from "./timing.mjs";
 import { until } from "./until.mjs";
 
@@ -45,7 +45,7 @@ const browser = await { chromium, webkit }[engine].launch();
 const context = await browser.newContext();
 const page = await context.newPage();
 try {
-  await page.goto(address);
+  await openAppWithSetupClosed(page, url);
   await page
     .getByRole("navigation")
     .first()

@@ -234,7 +234,7 @@ and asks nothing of you ([why](adr/0221-a-heinzel-has-a-mood-made-of-what-happen
 
 Write once how you like things. In the account menu, **My profile** has a text for it: how to talk to you, what you like,
 what to leave out. Every Heinzel goes by it from its next answer on, in chats, jobs and when it wakes by itself, and so
-does its AI. It gives no Heinzel a right, and hz refuses what would send its words out. You can also just say it, "from
+does its AI. It gives no Heinzel a right, and hz refuses what would send its words out. You can also say it, "from
 now on, all of you, short answers": hz checks that you typed what the Heinzel goes by, the Heinzel words the line, and
 the line above its answer shows it, so you can say "undo". Where hz does not find it, or the chat holds somebody else's
 words or private data and the line is not word for word yours, a card asks you first. The page shows what single

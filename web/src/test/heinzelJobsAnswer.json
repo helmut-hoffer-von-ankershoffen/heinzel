@@ -13,12 +13,16 @@
           "every_minutes": null,
           "first": null,
           "last": null,
-          "but": null
+          "but": null,
+          "of_month": null,
+          "not_after": null
         },
         "tell": "needs-you",
         "today": false,
         "thinking": null,
-        "skill": null
+        "skill": null,
+        "runs_on": null,
+        "setup": null
       },
       "saved": 2,
       "state": "on",
@@ -59,12 +63,16 @@
               "every_minutes": 60,
               "first": null,
               "last": null,
-              "but": null
+              "but": null,
+              "of_month": null,
+              "not_after": null
             },
             "tell": "every-time",
             "today": false,
             "thinking": null,
-            "skill": null
+            "skill": null,
+            "runs_on": null,
+            "setup": null
           }
         ],
         "access": {
@@ -81,6 +89,7 @@
       "was_role": "",
       "other": null,
       "skill": null,
+      "profile": null,
       "look": null,
       "touches": [],
       "after_reading": false,
@@ -120,6 +129,7 @@
       "was_role": "",
       "other": null,
       "skill": null,
+      "profile": null,
       "look": null,
       "touches": [],
       "after_reading": false,

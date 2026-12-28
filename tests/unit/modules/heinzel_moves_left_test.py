@@ -42,6 +42,11 @@ HELPER = f"h-{1:010x}"
 def comes_home(helmi: Removal) -> None:  # noqa: F811
     """It goes as soon as it can, and it can come back."""
     helmi.two.rounds(4)
+    comes_back(helmi)
+
+
+def comes_back(helmi: Removal) -> None:  # noqa: F811
+    """It has gone, and it can come back."""
     assert helmi.places() == ["birch"]
     helmi.go(helmi.birch, rounds=6)
     assert helmi.places() == ["larch"], [each.why for each in helmi.moves["birch"].store.all_leaving()]
@@ -80,7 +85,7 @@ def test_a_helper_ends_first_and_its_heinzel_gets_the_answer(helmi: Removal, mon
         journal = MessageJournal(birch.sessions)
         [news] = journal.facts().news(helmi.helmi)
         assert "The door is green" in journal.message(journal.facts(), news).text
-    comes_home(helmi)
+    comes_back(helmi)
 
 
 def test_a_helper_lost_with_its_process_holds_up_no_move_and_no_way_back(helmi: Removal):  # noqa: F811
