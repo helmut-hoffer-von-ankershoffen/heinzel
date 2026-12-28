@@ -79,6 +79,17 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     /// service at an origin once that attach offered it, and whether hz serves it now. The app sets it at launch; nil
     /// offers no bridge.
     var browserBridge: (offer: () -> String, connect: (URL) -> Void, isOpen: () -> Bool)?
+    /// Added to the bridge option when the app also runs the tabs of agents (`BrowserAgentTaker`): a token of its own, on
+    /// a second line. An hz from before it refuses the option, and the app then attaches with the first one alone.
+    static let tabsArgument = "--tabs-bridge-token-stdin"
+    /// The app's end of the bridge for agents; nil leaves them without this app's browser.
+    var agentsBridge: (offer: () -> String, connect: (URL) -> Void, isOpen: () -> Bool)?
+    /// This hz does not know the second option; asked again as `bridgeUnknown` is.
+    private var tabsUnknown = false
+    /// The desktop app runs the tabs of agents. It keeps them, and is asked for them again every `keptLooks` looks: it
+    /// may have been quit for good.
+    private var tabsKept = false
+    var keptLooks = 20
     /// This hz refused the bridge option as unknown: it is not offered again before another one answers (`keepBridge`).
     private var bridgeUnknown = false
     /// The session the last attach got, and the task that attaches again while hz doesn't know the app's bridge.
@@ -96,6 +107,10 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     /// this attach is worth nothing then, and what is connected stays. hz says so in one line (`BRIDGE_REFUSED`).
     nonisolated static func bridgeRefused(stderr: Data) -> Bool {
         String(decoding: stderr, as: UTF8.self).contains("holds the browser bridge")
+    }
+    /// Whether hz attached, and the desktop app has the tabs of agents (`_TABS_KEPT` in `heads/_compose.py`).
+    nonisolated static func tabsKept(stderr: Data) -> Bool {
+        String(decoding: stderr, as: UTF8.self).contains("keeps the browser agents use")
     }
     /// The supported restart of the owned service; never `serve`.
     static let restartArguments = ["ui", "restart"]
@@ -222,6 +237,9 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func attach() async throws -> Endpoint {
         if let bridge = browserBridge, !bridgeUnknown {
+            if let agentsBridge, !tabsUnknown {
+                do { return try await attach(offering: bridge, agents: agentsBridge) } catch is BridgeOptionUnknown { tabsUnknown = true }
+            }
             do { return try await attach(offering: bridge) } catch is BridgeOptionUnknown { bridgeUnknown = true }
         }
         return try await attach(offering: nil)
@@ -232,22 +250,26 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     /// that answers and three times if that fails; the page and its session stay as they are. The desktop app does the
     /// same (`renew` in `desktop/src/owned-cli.js`).
     private func keepBridge() async {
-        var process: String?, tries = 0
+        var process: String?, tries = 0, looks = 0
         while true {
             do { try await wait(bridgeInterval) } catch { return }
-            guard let browserBridge, let bridgeSession, !browserBridge.isOpen() else { continue }
+            looks += 1
+            guard let bridgeSession, !bridgesOpen else { continue }
             var answering = ""  // one that refuses this session is another process than the one that gave it
             do {
                 answering = try await probe(bridgeSession).instance
             } catch ConnectionError.authentication {
             } catch { continue }
             if answering != process { (process, tries) = (answering, 3) }
-            guard tries > 0, pending == nil, !browserBridge.isOpen(), !Task.isCancelled else { continue }
+            if tries == 0, tabsKept, looks.isMultiple(of: keptLooks) { tries = 1 }
+            guard tries > 0, pending == nil, !bridgesOpen, !Task.isCancelled else { continue }
             tries -= 1
-            bridgeUnknown = false
+            (bridgeUnknown, tabsUnknown) = (false, false)
             if (try? await attach()) != nil { tries = 0 }
         }
     }
+
+    private var bridgesOpen: Bool { browserBridge?.isOpen() != false && agentsBridge?.isOpen() != false }
 
     // MARK: The app's own update
 
@@ -294,7 +316,8 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func attach(
-        offering bridge: (offer: () -> String, connect: (URL) -> Void, isOpen: () -> Bool)?
+        offering bridge: (offer: () -> String, connect: (URL) -> Void, isOpen: () -> Bool)?,
+        agents: (offer: () -> String, connect: (URL) -> Void, isOpen: () -> Bool)? = nil
     ) async throws -> Endpoint {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let executable = try resolveExecutable(home: home)
@@ -310,7 +333,7 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         defer { try? reasonHandle.close(); try? FileManager.default.removeItem(at: reasonFile) }
         child.executableURL = URL(fileURLWithPath: executable)
         let stdin = Pipe()
-        child.arguments = Self.attachArguments + (bridge == nil ? [] : [Self.bridgeArgument])
+        child.arguments = Self.attachArguments + (bridge == nil ? [] : [Self.bridgeArgument]) + (agents == nil ? [] : [Self.tabsArgument])
         child.standardInput = bridge == nil ? FileHandle.nullDevice : stdin
         child.standardOutput = stdout
         child.standardError = reasonHandle
@@ -326,7 +349,8 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         if let bridge {
             // A command that ended before it read must not end the app with SIGPIPE.
             _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-            try? stdin.fileHandleForWriting.write(contentsOf: Data((bridge.offer() + "\n").utf8))
+            let tokens = [bridge.offer(), agents?.offer()].compactMap(\.self)
+            try? stdin.fileHandleForWriting.write(contentsOf: Data((tokens.joined(separator: "\n") + "\n").utf8))
         }
         try? stdin.fileHandleForWriting.close()
         let output = startupLine(from: stdout.fileHandleForReading)
@@ -359,7 +383,12 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                 return endpoint
             }
             attached = (executable, environment)
-            if !Self.bridgeRefused(stderr: Self.readReason(reasonFile)) { bridge?.connect(endpoint.origin) }
+            let said = Self.readReason(reasonFile)
+            if !Self.bridgeRefused(stderr: said) { bridge?.connect(endpoint.origin) }
+            if let agents {
+                tabsKept = Self.tabsKept(stderr: said)
+                if !tabsKept { agents.connect(endpoint.origin) }
+            }
             bridgeSession = endpoint
             if browserBridge != nil, bridgeKeeper == nil { bridgeKeeper = Task { await keepBridge() } }
             return endpoint

@@ -330,6 +330,25 @@ def ui_command(
 _BRIDGE_TOKEN_LIMIT = 256
 _COOKIE_BRIDGE = "cookies:"
 """Before the Mac app's token: the service keeps it in the slot of the cookie import (`BridgeSlots`, ADR 0189)."""
+_APP_TABS = "app-tabs:"
+"""Before its second one, for the tabs of agents: a desktop app that has that place keeps it (ADR 0162)."""
+_TABS_KEPT = "The desktop app keeps the browser agents use."
+"""The one line of an attach whose second token was not taken; the Mac app looks for it (`LocalService.tabsKept`)."""
+
+
+def _bridge_offers(*, desktop: bool, cookies: bool, tabs: bool) -> list[str | None]:
+    """What `hz ui attach` registers with the service, one attach each: the tokens on standard input, marked by kind."""
+
+    def line() -> str:
+        return sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n")
+
+    if desktop:
+        token = line()
+        # A second line `proven`: the app never sends the token over the port. An older hz reads only the first.
+        return [f"proven:{token}" if token and line() == "proven" else token or None]
+    # An hz from before one of these options refuses it as unknown, so the Mac app never takes the bridge there.
+    marks = [mark for mark, given in ((_COOKIE_BRIDGE, cookies), (_APP_TABS, tabs)) if given]
+    return [f"{mark}{token}" for mark in marks if (token := line())] or [None]
 
 
 def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Callable[..., None]:
@@ -352,6 +371,14 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
                 "sign-ins alone; the desktop app keeps the built-in browser.",
             ),
         ] = False,
+        tabs_bridge_token_stdin: Annotated[
+            bool,
+            typer.Option(
+                "--tabs-bridge-token-stdin",
+                help="Read one more token of the Mac app from standard input, on a line of its own after the other, "
+                "and register it for the tabs of agents; a desktop app that has them keeps them.",
+            ),
+        ] = False,
     ) -> None:
         """Print a session link to this computer's one web service, installing or starting it first if needed.
 
@@ -363,16 +390,9 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
         Raises:
             typer.Exit: With 1 when the service can't be installed, started or reached.
         """  # noqa: D301 - Typer ends the help at a real form feed
-        bridge: str | None = None
-        if bridge_token_stdin:
-            bridge = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") or None
-            # A second line `proven`: the app never sends the token over the port. An older hz reads only the first.
-            if bridge and sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") == "proven":
-                bridge = f"proven:{bridge}"
-        elif cookie_bridge_token_stdin:
-            # An hz from before this option refuses it as unknown, so the Mac app never takes the bridge there.
-            offered = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n")
-            bridge = f"{_COOKIE_BRIDGE}{offered}" if offered else None
+        offers = _bridge_offers(
+            desktop=bridge_token_stdin, cookies=cookie_bridge_token_stdin, tabs=tabs_bridge_token_stdin
+        )
         if not kernel.provides(PersistentWeb):
             err_console.print(message("Can't attach:", "the ui module is not loaded."))
             raise typer.Exit(1)
@@ -380,15 +400,18 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
         if web.attach is None:
             err_console.print(message("Can't attach:", "this installation has no owned web service."))
             raise typer.Exit(1)
-        try:
-            url = web.attach(kernel.settings.ui_port, bridge)
-        except (HeinzelError, OSError) as exc:
-            if not isinstance(link := getattr(exc, "url", None), str):
-                err_console.print(message("Can't attach:", str(exc)))
-                raise typer.Exit(1) from None
-            # Not fatal (a refused browser bridge): the workspace opens, one line says what is missing.
-            err_console.print(str(exc), highlight=False, markup=False, soft_wrap=True)
-            url = link
+        url = ""
+        for offer in offers:
+            try:
+                url = web.attach(kernel.settings.ui_port, offer)
+            except (HeinzelError, OSError) as exc:
+                if not isinstance(link := getattr(exc, "url", None), str):
+                    err_console.print(message("Can't attach:", str(exc)))
+                    raise typer.Exit(1) from None
+                # Not fatal (a refused browser bridge): the workspace opens, one line says what is missing.
+                said = _TABS_KEPT if (offer or "").startswith(_APP_TABS) else str(exc)
+                err_console.print(said, highlight=False, markup=False, soft_wrap=True)
+                url = link
         if json_output:
             typer.echo(json.dumps({"url": url}))
         else:

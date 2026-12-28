@@ -5520,11 +5520,14 @@ extension LocalService {
     }
 
     /// Before the first attach: offer hz this app's bridge for the person's Chrome cookie import, which this app alone
-    /// does (ADR 0189), and take out what an import left behind that nobody acknowledged before the app ended.
+    /// does (ADR 0189), and one for the tabs of agents (ADR 0162), and take out what an import left behind that nobody acknowledged before the app ended.
     func applicationWillFinishLaunching(_ notification: Notification) {
         let bridge = ChromeCookieBridge(store: { IntegratedBrowser.guestStore() })
         let socket = bridge.socket
         browserBridge = ({ socket.offer() }, { socket.connect(origin: $0) }, { socket.isOpen })
+        let taker = BrowserAgentTaker()
+        let agents = ChromeCookieSocket(place: "tabs", taker: { taker })
+        agentsBridge = ({ agents.offer() }, { agents.connect(origin: $0) }, { agents.isOpen })
         bridge.recoverAtLaunch()
         AreaScreenshot.clear()
     }
