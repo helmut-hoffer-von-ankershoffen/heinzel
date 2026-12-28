@@ -646,6 +646,18 @@ describe("Contributions", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
   });
 
+  it("puts the keyboard on the next card after the X of one, never on nothing", async () => {
+    stateful();
+    const user = userEvent.setup();
+    renderAt("/");
+    const card = (await screen.findByText("2/3")).closest("li") as HTMLElement;
+    const next = card.nextElementSibling as HTMLElement;
+    within(card).getByRole("button", { name: "Hide Zones at work now" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByText("2/3")).not.toBeInTheDocument());
+    await waitFor(() => expect(next).toContainElement(document.activeElement as HTMLElement));
+  });
+
   it("lists hidden widgets on Today with a count, restores one or all, and goes away when none is hidden", async () => {
     const { calls } = stateful();
     const user = userEvent.setup();

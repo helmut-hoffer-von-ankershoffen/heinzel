@@ -98,6 +98,7 @@ import { Button } from "@/components/ui/button";
 import { useViewChoice, ViewSwitcher } from "@/components/WidgetViews";
 import { restartAndApply } from "@/features/runtime/lifecycle/controller";
 import { type MessageKey, t } from "@/i18n";
+import { holdCardPlace } from "@/lib/cardPlace";
 import { useMinute } from "@/lib/minute";
 import { contributionPath } from "@/lib/navigation";
 import { openLink } from "@/lib/openLink";
@@ -1424,6 +1425,7 @@ export function TodayWidgets({ ask }: { ask?: AskHeinzel | null }) {
   const [refused, setRefused] = useState<string | null>(null);
   const onHide = (id: string, title: string) => {
     setRefused(null);
+    holdCardPlace();
     return hide(id).then(
       () => setUndo(id),
       (error: unknown) => {
