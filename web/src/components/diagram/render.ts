@@ -54,6 +54,8 @@ export function inert(svg: string, width: number, height: number): string | null
     const bare = attributes.replace(/\sxmlns(?::\w+)?="[^"]*"/g, "");
     if (NEVER.test(name) || /\son\w+\s*=/i.test(bare) || /(?:href|src)\s*=\s*["'](?!#)/i.test(bare)) good = false;
     if (/url\(\s*["']?(?!#|&quot;#)/i.test(bare) || /@import|javascript:/i.test(bare)) good = false;
+    // An address may also be written so that the words above don't find it.
+    if (/\s(?:style|fill|stroke|filter|mask|clip-path)="[^"]*(?:\\|image-set\(|&#(?!3[49];))/i.test(bare)) good = false;
     return tag;
   });
   if (!good) return null;

@@ -48,6 +48,9 @@ it("refuses a picture in which anything could run or load, whoever made it", () 
     '<g onload="x()"/>',
     '<rect fill="url(https://evil.invalid/a)"/>',
     '<use href="#a"/>',
+    '<rect style="fill:\\75rl(https://evil.invalid/a)"/>',
+    '<rect fill="u&#114;l(https://evil.invalid/a)"/>',
+    '<rect style="mask:image-set(&quot;https://evil.invalid/a&quot; 1x)"/>',
     "<style>@import 'x'</style>",
   ])
     expect(inert(svg(bad), 1, 1), bad).toBeNull();
