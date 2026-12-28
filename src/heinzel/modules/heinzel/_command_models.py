@@ -23,7 +23,9 @@ MOST_MINUTES: Final = 480
 
 State = Literal["running", "done", "failed", "stopped", "ended-by-hz", "cut-off"]
 CommandId = Annotated[str, Field(pattern=r"^c-[0-9a-hjkmnp-tv-z]{10}$")]
-How = Literal["ended", "time", "too-much", "full", "memory", "stopped", "restarted", "retired", "moved"]
+ABOUT: Final = "about.json"
+"""The file in the folder of a command that says what it is."""
+How = Literal["ended", "time", "too-much", "full", "memory", "stopped", "restarted", "retired", "moved", "off"]
 """`ended`: by itself. `time`, `too-much`, `full`, `memory`: hz ended it. `stopped`: its person or the Heinzel did."""
 HOW: Final[dict[How, str]] = {
     "ended": "ended",
@@ -35,6 +37,7 @@ HOW: Final[dict[How, str]] = {
     "restarted": "was cut off: hz or this Mac was started anew",
     "retired": "was stopped because this Heinzel was retired",
     "moved": "was stopped because this Heinzel moves to another computer; it does not go on there by itself",
+    "off": "was stopped because commands were switched off on this Mac",
 }
 
 
@@ -64,10 +67,16 @@ class Command(BaseModel):
     network: bool = False
     outside: int = 0
     """Whose words may be in what it prints and writes: 0, `GIVEN` or `STRANGER` of `_space_record`."""
+    private: bool = True
+    """Whether anything private may be in what it writes; then none with the network runs beside it."""
     read: bool = False
     """Whether it could see private data of its person: a folder they gave, or a note that repeats some."""
     given: str = ""
     """The folder of its person it may change beside `Files`; empty when there is none."""
+    looks: str = ""
+    """The folder of its person it may only read; empty when there is none."""
+    lost: bool = False
+    """Whether hz can't read what was written down of it. Then it counts as one that may do and has seen everything."""
     turn: str = ""
 
 
@@ -125,6 +134,7 @@ def spent(seconds: float) -> str:
 
 
 __all__ = [
+    "ABOUT",
     "AT_ONCE",
     "HOW",
     "MINUTES",

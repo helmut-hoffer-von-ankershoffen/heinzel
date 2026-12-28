@@ -42,6 +42,7 @@ _STATES: Final[dict[How, State]] = {
     "stopped": "stopped",
     "retired": "stopped",
     "moved": "stopped",
+    "off": "stopped",
     "restarted": "cut-off",
 }
 _NEWEST: Final = 20
@@ -136,14 +137,14 @@ class _Names:
         return self._known[session]
 
 
-def _hands(kernel: Kernel, crud: SessionCrud, current: CurrentUser, session: str) -> Commands:
-    """The commands of one Heinzel, for its person.
+def _hands(kernel: Kernel, crud: SessionCrud, current: CurrentUser, session: str, *, starts: bool = False) -> Commands:
+    """The commands of one Heinzel, for its person. What ran is seen and ended also when they are switched off.
 
     Raises:
         HeinzelError: If somebody else asks, or there are no commands here.
     """
     _person_only(current)
-    if not Commands.able(kernel, crud):
+    if not (Commands.able(kernel, crud) if starts else Commands.its_owners(kernel, crud)):
         raise HeinzelError(_OFF)
     return Commands(kernel, crud, session)
 
@@ -205,9 +206,10 @@ def _helper(row: Row, name: str) -> CommandView:
 def _listed(kernel: Kernel, crud: SessionCrud, session: str | None) -> CommandList:
     able, names = Commands.able(kernel, crud), _Names(crud)
     anybody = Commands(kernel, crud, session or "")
-    if able:
-        anybody.settle()
-    known = (anybody.all() if session else anybody.everybodys()) if able else []
+    seen = Commands.its_owners(kernel, crud)
+    if seen:
+        anybody.settle()  # that also ends what still runs when commands were switched off
+    known = (anybody.all() if session else anybody.everybodys()) if seen else []
     known = [each for each in known if not each.is_old()]
     known = sorted(known, key=lambda each: each.about.started, reverse=True)
     over = [each for each in known if each.ended is not None][:_NEWEST]
@@ -263,7 +265,7 @@ def _restore(kernel: Kernel, crud: SessionCrud, session: str, number: int, folde
     if folder:
         lines = MadeThings(crud, session).lines().values() if session else ()
         place = given_place(hands, folder, {each.line.folder for its in lines for each in its})
-    hands.record(place).restore(number)
+    hands.restore(number, place)
 
 
 def _stop(hands: Commands, kernel: Kernel, session: str, which: str) -> None:
@@ -353,7 +355,9 @@ def register_command_operations(module: Module) -> None:
             marked=marked,
             background=True,
         )
-        [one] = _hands(kernel, service, current, session_id).start([asked], Turn(watched=True, agreed=True))
+        [one] = _hands(kernel, service, current, session_id, starts=True).start(
+            [asked], Turn(watched=True, agreed=True)
+        )
         if one.about is None:
             raise HeinzelError(one.problem)
         return one.about.id
@@ -403,8 +407,8 @@ def register_command_operations(module: Module) -> None:
 
 def command_jobs(kernel: Kernel, crud: SessionCrud) -> list[JobLet]:
     """The look at what was left behind, every minute as long as a command runs or an old one is to be packed."""
-    if not Commands.able(kernel, crud):
-        return []
+    if not Commands.its_owners(kernel, crud):
+        return []  # else also while they are switched off: what still runs then is ended
     if all(each.ended and not each.is_old() for each in Commands(kernel, crud, "").everybodys()):
         return []
 

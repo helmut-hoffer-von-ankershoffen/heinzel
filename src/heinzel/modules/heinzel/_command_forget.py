@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_keeper",
+    "heinzel.modules.heinzel._command_kept",
     "heinzel.modules.heinzel._command_mark",
     "heinzel.modules.heinzel._space_record",
 ]
@@ -28,6 +29,7 @@ from pydantic import TypeAdapter
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._command_ending import FOLDER, STOPPING, alone, end, keeper_of
 from heinzel.modules.heinzel._command_keeper import again
+from heinzel.modules.heinzel._command_kept import forgotten
 from heinzel.modules.heinzel._command_mark import end_inside
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._space_record import NOBODY, RECORDS
@@ -42,7 +44,7 @@ def forget(crud: "SessionCrud", session_id: str) -> None:
     """End the commands of this chat and remove all hz knows of them.
 
     Raises:
-        HeinzelError: If one can't be ended or something can't be removed; the rest is still there, so ask again.
+        HeinzelError: If one can't be ended or something can't be removed, so ask again later. The person reads it.
     """
     session = _SESSION.validate_python(session_id)
     state = Path(crud.repository.search_storage_id).resolve()  # the folder of its owner's hz
@@ -60,27 +62,29 @@ def _remove(mine: Path) -> None:
             _end(place)
         if mine.exists():
             shutil.rmtree(mine, onexc=again)
+        forgotten()
     except OSError as exc:
-        msg = "What the commands of this chat left can't be removed now; try again"
+        msg = "What the commands of this chat left can't be removed now"
         raise HeinzelError(msg) from exc
     if mine.exists():
-        msg = "Some of what the commands of this chat left can't be removed; try again"
+        msg = "Some of what the commands of this chat left can't be removed"
         raise HeinzelError(msg)
 
 
 def _end(place: Path) -> None:
-    """End one with all it started, and wait for its keeper, which still tidies up.
+    """End one with all it started, and wait until its keeper has tidied up.
+
+    The keeper then becomes the program that tells its Heinzel, which finds nothing to tell any more.
 
     Raises:
         HeinzelError: If something of it still runs.
     """
-    gone = end(place, "retired").gone or end_inside(place.name)
-    until = time.monotonic() + STOPPING
-    while keeper_of(place) and time.monotonic() < until:
-        time.sleep(0.03)
-    if not gone or keeper_of(place):
-        msg = "A command of this chat can't be ended, so nothing was removed. Restart this Mac, then try again"
+    if not (end(place, "retired").gone or end_inside(place.name)):
+        msg = "A command of this chat can't be ended yet. If that stays so, restart this Mac"
         raise HeinzelError(msg)
+    until = time.monotonic() + STOPPING
+    while keeper_of(place) and (place / "home").exists() and time.monotonic() < until:
+        time.sleep(0.03)
 
 
 def _blank(place: Path, session: str) -> None:
@@ -99,7 +103,7 @@ def _blank(place: Path, session: str) -> None:
                 db.execute("UPDATE changes SET whose = ? WHERE number = ?", (json.dumps(left), number))
             db.execute("COMMIT")
     except (sqlite3.Error, ValueError) as exc:
-        msg = "The list of changed files still names this chat and can't be written now; try again"
+        msg = "The list of changed files still names this chat and can't be written now"
         raise HeinzelError(msg) from exc
 
 

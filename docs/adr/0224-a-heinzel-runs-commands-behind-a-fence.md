@@ -48,10 +48,16 @@ together until 0195 names it.
    runs beside one that does. What a command with the network wrote or printed counts as a stranger's words.
 4. **A stranger's words stay marked.** A file from the web, or written by a command that had seen such words, carries a
    mark. Marked files and notes are closed to a command unless it asks for them; then it has no network, and the turn
-   counts as one that has read a stranger (ADR 0193). Such a turn, and one nobody watches, has no network and only the
-   shared folder. If it asks for more in a chat, the command waits on a card, word for word (ADR 0162). One press runs
-   exactly that in the background, and what it prints counts as a stranger's words. At most three wait at once. A run of
-   a job leaves no card: what it lacks, it says in its report.
+   counts as one that has read a stranger and private data (ADR 0193). A file's mark doesn't say which of the two it is,
+   so asking for a saved page also closes the chat's web search. Two kinds are open unasked: all of them to a chat that
+   has read private data already, and to any chat that has heard a stranger the files its own commands made without
+   private data, as long as nobody else changed them. In a folder its person gave, a marked file is closed in the same
+   way, and where hz can't see all files a command begins only with `marked`. The name of a closed file stays readable, and a name can say
+   something private; that is accepted. What a command prints carries the same mark as soon as another command with one
+   ran beside it, or a marked file came into its folders, since it began. Such a turn, and one nobody watches, has no
+   network and only the shared folder. If it asks for more in a chat, the command waits on a card, word for word (ADR
+   0162). One press runs exactly that in the background, and what it prints counts as a stranger's words. At most three
+   wait at once. A run of a job leaves no card: what it lacks, it says in its report.
 5. **Everything ends.** Each command has a keeper, a small process of its own. It ends the command with all it started
    when its time is up, when hz ends, or when it goes over a limit: 200 MB of output, 4 GB in one file, 8 GB of memory
    or half of what the Mac has, 500 more programs, or a disk that runs full. Because a program can leave its group, its
@@ -59,12 +65,21 @@ together until 0195 names it.
    another computer has its commands ended, and hears it.
 6. **Changes are noted and can be taken back.** hz looks at the shared folder before and after each command and notes
    which file changed and whose command ran then. The line stays for good; what a file was before goes after 30 days,
-   and a file over 10 MB is only noted.
+   and a file over 10 MB is only noted. Whoever looks, also for an undo, hz asks each time which commands run, so what
+   one has written by then keeps its mark. Of a folder that may only be read hz keeps no copies, but while a command
+   runs that may change it.
 7. **Output stays.** After a week it is packed, and it goes only with the chat. When a chat is deleted for good, its
    commands are ended first, then everything hz kept of them is removed, and their names in the list of changes. The
-   files stay: they are their person's. What hz's own tools write into the shared folder stands in the same list.
-8. **It is off** (`heinzel_hands`), and the network has a switch of its own (`heinzel_hands_network`). The owner decides
-   when each is turned on.
+   files stay: they are their person's. What hz's own tools write, or a person brings back, stands in the same list and
+   is held to point 3: nothing marked or private is written while a command with the network runs.
+8. **It is on, and its person can switch it off** (`heinzel_hands`), and the network by itself
+   (`heinzel_hands_network`). Until 28 December 2026 both were off; then the owner decided that everything built is on
+   for everybody, with a plain switch in Settings (ADR 0115). The fence, the marks and the cards are the same as
+   before. While commands are off and could be on, a Heinzel says so when it is asked for one, and names the switch; it never switches it itself. When commands are switched off, what still runs is ended within a
+   minute; the list, the notes on changes and the way back stay.
+9. **Skills** (ADR 0237). A command finds in `$SKILLS` a copy of its own of those it may read, made when it starts:
+   what is brought in or changed later never reaches it. One that was written after reading something private is closed
+   to the network only: its person has read it and said yes to it for every chat.
 
 ### Consequences
 
@@ -82,5 +97,6 @@ Known limits:
 
 ### Confirmation
 
-`tests/unit/modules/heinzel_command_test.py`, `tests/unit/modules/heinzel_command_fence_test.py` and
+`tests/unit/modules/heinzel_command_test.py`, `tests/unit/modules/heinzel_command_fence_test.py`,
+`tests/unit/modules/heinzel_command_beside_test.py`, `tests/unit/modules/heinzel_command_off_test.py` and
 `tests/unit/modules/heinzel_command_card_test.py`.

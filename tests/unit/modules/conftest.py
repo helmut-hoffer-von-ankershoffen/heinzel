@@ -9,6 +9,12 @@ from heinzel.services.core import _durable_state as durable
 
 
 @pytest.fixture
+def without_commands(monkeypatch):
+    """Commands are on for everybody, and only a Mac has them: switched off, a turn is offered the same everywhere."""
+    monkeypatch.setenv("HZ_HEINZEL_HANDS", "false")
+
+
+@pytest.fixture
 def failing(monkeypatch):
     """`arm(path, code, times)`: the next `times` reads of `path` fail with `code` (-1: always)."""
     state: dict = {"path": None, "code": 0, "left": 0}
