@@ -183,6 +183,7 @@ def card_of(chat: ChatSession, action: ChatAction) -> Card:
         seen=action.look.seen if action.look is not None else None,
         differs=action.look.differs if action.look is not None else None,
         looked_with=action.look.tool if action.look is not None and action.look.seen is not None else "",
+        module=action.module,
     )
 
 

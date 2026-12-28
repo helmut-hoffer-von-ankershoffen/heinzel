@@ -4608,8 +4608,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Let another workspace of yours open the chats of this one, without a sign-in there; or end that at once.
-         * @description Let another workspace of yours open the chats of this one, without a sign-in there; or end that at once.
+         * Let another workspace of yours open the chats of this one without a sign-in, or end that.
+         * @description Let another workspace of yours open the chats of this one without a sign-in, or end that.
          *
          *     Raises:
          *         HeinzelError: If it isn't your press here, or it is not what you were shown.
@@ -4631,8 +4631,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Open the chats of another workspace here when it lets you, or not; what still waits for it then never goes.
-         * @description Open the chats of another workspace here when it lets you, or not; what still waits for it then never goes.
+         * Open the chats of another workspace here, or not; then what waits for it never goes.
+         * @description Open the chats of another workspace here, or not; then what waits for it never goes.
          *
          *     Raises:
          *         HeinzelError: If it isn't your press, or there is no such connection.

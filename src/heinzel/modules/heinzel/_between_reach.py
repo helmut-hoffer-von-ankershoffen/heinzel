@@ -2,13 +2,13 @@
 
 A list of what is allowed, so a new operation is refused by itself. Each line names the parameter that says whose chat
 it is about, and only the Heinzel the errand is for counts. What is a yes for longer than now, a right, a setting or a
-file on this computer is not on it: that is decided where the Heinzel lives.
+file on this computer is not on it: that is decided where the Heinzel lives. A no to it can come from anywhere.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -72,16 +72,26 @@ _PRESSES: Final[Mapping[str, frozenset[str]]] = {
     f"{CARDS}recover": frozenset({"session", "action"}),
 }
 """The presses on a prepared action: they name the card, and the card says whose it is."""
+FOR_ONCE: Final = frozenset({"mail", "tracker", "ui.browser"})
+"""The modules of hz whose cards do one thing for this once, as those of plugins and connected servers do."""
+HZ_ITSELF: Final = frozenset(
+    {"ai", "document", "graph", "heinzel", "org", "shot", "suggest", "system", "team", "telemetry", "ui", "work"}
+)
+"""All the others, each with what is below it: their cards run a command there, or set something of that hz or of its
+Heinzels. `web/src/api/there.ts` has both lists for the page."""
 
 
 @dataclass(frozen=True, slots=True)
 class Here:
     """What only the workspace of the Heinzel knows; the one that asks checks without it."""
 
-    cards: Callable[[str], Iterable[str]]
-    """The cards of a Heinzel, each as CHAT/ID."""
-    lasting: Callable[[str, str], bool]
-    """Whether a question of a Heinzel is about a right it keeps; also when there is no such question."""
+    cards: Callable[[str], Mapping[str, str]]
+    """The cards of a Heinzel, each as CHAT/ID, and the module whose operation it runs."""
+
+
+def stays(module: str) -> bool:
+    """Whether a card that runs an operation of this module is pressed only where the Heinzel lives."""
+    return module not in FOR_ONCE and (not module or module.partition(".")[0] in HZ_ITSELF)
 
 
 def _said(body: bytes) -> dict[str, Any] | None:
@@ -115,8 +125,8 @@ def refusal(  # noqa: PLR0911, PLR0913, PLR0917 - every part of a request, and o
         return NOT_ITS_OWN
     if operation == "heinzel/answer-data-question" and said.get("answer") not in {"once", "no"}:
         return ONLY_THERE
-    if operation == "heinzel/answer-ask" and here is not None and here.lasting(heinzel, str(said.get("ask_id"))):
-        return ONLY_THERE
+    if operation == "heinzel/answer-ask" and said.get("yes") is not False:
+        return ONLY_THERE  # each kind of these questions is about something that stays: a right, a job, a setting
     return None
 
 
@@ -135,9 +145,25 @@ def _press_refused(  # noqa: PLR0913, PLR0917 - every part of a request
     chat, action = query.get("session", ""), query.get("action", "")
     if operation.endswith("/confirm") and not query.get("seen"):
         return ONLY_THERE  # a yes from elsewhere always says what its person saw
-    if here is not None and f"{chat}/{action}" not in set(here.cards(heinzel)):
+    if here is None:
+        return None
+    if (runs := here.cards(heinzel).get(f"{chat}/{action}")) is None:
         return NOT_ITS_OWN
+    if operation.endswith("/confirm") and stays(runs):
+        return ONLY_THERE
     return None
 
 
-__all__ = ["ANSWER", "CARDS", "CHAT", "NOT_ITS_OWN", "ONLY_THERE", "STREAM", "Here", "refusal"]
+__all__ = [
+    "ANSWER",
+    "CARDS",
+    "CHAT",
+    "FOR_ONCE",
+    "HZ_ITSELF",
+    "NOT_ITS_OWN",
+    "ONLY_THERE",
+    "STREAM",
+    "Here",
+    "refusal",
+    "stays",
+]

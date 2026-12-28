@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { api } from "@/api/client";
 import { heardOf, livesThere } from "@/api/there";
 import { base } from "@/test/chat";
+import { ask, heinzelJobs, suggest } from "@/test/jobs";
 import { eventStream, expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import type { Neighbour } from "@/workspaces/workspaces";
@@ -231,6 +232,44 @@ describe("a chat with a Heinzel on another computer", () => {
     expect(chat.queryByRole("button", { name: "Always" })).not.toBeInTheDocument();
     const press = calls.find((call) => path(call) === `${at}/heinzel/answer-data-question`);
     expect(await press?.json()).toMatchObject({ question, answer: "once" });
+  });
+
+  it("offers only a no to what would stay and to a command, and says where the yes is pressed", async () => {
+    const user = userEvent.setup();
+    const { problem: _, ...standing } = heinzelJobs({ asks: [ask(), suggest()] });
+    const card = (id: string, module: string, does: string) => ({
+      ...{ id, tool: "t", module, operation: "o", status: "pending", command: "hz", does, more: "" },
+      ...{ values: [{ name: "What", value: id, own: false }], arguments: {}, shown: "s" },
+    });
+    const { calls } = open({
+      [`${at}/heinzel/session`]: talk(said("m1", 1, "assistant", "I would like to")),
+      [`${at}/heinzel/jobs`]: standing,
+      [`${at}/heinzel/answer-ask`]: standing,
+      [`${at}/system/runner/chat/heinzel-actions`]: [
+        {
+          ...{ id: "chat-9", personal_session_id: nele, context: { kind: "heinzel", ref: nele }, messages: [] },
+          actions: [
+            card("a1", "heinzel", "run a command on this Mac in the background"),
+            card("a2", "tracker", "file a work item"),
+          ],
+        },
+      ],
+    });
+    const chat = await panel();
+    const command = within(await chat.findByRole("region", { name: /wants to run a command/ }));
+    const once = within(await chat.findByRole("region", { name: /wants to file a work item/ }));
+    const access = within(await chat.findByRole("region", { name: "Nele asks for more access" }));
+    const other = within(await chat.findByRole("region", { name: "Kuno" }));
+    for (const one of [command, access, other]) {
+      expect(one.getByText("A yes to this is pressed on birch. Here you can only say no.")).toBeInTheDocument();
+      expect(one.getAllByRole("button").map((button) => button.textContent)).toEqual(["Not now"]);
+    }
+    expect(once.queryByText(/A yes to this is pressed on birch/)).not.toBeInTheDocument();
+    expect(once.getAllByRole("button")).toHaveLength(2);
+    await user.click(access.getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(calls.map(path)).toContain(`${at}/heinzel/answer-ask`));
+    const press = calls.find((call) => path(call) === `${at}/heinzel/answer-ask`);
+    expect(await press?.json()).toMatchObject({ yes: false });
   });
 });
 

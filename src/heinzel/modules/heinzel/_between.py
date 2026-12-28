@@ -202,7 +202,7 @@ class Between(WorkspaceDoors):
             self._keys,
             self.doors,
             opener or Direct(),
-            here=here or Here(cards=lambda _: (), lasting=lambda *_: True),
+            here=here or Here(cards=lambda _: {}),
             lives_here=self.lives_here,
             as_owner=self.as_owner,
             nudge=self.rounds.nudge,

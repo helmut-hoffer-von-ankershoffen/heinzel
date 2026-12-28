@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 import uvicorn
 
-from heinzel import Config, Module
+from heinzel import Config, Kernel, Module
 from heinzel.modules.ai import dummy
 from heinzel.modules.heinzel._this_workspace import name_workspace
 from heinzel.testing import scaled
@@ -124,6 +124,8 @@ class Two:
     script: Script
     connection: str
     heinzel: str
+    home: Kernel
+    """Birch itself, for what no person does by a press: a question or a card of its Heinzel."""
 
     def there(self, path: str) -> str:
         head, _, rest = path.partition("stream/")
@@ -230,11 +232,11 @@ def workspaces_apart(make_kernel, settings, tmp_path, monkeypatch, static: Path 
     try:
         with (
             _served(kernel("larch"), "larch", static=static) as larch,
-            _served(kernel("birch", acme=module), "birch", wire, static) as birch,
+            _served(home := kernel("birch", acme=module), "birch", wire, static) as birch,
         ):
             heinzel = birch.press("new-chat", request_id="new")["session_id"]
             connection = connect(larch, birch)
-            two = Two(larch, birch, wire, script, connection, heinzel)
+            two = Two(larch, birch, wire, script, connection, heinzel, home)
             until(lambda: larch.get("neighbours")["heinzels"])
             assert not larch.get("sessions")["sessions"], "the Heinzel lives at birch only"
             yield two

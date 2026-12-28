@@ -6,11 +6,23 @@ from collections.abc import Iterator
 
 import pytest
 
+from heinzel import CurrentUser
 from heinzel.modules.heinzel._between_keys import Keys, new_key, sign_request
+from heinzel.modules.heinzel._command_card import leave
+from heinzel.modules.heinzel._command_models import Asked
+from heinzel.modules.heinzel._job_day import DayAsk
+from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_limit import ask_day
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, MayRead, NewHeinzel
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_models import HeinzelAppearance
+from heinzel.modules.heinzel._skill_ask import ask_for_skill
+from heinzel.modules.heinzel._skill_models import SkillAsk
 from heinzel.testing import scaled
 from tests.integration._two_workspaces import HERE, AcmeTracker, Two, until, workspaces_apart
 
 pytestmark = pytest.mark.integration
+KINDS = {"access", "heinzel", "day", "skill"}
 
 
 @pytest.fixture
@@ -88,6 +100,57 @@ def test_a_card_is_pressed_here_and_done_there_once(two):
     assert done.json()["actions"][0]["status"] == "done"
     two.larch.http.post(confirm, headers=HERE, params={**press, "seen": card["shown"]})
     assert [event for *_, event in AcmeTracker.events] == [AcmeTracker.events[0][2]], "once"
+
+
+def _asks(two) -> list[dict]:
+    """What the Heinzel at birch asks its person: each about something that stays."""
+    crud, may = two.home.resolve(SessionCrud), [MayRead(data="mail"), MayRead(data="calendar")]
+    job = HeinzelJob(job_id="job-mail", title="Mail", task="Read it.", when=JobWhen(times=["08:00"]))
+    steps = SkillAsk(did="new", name="watering", description="Water the garden", text="Look at the sky first.")
+    with two.home.resolve(CurrentUser).local("web-session"):
+        for access in (Access(may=may), Access()):
+            new = NewHeinzel(name="Mia", role="Reads.", appearance=HeinzelAppearance(), jobs=[job], access=access)
+            JobJournal(crud).ask(two.heinzel, new, by="heinzel")
+        JobJournal(crud).ask(two.heinzel, Access(may=may), by="heinzel")
+        ask_day(crud, two.heinzel, DayAsk(no_limit=True), after_reading=False)
+        ask_for_skill(crud, two.heinzel, steps, why="", turn="turn-1", after_reading=False)
+    return two.get("heinzel/jobs").json()["asks"]
+
+
+def test_what_would_stay_is_not_allowed_from_here(two):
+    asks = _asks(two)
+    assert {each for each in KINDS for ask in asks if ask[each]} == KINDS
+    before = two.birch.get("sessions")["sessions"]
+    for ask in asks:
+        pressed = two.post("heinzel/answer-ask", ask_id=ask["ask_id"], digest=ask["digest"], yes=True)
+        assert pressed.json()["code"] == "only-there", ask
+    assert two.birch.get("sessions")["sessions"] == before, "no new Heinzel is made"
+    stands = two.get("heinzel/jobs").json()
+    assert (stands["access"]["may"], len(stands["asks"])) == ([], len(asks)), "each still waits"
+    for ask in asks:
+        said = two.post("heinzel/answer-ask", ask_id=ask["ask_id"], digest=ask["digest"], yes=False)
+        assert said.status_code == 200, said.text
+    assert two.get("heinzel/jobs").json()["asks"] == [], "a no gives nothing away"
+
+
+def test_a_command_waits_for_a_press_there(two):
+    asked = Asked(name="Look up the tree", command="echo larch > tree.txt", network=True)
+    leave(two.home, two.heinzel, asked)
+
+    def card() -> tuple[dict, dict]:
+        actions = two.there("system/runner/chat/heinzel-actions")
+        [chat] = two.larch.http.get(actions, headers=HERE, params={"durable_session": two.heinzel}).json()
+        return {"session": chat["id"], "action": chat["actions"][0]["id"]}, chat["actions"][0]
+
+    press, waits = card()
+    assert (waits["module"], waits["operation"], waits["status"]) == ("heinzel", "run-command", "pending")
+    for more in ({}, {"again": True}):
+        confirm = two.there("system/runner/chat/confirm")
+        pressed = two.larch.http.post(confirm, headers=HERE, params={**press, "seen": waits["shown"], **more})
+        assert pressed.json()["code"] == "only-there"
+    assert card()[1]["status"] == "pending"
+    assert two.larch.http.post(two.there("system/runner/chat/decline"), headers=HERE, params=press).status_code == 200
+    assert card()[1]["status"] == "declined"
 
 
 def test_what_is_written_while_it_is_away_goes_once_and_in_order(two):

@@ -4,6 +4,7 @@ import { ChevronRight, CircleAlert, CircleCheck, CircleSlash, Undo2 } from "luci
 import { useRef, useState } from "react";
 import { ApiError, api, problem, type SchemaChatAction, type SchemaChatSession } from "@/api/client";
 import { keys } from "@/api/keys";
+import { staysThere, useThere } from "@/api/there";
 import { ActionCard, Values } from "@/chat/ActionCard";
 import { actOf, wishOf } from "@/chat/acts";
 import { cardKey, useSteadyCards } from "@/chat/firstClick";
@@ -175,6 +176,7 @@ type ActionsProps = {
 
 export function HeinzelActions({ sessionId, name, look, refresh, until = refresh, onTell, onSay }: ActionsProps) {
   const client = useQueryClient();
+  const place = useThere(sessionId)?.workspace;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // The text the person asked to be written anew: the one that takes its place gets the focus.
@@ -298,7 +300,14 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
               look={look}
             />
           ) : (
-            <ActionCard key={key} {...card} name={name} look={look} onTell={onTell} />
+            <ActionCard
+              key={key}
+              {...card}
+              name={name}
+              look={look}
+              onTell={onTell}
+              place={staysThere(action.module) ? place : undefined}
+            />
           );
         })}
       </ol>

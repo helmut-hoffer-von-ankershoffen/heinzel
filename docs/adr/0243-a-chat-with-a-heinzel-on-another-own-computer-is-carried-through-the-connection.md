@@ -44,17 +44,27 @@ Larch is where the person sits, birch is where the Heinzel lives.
 4. **At larch only the person's own window or paired device asks**, `/api/there/...`, behind the API's token. A command
    of a Heinzel has no such token.
 5. **A card is answered here and done there**, once. A yes names what was shown (`seen`); birch compares it with the card
-   as it is now. "Always", "for an hour", rights a Heinzel keeps, settings, jobs, undo and files from larch stay at birch.
+   as it is now. "Always", "for an hour", undo and files from larch stay at birch.
+   - **A yes from larch does one thing, once:** reading a kind of data this time, one search or page, an answer to a mail,
+     a work item, a step in the browser, a call of a plugin or a connected server.
+   - **A card of hz itself is pressed at birch:** a command, a setting, an update, a plugin. So are those of any part of
+     hz nobody has decided about.
+   - **Every question a Heinzel stores for its person is about something that stays,** so its yes is pressed at birch:
+     what it may use, another Heinzel, a job, a wake time, what it is there for, a skill, the model of the talk and the
+     money of a day. A new kind of question is refused with them.
+   - A no gives nothing away and can come from larch. The page says where the yes is.
 6. **A message that came this way** says so in its record. Its answer has no commands of
    [0224](0224-a-heinzel-runs-commands-behind-a-fence.md), and nothing given for an hour at birch
    ([0193](0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md)). It does not join an answer that was begun
    at birch.
 7. **When birch is away** what the person wrote waits at larch, in order, and can be taken back. It goes under the id it
    had from the first press on. Birch knows every id, so it counts once, also when only the answer was lost. After 14
-   days it does not go, and larch says so. An answer goes on at birch without anybody who listens.
+   days it does not go, and larch says so. Before each message, and before it asks for the answer, larch looks again
+   whether the message still waits: one taken back while another goes over is not sent. An answer goes on at birch without anybody who listens.
 8. **Off is off at once.** Birch looks at the switch twice a second while an answer goes over, larch at its own. Either
    switch or a cut ends what is open and takes the conversation from the screen. Larch keeps no part of a conversation
-   but the messages that wait, and drops those when its own switch goes off or the connection is cut.
+   but the messages that wait, and drops those when its own switch goes off or the connection is cut. An answer that has
+   not begun after ten minutes counts as birch being away.
 
 ### Consequences
 
@@ -62,6 +72,10 @@ Larch is where the person sits, birch is where the Heinzel lives.
 - Good: without the press at birch the door is a 404.
 - Bad: **whoever controls larch has the person's chats at birch, can press their cards, and reads all that Heinzels there
   may read, while the switch is on.** No check at birch can tell the person from it. The switch says so.
+- Bad: a message from larch is still a message of the person. A Heinzel does on it what it may do on its person's word
+  without a card, such as a new time for its own job. A turn hz begins later by itself, at such a time or for a message of
+  another Heinzel, does not know where the wish came from: it has the commands any such turn has, with no network, in the
+  shared folder.
 - Bad: files can't be added from larch yet, and undo, jobs and settings open at birch only.
 
 ### Confirmation

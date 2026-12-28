@@ -1,16 +1,18 @@
 """A chat with a Heinzel in another workspace: whoever is not that workspace gets nothing in or out (ADR 0243)."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
 from heinzel import CallIdentity, HeinzelError
 from heinzel.kernel.ai._agent_writes import Caller, calling
+from heinzel.modules.heinzel import _between_chats
 from heinzel.modules.heinzel._between_call import NotThereError, Opened
 from heinzel.modules.heinzel._between_chats import Chats
 from heinzel.modules.heinzel._between_keys import CONNECTION, NONCE, SIGNATURE, new_key, seal, sign_answer, sign_request
-from heinzel.modules.heinzel._between_reach import Here, refusal
+from heinzel.modules.heinzel._between_reach import FOR_ONCE, HZ_ITSELF, Here, refusal, stays
 from heinzel.spec._between_chats import AUDIENCE, Errand
 from tests.unit.modules.heinzel_between_support import ALL, Two, invoke, two  # noqa: F401 - the fixture
 
@@ -68,7 +70,7 @@ class Talks:
             larch._keys,
             larch.doors,
             self.post,
-            here=Here(cards=lambda _: (), lasting=lambda *_: True),
+            here=Here(cards=lambda _: {}),
             lives_here=larch.lives_here,
             as_owner=larch.as_owner,
             nudge=lambda: None,
@@ -236,6 +238,63 @@ def test_a_message_waits_and_goes_once_in_its_order(talks):
     assert two.larch.connection.state == "joined"
 
 
+PRESSES = {
+    "taken back": lambda side, connection, last: invoke(
+        side, "kept-message-drop", connection=connection, request_id=last
+    ),
+    "switched off here": lambda side, connection, last: invoke(
+        side, "workspace-chats-show", connection=connection, on=False
+    ),
+}
+
+
+@pytest.mark.parametrize("how", PRESSES)
+@pytest.mark.parametrize("texts", [["First"], ["First", "Second"]])
+def test_a_press_while_the_first_one_goes_over_counts_for_what_comes_after_it(talks, how, texts):
+    larch, connection = talks.two.larch, talks.two.larch.connection
+    opens, talks.post.open = talks.post.open, lambda *_: (_ for _ in ()).throw(NotThereError())
+    for text in texts:
+        talks.says(text, text)
+    talks.post.makes = lambda sign: [sign(0, BEGINS), sign(1, b"{}"), sign(2, b"", last=True)]
+
+    def slow(*request):
+        came = opens(*request)
+        if len(talks.post.asked) == 1:  # birch has the first one
+            PRESSES[how](larch, connection.id, texts[-1])
+        return came
+
+    talks.post.open = slow
+    talks.chats.deliver(connection)
+    went = [json.loads(json.loads(body)["body"]).get("message", "answered") for _, body in talks.post.asked]
+    # The first one is still wanted only where the second one was taken back.
+    assert went == (["First", "answered"] if (how, len(texts)) == ("taken back", 2) else ["First"])
+    assert larch.between.store.kept(connection.id) == []
+
+
+def test_an_answer_that_does_not_begin_is_not_waited_for_without_end(talks, monkeypatch):
+    talks.post.makes = lambda sign: [sign(number, b"") for number in range(50)]
+    monkeypatch.setattr(_between_chats, "BEGINS_WITHIN", 0.0)
+    assert json.loads(talks.ask()[1])["code"] == "away"
+    assert talks.post.closed
+
+
+def test_switched_off_here_nobody_waits_for_the_beginning_of_an_answer(talks, monkeypatch):
+    larch = talks.two.larch
+    opens = talks.post.open
+
+    def pressed(*request):
+        came = opens(*request)
+        invoke(larch, "workspace-chats-show", connection=larch.connection.id, on=False)
+        return came
+
+    talks.post.open = pressed
+    talks.post.makes = lambda sign: [sign(number, b"") for number in range(50)]
+    monkeypatch.setattr(_between_chats, "LOOKS", 0.0)
+    assert talks.says() == (400, "chats-closed")
+    assert talks.post.closed
+    assert larch.between.store.kept(larch.connection.id) == [], "and nothing waits for a door that was shut"
+
+
 def test_what_waited_two_weeks_is_told_and_never_goes(talks):
     connection = talks.two.larch.connection
     opens, talks.post.open = talks.post.open, lambda *_: (_ for _ in ()).throw(NotThereError())
@@ -355,7 +414,7 @@ def test_of_all_that_hz_can_do_only_the_chat_is_reached():
             said, body = {name: pip}, json.dumps({name: pip, "answer": "once"}).encode()
             if refusal(pip, "GET", path, said, b"") is None:
                 reached.add(f"GET {path}")
-            for each in (body, json.dumps({name: pip}).encode()):
+            for each in (body, json.dumps({name: pip}).encode(), json.dumps({name: pip, "yes": False}).encode()):
                 if refusal(pip, "POST", path, {}, each) is None:
                     reached.add(f"POST {path}")
         if refusal(pip, "POST", path, {"session": "c", "action": "a", "seen": "s"}, b"") is None or (
@@ -379,6 +438,8 @@ def test_of_all_that_hz_can_do_only_the_chat_is_reached():
         ("POST", "heinzel/answer-data-question", {}, {"session_id": "PIP", "question": "q", "answer": "always"}),
         ("POST", "heinzel/answer-data-question", {}, {"session_id": "PIP", "question": "q", "answer": "hour"}),
         ("POST", "heinzel/answer-ask", {}, {"session_id": "PIP", "ask_id": "a", "digest": "d", "yes": True}),
+        ("POST", "heinzel/answer-ask", {}, {"session_id": "PIP", "ask_id": "a", "digest": "d", "yes": 0}),
+        ("POST", "heinzel/answer-ask", {}, {"session_id": "PIP", "ask_id": "a", "digest": "d"}),
         ("POST", "system/runner/chat/confirm", {"session": "c", "action": "a"}, {}),
         ("POST", "system/runner/chat/confirm", {"session": "c", "action": "other", "seen": "s"}, {}),
         ("POST", "system/runner/chat/confirm", {"session": "c", "action": "a", "seen": "s", "always": "1"}, {}),
@@ -386,7 +447,29 @@ def test_of_all_that_hz_can_do_only_the_chat_is_reached():
 )
 def test_nothing_slips_through_beside_an_allowed_name(method, path, query, body):
     names = {"PIP": "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", "OTHER": "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW"}
-    here = Here(cards=lambda _: ["c/a"], lasting=lambda *_: True)
+    here = Here(cards=lambda _: {"c/a": "tracker"})
     said = {name: names.get(value, value) for name, value in query.items()}
     sent = json.dumps({name: names.get(str(value), value) for name, value in body.items()}).encode() if body else b""
     assert refusal(names["PIP"], method, path, said, sent, here) is not None
+
+
+def test_a_card_of_hz_itself_is_pressed_where_the_heinzel_lives(two):  # noqa: F811
+    pip, press = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", {"session": "c", "action": "a"}
+
+    def why(what: str, module: str) -> str | None:
+        here = Here(cards=lambda _: {"c/a": module})
+        seen = {"seen": "s"} if what == "confirm" else {}
+        return refusal(pip, "POST", f"system/runner/chat/{what}", press | seen, b"", here)
+
+    hz = {record.qualname for record in two.birch.kernel.modules if record.origin.builtin}
+    assert {module.partition(".")[0] for module in hz} == HZ_ITSELF | {"mail", "tracker"}, "decide about a new one"
+    for module in hz | {""}:
+        assert (why("confirm", module) is None) == (module in FOR_ONCE), module
+        assert why("decline", module) is None, "a no can come from anywhere"
+    assert [stays(module) for module in ("google", "mcp:library")] == [False, False]
+
+
+def test_the_page_offers_a_yes_for_the_same_cards():
+    page = (REPO / "web" / "src" / "api" / "there.ts").read_text(encoding="utf-8")
+    lists = re.findall(r"const (?:FOR_ONCE|HZ_ITSELF) = \[(.*?)\];", page, re.DOTALL)
+    assert [set(re.findall(r'"([^"]+)"', each)) for each in lists] == [FOR_ONCE, HZ_ITSELF]

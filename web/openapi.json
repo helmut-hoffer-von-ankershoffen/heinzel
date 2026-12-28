@@ -57983,7 +57983,7 @@
     },
     "/heinzel/workspace-chats-let": {
       "post": {
-        "description": "Let another workspace of yours open the chats of this one, without a sign-in there; or end that at once.\n\nRaises:\n    HeinzelError: If it isn't your press here, or it is not what you were shown.",
+        "description": "Let another workspace of yours open the chats of this one without a sign-in, or end that.\n\nRaises:\n    HeinzelError: If it isn't your press here, or it is not what you were shown.",
         "operationId": "heinzel_workspace_chats_let",
         "requestBody": {
           "content": {
@@ -58017,7 +58017,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Let another workspace of yours open the chats of this one, without a sign-in there; or end that at once.",
+        "summary": "Let another workspace of yours open the chats of this one without a sign-in, or end that.",
         "tags": [
           "heinzel"
         ]
@@ -58025,7 +58025,7 @@
     },
     "/heinzel/workspace-chats-show": {
       "post": {
-        "description": "Open the chats of another workspace here when it lets you, or not; what still waits for it then never goes.\n\nRaises:\n    HeinzelError: If it isn't your press, or there is no such connection.",
+        "description": "Open the chats of another workspace here, or not; then what waits for it never goes.\n\nRaises:\n    HeinzelError: If it isn't your press, or there is no such connection.",
         "operationId": "heinzel_workspace_chats_show",
         "requestBody": {
           "content": {
@@ -58059,7 +58059,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Open the chats of another workspace here when it lets you, or not; what still waits for it then never goes.",
+        "summary": "Open the chats of another workspace here, or not; then what waits for it never goes.",
         "tags": [
           "heinzel"
         ]

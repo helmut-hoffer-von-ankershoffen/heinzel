@@ -55,6 +55,8 @@ MOST_WHOLE: Final = 64 * 1024 * 1024
 """The most bytes of one answer: a page of a large picture, or a long turn as it is written."""
 LOOKS: Final = 0.5
 """Seconds between two looks whether chats are still open while an answer comes."""
+BEGINS_WITHIN: Final = 600.0
+"""Seconds until an answer has to begin; till then the other side may say that it is still at it."""
 WAITS_AT_MOST: Final = 14 * 86_400.0
 MOST_KEPT: Final = 200
 """Messages that can wait here for one workspace."""
@@ -196,6 +198,10 @@ class Chats(WorkspaceChats):
         now = self._store.connection(connection)
         return now is not None and opens_chats(now, self._store.chats(connection))
 
+    @staticmethod
+    def _shut() -> Came:
+        return _told(HTTPStatus.BAD_REQUEST, "chats-closed", "The chats of this workspace don't open here now")
+
     @override
     def ask(self, connection: str, heinzel: str, method: str, path: str, query: Mapping[str, str], body: bytes) -> Came:
         """Have something done in the chat of a Heinzel that lives in another workspace.
@@ -204,7 +210,7 @@ class Chats(WorkspaceChats):
         """
         to = self._store.connection(connection)
         if to is None or not self._opens(connection):
-            return _told(HTTPStatus.BAD_REQUEST, "chats-closed", "The chats of this workspace don't open here now")
+            return self._shut()
         try:
             does = Does.model_validate(
                 {"heinzel": heinzel, "method": method, "path": path, "query": dict(query), "body": body.decode()}
@@ -225,6 +231,8 @@ class Chats(WorkspaceChats):
         try:
             came = self._send(to, does)
         except NotThereError:
+            if not self._opens(to.id):  # switched off meanwhile: nothing is kept for it either
+                return self._shut()
             self._store.change(to.id, "joined", there=0)
             if says:
                 return self._keep(to, does)
@@ -237,7 +245,8 @@ class Chats(WorkspaceChats):
         """Ask, and bring back the beginning of the answer once it is sure who gives it.
 
         Raises:
-            NotThereError: If nobody answers, or somebody who can't sign for that workspace.
+            NotThereError: If nobody answers, or somebody who can't sign for that workspace, or if the answer doesn't
+                begin in time or before chats are switched off here.
         """
         if (key := self._keys.get(to.id)) is None:
             raise NotThereError
@@ -251,9 +260,16 @@ class Chats(WorkspaceChats):
             if opened.status != HTTPStatus.OK:
                 return self._refused(to, opened, asked.nonce)
             first, last, number = b"", False, 0
+            began = looked = time.monotonic()
             while not first and not last:  # an empty part says that it is still at it
                 first, last = self._part(to, opened, asked.nonce, number)
-                number += 1
+                number, now = number + 1, time.monotonic()
+                if now - began > BEGINS_WITHIN:
+                    raise NotThereError
+                if now - looked >= LOOKS:
+                    looked = now
+                    if not self._opens(to.id):
+                        raise NotThereError
             try:
                 begins = Begins.model_validate_json(first)
             except ValidationError:
@@ -339,6 +355,12 @@ class Chats(WorkspaceChats):
     def _waits(self, connection: str, heinzel: str) -> bool:
         return any(each.heinzel == heinzel and not each.why for each in self._store.kept(connection))
 
+    def _still_waiting(self, connection: str) -> set[str]:
+        """The messages that may go over at this moment; none when chats don't open here."""
+        if not self._opens(connection):
+            return set()
+        return {each.request for each in self._store.kept(connection) if not each.why}
+
     def _keep(self, to: Connection, does: Does) -> Came:
         """Keep a message until that workspace is there."""
         if len(self._store.kept(to.id)) >= MOST_KEPT:
@@ -370,15 +392,15 @@ class Chats(WorkspaceChats):
 
         What follows is answered after that one, as when somebody writes on while an answer comes. A message leaves
         this list only after that workspace said that it has it; when its word was lost it goes again, under its id.
+        The list is looked at again before each one: a press can come while the one before is on its way.
 
         Raises:
             NotThereError: If that workspace is not there.
         """
-        waits = [each for each in self._store.kept(to.id) if not each.why]
-        if not waits or not self._opens(to.id):
-            return
         arrived = dict[str, list[Kept]]()
-        for each in waits:
+        for each in [each for each in self._store.kept(to.id) if not each.why]:
+            if each.request not in self._still_waiting(to.id):
+                continue
             if self._clock() - each.at > WAITS_AT_MOST:
                 self._store.kept_for_nothing(to.id, each.request, TOO_LATE)
                 continue
@@ -390,6 +412,8 @@ class Chats(WorkspaceChats):
             else:
                 self._store.kept_for_nothing(to.id, each.request, said.get("error") or "It was not taken there")
         for heinzel, messages in arrived.items():
+            if self._still_waiting(to.id).isdisjoint(each.request for each in messages):
+                continue  # taken back, or chats were switched off: what arrived only stands there
             begins = json.dumps({"session_id": heinzel, "request_id": messages[0].request})
             answer = self._send(to, Does(heinzel=heinzel, method="POST", path=STREAM + ANSWER, body=begins))
             answer.close()  # it works on without anybody who listens; the chat reads it from the record

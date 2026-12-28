@@ -93,21 +93,15 @@ def _web_of(kernel: Kernel) -> LocalWebRuntime | None:
     return kernel.resolve(LocalWebRuntime) if kernel.provides(LocalWebRuntime) else None
 
 
-def _here(kernel: Kernel, sessions: SessionCrud) -> Here:
+def _here(kernel: Kernel) -> Here:
     """What a press from another workspace is checked against."""
 
-    def cards(heinzel: str) -> list[str]:
+    def cards(heinzel: str) -> dict[str, str]:
         if not kernel.provides(McpChatSessions):
-            return []
-        return [each.card for each in kernel.resolve(McpChatSessions).cards(heinzel)]
+            return {}
+        return {each.card: each.module for each in kernel.resolve(McpChatSessions).cards(heinzel)}
 
-    def lasting(heinzel: str, ask: str) -> bool:
-        from heinzel.modules.heinzel._job_operations import jobs_view  # noqa: PLC0415 - only for a press from elsewhere
-
-        found = next((each for each in jobs_view(sessions, kernel, heinzel).asks if each.ask_id == ask), None)
-        return found is None or found.access is not None or found.skill is not None
-
-    return Here(cards, lasting)
+    return Here(cards)
 
 
 def register_between_operations(module: Module) -> None:
@@ -135,7 +129,7 @@ def register_between_operations(module: Module) -> None:
             notes=lambda: shared_folder(kernel.settings) / NOTES,
             web=lambda: _web_of(kernel),
             crew=NotesCrew(kernel),
-            here=_here(kernel, sessions),
+            here=_here(kernel),
         )
 
     def doors(service: Between) -> WorkspaceDoors:
@@ -287,7 +281,7 @@ def _chatting(module: Module) -> None:
         on: on_or_off,
         shown: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$", description="`shown` of what you saw.")],
     ) -> WorkspaceView:
-        """Let another workspace of yours open the chats of this one, without a sign-in there; or end that at once.
+        """Let another workspace of yours open the chats of this one without a sign-in, or end that.
 
         Raises:
             HeinzelError: If it isn't your press here, or it is not what you were shown.
@@ -297,7 +291,7 @@ def _chatting(module: Module) -> None:
 
     @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
     def workspace_chats_show(service: Between, current: CurrentUser, connection: Which, on: on_or_off) -> WorkspaceView:
-        """Open the chats of another workspace here when it lets you, or not; what still waits for it then never goes.
+        """Open the chats of another workspace here, or not; then what waits for it never goes.
 
         Raises:
             HeinzelError: If it isn't your press, or there is no such connection.

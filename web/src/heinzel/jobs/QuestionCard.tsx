@@ -62,6 +62,8 @@ export type QuestionProps = {
   busy: boolean;
   /** Why the last press did not count, in hz's words. */
   problem?: string | null;
+  /** The other computer it lives on, where the yes is pressed; here there is only the no. */
+  place?: string;
   onAnswer: (yes: boolean, digest: string) => void;
 };
 
@@ -71,6 +73,7 @@ export function QuestionCard({
   look,
   busy,
   problem,
+  place,
   onAnswer,
   asks,
   yes,
@@ -129,8 +132,9 @@ export function QuestionCard({
       )}
       {children}
       {problem && <p role="alert">{problem}</p>}
+      {place && <p>{t("there.pressedThere", { place })}</p>}
       <div className="flex flex-wrap gap-2">
-        {(unable ? [false] : [true, false]).map((answer) => (
+        {(unable || place ? [false] : [true, false]).map((answer) => (
           <Button
             key={String(answer)}
             type="button"
@@ -143,7 +147,7 @@ export function QuestionCard({
             {answer ? yes : no}
           </Button>
         ))}
-        {way}
+        {!place && way}
       </div>
     </section>
   );
