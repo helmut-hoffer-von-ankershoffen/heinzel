@@ -208,10 +208,16 @@ function Choices({ part, look, onLook }: { part: PartId; look: Look; onLook: (lo
     case "build":
       return radios(BUILDS, BUILD_LABEL, look.build, (build) => onLook({ ...look, build }));
     case "beard":
-      return look.age === "baby" ? (
-        <p className="flex min-h-11 items-center text-sm">{t("meet.babyBeard")}</p>
-      ) : (
-        radios(BEARDS, BEARD_LABEL, look.beard ?? bornBeard(look.age), (beard) => onLook({ ...look, beard }))
+      // Both in one place, so the choices are as high for a baby and nothing below them moves.
+      return (
+        <div className="grid *:col-start-1 *:row-start-1">
+          {look.age === "baby" && (
+            <p className="flex min-h-11 items-center self-start text-sm">{t("meet.babyBeard")}</p>
+          )}
+          <div className={cn(look.age === "baby" && "invisible")}>
+            {radios(BEARDS, BEARD_LABEL, look.beard ?? bornBeard(look.age), (beard) => onLook({ ...look, beard }))}
+          </div>
+        </div>
       );
     case "accessories":
       return (

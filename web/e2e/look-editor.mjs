@@ -41,9 +41,9 @@ async function asked(path, body) {
 }
 const saved = () => asked(`/api/heinzel/session?session_id=${session}`);
 /** As it was born, before anybody opens its page: what is pressed is always something new. */
-async function plain() {
+async function plain(age = "grown") {
   const { revision } = await saved();
-  const appearance = { age: "grown", build: "regular" };
+  const appearance = { age, build: "regular" };
   await asked("/api/heinzel/profile", { request_id: crypto.randomUUID(), expected_revision: revision, appearance });
 }
 
@@ -131,6 +131,38 @@ async function walk(browser, width) {
     if (!phone) await shows(head, now, `the chat's head after ${what}`);
     return now;
   };
+  const choose = async (part, ...values) => {
+    await press(
+      editor.getByRole("radiogroup", { name: "What to change" }).getByRole("radio", { name: part, exact: true }),
+    );
+    for (const value of values)
+      await press(editor.getByRole(part === "Extras" ? "checkbox" : "radio", { name: value, exact: true }));
+  };
+  /** Undo stays under the finger: three presses on the spot where it stood first take back three looks. */
+  const backThrice = async (before, what) => {
+    const undo = header.getByRole("button", { name: "Undo", exact: true });
+    await undo.scrollIntoViewIfNeeded();
+    const box = await undo.boundingBox();
+    const spot = [box.x + box.width / 2, box.y + box.height / 2];
+    await picture(`undo-before-${what.replaceAll(" ", "-")}`);
+    for (let count = 0; count < 3; count += 1) {
+      await (phone ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
+      await page.waitForTimeout(300);
+    }
+    const now = await counts(before, 3, `three presses on the spot of Undo after ${what}`, "Back as it was");
+    await picture(`undo-after-${what.replaceAll(" ", "-")}`);
+    return now;
+  };
+  /** The page anew with a Heinzel of this age, the editor open. */
+  const anew = async (age) => {
+    await plain(age);
+    await page.reload();
+    await appTakesInput(page);
+    await toPage(page);
+    await pageRests(page);
+    await open();
+    return saved();
+  };
   try {
     await plain();
     await openAppWithSetupClosed(page, url);
@@ -151,26 +183,28 @@ async function walk(browser, width) {
     }
     await picture("every-part");
     // Quick presses, none of which waits for the one before: each counts, and the last one stays.
-    await press(
-      editor.getByRole("radiogroup", { name: "What to change" }).getByRole("radio", { name: "Hat", exact: true }),
-    );
+    await choose("Hat");
     const quick = ["Rust", "Blue", "Green", "Purple"];
     for (const hat of quick) await press(editor.getByRole("radio", { name: hat, exact: true }));
     now = await counts(now, quick.length, "four quick presses");
     assert.equal(now.appearance.hat, "purple");
-    // Undo stays under the finger: three presses on the spot where it stood first take back three looks.
-    const undo = header.getByRole("button", { name: "Undo", exact: true });
-    await undo.scrollIntoViewIfNeeded();
-    const box = await undo.boundingBox();
-    const spot = [box.x + box.width / 2, box.y + box.height / 2];
-    await picture("undo-before");
-    for (let count = 0; count < 3; count += 1) {
-      await (phone ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
-      await page.waitForTimeout(300);
-    }
-    now = await counts(now, 3, "three presses on the spot of Undo", "Back as it was");
+    now = await backThrice(now, "four quick presses");
     assert.equal(now.appearance.hat, "rust");
-    await picture("undo-after");
+    // The picture is higher or lower with the look, and a baby has no beard to choose: Undo still stays where it was.
+    now = await anew("old");
+    await choose("Hat", "Rust", "Blue");
+    await choose("Extras", "Umbrella");
+    await choose("Hat", "Green");
+    now = await counts(now, 4, "an umbrella among the hats");
+    now = await backThrice(now, "an umbrella among the hats");
+    assert.equal(now.appearance.hat, "rust");
+    assert.equal(inOrder(now.appearance.accessories), "");
+    now = await anew("grown");
+    await choose("Age", "Baby", "Young", "Old");
+    await choose("Beard");
+    now = await counts(now, 3, "three ages");
+    now = await backThrice(now, "three ages with Beard open");
+    assert.equal(now.appearance.age, "grown");
     await press(editor.getByRole("button", { name: "Surprise me" }));
     const surprised = await counts(now, 1, "Surprise me");
     assert.notDeepEqual(surprised.appearance, now.appearance);

@@ -13,6 +13,7 @@ import { type HeinzelMood, knownMood } from "@/heinzel/mood";
 import { surpriseLook } from "@/heinzel/surprise";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
+import { cn } from "@/lib/utils";
 import { HelpsWith } from "./HelpsWith";
 import { BornAndHome } from "./LifeSoFar";
 import { SuggestedLook } from "./SuggestedLook";
@@ -129,7 +130,8 @@ export function Head({
   const face = { look: appearance, state: pose, mood: retired ? undefined : knownMood(mood) };
   return (
     <header className="flex flex-col gap-4">
-      <div className="flex items-start gap-4 sm:gap-6">
+      {/* While the look is changed, as high as the highest figure (old, with an umbrella): what is below stays in its place. */}
+      <div className={cn("flex items-start gap-4 sm:gap-6", part && !retired && "min-h-69")}>
         {retired ? (
           <Figure name={name} {...face} className="w-24 sm:w-36" />
         ) : part ? (

@@ -149,7 +149,10 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
     >
       {/* The chat pane is narrow on every screen: the figure stands beside the choices only where both have room. */}
       <div className="flex flex-col items-center gap-4 @lg:flex-row @lg:items-start">
-        <LookFigure name={shown} look={look} part={part} onPart={setPart} />
+        {/* As high as the highest figure (old, with an umbrella), its feet in place: what is below does not move. */}
+        <div className="flex min-h-69 shrink-0 items-end">
+          <LookFigure name={shown} look={look} part={part} onPart={setPart} />
+        </div>
         <div className="flex w-full min-w-0 flex-1 flex-col gap-4">
           <div className="flex flex-col gap-1">
             <label htmlFor={field} className="text-sm font-medium">
