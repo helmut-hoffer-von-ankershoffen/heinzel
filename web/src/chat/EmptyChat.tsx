@@ -4,6 +4,7 @@
 import { Bell, CalendarDays, ListChecks, type LucideIcon, Mail, PenLine, ShoppingBasket } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { queueDurableSend } from "@/chat/durableDraft";
+import { FacePress } from "@/chat/inside/FacePress";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
@@ -62,12 +63,15 @@ export function EmptyChat({
   name,
   look,
   waits = false,
+  onFace,
 }: {
   sessionId: string;
   name: string;
   look: HeinzelLook;
   /** It can't answer now, which is said above the field: then there is nothing to press here. */
   waits?: boolean;
+  /** Its picture leads to what can be changed about it. */
+  onFace: () => void;
 }) {
   const { examples, role } = useExamples(sessionId);
   return (
@@ -76,7 +80,9 @@ export function EmptyChat({
       data-empty-chat=""
       className="mx-auto flex min-h-[55dvh] w-full max-w-sm flex-col items-center justify-center gap-5 py-4 text-center"
     >
-      <HeinzelAvatar {...look} alive className="h-40 w-28" />
+      <FacePress name={name} onPress={onFace} className="rounded-2xl" pencil="right-0 bottom-0 size-7 [&_svg]:size-4">
+        <HeinzelAvatar {...look} alive className="h-40 w-28 rounded-2xl ring-ring group-hover/face:ring-2" />
+      </FacePress>
       <div className="space-y-1">
         <h3 className="text-xl font-semibold">{waits ? name : t("empty.what")}</h3>
         {role && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{role}</p>}

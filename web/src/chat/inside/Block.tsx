@@ -1,22 +1,39 @@
 // One block of the panel: the question it answers as its heading, then the answer. While it is read, a quiet line; when
 // that fails, one sentence and the press that tries again.
 import { ChevronRight, type LucideIcon } from "lucide-react";
-import { createContext, type ReactNode, useId } from "react";
+import { createContext, type ReactNode, type RefObject, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { NavRow } from "@/components/ui/nav-row";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import type { Part } from "./parts";
 
 /** The id of the block's heading, for a control that the heading already names. */
 export const BlockHeading = createContext("");
 
-export function Block({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
+export function Block({
+  title,
+  heading: box,
+  part,
+  children,
+}: Readonly<{
+  title: string;
+  /** Where a press outside leads to this one: its heading takes the focus, and says which part it is. */
+  heading?: RefObject<HTMLHeadingElement | null>;
+  part?: Part;
+  children: ReactNode;
+}>) {
   const heading = useId();
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-2 border-b border-border px-4 py-4 last:border-b-0">
-      <h3 id={heading} className="text-ui font-semibold">
+      <h2
+        id={heading}
+        ref={box}
+        {...(part && { "data-part": part, "data-focus-quiet": "", tabIndex: -1 })}
+        className="scroll-mt-14 text-ui font-semibold outline-none"
+      >
         {title}
-      </h3>
+      </h2>
       <BlockHeading value={heading}>{children}</BlockHeading>
     </section>
   );

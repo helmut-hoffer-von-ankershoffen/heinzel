@@ -38,7 +38,7 @@ export function HelpsWith({
   const opener = useRef<HTMLButtonElement>(null);
   usePaneFocus({ open: draft !== null, pane, opener, onClose: () => setDraft(null), into: "none" });
   const label = (
-    <span id={id} className="text-sm text-foreground/80 sm:text-base">
+    <span id={id} className="text-sm text-foreground/80 @lg:text-base">
       {t(fixed ? "page.helped" : "page.helps")}
     </span>
   );

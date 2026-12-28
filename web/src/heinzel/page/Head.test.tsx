@@ -1,4 +1,4 @@
-// The top of a Heinzel's page: its look and its name are saved at once and can be taken back; what it helps with is a
+// Who a Heinzel is, in "Customize": its look and its name are saved at once and can be taken back; what it helps with is a
 // sentence one can change.
 import { useQuery } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -53,7 +53,7 @@ function shown({ role = "My day.", jobs = [view()], state = "awake", refused = f
   return { profiles, roles, ...page };
 }
 
-describe("the top of a Heinzel's page", () => {
+describe("who a Heinzel is", () => {
   it("changes a colour at the picture at once, and takes it back", async () => {
     const user = userEvent.setup();
     const { profiles, container } = shown();
@@ -98,7 +98,7 @@ describe("the top of a Heinzel's page", () => {
     await user.click(screen.getByRole("button", { name: "Change the name" }));
     await user.type(screen.getByRole("textbox", { name: "Name" }), "Otto{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("Not saved.");
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Helmi");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Helmi");
   });
 
   it("changes what it helps with", async () => {
@@ -117,12 +117,6 @@ describe("the top of a Heinzel's page", () => {
     shown({ role: "", jobs: [] });
     expect(screen.queryByRole("button", { name: /helps with/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.getByText("Your Heinzel: a little helper that works for you.")).toBeVisible();
-  });
-
-  it("changes nothing of a retired one", () => {
-    shown({ state: "retired" });
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.getByText("Your Heinzel, retired: Helmi does nothing any more.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Helmi" })).toBeVisible();
   });
 });

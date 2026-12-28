@@ -539,7 +539,7 @@ class HeinzelSettings(ModuleSettings):
         allow_inf_nan=False,
         title="Most per day for a Heinzel's jobs",
         description="The most the jobs of one Heinzel may use in a day in US dollars at list prices, on a plan too, "
-        "unless you choose another amount on its page. "
+        "unless you choose another amount inside it, under Customize. "
         "Then none of them starts by itself until tomorrow, or until you raise this. One that has begun is finished, "
         "so a day may pass this a little; Try it now still works.",
         json_schema_extra={"x-unit": "usd", "x-live": True},  # read again before every run

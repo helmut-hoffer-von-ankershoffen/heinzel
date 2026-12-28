@@ -201,15 +201,15 @@ Ask your own Heinzel what is open for you, what came by mail, or tell it to file
 calendar, mail or documents for the first time, a card in the app's chat asks you: *For an hour*, *Always* or *No*. *For an hour* covers only reading, only in this chat, and ends by itself or when you say "stop reading my mail". It says what the Heinzel
 then sees and which AI gets the text. Only your press on the card counts, never a sentence in the chat, and without it
 nothing is read. A Heinzel that works on a schedule reads what *Always* covers and says what it had to leave out. Once
-it has read there, it uses nothing that could pass your data on, such as web pages, and its page tells you when it left
-such a step out. Without an *Always*, its scheduled work is told no answer that may repeat your data and goes on as
+it has read there, it uses nothing that could pass your data on, such as web pages, and "Inside NAME" tells you, under Customize, when it
+left such a step out. Without an *Always*, its scheduled work is told no answer that may repeat your data and goes on as
 before; what you wrote yourself it still hears, quotes included. The same holds in the chat you connected: there it can't
 go back to such an answer and says so.
 
 A yes to read covers no change: a work item is filed only when you press *File the work item* on the card that shows its full text.
 
-The Heinzel's page lists what it may always read, since when, and takes it back, also while it is answering. From the
-CLI:
+"Inside NAME" lists under Customize what it may always read, since when, and takes it back, also while it is answering.
+From the CLI:
 
 ```bash
 hz heinzel data-rights <session-id>
@@ -229,14 +229,20 @@ a bit down when some of its work failed, a bit restless when a question has been
 happened, a bit bored when that goes on for a whole day, and asleep in the quiet hours when nothing is due. When
 much was to do, all of it got done and you took a suggestion or said thank you, it is overjoyed. hz works this out from
 what really happened, and it fades within two days. Say "cheer up" and it may move one step, no further than that. Its
-face shows it in the list, in the chat and on its page, with the word beside it. A mood changes nothing about its work
+face shows it in the list, in the chat and in "Inside NAME", with the word beside it. A mood changes nothing about its work
 and asks nothing of you ([why](adr/0221-a-heinzel-has-a-mood-made-of-what-happened-to-it.md)).
 
 It also senses where it lives: when it was born, its Mac and how busy that is, how many others live there, your name,
 role and team, the device you write from, and the weather if a plugin tells it. It hears of these with your message, and
-only what is different; it brings them up when they matter or when you ask. To read exactly what it hears, open "Look
-inside", then "What Helmi hears of its surroundings"
+only what is different; it brings them up when they matter or when you ask. To read exactly what it hears, press "Look
+inside" above the chat, then the line under "What Helmi senses", then "Word for word, as its AI reads it"
 ([why](adr/0229-a-heinzel-senses-its-surroundings.md)).
+
+**Look inside it.** "Look inside" above the chat opens "Inside NAME" at the right of it, and it goes along while you
+talk. *Now* says what it does, how full its room is and what your next question costs; *Done* what it did; *Crew* whom it
+talks with; *Customize* is where you change its name, its look, what it does by itself and what it works with. A press on
+its picture opens Customize. "Make it large" puts the same view in the place of the page, and "Put it beside the chat"
+brings it back ([why](adr/0242-everything-about-a-heinzel-can-be-seen-in-one-place.md)).
 
 ### 13. Schedule a check-in
 
@@ -274,9 +280,9 @@ later. "New Heinzel" opens the same box for another one, and nothing is made bef
 A card shows the new Heinzel: its name and look, what it is there for, when it works, how it tells you, and what it may
 use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
 
-A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page under
-"What Helmi does by itself": press the time and pick another one, or switch the job off and on. That counts at once. A
-new Heinzel's page has three examples; a press on one sets it up, and Undo takes it back. What it is there for counts at
+A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or in "Inside
+Helmi", under Customize: press its picture beside the chat, then the time and pick another one, or switch the job off and on. That counts at once. A
+new Heinzel has three examples there; a press on one sets it up, and Undo takes it back. What it is there for counts at
 once too: "from now on answer me in German" holds for every answer and every run.
 
 You can say it to any other Heinzel too: "Anton should only come every two hours, and never at night". A card shows how
@@ -288,7 +294,7 @@ what the Heinzel told you there, a change is a card with the old words beside th
 counts at once: "make it 06:30". A link that opens a chat with a text counts as a stranger's words, for anybody can write
 one. While you are not there, a Heinzel changes nothing, not even its own job.
 
-**Every change can be undone.** "History" on its page lists what you or the Heinzel changed about its jobs, what it is
+**Every change can be undone.** "History", under Done in "Inside NAME", lists what you or the Heinzel changed about its jobs, what it is
 there for, its name and its look: when, who, why, before and after. Undo stands beside each one, and below the answer in
 its chat. It brings back only what that change made different. If later changes of the same thing would go too, hz names
 them first and says how it is then. Undo never gives back what a Heinzel may use.
@@ -296,7 +302,7 @@ them first and says how it is then. Undo never gives back what a Heinzel may use
 If you and the Heinzel write the same words at the same time, the later text is not saved. hz shows both, and one more
 press puts yours in place.
 
-**What it may use** is a list of its own, and empty at first; its page says it in one sentence. A Heinzel asks when it needs more, and only your press in
+**What it may use** is a list of its own, and empty at first; one sentence under Customize says it. A Heinzel asks when it needs more, and only your press in
 the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents and a folder to
 work in follow. You can take all of it back at any time. For a brief in the morning, say:
 
@@ -318,7 +324,7 @@ a tool would send elsewhere, such as to a channel, stands on the same kind of ca
 send from.
 
 **Tools** are the other thing it can use: those of hz itself, of each plugin, and of the MCP servers you set up in Claude
-Code or Claude Desktop, switched on from Codex, or added by their address. You name the place, not each tool, and its page lists what there is here. For a book you wait
+Code or Claude Desktop, switched on from Codex, or added by their address. You name the place, not each tool, and Customize lists what there is here. For a book you wait
 for, say:
 
 > Look every morning whether the town library has "Emma" on the shelf. If it has, get the reservation ready for me.

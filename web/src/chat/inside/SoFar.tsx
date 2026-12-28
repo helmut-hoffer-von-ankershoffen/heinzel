@@ -13,10 +13,12 @@ function costOf({ answers, unpriced, cost_usd: cost, covered_usd: covered }: Sch
 }
 
 export function SoFar({
+  name,
   soFar,
   costs,
   pays,
 }: Readonly<{
+  name: string;
   soFar: SchemaChatInside["so_far"];
   costs: SchemaSessionSnapshot["costs"] | undefined;
   pays: Pays;
@@ -38,13 +40,21 @@ export function SoFar({
     rows.push([t("inside.far.month"), most ? t("inside.far.of", { spent: month, most: dollars(most) }) : month]);
   }
   return (
-    <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] gap-x-4 gap-y-1.5 text-sm">
-      {rows.map(([name, value]) => (
-        <div key={name} className="contents">
-          <dt className="text-muted-foreground">{name}</dt>
-          <dd className="text-right tabular-nums">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] gap-x-4 gap-y-1.5 text-sm">
+        {rows.map(([name, value]) => (
+          <div key={name} className="contents">
+            <dt className="text-muted-foreground">{name}</dt>
+            <dd className="text-right tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {costs && pays === "use" && (
+        <p className="text-xs text-muted-foreground">
+          {t("inside.ai.most", { most: dollars(costs.message_max_usd) })}{" "}
+          {t("inside.ai.month", { spent: cents(costs.spent_usd ?? 0), most: dollars(costs.session_max_usd), name })}
+        </p>
+      )}
+    </>
   );
 }

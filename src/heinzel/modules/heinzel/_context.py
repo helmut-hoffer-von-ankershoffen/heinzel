@@ -360,7 +360,7 @@ def context_of(
         questions_left=max(0, int((room_tokens - in_talk) / each)) if each else None,
         next_usd=_price(choice, max(0, used - fresh), fresh) if warm else cold,
         next_usd_cold=cold,
-        cached_until=until if warm else None,
+        cached_until=until,
         summed_up_at=next((e.ts for e in reversed(events) if in_use(e)), None) if summary is not None else None,
         summed_up=summary.messages if summary is not None else 0,
         summed_up_to=summary.through if summary is not None else 0,

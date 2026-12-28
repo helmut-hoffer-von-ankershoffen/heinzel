@@ -90,7 +90,7 @@ def test_the_first_answer_of_a_day_hears_all_of_it() -> None:
     assert said["made_by"] == "your person, in the chat of Nele"
     assert said["lives_on"] == {"computer": "larch", "kind": "Mac mini, Apple M5, 16 GB memory, macOS 27.2"}
     assert said["load"] == "calm (3.0 on 10 cores)"
-    assert said["heinzels"] == {"here_with_you": 4, "elsewhere_as_last_heard": {"birch": 2}}
+    assert said["heinzels"] == {"others_here": 3, "elsewhere_as_last_heard": {"birch": 2}}
     assert "used_today" not in said  # it would be wrong at the next question, and the line stays
     itself = sensed(crud(), "hz-helmi", [event("profile.updated", BORN), asks()])
     assert itself["used_today"] == {"tokens": 1200, "minutes_at_work": 0.0}
@@ -342,7 +342,7 @@ def test_what_was_once_said_stays_in_the_talk_letter_for_letter(  # the AI finds
         assert now[: len(before)] == before
         # Its answer, the new question, what is new, and the question's language.
         assert not before or len(now) == len(before) + 4
-        assert f'\\"here_with_you\\": {number}' in now[-2]
+        assert f'\\"others_here\\": {number - 1}' in now[-2]
         before = now
 
 

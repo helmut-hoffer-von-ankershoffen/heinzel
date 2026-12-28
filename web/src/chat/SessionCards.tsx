@@ -395,7 +395,7 @@ export function SessionCards({ chat }: { chat: DurableChat }) {
               </PaneAction>
             </p>
           )}
-          {/* Pause and resume are on the Heinzel's page (Pause or retire); only a proposal is reviewed here. */}
+          {/* Pause and resume are inside the Heinzel, under "Customize"; only a proposal is reviewed here. */}
           {query.data.schedule?.status === "proposed" &&
           !scheduleApprovalNeedsAttention &&
           uncertainApprovalActions.length === 0 ? (

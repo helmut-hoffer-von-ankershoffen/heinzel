@@ -1,4 +1,4 @@
-// Pause, resume, retire and restore on the Heinzel's page (canvas boards Profile and Lifecycle, trust rules of
+// Pause, resume, retire and restore inside the Heinzel (canvas boards Profile and Lifecycle, trust rules of
 // FEASIBILITY 3). Pause narrows what the Heinzel does: it happens at once and offers Undo. Resume (and so Undo of a
 // pause) widens it again: it opens the whole item first, and its one confirming press is the approval that hz checks
 // with its own proof (`propose-schedule-control`, then the runner chat's confirm), never a call behind the person's
@@ -155,7 +155,13 @@ function ResumeDialog({
   );
 }
 
-export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
+/**
+ * One `part` of it, for they stand in different places: `checkIn` where a check-in runs or is paused, `retire` last of
+ * all that can be changed, and `restore` for a retired one, above what it did and at the foot of its chat.
+ */
+export type LifecyclePart = "checkIn" | "retire" | "restore";
+
+export function LifecycleSection({ snapshot, part }: { snapshot: Snapshot; part: LifecyclePart }) {
   const client = useQueryClient();
   const heading = useId();
   const { session_id: sessionId, name, schedule } = snapshot;
@@ -214,27 +220,28 @@ export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
     opener.current = event.currentTarget;
     setDialog(which);
   };
-  const line = retired
-    ? t("page.lifecycle.retired", { name })
-    : uncertain && schedule?.status === "paused"
-      ? t("page.resumeUncertain")
-      : schedule?.status === "active"
-        ? t("page.lifecycle.on")
-        : schedule?.status === "paused"
-          ? pausedHere
-            ? t("page.pausedNow", { name })
-            : t("page.lifecycle.paused")
-          : t("page.lifecycle.noSchedule", { name });
+  const [active, paused] = [schedule?.status === "active", schedule?.status === "paused"];
+  const line =
+    part === "restore"
+      ? t("page.lifecycle.retired", { name })
+      : part === "retire"
+        ? t("page.lifecycle.retire", { name })
+        : paused
+          ? t(uncertain ? "page.resumeUncertain" : "page.lifecycle.paused", { name })
+          : t("page.lifecycle.on", { name });
+  if (retired !== (part === "restore") || (part === "checkIn" && !active && !paused)) return null;
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-2">
       <h2 id={heading} className="sr-only">
-        {t("page.lifecycle")}
+        {t(part === "checkIn" ? "page.lifecycle.checkIn" : part === "retire" ? "page.lifecycle" : "page.restore", {
+          name,
+        })}
       </h2>
       <p ref={status} tabIndex={-1} role="status" className="text-sm outline-none">
         {line}
       </p>
       <div className="flex flex-wrap gap-2">
-        {!retired && schedule?.status === "active" && (
+        {part === "checkIn" && active && schedule && (
           <Button
             type="button"
             variant="outline"
@@ -246,18 +253,19 @@ export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
             {t("page.pause")}
           </Button>
         )}
-        {!retired && !uncertain && schedule?.status === "paused" && (
+        {part === "checkIn" && paused && !uncertain && (
           <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={open("resume")}>
             {pausedHere ? <Undo2 aria-hidden /> : <Play aria-hidden />}
             {pausedHere ? t("page.undo") : t("page.resume")}
           </Button>
         )}
-        {retired ? (
+        {part === "restore" && (
           <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={open("restore")}>
             <ArchiveRestore aria-hidden />
             {t("page.restore", { name })}
           </Button>
-        ) : (
+        )}
+        {part === "retire" && (
           <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={open("retire")}>
             <Archive aria-hidden />
             {t("page.retire", { name })}

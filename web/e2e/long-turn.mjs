@@ -7,8 +7,9 @@ import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
 import {
   heinzelComposer,
+  lookInside,
   openAppWithSetupClosed,
-  openInside,
+  openCheckIn,
   openOrCreateHeinzel,
   reportJourneyFailure,
 } from "./chat-ready.mjs";
@@ -170,12 +171,12 @@ async function journey(page, width) {
   await chat.getByRole("complementary", { name: /^Inside / }).waitFor();
   await picture("menu");
   await chat.getByRole("button", { name: "Look inside", exact: true }).click();
-  await openInside(page, "Everything it did here");
-  const log = chat.getByRole("region", { name: "What the tools did" });
-  await log.getByText(/^For “All thirty letters are read\. Two of them wait…” · 20 events$/).waitFor();
+  // Every call it ever made stands under "Done", with the search that finds it.
+  const inside = await lookInside(page, "Done");
+  await inside.getByRole("region", { name: "Tool calls", exact: true }).getByRole("listitem").first().waitFor();
   await picture("log");
   await page.keyboard.press("Escape");
-  await openInside(page, "Check in every five minutes");
+  await openCheckIn(page);
   const checkIn = chat.getByRole("region", { name: "Five-minute check-in" });
   assert.ok(await checkIn.getByRole("button", { name: "Propose check-in schedule" }).isVisible());
   await picture("check-in");

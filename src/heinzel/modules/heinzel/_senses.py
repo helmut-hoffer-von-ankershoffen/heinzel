@@ -113,7 +113,7 @@ class Sheet:
     computer: str = ""
     mac: str = ""
     here: int | None = None
-    """How many Heinzels live in this workspace."""
+    """How many Heinzels live in this workspace, the one that hears it among them."""
     elsewhere: Mapping[str, int] = field(default_factory=dict[str, int])
     """How many live in each other workspace, as far as this one has heard."""
     made_by: Mapping[str, str] = field(default_factory=dict[str, str])
@@ -345,7 +345,8 @@ def _moving(sheet: Sheet | None, session: str, events: Sequence[SessionEvent], m
     if sheet is not None:
         if sheet.here is not None:
             elsewhere = {"elsewhere_as_last_heard": dict(sheet.elsewhere)} if sheet.elsewhere else {}
-            told["heinzels"] = {"here_with_you": sheet.here, **elsewhere}
+            others = max(0, sheet.here - 1)  # it is one of them itself, and no company to itself
+            told["heinzels"] = {"others_here": others, **elsewhere}
         told |= {"outside": dict(sheet.outside), "limit": sheet.limits.get(session)}
         told["net"] = None if sheet.net else "away"
     return {what: said for what, said in told.items() if said} | _person(sheet, events, message)

@@ -49,7 +49,7 @@ describe("what comes when", () => {
     const other = view({ job: { ...DAILY, job_id: "job-2", title: "Dinners" }, last_run: null });
     const now = heinzelJobs({ session_id: sessionId, jobs: [on(), other], zone: "Europe/Berlin" });
     mockApi({ "/api/heinzel/jobs": now, "/api/heinzel/job-runs": [] });
-    renderPage(<Timetable sessionId={sessionId} name="Helmi" jobs={now} />, `/heinzel/${sessionId}?open=job-2`);
+    renderPage(<Timetable sessionId={sessionId} name="Helmi" jobs={now} wanted="job-2" />);
     expect(screen.getByRole("button", { name: /^Dinners/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: new RegExp(`^${DAILY.title}`) })).toHaveAttribute(
       "aria-expanded",
@@ -124,8 +124,10 @@ describe("what comes when", () => {
   it("takes one written by hand, and nothing without words", async () => {
     const user = userEvent.setup();
     const { sent } = shown([]);
-    expect(await screen.findByText("Nothing yet. Helmi only answers when you write.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add with a form" }));
+    expect(
+      await screen.findByText("Nothing yet. Helmi only answers when you write. Try one, or tell Helmi in the chat:"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add one" }));
     await user.click(screen.getByRole("button", { name: "Switch it on" }));
     expect(sent).toHaveLength(0);
     await user.type(screen.getByRole("textbox", { name: "What should Helmi do?" }), "Water the plants");

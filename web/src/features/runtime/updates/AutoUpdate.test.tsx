@@ -111,6 +111,14 @@ describe("automatic updates", () => {
     expect(card).not.toHaveClass("right-4");
   });
 
+  it("says nothing after an update that worked: the version in the status bar does", async () => {
+    const message = "hz is up to date: 1.0.0, updated automatically.";
+    const { calls } = show({ "/api/auto-update": { ...base, phase: "idle", seconds_left: null, message } });
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("shows one plain message after a failure until it is read", async () => {
     const message = "The automatic update didn't work, so hz 1.0.0 keeps running as before.";
     const { calls } = show({

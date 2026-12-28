@@ -6,7 +6,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { base } from "@/test/chat";
 import { dataRights } from "@/test/dataRights";
-import { lookInside } from "@/test/lookInside";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -172,12 +171,12 @@ describe("stopping an answer", () => {
     const panel = await chat();
     await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());
     await user.type(panel.getByLabelText("Message Helmi"), "Sort my week");
-    await lookInside("Everything it did here");
+    await user.click(await panel.findByRole("button", { name: /what Helmi answers with$/ }));
     // The answer begins behind the open pane, as when a Shortcut sends the text (ADR 0170).
     (panel.getByLabelText("Message Helmi").closest("form") as HTMLFormElement).requestSubmit();
     await waitFor(() => expect(panel.getByRole("button", { name: "Stop", hidden: true })).toBeEnabled());
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(panel.queryByRole("region", { name: "What the tools did" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "What Helmi answers with" })).toBeNull());
     expect(stops).toEqual([]);
     await user.keyboard("{Escape}");
     await ending("Stopped by you");

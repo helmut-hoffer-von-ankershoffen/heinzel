@@ -41,7 +41,7 @@ it("asks for access with what is new, and one press allows exactly this text", a
     "Reads your calendars",
     "Only reads, changes and deletes nothing",
     "The text of your calendars goes to the AI it uses",
-    "Each time Pip works for you, until you take it back: on Pip's page, under “Pip may look at”",
+    "Each time Pip works for you, until you take it back: inside Pip, under Customize",
   ]);
   expect(screen.queryByText("New")).toBeNull();
   await userEvent.click(yes);
