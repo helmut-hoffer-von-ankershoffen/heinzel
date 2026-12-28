@@ -66,7 +66,7 @@ export function Noted({ version, writing }: Readonly<{ version: string; writing:
           {moved && !open && <span role="status">{t("mine.noted.moved")} </span>}
           {heinzels === 1 ? t("mine.noted1", { things }) : t("mine.noted", { count: heinzels, things })}
         </p>
-        <Button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <Button data-pane-action type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           {t("mine.noted.look")}
         </Button>
       </div>
@@ -100,6 +100,7 @@ export function Noted({ version, writing }: Readonly<{ version: string; writing:
         {writing && <p className="text-muted-foreground">{t("mine.noted.first")}</p>}
         <div className="flex flex-wrap gap-2">
           <Button
+            data-pane-action
             type="button"
             variant="solid"
             disabled={chosen.length === 0 || writing || move.isPending}
@@ -115,6 +116,7 @@ export function Noted({ version, writing }: Readonly<{ version: string; writing:
             {t("mine.noted.move")}
           </Button>
           <Button
+            data-pane-action
             type="button"
             onClick={() => {
               putAwayNow(lines);
