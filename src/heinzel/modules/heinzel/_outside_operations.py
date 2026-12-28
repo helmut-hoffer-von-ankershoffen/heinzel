@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_ask",
     "heinzel.modules.heinzel._outside_desk",
     "heinzel.modules.heinzel._outside_journal",
+    "heinzel.modules.heinzel._outside_room",
     "heinzel.modules.heinzel._outside_runs",
     "heinzel.modules.heinzel._outside_shell",
     "heinzel.modules.heinzel._outside_switch",
@@ -26,6 +27,7 @@ from heinzel.modules.heinzel._outside_agents import OutsideAgents
 from heinzel.modules.heinzel._outside_ask import take_away
 from heinzel.modules.heinzel._outside_desk import OutsideDesk
 from heinzel.modules.heinzel._outside_journal import OutsideJournal
+from heinzel.modules.heinzel._outside_room import OutsideRoom
 from heinzel.modules.heinzel._outside_runs import OutsideTasks
 from heinzel.modules.heinzel._outside_shell import register_outside_shell
 from heinzel.modules.heinzel._outside_switch import lets_in
@@ -35,6 +37,7 @@ from heinzel.services.core import _jobs_changed
 from heinzel.services.core._held_work import WORK
 from heinzel.services.session._outside_crew import NOT_THERE, OutsideCrew, open_line
 from heinzel.services.session._outside_tasks import Agent, Find, Give, Look, Say, Stop
+from heinzel.spec._outside_cards import OutsideCards
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
@@ -133,6 +136,7 @@ def register_outside_operations(module: Module) -> None:
     """Declare who answers outside agents, and who picks up their tasks."""
     module.service(OutsideTasks, _tasks)
     module.service(OutsideCrew, _crew)
+    module.service(OutsideCards, OutsideRoom)
     register_outside_shell(module)
 
     def listed(service: SessionCrud) -> OutsideAgentList:

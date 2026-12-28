@@ -20,6 +20,7 @@ from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._outside_agent_models import Decided, LastSeen, OutsideAgent, SeenAgent
 from heinzel.services.core._durable_state import load
 from heinzel.services.core._private_control import private_lock, private_write
+from heinzel.services.session._outside_names import as_now
 from heinzel.services.session._outside_tasks import Agent
 
 if TYPE_CHECKING:
@@ -130,7 +131,12 @@ class OutsideAgents:
 
     def seen(self) -> dict[str, SeenAgent]:
         """Each agent that ever called, with its last call."""
-        return load(self._file, "the list of outside agents", LastSeen.model_validate_json, LastSeen).agents
+        kept = load(self._file, "the list of outside agents", LastSeen.model_validate_json, LastSeen).agents
+        found = dict[str, SeenAgent]()
+        for before, each in sorted(kept.items(), key=lambda one: one[1].at):  # the last call of a name counts
+            key, name = as_now(before, each.name)
+            found[key] = each.model_copy(update={"name": name})
+        return found
 
     def note(self, agent: Agent, now: datetime) -> None:
         """Write down that it is here; a call right after the last one is no news."""
@@ -174,8 +180,9 @@ class OutsideAgents:
 def _apply(found: dict[str, Told], event: SessionEvent) -> None:
     """Let one more decision count; one of a later hz is passed over."""
     data = cast("dict[str, Any]", event.data)
-    told = found.setdefault(str(data.get("agent", "")), Told())
-    told.name = str(data.get("name") or told.name)
+    key, name = as_now(str(data.get("agent", "")), str(data.get("name") or ""))
+    told = found.setdefault(key, Told())
+    told.name = name or told.name
     if event.kind == HEARS:
         kind, company = str(data["kind"]), str(data["company"])
         told.hears[kind, company] = Decided(

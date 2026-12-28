@@ -195,7 +195,7 @@ it, which you can undo. What it does at that moment is stopped first, its comman
 about it in other chats stays in them, and so does what it and other Heinzels or outside agents wrote to each other. A
 task from outside that is still open is stopped, and nothing more of its answers goes out. A copy of its page on
 another Mac of yours goes as soon as hz reaches that Mac. hz keeps a line that a Heinzel was deleted, without its name:
-its number, the time, and what it cost. Messages it already
+its number, the time, and what it cost; `hz ai usage` counts that under "deleted Heinzels". Messages it already
 sent, notifications your system already showed, drafts it placed in documents and your backups stay as they are. Only
 you can do this, in the app: no Heinzel, no job and no command has it. A program that runs as your user with a shell,
 such as a coding agent, can still reach what the app reaches. Parts of hz that run meanwhile may hold some of its words

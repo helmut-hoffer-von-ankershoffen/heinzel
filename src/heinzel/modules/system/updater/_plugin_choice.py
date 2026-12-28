@@ -34,6 +34,8 @@ class PluginChoice(PluginReleases):
 
     _installation: Installation
     _followed: list[str]
+    _bare: list[str]
+    _unread_why: dict[str, str]
     _pinned_out: list[str]
     _unread: list[str]
     _requires: Callable[[str], list[str]]
@@ -112,7 +114,14 @@ class PluginChoice(PluginReleases):
         held += [f"{n} {release.version} waits: {UNRELEASED}." for n, release in found.items() if _unreleased(release)]
         ask = getattr(old_enough, "ask_withdrawn", False)
         withdrawn = [name for name in order if ask and name in self._gone and self._gone[name]()]
-        return PluginNews({name: chosen[name] for name in order}, [*held, *why.values()], followed, withdrawn)
+        return PluginNews(
+            {name: chosen[name] for name in order},
+            [*held, *why.values()],
+            followed,
+            withdrawn,
+            self._bare,
+            self._unread_why,
+        )
 
     def _ready(
         self,
