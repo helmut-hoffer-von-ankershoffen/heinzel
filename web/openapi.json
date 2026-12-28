@@ -31414,19 +31414,6 @@
             "description": "Why the turn of this reply ended before its work was finished; absent when it finished.",
             "title": "Ending"
           },
-          "first_word_seconds": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How long after that turn began the first word of this reply was there; absent where nobody saw it being written, and where none was recorded.",
-            "title": "First Word Seconds"
-          },
           "heard_in": {
             "anyOf": [
               {
@@ -31438,19 +31425,6 @@
             ],
             "description": "The turn that took this message in while it worked, for the short reply that says so; its answer is the answer to the message.",
             "title": "Heard In"
-          },
-          "hz_version": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The hz that ran the turn of this reply; absent for other messages and where none was recorded.",
-            "title": "Hz Version"
           },
           "id": {
             "description": "The stable message id; accepted user messages retain their request id.",

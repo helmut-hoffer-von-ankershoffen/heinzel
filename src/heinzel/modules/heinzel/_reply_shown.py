@@ -8,7 +8,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 import logging
-import time
 from dataclasses import dataclass, field
 
 from pydantic_ai.capabilities import AbstractCapability
@@ -26,8 +25,6 @@ class ReplyShown(AbstractCapability[TurnDeps]):
 
     emit: Emit
     _sent: str = field(default="", init=False)
-    first_at: float | None = field(default=None, init=False)
-    """When the first word of what stands there came, on the clock that only runs forward; None while nothing does."""
 
     @property
     def text(self) -> str:
@@ -43,8 +40,6 @@ class ReplyShown(AbstractCapability[TurnDeps]):
             if text and text.startswith(self._sent)
             else {"text": text, "replace": True}
         )
-        if not self._sent or not text:
-            self.first_at = time.monotonic() if text else None
         self._sent = text
         try:
             self.emit("text", data)

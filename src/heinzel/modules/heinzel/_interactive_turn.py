@@ -45,7 +45,6 @@ __lazy_modules__ = [
 import contextlib
 import hashlib
 import json
-import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -58,7 +57,6 @@ from pydantic import JsonValue
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models import Model
 
-import heinzel
 from heinzel import ConfiguredApiAccess, CurrentUser, HeinzelError, Kernel
 from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._answer_said import answer_of
@@ -118,7 +116,7 @@ from heinzel.modules.heinzel._turn_records import TurnRecords
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
 from heinzel.modules.heinzel._turn_talk import HOW, Prompt, in_front, line, moment_said
-from heinzel.modules.heinzel._turn_tracked import begins_on, first_word
+from heinzel.modules.heinzel._turn_tracked import begins_on
 from heinzel.modules.heinzel._turn_use import TurnMeter, paid_by, price_of
 from heinzel.modules.heinzel._turn_words import steps_of
 from heinzel.modules.heinzel._web_tools import WebTools
@@ -393,7 +391,6 @@ class InteractiveTurn(TurnRecords):
                             **begins_on(backend_binding, job=job is not None),
                         },
                     )
-            began = time.monotonic()
 
             job_tools = (
                 job.tools
@@ -598,8 +595,6 @@ class InteractiveTurn(TurnRecords):
                 backend_binding=backend_binding,
                 # This meter knows only what came after a restart, and part of a price is no price.
                 **(price_of(meter, backend_binding) if again is None else {}),
-                hz_version=heinzel.__version__,
-                first_word_seconds=first_word(capabilities, began) if again is None else None,
                 **end,
             )
             self._check_owner()

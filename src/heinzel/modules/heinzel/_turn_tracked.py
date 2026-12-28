@@ -12,7 +12,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._reply_shown",
     "heinzel.modules.heinzel._runs_on",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_words",
@@ -20,7 +19,7 @@ __lazy_modules__ = [
 
 import threading
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import pairwise
@@ -31,7 +30,6 @@ from pydantic import Field, JsonValue, ValidationError
 import heinzel
 from heinzel import HeinzelError, SessionEvent
 from heinzel.kernel import Effort
-from heinzel.modules.heinzel._reply_shown import ReplyShown
 from heinzel.modules.heinzel._runs_on import another
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_words import steps_of
@@ -122,13 +120,6 @@ def helper_on(runs: "RunsOn") -> dict[str, JsonValue]:
     }
 
 
-def first_word(capabilities: Iterable[object], began: float) -> float | None:
-    """How long after `began` the first word of the answer on the screen came; None where nobody saw it written."""
-    shown = (each.first_at for each in capabilities if isinstance(each, ReplyShown))
-    at = next((moment for moment in shown if moment is not None), None)
-    return round(max(0.0, at - began), 1) if at is not None else None
-
-
 # Read ---------------------------------------------------------------------------------------------------------------
 
 
@@ -160,7 +151,7 @@ def of_answer(reply: "SessionMessage") -> dict[str, Any]:
     binding, used = reply.backend_binding, getattr(reply, "used", None)
     found: dict[str, Any] = {
         "seconds": reply.seconds,
-        "first_word_seconds": getattr(reply, "first_word_seconds", None),
+        "first_word_seconds": getattr(reply, "first_word_seconds", None),  # not every hz records it with the answer
         "paid": getattr(reply, "billing", None),
         "cost_usd": getattr(reply, "cost_usd", None),
         "ended": ended_as(reply),
@@ -420,4 +411,4 @@ class _Signs:
                 self._count(whose[event.key], "refused_cards")
 
 
-__all__ = ["Ended", "Kind", "TurnRan", "begins_on", "ended_as", "first_word", "helper_on", "of_answer", "turns_of"]
+__all__ = ["Ended", "Kind", "TurnRan", "begins_on", "ended_as", "helper_on", "of_answer", "turns_of"]

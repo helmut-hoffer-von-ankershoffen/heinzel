@@ -26725,20 +26725,10 @@ export interface components {
              */
             ending?: ("requests" | "calls" | "time" | "tokens" | "loop" | "provider" | "stopped" | "restart") | null;
             /**
-             * First Word Seconds
-             * @description How long after that turn began the first word of this reply was there; absent where nobody saw it being written, and where none was recorded.
-             */
-            first_word_seconds?: number | null;
-            /**
              * Heard In
              * @description The turn that took this message in while it worked, for the short reply that says so; its answer is the answer to the message.
              */
             heard_in?: string | null;
-            /**
-             * Hz Version
-             * @description The hz that ran the turn of this reply; absent for other messages and where none was recorded.
-             */
-            hz_version?: string | null;
             /**
              * Id
              * @description The stable message id; accepted user messages retain their request id.
