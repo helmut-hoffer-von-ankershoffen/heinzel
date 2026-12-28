@@ -11,13 +11,12 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._one_day",
 ]
 
-import os
 from typing import TYPE_CHECKING, Any, Final, cast, get_args
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_model import as_chosen, one_of_both
-from heinzel.modules.heinzel._job_models import Access, JobWhen, MayFolder
+from heinzel.modules.heinzel._job_models import JobWhen
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._one_day import apart
 from heinzel.spec._model import BaseModel
@@ -84,17 +83,6 @@ def words_alone(job: "HeinzelJob") -> "JsonValue":
     stored = cast("dict[str, Any]", as_stored(job, without={*BESIDE, "runs_on"}))
     stored["when"].pop("but", None)
     return stored
-
-
-def placed(access: Access) -> Access:
-    """What it may use with every folder as the real path it leads to, for that is what the person approves."""
-    may = [
-        each.model_copy(update={"folder": os.path.realpath(os.path.expanduser(each.folder))})  # noqa: PTH111 - `~/` only
-        if isinstance(each, MayFolder)
-        else each
-        for each in access.may
-    ]
-    return Access.model_validate({"may": [each.model_dump() for each in may]})
 
 
 def as_read(job: type[BaseModel], stored: "JsonValue", record: "Mapping[str, JsonValue]") -> "JsonValue":

@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { useHeinzelJobs } from "@/heinzel/jobs/queries";
 import type { HeinzelJob, HeinzelJobs } from "@/heinzel/jobs/types";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { heinzelJobs, job, morning, pip, run, talks, view } from "@/test/jobs";
+import { heinzelJobs, inFolder, job, morning, pip, reads, run, talks, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { HelpsWith } from "./HelpsWith";
 import { Timetable } from "./Timetable";
@@ -401,4 +401,20 @@ it("reads the end of a run also when the list of jobs heard of it first", async 
   expect(await said.findByText("It is working now.")).toBeVisible();
   expect(await said.findByText(/The blog is well\./, undefined, { timeout: 5_000 })).toBeVisible();
   expect(said.queryByText("It is working now.")).toBeNull();
+});
+
+it("stops a run in a folder with one press, and offers that for no other run", async () => {
+  const working = view({ last_run: run({ outcome: "running", report: "", seconds: null }) });
+  const answer = { session_id: pip, request_id: run().run_id, stopping: true, answer: null, finishing: [] };
+  const stop = { "/api/heinzel/stop-chat-turn": answer, "/api/heinzel/job-runs": () => [working.last_run] };
+  const { calls, unmount } = show(heinzelJobs({ jobs: [working], access: inFolder() }), stop);
+  await userEvent.click(await row());
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  expect(await screen.findByRole("button", { name: "Stopping …" })).toBeDisabled();
+  const [call] = calls.filter(({ url }) => url.endsWith("/heinzel/stop-chat-turn"));
+  expect(await call?.json()).toEqual({ session_id: pip, request_id: run().run_id });
+  unmount();
+  show(heinzelJobs({ jobs: [working], access: reads("calendar") }), stop);
+  await userEvent.click(await row());
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
 });

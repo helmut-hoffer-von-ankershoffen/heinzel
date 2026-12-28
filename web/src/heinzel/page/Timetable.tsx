@@ -18,6 +18,7 @@ import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { JobRuns, runLine, runMoment } from "@/heinzel/jobs/JobRuns";
 import { beginWith, useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
 import { Saved } from "@/heinzel/jobs/Saved";
+import { StopRun } from "@/heinzel/jobs/StopRun";
 import type { HeinzelJobs, JobView, JobWhen } from "@/heinzel/jobs/types";
 import { UndoChange } from "@/heinzel/jobs/UndoChange";
 import { useDraft } from "@/heinzel/jobs/useDraft";
@@ -275,6 +276,7 @@ function Row({
             </section>
             {!retired && (
               <div data-row-actions="" className="flex flex-wrap gap-2">
+                <StopRun sessionId={sessionId} jobs={jobs} view={view} />
                 {view.state === "on" && (
                   <Button
                     type="button"

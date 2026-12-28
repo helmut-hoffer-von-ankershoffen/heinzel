@@ -386,7 +386,7 @@ class UserChatService(TurnAccess):
         else:
             model, unchanged, binding, hook = await self._plugin_model(plugin, verify, meter, job)
             hooks.append(hook)
-            limits = limits.model_copy(update={"total_tokens": PLUGIN_TURN_TOKENS})
+            limits = limits.model_copy(update={"total_tokens": (job and job.tokens) or PLUGIN_TURN_TOKENS})
         from heinzel.modules.heinzel._reply_stream import reply_streams  # noqa: PLC0415 - model execution only during a turn
         from heinzel.modules.heinzel._runs_on import if_known  # noqa: PLC0415 - as above
 

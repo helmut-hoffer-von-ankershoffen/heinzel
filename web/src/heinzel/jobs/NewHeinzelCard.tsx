@@ -21,6 +21,7 @@ import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
+import { FolderFacts } from "./Folder";
 import { AfterReading, WantedBy } from "./QuestionCard";
 import { useHeinzelJobs } from "./queries";
 import { SetupLines } from "./SetupLines";
@@ -116,6 +117,7 @@ export function NewHeinzelCard({
         {access.may.length === 0 && <Fact icon={ShieldCheck}>{t("jobs.new.noAccess")}</Fact>}
         <MayFacts may={access.may} home={home} sources={sources} />
         <ReadsFact access={access} />
+        <FolderFacts access={access} />
         <BetweenFact access={access} />
         {unable ? (
           <Fact icon={TriangleAlert}>{t("jobs.new.problem", { problem: unable })}</Fact>

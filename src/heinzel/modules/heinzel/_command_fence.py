@@ -64,11 +64,14 @@ _BREW_FILES: Final = (
 _APPLE: Final = (Path("/Library/Developer/CommandLineTools"), Path("/private/var/db/xcode_select_link"))
 _CALLS: Final = (
     "SYS_fsgetpath 217 SYS_searchfs SYS_proc_rlimit_control SYS_shmget SYS_msgget SYS_semget SYS_shmsys SYS_msgsys "
-    "SYS_semsys SYS_renameatx_np"
+    "SYS_semsys"
 )
 """Calls the sandbox lets through without a question: they name a file by its number, make what outlives a process, or
 swap two files, and then nobody asks what comes in (217 is `fsgetpath_ext`). The same as for a work session (ADR 0192),
 which another module holds."""
+_NO_SWAP: Final = "(deny syscall-unix (with errno ENOSYS) (syscall-number SYS_renameatx_np))"
+"""The last of them, refused like the others. It only says "there is no such call": then uv and others rename in the old
+way, about which the sandbox is asked, instead of giving up."""
 _FACTS: Final = (
     *("kern.argmax", "kern.hostname", "kern.maxfilesperproc", "kern.maxproc", "kern.ngroups", "kern.osproductversion"),
     *("kern.osrelease", "kern.ostype", "kern.osvariant_status", "kern.osversion", "kern.secure_kernel"),
@@ -105,6 +108,8 @@ class Openings:
     programs: tuple[Path, ...] = ()
     """Single programs that lie somewhere else; it starts them and sees nothing beside them."""
     network: bool = False
+    signs: Path | None = None
+    """The socket of what signs in for git at the servers of a folder's own remotes (`_command_signs`)."""
 
 
 def missing() -> str:
@@ -126,8 +131,17 @@ def toolchains() -> tuple[Path, ...]:
     return tuple(dict.fromkeys(each.resolve() for each in (*found, *_APPLE) if each.exists()))
 
 
-def rules(  # noqa: PLR0913, PLR0917 - how many there are of each kind of place
-    change: int, look: int, given: int, closed: int, tools: int, programs: int, held: int, *, network: bool
+def rules(  # noqa: C901, PLR0913, PLR0917 - how many there are of each kind of place, and one line for each
+    change: int,
+    look: int,
+    given: int,
+    closed: int,
+    tools: int,
+    programs: int,
+    held: int,
+    *,
+    network: bool,
+    signs: bool = False,
 ) -> str:
     """The rules for so many places of each kind."""
 
@@ -155,6 +169,7 @@ def rules(  # noqa: PLR0913, PLR0917 - how many there are of each kind of place
         "(deny process-info*)",
         "(allow process-info* (target same-sandbox))",
         f"(deny syscall-unix (syscall-number {_CALLS}))",
+        _NO_SWAP,
         "(deny iokit-get-properties)",
         "(allow process-fork)",
         "(allow signal (target same-sandbox))",
@@ -192,6 +207,8 @@ def rules(  # noqa: PLR0913, PLR0917 - how many there are of each kind of place
             f'(allow file-read-metadata (literal "{_NAMES}"))',
             '(deny network-outbound (remote ip "localhost:*"))',  # every address of this Mac
         ]
+    if signs:
+        text.append('(allow network-outbound (remote unix-socket (path-literal (param "SIGNS"))))')
     # Nothing has this name. That this sandbox alone may ask for it is how hz knows the command's processes.
     text.append('(allow mach-lookup (global-name (param "MARK")))')
     return "\n".join(text) + "\n"
@@ -214,7 +231,9 @@ def around(run_id: str, openings: Openings, argv: Sequence[str]) -> list[str]:
     }
     named = {f"{kind}{number}": str(path) for kind, paths in places.items() for number, path in enumerate(paths)}
     named |= {"HOME": str(openings.home), "MARK": mark(run_id)}
-    text = rules(*(len(paths) for paths in places.values()), network=openings.network)
+    if openings.signs is not None:
+        named["SIGNS"] = str(openings.signs)
+    text = rules(*(len(paths) for paths in places.values()), network=openings.network, signs=openings.signs is not None)
     python = str(Path(getattr(sys, "_base_executable", "") or sys.executable).resolve())
     fenced = [SANDBOX, "-p", text, *(f"-D{name}={value}" for name, value in named.items()), "--", *argv]
     return [python, "-I", "-S", "-c", LAUNCHER, *fenced]

@@ -122,15 +122,17 @@ STAYS: Final = {
     "a yes, a proposal for one, or what was done with it": """
         agent.proposed agent.schedule-declined agent.schedule-paused agent.schedule-proposed approval.issued
         check-in.declined connected.proposed connected.revoked connected-set.proposed connected-set.reviewed
-        connected-set.revoked contract.proposed draft.* interactive.proposed model.grant-proposed notification.*
-        outside.asked playbook.draft-requested playbook.previewed profile.asked profile.proposed schedule.*
+        connected-set.revoked contract.proposed draft.* interactive.proposed job.folder-told
+        model.grant-proposed notification.* outside.asked playbook.draft-requested
+        playbook.previewed profile.asked profile.proposed schedule.*
         schedule-suggestion.proposed scheduled-notification.* skill.asked skill.sharing
         source-set-suggestion.proposed source-suggestion.proposed""",
     "what was read for it with such a yes": """
         connected-set-input.observed connected-set-input.started input-item.observed input-snapshot.observed""",
     "about this computer: its AI and what that cost, its documents, its Heinzels, the place a chat was held in": """
         ai.asked ai.billed artifact.associated chat.place-switched crew.undo-asked crew.undo-offered job.instead
-        message.place-first model.ledger-initialized model.reserved skill.undo-asked subscription.slot""",
+        job.run-handed message.place-first model.ledger-initialized model.reserved skill.undo-asked
+        subscription.slot""",
 }
 """What a move leaves behind, by its reason. A test holds each kind hz writes to one of the two lists."""
 _CHANGED: Final = (

@@ -6,9 +6,9 @@ from datetime import UTC, datetime
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _job_runs
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
+from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._crew_undo import take_back
 from heinzel.modules.heinzel._job_fields import as_stored
 from heinzel.modules.heinzel._job_journal import JobJournal
@@ -322,7 +322,7 @@ def test_a_run_hears_that_hz_has_set_them(house):
 
 
 def test_where_no_command_can_be_asked_the_run_is_left_out(house, monkeypatch):
-    monkeypatch.setattr(_job_runs.Commands, "able", staticmethod(lambda *_: False))
+    monkeypatch.setattr(Commands, "able", staticmethod(lambda *_: False))
     house.job(setup=JobSetup(ask_first="check once"), tell="every-time")
     assert house.due()["outcome"] == "skipped"
     assert "commands are off on this computer" in house.last().reason

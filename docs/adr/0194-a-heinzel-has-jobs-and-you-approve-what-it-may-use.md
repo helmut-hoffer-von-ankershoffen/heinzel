@@ -121,7 +121,7 @@ list is short, and the list is short enough to be read.
     jobs wait.
 12. **What stands fixed for the runs is set by hz and never by the model.** A job may carry a few names and values that
     every command of its runs finds in its environment (`REHEARSAL=1`, `RUN={run}`), and one command that is asked
-    before the run starts, without network and for a minute at most. Any other answer than its yes ends the run before an
+    before the run starts, where the commands of the run work, without network and for a minute at most. Any other answer than its yes ends the run before an
     AI is asked, with the reason in the chat; so does a Mac on which commands are off. The record itself refuses both
     without the person's yes: a Heinzel proposes them on a card, a changed value is a new yes, and `hz` at a terminal asks
     too, because an agent types there as well. An Undo that would change them is a press on its button in the app; said

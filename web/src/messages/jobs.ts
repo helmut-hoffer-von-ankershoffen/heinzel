@@ -196,7 +196,26 @@ export const jobs = {
   "jobs.access.work-items": "Reads your issues",
   "jobs.access.documents": "Reads your documents",
   "jobs.access.messages": "Reads your chat messages",
-  "jobs.access.folder": "Works in {folder} and may run any command there, with your rights",
+  "jobs.access.folder": "Works in {folder} by itself, with your rights and internet",
+  "jobs.access.rehearsal": "Rehearses in a copy of {folder}",
+  "jobs.folder.reaches": "Runs any command there, and reads and changes every file, hidden ones too",
+  "jobs.folder.online":
+    "Reaches the internet, and git with your sign-in at the servers its repository names when you say yes",
+  "jobs.folder.password":
+    "Where git signs in with https, a command can read the password or token git uses there. hz does not check where it goes",
+  "jobs.folder.closed":
+    "Closed to it: your other folders, your apps, your other passwords and keys, and background services",
+  "jobs.folder.leaves":
+    "Told to leave to you: any spending, every message, deleting for good outside the folder. hz does not check what a program does in the folder or sends to a web server",
+  "jobs.folder.later":
+    "What it leaves there, such as a script or a git hook, runs with all your rights when you or a program start it later",
+  "jobs.folder.copy": "Each run works in a fresh copy of the folder, without internet or your sign-ins",
+  "jobs.folder.stays": "The folder stays as it is, and no command can send anything from this Mac",
+  "jobs.folder.nobody": "Asks nobody while it runs, up to an hour. You can stop it at any time",
+  "jobs.folder.asks": "After your press your Mac asks for your finger or password",
+  "jobs.folder.now": "Your Mac asks you now. Confirm there with your finger or password.",
+  "jobs.stop": "Stop",
+  "jobs.stop.asked": "Stopping …",
   "jobs.done.no": "All right. Nothing changed.",
   "jobs.may.title": "What {name} may use",
   "jobs.may.inJobs": "When {name} works by itself",
@@ -213,6 +232,8 @@ export const jobs = {
   "jobs.may.kind.documents": "your documents",
   "jobs.may.kind.messages": "your chat messages",
   "jobs.may.folderOnly": "A Heinzel that works in a folder reads none of your data.",
+  "jobs.may.folderAsk":
+    "It can also work in one folder by itself, instead of reading your data: tell {name} in its chat which one.",
   "jobs.may.notYet": "To let {name} read {kinds}, connect them in Settings first.",
   "jobs.may.let": "Let it read",
   "jobs.may.letLabel": "Let it read: {kind}",

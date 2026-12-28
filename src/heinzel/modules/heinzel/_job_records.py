@@ -32,6 +32,10 @@ STARTED: Final = "job.started"
 ENDED: Final = "job.ended"
 TOLD: Final = "job.told"
 """The notification of a run, by the run's key; `held` when the run before had said the same."""
+FOLDER_TOLD: Final = "job.folder-told"
+"""The person was told that this Heinzel works in its folder; the key is the yes and all the words a run hears."""
+HANDED: Final = "job.run-handed"
+"""The process of its own that carries out a run in a folder has taken it, by the run's key; nobody takes it twice."""
 ASKED: Final = "heinzel.asked"
 JOB_ASKED: Final = "job.asked"
 """A question about a job, the role or another Heinzel. A kind of its own, which an hz from before it passes over: it
@@ -49,6 +53,10 @@ RESTORED: Final = "heinzel.restored"
 QUESTIONS: Final = frozenset({ASKED, JOB_ASKED})
 PRESSES: Final = frozenset({"web-session", "web-device"})
 """Where a yes can come from: the signed-in app, on this computer or on a paired device."""
+BY_MACOS: Final = "macos"
+"""Beside a yes to a folder: the Mac hz runs on asked the person themself (ADR 0199)."""
+THEMSELF: Final = (BY_MACOS,)
+"""Every way hz knows to ask the person themself; nothing else beside a yes counts as one."""
 READERS: Final = PRESSES | {"cli", "api-bearer"}
 """The ways in of the person, not of an agent, who may list the cards of Today all the same."""
 
@@ -155,6 +163,7 @@ def _answered(facts: Facts, ask: str, event: SessionEvent) -> None:
     if (
         asked is not None
         and asked.data.get("about") == "access"
+        and (asked.data.get("folder") is not True or data.get("person") in THEMSELF)
         and data.get("yes") is True
         and data.get("origin") in PRESSES
         and data.get("digest") == asked.data.get("digest")

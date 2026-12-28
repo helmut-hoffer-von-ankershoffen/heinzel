@@ -1,6 +1,6 @@
 """Folders of this Mac that a person can add to a chat, and what can be done in one: list and read (ADR 0214).
 
-hz looks itself, and by the rules of a run with files only (ADR 0195): every part of a path is opened from the folder
+hz looks itself, and by strict rules: every part of a path is opened from the folder
 above it with the word to refuse a link, so nothing leads out of the folder, also not a link somebody makes meanwhile.
 Only plain files are read, no device and no pipe. What begins with a dot stays out, and so does the person's Library:
 there are keys, sign-ins and programs' own data. Nothing here writes.

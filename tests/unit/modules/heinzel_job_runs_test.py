@@ -584,7 +584,7 @@ def cut_off(house, sleeper, *, moment: str | None = None) -> JobRun:
     file.began("Look 1", sleeper.pid)
     if moment is not None:
         file._said["group_born"] = moment
-        file._write()
+        file.write()
     return run
 
 

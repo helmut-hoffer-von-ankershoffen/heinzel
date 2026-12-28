@@ -150,11 +150,19 @@ class Kept:
             except ProcessLookupError:
                 self.gone = True  # the hz that started it has ended meanwhile
         self.least = min(FREE, self._free() // 2)
+        self.signs = self._signs()
         self.child, self.code = begin(self.start, self.out), 0
+        if self.signs is not None:
+            self.signs.begin()
         write(folder, RUNS, {"keeper": os.getpid(), "group": self.child, "at": self.began})
         self.over = False
         with contextlib.suppress(ProcessLookupError):
             self.news.of_end(self.child)
+
+    def _signs(self) -> "Any":  # noqa: ANN401 - a module loaded by its place
+        """What signs in for git outside the fence, where the command works in a folder (`_command_signs`)."""
+        servers = self.start.get("signs")
+        return beside("_command_signs").SignIn(self.start["home"], servers, self.start["git"]) if servers else None
 
     def _free(self) -> int:
         """Bytes free on the disk of what the command prints and writes."""
@@ -214,17 +222,22 @@ class Kept:
         until = time.time() + ASKED
         while not self.ended() and time.time() < until:
             time.sleep(0.02)
+        if self.signs is not None:
+            self.signs.end()
         return gone
 
 
-def marks() -> "Any":  # noqa: ANN401 - a module loaded by its place
-    """What finds the programs of a command, by its place: hz itself is not loaded here."""
+def beside(name: str) -> "Any":  # noqa: ANN401 - a module loaded by its place
+    """One of the files next to this one, by its place: hz itself is not loaded here."""
     here = os.path.dirname(os.path.abspath(__file__))  # noqa: PTH100, PTH120
     if here not in sys.path:
         sys.path.insert(0, here)
-    import _command_mark  # type: ignore[import-not-found] # noqa: PLC0415 - only for a command that takes a while or ends
+    return __import__(name)
 
-    return _command_mark
+
+def marks() -> "Any":  # noqa: ANN401 - as above
+    """What finds the programs of a command; only for one that takes a while or ends."""
+    return beside("_command_mark")
 
 
 def again(does: "object", path: str, _why: BaseException) -> None:

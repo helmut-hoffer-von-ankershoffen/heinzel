@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_first",
+    "heinzel.modules.heinzel._job_folder",
     "heinzel.modules.heinzel._job_language",
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_setup",
@@ -28,6 +29,7 @@ from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_first import before_its_time
+from heinzel.modules.heinzel._job_folder import TOKENS, told
 from heinzel.modules.heinzel._job_language import language_line
 from heinzel.modules.heinzel._job_model import JobModel
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead
@@ -43,6 +45,7 @@ from heinzel.spec._private_data import DataKind, DataRead
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from heinzel.modules.heinzel._folder_commands import Works
     from heinzel.modules.heinzel._job_report import ReportCheck
     from heinzel.modules.heinzel._job_tools import JobTools
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -144,6 +147,13 @@ class JobTurn:
     """The model and effort chosen for this job, which come before what the Heinzel begins with."""
     small: bool = False
     """Whether the small model of its AI does it, also for a Heinzel with a model of its own: a night (ADR 0223)."""
+    works: "Works | None" = None
+    """The folder it works in; None for every other run."""
+
+    @property
+    def tokens(self) -> int | None:
+        """What it may move with an AI that is paid by use; None: as much as an answer in the chat."""
+        return TOKENS if self.works is not None else None
 
     def level(self, own: Level) -> Level:
         """The level this run thinks at: what the person said for the job, then for the Heinzel (`own`).
@@ -153,15 +163,18 @@ class JobTurn:
         """
         if self.thinking is not None:
             return _LEVEL[self.thinking]
-        return own if own != "auto" else _LEVEL["normal" if self.reads or self.places else "quick"]
+        by_itself: Thinking = "thorough" if self.works else "normal" if self.reads or self.places else "quick"
+        return own if own != "auto" else _LEVEL[by_itself]
 
     def is_sample(self, job: HeinzelJob) -> bool:
         """Whether its report right after Create only shows what will come; who reads and tells news tells real ones."""
-        return not (self.reads or self.places) or job.tell in {"every-time", "never"}
+        return not (self.reads or self.places or self.works) or job.tell in {"every-time", "never"}
 
     @property
     def instructions(self) -> str:
         """What holds for every run, and for one that reads."""
+        if self.works is not None:
+            return f"{told(str(self.works.folder), rehearsal=self.works.rehearsal)} {PLAIN}{DU.strip()}"
         parts = [_RUN]
         if self.reads:
             parts.append(_READING.format(what=" and their ".join(WORDS[kind] for kind in sorted(self.reads))))

@@ -59,7 +59,7 @@ from heinzel.modules.heinzel._command_ending import (
     end_in,
     keeper_of,
 )
-from heinzel.modules.heinzel._command_known import Known, Reach, Running
+from heinzel.modules.heinzel._command_known import KEPT, Known, Reach, Running
 from heinzel.modules.heinzel._command_mark import running
 from heinzel.modules.heinzel._command_may import NeedsYesError, Turn, closed_notes, may_see, no_network, not_there
 from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended, How
@@ -146,12 +146,16 @@ class Commands:
         return [
             Runs(whose(about), self._heard_beside(about, folder), about.started.timestamp())
             for about in beside.unnoted(self._root)
-            if about.lost or meets(folder, [self.files(), *paths(about.given)])
+            if about.lost or meets(folder, self._open_to(about, about.given))
         ]
 
     def _reaches(self, about: Command, folder: Path) -> bool:
         """Whether it may read what comes into there."""
-        return about.lost or meets(folder, [self.files(), *paths(about.given, about.looks)])
+        return about.lost or meets(folder, self._open_to(about, about.given, about.looks))
+
+    def _open_to(self, about: Command, *given: str) -> list[Path]:
+        """Where it reads and writes: the shared files too, but for one of a job in a folder."""
+        return [*([] if about.alone else [self.files()]), *paths(*given)]
 
     def _heard_beside(self, about: Command, folder: Path) -> int:
         """Its mark with what has come by now to where else it reads: what it wrote into this folder may repeat that."""
@@ -170,7 +174,8 @@ class Commands:
 
     def _records(self, about: Command) -> list[SpaceRecord]:
         """Those of every folder this command may change."""
-        return [self.record(), *map(self.record, self._gave(about, change=True) or paths(about.given))]
+        shared = [] if about.alone else [self.record()]
+        return [*shared, *map(self.record, self._gave(about, change=True) or paths(about.given))]
 
     def _all_records(self, about: Command) -> list[SpaceRecord]:
         """Also those of what it may only read."""
@@ -253,12 +258,15 @@ class Commands:
         raise HeinzelError(msg)
 
     def _going(self) -> list[Known]:
-        """Those of all Heinzels that run now; what the others changed is noted before anything else begins."""
+        """Those of all Heinzels that run now; what the others changed is noted before anything else begins.
+
+        One of a job in a folder is not among them: nothing it reads or writes is anybody else's.
+        """
         every = self.everybodys()
         for each in every:
             if each.ended is not None and not beside.is_noted(self._root / each.about.session / each.about.id):
                 self._note(each.about)
-        return [each for each in every if each.ended is None]
+        return [each for each in every if each.ended is None and not each.about.alone]
 
     def _meet(self, going: list[Known], mark: Mark) -> None:
         """Tell those that run what runs or is written beside them from now on."""
@@ -756,4 +764,4 @@ class Commands:
             return False
 
 
-__all__ = ["FLAG", "Commands", "Known", "NeedsYesError", "Reach", "Running", "Turn"]
+__all__ = ["FLAG", "KEPT", "Commands", "Known", "NeedsYesError", "Reach", "Running", "Turn"]

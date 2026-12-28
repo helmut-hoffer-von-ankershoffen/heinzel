@@ -234,7 +234,7 @@ and asks nothing of you ([why](adr/0221-a-heinzel-has-a-mood-made-of-what-happen
 
 Write once how you like things. In the account menu, **My profile** has a text for it: how to talk to you, what you like,
 what to leave out. Every Heinzel goes by it from its next answer on, in chats, jobs and when it wakes by itself, and so
-does its AI. It gives no Heinzel a right, and hz refuses what would send its words out. You can also say it, "from
+does its AI. Only a job that works in a folder does not hear it. It gives no Heinzel a right, and hz refuses what would send its words out. You can also say it, "from
 now on, all of you, short answers": hz checks that you typed what the Heinzel goes by, the Heinzel words the line, and
 the line above its answer shows it, so you can say "undo". Where hz does not find it, or the chat holds somebody else's
 words or private data and the line is not word for word yours, a card asks you first. The page shows what single
@@ -327,8 +327,9 @@ If you and the Heinzel write the same words at the same time, the later text is 
 press puts yours in place.
 
 **What it may use** is a list of its own, and empty at first; one sentence under Customize says it. A Heinzel asks when it needs more, and only your press in
-the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents and a folder to
-work in follow. You can take all of it back at any time. For a brief in the morning, say:
+the app is a yes. It can be given your calendars, your new mail and your work items to read. Documents follow. Instead of
+reading, it can work in one folder by itself: name the folder in its chat. The card says what it may do there, and your
+Mac asks for your finger or password. You can take all of it back at any time. For a brief in the morning, say:
 
 > Create a Heinzel named Helga who reads my new mail and all my calendars every morning and shows a summary on Today.
 

@@ -34,6 +34,7 @@ __lazy_modules__ = [
 import contextlib
 import hashlib
 import logging
+from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
 from typing import TYPE_CHECKING, Final, override
 
@@ -44,7 +45,7 @@ from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Ker
 from heinzel.modules.heinzel._answer_language import woken_in
 from heinzel.modules.heinzel._job_first import name_of_person
 from heinzel.modules.heinzel._job_going import goes_on
-from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
 from heinzel.modules.heinzel._job_runs import LONGEST, MARGIN, JobRuns
 from heinzel.modules.heinzel._job_times import moment_words
@@ -69,6 +70,7 @@ from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Generator
     from pathlib import Path
 
     from heinzel import SessionEvent
@@ -234,8 +236,24 @@ class OwnRuns(JobRuns):
         return self._kernel.settings.state_dir / "daemon" / _jobs_changed.FILE
 
     @override
-    def _tools(self, session: str, job: HeinzelJob, run: JobRun, notice: RunNotice | None) -> OwnRunTools:
+    @contextmanager
+    def _place(
+        self, session: str, run: JobRun, access: Access, ends: "Callable[[], bool]", *, own_process: bool
+    ) -> "Generator[None]":
+        """Nowhere: the words of this run are the Heinzel's own, and a folder is for the jobs its person wrote.
+
+        Yields:
+            Nothing.
+        """
+        del session, run, access, ends, own_process
+        yield None
+
+    @override
+    def _tools(
+        self, session: str, job: HeinzelJob, run: JobRun, notice: RunNotice | None, at: object = None
+    ) -> OwnRunTools:
         """Those of a job's run, and the two that look at the Heinzels."""
+        del at
         turn = interactive_turn_id(run.run_id)
         crud, kernel = self._crud, self._kernel
         its = self._its[run.run_id].kept.entry
@@ -256,7 +274,9 @@ class OwnRuns(JobRuns):
         return tools
 
     @override
-    def _said(self, job: HeinzelJob, role: str, run: JobRun, before: datetime | None, sample: str, mails: str) -> str:
+    def _said(
+        self, job: HeinzelJob, role: str, run: JobRun, before: datetime | None, sample: str, mails: str, at: object
+    ) -> str:
         """What the Heinzel hears when it wakes itself: its own words, and what it has to know about this time."""
         its = self._its[run.run_id]
         entry, number, person = its.kept.entry, its.kept.standing.used + 1, name_of_person(self._kernel)

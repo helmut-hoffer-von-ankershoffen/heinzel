@@ -102,6 +102,11 @@ class HandTools(TalkTools):
         elif kernel is not None and Commands.possible(kernel, crud):
             self.says = _OFF
 
+    @property
+    def hands(self) -> Commands | None:
+        """The commands of this turn, with what `sets` gave them; None where it runs none."""
+        return self._hands
+
     def sets(self, words: "Mapping[str, str]") -> None:
         """Give every command of this turn these words of the environment: those of a job, in its runs."""
         if self._hands is not None and self._mac is not None:

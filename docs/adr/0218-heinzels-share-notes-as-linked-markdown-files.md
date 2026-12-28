@@ -150,7 +150,8 @@ the person corrects by hand is what the Heinzels read next.
 26. **Every Heinzel hears the whole of it with everything it does for its person**: in a chat, in a job, when it wakes
     itself, when another Heinzel writes to it, and as a helper. It hears it once, and again after it changed. The words
     count as the person's own wishes: they give no right, and what the person says in a chat goes before them. At
-    night a Heinzel does not hear it. The setting “Heinzels go by my profile” stops it for all, and keeps the text.
+    night a Heinzel does not hear it, nor in a run that works in a folder, whose commands reach any web server while
+    nobody watches (ADR 0224). The setting “Heinzels go by my profile” stops it for all, and keeps the text.
 27. **It is private.** A Heinzel that finds, reads, lists or links notes does not come upon it, and what looks like a
     password or a key in it is left out for the AI. The person's other Macs that share everything with this one hear it,
     and there the text that was written last counts; no other workspace does. What a Heinzel sends out must not repeat

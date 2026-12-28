@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-26
 implementation: built
 decision-makers: owner (behaviour), architect (shape)
-related: 0162, 0180, 0193, 0195, 0214, 0218
+related: 0162, 0180, 0193, 0194, 0199, 0214, 0218
 ---
 
 # 0224: A Heinzel runs commands behind a fence
@@ -15,8 +15,9 @@ control, although every Mac has the programs for it. An AI that runs commands is
 it has read may pose as an order, and a command reaches everything its person can reach. How does a Heinzel get
 hands, and what can they never touch?
 
-ADR 0195 keeps programs away from the runs of jobs. This record opens a fenced way for them; the two are to be read
-together until 0195 names it.
+Some work needs more than that: a project somebody wants looked after every night needs its tests run, its packages
+fetched and its changes pushed. This record says for both what a command may do, and how a chat, a job and a job with a
+folder differ. There is one fence and one record of what ran and changed.
 
 ## Decision Drivers
 
@@ -84,12 +85,49 @@ together until 0195 names it.
    what is brought in or changed later never reaches it. One that was written after reading something private is closed
    to the network only: its person has read it and said yes to it for every chat.
 
+10. **A job can work in one folder its person chose.** The folder stands on the card of what the Heinzel may use (ADR
+   0194), beside nothing else, and a yes to it needs the person themself (ADR 0199). Without a folder a job stays as it
+   is. With one, each run of its jobs works there by itself and asks nobody:
+
+   | | In a chat | A run of a job | A run with a folder |
+   | --- | --- | --- | --- |
+   | Reads and changes | `Files`; a given folder; reads `Notes` | `Files`; reads `Notes` | The whole folder, hidden files too, and nothing the Heinzels share |
+   | Network | With a clean turn, or one press | None | Web servers |
+   | Sign-ins | None | None | git's, at the servers the folder's remotes named at the yes |
+   | The person's own programs | None | None | Those in `~/.local/bin` and the like, to read |
+   | The limit of a command | Its own time, also in the background | Its own time | The time of the run; nothing goes on without it |
+   | A run may take | | 5 minutes, 12 requests | 60 minutes, 60 requests, 3 million tokens where they are paid |
+   | Other tools of hz | All | Those for its data and places | One notice; no notes, no messages, no web tools |
+   | Hears what the person wants of every Heinzel (ADR 0218) | Yes | Yes | No |
+   | The command asked before a run (ADR 0194) | | In `Files` | In the folder, also without network |
+   | Who gives the orders | The person | The person, and the Heinzel with an undo | The person, by the job as it stands at the yes and what they change later |
+
+   **git signs in outside the fence.** A small program beside the keeper answers for two things only: the password of an
+   `https` server and a connection by `ssh`, both only to the servers that stood in the folder's git settings when the
+   person said yes. A server that comes in later gets no sign-in, and the report of the run says so; the person allows
+   it by giving the folder again. No key and no agent is in the fence, but the password of an `https` server is, once
+   git has asked for it: the card says so. **From the yes on the words of such a run are its person's**: no chat changes
+   its job or what the Heinzel is there for, it goes by no skill whose newest steps somebody else wrote, and what a
+   Heinzel set itself to do runs without the folder. Before the yes a Heinzel may have changed its job in a clean chat,
+   as every Heinzel may; the run follows those words, the notice of the first run names the job, and the card does not
+   show it. **The run is a process of its own**, so that the background service stays
+   free, and at most four go on at once. hz's own update waits for them, three hours at most. Stop, taking the folder
+   back and pausing the job each end it; when commands are switched off, none starts any more.
+11. **A rehearsal can send nothing.** If the person wants to see first what a Heinzel would do, each run works in a copy
+   of the folder. Its commands have no network and no sign-in, which the fence holds and not the AI. The copy shares its
+   blocks with the folder, so it is there in a moment; the newest one stays to be looked at. The AI itself still hears
+   what the commands print, as in every run.
+12. **No command reaches launchd.** The keeper takes the way to it away before the fence closes, so a command starts,
+   ends, disables and changes no background service and no login variable. Tried on macOS 27.2 with a service made for
+   it: every order of `launchctl` ended with an error, and the service ran on.
+
 ### Consequences
 
 - Good: a Heinzel does real work on files with the programs everybody trusts, and its person sees and stops it.
 - Good: an order hidden in a page finds no network, no keys and no private folder.
 - Bad: Apple calls `sandbox-exec` outdated. If it goes, commands go with it until another fence is built.
 - Bad: only on a Mac.
+- Bad: what a run with a folder reads there can go to any web server. The card says that hz does not check it.
 
 Known limits:
 
@@ -97,9 +135,19 @@ Known limits:
 - The limits for the disk and the memory are looked at once a second; a command can go over them for that long.
 - `diff <(a) <(b)` does not work: Apple's `diff` copies to a folder that all programs share, which stays closed.
 - Two commands that run at the same time both stand behind a change that one of them made.
+- In a folder, no command reaches a server on this Mac, not even one that another command started, so tests that need
+  one start it themselves in a form that needs no port.
+- With the sign-in of `https`, git inside the fence sees the password it uses. A command could keep it, and could send it;
+  the card says so.
+- What a run changes in the folder, such as a script or a git hook, runs with all rights when somebody starts it later;
+  the card says so.
+- Tools that keep their sign-in in the Keychain or in a hidden folder, such as `gh`, are not signed in there.
+- While a run with a folder goes on, the chat with that Heinzel waits. Stop ends the run.
 
 ### Confirmation
 
 `tests/unit/modules/heinzel_command_test.py`, `tests/unit/modules/heinzel_command_fence_test.py`,
 `tests/unit/modules/heinzel_command_beside_test.py`, `tests/unit/modules/heinzel_command_off_test.py` and
-`tests/unit/modules/heinzel_command_card_test.py`.
+`tests/unit/modules/heinzel_command_card_test.py`. For a folder: `tests/unit/modules/heinzel_folder_space_test.py`,
+`tests/unit/modules/heinzel_job_folder_runs_test.py` and `tests/unit/modules/heinzel_job_person_test.py`; for launchd
+`tests/unit/modules/heinzel_folder_launchd_test.py`, whose real orders run only on a throwaway Mac.
