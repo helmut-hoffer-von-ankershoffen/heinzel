@@ -224,7 +224,7 @@ def test_its_one_job_needs_no_name_and_a_pause_is_all_its_work(crew):
 
 
 def test_it_does_not_retire_itself(crew):
-    with pytest.raises(HeinzelError, match="on your page"):
+    with pytest.raises(HeinzelError, match="under Customize"):
         crew.tools()("heinzel_change", state="retire")
 
 

@@ -58,7 +58,11 @@ export const useSetHeinzelLevel = (sessionId: string) => {
           },
         }),
       ),
-    onSuccess: (view) => client.setQueryData(keys.heinzel.level(sessionId), view),
+    onSuccess: (view) => {
+      client.setQueryData(keys.heinzel.level(sessionId), view);
+      // Another AI has another room, and another one pays for the next question.
+      void client.invalidateQueries({ queryKey: keys.heinzel.room.all(sessionId) });
+    },
     // A refused save (the profile moved on) is read again so the next try carries the new revision.
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.level(sessionId) }),
   });
@@ -263,6 +267,8 @@ export const useSetSetting = () => {
           ),
     onSettled: async (_data, _error, variables) => {
       askDoctorAgain(client);
+      // Another model, or more of the talk that goes along: the next question has another room and another price.
+      if (/^(heinzel|ai)\./.test(variables.key)) void client.invalidateQueries({ queryKey: keys.heinzel.roomAll });
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.system.config.show }),
         ...(variables.key.startsWith("org.") ? [client.invalidateQueries({ queryKey: keys.org.show })] : []),
@@ -392,6 +398,7 @@ export const useSetAiAccess = () => {
     onSettled: () => {
       // Every Heinzel that has no AI of its own runs on it.
       void client.invalidateQueries({ queryKey: keys.heinzel.levels });
+      void client.invalidateQueries({ queryKey: keys.heinzel.roomAll });
       askDoctorAgain(client);
       return client.invalidateQueries({ queryKey: keys.ai.access.list });
     },

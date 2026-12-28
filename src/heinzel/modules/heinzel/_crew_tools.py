@@ -365,7 +365,7 @@ class CrewTools(NoteTools):
 
     def _change_itself(self, wish: Wish, about_job: dict[str, JsonValue]) -> str:
         if wish.state == "retire":
-            msg = "Your person retires you on your page in the app; tell them so in one sentence"
+            msg = "Your person retires you, inside you under Customize; tell them so in one sentence"
             raise HeinzelError(msg)
         now, heard = self._crew.stand(self._session), list[str]()
         if wish.new_name or wish.look or wish.job_is:

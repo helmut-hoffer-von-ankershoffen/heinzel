@@ -49,6 +49,8 @@ export function useChatModel(sessionId: string, messages: readonly SchemaSession
     onSuccess: (view) => {
       client.setQueryData(keys.heinzel.chatModel(sessionId), view);
       void client.invalidateQueries({ queryKey: keys.heinzel.inside.all(sessionId) });
+      // Its room and who pays for the next question go with the model.
+      void client.invalidateQueries({ queryKey: keys.heinzel.room.all(sessionId) });
     },
   });
   const view = read.data ?? null;

@@ -1,5 +1,6 @@
-// The four tabs of "Inside NAME": Now, Done, Crew, Customize. Only the open one is there and reads something; what was
-// being written in "Customize" stays while somebody looks at another one. Of a retired Heinzel only what it did is shown.
+// The four tabs of "Inside NAME": Now, Done, Crew, Customize. Only the open one is there and reads something, and, out of
+// sight, one in which something is half written: it stays as it is while somebody looks at another one. "Customize"
+// stays once it was open. Of a retired Heinzel only what it did is shown.
 import { type KeyboardEvent, lazy, type ReactNode, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
 import type { SchemaSessionSnapshot, SchemaSessionSummary } from "@/api/schema";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { scrollerOf } from "./holdPlace";
 import type { Known } from "./known";
 import { type InsideTab, type PartProps, TABS } from "./parts";
+import { TabOf, useTabHeld } from "./unsaved";
 
 const Now = lazy(() => import("./now/Now"));
 const Done = lazy(() => import("./done/Done"));
@@ -97,10 +99,20 @@ const loading = (
   </p>
 );
 
-function Open({ tab, ...props }: TabProps & { tab: InsideTab }) {
-  if (tab === "done") return <Done {...props} />;
-  if (tab === "crew") return <Crew {...props} />;
-  return tab === "now" ? <Now {...props} /> : null;
+const VIEWS = { now: Now, done: Done, crew: Crew, customize: Customize };
+
+/** One tab: there while it is open, or as long as it is to be kept. */
+function One({ tab, open, kept, ...props }: TabProps & { tab: InsideTab; open: boolean; kept: boolean }) {
+  const held = useTabHeld(props.sessionId, tab);
+  if (!open && !kept && !held) return null;
+  const View = VIEWS[tab];
+  return (
+    <div hidden={!open}>
+      <TabOf value={tab}>
+        <View {...props} />
+      </TabOf>
+    </div>
+  );
 }
 
 export function InsideTabs({
@@ -151,12 +163,9 @@ export function InsideTabs({
         )}
       >
         <Suspense fallback={loading}>
-          {customized && !part.retired && (
-            <div hidden={tab !== "customize"}>
-              <Customize {...part} {...props} />
-            </div>
-          )}
-          {tab !== "customize" && <Open {...part} {...props} tab={tab} />}
+          {(part.retired ? [tab] : TABS).map((one) => (
+            <One key={one} {...part} {...props} tab={one} open={one === tab} kept={one === "customize" && customized} />
+          ))}
         </Suspense>
       </div>
     </>

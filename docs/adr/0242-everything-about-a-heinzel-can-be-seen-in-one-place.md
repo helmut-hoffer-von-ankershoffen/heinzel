@@ -44,9 +44,10 @@ over the message field goes; and that a tab "Customize" takes the place of the H
 1. **It is mounted once** (`InsideHost`), and its element is moved: into the chat's column, or into the page. So it
    never stands twice, and the open tab, the place one reads at and half-written words stay when its size changes.
    Closed, it is gone; only while a form in it holds unsaved words it is kept off the screen, so that they are there
-   when it opens again, however it was closed and whichever Heinzel was looked at in between. A reload does not keep
-   them. Each tab is one part that gets the session and a size. Beside the chat stands what is now and the latest few,
-   large all of it. A part is loaded and reads its data only while its tab is open.
+   when it opens again, however it was closed and whichever Heinzel or tab was looked at in between. A reload does not
+   keep them, so an update reloads the page by itself only once there are none. Each tab is one part that gets the
+   session and a size. Beside the chat stands what is now and the latest few, large all of it. A part is loaded and
+   reads its data only while its tab is open or holds such words; Customize stays once it was open.
 2. **Small, it stands at the right of the chat**, 360 pixels wide. The page gives way first, and steps aside where it
    would keep less than its least. On a phone, and on a tablet beside a narrow chat, it is a sheet from below, in one size.
 3. **Large, it stands at `/heinzel/ID`**, which opens Customize; `?inside=` names another tab, and `?open=` one thing of
@@ -57,10 +58,11 @@ over the message field goes; and that a tab "Customize" takes the place of the H
 4. **What is pressed says what opens**: "Look inside" the tab one read last, the picture of the Heinzel Customize, the
    sign in the message field "What NAME has in mind". The same press closes what it opened, and gives the focus back.
 5. **Now**: what it does, how full its room is, what the next question costs or that a subscription pays for it
-   (`chat-context` says who pays with the AI chosen now, whoever paid for the last answer), what is at work, what comes
-   next, what it senses. **Done**: files, tasks and sub-Heinzels that have ended, tool calls, its nights, its life and
-   what was changed. **Crew**: whom it talks with, and its topics. **Customize**: who it is, what it does by itself,
-   what it works with, may use and costs, and retiring it. A retired Heinzel shows Done.
+   (`chat-context` says who pays with the AI chosen now, whoever paid for the last answer, and is read again when that
+   is changed), what is at work, what comes next, what it senses. **Done**: files, tasks and
+   sub-Heinzels that have ended, tool calls, its nights, its life and what was changed. **Crew**: whom it talks with,
+   and its topics. **Customize**: who it is, what it does by itself, what it works with, may use and costs, and
+   retiring it. A retired Heinzel shows Done.
 6. **What keeps it from working is said once**, above the tabs, with the one press that helps, and not at all where the
    chat beside it says it already. One writes in the chat: the view has no message field.
 
