@@ -20,7 +20,7 @@ import os
 import re
 import secrets
 import time
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
@@ -540,6 +540,40 @@ class NoteBook:
                 raise HeinzelError(msg)
             did = self._away(found, whose)
         return self._after(whose, did, "It was deleted", found.head.tags, found.note.mark)
+
+    def texts(self, note: str) -> list[tuple[str, NoteMark]]:
+        """What stands in every file of this note here, in the folder and in the trash, as it is on the disk now.
+
+        With each text comes what it was written after: what its head says, and what hz knows of it. A head that can't
+        be read may have said anything.
+
+        Raises:
+            HeinzelError: If one can't be read now.
+        """
+        with self.looking() as look:
+            here = [each for each in look.all() if each.note == note and each.workspace == self.folder.own]
+        there = [(each.path, each.mark) for each in here]
+        there += [(path, gone.note.mark) for path, gone in self.trash() if gone.note.note == note]
+        found = list[tuple[str, NoteMark]]()
+        for path, known in there:
+            head, text = taken_off(self.folder.read(path))
+            found.append((text, known.with_(head.mark).with_(NoteMark(strangers=head.broken))))
+        return found
+
+    def leave(self, note: str, known: Collection[str]) -> bool:
+        """Take the page or the diary of a Heinzel that moved out of this workspace, with every version of it.
+
+        It is the same note there. Lying in the trash here, it would outlast being deleted for good where it lives.
+        False when something stands there that is not `known` to its caller: then nothing goes.
+        """
+        with self.writing(), self.looking() as look:
+            if any(text not in known for text, _ in self.texts(note)):
+                return False
+            here = [each.path for each in look.all() if each.note == note and each.workspace == self.folder.own]
+            for path in (*here, *(path for path, gone in self.trash() if gone.note.note == note)):
+                self.folder.take_away(path)
+            self.versions.drop(note)
+        return True
 
     def _meant(self, tags: Iterable[str], look: Look) -> tuple[list[str], tuple[str, ...]]:
         """The tags for these words, and the ones among them that are new."""

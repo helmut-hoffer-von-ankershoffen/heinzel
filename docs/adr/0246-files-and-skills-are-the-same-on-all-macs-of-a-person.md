@@ -55,9 +55,9 @@ For the other Macs:
 
 This amends points 2 and 6 of 0219: there are two more doors, and these files have more than one writer.
 
-6. **A switch for each connection, off at first**: "Share files and skills with this Mac". It is there only where
-   everything is shared, only the signed-in app changes it, and files go over only while both sides have it on. The door
-   checks that itself. Only `Files` and `Skills` go: no folder a person gave, nothing hidden, no link.
+6. **A switch for each connection, on at first** (the owner, 28 December 2026): "Share files and skills with this Mac".
+   It is there only where everything is shared, only the signed-in app changes it, and files go over only while both
+   sides have it on. The door checks that itself. The person gets one line that names the Macs when it begins. Only `Files` and `Skills` go: no folder a person gave, nothing hidden, no link.
 7. **What came from one Mac goes on to the others** that share files with this one, also when those two are not
    connected to each other. The text beside the switch says so.
    The switch names every Mac that gets the files, also those behind the other one, and when a new one comes in behind,
@@ -111,6 +111,12 @@ This amends points 2 and 6 of 0219: there are two more doors, and these files ha
     - One that is off or waits for a yes is named as held back, never as gone. Switching a skill off deletes it nowhere.
     - It is put in place only if there still stands what stood there when the two were compared, else nothing is written.
     - It stands there exactly as it was sent, by its hash, or it is refused, and the person is told.
+    - Only a text both Macs had can be changed or deleted from there. Any other of that name is another skill.
+    A person has dozens of skills, so they have a list and two doors of their own, `skills` and `skill`: each state has a
+    random stamp and names the stamps of up to 100 before it, in place of the counters of point 9. The newer one names
+    the other. A list from a backup needs nothing more then: what is changed on it is a stranger to the others, and both
+    stay, the later one as “water-the-plants-from-mini”, which waits for a yes like any that arrives.
+    Until files go over too, the switch is called “Share skills with …”.
 15. **It goes at once.** Whoever writes nudges, many writes in one go once; only a Mac that is there is visited. A look at
     the folder stays for what somebody changed by hand: every five seconds, and in a large folder so seldom that it takes
     no more than a fiftieth of the time (0.2 s for 10,000 files, 1.1 s for 100,000). Messages go first, then a few MB of
@@ -129,9 +135,10 @@ This amends points 2 and 6 of 0219: there are two more doors, and these files ha
   third then takes its text for the newer one. What it had stays among the file's versions for 30 days.
 - Bad: without ripgrep a search takes about twice as long: 0.3 s for 10,000 files, 3 s for 100,000.
 
-Not built: a Heinzel that moves to a Mac which has the same files must not
+Built so far: finding words, and the skills. Files do not go over yet: no door for them is open.
+Not built either: a Heinzel that moves to a Mac which has the same files must not
 take them along a second time.
 
 ### Confirmation
 
-`tests/unit/modules/heinzel_between_files_test.py` and `tests/unit/modules/heinzel_file_versions_test.py`.
+`tests/unit/modules/heinzel_between_skills_test.py`, `tests/unit/modules/heinzel_between_files_test.py` and `tests/unit/modules/heinzel_file_versions_test.py`.

@@ -9,7 +9,7 @@ From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older 
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._skill_ask",
-    "heinzel.modules.heinzel._skill_lines",
+    "heinzel.modules.heinzel._skill_said",
     "heinzel.modules.heinzel._skill_text",
     "heinzel.modules.heinzel._skill_words",
 ]
@@ -27,9 +27,9 @@ from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._skill_ask import carry_out
 from heinzel.modules.heinzel._skill_back import Did
 from heinzel.modules.heinzel._skill_learn import Ideas, Judged, Near, near
-from heinzel.modules.heinzel._skill_lines import LINES
 from heinzel.modules.heinzel._skill_models import MAX_WHY, PAGE, SkillAsk, SkillNeed, SkillUse
 from heinzel.modules.heinzel._skill_reason import NO_REASON, Reason
+from heinzel.modules.heinzel._skill_said import LINES
 from heinzel.modules.heinzel._skill_shelf import Known, Opened, SkillShelf
 from heinzel.modules.heinzel._skill_text import name_for, title_of
 from heinzel.modules.heinzel._skill_words import allows_again, wants_it_used

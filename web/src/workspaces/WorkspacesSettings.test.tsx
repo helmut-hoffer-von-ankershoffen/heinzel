@@ -22,6 +22,10 @@ const other: Workspace = {
   problem: "",
   handed_heinzels: [],
   handed_notes: [],
+  shares_skills: false,
+  skills_there: false,
+  moves_heinzels: true,
+  skills_also: [],
   shown: "a".repeat(32),
 };
 const larch: Workspaces = {
@@ -130,4 +134,47 @@ it("says why no connection can be made, and what hz answered to a press", async 
   const box = within(await page());
   expect(await box.findByText("hz has no keychain here.")).toBeInTheDocument();
   expect(box.queryByRole("button", { name: "Make a code" })).not.toBeInTheDocument();
+});
+
+it("switches the skills off and on with a press, and names every Mac that gets them", async () => {
+  const user = userEvent.setup();
+  const shared = { ...other, shares_skills: true, skills_there: true, skills_also: ["aspen", "oak"] };
+  const { now, body } = open(
+    { ...larch, connections: [shared] },
+    {
+      "/api/heinzel/workspace-allow": () => {
+        now.connections = [{ ...other, shares_skills: !now.connections[0]?.shares_skills }];
+        return now.connections[0];
+      },
+    },
+  );
+  const box = within(await page());
+  const share = await box.findByRole("switch", { name: "Share skills with birch" });
+  expect(share).toBeChecked();
+  expect(box.getByText("By way of birch they also go to aspen, oak.")).toBeInTheDocument();
+  await user.click(share);
+  await waitFor(() => expect(share).not.toBeChecked());
+  expect(await body("/workspace-allow")).toEqual({ connection: other.id, what: "skills", on: false });
+  expect(box.queryByText(/Switch it on in birch too/)).toBeNull();
+  await user.click(share);
+  expect(await box.findByText(/Switch it on in birch too/)).toBeInTheDocument();
+  expect(share).toBeChecked();
+});
+
+it("switches off that Heinzels move there", async () => {
+  const user = userEvent.setup();
+  const { body } = open(
+    { ...larch, connections: [other] },
+    { "/api/heinzel/workspace-allow": () => ({ ...other, moves_heinzels: false }) },
+  );
+  const box = within(await page());
+  await user.click(await box.findByRole("switch", { name: "Heinzels can move to and from birch" }));
+  expect(await body("/workspace-allow")).toEqual({ connection: other.id, what: "heinzels", on: false });
+});
+
+it("offers no skills to a workspace that gets only what is handed over", async () => {
+  open({ ...larch, connections: [{ ...other, shares: "handed-over" }] });
+  const box = within(await page());
+  expect(await box.findByRole("article", { name: "birch" })).toBeInTheDocument();
+  expect(box.queryByRole("switch", { name: /Share skills|can move/ })).toBeNull();
 });

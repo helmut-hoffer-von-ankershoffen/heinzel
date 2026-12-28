@@ -8,7 +8,7 @@ import { WrongAiLine } from "@/chat/WrongAiLine";
 import { Button } from "@/components/ui/button";
 import { AtWork } from "@/crew/AtWork";
 import { TodoLine } from "@/crew/TodoLine";
-import { LifecycleSection } from "@/features/runtime/LifecycleSection";
+import { Retired } from "@/heinzel/page/Retired";
 import { t } from "@/i18n";
 import { typed } from "@/sound/store";
 
@@ -76,9 +76,9 @@ export function SessionField({ chat }: { chat: DurableChat }) {
         </section>
       )}
       {query.data?.state === "retired" ? (
-        // A retired Heinzel takes no message: one line says so, and here it comes back.
+        // A retired Heinzel takes no message: one line says so, and here it comes back, or hz says where it lives now.
         <div className="p-3">
-          <LifecycleSection snapshot={query.data} part="restore" />
+          <Retired snapshot={query.data} />
         </div>
       ) : (
         <form

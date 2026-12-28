@@ -60,6 +60,8 @@ HELD: Final = "message.held"
 """A Heinzel is not woken until then, and why."""
 TOLD_BACK: Final = "message.told-back"
 """The workspace a message came from knows how far it has come here."""
+MOVED: Final = "message.moved"
+"""A Heinzel lives in another workspace now: whatever is by it or for it leads there (ADR 0225)."""
 CARRIED: Final = "message.carried"
 """A message in a topic went to one of the person's other workspaces, whether anybody follows it there or not."""
 
@@ -445,6 +447,34 @@ class MessageJournal:
             text = str(without_unseen(message.text)).strip()
             self._keep(writer, message.model_copy(update={"text": text, "written_in": written_in, "turn": None}))
             return True
+
+    def moved(self, move: str, heinzel: str, was: str, now: str, name: str) -> None:
+        """A Heinzel moved from one workspace to another, each empty for this one; the same move again is no news."""
+        with self._writer() as writer:
+            data: dict[str, JsonValue] = {"heinzel": heinzel, "was": was, "now": now, "name": name}
+            writer.append(MOVED, key=move, data=data)
+
+    def bring_along(self, heinzel: str, messages: Iterable[HeinzelMessage]) -> None:
+        """Keep what a Heinzel that moved here wrote and got before, as it stands with each reader.
+
+        The caller has written every address as it is seen from here. What is known here already stays as it is, only
+        what this Heinzel has read by now counts as read.
+        """
+        with self._writer() as writer:
+            known, repository = self.facts(), self.crud.repository
+            for each in messages:
+                if each.message_id not in known.written:
+                    body = immutable_body(writer, "message", each.text, control=True)
+                    said = each.model_dump(mode="json", exclude={"message_id", "text", "turn"})
+                    who = {"owner": repository.principal_id, "origin": repository.authentication}
+                    data = {**body.model_dump(mode="json"), **said, **who}
+                    writer.append(WRITTEN, key=each.message_id, turn=each.turn, data=data)
+                    continue
+                now, before = each.reach(("", heinzel)), known.reached[each.message_id].get(("", heinzel))
+                if now is not None and before is not None and FAR[now.state] > FAR[before.state]:
+                    place: dict[str, JsonValue] = {"workspace": "", "heinzel": heinzel}
+                    how: dict[str, JsonValue] = {"state": now.state, "why": now.why, "over": now.over}
+                    writer.append(REACHED, data={"message": each.message_id, **place, **how})
 
     def to_tell_back(self, workspace: str) -> list[tuple[str, Reached]]:
         """How far messages of that workspace have come here, where it doesn't know it yet."""

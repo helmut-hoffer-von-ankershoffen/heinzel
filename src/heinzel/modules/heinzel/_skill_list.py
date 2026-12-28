@@ -5,18 +5,14 @@ What stands in it and what it means is for `_skill_shelf`. A file of its own, wh
 """
 
 import contextlib
-import fcntl
-import os
 import sqlite3
-import time
 from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Final
 
 from heinzel import HeinzelError
-from heinzel.services.core._private_control import private_directory
+from heinzel.modules.heinzel._skill_lock import locked
 
-_WAIT: Final = 15.0
 _TABLES: Final = """
 CREATE TABLE IF NOT EXISTS skills (id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT NOT NULL,
   version INTEGER NOT NULL, print TEXT NOT NULL, seen TEXT NOT NULL, about TEXT NOT NULL, writer TEXT NOT NULL,
@@ -26,6 +22,10 @@ CREATE TABLE IF NOT EXISTS uses (number INTEGER PRIMARY KEY AUTOINCREMENT, skill
   name TEXT NOT NULL, at TEXT NOT NULL, version INTEGER NOT NULL, turn TEXT NOT NULL, job TEXT NOT NULL,
   run TEXT NOT NULL, went TEXT NOT NULL, why TEXT NOT NULL, UNIQUE (skill, turn));
 CREATE TABLE IF NOT EXISTS once_called (name TEXT PRIMARY KEY, skill TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS came (skill TEXT PRIMARY KEY, mac TEXT NOT NULL, yes TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS leaves (skill TEXT PRIMARY KEY, mac TEXT NOT NULL, kept INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS shared (skill TEXT, mac TEXT, print TEXT NOT NULL, PRIMARY KEY (skill, mac));
+CREATE TABLE IF NOT EXISTS taken (skill TEXT PRIMARY KEY, at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS uses_of ON uses (skill, number);
 """
 
@@ -42,19 +42,7 @@ def alone(own: Path, settle: Callable[[sqlite3.Connection], None]) -> Generator[
     Raises:
         HeinzelError: If somebody else is in there for too long, or the list can't be read.
     """
-    private_directory(own)
-    lock = os.open(own / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-    try:
-        until = time.monotonic() + _WAIT
-        while True:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() > until:
-                    msg = "Somebody else is writing skills right now; try again"
-                    raise HeinzelError(msg) from None
-                time.sleep(0.02)
+    with locked(own):
         db = sqlite3.connect(own / "shelf.sqlite")
         try:
             db.row_factory = sqlite3.Row
@@ -68,8 +56,6 @@ def alone(own: Path, settle: Callable[[sqlite3.Connection], None]) -> Generator[
             raise HeinzelError(msg) from None
         finally:
             db.close()
-    finally:
-        os.close(lock)
 
 
 __all__ = ["alone"]

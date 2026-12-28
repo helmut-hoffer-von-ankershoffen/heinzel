@@ -23,6 +23,7 @@ const row = (more: Partial<SkillRow> = {}): SkillRow => ({
   state: "on",
   workspace: "",
   comes_with: "",
+  leaving: "",
   source: "",
   after_reading: false,
   by: { heinzel: pip, name: "Pip", turn: "t-1", through: [] },
@@ -770,3 +771,37 @@ describe("the open skills of a Heinzel", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+it("says which Mac a skill came from, and that nobody here uses it before the yes", async () => {
+  open("/heinzel/skill/water-the-plants", {
+    "/api/heinzel/skill": skill({ state: "waits", workspace: "the Mini" }),
+  });
+  expect(await screen.findByText("Came from the Mini")).toBeVisible();
+  expect(screen.getByText(/It came from the Mini\. No Heinzel on this Mac uses it before your yes/)).toBeVisible();
+});
+
+it.each([
+  [1, "This skill was deleted on the Mini. Should it go here too?", "Put it in the trash", ["water-the-plants"]],
+  [
+    2,
+    "These skills were deleted on the Mini. Should they go here too?",
+    "Put them in the trash",
+    ["water-the-plants", "bread"],
+  ],
+] as const)(
+  "asks before %i that went on another Mac goes here, and sends what was shown",
+  async (count, words, go, names) => {
+    const gone = [row({ leaving: "the Mini" }), row({ name: "bread", title: "Bread", leaving: "the Mini" })];
+    const { calls, container } = open("/heinzel/skills", {
+      "/api/heinzel/skills": list(...gone.slice(0, count), row({ name: "greet", title: "Greet" })),
+      "/api/heinzel/skill-deleted-there": list(),
+    });
+    expect(await screen.findByText(words)).toBeVisible();
+    await expectAccessible(container);
+    expect(screen.getByRole("button", { name: count === 1 ? "Keep it" : "Keep them" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: go }));
+    await waitFor(() => expect(posted(calls, "/heinzel/skill-deleted-there")).toHaveLength(1));
+    const [press] = posted(calls, "/heinzel/skill-deleted-there");
+    expect(await press?.json()).toEqual({ names, keep: false });
+  },
+);

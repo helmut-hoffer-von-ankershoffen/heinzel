@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_hour",
+    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._turn_activity",
@@ -24,6 +25,7 @@ from pydantic import JsonValue
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._data_hour import begun, clock_words, hours, until
+from heinzel.modules.heinzel._move_marks import MOVED, by_a_move
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._session_protocol import SessionRepository
@@ -104,6 +106,11 @@ def note_read(repository: SessionRepository, session: str, turn: str, what: Data
         writer.append(READ, key=f"data-read-{_digest(f'{turn}:{what}')}", turn=turn, data={"kind": what})
 
 
+def _ends_all(event: SessionEvent) -> bool:
+    """Whether nothing the person had allowed before holds any more: it was retired, or came from another workspace."""
+    return event.kind == MOVED or (event.kind == RETIRED and not by_a_move(event))
+
+
 def _kind(event: SessionEvent) -> DataKind | None:
     kind = event.data.get("kind")
     return next((known for known in DATA_KINDS if known == kind), None)
@@ -125,7 +132,7 @@ def standing(events: Iterable[SessionEvent], turn: str, kind: DataKind) -> Stand
             answer = cast("Answer", event.data.get("answer"))
             if answer == "always" or event.turn == turn:
                 said = answer
-        elif event.kind == RETIRED or (event.kind == TAKEN_BACK and _kind(event) == kind):
+        elif _ends_all(event) or (event.kind == TAKEN_BACK and _kind(event) == kind):
             said = "taken-back" if begun else None
     return said
 
@@ -190,7 +197,7 @@ def always_since(events: Iterable[SessionEvent]) -> dict[DataKind, datetime]:
     """The kinds with an Always that holds, with the time it was pressed; none is left once the Heinzel was retired."""
     since: dict[DataKind, datetime] = {}
     for event in events:
-        if event.kind == RETIRED:
+        if _ends_all(event):
             since.clear()
         if (kind := _kind(event)) is None:
             continue

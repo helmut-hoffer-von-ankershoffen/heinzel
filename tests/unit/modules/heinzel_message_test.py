@@ -1041,7 +1041,7 @@ class Road(MessageRoad):
         self.nudged += 1
 
 
-@pytest.mark.parametrize("name", [*sorted(NEW), "message_send", "message_list", "todo", "wake_me"])
+@pytest.mark.parametrize("name", [*sorted(NEW), "heinzel_move", "message_send", "message_list", "todo", "wake_me"])
 def test_a_tool_that_is_there_is_never_shown_as_one_that_is_not(name):
     assert own_step(name) != "unavailable"
 

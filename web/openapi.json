@@ -1797,6 +1797,27 @@
         "title": "After",
         "type": "object"
       },
+      "Again": {
+        "description": "One thing a Heinzel was allowed where it lived before.",
+        "properties": {
+          "needs": {
+            "description": "What is missing here for it, or where you give it; empty: this press gives it.",
+            "title": "Needs",
+            "type": "string"
+          },
+          "says": {
+            "description": "What it was, in plain words.",
+            "title": "Says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "says",
+          "needs"
+        ],
+        "title": "Again",
+        "type": "object"
+      },
       "Agenda": {
         "description": "The meeting you are in now and your next one, or why they can't be read.",
         "properties": {
@@ -17355,6 +17376,71 @@
         "title": "HeinzelMood",
         "type": "object"
       },
+      "HeinzelMove": {
+        "description": "Where a Heinzel lives, and how far its move is.",
+        "properties": {
+          "can_stay": {
+            "description": "Whether you can still stop it here.",
+            "title": "Can Stay",
+            "type": "boolean"
+          },
+          "can_take_back": {
+            "description": "Whether only you can say that it lives here: the connection is cut.",
+            "title": "Can Take Back",
+            "type": "boolean"
+          },
+          "connection": {
+            "description": "The connection to that one; empty when it is cut or it lives here.",
+            "title": "Connection",
+            "type": "string"
+          },
+          "homes": {
+            "description": "Your other workspaces, when it lives here.",
+            "items": {
+              "$ref": "#/components/schemas/Home"
+            },
+            "title": "Homes",
+            "type": "array"
+          },
+          "moved_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovedIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it came from, if it moved here."
+          },
+          "says": {
+            "description": "What you should know, in one sentence; empty: nothing.",
+            "title": "Says",
+            "type": "string"
+          },
+          "to": {
+            "description": "The workspace it moves to or lives in; empty when it lives here.",
+            "title": "To",
+            "type": "string"
+          },
+          "way": {
+            "$ref": "#/components/schemas/Way",
+            "description": "`here`; `waits` until it has answered; `packs`: its things go over; `asks`: the other workspace has the last word; `elsewhere`: it lives there."
+          }
+        },
+        "required": [
+          "way",
+          "to",
+          "connection",
+          "can_stay",
+          "can_take_back",
+          "says",
+          "homes",
+          "moved_in"
+        ],
+        "title": "HeinzelMove",
+        "type": "object"
+      },
       "HeinzelRole": {
         "additionalProperties": false,
         "description": "What a Heinzel is there for: the words it works by, in its chat and in each of its runs.",
@@ -17967,6 +18053,33 @@
           "session_id"
         ],
         "title": "HistorySearchRequest",
+        "type": "object"
+      },
+      "Home": {
+        "description": "A workspace this Heinzel can move to, or why it can't.",
+        "properties": {
+          "connection": {
+            "description": "The connection to it.",
+            "title": "Connection",
+            "type": "string"
+          },
+          "name": {
+            "description": "What it is called.",
+            "title": "Name",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why it can't move there now; empty: it can.",
+            "title": "Problem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection",
+          "name",
+          "problem"
+        ],
+        "title": "Home",
         "type": "object"
       },
       "Homebrew": {
@@ -22387,6 +22500,43 @@
           "at"
         ],
         "title": "MoodFact",
+        "type": "object"
+      },
+      "MovedIn": {
+        "description": "A Heinzel that came from another workspace, and what it was allowed there.",
+        "properties": {
+          "again": {
+            "description": "What it was allowed there and is not allowed here yet; empty: nothing.",
+            "items": {
+              "$ref": "#/components/schemas/Again"
+            },
+            "title": "Again",
+            "type": "array"
+          },
+          "at": {
+            "description": "When it began to live here.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "came_from": {
+            "description": "The workspace it lived in before.",
+            "title": "Came From",
+            "type": "string"
+          },
+          "shown": {
+            "description": "This list in one word, for the press.",
+            "title": "Shown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "came_from",
+          "at",
+          "again",
+          "shown"
+        ],
+        "title": "MovedIn",
         "type": "object"
       },
       "MovedTo": {
@@ -34195,6 +34345,12 @@
             ],
             "description": "The last time it was used."
           },
+          "leaving": {
+            "default": "",
+            "description": "Your other Mac where it was deleted; here it waits for a press.",
+            "title": "Leaving",
+            "type": "string"
+          },
           "made": {
             "anyOf": [
               {
@@ -34287,7 +34443,7 @@
           },
           "workspace": {
             "default": "",
-            "description": "The other workspace it was written in; empty for this one.",
+            "description": "Your other Mac it came from; empty for one of this Mac.",
             "title": "Workspace",
             "type": "string"
           },
@@ -34491,6 +34647,12 @@
             ],
             "description": "The last time it was used."
           },
+          "leaving": {
+            "default": "",
+            "description": "Your other Mac where it was deleted; here it waits for a press.",
+            "title": "Leaving",
+            "type": "string"
+          },
           "left_out": {
             "description": "What hz does not use of its folder, and why.",
             "items": {
@@ -34625,7 +34787,7 @@
           },
           "workspace": {
             "default": "",
-            "description": "The other workspace it was written in; empty for this one.",
+            "description": "Your other Mac it came from; empty for one of this Mac.",
             "title": "Workspace",
             "type": "string"
           },
@@ -34849,7 +35011,7 @@
             "title": "Undoes"
           },
           "what": {
-            "description": "`made`, `changed`, `by-hand`, `undone`, `brought-in` or `back`.",
+            "description": "`made`, `changed`, `by-hand`, `undone`, `brought-in`, `back` or `came`.",
             "title": "What",
             "type": "string"
           },
@@ -39257,6 +39419,13 @@
         ],
         "type": "string"
       },
+      "Together": {
+        "enum": [
+          "skills",
+          "heinzels"
+        ],
+        "type": "string"
+      },
       "ToggleControl": {
         "additionalProperties": false,
         "description": "A provider-owned toggle whose deliberate change authorizes exactly one server-resolved operation.",
@@ -41443,6 +41612,16 @@
         "title": "Watching",
         "type": "object"
       },
+      "Way": {
+        "enum": [
+          "here",
+          "waits",
+          "packs",
+          "asks",
+          "elsewhere"
+        ],
+        "type": "string"
+      },
       "Week": {
         "additionalProperties": false,
         "description": "Promises due in one ISO week, by how they ended: the team's flow, never anyone's performance.",
@@ -42577,6 +42756,11 @@
             "title": "Id",
             "type": "string"
           },
+          "moves_heinzels": {
+            "description": "Whether a Heinzel can move there and come from there.",
+            "title": "Moves Heinzels",
+            "type": "boolean"
+          },
           "name": {
             "description": "What the other workspace is called.",
             "title": "Name",
@@ -42596,10 +42780,28 @@
             "$ref": "#/components/schemas/Shares",
             "description": "What both sides share."
           },
+          "shares_skills": {
+            "description": "Whether you share your skills with it.",
+            "title": "Shares Skills",
+            "type": "boolean"
+          },
           "shown": {
             "description": "Names what this says, for the press on it.",
             "title": "Shown",
             "type": "string"
+          },
+          "skills_also": {
+            "description": "The Macs behind it that get them, too.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills Also",
+            "type": "array"
+          },
+          "skills_there": {
+            "description": "Whether it shares its skills with this one, as heard last.",
+            "title": "Skills There",
+            "type": "boolean"
           },
           "state": {
             "$ref": "#/components/schemas/Stand",
@@ -42644,6 +42846,10 @@
           "problem",
           "handed_heinzels",
           "handed_notes",
+          "moves_heinzels",
+          "shares_skills",
+          "skills_there",
+          "skills_also",
           "shown"
         ],
         "title": "WorkspaceView",
@@ -44702,6 +44908,90 @@
           "session_id"
         ],
         "title": "heinzel_go_on_Input",
+        "type": "object"
+      },
+      "heinzel_heinzel_move_allow_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "heinzel": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Heinzel",
+            "type": "string"
+          },
+          "shown": {
+            "description": "`shown` of the list you saw.",
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Shown",
+            "type": "string"
+          },
+          "yes": {
+            "default": true,
+            "description": "false: leave all of it out.",
+            "title": "Yes",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "heinzel",
+          "shown"
+        ],
+        "title": "heinzel_heinzel_move_allow_Input",
+        "type": "object"
+      },
+      "heinzel_heinzel_move_start_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection to the other workspace.",
+            "pattern": "^ws-[0-9a-f]{32}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "heinzel": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Heinzel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heinzel",
+          "connection"
+        ],
+        "title": "heinzel_heinzel_move_start_Input",
+        "type": "object"
+      },
+      "heinzel_heinzel_move_stop_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "heinzel": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Heinzel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heinzel"
+        ],
+        "title": "heinzel_heinzel_move_stop_Input",
+        "type": "object"
+      },
+      "heinzel_heinzel_move_take_back_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "heinzel": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Heinzel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heinzel"
+        ],
+        "title": "heinzel_heinzel_move_take_back_Input",
         "type": "object"
       },
       "heinzel_indexed_conversation_search_Input": {
@@ -47056,6 +47346,32 @@
         "title": "heinzel_skill_bring_in_Input",
         "type": "object"
       },
+      "heinzel_skill_deleted_there_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "keep": {
+            "description": "Keep them, here and on your other Macs; else they go here too.",
+            "title": "Keep",
+            "type": "boolean"
+          },
+          "names": {
+            "description": "The skills with `leaving`, as you saw them.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "names",
+          "keep"
+        ],
+        "title": "heinzel_skill_deleted_there_Input",
+        "type": "object"
+      },
       "heinzel_skill_drop_Input": {
         "additionalProperties": false,
         "properties": {
@@ -47790,6 +48106,33 @@
           "shown"
         ],
         "title": "heinzel_workspace_accept_Input",
+        "type": "object"
+      },
+      "heinzel_workspace_allow_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection, as `workspaces` names it.",
+            "pattern": "^ws-[0-9a-f]{32}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "on": {
+            "description": "false: stop it; what has arrived there stays there.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "what": {
+            "$ref": "#/components/schemas/Together",
+            "description": "The same skills on both, or Heinzels that move."
+          }
+        },
+        "required": [
+          "connection",
+          "what",
+          "on"
+        ],
+        "title": "heinzel_workspace_allow_Input",
         "type": "object"
       },
       "heinzel_workspace_code_read_Input": {
@@ -53205,6 +53548,217 @@
         ]
       }
     },
+    "/heinzel/heinzel-move": {
+      "get": {
+        "description": "Show where a Heinzel lives and how far its move is.\n\nRaises:\n    HeinzelError: If it isn't you.",
+        "operationId": "heinzel_heinzel_move",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "heinzel",
+            "required": true,
+            "schema": {
+              "title": "Heinzel",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelMove"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show where a Heinzel lives and how far its move is.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/heinzel-move-allow": {
+      "post": {
+        "description": "Give a Heinzel that moved here again what it was allowed where it lived before.\n\nRaises:\n    HeinzelError: If it isn't your press, or the list is another one by now.",
+        "operationId": "heinzel_heinzel_move_allow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_heinzel_move_allow_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelMove"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give a Heinzel that moved here again what it was allowed where it lived before.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/heinzel-move-start": {
+      "post": {
+        "description": "Let a Heinzel move to another of your workspaces, with its chats, jobs and notes.\n\nRaises:\n    HeinzelError: If it isn't your press, or it can't move there now.",
+        "operationId": "heinzel_heinzel_move_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_heinzel_move_start_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelMove"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a Heinzel move to another of your workspaces, with its chats, jobs and notes.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/heinzel-move-stop": {
+      "post": {
+        "description": "Let a Heinzel stay that is on its way, if the other workspace has not taken it in yet.\n\nRaises:\n    HeinzelError: If it isn't your press, or it is not on its way.",
+        "operationId": "heinzel_heinzel_move_stop",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_heinzel_move_stop_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelMove"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a Heinzel stay that is on its way, if the other workspace has not taken it in yet.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/heinzel-move-take-back": {
+      "post": {
+        "description": "Say that a Heinzel does not live in the other workspace, after the connection was cut half way.\n\nRaises:\n    HeinzelError: If it isn't your press, or the other workspace can still say it.",
+        "operationId": "heinzel_heinzel_move_take_back",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_heinzel_move_take_back_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelMove"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say that a Heinzel does not live in the other workspace, after the connection was cut half way.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/home": {
       "get": {
         "description": "Show on which Mac a Heinzel lives, in which town, and since when.",
@@ -58142,6 +58696,48 @@
         ]
       }
     },
+    "/heinzel/skill-deleted-there": {
+      "post": {
+        "description": "Say what happens here with skills that were deleted on another of your Macs.",
+        "operationId": "heinzel_skill_deleted_there",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_skill_deleted_there_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelSkills"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say what happens here with skills that were deleted on another of your Macs.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/skill-draft": {
       "get": {
         "description": "Read exact private skill draft files and requested sharing scope.",
@@ -59874,6 +60470,48 @@
           }
         },
         "summary": "Say yes to the workspace that used your code.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/workspace-allow": {
+      "post": {
+        "description": "Switch on or off that a workspace has the same skills as this one, or that Heinzels move there.\n\nRaises:\n    HeinzelError: If it isn't your press, or that workspace gets only what you hand over.",
+        "operationId": "heinzel_workspace_allow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_workspace_allow_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch on or off that a workspace has the same skills as this one, or that Heinzels move there.",
         "tags": [
           "heinzel"
         ]

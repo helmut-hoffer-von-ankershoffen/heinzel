@@ -197,6 +197,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0222](0222-a-heinzel-looks-up-what-was-said-in-its-own-records.md) A Heinzel looks up what was said in its own records | proposed · 26 Dec<br>built |  |
 | [0223](0223-a-heinzel-thinks-back-on-its-day-once-a-night.md) A Heinzel thinks back on its day once a night | proposed · 26 Dec<br>built |  |
 | [0224](0224-a-heinzel-runs-commands-behind-a-fence.md) A Heinzel runs commands behind a fence | proposed · 26 Dec<br>built |  |
+| [0225](0225-a-heinzel-moves-between-connected-workspaces.md) A Heinzel moves whole between connected workspaces, and never works in two | proposed · 26 Dec<br>built |  |
 | [0226](0226-who-searches-the-web-is-a-plugin-or-else-the-heinzels-own-ai.md) Who searches the web is a plugin, or else the Heinzel's own AI | proposed · 26 Dec<br>partial |  |
 | [0227](0227-the-talk-with-a-heinzel-has-a-model-and-an-effort-of-its-own.md) The talk with a Heinzel has a model and an effort of its own | proposed · 26 Dec<br>built |  |
 | [0228](0228-a-heinzel-sends-helpers.md) A Heinzel sends helpers | proposed · 26 Dec<br>built |  |

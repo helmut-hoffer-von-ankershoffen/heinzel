@@ -12,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._at_work",
     "heinzel.modules.heinzel._dream_ask",
     "heinzel.modules.heinzel._dream_check",
     "heinzel.modules.heinzel._dream_day",
@@ -22,6 +23,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._dream_write",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_limit",
+    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_profile",
@@ -45,6 +47,7 @@ from pydantic import JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld
+from heinzel.modules.heinzel._at_work import at_work
 from heinzel.modules.heinzel._dream_ask import GATHER, HOLD, SORT, Asking
 from heinzel.modules.heinzel._dream_check import as_line, day_words, is_agreed, why_not
 from heinzel.modules.heinzel._dream_day import DREAMED, Day, day_of
@@ -78,6 +81,7 @@ from heinzel.modules.heinzel._dream_rest import QUIET, switched_on
 from heinzel.modules.heinzel._dream_write import Pen, in_the_way, plan, sheets_for
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_limit import limit_of
+from heinzel.modules.heinzel._move_marks import not_elsewhere
 from heinzel.modules.heinzel._note_book import NoteBook, ThereAlreadyError
 from heinzel.modules.heinzel._note_models import NoteBy, Whose
 from heinzel.modules.heinzel._note_profile import LEARNED, Profiles
@@ -154,7 +158,8 @@ class Night:
     def run(self) -> DreamNight | None:
         """Dream; None when there is nothing to dream about or nothing may be spent today."""
         self.still()
-        with one_night(self.kernel, self.session):
+        with at_work(self.crud, self.session), one_night(self.kernel, self.session):
+            self.still()  # it may have moved away right before
             return self._dreamed()
 
     def _dreamed(self) -> DreamNight | None:
@@ -497,6 +502,7 @@ def undo(kernel: "Kernel", crud: SessionCrud, session: str, night: str, number: 
         raise HeinzelError(msg)
     if change.undone:
         return found
+    not_elsewhere(crud.repository.control_read(session).events)
     if change.did == "learned":
         Profiles(kernel).change_section(session, LEARNED, lambda now: _taken_back(now, change), NoteBy())
     else:

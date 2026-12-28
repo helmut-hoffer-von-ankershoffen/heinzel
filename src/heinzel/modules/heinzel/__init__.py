@@ -65,6 +65,7 @@ from heinzel.modules.heinzel._made_files import register_made_operations
 from heinzel.modules.heinzel._measure import Measurements, Sent
 from heinzel.modules.heinzel._message_operations import register_message_operations
 from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
+from heinzel.modules.heinzel._move_operations import register_move_operations
 from heinzel.modules.heinzel._native_operations import register_native_operations
 from heinzel.modules.heinzel._native_preview import register_native_preview
 from heinzel.modules.heinzel._note_operations import register_note_changes, register_note_operations
@@ -246,6 +247,7 @@ register_done_operations(module)
 register_place_operations(module)
 register_search_operations(module)
 register_between_operations(module)
+register_move_operations(module)
 register_dream_operations(module)
 register_dreaming()
 

@@ -14,15 +14,18 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._between_messages",
     "heinzel.modules.heinzel._message_road",
     "heinzel.modules.heinzel._message_wakes",
+    "heinzel.modules.heinzel._move_between",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._shared_space",
+    "heinzel.modules.heinzel._skill_between",
 ]
 
+import contextlib
 from typing import Annotated, Final
 
 from pydantic import Field
 
-from heinzel import Credentials, CurrentUser, HeinzelError, Kernel, Module
+from heinzel import Credentials, CurrentUser, HeinzelError, Kernel, Module, NoticeKind, Notifications
 from heinzel.kernel import PRIVATE_WRITE, LocalWebRuntime
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._between import Between
@@ -36,15 +39,19 @@ from heinzel.modules.heinzel._between_models import (
     Neighbours,
     Offer,
     Shares,
+    Together,
     Workspaces,
     WorkspaceView,
 )
 from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._message_wakes import MessageWakes
+from heinzel.modules.heinzel._move_between import Moves
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._shared_space import NOTES, shared_folder
+from heinzel.modules.heinzel._skill_between import SkillsBetween
 from heinzel.spec._between import WorkspaceDoors
 
+_SETTINGS: Final = "/?settings=workspaces"
 AT_THE_APP: Final = frozenset({"web-session", "web-device"})
 """Where a press comes from: the app, signed in on this computer or on a paired device."""
 Which = Annotated[ConnectionId, Field(description="The connection, as `workspaces` names it.")]
@@ -83,8 +90,19 @@ def _pressed(current: CurrentUser) -> None:
         raise HeinzelError(msg)
 
 
+only_yours, pressed = _yours, _pressed
+"""The same two checks, for the operations beside these."""
+
+
 def _web_of(kernel: Kernel) -> LocalWebRuntime | None:
     return kernel.resolve(LocalWebRuntime) if kernel.provides(LocalWebRuntime) else None
+
+
+def _tell(kernel: Kernel, title: str, text: str, key: str) -> None:
+    """One line for the person; a lost one holds up nothing."""
+    with contextlib.suppress(HeinzelError, NotImplementedError):
+        notices = kernel.resolve(Notifications)
+        notices.emit_once(NoticeKind.HEINZEL, title, text, route=_SETTINGS, command="hz system notify list", key=key)
 
 
 def register_between_operations(module: Module) -> None:
@@ -112,6 +130,9 @@ def register_between_operations(module: Module) -> None:
             notes=lambda: shared_folder(kernel.settings) / NOTES,
             web=lambda: _web_of(kernel),
             crew=NotesCrew(kernel),
+            moves=kernel.resolve(Moves),
+            skills=lambda: SkillsBetween(kernel),
+            tell=lambda title, text, key: _tell(kernel, title, text, key),
         )
 
     def doors(service: Between) -> WorkspaceDoors:
@@ -120,6 +141,7 @@ def register_between_operations(module: Module) -> None:
     def road(service: Between) -> MessageRoad:
         return BetweenRoad(service)
 
+    module.service(Moves, Moves)
     module.service(Between, between)
     module.service(WorkspaceDoors, doors)
     module.service(MessageRoad, road)
@@ -244,5 +266,21 @@ def _connected(module: Module) -> None:
         _pressed(current)
         service.hand_over(connection, kind, what, on=on)
 
+    @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
+    def workspace_allow(
+        service: Between,
+        current: CurrentUser,
+        connection: Which,
+        what: Annotated[Together, Field(description="The same skills on both, or Heinzels that move.")],
+        on: Annotated[bool, Field(description="false: stop it; what has arrived there stays there.")],
+    ) -> WorkspaceView:
+        """Switch on or off that a workspace has the same skills as this one, or that Heinzels move there.
 
-__all__ = ["register_between_operations"]
+        Raises:
+            HeinzelError: If it isn't your press, or that workspace gets only what you hand over.
+        """
+        _pressed(current)
+        return service.allow(connection, what, on=on)
+
+
+__all__ = ["only_yours", "pressed", "register_between_operations"]

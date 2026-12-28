@@ -1037,6 +1037,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `skill-back-to`: Go back to an older version of a skill;...
 * `skill-bring-back`: Take a skill out of the trash.
 * `skill-bring-in`: Bring in a skill from somewhere else, such...
+* `skill-deleted-there`: Say what happens here with skills that...
 * `skill-draft`: Read exact private skill draft files and...
 * `skill-drafts`: List private draft references without file...
 * `skill-drop`: Delete a skill in the trash for good, with...
@@ -3539,6 +3540,27 @@ $ hz heinzel skill-bring-in [OPTIONS]
 * `--files JSON`: Or its files, by their path. JSON, @FILE with it, or - for standard input.
 * `--name <str>`: What it is called here; empty: as it says.
 * `--seen <str>`: Its `print` once you have read it. Empty: it is only shown.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel skill-deleted-there`
+
+Say what happens here with skills that were deleted on another of your Macs.
+
+**Usage**:
+
+```console
+$ hz heinzel skill-deleted-there [OPTIONS] {names}... {keep}
+```
+
+**Arguments**:
+
+* `names... <list[str]>`: The skills with `leaving`, as you saw them.  [required]
+* `keep <bool>`: Keep them, here and on your other Macs; else they go here too.  [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

@@ -8,6 +8,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._message_page",
     "heinzel.modules.heinzel._model_names",
     "heinzel.modules.heinzel._mood_journal",
+    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
@@ -54,6 +55,7 @@ from heinzel.modules.heinzel._message_page import (
 )
 from heinzel.modules.heinzel._model_names import with_run
 from heinzel.modules.heinzel._mood_journal import mood_in
+from heinzel.modules.heinzel._move_marks import last_word, not_elsewhere, why_silent
 from heinzel.modules.heinzel._never_answered import answerable, left_messages, marked, waiting_head
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
@@ -100,7 +102,6 @@ from heinzel.modules.heinzel._unanswered import require_somebody_answers
 from heinzel.spec._model import BaseModel
 
 _VISIBLE_KINDS = {"message.accepted", "message.replied", "agent.schedule-failed", "draft.workflow-message"}
-_LIFECYCLE_KINDS = {"heinzel.retired", "heinzel.restored"}
 _ORIGIN = TypeAdapter(MessageOrigin)
 _REQUEST = TypeAdapter(RequestId)
 _SESSION_ID = TypeAdapter(SessionId)
@@ -325,8 +326,7 @@ class _CheckInCheckpoint(BaseModel):
 
 def is_retired(events: list[SessionEvent]) -> bool:
     """Whether the latest retire or restore in this control journal retired the Heinzel (ADR 0049 §7)."""
-    last = next((event for event in reversed(events) if event.kind in _LIFECYCLE_KINDS), None)
-    return last is not None and last.kind == "heinzel.retired"
+    return (last := last_word(events)) is not None and last.kind == "heinzel.retired"
 
 
 def retired_after(events: list[SessionEvent], seq: int) -> bool:
@@ -513,13 +513,13 @@ class SessionCrud(ApprovalIssuer):
         key = f"lifecycle-{request_id}"
         with self.repository.control_writer(session_id) as writer:
             events = self.repository.control_read(session_id).events
-            prior = next((item for item in events if item.key == key), None)
-            if prior is not None:
+            if (prior := next((item for item in events if item.key == key), None)) is not None:
                 if prior.kind != kind:
                     msg = "This request already identifies a different retire or restore"
                     raise HeinzelError(msg)
             else:
                 self._profile(session_id, events)
+                not_elsewhere(events)
                 if is_retired(events) != retired:
                     writer.append(kind, key=key, data={"owner": self.repository.principal_id, "origin": origin})
         return self.snapshot(session_id)
@@ -555,8 +555,7 @@ class SessionCrud(ApprovalIssuer):
         digest = _digest(request.model_dump(mode="json"))
         events = self.repository.control_read(session_id).events
         if is_retired(events) and not any(event.key == f"message-{request.request_id}" for event in events):
-            msg = "This Heinzel is retired; restore it to chat with it again"
-            raise HeinzelError(msg)
+            raise HeinzelError(why_silent(events))
         created = next((event for event in events if event.kind == "profile.updated" and event.key == "created"), None)
         if created is not None and "initial_request_id" in created.data:
             first_id = created.data["initial_request_id"]

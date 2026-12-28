@@ -86,6 +86,8 @@ class Known:
     """In the trash: what it was before."""
     after_reading: bool = False
     """Whether the version that counts was written after reading something private or from outside."""
+    came: str = ""
+    """The other Mac of the person it came from."""
 
     @property
     def brief(self) -> str:
@@ -212,6 +214,7 @@ def known_of(row: sqlite3.Row) -> Known:
         gone=datetime.fromisoformat(row["gone"]) if row["gone"] else None,
         was=row["was"],
         after_reading=about["after_reading"],
+        came=row["mac"] or "",
     )
 
 

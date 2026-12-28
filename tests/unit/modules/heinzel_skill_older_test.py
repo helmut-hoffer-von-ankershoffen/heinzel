@@ -11,10 +11,12 @@ from typing import Final
 
 import pytest
 
-from heinzel import CurrentUser
+from heinzel import CurrentUser, HeinzelError
+from heinzel.modules.heinzel import _skill_shown
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._skill_ask import carry_out
+from heinzel.modules.heinzel._skill_between import SkillsBetween
 from heinzel.modules.heinzel._skill_models import SkillAsk
 from heinzel.modules.heinzel._skill_reason import Reason
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
@@ -48,7 +50,9 @@ HELD: Final = {
     "_skill_text": {"SkillText", "as_file", "cleaned", "name_for", "needs_in", "taken_apart", "title_of", "with_needs"},
 }
 """What the files such an hz has in memory from its start have for others, by the tag v0.9.99rc91."""
-LOADED_LATER: Final = ("_skill_shown", "_skill_ask", "_skill_learn", "_skill_made", "_skill_words", "_skill_reason")
+LOADED_LATER: Final = (
+    *("_skill_shown", "_skill_ask", "_skill_learn", "_skill_made", "_skill_words", "_skill_reason", "_skill_between"),
+)
 
 
 @pytest.mark.parametrize("name", LOADED_LATER)
@@ -61,6 +65,11 @@ def test_a_file_that_is_loaded_later_asks_only_for_what_is_there(name):
         for alias in node.names
     }
     assert {each for each in asked if each[1] not in HELD[each[0]]} == set()
+
+
+def _no_such_table(_self):
+    msg = "The list of the skills can't be used: no such table: leaves"
+    raise HeinzelError(msg)
 
 
 @pytest.fixture
@@ -82,6 +91,8 @@ def older(make_kernel, monkeypatch):
         SkillShelf, "versions", lambda self, known: [SimpleNamespace(seen=each.seen) for each in versions(self, known)]
     )
     monkeypatch.delattr(SkillShelf, "first_and_last")
+    monkeypatch.setattr(_skill_shown, "Known", SimpleNamespace)  # its records know no other Mac, and its list neither
+    monkeypatch.setattr(SkillsBetween, "leaving", _no_such_table)
     with kernel.resolve(CurrentUser).local("cli"):
         yield kernel
 

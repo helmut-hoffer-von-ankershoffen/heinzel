@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._own_journal",
+    "heinzel.modules.heinzel._skill_between",
     "heinzel.modules.heinzel._skill_learn",
     "heinzel.modules.heinzel._skill_made",
     "heinzel.modules.heinzel._skill_text",
@@ -21,6 +22,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._own_journal import OwnJournal
+from heinzel.modules.heinzel._skill_between import SkillsBetween
 from heinzel.modules.heinzel._skill_learn import learns
 from heinzel.modules.heinzel._skill_made import Places
 from heinzel.modules.heinzel._skill_models import HeinzelSkills, SkillRow, SkillShown, SkillUse, SkillUser
@@ -89,6 +91,7 @@ def _row(known: Known, uses: Sequence[SkillUse], off: set[str], living: "Sequenc
         description=known.description,
         state=known.state,
         source=known.source,
+        workspace=getattr(known, "came", ""),  # as in `_leaving`
         after_reading=known.after_reading,
         by=known.by,
         at=known.at,
@@ -123,6 +126,11 @@ def _with_makers(row: SkillRow, shelf: SkillShelf, known: Known, places: Places)
     return row.model_copy(update={"made": made, "now": now})
 
 
+def _leaving(kernel: "Kernel") -> dict[str, str]:
+    """What was deleted on another Mac and waits here; an older shelf in memory knows no other Mac (ADR 0180)."""
+    return SkillsBetween(kernel).leaving() if hasattr(Known, "came") else {}
+
+
 def _learns(crud: "SessionCrud", heinzel: str) -> "Learns":
     try:
         return learns(crud, heinzel)
@@ -143,6 +151,9 @@ def listed(kernel: "Kernel", crud: "SessionCrud", shelf: SkillShelf, *, away: bo
     ]
     if not away and kernel.provides(Skills):
         rows += _comes_with(kernel.resolve(Skills), {each.name for each in rows})
+    if not away and (leaving := _leaving(kernel)):
+        macs = {each.name: leaving[each.id] for each in every if each.id in leaving}
+        rows = [each.model_copy(update={"leaving": macs.get(each.name, "")}) for each in rows]
     rows.sort(key=lambda each: (each.state != "waits", each.name))
     return HeinzelSkills(
         skills=rows,

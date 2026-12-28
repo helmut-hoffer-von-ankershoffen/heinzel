@@ -1898,6 +1898,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/heinzel-move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show where a Heinzel lives and how far its move is.
+         * @description Show where a Heinzel lives and how far its move is.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't you.
+         */
+        get: operations["heinzel_heinzel_move"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/heinzel-move-allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a Heinzel that moved here again what it was allowed where it lived before.
+         * @description Give a Heinzel that moved here again what it was allowed where it lived before.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't your press, or the list is another one by now.
+         */
+        post: operations["heinzel_heinzel_move_allow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/heinzel-move-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a Heinzel move to another of your workspaces, with its chats, jobs and notes.
+         * @description Let a Heinzel move to another of your workspaces, with its chats, jobs and notes.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't your press, or it can't move there now.
+         */
+        post: operations["heinzel_heinzel_move_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/heinzel-move-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a Heinzel stay that is on its way, if the other workspace has not taken it in yet.
+         * @description Let a Heinzel stay that is on its way, if the other workspace has not taken it in yet.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't your press, or it is not on its way.
+         */
+        post: operations["heinzel_heinzel_move_stop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/heinzel-move-take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that a Heinzel does not live in the other workspace, after the connection was cut half way.
+         * @description Say that a Heinzel does not live in the other workspace, after the connection was cut half way.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't your press, or the other workspace can still say it.
+         */
+        post: operations["heinzel_heinzel_move_take_back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/home": {
         parameters: {
             query?: never;
@@ -4035,6 +4150,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/skill-deleted-there": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say what happens here with skills that were deleted on another of your Macs.
+         * @description Say what happens here with skills that were deleted on another of your Macs.
+         */
+        post: operations["heinzel_skill_deleted_there"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/skill-draft": {
         parameters: {
             query?: never;
@@ -4807,6 +4942,29 @@ export interface paths {
          *         HeinzelError: If it isn't your press, or it is not what you were shown.
          */
         post: operations["heinzel_workspace_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/workspace-allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch on or off that a workspace has the same skills as this one, or that Heinzels move there.
+         * @description Switch on or off that a workspace has the same skills as this one, or that Heinzels move there.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't your press, or that workspace gets only what you hand over.
+         */
+        post: operations["heinzel_workspace_allow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9768,6 +9926,22 @@ export interface components {
             title?: string | null;
             /** @description After the last one: tomorrow's first meeting. */
             tomorrow?: components["schemas"]["Tomorrow"] | null;
+        };
+        /**
+         * Again
+         * @description One thing a Heinzel was allowed where it lived before.
+         */
+        Again: {
+            /**
+             * Needs
+             * @description What is missing here for it, or where you give it; empty: this press gives it.
+             */
+            needs: string;
+            /**
+             * Says
+             * @description What it was, in plain words.
+             */
+            says: string;
         };
         /**
          * Agenda
@@ -18667,6 +18841,46 @@ export interface components {
             why: string;
         };
         /**
+         * HeinzelMove
+         * @description Where a Heinzel lives, and how far its move is.
+         */
+        HeinzelMove: {
+            /**
+             * Can Stay
+             * @description Whether you can still stop it here.
+             */
+            can_stay: boolean;
+            /**
+             * Can Take Back
+             * @description Whether only you can say that it lives here: the connection is cut.
+             */
+            can_take_back: boolean;
+            /**
+             * Connection
+             * @description The connection to that one; empty when it is cut or it lives here.
+             */
+            connection: string;
+            /**
+             * Homes
+             * @description Your other workspaces, when it lives here.
+             */
+            homes: components["schemas"]["Home"][];
+            /** @description Where it came from, if it moved here. */
+            moved_in: components["schemas"]["MovedIn"] | null;
+            /**
+             * Says
+             * @description What you should know, in one sentence; empty: nothing.
+             */
+            says: string;
+            /**
+             * To
+             * @description The workspace it moves to or lives in; empty when it lives here.
+             */
+            to: string;
+            /** @description `here`; `waits` until it has answered; `packs`: its things go over; `asks`: the other workspace has the last word; `elsewhere`: it lives there. */
+            way: components["schemas"]["Way"];
+        };
+        /**
          * HeinzelRole
          * @description What a Heinzel is there for: the words it works by, in its chat and in each of its runs.
          */
@@ -19014,6 +19228,27 @@ export interface components {
             since?: string | null;
             /** Until */
             until?: string | null;
+        };
+        /**
+         * Home
+         * @description A workspace this Heinzel can move to, or why it can't.
+         */
+        Home: {
+            /**
+             * Connection
+             * @description The connection to it.
+             */
+            connection: string;
+            /**
+             * Name
+             * @description What it is called.
+             */
+            name: string;
+            /**
+             * Problem
+             * @description Why it can't move there now; empty: it can.
+             */
+            problem: string;
         };
         /**
          * Homebrew
@@ -21587,6 +21822,33 @@ export interface components {
              * @default
              */
             title: string;
+        };
+        /**
+         * MovedIn
+         * @description A Heinzel that came from another workspace, and what it was allowed there.
+         */
+        MovedIn: {
+            /**
+             * Again
+             * @description What it was allowed there and is not allowed here yet; empty: nothing.
+             */
+            again: components["schemas"]["Again"][];
+            /**
+             * At
+             * Format: date-time
+             * @description When it began to live here.
+             */
+            at: string;
+            /**
+             * Came From
+             * @description The workspace it lived in before.
+             */
+            came_from: string;
+            /**
+             * Shown
+             * @description This list in one word, for the press.
+             */
+            shown: string;
         };
         /**
          * MovedTo
@@ -28656,6 +28918,12 @@ export interface components {
             goes?: string | null;
             /** @description The last time it was used. */
             last?: components["schemas"]["SkillUse"] | null;
+            /**
+             * Leaving
+             * @description Your other Mac where it was deleted; here it waits for a press.
+             * @default
+             */
+            leaving: string;
             /** @description Its first version: who made it. Null for one that comes with something, or that can't be read. */
             made?: components["schemas"]["SkillVersion"] | null;
             /**
@@ -28712,7 +28980,7 @@ export interface components {
             well: number;
             /**
              * Workspace
-             * @description The other workspace it was written in; empty for this one.
+             * @description Your other Mac it came from; empty for one of this Mac.
              * @default
              */
             workspace: string;
@@ -28845,6 +29113,12 @@ export interface components {
             /** @description The last time it was used. */
             last?: components["schemas"]["SkillUse"] | null;
             /**
+             * Leaving
+             * @description Your other Mac where it was deleted; here it waits for a press.
+             * @default
+             */
+            leaving: string;
+            /**
              * Left Out
              * @description What hz does not use of its folder, and why.
              */
@@ -28932,7 +29206,7 @@ export interface components {
             well: number;
             /**
              * Workspace
-             * @description The other workspace it was written in; empty for this one.
+             * @description Your other Mac it came from; empty for one of this Mac.
              * @default
              */
             workspace: string;
@@ -29102,7 +29376,7 @@ export interface components {
             undoes?: number | null;
             /**
              * What
-             * @description `made`, `changed`, `by-hand`, `undone`, `brought-in` or `back`.
+             * @description `made`, `changed`, `by-hand`, `undone`, `brought-in`, `back` or `came`.
              */
             what: string;
             /**
@@ -31609,6 +31883,8 @@ export interface components {
         };
         /** @enum {string} */
         TodoState: "open" | "doing" | "waiting" | "done" | "stuck";
+        /** @enum {string} */
+        Together: "skills" | "heinzels";
         /**
          * ToggleControl
          * @description A provider-owned toggle whose deliberate change authorizes exactly one server-resolved operation.
@@ -32893,6 +33169,8 @@ export interface components {
              */
             when: string;
         };
+        /** @enum {string} */
+        Way: "here" | "waits" | "packs" | "asks" | "elsewhere";
         /**
          * Week
          * @description Promises due in one ISO week, by how they ended: the team's flow, never anyone's performance.
@@ -33448,6 +33726,11 @@ export interface components {
              */
             id: string;
             /**
+             * Moves Heinzels
+             * @description Whether a Heinzel can move there and come from there.
+             */
+            moves_heinzels: boolean;
+            /**
              * Name
              * @description What the other workspace is called.
              */
@@ -33465,10 +33748,25 @@ export interface components {
             /** @description What both sides share. */
             shares: components["schemas"]["Shares"];
             /**
+             * Shares Skills
+             * @description Whether you share your skills with it.
+             */
+            shares_skills: boolean;
+            /**
              * Shown
              * @description Names what this says, for the press on it.
              */
             shown: string;
+            /**
+             * Skills Also
+             * @description The Macs behind it that get them, too.
+             */
+            skills_also: string[];
+            /**
+             * Skills There
+             * @description Whether it shares its skills with this one, as heard last.
+             */
+            skills_there: boolean;
             /** @description How the connection stands. */
             state: components["schemas"]["Stand"];
             /**
@@ -34683,6 +34981,54 @@ export interface components {
              * @description The stable personal session id returned by new-chat or sessions.
              */
             session_id: string;
+        };
+        /** heinzel_heinzel_move_allow_Input */
+        heinzel_heinzel_move_allow_Input: {
+            /**
+             * Heinzel
+             * @description The Heinzel.
+             */
+            heinzel: string;
+            /**
+             * Shown
+             * @description `shown` of the list you saw.
+             */
+            shown: string;
+            /**
+             * Yes
+             * @description false: leave all of it out.
+             * @default true
+             */
+            yes: boolean;
+        };
+        /** heinzel_heinzel_move_start_Input */
+        heinzel_heinzel_move_start_Input: {
+            /**
+             * Connection
+             * @description The connection to the other workspace.
+             */
+            connection: string;
+            /**
+             * Heinzel
+             * @description The Heinzel.
+             */
+            heinzel: string;
+        };
+        /** heinzel_heinzel_move_stop_Input */
+        heinzel_heinzel_move_stop_Input: {
+            /**
+             * Heinzel
+             * @description The Heinzel.
+             */
+            heinzel: string;
+        };
+        /** heinzel_heinzel_move_take_back_Input */
+        heinzel_heinzel_move_take_back_Input: {
+            /**
+             * Heinzel
+             * @description The Heinzel.
+             */
+            heinzel: string;
         };
         /** heinzel_indexed_conversation_search_Input */
         heinzel_indexed_conversation_search_Input: {
@@ -35957,6 +36303,19 @@ export interface components {
              */
             seen: string;
         };
+        /** heinzel_skill_deleted_there_Input */
+        heinzel_skill_deleted_there_Input: {
+            /**
+             * Keep
+             * @description Keep them, here and on your other Macs; else they go here too.
+             */
+            keep: boolean;
+            /**
+             * Names
+             * @description The skills with `leaving`, as you saw them.
+             */
+            names: string[];
+        };
         /** heinzel_skill_drop_Input */
         heinzel_skill_drop_Input: {
             /**
@@ -36333,6 +36692,21 @@ export interface components {
              * @description `shown` of what you saw.
              */
             shown: string;
+        };
+        /** heinzel_workspace_allow_Input */
+        heinzel_workspace_allow_Input: {
+            /**
+             * Connection
+             * @description The connection, as `workspaces` names it.
+             */
+            connection: string;
+            /**
+             * On
+             * @description false: stop it; what has arrived there stays there.
+             */
+            on: boolean;
+            /** @description The same skills on both, or Heinzels that move. */
+            what: components["schemas"]["Together"];
         };
         /** heinzel_workspace_code_read_Input */
         heinzel_workspace_code_read_Input: {
@@ -36832,6 +37206,7 @@ export type SchemaAddedFiles = components['schemas']['AddedFiles'];
 export type SchemaAdding = components['schemas']['Adding'];
 export type SchemaAddress = components['schemas']['Address'];
 export type SchemaAfter = components['schemas']['After'];
+export type SchemaAgain = components['schemas']['Again'];
 export type SchemaAgenda = components['schemas']['Agenda'];
 export type SchemaAgentResult = components['schemas']['AgentResult'];
 export type SchemaAgentWrite = components['schemas']['AgentWrite'];
@@ -37072,6 +37447,7 @@ export type SchemaHeinzelLook = components['schemas']['HeinzelLook'];
 export type SchemaHeinzelMessage = components['schemas']['HeinzelMessage'];
 export type SchemaHeinzelMessages = components['schemas']['HeinzelMessages'];
 export type SchemaHeinzelMood = components['schemas']['HeinzelMood'];
+export type SchemaHeinzelMove = components['schemas']['HeinzelMove'];
 export type SchemaHeinzelRole = components['schemas']['HeinzelRole'];
 export type SchemaHeinzelSearches = components['schemas']['HeinzelSearches'];
 export type SchemaHeinzelSkills = components['schemas']['HeinzelSkills'];
@@ -37084,6 +37460,7 @@ export type SchemaHintProblem = components['schemas']['HintProblem'];
 export type SchemaHintView = components['schemas']['HintView'];
 export type SchemaHistorySearchPage = components['schemas']['HistorySearchPage'];
 export type SchemaHistorySearchRequest = components['schemas']['HistorySearchRequest'];
+export type SchemaHome = components['schemas']['Home'];
 export type SchemaHomebrew = components['schemas']['Homebrew'];
 export type SchemaImportedSite = components['schemas']['ImportedSite'];
 export type SchemaImportedSites = components['schemas']['ImportedSites'];
@@ -37164,6 +37541,7 @@ export type SchemaModelTestResult = components['schemas']['ModelTestResult'];
 export type SchemaModuleDoc = components['schemas']['ModuleDoc'];
 export type SchemaModuleInfo = components['schemas']['ModuleInfo'];
 export type SchemaMoodFact = components['schemas']['MoodFact'];
+export type SchemaMovedIn = components['schemas']['MovedIn'];
 export type SchemaMovedTo = components['schemas']['MovedTo'];
 export type SchemaNative = components['schemas']['Native'];
 export type SchemaNavEntry = components['schemas']['NavEntry'];
@@ -37433,6 +37811,7 @@ export type SchemaTimelineSegment = components['schemas']['TimelineSegment'];
 export type SchemaTodoItem = components['schemas']['TodoItem'];
 export type SchemaTodoList = components['schemas']['TodoList'];
 export type SchemaTodoState = components['schemas']['TodoState'];
+export type SchemaTogether = components['schemas']['Together'];
 export type SchemaToggleControl = components['schemas']['ToggleControl'];
 export type SchemaToggled = components['schemas']['Toggled'];
 export type SchemaTokenUsage = components['schemas']['TokenUsage'];
@@ -37470,6 +37849,7 @@ export type SchemaWakeAsk = components['schemas']['WakeAsk'];
 export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
 export type SchemaWakeWords = components['schemas']['WakeWords'];
 export type SchemaWatching = components['schemas']['Watching'];
+export type SchemaWay = components['schemas']['Way'];
 export type SchemaWeek = components['schemas']['Week'];
 export type SchemaWeekLine = components['schemas']['WeekLine'];
 export type SchemaWhomToAnswer = components['schemas']['WhomToAnswer'];
@@ -37534,6 +37914,10 @@ export type SchemaHeinzelFileDropInput = components['schemas']['heinzel_file_dro
 export type SchemaHeinzelFolderAddInput = components['schemas']['heinzel_folder_add_Input'];
 export type SchemaHeinzelGiveFolderInput = components['schemas']['heinzel_give_folder_Input'];
 export type SchemaHeinzelGoOnInput = components['schemas']['heinzel_go_on_Input'];
+export type SchemaHeinzelHeinzelMoveAllowInput = components['schemas']['heinzel_heinzel_move_allow_Input'];
+export type SchemaHeinzelHeinzelMoveStartInput = components['schemas']['heinzel_heinzel_move_start_Input'];
+export type SchemaHeinzelHeinzelMoveStopInput = components['schemas']['heinzel_heinzel_move_stop_Input'];
+export type SchemaHeinzelHeinzelMoveTakeBackInput = components['schemas']['heinzel_heinzel_move_take_back_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
 export type SchemaHeinzelLetAgentInInput = components['schemas']['heinzel_let_agent_in_Input'];
 export type SchemaHeinzelLimitJobsInput = components['schemas']['heinzel_limit_jobs_Input'];
@@ -37599,6 +37983,7 @@ export type SchemaHeinzelSkillAllowInput = components['schemas']['heinzel_skill_
 export type SchemaHeinzelSkillBackToInput = components['schemas']['heinzel_skill_back_to_Input'];
 export type SchemaHeinzelSkillBringBackInput = components['schemas']['heinzel_skill_bring_back_Input'];
 export type SchemaHeinzelSkillBringInInput = components['schemas']['heinzel_skill_bring_in_Input'];
+export type SchemaHeinzelSkillDeletedThereInput = components['schemas']['heinzel_skill_deleted_there_Input'];
 export type SchemaHeinzelSkillDropInput = components['schemas']['heinzel_skill_drop_Input'];
 export type SchemaHeinzelSkillRetireInput = components['schemas']['heinzel_skill_retire_Input'];
 export type SchemaHeinzelSkillSaveInput = components['schemas']['heinzel_skill_save_Input'];
@@ -37623,6 +38008,7 @@ export type SchemaHeinzelUndoChangeInput = components['schemas']['heinzel_undo_c
 export type SchemaHeinzelUndoDreamInput = components['schemas']['heinzel_undo_dream_Input'];
 export type SchemaHeinzelUndoOfferedInput = components['schemas']['heinzel_undo_offered_Input'];
 export type SchemaHeinzelWorkspaceAcceptInput = components['schemas']['heinzel_workspace_accept_Input'];
+export type SchemaHeinzelWorkspaceAllowInput = components['schemas']['heinzel_workspace_allow_Input'];
 export type SchemaHeinzelWorkspaceCodeReadInput = components['schemas']['heinzel_workspace_code_read_Input'];
 export type SchemaHeinzelWorkspaceCutInput = components['schemas']['heinzel_workspace_cut_Input'];
 export type SchemaHeinzelWorkspaceHandOverInput = components['schemas']['heinzel_workspace_hand_over_Input'];
@@ -40545,6 +40931,169 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeinzelHeard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_heinzel_move: {
+        parameters: {
+            query: {
+                heinzel: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelMove"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_heinzel_move_allow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_heinzel_move_allow_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelMove"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_heinzel_move_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_heinzel_move_start_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelMove"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_heinzel_move_stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_heinzel_move_stop_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelMove"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_heinzel_move_take_back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_heinzel_move_take_back_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelMove"];
                 };
             };
             /** @description Validation Error */
@@ -43933,6 +44482,39 @@ export interface operations {
             };
         };
     };
+    heinzel_skill_deleted_there: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_skill_deleted_there_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeinzelSkills"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_skill_draft: {
         parameters: {
             query: {
@@ -45141,6 +45723,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["heinzel_workspace_accept_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_workspace_allow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_workspace_allow_Input"];
             };
         };
         responses: {

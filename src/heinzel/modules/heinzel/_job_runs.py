@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._at_work",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_answers",
     "heinzel.modules.heinzel._job_choice",
@@ -54,6 +55,7 @@ from pydantic import JsonValue
 
 from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Kernel, Notifications
 from heinzel.kernel import Progress
+from heinzel.modules.heinzel._at_work import at_work
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_answers import answers_mail, how_the_mails_stand
 from heinzel.modules.heinzel._job_choice import keep_told, said_instead
@@ -481,13 +483,14 @@ class JobRuns:
                 notice.send(said, outside=said)
 
     def _finish(self, session: str, job: HeinzelJob, ended: JobRun, notice: RunNotice) -> None:
-        self._journal.end_run(session, ended)
-        told_in_profile(self._kernel, self._crud, session)
-        try:
-            self._report(session, job, ended, notice)
-        finally:
-            self._held(session)
-            TakenUp(self._chat, self._crud, self._chat.current).after_a_run(session)
+        with at_work(self._crud, session):  # it does not move away before its person knows
+            self._journal.end_run(session, ended)
+            told_in_profile(self._kernel, self._crud, session)
+            try:
+                self._report(session, job, ended, notice)
+            finally:
+                self._held(session)
+                TakenUp(self._chat, self._crud, self._chat.current).after_a_run(session)
 
     def _report(self, session: str, job: HeinzelJob, ended: JobRun, notice: RunNotice) -> None:
         """Say how the run ended, in the chat and as the job wants it."""
