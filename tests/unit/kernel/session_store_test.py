@@ -1125,3 +1125,26 @@ def test_a_folder_is_judged_by_what_was_opened_never_by_its_name(tmp_path, monke
         with sessions.writer("one") as writer:
             writer.append_body("t1", {"text": "hello"})
     assert by_name == []
+
+
+@pytest.mark.parametrize("made_anew", [False, True])
+def test_a_writer_that_waited_while_its_session_was_removed_refuses(tmp_path, monkeypatch, made_anew):
+    sessions = store(tmp_path)
+    append(sessions)
+    real = fcntl.flock
+
+    def removed_meanwhile(descriptor, how):
+        """The lock is asked for; before it is won, the one before removes the session."""
+        monkeypatch.setattr(fcntl, "flock", real)
+        with sessions.writer("one") as before:
+            before.remove()
+        if made_anew:
+            append(sessions)
+        real(descriptor, how)
+
+    monkeypatch.setattr(fcntl, "flock", removed_meanwhile)
+    with pytest.raises(HeinzelError, match="removed while waiting"), sessions.writer("one"):
+        pytest.fail("what it wrote would be lost")
+    assert (sessions.root / "one").exists() is made_anew
+    if made_anew:
+        assert len(sessions.read("one").events) == 1

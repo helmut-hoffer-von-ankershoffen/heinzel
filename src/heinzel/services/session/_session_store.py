@@ -190,12 +190,14 @@ def _still_linked(root: int, folder: int, session: str) -> None:
     Raises:
         HeinzelError: If the folder under the session's name is no longer the one this lock belongs to.
     """
-    try:
-        current = os.stat(session, dir_fd=root, follow_symlinks=False)
-    except FileNotFoundError:
-        current = None
     held = os.fstat(folder)
-    if current is None or (current.st_dev, current.st_ino) != (held.st_dev, held.st_ino):
+    try:
+        with child(root, session) as opened:
+            current = os.fstat(opened)
+        linked = (current.st_dev, current.st_ino) == (held.st_dev, held.st_ino)
+    except (FileNotFoundError, NotADirectoryError):
+        linked = False
+    if not linked:
         msg = "This session was removed while waiting for its writer"
         raise HeinzelError(msg)
 
