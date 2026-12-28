@@ -18,7 +18,7 @@ import yaml
 from pydantic import JsonValue
 
 from heinzel import HeinzelError, __version__
-from heinzel.modules.heinzel._okf_head import FENCE, VERSION, parts_of, taken_apart
+from heinzel.modules.heinzel._okf_head import FENCE, VERSION, listed, moment_of, parts_of, taken_apart
 from heinzel.modules.heinzel._okf_links import heading, leads, links_in, way_to, without_code
 
 BY_HZ: Final = f"heinzel/{__version__}"
@@ -99,6 +99,22 @@ def _places(head: str, count: int) -> dict[str, tuple[int, int]]:
             end -= 1  # a remark in front of the next key belongs to that one
         found[key] = begin, end
     return found
+
+
+def older_checks(fields: Mapping[str, JsonValue], at: str) -> dict[str, JsonValue]:
+    """What to change in `verified` once the text is another one, made `at`; empty if nothing.
+
+    An earlier check stays as what was. One that says it is from then or later was of another text and would count for
+    this one, so it goes.
+    """
+    checks, begin = listed(fields.get("verified")), moment_of(at)
+
+    def counts(event: JsonValue) -> bool:
+        when = moment_of(str(event.get("at") or "")) if isinstance(event, dict) else None
+        return when is not None and (begin is None or when >= begin)
+
+    kept = [each for each in checks if not counts(each)]
+    return {} if len(kept) == len(checks) else {"verified": kept or None}
 
 
 def with_text(raw: str, text: str) -> str:
@@ -187,6 +203,7 @@ __all__ = [
     "moment",
     "new_file",
     "new_index",
+    "older_checks",
     "with_entry",
     "with_head",
     "with_log",

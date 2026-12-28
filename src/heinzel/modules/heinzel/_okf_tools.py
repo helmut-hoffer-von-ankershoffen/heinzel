@@ -59,6 +59,7 @@ from heinzel.modules.heinzel._okf_write import (
     moment,
     new_file,
     new_index,
+    older_checks,
     with_entry,
     with_head,
     with_log,
@@ -523,7 +524,9 @@ class _Writing:
         fields = {key: value for key, value in fields.items() if there.get(key) != value}
         other_text = text is not None and text.strip() != page.taken.body.replace("\r\n", "\n").strip()
         if fields or other_text:
-            fields["generated"] = {**_mapping(there.get("generated")), "by": BY_HZ, "at": moment()}
+            now = moment()
+            fields["generated"] = {**_mapping(there.get("generated")), "by": BY_HZ, "at": now}
+            fields |= older_checks(there, now)
             raw = with_head(raw, fields)
             raw = with_text(raw, text or "") if other_text else raw
         what: Literal["Update", "Deprecation"] = "Deprecation" if fields.get("status") == "deprecated" else "Update"
@@ -588,9 +591,12 @@ class _Writing:
                 found.append(_New(path, new_file(fields, text), "Creation", None, None))
                 continue
             there = page.taken.fields or {}
-            if other := {key: value for key, value in fields.items() if there.get(key) != value}:
+            other = {key: value for key, value in fields.items() if there.get(key) != value}
+            if (other_text := text.strip() != page.taken.body.strip()) and "verified" not in fields:
+                other |= older_checks(there, str(_mapping(fields.get("generated")).get("at") or ""))
+            if other:
                 raw = with_head(raw, other)
-            if text.strip() != page.taken.body.strip():
+            if other_text:
                 raw = with_text(raw, text)
             found.append(_New(page.path, raw, "Update", page, source))
         return found
@@ -623,9 +629,11 @@ class _Writing:
                 _, source, raw = self._before(index)
                 raws[index] = raw, source
             facts, at = _facts(new), index.rpartition("/")[0]
-            line = entry(facts.title or _stem(new.path), new.path, facts.description, at)
+            says = "" if _marked(taken_apart(new.raw).fields) else facts.description
+            line = entry(facts.title or _stem(new.path), new.path, says, at)
             before = new.before
-            old = entry(before.title, before.path, before.facts.description, at) if before is not None else ""
+            said = "" if before is None or _marked(before.taken.fields) else before.facts.description
+            old = entry(before.title, before.path, said, at) if before is not None else ""
             raw, source = raws[index]
             raws[index] = with_entry(raw, at, new.path, line, before=old, section=facts.kind), source
         for path, (raw, source) in raws.items():
@@ -651,6 +659,11 @@ class _Writing:
 def _says(page: Page, mark: str) -> JsonValue:
     """A mark hz wrote into the head of a file: that it may hold a stranger's words, or repeat private data."""
     return (page.taken.fields or {}).get(f"x-heinzel-{mark}") or None
+
+
+def _marked(fields: dict[str, JsonValue] | None) -> bool:
+    """Whether a concept has one of these marks: then a list has its title, and none of the words in it."""
+    return any((fields or {}).get(f"x-heinzel-{mark}") for mark in ("strangers", "private"))
 
 
 def _holds(bundle: Bundle, page: Page, *, whole: bool = False) -> dict[str, JsonValue]:

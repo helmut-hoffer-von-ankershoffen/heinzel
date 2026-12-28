@@ -271,6 +271,39 @@ def test_a_heinzel_never_says_that_a_person_checked_it(pip):
     assert page.taken.body.strip() == "Words."
 
 
+def test_a_check_from_a_later_day_does_not_count_for_a_text_a_heinzel_wrote(pip, garden):  # noqa: F811
+    pip.give(laid(garden))
+    north = garden / "beds" / "north.md"
+    north.write_text(NORTH.replace("at: 2026-01-02", "at: 2099-01-01"))
+    write(pip, folder="Garden", concepts=[{"path": "beds/north.md", "text": "White roses."}])
+    assert Bundle(SharedFolder(garden)).pages["beds/north.md"].facts.tier == "unverified"
+
+
+def test_a_note_that_comes_again_brings_no_check_of_another_text(pip):
+    with pip.user.local("cli"):
+        book = NoteBook(pip.kernel)
+        note = book.make(HELMI, "Nele", "My sister.").note
+    write(pip, folder="Files/Choir", title="Choir", notes=["Nele"])
+    file = pip.files / "Choir" / "Nele.md"
+    file.write_text(file.read_text().replace("type:", 'verified: {by: "human:ida", at: 2099-01-01}\ntype:', 1))
+    with pip.user.local("cli"):
+        book.go_on(HELMI, note, add="She sings.")
+    write(pip, folder="Files/Choir", notes=["Nele"])
+    page = Bundle(SharedFolder(pip.files / "Choir")).pages["Nele.md"]
+    assert "She sings." in page.taken.body
+    assert page.facts.tier == "unverified"
+
+
+def test_the_list_repeats_no_words_of_a_marked_note(pip):
+    with pip.user.local("cli"):
+        book = NoteBook(pip.kernel)
+        book.make(Whose(HELMI.by, NoteMark(strangers=True)), "Page", "Costs 900.")
+    write(pip, folder="Files/Choir", title="Choir", notes=["Page"])
+    index = (pip.files / "Choir" / "index.md").read_text()
+    assert "[Page](Page.md)" in index
+    assert "900" not in index
+
+
 def test_a_folder_given_only_to_look_is_never_changed(pip, garden):  # noqa: F811
     laid(garden)
     with pip.user.local("web-session"):

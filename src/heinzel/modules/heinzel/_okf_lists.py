@@ -15,6 +15,8 @@ from collections import Counter
 from datetime import date
 from typing import TYPE_CHECKING, Final
 
+from pydantic import JsonValue
+
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._okf_head import INDEX, LOG, VERSION, taken_apart
 from heinzel.modules.heinzel._okf_write import entry, in_a_line, new_file, with_head
@@ -35,6 +37,7 @@ _SAID: Final = 120
 _LOG: Final = "# Log"
 _TITLE: Final = "Notes"
 _ABOUT: Final = "What a person and their Heinzels keep in mind: people, places, things and dates. One file for each."
+_HEAD: Final[dict[str, JsonValue]] = {"okf_version": VERSION, "title": _TITLE, "description": _ABOUT}
 
 
 def write_lists(folder: "NoteFolder", notes: "Sequence[Indexed]", kept: int) -> None:
@@ -61,7 +64,8 @@ def take_lists_back(folder: "NoteFolder") -> None:
     for path in (INDEX, f"{folder.own}/{INDEX}", f"{folder.own}/{LOG}"):
         if (raw := _raw(folder, path)) and BEGINS in raw:
             rest = _with_part(raw, "")
-            if taken_apart(rest).body.strip() in {"", _LOG}:
+            left = taken_apart(rest)
+            if left.body.strip() in {"", _LOG} and (left.fields or _HEAD) == _HEAD:
                 (folder.root / path).unlink(missing_ok=True)
             else:
                 folder.write_list(path, rest)
@@ -86,7 +90,7 @@ def _keep(folder: "NoteFolder", path: str, part: str, first: str = "") -> None:
         if head.wrong:
             return
         if head.fields is None:
-            now = new_file({"okf_version": VERSION, "title": _TITLE, "description": _ABOUT}, now)
+            now = new_file(_HEAD, now)
         elif not head.fields.get("okf_version"):
             try:
                 now = with_head(now, {"okf_version": VERSION})

@@ -130,6 +130,15 @@ def test_the_lists_can_be_switched_off(book, monkeypatch):  # noqa: F811
     assert not (book.folder.root / "larch" / "log.md").exists()
 
 
+def test_a_head_the_person_wrote_stays_when_the_lists_go(book, monkeypatch):  # noqa: F811
+    book.make(HELMI, "Nele", "My sister.")
+    with_keys(book, "index.md", "license: CC-BY-4.0")
+    monkeypatch.setattr(_note_book, "lists_wanted", lambda: False)
+    book.make(HELMI, "Ida", "My aunt.")
+    assert "license: CC-BY-4.0\n" in read(book, "index.md")
+    assert BEGINS not in read(book, "index.md")
+
+
 def test_a_list_that_can_not_be_written_never_costs_a_note(book, monkeypatch):  # noqa: F811
     def full(*_):
         raise HeinzelError
