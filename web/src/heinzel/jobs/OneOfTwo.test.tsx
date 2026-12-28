@@ -26,7 +26,7 @@ it("names the connector that is read while the other one is not there", async ()
   mockApi({ "/api/org/calendars": { provider: "google", read: [], switched_off: [], problem: "" } });
   renderPage(
     <ul>
-      <MayFacts may={[{ kind: "read", data: "mail" }]} sources={[mail({ partly: GONE })]} />
+      <MayFacts may={[{ kind: "read", data: "mail", answers: false }]} sources={[mail({ partly: GONE })]} />
     </ul>,
   );
   expect(await screen.findByText(GONE)).toBeVisible();
@@ -43,7 +43,7 @@ it.each([
     "/api/heinzel/jobs": () =>
       heinzelJobs({ access: reads("calendar"), readable: ["calendar", "mail"], sources: [source] }),
   });
-  renderPage(<AccessSection sessionId={pip} name="Pip" look={{}} retired={false} />);
+  renderPage(<AccessSection sessionId={pip} name="Pip" retired={false} />);
   await screen.findByRole("list", { name: /^In its jobs/ });
   expect(screen.queryByText(/Not possible here yet: .*your mail/)).not.toBeInTheDocument();
   expect(screen.getByText("Your mail")).toBeVisible();
