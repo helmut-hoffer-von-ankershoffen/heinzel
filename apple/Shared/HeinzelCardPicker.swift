@@ -98,10 +98,10 @@ enum HeinzelCardSource {
 
     /// nil: this process cannot ask; the kept card is all there is.
     static func update(_ choice: HeinzelCardStore.Choice) async -> HeinzelCardUpdate.Outcome? {
-        guard let first = await capture(), let cards = HeinzelCardStore.shared(scope: first.scope) else { return nil }
-        cards.wipeOthers()
+        // First of all: a renewal whose answer was lost is taken up here also when the one before has run out.
         await WidgetRenewal.keepUp()
-        guard let held = await capture(), held.scope == first.scope else { return nil }
+        guard let held = await capture(), let cards = HeinzelCardStore.shared(scope: held.scope) else { return nil }
+        cards.wipeOthers()
         func ask(_ credential: WidgetCredential) async -> HeinzelCardUpdate.Outcome {
             let client = HeinzelCardClient(credential: credential)
             return await HeinzelCardUpdate(store: cards, workspaceID: credential.workspaceID)

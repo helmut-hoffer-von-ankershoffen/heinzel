@@ -129,3 +129,11 @@ def test_ending_a_pairing_ends_the_kept_cards() -> None:
     ended = data.split("static func didInvalidate()", 1)[1].split("\n    }", 1)[0]
     assert "removeItem(at: cards)" in ended
     assert "reloadTimelines(ofKind: cardsKind)" in data
+
+
+def test_a_widget_takes_up_its_renewal_before_it_looks_for_a_credential() -> None:
+    """With an answer lost until the old one ran out there is none to find; the renewal alone brings the new one."""
+    picker = (ROOT / "apple/Shared/HeinzelCardPicker.swift").read_text(encoding="utf-8")
+    update = picker.split("static func update(", 1)[1].split("\n    }\n", 1)[0]
+    assert update.index("await WidgetRenewal.keepUp()") < update.index("return") < update.index("ask(")
+    assert update.index("await WidgetRenewal.keepUp()") < update.index("capture()")
