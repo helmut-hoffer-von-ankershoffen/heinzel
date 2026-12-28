@@ -264,10 +264,10 @@ def answered_by(asked: RanOn, got: RanOn, *, dearer: bool = False, language: str
     """Why a run goes on another model than hz asks for: its AI answers with that one."""
     if language == "German":
         said = (
-            f"hz fragt nach {asked.title}, aber es antwortet {got.title}. Darum läuft dieser Job mit {runs_words(got)}."
+            f"Dieser Job fragt nach {asked.title}, aber es antwortet {got.title}. Darum läuft er mit {runs_words(got)}."
         )
         return f"{said} Das kostet deutlich mehr." if dearer else said
-    said = f"hz asks for {asked.title}, but {got.title} answers, so it runs on {runs_words(got)}."
+    said = f"This job asks for {asked.title}, but {got.title} answers, so it runs on {runs_words(got)}."
     return f"{said} That costs clearly more." if dearer else said
 
 

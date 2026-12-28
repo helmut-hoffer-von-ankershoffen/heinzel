@@ -198,17 +198,23 @@ def test_a_german_job_says_all_of_it_in_german(home):
     home.job(runs_on=SONNET, title="Wetter", task="Sag mir, wie das Wetter heute wird.")
     home.claude.has(sonnet="claude-sonnet-5-6")
     home.run()
-    assert home.said[0] == "Sonnet 5.5 gibt es nicht mehr, darum hat der Lauf mit dem nächsten Modell neu begonnen."
+    assert home.said[0] == "Sonnet 5.5 gibt es nicht mehr, darum hat der Lauf mit dem nächsten neu begonnen."
     assert "darum läuft dieser Job jetzt mit Sonnet 5.6, medium." in home.said[1]
 
 
 @pytest.mark.parametrize(
     ("answers", "line"),
     [
-        ("claude-sonnet-5-6", "hz asks for Sonnet 5.5, but Sonnet 5.6 answers, so it runs on Sonnet 5.6, medium."),
+        (
+            "claude-sonnet-5-6",
+            "This job asks for Sonnet 5.5, but Sonnet 5.6 answers, so it runs on Sonnet 5.6, medium.",
+        ),
         (
             "claude-opus-5-6",
-            "hz asks for Sonnet 5.5, but Opus 5.6 answers, so it runs on Opus 5.6, medium. That costs clearly more.",
+            (
+                "This job asks for Sonnet 5.5, but Opus 5.6 answers, so it runs on Opus 5.6, medium. "
+                "That costs clearly more."
+            ),
         ),
     ],
 )
