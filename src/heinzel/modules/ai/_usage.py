@@ -192,7 +192,7 @@ class UsageLedger(UsageLog):
     def _foreign(text: str) -> list[str]:
         """The lines that are JSON but don't fit this version (a cost line of a newer hz): they stay, as they are."""
         found: list[str] = []
-        for line in text.splitlines():
+        for line in text.split("\n"):  # a text in it may hold other line breaks as they are
             try:
                 row = json.loads(line)
             except ValueError:
@@ -206,7 +206,7 @@ class UsageLedger(UsageLog):
     @staticmethod
     def _parsed(text: str, since: datetime | None = None) -> list[UsageEntry]:
         found: list[UsageEntry] = []
-        for line in text.splitlines():
+        for line in text.split("\n"):
             with contextlib.suppress(ValidationError, ValueError):
                 entry = UsageEntry.model_validate_json(line)
                 if since is None or entry.at >= since:

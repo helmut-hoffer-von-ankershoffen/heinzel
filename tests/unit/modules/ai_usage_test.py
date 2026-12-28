@@ -123,6 +123,15 @@ def test_a_big_ledger_is_pruned_to_recent_lines(ledger, monkeypatch):
     assert ledger.path.stat().st_mode & 0o077 == 0
 
 
+def test_a_line_with_an_unusual_line_break_counts_and_stays_when_the_file_is_cut(ledger):
+    ledger.record(entry(1, model="local\u2028model"))
+    newer = '{"at": "2026-10-24T17:00:00Z", "cause": "a newer one", "note": "one\u2028two"}'
+    with ledger.path.open("a", encoding="utf-8") as file:
+        file.write(f"{newer}\n")
+    assert [each.model for each in ledger.entries()] == ["local\u2028model"]
+    assert ledger._foreign(ledger.path.read_text(encoding="utf-8")) == [newer]
+
+
 def test_nothing_is_recorded_when_no_module_keeps_a_log(make_kernel):
     from heinzel.kernel import record_usage
 
