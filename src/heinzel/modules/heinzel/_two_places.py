@@ -79,7 +79,7 @@ def led_from_outside(crud: "SessionCrud", session: str, turn: str) -> bool:
     runs = [e for e in events if e.kind == STARTED and interactive_turn_id(e.key or "") == turn]
     if any(set_from_outside(crud, session, str(run.data.get("job_id")), began=run.seq) for run in runs):
         return True
-    asked = {e.data.get("message_id") for e in events if e.kind == "interactive.started" and e.key == turn}
+    asked = [e.data.get("message_id") for e in events if e.kind == "interactive.started" and e.key == turn]
     return any(
         asker_of(e.data, e.ts).outside
         for e in events
@@ -101,7 +101,7 @@ def set_from_outside(crud: "SessionCrud", session: str, job_id: str, *, began: i
         events = crud.repository.control_read(session).events
     except HeinzelError:
         return True  # nobody can tell now, and the run says itself what is wrong
-    of_it = [event for event in events if job_id in {event.data.get("job_id"), event.data.get("entry_id")}]
+    of_it = [event for event in events if job_id in (event.data.get("job_id"), event.data.get("entry_id"))]
     first, gone = 0, False
     for at, event in enumerate(of_it):
         if event.kind in {REMOVED, OWN_DROPPED}:
