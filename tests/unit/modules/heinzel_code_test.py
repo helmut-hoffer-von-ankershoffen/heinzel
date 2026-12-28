@@ -20,6 +20,7 @@ from heinzel.modules.heinzel._data_journal import STRANGER, note_stranger
 from heinzel.modules.heinzel._repository_copy import copies_of, copy_named
 from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.services.core._git import CommandFailed
+from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.testing import process_hang
 from tests.unit.modules.heinzel_command_card_test import cards, press
 from tests.unit.modules.heinzel_command_test import (
@@ -29,6 +30,7 @@ from tests.unit.modules.heinzel_command_test import (
     pip,  # noqa: F401 - a fixture
     woken,  # noqa: F401 - a fixture
 )
+from tests.unit.modules.heinzel_on_by_default_test import person_says
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac, switched_on  # noqa: F401 - a fixture
 from tests.unit.modules.heinzel_thing_turn_test import results
 
@@ -172,6 +174,18 @@ def test_a_press_sends_the_commit_to_a_branch_of_its_own(ada, shop):
     assert "The branch heinzel/shop-7 is at" in pressed.result
     assert git(ada.away, "show", "heinzel/shop-7:price.py").splitlines()[1] == "    free = pieces // 3"
     assert git(ada.away, "rev-parse", "main") == git(shop, "rev-parse", "main")
+
+
+def test_a_press_on_a_card_sends_nothing_once_commands_are_switched_off(ada, monkeypatch):
+    begins(ada)
+    fixes(ada)
+    does(ada, ("code_send", {"title": "fix: the third piece is free", "text": "Tested."}))
+    monkeypatch.setattr(_commands, "users_feature_enabled", users_feature_enabled)  # by their own files again
+    person_says("heinzel_hands = false")
+    pressed = press(ada, cards(ada)[0])
+    assert pressed.status == "failed", pressed.result
+    assert "you switch them on in Settings, Heinzels" in pressed.result
+    assert git(ada.away, "branch", "--list", "heinzel/*") == ""
 
 
 def test_long_tests_go_on_in_the_background_and_the_heinzel_hears_how_they_ended(ada, woken):  # noqa: F811

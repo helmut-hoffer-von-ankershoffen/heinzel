@@ -41,7 +41,9 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
-from heinzel.modules.heinzel._turn_progress import own_step
+from heinzel.modules.heinzel._turn_mark import OWN_WORDS, SAYS_ITSELF
+from heinzel.modules.heinzel._turn_progress import Titles, own_step
+from heinzel.modules.heinzel._turn_words import activity_name
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_job_runs_test import ALL, Notices
 from tests.unit.modules.user_chat_plugin_test import Plugin, Settings, service
@@ -1041,9 +1043,19 @@ class Road(MessageRoad):
         self.nudged += 1
 
 
-@pytest.mark.parametrize("name", [*sorted(NEW), "message_send", "message_list", "todo", "wake_me"])
+NO_STEP = {"answer_of", "answer_talk", "draft_key", "mail_post_answer"}
+"""Named in `_turn_mark`, but the model is offered no tool of this name."""
+DIRECT = {"mail_answer", "place_change", "place_look", "place_tools"}
+"""Tools of the turn's toolbox: a step of one is written down as `hz:name`."""
+EVERY_TOOL = sorted({name for name in OWN_WORDS | SAYS_ITSELF if not name.startswith("mcp__")} - NO_STEP | NEW)
+"""`heinzel_turn_mark_test` turns red for a new tool until it is named there, so none is forgotten here."""
+
+
+@pytest.mark.parametrize("name", EVERY_TOOL)
 def test_a_tool_that_is_there_is_never_shown_as_one_that_is_not(name):
-    assert own_step(name) != "unavailable"
+    recorded = activity_name(name) if name in DIRECT else name if name == "text.word_count" else own_step(name)
+    assert recorded != "unavailable"
+    assert Titles(None)(recorded) != "Use a tool hz does not know"
 
 
 def test_one_of_another_workspace_has_an_address_and_waits_in_the_outbox(crew):
