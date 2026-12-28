@@ -275,7 +275,7 @@ def test_no_command_gets_a_session_for_a_picture_of_a_page_also_not_one_that_lef
         assert space.run(f"python3 ask.py '{place}' {OPEN}", network=network) == (0, "")
         until = time.monotonic() + scaled(20)
         while not (space.files / "said.txt").exists() and time.monotonic() < until:
-            time.sleep(0.05)
+            time.sleep(scaled(0.05))
         assert (space.files / "said.txt").read_text() == "PermissionError"
         assert asked == [OPEN]
     finally:
@@ -327,7 +327,7 @@ def test_all_that_a_command_started_is_found_by_its_mark_and_ended(space):
     assert space.run(line, name=mine)[0] == 0
     beside = subprocess.Popen(fence.around(near, space.openings, ["/bin/sleep", "300"]))
     try:
-        until = time.monotonic() + 10
+        until = time.monotonic() + scaled(10)
         while (len(inside(mine)), len(inside(near))) != (2, 1) and time.monotonic() < until:
             time.sleep(scaled(0.05))
         assert (len(inside(mine)), len(inside(near))) == (2, 1)
