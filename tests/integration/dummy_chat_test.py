@@ -284,6 +284,6 @@ def test_what_waits_is_answered_though_the_page_asked_once_and_left(make_kernel,
 
     until = time.monotonic() + scaled(30)
     while unanswered() and time.monotonic() < until:
-        time.sleep(0.05)
+        time.sleep(0.05)  # unscaled: the pause between two looks
     assert unanswered() == []
     _held_work.wait()
