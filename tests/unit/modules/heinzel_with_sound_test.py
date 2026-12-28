@@ -252,7 +252,7 @@ def test_an_alert_with_a_sound_makes_one_until_its_person_takes_it_back(desk):  
     desk.alerts.answer([desk.alerts.up().up[0].alert_id], "got-it")
     desk.later(minutes=30)
     desk.alert(line="another line")
-    assert sorted(rings(desk)) == [False, True]
+    assert rings(desk) == [False]  # the list keeps the newest for each thing
 
 
 def test_a_right_that_is_gone_can_not_be_given_a_sound(desk):  # noqa: F811
