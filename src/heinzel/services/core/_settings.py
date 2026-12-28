@@ -226,7 +226,8 @@ class Settings(ModuleSettings):
         default=True,
         title="Web access for commands",
         description="A command may reach web servers when the Heinzel asks for that; it then sees no notes and no "
-        "folder you gave. Off, no command has a network. It counts only while commands are on.",
+        "folder you gave. It also reaches the devices in your home network, and can send away what lies in the shared "
+        "folder Files. Off, no command has a network. It counts only while commands are on.",
         json_schema_extra={"x-live": True},
     )
     work_sessions: bool = Field(
