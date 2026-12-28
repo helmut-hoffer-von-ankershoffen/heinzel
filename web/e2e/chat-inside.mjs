@@ -499,7 +499,7 @@ const FLOW = {
   started_at: at(0),
 };
 
-/** What hz answers in one state: `full`, `empty`, `failing` or `running`. */
+/** What hz answers in one state: `full`, `changed`, `empty`, `failing` or `running`. */
 function workspace(state) {
   const empty = state === "empty";
   const now = {
@@ -516,6 +516,8 @@ function workspace(state) {
     chose: [],
   };
   const messages = empty ? [] : talk.map(message);
+  // The last answer was the first to meet the file that Kuno changed.
+  if (state === "changed") messages.push({ ...messages.pop(), noticed: ["b".repeat(24)] });
   const head =
     state === "running"
       ? { ...message(["user", "What is in my calendar on Friday?"], 6, talk), at: at(0), status: "pending" }
@@ -1496,7 +1498,14 @@ async function crew(browser, options) {
 
 /** All that it goes by: a file is read word for word, one that Kuno changed gets a yes, and one is switched off. */
 async function goes(browser, options) {
-  const { page, context, hz, errors, picture, sound } = await opened(browser, options, "full");
+  const { page, context, hz, errors, picture, sound } = await opened(browser, options, "changed");
+  // One quiet line below the answer that met it, and no card.
+  const line = page.locator("[data-noticed]");
+  await line.getByText("Kuno changed web/CLAUDE.md in bakery-shop. It counts once you say yes.").waitFor();
+  assert.equal(await line.count(), 1);
+  await line.scrollIntoViewIfNeeded();
+  await picture("goes-0-line");
+  await sound("the line below the answer", "[data-noticed]");
   await button(page).click();
   await tab(page, "Customize").click();
   const part = page.getByRole("region", { name: "What Helmi goes by", exact: true });
@@ -1529,6 +1538,7 @@ async function goes(browser, options) {
   await sound("what changed in it", PANEL);
   await text.getByRole("button", { name: "Yes, web/CLAUDE.md counts" }).click();
   await part.getByText(/^Kuno changed/).waitFor({ state: "detached" });
+  await line.waitFor({ state: "detached" });
   assert.equal(hz.now.said, "b".repeat(24), "a yes names the very text that was read");
   await part.getByRole("switch", { name: "AGENTS.md Helmi goes by this", exact: true, checked: true }).click();
   await part.getByRole("switch", { name: "AGENTS.md Helmi goes by this", exact: true, checked: false }).waitFor();
