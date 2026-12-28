@@ -71,6 +71,8 @@ _SOUND: Final = re.compile(
 """“With a sound”, “make a short sound”, “mit Ton”; not “when it sounds good” or “with the sound off”."""
 _NO_SOUND: Final = re.compile(
     rf"\b(?:(?:with\s+)?no|without|ohne|kein\w*)\s+(?:an?\s+|any\s+|the\s+|more\s+|einen\s+|den\s+)?{_LIKE}{_IT}"
+    rf"|\b(?:not|never|nicht|nie|niemals|rather\s+than|of|(?:an)?statt)\s+(?:again\s+|mehr\s+|wieder\s+)?"
+    rf"(?:with|mit)\s+(?:an?\s+|any\s+|the\s+|einem\s+|dem\s+)?{_LIKE}{_IT}"
     rf"|\b(?:don.?t|do\s+not|never)\s+(?:make|play|add|give|use)\s+(?:me\s+)?(?:an?|any|the)\s+{_LIKE}{_IT}"
     rf"|\b(?:mute|silence|(?:turn|switch)\s+off)\s+(?:the\s+|its\s+|that\s+)?{_IT}"
     rf"|\b(?:schalt|stell|dreh)\w*\s+(?:den|die|das)\s+{_IT}\s+ab\b"
