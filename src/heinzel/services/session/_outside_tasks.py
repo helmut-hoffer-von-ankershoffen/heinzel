@@ -9,7 +9,9 @@ from datetime import datetime
 from types import MappingProxyType
 from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
+
+from heinzel.spec._model import BaseModel
 
 MOST_OPEN: Final = 20
 """So many tasks of one agent may be open at the same time."""
