@@ -178,14 +178,14 @@ class BrowserRelay:
     def _run(self) -> None:
         """Serve until the relay is closed; a fault that ends it before is told in the log, and nobody waits for it."""
         try:
-            self._accept_calls()
+            self._serve_calls()
         except Exception as exc:  # noqa: BLE001 - nobody is above this thread to hear of it
             if self._closed.is_set() and isinstance(exc, OSError):
                 return  # its socket was closed while it looked
             log_event(_log, "browser.relay.ended", level=logging.ERROR, exc_info=True)
             self._socket.close()  # so a caller hears at once that nobody is here
 
-    def _accept_calls(self) -> None:
+    def _serve_calls(self) -> None:
         """Serve each call in a thread of its own, until the relay is closed.
 
         Raises:
