@@ -532,6 +532,14 @@ class Look:
                 found.setdefault(row["tag"], []).append(notes[row["id"]])
         return dict(sorted(found.items(), key=lambda each: (-len(each[1]), each[0])))
 
+    def tag_counts(self) -> dict[str, int]:
+        """Every tag with how many notes have it, in the order of `tags`; no note is made up for that."""
+        asked = (
+            "SELECT tags.tag, count(*) AS many FROM tags JOIN notes ON notes.id = tags.id "
+            "WHERE NOT notes.unread GROUP BY tags.tag ORDER BY many DESC, tags.tag"
+        )
+        return {row[0]: row[1] for row in self._db.execute(asked)}
+
     def workspaces(self) -> list[tuple[str, int]]:
         """The workspaces there are notes of, each with how many."""
         asked = "SELECT workspace, count(*) FROM notes WHERE NOT unread GROUP BY workspace ORDER BY workspace"

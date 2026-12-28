@@ -646,7 +646,7 @@ class NoteBook:
         """The tags for these words, and the ones among them that are new."""
         from heinzel.modules.heinzel._note_tags import Tags  # noqa: PLC0415 - it needs the notes itself
 
-        return Tags(self).meant(tags, look.tags())
+        return Tags(self).meant(tags, look.tag_counts())
 
     def _after(self, whose: Whose, did: Written, news: str, tags: Iterable[str], mark: NoteMark) -> Written:
         """Once a note is written and nobody waits any more, those who follow one of its tags hear of it."""
