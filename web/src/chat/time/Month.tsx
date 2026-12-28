@@ -84,7 +84,7 @@ export function Month({
       type="button"
       variant="ghost"
       size="icon"
-      className="size-11"
+      className="size-11 aria-disabled:opacity-40"
       aria-label={t(by < 0 ? "chatTime.month.before" : "chatTime.month.next")}
       aria-disabled={by < 0 ? month <= first : month >= last}
       onClick={() => (by < 0 ? month > first : month < last) && onMonth(addMonths(month, by))}
