@@ -41,7 +41,7 @@ class ChromeProfiles(BaseModel):
     """False only where nothing can be imported: a computer with no supported way, or without Chrome."""
     reason: str | None = None
     """Why there are no profiles, such as macOS not allowing it, and what to do about it."""
-    profiles: list[ChromeProfileInfo] = Field(default_factory=list[ChromeProfileInfo])
+    profiles: list[ChromeProfileInfo] = Field(default=[])
     """Chrome's profiles on this computer."""
     desktop: bool = False
     """Whether the Heinzel Mac app is connected, which alone imports; without it an import fails."""
@@ -71,7 +71,7 @@ class CookieSites(BaseModel):
 
     profile: str
     """The Chrome profile."""
-    sites: list[CookieSite] = Field(default_factory=list[CookieSite])
+    sites: list[CookieSite] = Field(default=[])
     """Its sites, by name."""
     skipped: int = 0
     """Cookies that are never imported: expired, or kept per embedding site (partitioned)."""
@@ -99,7 +99,7 @@ class CookieImportResult(BaseModel):
 
     profile: str
     """The Chrome profile imported from."""
-    sites: list[SiteImport] = Field(default_factory=list[SiteImport])
+    sites: list[SiteImport] = Field(default=[])
     """Each chosen site."""
     imported: int = 0
     """Cookies imported in all."""
@@ -127,7 +127,7 @@ class ImportedSites(BaseModel):
 
     model_config = ConfigDict(use_attribute_docstrings=True)
 
-    sites: list[ImportedSite] = Field(default_factory=list[ImportedSite])
+    sites: list[ImportedSite] = Field(default=[])
     """By name."""
 
 
@@ -136,7 +136,7 @@ class CookieRemoval(BaseModel):
 
     model_config = ConfigDict(use_attribute_docstrings=True)
 
-    sites: list[str] = Field(default_factory=list[str])
+    sites: list[str] = Field(default=[])
     """The sites removed."""
     cookies: int = 0
     """Cookies removed."""
