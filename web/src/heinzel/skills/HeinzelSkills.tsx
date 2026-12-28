@@ -14,7 +14,7 @@ import { t } from "@/i18n";
 import { useOpenChat } from "@/lib/chatIntent";
 import { OneSkill } from "./OneSkill";
 import { byChange, GROUPS, groupOf, type Waiting, waitingOf } from "./ofHeinzel";
-import type { HeinzelSkills as Known, SkillRow } from "./queries";
+import type { HeinzelSkills as Known, Skill, SkillRow } from "./queries";
 import { SKILLS, skillPath } from "./words";
 
 /** Wraps a press that leads elsewhere: what covers the chat makes room first. */
@@ -50,19 +50,23 @@ function Waits({ waiting, onGo }: { waiting: Waiting; onGo: () => void }) {
   );
 }
 
-/** What was put into the trash here: its row stays until the line closes, with the way back. */
+/** What was put into the trash here: its row stays until the line closes, with the way back. One brought back stays
+ * only until hz's list is read again: then the list says what there is. */
 type Kept = Record<string, { skill: SkillRow; gone: boolean }>;
 
 export function HeinzelSkills({
   sessionId,
   name,
   known: { skills, learns = "on" },
+  readAt,
   asks,
   leave,
 }: {
   sessionId: string;
   name: string;
   known: Known;
+  /** When hz's list was read; 0 while it is the one from before a new message. */
+  readAt: number;
   asks: readonly HeinzelAsk[];
   leave: Leave;
 }) {
@@ -70,14 +74,25 @@ export function HeinzelSkills({
   const openChat = useOpenChat();
   const settings = useSettingsTarget("heinzels");
   const [kept, setKept] = useState<Kept>({});
+  const [renamed, setRenamed] = useState("");
+  const [lastRead, setLastRead] = useState(readAt);
+  const on = skills.filter(({ state }) => state === "on");
+  const names = new Set(on.filter((skill) => !skill.comes_with).map((skill) => skill.name));
+  if (readAt && readAt !== lastRead) {
+    setLastRead(readAt);
+    setKept(Object.fromEntries(Object.entries(kept).filter(([one, { gone }]) => gone && !names.has(one))));
+  }
+  /** An undo can end in the trash too, for before the first version there is none, or give an older name back. */
+  const moved = (skill: SkillRow, now: Skill) => {
+    setKept((all) => ({ ...all, [skill.name]: { skill, gone: now.state === "retired" } }));
+    setRenamed(now.name === skill.name ? "" : now.name);
+  };
   const go = (path: string) => leave(() => void navigate(path));
   /** Into the message field; what was typed there already stays. */
   const write = (words: string) => () => {
     if (prefillDurableDraft(sessionId, words)) leave(() => openChat(sessionId))();
   };
   const waiting = waitingOf(skills, asks);
-  const on = skills.filter(({ state }) => state === "on");
-  const names = new Set(on.filter((skill) => !skill.comes_with).map((skill) => skill.name));
   const away = Object.values(kept).flatMap(({ skill }) => (names.has(skill.name) ? [] : [skill]));
   const shown = [...on, ...away].sort(byChange);
   return (
@@ -103,7 +118,8 @@ export function HeinzelSkills({
                 key={`${skill.comes_with}/${skill.name}`}
                 {...{ skill, group, sessionId, name, leave }}
                 gone={!skill.comes_with && kept[skill.name]?.gone === true}
-                onGone={(gone) => setKept((all) => ({ ...all, [skill.name]: { skill, gone } }))}
+                arrives={!skill.comes_with && skill.name === renamed}
+                onMoved={(now) => moved(skill, now)}
                 onRead={go(skillPath(skill.name))}
                 onChange={write(t("skills.open.changeText", { skill: skill.title }))}
               />

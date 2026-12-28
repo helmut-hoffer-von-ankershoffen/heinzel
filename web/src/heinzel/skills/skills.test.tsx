@@ -633,6 +633,79 @@ describe("the open skills of a Heinzel", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /^Bake/ })).toHaveFocus());
   });
 
+  it("has one row, under the old name and with the keyboard, after an undo that takes back a new name", async () => {
+    const [bake, cook] = [told(1, pip, "Pip", 30), told(2, pip, "Pip", 20)];
+    const third = { ...told(3, null, "", 0), what: "undone", undoes: 2 };
+    let now = of("Cook", [bake, cook]);
+    line({
+      "/api/heinzel/skills": () => list(now),
+      "/api/heinzel/skill-undo": () => {
+        now = of("Bake", [bake, third]);
+        return skill({ ...now, versions: [third, cook, bake] });
+      },
+    });
+    await unfold("Cook");
+    await userEvent.click(screen.getByRole("button", { name: "Undo the last change" }));
+    expect(await screen.findByRole("button", { name: "Pip can use 1 skill: Bake" })).toBeVisible();
+    expect(screen.getAllByRole("switch")).toEqual([screen.getByRole("switch", { name: "Bake" })]);
+    expect(screen.queryByRole("button", { name: /^Cook/ })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Bake/ })).toHaveFocus());
+  });
+
+  it("goes by a list read after the press, whatever a chat or another window did since", async () => {
+    const [first, second] = [told(1, pip, "Pip", 30), told(2, pip, "Pip", 20)];
+    const third = { ...told(3, null, "", 0), what: "undone", undoes: 2 };
+    let skills = [of("Bake", [first, second]), mine("Greet")];
+    const answer = (more: Partial<Skill>) => skill({ name: "bake", versions: [third, second, first], ...more });
+    const { client } = line({
+      "/api/heinzel/skills": () => list(...skills),
+      "/api/heinzel/skill-undo": () => {
+        skills = [of("Bake", [first, third]), mine("Greet")];
+        return answer({ version: 3, now: third, made: first });
+      },
+      "/api/heinzel/skill-retire": () => {
+        skills = [mine("Greet")];
+        return answer({ state: "retired" });
+      },
+      "/api/heinzel/skill-bring-back": () => {
+        skills = [of("Bake", [first, third]), mine("Greet")];
+        return answer({ version: 3 });
+      },
+    });
+    const elsewhere = async (...now: SkillRow[]) => {
+      skills = now;
+      await act(() => client.invalidateQueries({ queryKey: keys.heinzel.skills.lists }));
+    };
+    const gone = () => waitFor(() => expect(screen.queryByRole("button", { name: /^Bake/ })).toBeNull());
+    const two = () => screen.findByRole("button", { name: /^Pip can use 2 skills/ });
+    const one = () => screen.findByRole("button", { name: "Pip can use 1 skill: Greet" });
+    const back = of("Bake", [first, third]);
+    // Undone here, then put in the trash elsewhere.
+    await unfold("Bake");
+    await userEvent.click(screen.getByRole("button", { name: "Undo the last change" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo the last change" })).toBeNull());
+    await elsewhere(mine("Greet"));
+    await gone();
+    // Brought back here, then put in the trash elsewhere.
+    await elsewhere(back, mine("Greet"));
+    await userEvent.click(await screen.findByRole("button", { name: /^Bake/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Put in the trash" }));
+    await one();
+    await userEvent.click(await screen.findByRole("button", { name: "Bring it back" }));
+    await two();
+    await elsewhere(mine("Greet"));
+    await gone();
+    // Put in the trash here, then brought back elsewhere.
+    await elsewhere(back, mine("Greet"));
+    await userEvent.click(await screen.findByRole("button", { name: /^Bake/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Put in the trash" }));
+    await one();
+    expect(screen.getByText("In the trash.")).toBeVisible();
+    await elsewhere(back, mine("Greet"));
+    await waitFor(() => expect(screen.queryByText("In the trash.")).toBeNull());
+    expect(screen.getByRole("switch", { name: "Bake" })).toBeVisible();
+  });
+
   it("keeps the way back where the person's own folder has one of the same name", async () => {
     const own = row({ name: "bake", title: "Bake", comes_with: "personal", at: null });
     let there = true;

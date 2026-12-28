@@ -1,7 +1,7 @@
 // One skill among those of a Heinzel (ADR 0237): its name with the one thing worth knowing, and a switch apart from it.
 // A press opens it in place: what it is for, who wrote it and why, how it went here, and all that can be done with it.
 import { ChevronDown, MessageCircle, MessageSquare, Pencil, Trash2, Undo2 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
@@ -17,6 +17,7 @@ import { changedOf, fresh, type Group, madeOf, makerOf, type Told, userOf } from
 import {
   canUndo,
   type Press,
+  type Skill,
   type SkillRow,
   type SkillUser,
   type SkillVersion,
@@ -102,7 +103,10 @@ type Props = {
   leave: Leave;
   /** It was put into the trash here. */
   gone: boolean;
-  onGone: (gone: boolean) => void;
+  /** An undo here gave it this name again: its row is a new one, and the keyboard belongs there. */
+  arrives: boolean;
+  /** What hz answered to a press after which the row may stand elsewhere, or not at all. */
+  onMoved: (now: Skill) => void;
   onRead: () => void;
   onChange: () => void;
 };
@@ -124,7 +128,7 @@ function Opened({
   onChange,
   press,
   onMove,
-}: Omit<Props, "group" | "onGone"> & {
+}: Omit<Props, "group" | "arrives" | "onMoved"> & {
   press: ReturnType<typeof usePressSkill>;
   onMove: (press: Move) => void;
 }) {
@@ -180,7 +184,7 @@ function Opened({
   );
 }
 
-export function OneSkill({ group, onGone, ...props }: Props) {
+export function OneSkill({ group, arrives, onMoved, ...props }: Props) {
   const { skill, sessionId, name, gone } = props;
   const id = useId();
   const zone = useCalendarZone();
@@ -190,14 +194,16 @@ export function OneSkill({ group, onGone, ...props }: Props) {
   const user = userOf(skill, sessionId);
   const off = user?.off ?? false;
   const switched = press.isError && press.variables.press.do === "switch";
+  useEffect(() => {
+    if (arrives) keepFocus(title.current);
+  }, [arrives]);
   /** The pressed button goes away with it: the keyboard stays in this row. */
   const move = (what: Move) =>
     press.mutate(
       { name: skill.name, press: what },
       {
-        onSuccess: ({ state }) => {
-          // An undo can end there too: before the first version there is none.
-          onGone(state === "retired");
+        onSuccess: (now) => {
+          onMoved(now);
           keepFocus(title.current);
         },
       },
