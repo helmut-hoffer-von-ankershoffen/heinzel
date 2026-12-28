@@ -32580,7 +32580,7 @@ export interface components {
             answering: boolean;
             /**
              * Cached Until
-             * @description Until when it has; null when nothing is in it.
+             * @description Until when it has, also when that is over; null when nothing was in it.
              */
             cached_until: string | null;
             /**
