@@ -216,9 +216,7 @@ def test_a_skill_of_others_can_be_changed_at_once(chats, shelf):
     helmi = chats.new("Helmi")
     _brought_in(shelf)
     change = {"name": "greet", "text": "Say hello.", "why": "The rest is not for us."}
-    chats.say(
-        helmi, "Change the skill: it only says hello.", ("skill_open", {"name": "greet"}), ("skill_write", change)
-    )
+    chats.say(helmi, "Change the skill.", ("skill_open", {"name": "greet"}), ("skill_write", change))
     now = shelf.named("greet")
     assert (now.version, shelf.open(now).text.body.strip(), now.source) == (2, "Say hello.", "a file")
 

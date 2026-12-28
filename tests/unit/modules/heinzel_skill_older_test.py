@@ -48,7 +48,10 @@ HELD: Final = {
     "_skill_text": {"SkillText", "as_file", "cleaned", "name_for", "needs_in", "taken_apart", "title_of", "with_needs"},
 }
 """What the files such an hz has in memory from its start have for others, by the tag v0.9.99rc91."""
-LOADED_LATER: Final = ("_skill_shown", "_skill_ask", "_skill_learn", "_skill_made", "_skill_words", "_skill_reason")
+LOADED_LATER: Final = (
+    *("_skill_shown", "_skill_ask", "_skill_learn", "_skill_made", "_skill_words", "_skill_reason"),
+    *("_skill_plain", "_skill_wish"),
+)
 
 
 @pytest.mark.parametrize("name", LOADED_LATER)

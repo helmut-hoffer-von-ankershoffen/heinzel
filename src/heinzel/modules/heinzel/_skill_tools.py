@@ -151,7 +151,7 @@ class SkillTools(CrewTools):
     @cached_property
     def _ideas(self) -> Ideas:
         heard = str(getattr(self._things, "about", ""))
-        return Ideas(self._journal.crud, self._session, message=self._message, heard=heard)
+        return Ideas(self._journal.crud, self._session, message=self._message, heard=heard, called=self._name())
 
     def _wrote(self, one: Did, how: str) -> bool:
         """Keep what counted at once, for the button below this answer; no button without a turn or for an undo."""

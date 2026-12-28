@@ -57,7 +57,6 @@ _HEADS: Final = tuple(
 )
 """One line of the head as Outlook and Apple Mail write it: English and German, French, Spanish, Portuguese, Italian and
 Dutch."""
-_EMPTY: Final = re.compile(r"\n(?:[ \t\r]*\n){2,}")
 _WRITER: Final = frozenset({"from", "von"})
 _TOGETHER: Final = 4
 """Two such lines with no more lines between them are a head, whichever comes first."""
@@ -132,9 +131,15 @@ def _from_the_name(above: list[tuple[int, str]], at: int) -> int:
     return at
 
 
+def _tidy(message: str) -> str:
+    """The message with single spaces and single empty lines, so that no pattern meets a long run of them."""
+    lines = [" ".join(line.split()) for line in message.splitlines()]
+    return "\n".join(line for at, line in enumerate(lines) if line or (at and lines[at - 1]))
+
+
 def _cut(message: str) -> str:
     """The message up to where a mail begins that was put into it."""
-    message = _EMPTY.sub("\n\n", message)
+    message = _tidy(message)
     places = [found.start() for form in (_PASSED_ON, _MAIL_BELOW) if (found := form.search(message)) is not None]
     if (copied := _copied(message)) is not None:
         places.append(copied)
@@ -158,6 +163,28 @@ def with_their_links(message: str) -> str:
 def only_theirs(message: str) -> str:
     """A message without what stands in quotes, in code or in a link, and without a mail that was put into it."""
     return _QUOTED.sub(" ", _LINK.sub(" ", _cut(message)))
+
+
+# What may be pasted ---------------------------------------------------------------------------------------------------
+
+_LONG: Final = 1_000
+_RULED: Final = re.compile(r"-{3}|_{3}|<")
+"""“-----Original Message-----”, “<ada@example.com>”."""
+_COLON: Final = re.compile(r"(?<!\d)[:\uff1a]|[:\uff1a](?!\d)")
+"""One that is no part of a time."""
+
+
+def may_be_pasted(message: str) -> bool:
+    """Whether a part of the message may come from elsewhere, whichever program or language it is from.
+
+    The person's own words for sure are only those of a short message in one line. A colon may stand in it once, in its
+    first sentence, with no number before it and nobody who said something: “from now on like this: ...”.
+    """
+    message = _LINK.sub(" ", message.strip())
+    if len(message) > _LONG or len(message.splitlines()) > 1 or _RULED.search(message):
+        return True
+    before, *after = _COLON.split(message)
+    return len(after) > 1 or (bool(after) and (re.search(r"[\d.!?;]", before) or _OTHERS.search(before)) is not None)
 
 
 # What shall hold ------------------------------------------------------------------------------------------------------
@@ -224,4 +251,4 @@ def is_among(place: str, known: set[str]) -> bool:
     return place in known or any(each.startswith(f"{place}/") for each in known)
 
 
-__all__ = ["holds", "is_among", "only_theirs", "places", "with_their_links"]
+__all__ = ["holds", "is_among", "may_be_pasted", "only_theirs", "places", "with_their_links"]

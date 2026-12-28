@@ -50,15 +50,19 @@ export function useSaveSkill() {
 }
 
 export type Press =
-  | { do: "undo" | "retire" | "bring-back" }
+  | { do: "retire" | "bring-back" }
+  /** The version on the screen: if another one counts by now, hz takes nothing back and says so. */
+  | { do: "undo"; version?: number }
   | { do: "back-to"; number: number }
   | { do: "allow"; saw: string }
   | { do: "switch"; heinzel: string; on: boolean };
 
 async function send(name: string, press: Press): Promise<Skill> {
   switch (press.do) {
-    case "undo":
-      return (await unwrap(api.POST("/heinzel/skill-undo", { body: { name } }))) as Skill;
+    case "undo": {
+      const body = (press.version ? { name, version: press.version } : { name }) as Schemas["heinzel_skill_undo_Input"];
+      return (await unwrap(api.POST("/heinzel/skill-undo", { body }))) as Skill;
+    }
     case "retire":
       return (await unwrap(api.POST("/heinzel/skill-retire", { body: { name } }))) as Skill;
     case "bring-back":

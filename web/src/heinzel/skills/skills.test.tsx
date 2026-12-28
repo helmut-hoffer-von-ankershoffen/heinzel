@@ -33,6 +33,8 @@ const row = (more: Partial<SkillRow> = {}): SkillRow => ({
   wrong: 0,
   last: null,
   goes: null,
+  made: null,
+  now: null,
   ...more,
 });
 
@@ -44,6 +46,10 @@ const version = (number: number, what: string) => ({
   after_reading: false,
   by: { heinzel: pip, name: "Pip", turn: "t-1", through: [] },
   at: "2026-03-04T07:00:00Z",
+  how: "" as const,
+  yes: false,
+  session: "",
+  cursor: null,
 });
 
 const skill = (more: Partial<Skill> = {}): Skill => ({
@@ -59,7 +65,7 @@ const skill = (more: Partial<Skill> = {}): Skill => ({
   ...more,
 });
 
-const list = (...skills: SkillRow[]): List => ({ skills, folder: "/made-up/Skills", problems: [] });
+const list = (...skills: SkillRow[]): List => ({ skills, folder: "/made-up/Skills", problems: [], learns: "on" });
 const use = {
   heinzel: pip,
   name: "Pip",
@@ -148,7 +154,7 @@ it("offers a folder on a computer, and only a file on an iPhone, whose older sys
 });
 
 it("opens one with its steps, and switches it off for one Heinzel", async () => {
-  const off = { heinzel: pip, name: "Pip", times: 0, last: null, jobs: [], off: true };
+  const off = { heinzel: pip, name: "Pip", times: 0, last: null, jobs: [], off: true, well: 0, wrong: 0 };
   const { calls, container } = open("/heinzel/skill/water-the-plants", {
     "/api/heinzel/skill": skill(),
     "/api/heinzel/skill-switch": skill({ users: [off] }),
@@ -222,7 +228,11 @@ it("asks for a skill with all of it on the card, and says what it asks for", asy
 
 it("says on a Heinzel's page what each skill is for and when it last used it, and switches one off for it", async () => {
   const off = (now: boolean) =>
-    row({ users: [{ heinzel: pip, name: "Pip", off: now, last: "2026-03-04T07:00:00Z", times: 1, jobs: [] }] });
+    row({
+      users: [
+        { heinzel: pip, name: "Pip", off: now, last: "2026-03-04T07:00:00Z", times: 1, well: 0, wrong: 0, jobs: [] },
+      ],
+    });
   const { calls } = mockApi({
     "/api/heinzel/skills": list(off(false), row({ name: "greet", title: "Greet", description: "Greet a guest." })),
     "/api/heinzel/skill-switch": off(true),
