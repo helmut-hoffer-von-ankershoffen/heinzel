@@ -27,15 +27,21 @@ from heinzel.services.core._meeting_events import is_meeting
 from heinzel.services.core._reminder_look import Around, Blind
 
 FRIDAY = 4
+PUSHES = "push_notices"
+"""The preview flag of every push, the countdown's too."""
 
 
 def reminders_off(notifications: Notifications) -> bool:
-    """Whether the person's settings could be read and switch off both the countdown and the calendar's reminders."""
+    """Whether only another setting could bring a reminder: hz then asks again after a change, or in an hour.
+
+    The settings could be read, the calendar's reminders are off, and so is the countdown or its pushes to a phone.
+    """
     try:
         settings = Config.load(Path.home()).settings(Settings, KERNEL_SECTION)
     except (HeinzelError, OSError, ValueError):
         return False
-    return not feature_enabled(settings, FEATURE) and notifications.switched_off(NoticeKind.CALENDAR)
+    pushed = feature_enabled(settings, FEATURE) and feature_enabled(settings, PUSHES)
+    return not pushed and notifications.switched_off(NoticeKind.CALENDAR)
 
 
 def online() -> bool:

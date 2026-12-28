@@ -96,7 +96,7 @@ class Capabilities:
             compiled: Requesters of jobs compiled from data (ADR 0021), asked afresh for every matrix.
             settings_of: The effective settings of a class, e.g. `Kernel.resolve`, for hosts that settings decide;
                 such hosts are unknown without it.
-            feature_on: Whether a preview feature is on now, for requirements that belong to one.
+            feature_on: Whether a feature flag or switch is on now, for requirements that belong to one.
             own: The connectors built-in modules' own settings name, in place of the bound ones (ADR 0141).
         """
         self.adapters: dict[tuple[str, str], list[Adapter]] = {}
@@ -202,7 +202,7 @@ class Capabilities:
         return [use for requester, use in rows if requester not in idle]
 
     def offered_only_when_served(self, label: str) -> bool:
-        """Whether the requester `label` offers only what is served: of a preview feature, or for a kind of data."""
+        """Whether the requester `label` offers only what is served: of a feature, or for a kind of data."""
         return any(r.health_feature or r.data for r in self.requesters if r.label == label)
 
     def hosts_of(self, adapter: Adapter) -> tuple[tuple[str, ...], str | None]:
@@ -735,7 +735,7 @@ class CapabilityView:
         return self._capabilities.unknown_bindings()
 
     def offered_only_when_served(self, requester: str) -> bool:
-        """Whether an adapter without the mode `requester` needs is no finding: for a preview, or a kind of data."""
+        """Whether an adapter without the mode `requester` needs is no finding: for a feature, or a kind of data."""
         return self._capabilities.offered_only_when_served(requester)
 
     def serves(self, requirement: Requirement, module: str | None = None) -> tuple[str | None, str | None]:

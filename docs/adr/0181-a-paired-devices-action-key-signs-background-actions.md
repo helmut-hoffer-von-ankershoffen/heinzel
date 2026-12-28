@@ -56,7 +56,7 @@ be replayed from a log.
   `push_notices` off (below); the registration now says so too. A **key-only registration** (`push-register` with
   `device`, `name`, `platform`, `action_key` and `action_scopes`, and without `token`, `public_key`, `topic` and
   `environment`, which are given all together or not at all) is accepted from a paired device when an action's own
-  feature is on (the countdown: `attention_countdown`), whether `push_notices` is on or off, and keeps only the
+  flag or switch is on (the countdown: the setting `attention_countdown`), whether `push_notices` is on or off, and keeps only the
   scopes whose action is switched on by its own feature, never `notice.reply` or `notice.decide`: it asks for less
   than a push registration and widens nothing. The record has no token, so nothing is sent to the relay, no push
   goes to it, and it is not listed as a push device; a sandbox build can hold one. A key-only registration never
@@ -67,8 +67,8 @@ be replayed from a log.
   default, kept by the page on that device): off, the page registers without `notice.reply` and `notice.decide`, and
   without the key when no other scope is left.
 - Signed requests go to `POST /api/_web/device-action/{name}`, outside the API's bearer middleware; a bearer neither
-  helps nor hurts. An action with a preview feature of its own (the meeting countdown, scope `attention`,
-  `attention_countdown`) is switched by that feature instead of `push_notices`, under the same checks; with `push_notices`
+  helps nor hurts. An action with a flag or switch of its own (the meeting countdown, scope `attention`,
+  `attention_countdown`) is switched by that one instead of `push_notices`, under the same checks; with `push_notices`
   off, a key that asks for such a scope registers with only those of its asked scopes, without asking the relay. Otherwise the route answers 404 while
   `push_notices` is off and for any name without an action; each action
   names the one scope it needs. No action reads chats, settings or lists.

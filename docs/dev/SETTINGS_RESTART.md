@@ -29,6 +29,7 @@ set of modules truly needs a restart.
 | `hz.auto_update_plugin_min_age_hours` | no | Read again when an update is announced. |
 | `hz.update_channel` | no | The update status and release list read it again; the command line reads it as each command starts. |
 | `hz.features` | yes | Which modules exist is decided once, when the server starts. |
+| `hz.attention_countdown` | no | Read again from the person's own files with every look at the countdown. |
 | `hz.heinzel_things` | no | Read again from the person's own files each time a file is added, listed or read. |
 | `hz.heinzel_hands` | no | Read again before every answer and every command; within a minute of going off, what still runs is ended. |
 | `hz.heinzel_hands_network` | no | Read again before every command. |

@@ -251,7 +251,7 @@ new secret `HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64` (and the refreshed app profil
 the relay with its secrets, and switch `push_notices` on. The app declares no non-exempt encryption today; whether
 HPKE through CryptoKit changes that answer is the owner's export-compliance call.
 
-The meeting countdown (feature `attention_countdown`) also uses this path, for iPhones and iPads only: the reminders
+The meeting countdown (setting `attention_countdown`) also uses this path, for iPhones and iPads only: the reminders
 task pushes the step that is due, sealed like a notice and never stored as one, once per object, step and time, at
 most 20 an hour, under one opaque collapse id per countdown. It follows the same switches plus `push_calendar` and
 quiet mode. A collapse id cannot replace the phone's own scheduled notification without naming the step to the relay,

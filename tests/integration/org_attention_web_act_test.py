@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from heinzel import Config, Event, FreeBusy, Module, Window
 from heinzel.heads import api, mcp, web
 from heinzel.heads._exposure import exposed
-from heinzel.modules.org._attention_service import FEATURE
 from heinzel.testing.transports import WebHarness
 
 pytestmark = pytest.mark.integration
@@ -58,7 +57,7 @@ def diary() -> Module:
 def client(make_kernel, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
     monkeypatch.setattr(Diary, "now", datetime.now(UTC).replace(microsecond=0))
     monkeypatch.setattr(Diary, "reads", 0)
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     monkeypatch.setenv("HZ_STATE_DIR", str(tmp_path))
     kernel = make_kernel(
         builtins=True, diary=diary(), config=Config(files=(), data={"capabilities": {"calendar": "diary"}})

@@ -21,6 +21,7 @@ pytestmark = pytest.mark.unit
 USER_ONLY = {
     "activity_sampling": ("false", False, "true"),
     "api_allowed_hosts": ("['user.example.net']", frozenset({"user.example.net"}), "['project.example.net']"),
+    "attention_countdown": ("false", False, "true"),
     "auto_update": ("false", False, "true"),
     "auto_update_min_age_hours": ("12", 12, "0"),
     "auto_update_plugin_min_age_hours": ("48", 48, "0"),

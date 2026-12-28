@@ -10,7 +10,8 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from functools import partial
+from typing import Literal, Protocol
 
 from heinzel.services import _resident
 from heinzel.services.core._meeting_events import has_others, titled
@@ -204,11 +205,14 @@ def _believed(notices: list[Notice], notifications: "Notifications", now: dateti
     return true
 
 
-def reconcile(agenda: "Agenda", notifications: "Notifications", now: datetime) -> list[Reminder]:
-    """Withdraw obsolete pending reminders and atomically record due ones.
+def reconcile(
+    agenda: "Agenda", notifications: "Notifications", now: datetime, *, where: Literal["here"] | None = None
+) -> list[Reminder]:
+    """Withdraw obsolete pending reminders and atomically record due ones; with `where` none goes to a phone.
 
     Call only after the user has enabled calendar reminders. An unavailable provider suppresses pending reminders.
     """
+    emit = notifications.emit_once if where is None else partial(notifications.emit_once, where=where)
     reminders = agenda_plan(agenda, now)
     active = {reminder.key for reminder in reminders}
     recorded = [notice for notice in notifications.recent(200) if notice.kind is NoticeKind.CALENDAR]
@@ -220,7 +224,7 @@ def reconcile(agenda: "Agenda", notifications: "Notifications", now: datetime) -
         if reminder.kind == "unread":
             _say_once(reminder, notifications, now)
         elif reminder.kind != "late" and reminder.due <= instant < reminder.expires:
-            notifications.emit_once(
+            emit(
                 NoticeKind.CALENDAR,
                 "Meeting starts soon" if reminder.kind == "start" else "Meeting ends soon",
                 (" ".join(clean_text(reminder.title).split())[:120] or "(no title)") + reminder.note,
@@ -284,10 +288,12 @@ def cycle(  # noqa: PLR0913 - what to read, where to say it, and the seams tests
     enabled: bool,
     clock: Callable[[], datetime] | None = None,
     looks: Looks | None = None,
+    where: Literal["here"] | None = None,
 ) -> timedelta:
     """Refresh, reconcile and attempt delivery; return the delay until the next refresh or deadline.
 
-    `looks` keeps when hz last looked; without it no start counts as missed.
+    `looks` keeps when hz last looked; without it no start counts as missed. With `where` "here" the reminders before
+    a start and an end stay on this computer: the phones are told by the countdown.
     """
     if not enabled:
         withdraw_pending(notifications)
@@ -304,7 +310,7 @@ def cycle(  # noqa: PLR0913 - what to read, where to say it, and the seams tests
     if not notifications.enabled(NoticeKind.CALENDAR):
         withdraw_pending(notifications)
         return MAX_POLL
-    reminders = reconcile(agenda, notifications, now)
+    reminders = reconcile(agenda, notifications, now, where=where)
     if agenda.problem is None:
         last = None if looks is None else looks.last()
         if looks is not None and agenda.calendar is not None and _say_missed(agenda, notifications, now, last):

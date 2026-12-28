@@ -114,7 +114,7 @@ def test_reminders_that_only_seem_off_are_looked_at_again_soon(monkeypatch):
     unread.readable = False
     off = JobInactive(reason="Calendar reminders are off.")
     assert org.calendar_reminders(kernel=None, notifications=unread, view=Served(), last=LastGood(None)) == off
-    monkeypatch.setenv("HZ_FEATURES", "attention_countdown")
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     phone = Notifications(enabled=False)
     phone.countdown_push_ready = lambda: False
     assert org.countdown_enabled()

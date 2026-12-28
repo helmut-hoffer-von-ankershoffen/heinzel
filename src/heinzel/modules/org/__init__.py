@@ -6,6 +6,7 @@ in your user configuration, `[org]`, never in a repository. Other modules ask fo
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_service",
+    "heinzel.modules.org._countdown_shown",
     "heinzel.modules.org._extend_followup",
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
@@ -84,6 +85,7 @@ from heinzel.modules.org._contract_check import (
     contract_status,
     render_contract,
 )
+from heinzel.modules.org._countdown_shown import countdown_shown, note_reader, to_remind
 from heinzel.modules.org._extend_followup import Extension, LateNotice, in_background, sender
 from heinzel.modules.org._extend_run import Ways, follow
 from heinzel.modules.org._extend_settings import meeting_settings
@@ -294,9 +296,9 @@ def attention_events(  # noqa: PLR0913, PLR0917 - the injected lets
     health_feature="attention_countdown",
 )
 def reminder_agenda(calendar: Calendar, kernel: Kernel, settings: OrgSettings) -> Agenda:
-    """The agenda the reminders and the cards go by, also while a calendar can't be read."""
+    """The agenda the reminders go by, also while a calendar can't be read; without what you answered already."""
     now = local_now(settings.timezone)
-    return kernel.call(known_agenda, calendar=calendar, events=attention_events, now=now)
+    return to_remind(kernel.call(known_agenda, calendar=calendar, events=attention_events, now=now))
 
 
 @module.operation(
@@ -350,6 +352,7 @@ def attention(kernel: Kernel, view: CapabilityView, last: LastGood) -> Attention
     shown = meeting_settings()[0]
     counting = read.object is not None or (read.overlap is not None and read.overlap.ask == "now")
     asks = pops_up(*_invited(kernel, view, counting=counting)) if shown.invitations == "pop-up" else None
+    note_reader(kernel)
     return read.model_copy(update={"hide_titles": shown.hide_titles, "invitation": asks})
 
 
@@ -483,7 +486,8 @@ def calendar_reminders(
 ) -> JobInactive | NothingDue | None:
     """Deliver meeting reminders on time, refreshing your calendar about every 30 seconds.
 
-    With the meeting countdown and pushes to an iPhone on, it pushes the countdown's steps instead.
+    While an app shows the meeting countdown, that stands in for them. With pushes to an iPhone on, it pushes the
+    countdown's steps there.
     """
     counting, connected = countdown_enabled(), view.serves(CALENDAR)[0] is not None
     needed = connected and (counting or notifications.enabled(NoticeKind.CALENDAR))
@@ -504,11 +508,12 @@ def calendar_reminders(
     reads = WorkerReads(
         lambda: kernel.call(reminder_agenda),
         lambda: lifecycle(selected),
-        countdown_enabled,
+        countdown_shown,
         lambda: push_due(
             lambda: counted(kernel, attention_events), notifications, _writes(kernel, view), speaker(kernel)
         ),
-        looks,
+        looks=looks,
+        pushes=lambda: countdown_enabled() and notifications.countdown_push_ready(),
     )
     run_reminders(reads, notifications)
     return None
@@ -523,7 +528,7 @@ def calendar_reminder_worker(kernel: Kernel) -> None:
         notifications = kernel.resolve(Notifications)
     looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))
     run_reminders(
-        WorkerReads(lambda: kernel.call(reminder_agenda), lambda: lifecycle(selected), countdown_enabled, looks=looks),
+        WorkerReads(lambda: kernel.call(reminder_agenda), lambda: lifecycle(selected), countdown_shown, looks=looks),
         notifications,
     )
 
@@ -571,7 +576,11 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
     adapter = view.serves(CALENDAR)[0]
     key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting, known)
     loaders = Loaders(
-        agenda=lambda: kernel.call(reminder_agenda if known else agenda),
+        agenda=lambda: (
+            kernel.call(known_agenda, calendar=calendar, events=attention_events, now=local_now(settings.timezone))
+            if known
+            else kernel.call(agenda)
+        ),
         week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
         # The countdown's own read, with your zone and address: else a card's revision is not the one an act needs.
         events=(lambda: kernel.call(attention_events)) if counting else None,
