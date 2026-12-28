@@ -159,6 +159,24 @@ it("takes the last exchange back at once, without a question, and its words stan
   expect(await (await chat()).findByText("The chat went back. 2 messages no longer count.")).toBeVisible();
 });
 
+it("goes away on Cancel also where the browser answers a scroll with a promise, as newer ones do", async () => {
+  const scroll = vi.fn(async () => undefined);
+  const kept = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scroll as unknown as typeof kept;
+  try {
+    talk(4);
+    const view = await chat();
+    press(await rowOf("Question 1"), REWIND);
+    const asks = await view.findByRole("alertdialog", { name: "Go back to before this message?" });
+    fireEvent.click(within(asks).getByRole("button", { name: "Cancel" }));
+    expect(scroll).toHaveBeenCalled();
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    expect(view.getByText("Answer 3")).toBeVisible();
+  } finally {
+    Element.prototype.scrollIntoView = kept;
+  }
+});
+
 it("asks once when more goes, says how much and what stays done, and Undo brings it all back", async () => {
   const sent = talk(4, {}, ["Wrote a file", "Sent a mail"]);
   const view = await chat();

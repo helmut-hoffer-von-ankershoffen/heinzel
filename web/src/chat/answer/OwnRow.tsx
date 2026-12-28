@@ -86,7 +86,10 @@ export function RewindQuestion({
 }: Readonly<{ goes: SchemaRewound; name: string; busy: boolean; onYes: () => void; onCancel: () => void }>) {
   const box = useRef<HTMLDivElement>(null);
   usePaneFocus({ open: true, pane: box, onClose: onCancel });
-  useEffect(() => box.current?.scrollIntoView?.({ block: "nearest" }), []);
+  useEffect(() => {
+    // A newer browser answers with a promise, and React would take what an effect returns for its cleanup.
+    box.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   return (
     <div
       ref={box}
