@@ -528,7 +528,7 @@ private struct MacWorkspaceHost: NSViewRepresentable {
 
 /// The Mac countdown's connection to the selected workspace's hz.
 ///
-/// The feature `attention_countdown` gates it: without a credential hz answers 404 while it is off and 401 while it is
+/// The setting `attention_countdown` switches it: without a credential hz answers 404 while it is off and 401 while it is
 /// on, and nothing is issued or shown while it is off. The credential lives in memory only.
 @MainActor
 private final class MacCountdown {
