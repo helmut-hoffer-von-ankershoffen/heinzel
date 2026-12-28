@@ -308,9 +308,10 @@ class Finder:
             answer = json.loads(brought.body)
         except (ValueError, RecursionError):
             raise _NoAnswerError(_AWAY) from None
-        if not isinstance(answer, dict) or answer.get("error"):
+        said_so = cast("dict[str, Any]", answer) if isinstance(answer, dict) else {"error": "no answer"}
+        if said_so.get("error"):
             raise _NoAnswerError(_NO_SEARCH if "gsrsearch" in said else _AWAY)
-        query = answer.get("query")
+        query = said_so.get("query")
         return cast("dict[str, Any]", query) if isinstance(query, dict) else {}
 
     def _articles(self, language: str, asked: dict[Wanted, str]) -> dict[Wanted, list[Candidate]]:
@@ -339,7 +340,7 @@ class Finder:
                     named[each] = shown
             lost = [each for each in articles if each not in named and each not in self._whys]
             with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
-                searched = pool.map(lambda each: self._searched(host, each), lost)
+                searched = pool.map(self._searched, [host] * len(lost), lost)
                 named |= {each: its for each, its in zip(lost, searched, strict=True) if its is not None}
         titles = [f"File:{file}" for file, _ in named.values()] + list(files.values())
         self._articles_of |= {each: (host, article) for each, (_, article) in named.items()}

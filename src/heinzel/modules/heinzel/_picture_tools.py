@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from heinzel.modules.heinzel._page_fetch import Brought, Room
+    from heinzel.modules.heinzel._search_models import SearchQuestion
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._web_fetch import TurnFetch
 
@@ -230,7 +231,6 @@ class TurnPictures:
         """
         wanted, waits, names = list[finding.Wanted](), dict[str, str](), dict[str, str]()
         private = self._fetch.private() is not False
-        allowed = self._allowed() if private else lambda *_: True
         for each in asked:
             if each.page.strip():
                 address, free = self._fetch.lets(each.page)
@@ -241,7 +241,7 @@ class TurnPictures:
             else:
                 address, free, line, goes_to = "", self._search(each.of), each.of, wikipedia
             wanted.append(finding.Wanted(each.of, address, each.many))
-            if allowed(line, goes_to):
+            if not private or self._allowed(line, goes_to):
                 continue
             if not free:
                 waits[line] = goes_to
@@ -263,13 +263,17 @@ class TurnPictures:
             return False
         return True
 
-    def _allowed(self) -> "Callable[[str, str], bool]":
+    def _allowed(self, line: str, goes_to: str) -> bool:
         """Whether the person's press lets out this line to this receiver: both stood on the card."""
-        press = approved(self._crud, self._session, self._turn)
+        press = self._press
         if press is None or press.kind != "pictures":
-            return lambda *_: False
-        lines, receivers = set(press.words.split("\n")), set(press.goes_to.replace(" and ", ", ").split(", "))
-        return lambda line, goes_to: line in lines and goes_to in receivers
+            return False
+        return line in press.words.split("\n") and goes_to in press.goes_to.replace(" and ", ", ").split(", ")
+
+    @cached_property
+    def _press(self) -> "SearchQuestion | None":
+        """The card this turn answers; a press begins a turn, so there comes none later."""
+        return approved(self._crud, self._session, self._turn)
 
     def _ask_for(self, waits: "Mapping[str, str]") -> NoReturn:
         """Put all of it on one card; `waits`: who gets each line.
@@ -356,7 +360,7 @@ class PictureTools(WebTools):
         if self.holds_something_private() is False:
             return True
         asks = self.search.asks if self.search is not None else None
-        return asks is not None and not asks.words(words)
+        return asks is not None and asks.words(words) is False
 
     @property
     @override

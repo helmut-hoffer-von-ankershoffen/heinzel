@@ -8,6 +8,7 @@ import pytest
 from heinzel import SessionEvent
 from heinzel.kernel import HeinzelError
 from heinzel.modules.heinzel import _page_fetch, _search_operations
+from heinzel.modules.heinzel._picture_tools import PictureTools, TurnPictures
 from heinzel.modules.heinzel._search_claude_code import ClaudeCodeSearch, executable_digest
 from heinzel.modules.heinzel._search_journal import ANSWERED, ASKED, JournalNotes, PageNotes, approved, question_id
 from heinzel.modules.heinzel._web_fetch import TurnFetch
@@ -124,6 +125,26 @@ def ask_address(evidence, _world):
     return "goes out"
 
 
+def ask_picture(evidence, _world):
+    """Whether the press lets out this line to this receiver."""
+    pictures = TurnPictures(journal(evidence), "hz-1", NOW, fetch=None, search=lambda _: False, most=200)
+    return pictures._allowed(PAGE, "larch.org")
+
+
+def pressed_pictures():
+    return pressed() | {"text": {"kind": "pictures", "words": f"Robin\n{PAGE}", "goes_to": "Wikipedia and larch.org"}}
+
+
+def ask_name(evidence, _world):
+    """Whether a name goes to Wikipedia without a press."""
+    asks = SimpleNamespace(words=lambda _: give(evidence["asks"]))
+    tools = SimpleNamespace(
+        holds_something_private=lambda: give(evidence["private"]),
+        search=SimpleNamespace(asks=asks) if evidence["searches"] else None,
+    )
+    return PictureTools._may_be_searched(tools, "Robin")
+
+
 def ask_status(evidence, _world):
     """Whether hz reads the page of this answer."""
     _page_fetch._refuse(evidence["status"], evidence["headers"], sure=True)
@@ -184,6 +205,44 @@ GATES = [
         also={"the press was for another page": (("pressed",), f"{PAGE}&b=2")},
         refusal=HeinzelError,
         crash="what was pressed comes from hz's own journal as text",
+    ),
+    Gate(
+        function=TurnPictures._allowed,
+        ask=ask_picture,
+        good=lambda: Case(pressed_pictures()),
+        refused=lambda allowed: allowed is False,
+        **ALLOWED
+        | {
+            "also": ALLOWED["also"]
+            | {
+                "the press was for a page": (("text", "kind"), "page"),
+                "another line stood on the card": (("text", "words"), f"{PAGE}&b=2"),
+                "the card named another receiver": (("text", "goes_to"), "Wikipedia"),
+            }
+        },
+    ),
+    Gate(
+        function=PictureTools._may_be_searched,
+        ask=ask_name,
+        good=lambda: Case(private=False, searches=True, asks=True),
+        parts=[("private",)],
+        also={"something private was read": (("private",), True)},
+        refused=lambda allowed: allowed is False,
+        refusal=HeinzelError,
+        crash="the turn says itself whether it has read, and ends when it can't",
+    ),
+    Gate(
+        function=PictureTools._may_be_searched,
+        ask=ask_name,
+        good=lambda: Case(private=True, searches=True, asks=False),
+        parts=[("asks",)],
+        also={
+            "the words need a press": (("asks",), True),
+            "nobody can say whether they do": (("searches",), False),
+        },
+        refused=lambda allowed: allowed is False,
+        refusal=HeinzelError,
+        crash="the rule for the words of a search is hz's own, and the turn ends when it breaks",
     ),
     Gate(
         function=ClaudeCodeSearch._admit,
