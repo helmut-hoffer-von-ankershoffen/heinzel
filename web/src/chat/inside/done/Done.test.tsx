@@ -1,10 +1,12 @@
-// "Done" of "Look inside": files, ended tasks and calls, each opened to what is behind it, small beside the chat and
+// "Done" inside a Heinzel: files, ended tasks and calls, each opened to what is behind it, small beside the chat and
 // whole on the page.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
 import { timeOfDay } from "@/lib/dayTime";
+import { snapshot } from "@/test/heinzelPage";
 import { mockApi } from "@/test/render";
 import Done from "./Done";
 
@@ -84,10 +86,16 @@ function lists(over: Record<string, unknown> = {}) {
 }
 
 function show(more: Partial<Parameters<typeof Done>[0]> = {}) {
-  const props = { sessionId: id, name: "Pip", newest: "", retired: false, leave: (go: () => void) => go };
+  const props = {
+    ...{ sessionId: id, name: "Pip", newest: "", retired: false, leave: (go: () => void) => go },
+    ...{ snapshot: { ...snapshot, name: "Pip", schedule: null }, summary: undefined, known: null },
+    ...{ chatSeen: true, row: null, openRow: () => {} },
+  };
   return render(
     <Providers client={queryClient()}>
-      <Done {...props} size="page" toAll={null} {...more} />
+      <MemoryRouter>
+        <Done {...props} size="page" toAll={null} {...more} />
+      </MemoryRouter>
     </Providers>,
   );
 }
@@ -182,19 +190,18 @@ it.each([
   expect(within(files).getByRole("button", { name: "Undo this change: list-1.txt" })).toBeVisible();
 });
 
-it("goes back in pieces on the page, and shows five beside the chat with the way to all", async () => {
+it("begins with the latest few, and unfolds all of it in place, with its search and in pieces", async () => {
   lists();
-  const { unmount } = show();
-  await userEvent.click(await within(await block("Files")).findByRole("button", { name: "Show older" }));
-  expect(await within(await block("Files")).findByText("list-9.txt")).toBeVisible();
-  unmount();
   const toAll = vi.fn();
   show({ size: "beside", toAll });
   const files = await block("Files");
   expect(await within(files).findAllByText(/list-/)).toHaveLength(5);
-  expect(within(files).queryByRole("searchbox")).toBeNull();
+  expect(within(files).getByRole("searchbox")).toBeVisible();
   await userEvent.click(within(files).getByRole("button", { name: "All of it" }));
-  expect(toAll).toHaveBeenCalledOnce();
+  await waitFor(() => expect(within(files).getAllByText(/list-/)).toHaveLength(6));
+  await userEvent.click(within(files).getByRole("button", { name: "Show older" }));
+  expect(await within(files).findByText("list-9.txt")).toBeVisible();
+  expect(toAll, "a list needs no large view").not.toHaveBeenCalled();
 });
 
 it("says that hz can't tell who it was, and changes nothing of a retired Heinzel", async () => {
@@ -250,4 +257,13 @@ it("says in one sentence that there is nothing yet, and nothing at all of an old
   expect(await screen.findByText(/^Pip hasn’t made or changed a file yet/)).toBeVisible();
   expect(await screen.findByText("Pip hasn’t used a tool yet.")).toBeVisible();
   expect(screen.queryByText("Ended tasks and sub-Heinzels")).toBeNull();
+});
+
+it("keeps the numbers for programmers closed until somebody asks", async () => {
+  lists();
+  show();
+  const more = await screen.findByRole("button", { name: "For programmers" });
+  expect(more).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(more);
+  expect(await block("For programmers")).toBeVisible();
 });

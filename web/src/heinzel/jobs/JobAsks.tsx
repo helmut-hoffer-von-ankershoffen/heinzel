@@ -56,7 +56,9 @@ const doneWith = (ask: HeinzelAsk) =>
           : ask.wake
             ? "own.ask.done"
             : ask.skill
-              ? "skills.ask.done"
+              ? ask.skill.did === "retire"
+                ? "skills.ask.gone"
+                : "skills.ask.done"
               : ask.hears
                 ? "outside.done"
                 : "jobs.may.done";

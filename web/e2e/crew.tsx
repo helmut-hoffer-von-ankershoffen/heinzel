@@ -34,7 +34,7 @@ document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
-// `?part=page|beside`: only the tab "Crew" of "Look inside", as wide as the page or as the panel beside a chat. The frame
+// `?part=page|beside`: only the tab "Crew" of "Inside NAME", large or as wide as it is beside a chat. The frame
 // shows that tab once hz answers what it asks; here it stands by itself.
 const part = params.get("part");
 const helmi = { sessionId: "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", name: "Helmi", newest: "", retired: false };

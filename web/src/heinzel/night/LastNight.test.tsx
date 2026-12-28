@@ -78,7 +78,7 @@ it("says the night in one line, and opens to what it did, read and cost", async 
   expect(screen.getByText("You told of the choir and its new day.")).toBeVisible();
   expect(
     screen.getByText(
-      "It read 14 messages of the day. It left out 1 that may hold your data or a stranger’s words. It cost $0.0021.",
+      "It read 14 messages of the day. It left out 1 that may hold your data or a stranger’s words. It cost less than 1 cent.",
     ),
   ).toBeVisible();
   await expectAccessible(container);

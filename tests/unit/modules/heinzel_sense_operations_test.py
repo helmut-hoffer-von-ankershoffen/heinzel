@@ -51,7 +51,7 @@ def test_it_shows_also_what_it_senses_now_and_since_when_that_holds(through, ker
     sheet = _senses.Sheet(at=time.monotonic() - 60, outside={"weather": "rain"}, here=2)
     monkeypatch.setitem(_senses._kept, whose, sheet)
     seen = through("heard")
-    assert (seen.now["outside"], seen.now["heinzels"]) == ({"weather": "rain"}, {"here_with_you": 2})
+    assert (seen.now["outside"], seen.now["heinzels"]) == ({"weather": "rain"}, {"others_here": 1})
     assert 55 < (now - seen.as_of).total_seconds() < 65
 
 

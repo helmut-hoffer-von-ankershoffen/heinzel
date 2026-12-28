@@ -35,13 +35,19 @@ if TYPE_CHECKING:
 _KEY: Final = "topic:"
 _LINES: Final = {
     "": (
-        "Alerts for #{topic} are on: what is new comes up on your screen{when}. [Take it back](/heinzel/{session})",
+        (
+            "Alerts for #{topic} are on: what is new comes up on your screen{when}. "
+            "[Take it back](/heinzel/{session}?open=alerts)"
+        ),
         "Alerts for #{topic} are off.",
         ", until {until} also in your quiet hours",
         "; in your quiet hours it waits",
     ),
     "German": (
-        "Alarm für #{topic} ist an: Neues dort kommt auf den Bildschirm{when}. [Zurücknehmen](/heinzel/{session})",
+        (
+            "Alarm für #{topic} ist an: Neues dort kommt auf den Bildschirm{when}. "
+            "[Zurücknehmen](/heinzel/{session}?open=alerts)"
+        ),
         "Alarm für #{topic} ist aus.",
         ", bis {until} auch in deinen Ruhezeiten",
         "; in deinen Ruhezeiten wartet es",

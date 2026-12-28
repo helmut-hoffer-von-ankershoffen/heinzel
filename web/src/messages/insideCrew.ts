@@ -1,5 +1,6 @@
 // The tab "Crew": who a Heinzel talks with, and its topics.
 export const insideCrew = {
+  "insideCrew.means": "The other Heinzels {name} talks with, and the topics it follows.",
   "insideCrew.talks": "Who it talks with",
   "insideCrew.talksAll": "Who talks with whom",
   "insideCrew.when": "Since when",

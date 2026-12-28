@@ -29117,6 +29117,12 @@ export interface components {
              * @default false
              */
             yes: boolean;
+            /**
+             * Yours
+             * @description Whether you wrote what stands at that place; else it is an answer, a report or another's words.
+             * @default false
+             */
+            yours: boolean;
         };
         /**
          * SkillView
@@ -33701,7 +33707,7 @@ export interface components {
             answering: boolean;
             /**
              * Cached Until
-             * @description Until when it has; null when nothing is in it.
+             * @description Until when it has, also when that is over; null when nothing was in it.
              */
             cached_until: string | null;
             /**

@@ -79,6 +79,10 @@ class SkillVersion(BaseModel):
         description="The place in that chat it came from: what you wrote there, or else the answer or the report. Null "
         "when that is not known, the chat is gone, or it was written elsewhere.",
     )
+    yours: bool = Field(
+        default=False,
+        description="Whether you wrote what stands at that place; else it is an answer, a report or another's words.",
+    )
 
 
 class SkillRow(BaseModel):

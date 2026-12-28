@@ -3,6 +3,7 @@
 import asyncio
 import json
 import threading
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -318,6 +319,22 @@ def test_the_next_question_is_cheap_while_the_cache_holds_the_talk(room):
         del room.crud.read_body
     assert now.cached_until is not None
     assert 0 < now.next_usd < now.next_usd_cold / 3
+
+
+def test_a_cache_that_has_run_out_says_since_when(room, monkeypatch):
+    """The page tells why the next question is dearer, and does not guess it."""
+    room.turn(1)
+    kept = room.events(CONTEXT)[-1]
+    seen = {"cached": True, "model": "claude-sonnet-5-6", "asked": "claude-sonnet-5-6", "access": None}
+    body = room.crud.read_body(room.session, kept) | seen
+    read_body = room.crud.read_body
+    room.crud.read_body = lambda session, event: body if event.kind == CONTEXT else read_body(session, event)
+    source = SimpleNamespace(name="anthropic", billing="api", prices="anthropic")
+    offer = ModelOffer(id="claude-sonnet-5-6", context_window=1_000_000)
+    monkeypatch.setattr(_context, "_BY_KEY", timedelta(minutes=-5))
+    now = context_of(room.crud, room.session, 4000, SimpleNamespace(source=source, offer=offer))
+    assert now.cached_until < kept.ts
+    assert now.next_usd == now.next_usd_cold > 0
 
 
 @pytest.mark.parametrize(

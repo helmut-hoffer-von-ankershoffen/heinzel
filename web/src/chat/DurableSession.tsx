@@ -41,6 +41,8 @@ import { type Asked, withTurn } from "@/chat/endedTurn";
 import { FailureLine } from "@/chat/FailureLine";
 import { aboutAccess, type Ended, inShort, leaveTurn, reasonOf } from "@/chat/failedTurn";
 import { growingAnswer, useGrowing } from "@/chat/growingAnswer";
+import { takeCheckIn, useSayKnown } from "@/chat/inside/known";
+import { REVIEWS } from "@/chat/inside/parts";
 import { useInside } from "@/chat/inside/place";
 import { grownTokens, useRoom } from "@/chat/inside/useRoom";
 import { keepLeftReason, leftReason } from "@/chat/leftTurns";
@@ -49,6 +51,7 @@ import { useMeanwhile } from "@/chat/meanwhile";
 import { FromHereOn } from "@/chat/model/ModelWindow";
 import { useChatModel } from "@/chat/model/useChatModel";
 import { useConversationPages } from "@/chat/pages";
+import { useReadComparisons } from "@/chat/readComparisons";
 import { SessionCards } from "@/chat/SessionCards";
 import { SessionField } from "@/chat/SessionField";
 import { SessionHead } from "@/chat/SessionHead";
@@ -130,7 +133,6 @@ function revealNewest(box: HTMLElement | null, marker: HTMLElement | null) {
 }
 
 /** The review links whose panels live on the Heinzel's page (`/heinzel/:id`), not in the chat. */
-const PAGE_REVIEWS = ["contract-chat", "schedule-chat", "notification-chat", "connected-chat"] as const;
 
 /** One Heinzel's chat (ADR 0157): every chat is with a Heinzel, and Close collapses the panel. */
 /** How long after a message was accepted the chat keeps polling for a reply written elsewhere. */
@@ -237,7 +239,7 @@ function useDurableChat({
   const [params, setParams] = useSearchParams();
   const { state: routeState } = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
-  const inside = useInside();
+  const inside = useInside(sessionId);
   const [diagnostics, setDiagnostics] = useState<{ id: string; snapshot: Diagnostics }[]>([]);
   const pendingSearchJump = conversationJump(routeState, sessionId);
   const {
@@ -268,9 +270,7 @@ function useDurableChat({
   const [scheduleError, setScheduleError] = useState(false);
   const [scheduleErrorMessage, setScheduleErrorMessage] = useState<string | null>(null);
   const [intentNotice, setIntentNotice] = useState(false);
-  const [activityLimit, setActivityLimit] = useState(20);
-  const [toolLogOpen, setToolLogOpen] = useState(false);
-  // Asked for in the side panel. Once there is a schedule, or something about one is open, its card shows by itself.
+  // Asked for inside the Heinzel. Once there is a schedule, or something about one is open, its card shows by itself.
   const [checkInOpen, setCheckInOpen] = useState(false);
   const checkIn = useRef<HTMLElement>(null);
   const searchTarget = useRef<HTMLDivElement>(null);
@@ -289,7 +289,7 @@ function useDurableChat({
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [arrival] = useState(() => ({
-    review: PAGE_REVIEWS.some((key) => params.has(key)),
+    review: REVIEWS.some((key) => params.has(key)),
     pathname,
     search: params.toString(),
   }));
@@ -298,8 +298,9 @@ function useDurableChat({
     if (arrival.review && arrival.pathname !== page)
       navigate({ pathname: page, search: arrival.search }, { replace: true });
   }, [arrival, sessionId, navigate]);
-  // Escape or Close in the search field returns focus to "Look inside", whose panel opened it.
-  const focusMore = () => inside.button.current?.focus();
+  // Escape or Close in the search field returns focus to the name, whose menu opened it.
+  const nameButton = useRef<HTMLButtonElement>(null);
+  const focusMore = () => nameButton.current?.focus();
   const closeSearch = () => {
     setSearchOpen(false);
     focusMore();
@@ -409,38 +410,17 @@ function useDurableChat({
   };
   const { cards, below } = useCardInView(sessionId, list, newest, newestKey, listEnd);
   const activity = useQuery({
-    queryKey: ["heinzel", "tool-activity", sessionId, activityLimit],
+    queryKey: ["heinzel", "tool-activity", sessionId],
     queryFn: async () => {
       const page = await result(
-        api.GET("/heinzel/tool-activity", { params: { query: { session_id: sessionId, limit: activityLimit } } }),
+        api.GET("/heinzel/tool-activity", { params: { query: { session_id: sessionId, limit: 20 } } }),
       );
       if (page.session_id !== sessionId) throw new Error("Unexpected activity session");
       return page;
     },
     retry: false,
   });
-  const inputSnapshots = useQuery({
-    queryKey: ["heinzel", "input-snapshot-history", sessionId],
-    queryFn: async () => {
-      const page = await result(
-        api.GET("/heinzel/input-snapshot-history", { params: { query: { session_id: sessionId, limit: 20 } } }),
-      );
-      if (
-        page.session_id !== sessionId ||
-        page.items.length > 20 ||
-        page.items.some(
-          (item, index) =>
-            !Number.isInteger(item.seq) ||
-            item.seq <= (index === 0 ? 0 : (page.items[index - 1]?.seq ?? 0)) ||
-            !/^interactive-[0-9a-f]{64}$/.test(item.turn_id) ||
-            !["first", "unchanged", "changed"].includes(item.status),
-        )
-      )
-        throw new Error("Unexpected input history");
-      return page;
-    },
-    retry: false,
-  });
+  const inputSnapshots = useReadComparisons(sessionId);
   const daemonStatus = useDaemonStatus(query.data?.schedule?.status === "active");
   const approvalChatId = params.get("approval-chat");
   const agentChatId = params.get("agent-chat");
@@ -1183,7 +1163,7 @@ function useDurableChat({
   const working = atEnd && !recorded ? work : null; // the one line about it, under the newest message
 
   // Below an answer stands its one line. A check-in that runs, or waits for the person, stays below it; a new one is
-  // begun from the side panel.
+  // begun inside the Heinzel, under Customize.
   const checkInNeeded =
     approvalChatId !== null || scheduleBusy || scheduleError || intentNotice || checkInRequest !== null;
   const checkInShown = checkInNeeded || checkInOpen || (!working && !!query.data?.schedule);
@@ -1194,13 +1174,14 @@ function useDurableChat({
   };
   const closeCheckIn = () => {
     setCheckInOpen(false);
-    focusMore();
+    inside.button.current?.focus();
   };
-  const answers = new Map(
-    pages.messages.flatMap((message) =>
-      message.role === "assistant" && message.turn_id ? [[message.turn_id, message.text] as const] : [],
-    ),
-  );
+  const read = query.data !== undefined;
+  useSayKnown({ sessionId, room, work, stopping, turns: diagnostics, onCheckIn: read ? openCheckIn : undefined });
+  // Asked for inside the Heinzel while its chat was closed: here it is now.
+  useEffect(() => {
+    if (read && takeCheckIn(sessionId)) openCheckIn();
+  });
 
   const proposeCheckIn = async (): Promise<SchemaSessionSnapshot | null> => {
     if (scheduleBusy || !query.data || recoveryBlocked) return null;
@@ -1479,7 +1460,6 @@ function useDurableChat({
 
   return {
     activity,
-    activityLimit,
     agentActions,
     agentChat,
     agentChatId,
@@ -1489,7 +1469,6 @@ function useDurableChat({
     aiSettings,
     anew,
     answering,
-    answers,
     approvalChat,
     approvalChatId,
     approvalQuery,
@@ -1542,6 +1521,7 @@ function useDurableChat({
     look,
     meanwhile,
     navigate,
+    nameButton,
     newest,
     newestKey,
     newestTimed,
@@ -1581,13 +1561,11 @@ function useDurableChat({
     sendDraft,
     sending,
     sessionId,
-    setActivityLimit,
     setBusy,
     setError,
     setScheduleError,
     setScheduleErrorMessage,
     setSearchOpen,
-    setToolLogOpen,
     shareDecision,
     showEnd: toNewest,
     staleApprovalActions,
@@ -1598,7 +1576,6 @@ function useDurableChat({
     storageError,
     signs,
     things,
-    toolLogOpen,
     uncertainAgentActions,
     uncertainApprovalActions,
     updateComposer,

@@ -35,8 +35,8 @@ describe("what a Heinzel costs", () => {
         "Used this month, at the AI's list prices. Your subscription covers it, so you pay none of this:",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText("The time").nextSibling).toHaveTextContent("about $0.80 for 240 runs");
-    expect(screen.getByText("Talking with you").nextSibling).toHaveTextContent("about $0.45 for 3 answers");
+    expect(screen.getByText("The time").nextSibling).toHaveTextContent("about 80 cents for 240 runs");
+    expect(screen.getByText("Talking with you").nextSibling).toHaveTextContent("about 45 cents for 3 answers");
     expect(screen.queryByText("Not mine")).not.toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -48,7 +48,7 @@ describe("what a Heinzel costs", () => {
     renderPage(<CostSection sessionId={sessionId} name="Helmi" />);
     const [first, second] = await screen.findAllByText("Helmi");
     expect(first?.nextSibling).toHaveTextContent("Price not known");
-    expect(second?.nextSibling).toHaveTextContent("about $0.40 for 12 runs, and more at a price hz doesn't know");
+    expect(second?.nextSibling).toHaveTextContent("about 40 cents for 12 runs, and more at a price hz doesn't know");
     expect(screen.getByText("Talking with you").nextSibling).toHaveTextContent("Price not known");
   });
 

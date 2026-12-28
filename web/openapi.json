@@ -34864,6 +34864,12 @@
             "description": "Whether it counts because you said yes on a card.",
             "title": "Yes",
             "type": "boolean"
+          },
+          "yours": {
+            "default": false,
+            "description": "Whether you wrote what stands at that place; else it is an answer, a report or another's words.",
+            "title": "Yours",
+            "type": "boolean"
           }
         },
         "required": [
@@ -42983,7 +42989,7 @@
                 "type": "null"
               }
             ],
-            "description": "Until when it has; null when nothing is in it.",
+            "description": "Until when it has, also when that is over; null when nothing was in it.",
             "title": "Cached Until"
           },
           "can_sum_up": {

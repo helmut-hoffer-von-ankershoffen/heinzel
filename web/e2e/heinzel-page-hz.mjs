@@ -13,6 +13,13 @@ const on = (days, time) => {
     Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + days, hour - 1, minute),
   ).toISOString();
 };
+/** What a skill says of its only version: Helmi wrote it nine days ago, after its person had said so in the chat. */
+const firstVersion = (name) => {
+  const by = { heinzel: helmi, name, turn: "", through: [] };
+  const said = { why: "You showed me how", how: "own", yes: false, session: helmi, cursor: "m1", yours: true };
+  const made = { number: 1, by, at: on(-9, "09:00"), what: "made", undoes: null, after_reading: false, ...said };
+  return { by, at: made.at, made, now: made };
+};
 /** Days until the next Sunday (0) to Saturday (6), at least one. */
 const until = (weekday) => ((weekday - new Date(Date.now() + 3_600_000).getUTCDay() + 6) % 7) + 1;
 const clock = (time, ...days) => ({ times: [time], days, every_minutes: null, first: null, last: null });
@@ -387,12 +394,35 @@ export function madeUpHz(state) {
     }),
     "/api/org/calendars": () => ({ provider: "larch-days", read: ["Ada", "Family"], switched_off: [], problem: null }),
     "/api/heinzel/skills": () => ({
-      ...{ folder: "/made-up/Skills", problems: [] },
+      ...{ folder: "/made-up/Skills", problems: [], learns: "on" },
       skills: now.skills.map(([title, description], at) => ({
         ...{ name: title.toLowerCase(), title, description, state: "on", workspace: "", comes_with: "", source: "" },
-        ...{ after_reading: false, by: null, at: on(-3, "09:00"), version: 1, files: [], needs: [], times: 1, well: 1 },
-        ...{ wrong: 0, last: null, goes: null },
-        users: at ? [] : [{ heinzel: helmi, name: now.name, off: false, last: on(-1, "17:21"), times: 1, jobs: [] }],
+        ...{
+          after_reading: false,
+          version: 1,
+          files: [],
+          needs: [],
+          times: 1,
+          well: 1,
+          wrong: 0,
+          last: null,
+          goes: null,
+        },
+        ...firstVersion(now.name),
+        users: at
+          ? []
+          : [
+              {
+                heinzel: helmi,
+                name: now.name,
+                off: false,
+                last: on(-1, "17:21"),
+                times: 1,
+                jobs: [],
+                well: 1,
+                wrong: 0,
+              },
+            ],
       })),
     }),
     "/api/heinzel/end-alert-right": ({ session_id, right_id }) => {

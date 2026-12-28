@@ -184,10 +184,15 @@ try {
     { timeout: 90000, interval: 500, message: "No new server answered after the automatic update" },
   );
   result.restarted = true;
-  const message = page.getByRole("status").filter({ hasText: "updated automatically" });
-  await message.waitFor({ timeout: 30000 });
-  result.message = await message.textContent();
+  // hz says it to whoever asks; the page doesn't, for the version in the status bar does.
+  result.message = await until(async () => (await api("auto-update")).message, {
+    timeout: 30000,
+    interval: 250,
+    message: "hz never said that it had updated itself",
+  });
+  await appIsOpen(page).first().waitFor({ timeout: 30000 });
   result.signedIn = (await appIsOpen(page).count()) > 0;
+  assert.equal(await page.getByText("updated automatically").count(), 0, "no notice for what went well");
   const updatedProfile = await api("org/show");
   result.profileRetained =
     updatedProfile.complete === true &&
