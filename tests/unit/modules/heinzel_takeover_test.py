@@ -278,7 +278,8 @@ def test_the_plan_names_what_a_heinzel_has_and_first_what_is_missing(mac):
     assert [each.has for each in plan.needs] == sorted(each.has for each in plan.needs)
     said = render.render_plan(plan).plain
     assert "missing" in said
-    assert LARCH in said
+    does = said.partition("What it does:")[2].partition("What it needs:")[0]
+    assert " ".join(line.partition("│ ")[2] for line in does.strip().splitlines()) == plan.task.prompt
     assert "press in the app" in said
 
 
