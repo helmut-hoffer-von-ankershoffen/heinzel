@@ -65,6 +65,38 @@ describe("Menu bar calendar surface", () => {
     await expectAccessible(container);
   });
 
+  it("tells my answer to each meeting and lists none I declined", async () => {
+    const now = Date.now();
+    const meeting = (title: string, from: number, response: string | null) => ({
+      id: title,
+      title,
+      start: new Date(now + from * 60_000).toISOString(),
+      end: new Date(now + (from + 20) * 60_000).toISOString(),
+      all_day: false,
+      response,
+    });
+    const current = meeting("Standup", -5, "tentative");
+    const asked = meeting("Supplier review", 20, "pending");
+    const next = meeting("Planning", 30, "accepted");
+    const declined = meeting("No thanks", 60, "declined");
+    const maybe = meeting("Perhaps", 90, "tentative");
+    mockApi({
+      "/api/org/agenda": { current, next, asked, unanswered: 1, problem: null },
+      "/api/org/calendar": { events: [current, asked, next, declined, maybe], problem: null },
+    });
+    installHost();
+    const { container } = render(<MenuBarSurface />);
+    const then = await screen.findByRole("region", { name: "Then" });
+    expect(within(then).getAllByRole("listitem")).toHaveLength(1);
+    expect(then).toHaveTextContent(/Perhaps .*Maybe$/);
+    expect(screen.queryByText(/No thanks/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Now" })).getByText("Maybe")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/^In Standup \(maybe\), \d+ min left/);
+    expect(screen.getByRole("region", { name: "Your answer" })).toHaveTextContent(/Supplier review Not answered$/);
+    expect(screen.getByRole("region", { name: "Next" }).querySelector("[data-answer]")).toBeNull();
+    await expectAccessible(container);
+  });
+
   it("says when the calendar is unavailable and still offers Open calendar", async () => {
     mockApi({});
     installHost();

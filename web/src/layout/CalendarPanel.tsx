@@ -26,7 +26,7 @@ import { ReadError, standing } from "@/api/standing";
 import { stream } from "@/api/stream";
 import { token } from "@/api/token";
 import { AsOf } from "@/calendar/AsOf";
-import { settled } from "@/calendar/answer";
+import { lookOf, settled } from "@/calendar/answer";
 import { CountdownStrip } from "@/calendar/CountdownStrip";
 import { CalendarLink, DayWeek, type Event, eventKey, useView, useWeek } from "@/calendar/DayWeek";
 import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
@@ -407,12 +407,18 @@ function TodayStatus({
   now: number;
   tz: string | null;
 }) {
-  const running = day.events.find((item) => settled(item.event) && rowState(item.event, now).state === "running");
+  const runs = day.events.filter((item) => rowState(item.event, now).state === "running");
+  // As the footer and the cards say it: a plan of mine first, else one I said maybe to, with that word.
+  const maybe = runs.find((item) => lookOf(item.event) === "maybe");
+  const running = runs.find((item) => settled(item.event)) ?? maybe;
   const next = nextEvent(day.events, now, settled);
   const nothing = t("calendar.statusNothing");
   const now_ = running
     ? t("calendar.statusLeft", {
-        title: running.event.title || t("calendar.noTitle"),
+        title:
+          running === maybe
+            ? t("calendar.maybeTitle", { title: running.event.title || t("calendar.noTitle") })
+            : running.event.title || t("calendar.noTitle"),
         left: t("calendar.left", { span: spanText(rowState(running.event, now).minutesLeft) }),
       })
     : nothing;

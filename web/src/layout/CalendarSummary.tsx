@@ -8,6 +8,8 @@ import { afresh } from "@/api/afresh";
 import { readDeadline } from "@/api/deadline";
 import { ReadError } from "@/api/standing";
 import { token } from "@/api/token";
+import { AnswerMark, lookOf } from "@/calendar/answer";
+import type { Answer } from "@/calendar/meetings";
 import { PaneAction } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { conferenceLink } from "@/lib/conferenceLink";
@@ -27,6 +29,8 @@ export type SummaryEvent = {
   where?: string | null;
   organizer?: { name?: string | null; email?: string | null } | null;
   attendees?: unknown[] | null;
+  /** My answer; none for a meeting of my own or without an invitation. */
+  response?: Answer | null;
 };
 
 const LEVEL = { calm: "text-foreground", warn: "text-warn", bad: "text-bad" } as const;
@@ -64,16 +68,30 @@ export function selectionText(week: CalendarWeek | undefined): string | null {
   return t("calendar.chooser.some", { read, total: all.length });
 }
 
-/** A few lines after the next meeting; reads the week the sidebar calendar already reads (shared cache key). */
-function Then({ after, now, zone }: { after: SummaryEvent; now: number; zone?: string | null }) {
+/** A few lines after the next meeting, none I declined; reads the week the sidebar calendar reads (shared cache key). */
+function Then({
+  after,
+  asked,
+  now,
+  zone,
+}: {
+  after: SummaryEvent;
+  /** Has its own line above. */
+  asked: SummaryEvent | null;
+  now: number;
+  zone?: string | null;
+}) {
   const week = useCalendarWeek();
+  // After an open one that has begun, only what is still to come.
+  const from = Math.max(now, Date.parse(after.start));
   const later = (week.data?.events ?? [])
     .filter(
       (event) =>
         !event.all_day &&
-        Date.parse(event.start) > Date.parse(after.start) &&
+        lookOf(event) !== "declined" &&
+        Date.parse(event.start) > from &&
         Date.parse(event.start) < now + 24 * 3_600_000 &&
-        (event.id === undefined || event.id !== after.id),
+        (event.id === undefined || (event.id !== after.id && event.id !== asked?.id)),
     )
     .slice(0, 12);
   if (later.length === 0) return null;
@@ -86,7 +104,7 @@ function Then({ after, now, zone }: { after: SummaryEvent; now: number; zone?: s
       <p className="text-[13px] font-medium tracking-wide text-muted-foreground uppercase">Then</p>
       <ul className="max-h-36 space-y-1 overflow-y-auto pr-1 text-[13px]">
         {later.map((event) => {
-          const overlaps = Date.parse(event.start) < Date.parse(after.end);
+          const overlaps = lookOf(after) !== "declined" && Date.parse(event.start) < Date.parse(after.end);
           return (
             <li key={`${event.id ?? event.title}:${event.start}`} className="flex gap-2">
               <span className="shrink-0 tabular-nums text-muted-foreground">
@@ -94,7 +112,8 @@ function Then({ after, now, zone }: { after: SummaryEvent; now: number; zone?: s
               </span>
               <span className="min-w-0 break-words">
                 {event.title || "(no title)"}
-                {overlaps && <span className="text-muted-foreground"> · overlaps</span>}
+                {overlaps && <span className="text-muted-foreground"> · overlaps</span>}{" "}
+                <AnswerMark look={lookOf(event)} />
               </span>
             </li>
           );
@@ -127,6 +146,8 @@ export function CalendarSummary({
   model,
   active,
   upcoming,
+  asked = null,
+  unanswered = 0,
   now,
   zone,
   clock,
@@ -140,6 +161,10 @@ export function CalendarSummary({
   model: GlyphModel;
   active: SummaryEvent | null;
   upcoming: SummaryEvent | null;
+  /** Not answered, or maybe, no later than `upcoming`. */
+  asked?: SummaryEvent | null;
+  /** Invitations without an answer until the end of tomorrow. */
+  unanswered?: number;
   now: number;
   zone?: string | null;
   clock: (iso: string) => string;
@@ -147,6 +172,10 @@ export function CalendarSummary({
   const level = model.kind === "meeting" || model.kind === "free" ? model.level : "calm";
   const startsIn = upcoming ? Math.max(1, Math.ceil((Date.parse(upcoming.start) - now) / 60_000)) : null;
   const chosen = selectionText(useCalendarWeek().data);
+  const open = asked && Date.parse(asked.end) > now ? asked : null;
+  // The number is said when it tells more than the line does.
+  const waiting = unanswered > (open && lookOf(open) === "asked" ? 1 : 0) ? unanswered : 0;
+  const after = upcoming ?? open;
   return (
     <div className="space-y-3.5 p-3 text-[14px] leading-snug">
       {heading && <p className="text-[17px] font-semibold">Calendar</p>}
@@ -168,6 +197,7 @@ export function CalendarSummary({
               <time dateTime={active.end}>{clock(active.end)}</time>
               {details(active).map((part) => ` · ${part}`)}
             </p>
+            <AnswerMark look={lookOf(active)} />
             <Place event={active} />
           </>
         ) : (
@@ -179,6 +209,24 @@ export function CalendarSummary({
           </>
         )}
       </section>
+      {(open || waiting > 0) && (
+        <section aria-label={t("calendar.answer.legend")} className="space-y-1">
+          <p className="text-[13px] font-medium tracking-wide text-muted-foreground uppercase">
+            {t("calendar.answer.legend")}
+          </p>
+          {open && (
+            <p className="flex gap-2 text-[13px]">
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {clock(open.start)}–{clock(open.end)}
+              </span>
+              <span className="min-w-0 break-words">
+                {open.title || t("calendar.noTitle")} <AnswerMark look={lookOf(open)} />
+              </span>
+            </p>
+          )}
+          {waiting > 0 && <p className="text-[13px]">{t("calendar.answer.waiting", { count: waiting })}</p>}
+        </section>
+      )}
       <section aria-label="Next" className="space-y-1">
         <p className="text-[13px] font-medium tracking-wide text-muted-foreground uppercase">Next</p>
         {upcoming && startsIn !== null ? (
@@ -192,13 +240,14 @@ export function CalendarSummary({
               <time dateTime={upcoming.end}>{clock(upcoming.end)}</time>
               {details(upcoming).map((part) => ` · ${part}`)}
             </p>
+            <AnswerMark look={lookOf(upcoming)} />
             <Place event={upcoming} />
           </>
         ) : (
           <p>None through tomorrow</p>
         )}
       </section>
-      {upcoming && <Then after={upcoming} now={now} zone={zone} />}
+      {after && <Then after={after} asked={open} now={now} zone={zone} />}
       {selection && chosen && <p className="text-[13px] text-muted-foreground">{chosen}</p>}
     </div>
   );

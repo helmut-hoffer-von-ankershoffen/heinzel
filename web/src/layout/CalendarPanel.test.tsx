@@ -232,6 +232,47 @@ it("keeps the footer pane to one short line for an expired sign-in, so the popov
   expect(screen.queryByText(/invalid_grant|hz setup/)).not.toBeInTheDocument();
 });
 
+it("tells my answer to each meeting in the footer pane while the calendar is offline, and lists none I declined", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const now = Date.now();
+  const entry = (title: string, from: number, response: string) => ({
+    ...baseEvent,
+    id: title,
+    title,
+    start: new Date(now + from * 60_000).toISOString(),
+    end: new Date(now + (from + 20) * 60_000).toISOString(),
+    response,
+  });
+  const next = entry("Planning", 40, "accepted");
+  const asked = entry("Supplier review", 30, "pending");
+  const later = [entry("No thanks", 60, "declined"), entry("Perhaps", 90, "tentative"), entry("Open", 120, "pending")];
+  let up = true;
+  const down = () => new Response("busy", { status: 503 });
+  mockApi({
+    "/api/org/agenda": () => (up ? { current: null, next, asked, unanswered: 2, problem: null } : down()),
+    "/api/org/calendar": () => (up ? weekOf([asked, next, ...later]) : down()),
+  });
+  renderIn(
+    <>
+      <Footer />
+      <FooterPane />
+    </>,
+  );
+  await screen.findByRole("region", { name: "Then" });
+  up = false;
+  await act(() => vi.advanceTimersByTimeAsync(61_000)); // the agenda is read once a minute
+  // Offline the footer pane is the same summary: both say it.
+  await waitFor(() => expect(screen.getAllByRole("region", { name: "Then" })).toHaveLength(2));
+  expect(screen.getAllByText(/^Offline · as of/)).toHaveLength(2);
+  for (const then of screen.getAllByRole("region", { name: "Then" })) {
+    expect(within(then).getAllByRole("listitem")).toHaveLength(2);
+    expect(then).toHaveTextContent(/Perhaps .*Maybe.*Open Not answered$/);
+  }
+  for (const own of screen.getAllByRole("region", { name: "Your answer" }))
+    expect(own).toHaveTextContent(/Supplier review Not answered.*2 not answered$/);
+  expect(screen.queryByText(/No thanks/)).not.toBeInTheDocument();
+});
+
 const personal = { id: "personal", title: "Personal", primary: true };
 const family = { id: "family", title: "Family", primary: false };
 
@@ -851,6 +892,14 @@ it("announces Now and Next in one polite status line and nowhere else", async ()
   expect(container.querySelectorAll("[aria-live]")).toHaveLength(0);
   act(() => vi.advanceTimersByTime(15 * 60_000));
   expect(status).toHaveTextContent("Now: nothing. Next: Review with Anna in 1 h 27 min.");
+});
+
+it("says a meeting I said maybe to as running, with that word, and one I declined or did not answer never", async () => {
+  const running = (id: string, response: string) =>
+    meeting(id, id, "2026-11-08T07:00:00Z", "2026-11-08T07:30:00Z", { response });
+  agenda([running("No thanks", "declined"), running("Open question", "pending"), running("Perhaps", "tentative")]);
+  await screen.findByText("Perhaps");
+  expect(screen.getByRole("status")).toHaveTextContent("Now: Perhaps (maybe), 12 min left. Next: nothing.");
 });
 
 it("takes every string from the catalogue", () => {

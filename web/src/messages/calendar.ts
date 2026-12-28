@@ -306,6 +306,7 @@ export const calendar = {
   "calendar.answer.maybe": "Maybe",
   "calendar.answer.asked": "Not answered",
   "calendar.answer.declined": "Declined",
+  "calendar.maybeTitle": "{title} (maybe)",
   "calendar.answer.legend": "Your answer",
   "calendar.answer.give.accepted": "Accept",
   "calendar.answer.give.tentative": "Maybe",
