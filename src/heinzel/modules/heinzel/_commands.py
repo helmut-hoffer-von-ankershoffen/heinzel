@@ -17,6 +17,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._code_copy",
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_mark",
     "heinzel.modules.heinzel._session_crud",
@@ -47,6 +48,7 @@ from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel import _command_keeper as keeper
 from heinzel.modules.heinzel import _command_kept as kept
+from heinzel.modules.heinzel._code_copy import copy_at
 from heinzel.modules.heinzel._command_ending import (
     FOLDER,
     KEEPER,
@@ -311,7 +313,12 @@ class Commands:
                 raise HeinzelError(msg)
 
     def reach(self, one: Running, turn: Turn, given: GivenTo | None) -> Reach:
-        """What this command may use.
+        """What this command may use, by where it begins; `_in_a_copy` and `_in_the_space` say what they refuse."""
+        begins = self._in_a_copy if given is not None and given.code else self._in_the_space
+        return begins(one, turn, given)
+
+    def _in_the_space(self, one: Running, turn: Turn, given: GivenTo | None) -> Reach:
+        """What a command may use that begins in the shared files, or in a folder its person gave.
 
         Raises:
             HeinzelError: If it asks for what no command may.
@@ -388,6 +395,8 @@ class Commands:
         notes = (shared_folder(self._kernel.settings) / NOTES).resolve()
         if at.is_relative_to(notes) and at.is_dir():
             return at, None, NOTES
+        if at.is_dir() and (copy := copy_at(self._kernel.settings, self._crud, self._session, at)) is not None:
+            return at, copy, copy.name
         given = [
             each for each in folders_of(self._crud, self._session) if not each.why and at.is_relative_to(each.path)
         ]
@@ -402,6 +411,26 @@ class Commands:
             msg = "hz opens no hidden folder to a command: keys and passwords are often there"
             raise HeinzelError(msg)
         return at, innermost, innermost.name
+
+    def _in_a_copy(self, one: Running, turn: Turn, copy: GivenTo | None) -> Reach:
+        """What a command may use that begins in the Heinzel's own copy of a code folder: that copy and nothing else.
+
+        A stranger's words are no obstacle, for nothing of its person's can be changed from there and nothing gets out.
+        They stay marked: as soon as one file in the copy may hold some, whatever is printed there may.
+
+        Raises:
+            HeinzelError: If it asks for the network.
+            NeedsYesError: If nobody watches this turn.
+        """
+        if one.asked.network or copy is None:
+            msg = "In a copy of code a command has no network. Fetch what you need into `Files` with one that has it"
+            raise HeinzelError(msg)
+        if turn.watched is not True:
+            raise NeedsYesError(not_there(turn))
+        strange = one.asked.marked or self.record(copy.path).closed(GIVEN) != ()
+        outside = STRANGER if strange else max(turn.heard, GIVEN)
+        printed = tuple(self._outputs(each) for each in range(outside + 1))
+        return Reach(fence.Openings(self._mine, (copy.path,), printed, code=(copy.path,)), outside, read=True)
 
     def _with_programs(self, openings: fence.Openings, home: Path) -> fence.Openings:
         """The same with the private folder of the command, and with programs that lie outside of every open folder."""
@@ -418,6 +447,7 @@ class Commands:
             given=openings.given,
             closed=openings.closed,
             programs=tuple(apart),
+            code=openings.code,
             network=openings.network,
         )
 

@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._code_copy",
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_keeper",
     "heinzel.modules.heinzel._command_mark",
@@ -26,6 +27,7 @@ from typing import TYPE_CHECKING, Final
 from pydantic import TypeAdapter
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._code_copy import forget_copies
 from heinzel.modules.heinzel._command_ending import FOLDER, STOPPING, alone, end, keeper_of
 from heinzel.modules.heinzel._command_keeper import again
 from heinzel.modules.heinzel._command_mark import end_inside
@@ -51,6 +53,7 @@ def forget(crud: "SessionCrud", session_id: str) -> None:
             _remove(state / FOLDER / session)
     for place in (state / RECORDS).glob("*/space.sqlite"):
         _blank(place, session)
+    forget_copies(state, session)
 
 
 def _remove(mine: Path) -> None:
