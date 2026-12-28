@@ -85,14 +85,21 @@ sent. How does a person give a Heinzel a file, what does the AI get of it, and w
       tool answer that has to do with the folder, once in each turn; a file further down when something below it is
       touched. A call that would change something or run a command is not done yet: the model gets the text and is asked to
       make the call again. So nothing changes before the instructions were heard. All files on one way have 32,000
-      letters, the nearest first.
+      letters, the nearest first. If hz can't read the files, or its own list of who changed them, the call is done
+      without them: the model hears that once in the turn and is asked to tell the person.
     - **What it counts for.** For how the work there is done, and for nothing else. It opens no data, place or tool, and is
       no wish of the person's. The turn is marked for it exactly as for `file_read` of the same file (8), before the model
       hears a word of it.
     - **Whose text.** What the person changes counts at once. What a Heinzel or a command of its changed, or what the Mac
       marks as downloaded, waits for the person's yes to exactly that text, and the one from before goes on counting. A
-      link that turns up in a folder where Heinzels worked waits too, for hz can't tell who made it. The control journal of
-      the chat keeps each text once by its fingerprint, which one was taken when, and what each answer had.
+      link that turns up in a folder where Heinzels worked waits too, for hz can't tell who made it; so does a file that
+      takes in another one through such a link. The same holds wherever hz can't tell: a look at the folder did not get
+      to the file, for it has more than 100,000; without copies, above 20,000 files, only the time of the last change on
+      the disk is new; a command gave the file a second name elsewhere (`ln`), and it was changed since; or the file is
+      among the notes or skills, which no list of changes covers. A folder in the shared `Files` is judged by the list
+      of `Files` as well. If the person brings back what a file was, whoever had made that counts: a text of a Heinzel
+      waits again. The control journal of the chat keeps each text once by its fingerprint, which one was taken when,
+      and what each answer had.
     - The runs of jobs and sub-Heinzels have no given folders, so there is nothing for them.
 
 It is on for everybody since 28 December 2026, by the owner's decision, and the switch `heinzel_things` in Settings turns
@@ -115,12 +122,14 @@ making pictures, Office files, changing a PDF, sending a file away.
 ### Confirmation
 
 `tests/unit/modules/heinzel_thing_fence_test.py`, `tests/unit/modules/heinzel_thing_operations_test.py` and `tests/unit/modules/heinzel_thing_turn_test.py`.
-For the instructions of a folder: `heinzel_instructions_test.py` which files count, `heinzel_instructions_turn_test.py` when
-they are heard and that a hostile one gets no further than `file_read` of it, `heinzel_instructions_kept_test.py` what waits.
+For the instructions of a folder: `heinzel_instructions_test.py` which files count, `heinzel_instructions_turn_test.py`
+when they are heard and that a hostile one gets no further than `file_read` of it, `heinzel_instructions_kept_test.py`
+what waits, `heinzel_instructions_makers_test.py` that a text waits as well where hz can't tell who wrote it.
 
 ## More Information
 
 `_thing_reader.py` and `_thing_fence.py` open files, `_thing_journal.py` keeps them, `_thing_folder.py` reads folders,
 `_thing_tools.py` is what the AI gets, `_thing_operations.py` what the page calls. `_instructions.py` finds the instruction
-files, `_instruction_turn.py` gives them to a turn, `_instruction_kept.py` says which text counts. The fence is tried with a script that
+files, `_instruction_turn.py` gives them to a turn, `_instruction_kept.py` says which text counts, `_file_makers.py` and
+`_space_maker.py` who made a file what it is. The fence is tried with a script that
 does what a broken picture could make the process do (`heinzel_thing_fence_test.py`).

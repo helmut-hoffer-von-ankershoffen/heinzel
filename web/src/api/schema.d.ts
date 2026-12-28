@@ -18169,6 +18169,12 @@ export interface components {
              */
             number?: number | null;
             /**
+             * Outside
+             * @description While it waits and `by` is no Heinzel: whether it came from the web. If not, hz can't tell who made it.
+             * @default false
+             */
+            outside: boolean;
+            /**
              * Path
              * @description Of a file: its place from that folder on.
              * @default
@@ -18187,7 +18193,7 @@ export interface components {
             same_as: string;
             /**
              * State
-             * @description `waits`: somebody else than you changed it, and that counts once you say yes. `none`: none there.
+             * @description `waits`: somebody else than you may have changed it, and that counts once you say yes. `none`: none there.
              * @enum {string}
              */
             state: "on" | "off" | "waits" | "not-taken" | "none";

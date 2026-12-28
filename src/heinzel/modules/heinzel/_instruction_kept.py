@@ -1,8 +1,8 @@
 """Which text of an instruction file counts for a Heinzel, and what the record of its chat keeps of that (ADR 0214).
 
-What a person changes counts at once. What a Heinzel changed, or what came from the web, waits for their yes to exactly
-that text; until then the text that counted before goes on counting. So no Heinzel, no command and no download can give
-a Heinzel instructions by itself.
+What a person changes counts at once. What a Heinzel changed, what came from the web, and what may be either for all hz
+can tell, waits for their yes to exactly that text; until then the text that counted before goes on counting. So no
+Heinzel, no command and no download can give a Heinzel instructions by itself.
 
 The record is in the control journal of the chat: each text once by its fingerprint, which text was taken when and by
 whom, what was switched off, and what each answer heard.
@@ -16,7 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._space_record",
 ]
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +31,7 @@ from heinzel.modules.heinzel._space_record import STRANGER
 if TYPE_CHECKING:
     from pydantic import JsonValue
 
+    from heinzel.modules.heinzel._file_makers import FileMakers
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._space_changes import Change
 
@@ -82,6 +83,11 @@ class Stands:
     """The Heinzel's change that waits, if it is one."""
 
     @property
+    def outside(self) -> bool:
+        """Whether it waits because it came from the web; with neither a change nor that, hz can't tell who made it."""
+        return self.state == "waits" and self.change is None and self.file.mark >= STRANGER
+
+    @property
     def digest(self) -> str:
         """The fingerprint of what counts."""
         return sum_of(self.text)
@@ -105,15 +111,10 @@ class InstructionBook:
         self,
         crud: "SessionCrud",
         session: str,
-        changed_last: "Callable[[Path], Change | None]" = lambda _file: None,
-        watched: Callable[[Path], bool] = lambda _file: False,
+        makers: "FileMakers | None" = None,
     ) -> None:
-        """`changed_last`: the change by a Heinzel that made a file what it is now.
-
-        `watched`: whether hz keeps a record of the files around this one, for Heinzels change some there.
-        """
-        self._crud, self._session = crud, session
-        self._changed_last, self._watched = changed_last, watched
+        """`makers`: what knows who made a file what it is now; None where nothing does, as no Heinzel changes any."""
+        self._crud, self._session, self._makers = crud, session, makers
 
     # What counts ------------------------------------------------------------------------------------------------------
 
@@ -141,13 +142,14 @@ class InstructionBook:
 
     def _doubt(self, folder: Path, file: Instructs) -> "tuple[bool, Change | None]":
         """Whether somebody else than the person may have made it what it is, and the Heinzel's change if it is one."""
-        parts = file.parts or (file.path,)
-        for part in dict.fromkeys((file.path, *parts)):
-            if (change := self._changed_last(folder / part)) is not None:
-                return True, change
+        if (makers := self._makers) is None:
+            return file.mark >= STRANGER, None
+        found = [makers.of(folder / each) for each in dict.fromkeys((file.path, *file.parts, *file.links))]
+        if (change := next((each.change for each in found if each.change is not None), None)) is not None:
+            return True, change
         # Who made a link nobody can say, so one in a folder where Heinzels work needs a yes.
-        linked = parts[0] != file.path and self._watched(folder / file.path)
-        return linked or file.mark >= STRANGER, None
+        linked = any(makers.watches(folder / each) for each in file.links)
+        return linked or file.mark >= STRANGER or any(each.unsure for each in found), None
 
     # What was written down --------------------------------------------------------------------------------------------
 

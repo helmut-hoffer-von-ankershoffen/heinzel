@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._models",
 ]
 
+import contextlib
 from pathlib import Path
 from typing import Final
 
@@ -37,10 +38,19 @@ def shared_folder(settings: Settings) -> Path:
     return Path.home() / NAME if _in_its_usual_place(settings) else settings.data_dir / NAME
 
 
+def lies_in(file: Path, folder: Path) -> Path | None:
+    """The folder above `file` that is `folder`, by whatever name; None if it lies elsewhere."""
+    for above in file.parents:
+        with contextlib.suppress(OSError):
+            if above.samefile(folder):
+                return above
+    return None
+
+
 def _in_its_usual_place(settings: Settings) -> bool:
     """Whether hz keeps its data where it always does on this computer."""
     usual = {name: Settings.model_fields[name].get_default(call_default_factory=True) for name in _FOLDERS}
     return all(Path(getattr(settings, name)).expanduser() == Path(place) for name, place in usual.items())
 
 
-__all__ = ["FILES", "NAME", "NOTES", "SKILLS", "shared_folder"]
+__all__ = ["FILES", "NAME", "NOTES", "SKILLS", "lies_in", "shared_folder"]

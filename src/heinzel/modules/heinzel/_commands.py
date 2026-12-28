@@ -69,7 +69,7 @@ from heinzel.modules.heinzel._command_room import apart, meets, paths, room
 from heinzel.modules.heinzel._command_start import keep, prove, service_of
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
 from heinzel.modules.heinzel._session_crud import is_retired
-from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
+from heinzel.modules.heinzel._shared_space import FILES, NOTES, lies_in, shared_folder
 from heinzel.modules.heinzel._skill_closed import lay_for_a_command, skills_for_commands
 from heinzel.modules.heinzel._space_record import GIVEN, NOBODY, RECORDS, STRANGER, Change, Runs, SpaceRecord, Whose
 from heinzel.services.core._private_control import private_write
@@ -203,17 +203,16 @@ class Commands:
         name = "files" if folder is None else hashlib.sha256(os.fsencode(folder)).hexdigest()[:24]
         return self._state / RECORDS / name
 
-    def _known_around(self, file: Path) -> list[Path]:
-        return [above for above in file.parents if (self._kept_of(above) / "space.sqlite").is_file()]
+    def records_around(self, file: Path) -> list[tuple[SpaceRecord, str]]:
+        """What hz knows of the folders around a file, each with the place of the file in it."""
+        found = [(self.record(above), above) for above in file.parents if self._has_a_list(above)]
+        files = shared_folder(self._kernel.settings) / FILES
+        if self._has_a_list(None) and (above := lies_in(file, files)) is not None:
+            found.append((self.record(), above))
+        return [(record, str(file.relative_to(above))) for record, above in found]
 
-    def keeps_a_record(self, file: Path) -> bool:
-        """Whether hz notes who changes what in a folder around this file, for a Heinzel worked there."""
-        return any(self.record(above).looked() for above in self._known_around(file))
-
-    def changed_last(self, file: Path) -> Change | None:
-        """The change by a Heinzel that made this file what it is now, whichever folder around it was given for that."""
-        found = (self.record(above).last(str(file.relative_to(above))) for above in self._known_around(file))
-        return next((each for each in found if each is not None), None)
+    def _has_a_list(self, folder: Path | None) -> bool:
+        return (self._kept_of(folder) / "space.sqlite").is_file()
 
     def _write_in(self, folder: Path) -> list[Runs]:
         """The commands of all Heinzels that may have written in there since hz looked last."""

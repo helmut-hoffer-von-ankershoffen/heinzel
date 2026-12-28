@@ -20,7 +20,7 @@ import stat
 import time
 from bisect import bisect_right
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
@@ -83,6 +83,8 @@ class Instructs:
     """Whose words are in it, at worst (`_space_record`)."""
     parts: tuple[str, ...] = ()
     """The files its text comes from, each by its real place."""
+    links: tuple[str, ...] = ()
+    """The links that led to one of them, each by its place."""
     named: tuple[Named, ...] = ()
     at: float | None = None
     """When it was changed last."""
@@ -107,6 +109,8 @@ class _Raw:
     why: Why = ""
     mark: int = 0
     at: float | None = None
+    links: tuple[str, ...] = ()
+    """The links on the way to it."""
 
 
 @dataclass(slots=True)
@@ -127,6 +131,7 @@ class _Taking:
     way: _Way
     mark: int
     parts: list[str]
+    links: list[str]
     named: list[Named] = field(default_factory=list[Named])
     left: int = MOST_BYTES
     again: list[str] = field(default_factory=list[str])
@@ -229,7 +234,7 @@ class InstructionFiles:
         if leads is not None:
             to, why = self._leads("/".join(above), leads)
             if not why and links < _LINKS and (found := self._open(to, links + 1)) is not None:
-                return found
+                return replace(found, links=(path, *found.links))
             return _Raw(path, why=why or "closed")
         if stat.S_ISDIR(about.st_mode):
             return None
@@ -271,7 +276,7 @@ class InstructionFiles:
         if raw.path in way.files:
             return Instructs(path, why="same-as", same_as=way.files[raw.path], mark=raw.mark, at=raw.at)
         way.files[raw.path] = path
-        taking = _Taking(path, way, raw.mark, [raw.path])
+        taking = _Taking(path, way, raw.mark, [raw.path], [*raw.links])
         text = self._with_others(raw, taking, 1) if path.rpartition("/")[2] == CLAUDE else raw.text
         text = hidden(text).strip()
         same = way.texts.setdefault(sum_of(text), path) if text else path
@@ -279,7 +284,8 @@ class InstructionFiles:
             same = taking.again[0]
         if same != path:
             return Instructs(path, why="same-as", same_as=same, mark=raw.mark, at=raw.at)
-        return Instructs(path, text, "", "", taking.mark, tuple(taking.parts), tuple(taking.named), raw.at)
+        parts, links = tuple(taking.parts), tuple(taking.links)
+        return Instructs(path, text, "", "", taking.mark, parts, links, tuple(taking.named), raw.at)
 
     def _with_others(self, raw: _Raw, taking: _Taking, deep: int) -> str:
         """Its text, and in place of each `@` line the file that is named there; behind a line that says more."""
@@ -316,6 +322,7 @@ class InstructionFiles:
             return f"[@{asked}: not taken, {SAID.get(why, SAID['closed'])}]"
         taking.way.files[found.path] = taking.path
         taking.parts.append(found.path)
+        taking.links += found.links
         taking.mark = max(taking.mark, found.mark)
         taking.left -= len(found.text)
         taking.own = True

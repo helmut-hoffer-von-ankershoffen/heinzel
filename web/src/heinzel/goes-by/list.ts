@@ -79,7 +79,8 @@ export function standsWords({ state, last, changed }: Pick<Row, "state" | "last"
 /** The question a changed file waits with; `where`: said outside of the list of its folder. */
 export function asksWords(row: Row, where = false): string {
   const file = where ? t("goesBy.fileIn", { file: row.path, folder: row.folder_name }) : row.path;
-  return row.by === "heinzel" ? t("goesBy.asks", { who: whoChanged(row), file }) : t("goesBy.asksOutside", { file });
+  if (row.by === "heinzel") return t("goesBy.asks", { who: whoChanged(row), file });
+  return t(row.outside ? "goesBy.asksOutside" : "goesBy.asksUnsure", { file });
 }
 
 /** Why a file is not taken, in a sentence; empty where it is. */

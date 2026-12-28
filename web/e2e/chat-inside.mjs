@@ -367,7 +367,8 @@ This is the shop of a small bakery. People order cakes for a day and fetch them.
 const DIGESTS = { "AGENTS.md": "a", "web/CLAUDE.md": "b", "orders/AGENTS.md": "c" };
 const goesByRow = (kind, more = {}) => ({
   ...{ kind, name: "", folder: "", folder_name: "", path: "", named_in: "", letters: 0, number: null, at: null },
-  ...{ by: "unknown", by_name: "", state: "on", why: "", same_as: "", goes_on: false, last: "unknown", changed: false },
+  ...{ by: "unknown", by_name: "", state: "on", outside: false, why: "", same_as: "" },
+  ...{ goes_on: false, last: "unknown", changed: false },
   ...{ ref: null, digest: "" },
   ...more,
 });

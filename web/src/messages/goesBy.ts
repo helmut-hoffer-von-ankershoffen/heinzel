@@ -46,6 +46,7 @@ export const goesBy = {
 
   "goesBy.asks": "{who} changed {file}. It counts once you say yes.",
   "goesBy.asksOutside": "{file} came from outside. It counts once you say yes.",
+  "goesBy.asksUnsure": "hz can’t tell who changed {file}. It counts once you say yes.",
   "goesBy.fileIn": "{file} in {folder}",
   "goesBy.goesOn": "Until then {name} goes by the text from before.",
   "goesBy.see": "See what changed",

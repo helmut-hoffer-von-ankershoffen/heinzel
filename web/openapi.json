@@ -15565,6 +15565,12 @@
             "description": "How many skills, or lessons.",
             "title": "Number"
           },
+          "outside": {
+            "default": false,
+            "description": "While it waits and `by` is no Heinzel: whether it came from the web. If not, hz can't tell who made it.",
+            "title": "Outside",
+            "type": "boolean"
+          },
           "path": {
             "default": "",
             "description": "Of a file: its place from that folder on.",
@@ -15590,7 +15596,7 @@
             "type": "string"
           },
           "state": {
-            "description": "`waits`: somebody else than you changed it, and that counts once you say yes. `none`: none there.",
+            "description": "`waits`: somebody else than you may have changed it, and that counts once you say yes. `none`: none there.",
             "enum": [
               "on",
               "off",

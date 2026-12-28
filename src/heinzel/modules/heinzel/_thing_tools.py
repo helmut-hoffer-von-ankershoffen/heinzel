@@ -708,13 +708,15 @@ class ThingTools(MoodTools, WebTools):
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
         """Do it; the first call that has to do with a given folder hears its instruction files before anything else."""
         looks = name in IN_A_CHAT
-        if not looks and (told := self.instructions.before(self._places_of(name, arguments), changes=True)) is not None:
+        told = self.instructions.before(self._places_of(name, arguments), changes=True) if not looks else None
+        if told is not None and told.wait:
             recorded: dict[str, str] | None = getattr(self, "recorded", None)
             if recorded is not None:  # the record says what was done, and that is reading a file
                 recorded |= dict.fromkeys((name, name.replace("_", ":", 1)), "file:read")
             return told.text
         said = self._does(name, arguments)
-        told = self.instructions.before(self._places_of(name, arguments), changes=False) if looks else None
+        if looks:
+            told = self.instructions.before(self._places_of(name, arguments), changes=False)
         return f"{told.text}\n\n{said}" if told is not None else said
 
     def _places_of(self, name: str, arguments: dict[str, JsonValue]) -> Iterator[Place]:

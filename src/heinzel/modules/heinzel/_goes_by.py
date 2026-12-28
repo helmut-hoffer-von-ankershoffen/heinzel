@@ -85,7 +85,13 @@ class GoesByRow(BaseModel):
     )
     by_name: str = Field(default="", description="The name of that Heinzel; empty when it is gone.")
     state: Literal["on", "off", "waits", "not-taken", "none"] = Field(
-        description="`waits`: somebody else than you changed it, and that counts once you say yes. `none`: none there."
+        description="`waits`: somebody else than you may have changed it, and that counts once you say yes. "
+        "`none`: none there."
+    )
+    outside: bool = Field(
+        default=False,
+        description="While it waits and `by` is no Heinzel: whether it came from the web. "
+        "If not, hz can't tell who made it.",
     )
     why: Why = Field(default="", description="Why a file is not taken.")
     same_as: str = Field(default="", description="The file with the same text, which counts instead.")
@@ -308,6 +314,7 @@ class GoesByReader:
             by="heinzel" if by is not None else "unknown",
             by_name=self._called(by.session) if by is not None else "",
             state=each.state,
+            outside=each.outside,
             why=file.why,
             same_as=file.same_as,
             goes_on=each.state == "waits" and bool(each.text),
@@ -319,10 +326,10 @@ class GoesByReader:
 
     def _changed(self, folder: Path, file: Instructs) -> "Change | None":
         """The change by a Heinzel that made it what it is, or one of the files it takes in."""
-        hands = self.instructions.hands
-        if hands is None or file.why:
+        makers = self.instructions.makers
+        if makers is None or file.why:
             return None
-        found = (hands.changed_last(folder / part) for part in dict.fromkeys((file.path, *file.parts)))
+        found = (makers.of(folder / part).change for part in dict.fromkeys((file.path, *file.parts)))
         with contextlib.suppress(HeinzelError):
             return next((each for each in found if each is not None), None)
         return None

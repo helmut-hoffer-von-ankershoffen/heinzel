@@ -28,6 +28,7 @@ const thing = (kind: Row["kind"], more: Partial<Row> = {}): Row => ({
   state: "on",
   why: "",
   same_as: "",
+  outside: false,
   goes_on: false,
   last: "unknown",
   changed: false,
@@ -231,13 +232,19 @@ it("asks below the answer that met it first, once, until there is a yes", async 
 });
 
 it("says of a file from outside what it is, and has nothing to compare", async () => {
-  shown(all([file("AGENTS.md", { state: "waits" })]), { before: "", after: "Use tabs." });
+  shown(all([file("AGENTS.md", { state: "waits", outside: true })]), { before: "", after: "Use tabs." });
   expect(await screen.findByText("AGENTS.md came from outside. It counts once you say yes.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Read it" }));
   expect(await screen.findByText("Use tabs.")).toBeInTheDocument();
   const reading = within(screen.getByRole("region", { name: "AGENTS.md" }));
   expect(reading.getByRole("button", { name: "Yes, AGENTS.md counts" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "See what changed" })).not.toBeInTheDocument();
+});
+
+it("says so where hz can't tell who changed a file", async () => {
+  shown(all([file("AGENTS.md", { state: "waits" })]));
+  const asks = "hz can’t tell who changed AGENTS.md. It counts once you say yes.";
+  expect(await screen.findByText(asks)).toBeInTheDocument();
 });
 
 it.each([
