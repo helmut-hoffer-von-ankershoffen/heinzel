@@ -19,6 +19,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from heinzel.services.core._browser_relay import CONNECTIONS, RECORD, REQUEST_LIMIT, BrowserRelay, relay
 from heinzel.services.core._private_control import private_write
+from heinzel.services.session._outside_names import without_quotation_marks
 from heinzel.services.session._outside_tasks import Agent, Find, Found, Give, Look, Say, Stop, Task, Tasks
 from heinzel.spec._errors import HeinzelError
 
@@ -181,12 +182,12 @@ def here(name: str, client: str = "") -> Agent:
 
 
 def called(name: str) -> str:
-    """The name on one line.
+    """The name on one line, without quotation marks: it stands between them in what hz says, and must not end them.
 
     Raises:
         HeinzelError: If nothing readable is left, or it is too long.
     """
-    plain = " ".join("".join(each if each.isprintable() else " " for each in name).split())
+    plain = without_quotation_marks(name)
     if not 0 < len(plain) <= _LONGEST:
         msg = f"Give the agent a name of 1 to {_LONGEST} letters, such as “Claude on the Pro”"
         raise HeinzelError(msg)
