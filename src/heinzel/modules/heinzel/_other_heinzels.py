@@ -319,6 +319,9 @@ class Others:
             except HeinzelError as exc:
                 said["problem"] = f"{str(exc).removesuffix('.')}. So nothing would change."
             said |= {"was": now, "other": other.model_copy(update={"job": now.model_copy(update=wanted)})}
+            if (on := wanted.get("runs_on")) is not None:
+                # The model may be another one by now with no record changed: a yes covers only the one that was seen.
+                said["digest"] = digest_of([said["digest"], on.model_dump(mode="json")])
         words = other.job is not None and said["other"].job != said["was"]
         so = other.state is None or _is_so(jobs, other.state, other.until)
         if "problem" in said:

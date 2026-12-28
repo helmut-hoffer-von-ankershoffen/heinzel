@@ -30,9 +30,10 @@ Heinzel suggests it.
 | the Heinzel by itself       | theirs                      | stays as it is            | stays, it is refused |
 | the Heinzel by itself       | a suggestion                | stays as it is            | the new one instead  |
 
-A card for an effort alone goes with the model the job has when it is pressed: one that somebody chose after the card
-was written stays, and the card names it (`as_it_stands` in `_other_heinzels`). If that model doesn't take the effort,
-the card says so and changes nothing.
+A card for an effort alone asks for no other model than the job has, also where the person named that one. Written for
+a job with no model of its own and no simple choice, it names none and goes with the model the job has when it is
+pressed (`as_it_stands` in `_other_heinzels`); where that one doesn't take the effort, the card says so and changes
+nothing. Else it keeps the model it was written with, and so it does once another wish has joined it.
 
 A card that asks for just what counts now goes as well, and none goes for words that hz can't read as a wish. One of
 theirs keeps its effort when they only say its model once more. What may count at once at all, `dispatch` in
