@@ -237,8 +237,9 @@ what to leave out. Every Heinzel goes by it from its next answer on, in chats, j
 does its AI. It gives no Heinzel a right, and hz refuses what would send its words out. You can also just say it, "from
 now on, all of you, short answers": hz checks that you typed what the Heinzel goes by, the Heinzel words the line, and
 the line above its answer shows it, so you can say "undo". Where hz does not find it, or the chat holds somebody else's
-words, a card asks you first. The page shows what single Heinzels noted about you, to move what all of them shall know, and one switch
-stops it without losing the text. From the CLI:
+words or private data and the line is not word for word yours, a card asks you first. The page shows what single
+Heinzels noted about you, to move what all of them shall know, and one switch stops it without losing the
+text. From the CLI:
 
 ```bash
 hz heinzel person-profile          # the text, its file and who changed it last
