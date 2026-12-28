@@ -243,6 +243,39 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
     }
   });
 
+  it("has one switch for the meeting countdown, first among its other choices and below who you are", async () => {
+    const user = userEvent.setup();
+    const setting = (section: string, key: string, title: string, section_title?: string) => ({
+      ...{ section, key, value: true, default: true, source: "default", env: "HZ", section_title },
+      ...{ description: "What it is.", json_schema: { type: "boolean", title, default: true, "x-live": true } },
+    });
+    const { calls } = mockApi({
+      ...answers,
+      "/api/system/config/show": {
+        ...report,
+        settings: [
+          ...report.settings,
+          setting("hz", "attention_countdown", "Meeting countdown"),
+          setting("org.countdown", "hide_titles", "Hide titles in the pop-up", "Meeting countdown"),
+        ],
+      },
+    });
+    const { container } = renderAt("/doctor?settings=you");
+    const countdown = await screen.findByRole("region", { name: "Meeting countdown" });
+    expect(within(countdown).getAllByRole("switch")).toEqual([
+      within(countdown).getByRole("switch", { name: "Meeting countdown" }),
+      within(countdown).getByRole("switch", { name: "Hide titles in the pop-up" }),
+    ]);
+    const profile = screen.getByRole("region", { name: "Org" });
+    expect(profile.compareDocumentPosition(countdown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await expectAccessible(container);
+    await user.click(within(countdown).getByRole("switch", { name: "Meeting countdown" }));
+    await waitFor(() => expect(lastSet(calls)).toBe("false"));
+    expect(new URL(calls.filter((call) => call.url.includes("/config/set")).at(-1)?.url ?? "").search).toContain(
+      "hz.attention_countdown",
+    );
+  });
+
   it("lists every module with settings under Preferences, and connectors and plugins under What Heinzels use", async () => {
     mockApi(answers);
     const { container } = renderAt("/doctor?settings=hz");

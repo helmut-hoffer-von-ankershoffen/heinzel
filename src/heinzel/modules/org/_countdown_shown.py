@@ -64,19 +64,25 @@ def _age() -> float | None:
     return age if age >= 0 else None
 
 
+def _write(mark: _Mark) -> None:
+    path = _path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    partial = path.with_name(f".{path.stem}.{secrets.token_hex(6)}")
+    with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+        handle.write(mark.model_dump_json())
+    partial.replace(path)
+
+
 def note_reader(kernel: Kernel) -> None:
     """Remember that an app reads the countdown now; hz's own look at it, before a restart, is none."""
-    with contextlib.suppress(HeinzelError, OSError):  # not kept, a notice comes too: one too many, never none
-        if kernel.resolve(CurrentUser).context().authentication != "web-device":
-            return
-        if (age := _age()) is not None and age < AGAIN:
-            return
-        path = _path()
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        partial = path.with_name(f".{path.stem}.{secrets.token_hex(6)}")
-        with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
-            handle.write(_Mark(at=SYSTEM_CLOCK.monotonic()).model_dump_json())
-        partial.replace(path)
+    try:
+        caller = kernel.resolve(CurrentUser).context().authentication
+    except HeinzelError:  # nobody asked from outside
+        return
+    if caller != "web-device" or ((age := _age()) is not None and age < AGAIN):
+        return
+    with contextlib.suppress(OSError):  # not kept, a notice comes too: one too many, never none
+        _write(_Mark(at=SYSTEM_CLOCK.monotonic()))
 
 
 def countdown_shown() -> bool:
