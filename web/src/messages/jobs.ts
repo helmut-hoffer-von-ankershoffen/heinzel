@@ -206,7 +206,7 @@ export const jobs = {
   "jobs.folder.closed":
     "Closed to it: your other folders, your apps, your other passwords and keys, and background services",
   "jobs.folder.leaves":
-    "Told to leave to you: any spending, every message, deleting for good outside the folder. hz does not check what a program does in the folder or sends to a web server",
+    "Told to leave to you: any spending, every message, deleting for good outside the folder. hz does not check what a program does in the folder or gives to a web server",
   "jobs.folder.later":
     "What it leaves there, such as a script or a git hook, runs with all your rights when you or a program start it later",
   "jobs.folder.copy": "Each run works in a fresh copy of the folder, without internet or your sign-ins",

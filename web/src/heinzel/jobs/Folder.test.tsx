@@ -44,7 +44,7 @@ it("says what a folder means, what waits for the person, and that their Mac asks
     "Reaches the internet, and git with your sign-in at the servers its repository names when you say yes",
     "Where git signs in with https, a command can read the password or token git uses there. hz does not check where it goes",
     "Closed to it: your other folders, your apps, your other passwords and keys, and background services",
-    "Told to leave to you: any spending, every message, deleting for good outside the folder. hz does not check what a program does in the folder or sends to a web server",
+    "Told to leave to you: any spending, every message, deleting for good outside the folder. hz does not check what a program does in the folder or gives to a web server",
     "What it leaves there, such as a script or a git hook, runs with all your rights when you or a program start it later",
     "Asks nobody while it runs, up to an hour. You can stop it at any time",
     "After your press your Mac asks for your finger or password",
