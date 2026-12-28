@@ -7574,6 +7574,69 @@
         ],
         "type": "string"
       },
+      "CodeWork": {
+        "description": "A Heinzel's copy of a code folder, and what is different in it.",
+        "properties": {
+          "branch": {
+            "description": "Its own branch.",
+            "title": "Branch",
+            "type": "string"
+          },
+          "changed": {
+            "description": "Which files are different, and by how many lines.",
+            "title": "Changed",
+            "type": "string"
+          },
+          "commits": {
+            "description": "What the Heinzel committed, the newest first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Commits",
+            "type": "array"
+          },
+          "difference": {
+            "default": "",
+            "description": "The difference itself, when you asked for one copy.",
+            "title": "Difference",
+            "type": "string"
+          },
+          "folder": {
+            "description": "Where the copy lies.",
+            "title": "Folder",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the copy is called.",
+            "title": "Name",
+            "type": "string"
+          },
+          "new": {
+            "description": "New files that are not committed yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "New",
+            "type": "array"
+          },
+          "of": {
+            "description": "Your folder it was made from.",
+            "title": "Of",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "folder",
+          "of",
+          "branch",
+          "commits",
+          "changed",
+          "new"
+        ],
+        "title": "CodeWork",
+        "type": "object"
+      },
       "ColourDoc": {
         "description": "One colour token of a theme, in both modes.",
         "properties": {
@@ -10942,6 +11005,43 @@
         "title": "DefaultView",
         "type": "object"
       },
+      "DeletionPreview": {
+        "description": "What goes when this Heinzel is deleted for good, for the question before it.",
+        "properties": {
+          "files": {
+            "description": "How many files, photos and folders are in its chat; a folder itself stays.",
+            "title": "Files",
+            "type": "integer"
+          },
+          "jobs": {
+            "description": "The names of its jobs, which end.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "name": {
+            "description": "Its name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name",
+          "jobs",
+          "files"
+        ],
+        "title": "DeletionPreview",
+        "type": "object"
+      },
       "Delivered": {
         "description": "What `ack` marked as shown.",
         "properties": {
@@ -14109,6 +14209,12 @@
             "title": "Change",
             "type": "boolean"
           },
+          "history": {
+            "default": false,
+            "description": "Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, also hidden and deleted files.",
+            "title": "History",
+            "type": "boolean"
+          },
           "name": {
             "description": "What it is called.",
             "title": "Name",
@@ -14155,6 +14261,12 @@
             },
             "title": "Folders",
             "type": "array"
+          },
+          "history": {
+            "default": false,
+            "description": "Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, also hidden and deleted files.",
+            "title": "History",
+            "type": "boolean"
           },
           "machine": {
             "description": "What the computer is called whose folder this is.",
@@ -16539,6 +16651,72 @@
           "session_id"
         ],
         "title": "HeinzelChanges",
+        "type": "object"
+      },
+      "HeinzelDeleted": {
+        "description": "What stays after a Heinzel was deleted for good.",
+        "properties": {
+          "copies_unknown": {
+            "default": false,
+            "description": "Whether hz can't tell now which other computers still have a copy.",
+            "title": "Copies Unknown",
+            "type": "boolean"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the deletion finished; none while something is still there.",
+            "title": "Deleted At"
+          },
+          "session_id": {
+            "description": "The identity of the deleted Heinzel; nothing else about it is kept.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stays_on": {
+            "description": "Computers that are not connected any more and may keep a copy of its page.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stays On",
+            "type": "array"
+          },
+          "unclear_chats": {
+            "description": "Damaged chats that may be with it or with another Heinzel: they stay until you say otherwise.",
+            "items": {
+              "$ref": "#/components/schemas/UnclearChat"
+            },
+            "title": "Unclear Chats",
+            "type": "array"
+          },
+          "unfinished": {
+            "default": "",
+            "description": "Why something of it is still there. It is gone from the app, and hz goes on by itself.",
+            "title": "Unfinished",
+            "type": "string"
+          },
+          "waits_for": {
+            "description": "Your other computers that still have a copy of its page; it goes there as well.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Waits For",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_id",
+          "deleted_at"
+        ],
+        "title": "HeinzelDeleted",
         "type": "object"
       },
       "HeinzelHeard": {
@@ -39810,6 +39988,28 @@
         "title": "TurnUse",
         "type": "object"
       },
+      "UnclearChat": {
+        "description": "A damaged chat that can't be read, so nobody can tell which Heinzel it is with.",
+        "properties": {
+          "changed": {
+            "description": "When it was last written to.",
+            "format": "date-time",
+            "title": "Changed",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name on the disk.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "changed"
+        ],
+        "title": "UnclearChat",
+        "type": "object"
+      },
       "UndoHere": {
         "description": "One Undo button under an answer, after somebody else's words were in this chat (ADR 0220).",
         "properties": {
@@ -44187,6 +44387,74 @@
         "title": "heinzel_chat_Input",
         "type": "object"
       },
+      "heinzel_code_send_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "default": "",
+            "description": "What is different.",
+            "maxLength": 20000,
+            "title": "Changes",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit that is sent.",
+            "pattern": "^[0-9a-f]{40,64}$",
+            "title": "Commit",
+            "type": "string"
+          },
+          "pull_request": {
+            "default": false,
+            "description": "Whether a pull request is opened.",
+            "title": "Pull Request",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "Whose work it is.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "What the pull request says.",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "description": "The title of the pull request.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "to": {
+            "description": "Where the branch goes.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "To",
+            "type": "string"
+          },
+          "work": {
+            "description": "Which copy of the code.",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Work",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "work",
+          "to",
+          "title",
+          "text",
+          "commit"
+        ],
+        "title": "heinzel_code_send_Input",
+        "type": "object"
+      },
       "heinzel_command_stop_Input": {
         "additionalProperties": false,
         "properties": {
@@ -44208,6 +44476,58 @@
           "session_id"
         ],
         "title": "heinzel_command_stop_Input",
+        "type": "object"
+      },
+      "heinzel_delete_for_good_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "cannot_be_undone": {
+            "description": "That you know there is no way back.",
+            "title": "Cannot Be Undone",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "cannot_be_undone"
+        ],
+        "title": "heinzel_delete_for_good_Input",
+        "type": "object"
+      },
+      "heinzel_delete_unclear_chat_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "description": "Which, as the deletion named it.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Chat",
+            "type": "string"
+          },
+          "may_be_of_another": {
+            "description": "That you know it may be another Heinzel's, and can't come back.",
+            "title": "May Be Of Another",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "chat",
+          "may_be_of_another"
+        ],
+        "title": "heinzel_delete_unclear_chat_Input",
         "type": "object"
       },
       "heinzel_dream_now_Input": {
@@ -50823,6 +51143,108 @@
         ]
       }
     },
+    "/heinzel/code-send": {
+      "post": {
+        "description": "Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request.\n\nRaises:\n    HeinzelError: If something is not as the card says, or it can't be sent.",
+        "operationId": "heinzel_code_send",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_code_send_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Heinzel Code Send",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/code-work": {
+      "get": {
+        "description": "List the copies of your code a Heinzel works in, with its commits and what is different.",
+        "operationId": "heinzel_code_work",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this copy, with the difference itself.",
+            "in": "query",
+            "name": "work",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Only this copy, with the difference itself.",
+              "title": "Work",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CodeWork"
+                  },
+                  "title": "Response Heinzel Code Work",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List the copies of your code a Heinzel works in, with its commits and what is different.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/coming": {
       "get": {
         "description": "Show what all your Heinzels do by themselves in the next days, by day and time.",
@@ -51617,6 +52039,137 @@
           }
         },
         "summary": "Show what this Heinzel may read of your data, and what it asks you now.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/delete-for-good": {
+      "post": {
+        "description": "Delete a Heinzel for good with its chat, its jobs and its files; there is no way back.\n\nRaises:\n    HeinzelError: If it isn't you, you did not say that you know, or it can't be deleted now.",
+        "operationId": "heinzel_delete_for_good",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_delete_for_good_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete a Heinzel for good with its chat, its jobs and its files; there is no way back.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/delete-unclear-chat": {
+      "post": {
+        "description": "Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left.\n\nRaises:\n    HeinzelError: If it isn't you, you did not say that you know, or it is gone, busy or can be read by now.",
+        "operationId": "heinzel_delete_unclear_chat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_delete_unclear_chat_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnclearChat"
+                  },
+                  "title": "Response Heinzel Delete Unclear Chat",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/deletion-preview": {
+      "get": {
+        "description": "Say what would go with a Heinzel, for the question before it is deleted for good.",
+        "operationId": "heinzel_deletion_preview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Say what would go with a Heinzel, for the question before it is deleted for good.",
         "tags": [
           "heinzel"
         ]

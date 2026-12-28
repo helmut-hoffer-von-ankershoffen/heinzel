@@ -170,6 +170,7 @@ export const keys = {
     /** The folders its person gave it. */
     givenFolders: (session: string) => ["heinzel", "given-folders", session] as const,
     graph: ["heinzel", "graph"],
+    deletionPreview: (session: string) => ["heinzel", "deletion-preview", session] as const,
     inputSnapshotHistory: (session: string) => ["heinzel", "input-snapshot-history", session] as const,
     jobPlaces: ["heinzel", "job-places"],
     jobs: (session: string) => ["heinzel", "jobs", session] as const,

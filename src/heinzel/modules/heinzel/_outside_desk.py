@@ -79,6 +79,7 @@ _CHANGES: Final = OPEN - {"asks-you"}
 _STEPS: Final = 30
 _ASKED: Final = 200
 _WAITS: Final = "The person's yes to a change that the Heinzel suggested"
+_GONE: Final = "This Heinzel is not there any more"
 _LONG: Final = timedelta(minutes=2)
 """So long after its last change a task that still waits was picked up by the background service, if that runs."""
 _NO_SERVICE: Final = (
@@ -239,11 +240,13 @@ class OutsideDesk:
     def _told(self, agent: Agent, known: Known) -> Task:
         """One task, without a word that may repeat what the Heinzel read of its person's data."""
         journal, agents = self._journal, self._agents
+        if gone := journal.stop_if_gone(known):
+            known = journal.one(agent, known.key)
         held = kept_here(known.kinds, agents, agent)
         never = bool(held) and refused(held, agents, agent)
-        asks = bool(held) and is_asked(self._crud, known, agent, held)
+        asks = bool(held) and not gone and is_asked(self._crud, known, agent, held)
         words = [(line, journal.words(line)) for line in known.lines]
-        events = self._crud.repository.control_read(known.heinzel).events
+        events = [] if gone else self._crud.repository.control_read(known.heinzel).events
         asked, waits = str(words[0][1].get("task", "")), _waits(known, events)
         decided = pressed(events, known.cards)
         # What was said before the last run began, that run has heard.
@@ -255,6 +258,7 @@ class OutsideDesk:
         report = next((str(said.get("text", "")) for line, said in reversed(words) if not line.theirs), "")
         ended = known.runs[-1].ended if known.runs else None
         shows = ended is not None and known.state in {"done", "asks-you", "declined", "stopped"} and bool(report)
+        shows = shows and not gone  # what was kept back never goes out after its Heinzel
         return Task(
             task=known.key,
             to=known.name,
@@ -266,17 +270,17 @@ class OutsideDesk:
             ),
             doing=doing,
             did=did,
-            question=question_of(report) if known.state == "asks-you" and not held else None,
+            question=question_of(report) if known.state == "asks-you" and not held and not gone else None,
             waits_for=waits,
             result=Result(text=report, at=ended.ts) if shows and not held and ended is not None else None,
             held_back=_held(held, report, never=never, asks=asks) if held and shows else None,
-            why=_why(known) or self._behind(known) or _after(new),
+            why=_GONE if gone else _why(known) or self._behind(known) or _after(new),
             talk=[
                 Said(
                     by=known.agent_name if line.theirs else known.name, text=str(said.get("text", "")), at=line.event.ts
                 )
                 for line, said in words[1:]
-                if line.theirs or (not held and said.get("text"))
+                if line.theirs or (not held and not gone and said.get("text"))
             ],
         )
 
