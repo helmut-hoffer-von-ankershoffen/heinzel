@@ -2,6 +2,7 @@
 export const chat = {
   "oneChat.heinzels": "Your Heinzels",
   "oneChat.new": "New Heinzel",
+  "oneChat.justNow": "Just now",
   "oneChat.today": "Today",
   "oneChat.yesterday": "Yesterday",
   "oneChat.message": "Message {name}",

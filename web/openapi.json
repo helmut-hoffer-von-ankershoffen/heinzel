@@ -2379,6 +2379,163 @@
         "title": "AlertsUp",
         "type": "object"
       },
+      "AnswerContext": {
+        "description": "What the AI had before it when it gave one answer.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the AI was last asked for this answer.",
+            "title": "At"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact name of the model.",
+            "title": "Model"
+          },
+          "parts": {
+            "default": [],
+            "description": "What that was, largest first; estimates.",
+            "items": {
+              "$ref": "#/components/schemas/ContextPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "recorded": {
+            "description": "Whether hz has kept it; an answer from before hz did has nothing here.",
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it read in that request, as it counted itself.",
+            "title": "Tokens"
+          },
+          "turn_id": {
+            "description": "The turn of that answer.",
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "waiting": {
+            "default": [],
+            "description": "The places it only knew by name.",
+            "items": {
+              "$ref": "#/components/schemas/ContextItem"
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_id",
+          "turn_id",
+          "recorded"
+        ],
+        "title": "AnswerContext",
+        "type": "object"
+      },
+      "AnswerDone": {
+        "description": "What one answer did that stays.",
+        "properties": {
+          "did": {
+            "description": "Its steps that did more than look, in plain words, each once.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Did",
+            "type": "array"
+          },
+          "notes": {
+            "description": "The notes it wrote, the first one first.",
+            "items": {
+              "$ref": "#/components/schemas/AnswerNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "description": "The turn of that answer.",
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "turn_id",
+          "did",
+          "notes"
+        ],
+        "title": "AnswerDone",
+        "type": "object"
+      },
+      "AnswerNote": {
+        "description": "A note this answer wrote, changed or put away.",
+        "properties": {
+          "did": {
+            "description": "What became of it.",
+            "enum": [
+              "new",
+              "changed",
+              "undone",
+              "deleted"
+            ],
+            "title": "Did",
+            "type": "string"
+          },
+          "note": {
+            "description": "Its id.",
+            "title": "Note",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it was called then; empty if nobody knows any more.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "title",
+          "did"
+        ],
+        "title": "AnswerNote",
+        "type": "object"
+      },
       "Answered": {
         "description": "How the Heinzel stands after an answer, and which one was made or changed by it.",
         "properties": {
@@ -3295,6 +3452,29 @@
           "outfit-old"
         ],
         "type": "string"
+      },
+      "AwayTime": {
+        "description": "A time of the talk that no longer counts.",
+        "properties": {
+          "since": {
+            "description": "When its first message came.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "description": "When its person went back.",
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "until"
+        ],
+        "title": "AwayTime",
+        "type": "object"
       },
       "BackendBinding": {
         "description": "The effective choice pinned to a turn; changing it takes effect between turns.",
@@ -9089,6 +9269,66 @@
         "title": "ConnectorTest",
         "type": "object"
       },
+      "ContextEntry": {
+        "description": "One of the things a place holds, such as a tool; it is read by itself.",
+        "properties": {
+          "name": {
+            "description": "What it is called; empty for a note that is gone.",
+            "title": "Name",
+            "type": "string"
+          },
+          "ref": {
+            "description": "What `context-text` takes to show it.",
+            "title": "Ref",
+            "type": "string"
+          },
+          "text": {
+            "description": "What it is for, in one line.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "text"
+        ],
+        "title": "ContextEntry",
+        "type": "object"
+      },
+      "ContextField": {
+        "description": "One argument of a tool, or one thing in data.",
+        "properties": {
+          "kind": {
+            "default": "",
+            "description": "What may stand there, for the argument of a tool.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name; empty for one of a list.",
+            "title": "Name",
+            "type": "string"
+          },
+          "needed": {
+            "default": false,
+            "description": "Whether a call can't do without it.",
+            "title": "Needed",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "What it means, or what stands there.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text"
+        ],
+        "title": "ContextField",
+        "type": "object"
+      },
       "ContextItem": {
         "description": "One thing in a part.",
         "properties": {
@@ -9141,6 +9381,18 @@
             "description": "The AI knows only its names and fetches the rest when needed.",
             "title": "On Demand",
             "type": "boolean"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `context-text` takes to show it word for word.",
+            "title": "Ref"
           },
           "seq": {
             "anyOf": [
@@ -9203,7 +9455,9 @@
               "other-heinzels",
               "rules",
               "note",
-              "around"
+              "around",
+              "answer-form",
+              "notes"
             ],
             "title": "What",
             "type": "string"
@@ -9221,7 +9475,7 @@
         "properties": {
           "items": {
             "default": [],
-            "description": "What it consists of: the 20 largest, largest first.",
+            "description": "The 20 largest, or all: the largest first, messages in their order.",
             "items": {
               "$ref": "#/components/schemas/ContextItem"
             },
@@ -9265,6 +9519,226 @@
           "tokens"
         ],
         "title": "ContextPart",
+        "type": "object"
+      },
+      "ContextText": {
+        "description": "One thing of what an AI has before it, word for word; keys and sign-ins are taken out.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was said, sensed, given or made.",
+            "title": "At"
+          },
+          "can": {
+            "anyOf": [
+              {
+                "enum": [
+                  "see-notes",
+                  "change-role",
+                  "open-job",
+                  "plugin-settings",
+                  "connection-settings",
+                  "remove"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the person can do with it; null is nothing.",
+            "title": "Can"
+          },
+          "entries": {
+            "default": [],
+            "description": "What is in it, each to read by itself.",
+            "items": {
+              "$ref": "#/components/schemas/ContextEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "fields": {
+            "default": [],
+            "description": "The arguments of a tool, or what stands in data.",
+            "items": {
+              "$ref": "#/components/schemas/ContextField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "form": {
+            "default": "plain",
+            "description": "How the words are written.",
+            "enum": [
+              "plain",
+              "markdown"
+            ],
+            "title": "Form",
+            "type": "string"
+          },
+          "hidden": {
+            "default": false,
+            "description": "Whether hz has taken out what looks like a key.",
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the message, file or note.",
+            "title": "Id"
+          },
+          "kept": {
+            "description": "`exact`: these are the words it got. `words`: what it is made of, though the AI may have had only a part or a little more around it. `today`: as it is now, for hz has no copy from then. `expired`: it is gone. `no`: hz has not kept it.",
+            "enum": [
+              "exact",
+              "words",
+              "today",
+              "expired",
+              "no"
+            ],
+            "title": "Kept",
+            "type": "string"
+          },
+          "letters": {
+            "description": "How long it is for the AI.",
+            "minimum": 0.0,
+            "title": "Letters",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its own name, where it has one.",
+            "title": "Name"
+          },
+          "on_demand": {
+            "default": false,
+            "description": "The AI knows only its name and fetches it when needed.",
+            "title": "On Demand",
+            "type": "boolean"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a tool the place it belongs to, of a file its kind.",
+            "title": "Place"
+          },
+          "raw": {
+            "default": "",
+            "description": "Letter for letter as the AI gets it, where that looks different.",
+            "title": "Raw",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Which one.",
+            "title": "Ref",
+            "type": "string"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the message stands in the chat, as its `seq` there.",
+            "title": "Seq"
+          },
+          "text": {
+            "description": "The words, to read.",
+            "title": "Text",
+            "type": "string"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About how many tokens; null when nobody can tell yet.",
+            "title": "Tokens"
+          },
+          "what": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yours",
+                  "its",
+                  "run",
+                  "summary",
+                  "tool-answers",
+                  "file",
+                  "hz-tools",
+                  "plugin",
+                  "mcp-server",
+                  "role",
+                  "job",
+                  "other-heinzels",
+                  "rules",
+                  "note",
+                  "around",
+                  "answer-form",
+                  "notes"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "tool",
+                "type": "string"
+              }
+            ],
+            "description": "What it is; the app has the words.",
+            "title": "What"
+          },
+          "whole": {
+            "default": true,
+            "description": "Whether that is all of it.",
+            "title": "Whole",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "what",
+          "text",
+          "kept",
+          "letters"
+        ],
+        "title": "ContextText",
         "type": "object"
       },
       "ContractGraph": {
@@ -30665,6 +31139,102 @@
         "title": "Restarted",
         "type": "object"
       },
+      "Rewound": {
+        "description": "How a talk stands after going back, or how it would.",
+        "properties": {
+          "done": {
+            "description": "What the Heinzel did since, in plain words, also after a yes on a card. It stays done.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Done",
+            "type": "array"
+          },
+          "exchanges": {
+            "description": "How many questions these were, each with its answer.",
+            "minimum": 0.0,
+            "title": "Exchanges",
+            "type": "integer"
+          },
+          "messages": {
+            "description": "How many messages of both no longer count.",
+            "minimum": 0.0,
+            "title": "Messages",
+            "type": "integer"
+          },
+          "pointed": {
+            "description": "What its words point at with an @.",
+            "items": {
+              "$ref": "#/components/schemas/Pointed"
+            },
+            "title": "Pointed",
+            "type": "array"
+          },
+          "rewind_id": {
+            "default": "",
+            "description": "What `undo-rewind` takes; empty while nothing has gone.",
+            "title": "Rewind Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "description": "The words of the message, to change and send again.",
+            "title": "Text",
+            "type": "string"
+          },
+          "things": {
+            "description": "The files that went along with it.",
+            "items": {
+              "$ref": "#/components/schemas/Added"
+            },
+            "title": "Things",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_id",
+          "messages",
+          "exchanges"
+        ],
+        "title": "Rewound",
+        "type": "object"
+      },
+      "RewoundTalk": {
+        "description": "That the person has gone back in this talk (ADR 0242).",
+        "properties": {
+          "away": {
+            "description": "The times that no longer count, the oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/AwayTime"
+            },
+            "title": "Away",
+            "type": "array"
+          },
+          "rewind_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `undo-rewind` takes; null once something new was written, or it was undone.",
+            "title": "Rewind Id"
+          }
+        },
+        "required": [
+          "away"
+        ],
+        "title": "RewoundTalk",
+        "type": "object"
+      },
       "RollingConnectedGrantProposal": {
         "additionalProperties": false,
         "description": "A distinct reviewed rolling-window grant, never an implicit upgrade of a fixed grant.",
@@ -32448,6 +33018,19 @@
             "description": "Why the turn of this reply ended before its work was finished; absent when it finished.",
             "title": "Ending"
           },
+          "first_word_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long that turn worked until its first word was on the screen; absent when nobody read along.",
+            "title": "First Word Seconds"
+          },
           "heard_in": {
             "anyOf": [
               {
@@ -32459,6 +33042,18 @@
             ],
             "description": "The turn that took this message in while it worked, for the short reply that says so; its answer is the answer to the message.",
             "title": "Heard In"
+          },
+          "hz_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of hz that wrote this reply, if recorded.",
+            "title": "Hz Version"
           },
           "id": {
             "description": "The stable message id; accepted user messages retain their request id.",
@@ -32818,6 +33413,17 @@
               }
             ],
             "description": "The earliest accepted message without a recorded answer or resolution, across all pages."
+          },
+          "rewound": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RewoundTalk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What of the talk its person went back from; absent while all of it counts."
           },
           "schedule": {
             "anyOf": [
@@ -45853,6 +46459,48 @@
         "title": "heinzel_revoke_release_workflow_Input",
         "type": "object"
       },
+      "heinzel_rewind_chat_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "Only show what would go.",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "message_id": {
+            "description": "The message of yours before which the chat goes on.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "seen": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many messages you saw go; refused when there are more or fewer by now.",
+            "title": "Seen"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "message_id"
+        ],
+        "title": "heinzel_rewind_chat_Input",
+        "type": "object"
+      },
       "heinzel_run_command_Input": {
         "additionalProperties": false,
         "properties": {
@@ -47442,6 +48090,29 @@
           "digest"
         ],
         "title": "heinzel_undo_offered_Input",
+        "type": "object"
+      },
+      "heinzel_undo_rewind_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "rewind_id": {
+            "description": "The time you went back, as its answer names it.",
+            "pattern": "^rewind-[0-9a-f]{16}$",
+            "title": "Rewind Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "rewind_id"
+        ],
+        "title": "heinzel_undo_rewind_Input",
         "type": "object"
       },
       "heinzel_workspace_accept_Input": {
@@ -49834,6 +50505,60 @@
         ]
       }
     },
+    "/heinzel/answer-context": {
+      "get": {
+        "description": "Show what the AI had before it when it gave one answer: its rules, tools, talk, notes and files.",
+        "operationId": "heinzel_answer_context",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The answer's `turn_id`.",
+            "in": "query",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "description": "The answer's `turn_id`.",
+              "title": "Turn Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswerContext"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what the AI had before it when it gave one answer: its rules, tools, talk, notes and files.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/answer-data-question": {
       "post": {
         "description": "Answer whether this Heinzel may read a kind of your data; only your own press in the app counts.",
@@ -49871,6 +50596,60 @@
           }
         },
         "summary": "Answer whether this Heinzel may read a kind of your data; only your own press in the app counts.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/answer-done": {
+      "get": {
+        "description": "Show what one answer did that stays: the notes it wrote, and its steps that did more than look.",
+        "operationId": "heinzel_answer_done",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The answer's `turn_id`.",
+            "in": "query",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "description": "The answer's `turn_id`.",
+              "title": "Turn Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswerDone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what one answer did that stays: the notes it wrote, and its steps that did more than look.",
         "tags": [
           "heinzel"
         ]
@@ -50455,6 +51234,18 @@
             "schema": {
               "title": "Session Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "List every single thing, not only the 20 largest of a part.",
+            "in": "query",
+            "name": "every",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "List every single thing, not only the 20 largest of a part.",
+              "title": "Every",
+              "type": "boolean"
             }
           }
         ],
@@ -51372,6 +52163,78 @@
           }
         },
         "summary": "Inspect the latest recorded connected-read state for this session.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/context-text": {
+      "get": {
+        "description": "Show one thing of what an AI has before it, word for word: a rule, a tool, a message, a note.",
+        "operationId": "heinzel_context_text",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which one, as `ref` of a thing there.",
+            "in": "query",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "Which one, as `ref` of a thing there.",
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "As this answer had it; left out: as the next question has it.",
+            "in": "query",
+            "name": "turn_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "As this answer had it; left out: as the next question has it.",
+              "title": "Turn Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextText"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show one thing of what an AI has before it, word for word: a rule, a tool, a message, a note.",
         "tags": [
           "heinzel"
         ]
@@ -56658,6 +57521,48 @@
         ]
       }
     },
+    "/heinzel/rewind-chat": {
+      "post": {
+        "description": "Take a chat back to before one of your messages; the Heinzel no longer knows what came after.\n\nNothing is erased, and what the Heinzel did stays done.",
+        "operationId": "heinzel_rewind_chat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_rewind_chat_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rewound"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take a chat back to before one of your messages; the Heinzel no longer knows what came after.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/run-command": {
       "post": {
         "description": "Run a command on this Mac in the background; its Heinzel hears what comes out.\n\nRaises:\n    HeinzelError: If it can't start.",
@@ -59321,6 +60226,48 @@
           }
         },
         "summary": "Press the Undo button under an answer; refused when it says something else by now.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/undo-rewind": {
+      "post": {
+        "description": "Let the part of a chat count again that you went back from; only until you write something new.",
+        "operationId": "heinzel_undo_rewind",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_undo_rewind_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rewound"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let the part of a chat count again that you went back from; only until you write something new.",
         "tags": [
           "heinzel"
         ]

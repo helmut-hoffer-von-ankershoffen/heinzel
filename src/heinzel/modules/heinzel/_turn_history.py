@@ -411,6 +411,11 @@ def _entry(crud: "SessionCrud", session_id: str, record: RecordIndex, event: Ses
     return {"role": role, **said, "text": item.text, **given, **_how_it_ended(item, record)}
 
 
+def entry_of(crud: "SessionCrud", session: str, record: RecordIndex, event: SessionEvent) -> dict[str, Any] | None:
+    """One message as a later turn is told of it, for a person who reads that."""
+    return _entry(crud, session, record, event)
+
+
 def _of_a_run(event: SessionEvent, record: RecordIndex) -> bool:
     """Whether the message is the line of a job's run, or its report."""
     request: object = (event.key or "").removeprefix("message-")

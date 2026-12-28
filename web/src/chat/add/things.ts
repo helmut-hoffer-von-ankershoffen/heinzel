@@ -108,6 +108,8 @@ export type Things = {
   first: First | null;
   /** hz never got the message: its things stand above the field again, before what was added meanwhile. */
   giveBack: (things: Thing[] | undefined) => void;
+  /** These don't go with the next message after all. */
+  leave: (things: Thing[] | undefined) => void;
 };
 
 /** The things for the next message of this chat. */
@@ -142,6 +144,10 @@ export function useThings(sessionId: string): Things {
             ...things.filter((thing) => !now.some((tile) => tile.key === thing.id)).map(tileOf),
             ...now,
           ]);
+      },
+      leave: (things) => {
+        if (things?.length)
+          setTiles(sessionId, (now) => now.filter((tile) => !things.some((thing) => thing.id === tile.key)));
       },
     }),
     [sessionId, tiles, first],

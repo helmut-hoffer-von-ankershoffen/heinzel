@@ -66,7 +66,12 @@ export function useCrew(chat: Chat) {
       state.error ? false : works || onItsWay(state.data?.messages) ? WORKING_MS : RESTING_MS,
     meta: HEARTBEAT,
   });
-  const messages = read.data?.messages ?? [];
+  // What was said between Heinzels in a part that its person went back from goes with it.
+  const gone = query.data?.rewound?.away;
+  const messages = (read.data?.messages ?? []).filter(
+    ({ at }) =>
+      !gone?.some(({ since, until }) => Date.parse(at) >= Date.parse(since) && Date.parse(at) <= Date.parse(until)),
+  );
   // Another Heinzel's message gives this one a turn that nobody here has begun: its report is read when it is there.
   const now = read.data && JSON.stringify(messages.map(({ message_id, reached }) => [message_id, reached]));
   const before = useRef(now);

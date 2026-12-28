@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_set_reviews",
     "heinzel.modules.heinzel._connected_read_sets",
     "heinzel.modules.heinzel._context_kept",
+    "heinzel.modules.heinzel._first_word",
     "heinzel.modules.heinzel._go_on",
     "heinzel.modules.heinzel._helper_tools",
     "heinzel.modules.heinzel._job_turn",
@@ -67,6 +68,7 @@ from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadS
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
 from heinzel.modules.heinzel._context_kept import CLAUDE_WINDOW
+from heinzel.modules.heinzel._first_word import hears_first_word
 from heinzel.modules.heinzel._go_on import begins, next_time, slots_of
 from heinzel.modules.heinzel._helper_tools import Turn, offer_helpers
 from heinzel.modules.heinzel._job_turn import JobTurn, intelligence_of
@@ -373,6 +375,7 @@ class UserChatService(TurnAccess):
         ends = self._ends() if self._ends is not None else lambda: False
         plugin, level = await asyncio.to_thread(self.for_a_turn, session, job, talk=user_proposals)
         meter = meter_of(self._crud, session, turn, "chat" if user_proposals else "scheduled", self._usage, job)
+        emit = hears_first_word(turn, emit)
         hooks = work.steers(self._crud, session, turn, emit) if work and job is None else []
         limits = AnswerLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
         if plugin is None:

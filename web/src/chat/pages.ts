@@ -47,6 +47,9 @@ export function renewed(shown: Stretch | null, newest: Page): Stretch {
   return shown && last !== undefined && first !== undefined && last >= first ? followed(shown, now) : now;
 }
 
+/** What of the talk its person went back from, as one word to compare: another one, and other messages count. */
+const awayOf = (talk: Pick<SchemaSessionSnapshot, "rewound"> | undefined) => JSON.stringify(talk?.rewound?.away ?? []);
+
 type Reading = { way: "earlier" | "later" | "jump"; cursor: string; failed: boolean };
 
 const rowOf = (list: HTMLElement | null, seq: number | undefined) =>
@@ -64,11 +67,19 @@ export function useConversationPages(
   const asked = useRef(0);
   // Kept in step while it is drawn, so that no frame shows an answer missing.
   let atEnd = end;
+  let away = elsewhere;
   if (newest && end?.from !== newest) {
     atEnd = { from: newest, shown: renewed(end?.shown ?? null, newest) };
     setEnd(atEnd);
+    // Gone back, or that undone: around the message that was looked for stand others now, if it is there at all.
+    if (elsewhere && end && awayOf(end.from) !== awayOf(newest)) {
+      away = null;
+      setElsewhere(null);
+    }
   }
-  const shown = elsewhere?.shown ?? atEnd?.shown ?? null;
+  const counts = useRef("");
+  counts.current = awayOf(newest);
+  const shown = away?.shown ?? atEnd?.shown ?? null;
 
   // Older messages come in above: the first one of before stays where the eye is.
   const held = useRef<{ seq: number; top: number; focus: boolean } | null>(null);
@@ -95,6 +106,7 @@ export function useConversationPages(
       if (!response.ok || !data) throw problem(response.status, error);
       if (data.session_id !== sessionId) throw new Error("Unexpected personal session");
       if (mine !== asked.current) return;
+      if (awayOf(data) !== counts.current) return setReading(null); // read before the person went back, or after
       const page = stretch(data);
       if (way === "jump") setElsewhere({ shown: page, target: page.messages[0]?.seq, jump: mine });
       else if (way === "earlier") {
@@ -128,11 +140,11 @@ export function useConversationPages(
     messages: shown?.messages ?? [],
     left: shown?.left ?? [],
     /** Whether the newest message is the last one shown. */
-    atEnd: elsewhere === null,
+    atEnd: away === null,
     /** The message that was looked for. */
-    target: elsewhere?.target,
+    target: away?.target,
     /** Another number for each time one was looked for, also for the same message again. */
-    jumped: elsewhere?.jump,
+    jumped: away?.jump,
     busy,
     way: reading?.way,
     older: shown?.earlier && !busy ? () => void read("earlier", shown.earlier as string) : undefined,

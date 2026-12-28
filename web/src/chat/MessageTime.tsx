@@ -1,9 +1,11 @@
 // Times on demand (canvas boards Options and Timeline note): never a time beside every message. Each message carries
 // its `<time>` for screen readers; the same time shows above the message on mouse hover, on keyboard focus or after a
-// tap, and Escape hides it again. The messages are one tab stop (the newest), the arrow keys walk the others, so a
+// tap, and Escape hides it again. Under a message of the person's own a whole row shows there instead: how long ago it
+// was and what can be done with it (`foot`). The messages are one tab stop (the newest), the arrow keys walk the others, so a
 // long conversation never costs hundreds of Tab presses. Day headings ("Today", "Yesterday", "Thursday 13 November")
 // say which day a run of messages belongs to; their words come from `lib/dayTime`.
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useId, useRef, useState } from "react";
+import { ROW_ROOM } from "@/chat/answer/OwnRow";
 import { dayHeading, fullMoment, timeOfDay, useNow } from "@/lib/dayTime";
 import { cn } from "@/lib/utils";
 
@@ -39,13 +41,22 @@ export function MessageTime({
   own,
   tabbable = true,
   zone,
+  foot,
+  under,
+  open = false,
   children,
 }: {
-  at: string;
+  at?: string | null;
   own: boolean;
   /** The one message the Tab key reaches (the newest); the others are reached with the arrow keys. */
   tabbable?: boolean;
   zone?: string;
+  /** The row under a message of the person's, in place of the time above it; told whether it shows. */
+  foot?: (shown: boolean) => ReactNode;
+  /** What stands between the bubble and that row: how a message on its way stands. */
+  under?: ReactNode;
+  /** The row shows whatever the pointer does, as while it says something. */
+  open?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
@@ -54,7 +65,7 @@ export function MessageTime({
   const [tapped, setTapped] = useState(false);
   // A press with a pointer focuses the row too; the tap owns that case, so focus alone only counts for the keyboard.
   const pressed = useRef(false);
-  const shown = hover || focus || tapped;
+  const shown = hover || focus || tapped || open;
   const toggle = (event: MouseEvent<HTMLElement>) => {
     pressed.current = false;
     const target = event.target instanceof Element ? event.target : null;
@@ -65,11 +76,11 @@ export function MessageTime({
   return (
     <article
       tabIndex={tabbable ? 0 : -1}
-      aria-describedby={id}
+      aria-describedby={at ? id : undefined}
       data-message-time-row=""
       className={cn(
         "relative min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        TIME_ROOM,
+        own ? cn("flex flex-col items-end gap-1", ROW_ROOM) : TIME_ROOM,
       )}
       onPointerEnter={(event) => event.pointerType === "mouse" && setHover(true)}
       onPointerLeave={() => setHover(false)}
@@ -86,7 +97,9 @@ export function MessageTime({
         window.addEventListener("pointercancel", release, true);
       }}
       onFocus={() => setFocus(!pressed.current)}
-      onBlur={() => {
+      onBlur={(event) => {
+        // On to a button of the row: it stays there under the hand.
+        if (event.currentTarget.contains(event.relatedTarget)) return;
         setFocus(false);
         setTapped(false);
       }}
@@ -102,22 +115,23 @@ export function MessageTime({
         walk(event);
       }}
     >
-      <time id={id} dateTime={at} className="sr-only">
-        {fullMoment(at, zone)}
-      </time>
-      {shown && (
+      {at && (
+        <time id={id} dateTime={at} className="sr-only">
+          {fullMoment(at, zone)}
+        </time>
+      )}
+      {shown && at && !own && (
         <span
           aria-hidden="true"
           data-message-time=""
-          className={cn(
-            "pointer-events-none absolute top-0 h-4 text-xs leading-4 text-muted-foreground",
-            own ? "right-0" : "left-0",
-          )}
+          className={cn("pointer-events-none absolute top-0 left-0 h-4 text-xs leading-4 text-muted-foreground")}
         >
           {timeOfDay(at, zone)}
         </span>
       )}
-      {children}
+      {own ? <div className="min-w-0 max-w-full">{children}</div> : children}
+      {under && <div className="max-w-full space-y-1">{under}</div>}
+      {foot?.(shown)}
     </article>
   );
 }

@@ -31,6 +31,7 @@ that are gone, here and in the notices' ledger.
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._turn_pace",
@@ -57,6 +58,7 @@ from heinzel import Config, CurrentUser, HeinzelError, SelfAnswer, clean_text
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat, SelfChatLedger, process_alive
 from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._rewind import REWOUND
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, MessageRequest
 from heinzel.modules.heinzel._turn_pace import chat_pace
@@ -406,7 +408,7 @@ class QuestionRelay:
     def answered_after(self, session: str, seq: int) -> bool:
         """Whether anything came after the question at `seq`: an answer in a head, or a newer turn."""
         events = self._crud.repository.control_read(session).events
-        return any(e.seq > seq and e.kind in {"message.accepted", "message.replied"} for e in events)
+        return any(e.seq > seq and e.kind in {"message.accepted", "message.replied", REWOUND} for e in events)
 
     def _remember(self, session: str, thread: str | None, answer: SelfAnswer | None) -> str | None:
         """Keep the chat's thread for its next messages; only a first thread is taken from the adapter."""

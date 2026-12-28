@@ -185,10 +185,7 @@ async function journey(page, width) {
   // The steps stay with the answer, in plain words.
   const taken = chat.getByText("About this answer", { exact: true }).last();
   await taken.click();
-  await chat
-    .getByText(/^30 steps · \d+:\d\d$/)
-    .last()
-    .waitFor();
+  await chat.getByText("30 steps", { exact: true }).last().waitFor();
   const steps = chat.getByRole("region", { name: "Steps of this answer" }).getByRole("listitem");
   await steps.nth(29).waitFor();
   assert.equal(await steps.count(), 30);

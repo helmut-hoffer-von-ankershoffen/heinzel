@@ -36,6 +36,8 @@ export function withTurn(
   const first = messages.find((message) => behind.some((each) => each.request_id === message.id));
   return {
     ...now,
+    // Something new was said: going back can't be undone any more.
+    ...(now.rewound ? { rewound: { ...now.rewound, rewind_id: null } } : {}),
     messages: messages.sort((a, b) => a.seq - b.seq),
     // It waits no longer, nor does one before it: hz went past that and set it aside. Whether a later message waits, the
     // list says when it is read behind this.

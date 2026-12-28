@@ -1017,6 +1017,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `retire`: Retire this Heinzel: hidden from your...
 * `review-release-draft`: Capture the human-edited marked section...
 * `revoke-release-workflow`: Revoke future recurring draft and notice...
+* `rewind-chat`: Take a chat back to before one of your...
 * `run-job-now`: Run a job now; the app then asks `job-run`...
 * `save-job`: Give a Heinzel a job, or write one anew;...
 * `save-own-entry`: Wake a Heinzel at times with your words,...
@@ -1070,6 +1071,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `undo-change`: Take one change back; the old words, times...
 * `undo-dream`: Take back one thing a night did; the note...
 * `undo-offered`: Press the Undo button under an answer;...
+* `undo-rewind`: Let the part of a chat count again that...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
 * `web-search-standing`: Show who searches the web for your...
 * `web-searches`: Show what this Heinzel looked up in the...
@@ -1496,6 +1498,7 @@ $ hz heinzel chat-context [OPTIONS] {session_id}
 
 **Options**:
 
+* `--every / --no-every`: List every single thing, not only the 20 largest of a part.  [default: no-every]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3080,6 +3083,29 @@ $ hz heinzel revoke-release-workflow [OPTIONS] {session_id} {request_id}
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
+### `hz heinzel rewind-chat`
+
+Take a chat back to before one of your messages; the Heinzel no longer knows what came after.
+
+**Usage**:
+
+```console
+$ hz heinzel rewind-chat [OPTIONS] {session_id} {message_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `message_id <str>`: [required]
+
+**Options**:
+
+* `--dry-run / --no-dry-run`: Only show what would go.  [default: no-dry-run]
+* `--seen <int>`: How many messages you saw go; refused when there are more or fewer by now.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
 ### `hz heinzel run-job-now`
 
 Run a job now; the app then asks `job-run` how it goes, a terminal waits for the end.
@@ -4230,6 +4256,27 @@ $ hz heinzel undo-offered [OPTIONS] {session_id} {turn_id} {digest}
 * `session_id <str>`: [required]
 * `turn_id <str>`: The answer the button is under.  [required]
 * `digest <str>`: As `changes` gave it with the button.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel undo-rewind`
+
+Let the part of a chat count again that you went back from; only until you write something new.
+
+**Usage**:
+
+```console
+$ hz heinzel undo-rewind [OPTIONS] {session_id} {rewind_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `rewind_id <str>`: The time you went back, as its answer names it.  [required]
 
 **Options**:
 

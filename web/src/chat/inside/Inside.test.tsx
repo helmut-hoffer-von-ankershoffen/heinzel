@@ -8,7 +8,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { SchemaSessionMessage } from "@/api/schema";
 import { Providers, queryClient } from "@/app/providers";
 import { snapshot } from "@/test/heinzelPage";
-import { mockApi } from "@/test/render";
+import { expectAccessible, mockApi } from "@/test/render";
 import { FacePress } from "./FacePress";
 import { InsideHost } from "./InsideHost";
 import { useSayKnown } from "./known";
@@ -30,12 +30,12 @@ const thing = (what: string, tokens: number, more: object = {}) => ({
 const room = {
   ...{ session_id: id, model: "claude-sonnet-5-6", limit: 200_000, used: 30_000, measured: true, answering: false },
   parts: [
-    { kind: "tools", tokens: 6000, more: 0, items: [thing("hz-tools", 6000, { tools: 21 })] },
+    { kind: "tools", tokens: 6000, more: 0, items: [thing("hz-tools", 6000, { tools: 21, ref: "place:hz" })] },
     {
       kind: "talk",
       tokens: 20_000,
       more: 3,
-      items: [thing("its", 9000, { id: "m2" }), thing("its", 90, { id: "m0" })],
+      items: [thing("its", 9000, { id: "m2", ref: "message:2" }), thing("yours", 90, { id: "m0", ref: "message:0" })],
     },
     {
       kind: "files",
@@ -67,6 +67,7 @@ const room = {
   waiting: [
     thing("mcp-server", 0, { id: "films", name: "Films", tools: 31, on_demand: true, waits: 13_000 }),
     thing("mcp-server", 0, { id: "maps", name: "Maps", tools: 10, on_demand: true, waits: null }),
+    thing("mcp-server", 0, { id: "plants", name: "Plants", tools: 0, on_demand: true, waits: null }),
   ],
   waiting_more: 0,
 };
@@ -222,7 +223,9 @@ it("says what each line is once it is open, and guesses no size", async () => {
   expect(screen.getByText("What it can do in this app. Always there.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /^41 tools, fetched when needed/ }));
   expect(screen.getByText("31 tools · about 13K once fetched")).toBeInTheDocument();
-  expect(screen.getByText("10 tools · size not known yet")).toBeInTheDocument();
+  expect(screen.getByText("10 tools")).toBeInTheDocument();
+  // Nothing says "0 tools", or that something isn't known.
+  expect(screen.queryByText(/\b0 tools|not known|\?/)).not.toBeInTheDocument();
 });
 
 it("says that all is a guess before its AI has counted", async () => {
@@ -257,11 +260,131 @@ it("does the one thing that fits each part, and shows what it kept", async () =>
   await waitFor(() => expect(screen.queryByText("Added by you")).not.toBeInTheDocument());
   const taken = calls.find(({ url }) => url.endsWith("/take-out-of-summary"));
   expect(await taken?.clone().json()).toEqual({ session_id: id, line_id: "l1" });
-  // An answer in sight is one press away; one on another page of the talk has no press.
+});
+
+const text = (ref: string, more: object = {}) => ({
+  ...{ ref, what: "its", name: null, place: null, text: "Plums and yeast.", form: "markdown", raw: "" },
+  ...{ fields: [], entries: [], kept: "exact", letters: 40, tokens: 12, at: null, on_demand: false },
+  ...{ hidden: false, whole: true, id: null, seq: null, can: null },
+  ...more,
+});
+const LONG = `Rule one: **be brief**. ${"Say it plainly. ".repeat(60)}Rule one ends.`;
+const FIELDS = [{ name: "day", kind: "string", needed: true, text: "Which day." }];
+const TEXTS: Record<string, object> = {
+  "message:2": text("message:2", { id: "m2", raw: '{"role": "assistant", "text": "Plums and yeast."}' }),
+  "message:0": text("message:0", { what: "yours", id: "m0", text: "", kept: "expired" }),
+  "place:hz": text("place:hz", {
+    ...{ what: "hz-tools", text: "" },
+    entries: [
+      { ref: "tool:hz:clock", name: "clock", text: "Says the time." },
+      { ref: "tool:hz:bell", name: "bell", text: "Rings." },
+    ],
+  }),
+  "tool:hz:clock": text("tool:hz:clock", { what: "tool", name: "clock", place: "hz", text: "Says.", fields: FIELDS }),
+  "tool:hz:bell": text("tool:hz:bell", { what: "tool", name: "bell", place: "hz", text: "Rings loudly." }),
+  rules: text("rules", { what: "rules", text: LONG }),
+};
+const reads = {
+  "/api/heinzel/context-text": (request: Request) => TEXTS[new URL(request.url).searchParams.get("ref") ?? ""],
+};
+
+it("reads every thing word for word only once it is pressed, and leads back to the very line", async () => {
+  const { user, asked } = show(false, reads);
+  await user.click(await screen.findByRole("button", { name: /^Room for about/ }));
+  const window = await screen.findByRole("complementary", { name: "Inside Helmi" });
   await user.click(screen.getByRole("button", { name: /^Your talk/ }));
-  expect(screen.getAllByRole("button", { name: /^Go there: / })).toHaveLength(1);
-  await user.click(screen.getByRole("button", { name: "Go there: Helmi: “Plums and yeast.”" }));
+  const row = screen.getByRole("button", { name: /^Helmi: “Plums and yeast.”/ });
+  expect(asked()).not.toContain("context-text");
+  await user.click(row);
+  const view = await within(window).findByRole("region", { name: "An answer" });
+  expect(view).toHaveFocus();
+  expect(within(view).getByText("Plums and yeast.")).toBeInTheDocument();
+  expect(within(view).getByText("Helmi wrote it.")).toBeInTheDocument();
+  // As its AI gets it is one press away, and Copy takes what stands on the screen.
+  await user.click(within(view).getByRole("button", { name: "Copy the text" }));
+  await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("Plums and yeast."));
+  await user.click(within(view).getByRole("button", { name: "As its AI gets it" }));
+  expect(within(view).getByText(/"role": "assistant"/)).toBeInTheDocument();
+  await user.click(within(view).getByRole("button", { name: /^Cop/ }));
+  await waitFor(async () => expect(await navigator.clipboard.readText()).toMatch(/^\{"role": "assistant"/));
+  await expectAccessible(window);
+  await user.click(within(view).getByRole("button", { name: "Next" }));
+  expect(await within(window).findByRole("region", { name: "A message of yours" })).toBeInTheDocument();
+  expect(screen.getByText("It is gone by now.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Next" })).toHaveAttribute("aria-disabled", "true");
+  await user.click(screen.getByRole("button", { name: "Previous" }));
+  await screen.findByRole("region", { name: "An answer" });
+  // Escape leads back to the list, and only the next one closes the window.
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("region", { name: "An answer" })).not.toBeInTheDocument();
+  expect(row).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+});
+
+it("goes from the tools to one tool with what it is given, and back to its line", async () => {
+  const { user } = show(false, reads);
+  await user.click(await screen.findByRole("button", { name: /^Room for about/ }));
+  await user.click(screen.getByRole("button", { name: /^Tools/ }));
+  await user.click(screen.getByRole("button", { name: /^What hz itself can do/ }));
+  await user.click(await screen.findByRole("button", { name: /^clock/ }));
+  const tool = await screen.findByRole("region", { name: "clock" });
+  expect(within(tool).getByText("day · string · needed")).toBeInTheDocument();
+  expect(within(tool).getByText("Which day.")).toBeInTheDocument();
+  await user.click(within(tool).getByRole("button", { name: "Copy the text" }));
+  await waitFor(async () => expect(await navigator.clipboard.readText()).toBe("Says.\nday: Which day."));
+  await user.click(within(tool).getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("Rings loudly.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^bell/ })).toHaveFocus());
+});
+
+it("leads from an answer that is read to its place in the chat", async () => {
+  const { user } = show(false, reads);
+  await user.click(await screen.findByRole("button", { name: /^Room for about/ }));
+  await user.click(screen.getByRole("button", { name: /^Your talk/ }));
+  await user.click(screen.getByRole("button", { name: /^Helmi: “Plums and yeast.”/ }));
+  await user.click(await screen.findByRole("button", { name: "Go there" }));
   expect(screen.getByRole("complementary"), "beside the chat it covers nothing").toBeInTheDocument();
+});
+
+it("finds words in a long text, also across bold ones, and says how often", async () => {
+  const rules = { kind: "rules", tokens: 900, more: 0, items: [thing("rules", 900, { ref: "rules" })] };
+  const { user } = show(true, { ...reads, "/api/heinzel/chat-context": { ...room, parts: [rules] } });
+  await user.click(await screen.findByRole("button", { name: /^Its instructions/ }));
+  await user.click(screen.getByRole("button", { name: /^Its rules and its manners/ }));
+  const field = await screen.findByRole("searchbox", { name: "Find in this text" });
+  await user.type(field, "one: be brief");
+  expect(await screen.findByText("1 of 1")).toBeInTheDocument();
+  await user.clear(field);
+  await user.type(field, "rule one{Enter}");
+  expect(await screen.findByText("2 of 2")).toBeInTheDocument();
+  await user.type(field, "x");
+  expect(await screen.findByText("Not found")).toBeInTheDocument();
+});
+
+it("lists also the smaller ones once somebody asks for them", async () => {
+  const [tools, talk, ...rest] = room.parts;
+  const all = [...(talk?.items ?? []), thing("its", 5, { name: "The smallest", ref: "message:9" })];
+  const { user } = show(true, {
+    "/api/heinzel/chat-context": (request: Request) =>
+      new URL(request.url).searchParams.get("every") === "true"
+        ? { ...room, parts: [tools, { ...talk, items: all, more: 0 }, ...rest] }
+        : room,
+  });
+  await user.click(await screen.findByRole("button", { name: /^Your talk/ }));
+  await user.click(screen.getByRole("button", { name: "Show 3 smaller ones" }));
+  expect(await screen.findByRole("button", { name: /^The smallest/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /smaller ones/ })).not.toBeInTheDocument();
+});
+
+it("says so where a text can't be read, and tries again", async () => {
+  const { user } = show(true, { "/api/heinzel/context-text": { status: 500, body: {} } });
+  await user.click(await screen.findByRole("button", { name: /^Tools/ }));
+  await user.click(screen.getByRole("button", { name: /^What hz itself can do/ }));
+  const view = await screen.findByRole("region", { name: "Word for word" });
+  expect(await within(view).findByRole("alert")).toHaveTextContent("This can’t be read now.");
+  expect(within(view).getByRole("button", { name: "Try again" })).toBeInTheDocument();
 });
 
 it("shows what it senses now, what it last heard, and the lines word for word", async () => {

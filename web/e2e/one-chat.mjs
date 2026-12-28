@@ -213,6 +213,8 @@ try {
   assert.ok(reached, "the message is reachable by keyboard");
   await chat.locator("[data-message-time]").waitFor();
   assert.ok((await row.boundingBox())?.height >= 44, "the row is a 44 px target");
+  // The row fades in; its colours are what they are once it stands.
+  await row.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map(({ finished }) => finished)));
   await accessible('[aria-label="Chat"] [data-message-time-row]');
   await page.keyboard.press("Escape");
   assert.equal(await chat.locator("[data-message-time]").count(), 0, "Escape hides the time");
