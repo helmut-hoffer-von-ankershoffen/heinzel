@@ -26,9 +26,11 @@ from heinzel import (
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat import ChatAction, ChatMessage, ChatService, ChatSettings, ChatStore
 from heinzel.modules.system.runner.chat._action_value import ActionValue
+from heinzel.modules.system.runner.chat._answered import FirstAnswer
 from heinzel.modules.system.runner.chat._gate import StoreGate
 from heinzel.modules.system.runner.chat._letter import Letter
 from heinzel.modules.system.runner.chat._policy import SettingNames, refusal
+from heinzel.modules.system.runner.chat._second_look import ActionLook
 from heinzel.modules.system.runner.chat._service import (
     CHAT_TIMEOUT,
     PREAMBLE,
@@ -236,6 +238,10 @@ def test_a_card_with_unusual_line_breaks_in_all_its_texts_is_read_back_whole(sto
         id="a1",
         values=[value],
         letter=letter,
+        stamp=text,
+        instead=text,
+        look=ActionLook(tool=text, arguments={text: text}, sign=text),
+        before=FirstAnswer(at=now(), text=text, sure=True),
         arguments={text: text},
         guessed=[text],
         proposed=now(),
