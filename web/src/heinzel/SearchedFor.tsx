@@ -1,9 +1,8 @@
 // What an answer searched the web for, and who did (ADR 0213, 0226): the exact words, never what was found, for nobody
 // may keep that. And the pages it read, each with a way there (ADR 0241). The words are the Heinzel's, the sentence is hz's.
 import { ExternalLink, KeyRound } from "lucide-react";
-import { Link } from "react-router";
 import type { SchemaPageRead, SchemaSearched } from "@/api/client";
-import { PaneAction } from "@/components/PaneActions";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { seen } from "@/heinzel/jobs/words";
 import { t } from "@/i18n";
 
@@ -57,10 +56,11 @@ export function SearchedFor({
         <li key={at}>
           {text}
           {mend && at === mendAt && (
-            <Link to={mend.to} className="flex min-h-11 w-fit items-center gap-1 underline">
-              <KeyRound aria-hidden className="size-4" />
-              {t("data.searchedMend", { service: seen(mend.service) })}
-            </Link>
+            <PaneActions words="all" className="my-1 border-t-0 p-0">
+              <PaneAction icon={KeyRound} to={mend.to} className="min-h-11">
+                {t("data.searchedMend", { service: seen(mend.service) })}
+              </PaneAction>
+            </PaneActions>
           )}
         </li>
       ))}
