@@ -249,6 +249,11 @@ def test_the_model_of_a_search_is_not_taken_for_the_one_that_answers(talk, monke
         ("claude-opus-5", "claude-opus-5-6", True),
         ("us.anthropic.claude-opus-5-6-20261007-v1:0", "claude-opus-5-6", False),
         ("llama3.2", "llama3.2:latest", False),
+        ("qwen3", "qwen3:8b", False),
+        ("qwen3:8b", "qwen3:4b", True),
+        ("qwen3:8b", "qwen3:8b", False),
+        ("qwen3", "qwen2.5:8b", True),
+        ("qwen3", "qwen3-coder:8b", True),
     ],
 )
 def test_what_counts_as_another_model(asked, named, other):

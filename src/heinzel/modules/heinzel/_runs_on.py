@@ -123,11 +123,13 @@ def another(asked: str | None, named: str | None) -> bool:
 
     A word without a number (`sonnet`, `acme-large`) stands for whatever its provider runs under it, except that a
     family of Claude stays a family. One of the two names may have a date or `latest` behind it, and nothing else:
-    `gpt-6-mini` is not `gpt-6`.
+    `gpt-6-mini` is not `gpt-6`. A local model asked for without its size (`qwen3`) may answer with it: `qwen3:8b`.
     """
     if not asked or not named or asked == named:
         return False
     one, other = (_plain(each).removesuffix(_LATEST) for each in (asked, named))
+    if ":" not in asked and one == _plain(named.partition(":")[0]):
+        return False
     if _ALIAS.fullmatch(one):
         family, wanted = _FAMILY.match(other), one.removeprefix("claude-")
         return family is not None and wanted in _FAMILIES and family[1] != wanted
