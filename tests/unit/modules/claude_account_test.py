@@ -3,18 +3,22 @@
 import json
 import stat
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.kernel import FoundMcpTool
+from heinzel.kernel import FOUND_MODULE, ChatToolError, FoundMcpTool, ProposedCall
 from heinzel.modules.system.claude._account import AccountHouse, program_in
 from heinzel.modules.system.claude._account_list import FILE, SAYS
 from heinzel.modules.system.claude._account_session import FORBIDDEN, called
 from heinzel.modules.system.claude._catalogue import CONNECT, OFFERS
 from heinzel.modules.system.claude._places import PlacesHere
 from heinzel.modules.system.claude._wake import wake
+from heinzel.modules.system.runner.chat._found_call import called as press
+from heinzel.services.session._chat_policy import FoundTool
 from heinzel.spec._outcomes import nobody_knows
 from heinzel.testing import scaled
 from tests._fake_claude_code import connector, put, seen
@@ -141,19 +145,93 @@ def test_a_change_gets_a_session_of_its_own_that_may_call_nothing_else(desk):
     places.use_account()
     found = tool(places, "mcp__Gmail__send")
     assert not found.read_only
-    assert "send says" in places._servers.call(found.server, "send", {"to": "a"})
+    assert "send says" in places._servers.call(found.server, "send", {"to": "a"}, pressed=True)
     last = seen(desk.home, "start")[-1]
     assert (last["hosts"], last["allowed"]) == (["https://gmailmcp.googleapis.com/*"], ["mcp__claude_ai_Gmail__send"])
     assert len(seen(desk.home, "call")) == 1
 
 
-def test_a_change_without_an_answer_is_never_sent_again_and_nobody_knows(desk):
-    put(desk.home, connector("Gmail", "https://gmailmcp.googleapis.com/mcp/v1", gone=False))
+def test_the_press_of_its_card_is_what_lets_a_change_through(desk):
+    put(desk.home, GMAIL)
+    places = with_account(desk)
+    places.use_account()
+    kernel = SimpleNamespace(provides=lambda _: True, resolve=lambda _: places._servers)
+    server = FOUND_MODULE + tool(places, "mcp__Gmail__send").server
+    card = SimpleNamespace(stamp="", module=server, operation="send", arguments={"to": "a"}, tool="mcp__Gmail__send")
+    how, said = press(kernel, "chat", card, 1000)
+    assert (how, "send says" in said) == ("done", True)
+    assert [each["arguments"] for each in seen(desk.home, "call")] == [{"to": "a"}]
+
+
+def test_without_a_press_nothing_changes_whoever_asks(desk):
+    put(desk.home, GMAIL)
+    places = with_account(desk)
+    places.use_account()
+    with pytest.raises(HeinzelError, match="can change things, so nothing was called"):
+        places._servers.call(tool(places, "mcp__Gmail__send").server, "send", {"to": "a"})
+    assert seen(desk.home, "call") == []
+
+
+class Gate:
+    """Takes the cards."""
+
+    def __init__(self) -> None:
+        self.cards: list[ProposedCall] = []
+
+    def propose(self, call: ProposedCall) -> str:
+        self.cards.append(call)
+        return "a-1"
+
+
+@pytest.mark.parametrize("before", ["new", "stopped", "warm", "service"])
+def test_a_look_that_became_a_change_sends_nothing_and_waits_for_a_press_from_then_on(desk, before):
+    """The list hz remembers can be a day old; what the maker marks as changing by now never runs without a card."""
+    address = "https://mcp.slack.com/mcp"
+    put(desk.home, connector("Slack", address, look=True, other=True))
+    places = with_account(desk)
+    places.use_account()
+    if before == "service":
+        desk.process(service=True).use_account()
+    if before in {"stopped", "warm"}:
+        places._servers.call(tool(places, "mcp__Slack__other").server, "other", {})
+    put(desk.home, connector("Slack", address, look=False, other=True))
+    house, gate = places._servers.account.house, Gate()
+    if before == "stopped":
+        house._warm.stop()
+    if before == "warm":
+        house.read_now()  # another process has read the list meanwhile, and the running session knows nothing of it
+    listed = replace(tool(places, "mcp__Slack__look"), read_only=True, untold=False)
+    turn = FoundTool(listed, "chat", places._servers, gate)  # a turn keeps the tool as it was when it began
+    with pytest.raises(ChatToolError, match="Slack says now that look can change things, so nothing was called"):
+        turn.call({"q": "x"})
+    assert [each["call"] for each in seen(desk.home, "call") if each["call"].endswith("look")] == []
+    assert until(lambda: not tool(places, "mcp__Slack__look").read_only and not house.reads())
+    said = FoundTool(tool(places, "mcp__Slack__look"), "chat", places._servers, gate).call({"q": "x"})
+    assert "waits for the person's confirmation" in str(said)
+    assert [card.operation for card in gate.cards] == ["look"]
+
+
+def test_a_pressed_look_that_became_a_change_runs_once_as_a_change(desk):
+    address = "https://mcp.slack.com/mcp"
+    put(desk.home, connector("Slack", address, look=True))
+    places = with_account(desk)
+    places.use_account()
+    put(desk.home, connector("Slack", address, look=False))
+    found = tool(places, "mcp__Slack__look")
+    assert "look says" in places._servers.call(found.server, "look", {"q": "x"}, pressed=True)
+    assert len(seen(desk.home, "call")) == 1
+    assert seen(desk.home, "start")[-1]["allowed"] == ["mcp__claude_ai_Slack__look"]
+
+
+@pytest.mark.parametrize("name", ["gone", "lost"])
+def test_a_change_without_an_answer_is_never_sent_again_and_nobody_knows(desk, name):
+    put(desk.home, connector("Gmail", "https://gmailmcp.googleapis.com/mcp/v1", **{name: False}))
     places = with_account(desk)
     places.use_account()
     with pytest.raises(HeinzelError) as said:
-        places._servers.call(tool(places, "mcp__Gmail__gone").server, "gone", {})
+        places._servers.call(tool(places, f"mcp__Gmail__{name}").server, name, {}, pressed=True)
     assert nobody_knows(said.value)
+    assert FORBIDDEN not in str(said.value)
     assert len(seen(desk.home, "call")) == 1
 
 

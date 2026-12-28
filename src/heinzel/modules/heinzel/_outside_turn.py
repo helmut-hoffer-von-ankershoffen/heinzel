@@ -25,7 +25,7 @@ from pydantic import JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._answer_words import PLAIN
-from heinzel.modules.heinzel._data_journal import READ, WORDS
+from heinzel.modules.heinzel._data_journal import READ, WORDS, place_in
 from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.heinzel._job_tools import short
 from heinzel.modules.heinzel._job_turn import JobTurn
@@ -262,7 +262,8 @@ def private_kinds(
     for event in events:
         if event.turn != turn:
             continue
-        if event.kind == READ and not (before and event.data.get("kind") == "heard"):
+        heard = event.data.get("kind") == "heard" or (event.data.get("kind") == "place" and not place_in(event))
+        if event.kind == READ and not (before and heard):
             found.append(WORDS.get(cast("DataKind", event.data.get("kind")), "data"))
         elif event.kind in {"interactive.tool", "interactive.skill-tool"}:
             name = str(event.data.get("tool"))

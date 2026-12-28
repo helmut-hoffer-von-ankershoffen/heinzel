@@ -32,6 +32,7 @@ from heinzel.modules.heinzel._data_journal import (
     note_kept_in,
     note_read,
     note_stranger,
+    of_a_connector,
     questions,
     read_in,
     standing,
@@ -42,6 +43,8 @@ from heinzel.modules.heinzel._native_open import strangers_from
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.spec._private_data import DataKind, DataRead, DataRights
 
+_WRITTEN: Final = "command"
+"""How the turn calls what a command printed, and a file that was written after a stranger's words."""
 READS: Final = "mcp-stdio"
 """The identity the journal is read with: the one every chat tool reads with. It can't press an answer."""
 INSTRUCTIONS: Final = (
@@ -90,7 +93,7 @@ class TurnDataRights:
         self._read_other = False
         """Whether anything private in this turn came from elsewhere than a connector."""
         self._read_at = set[str]()
-        """The connectors whose private answers are in this turn."""
+        """The connectors whose private answers are in this turn; the empty name is one nobody can name any more."""
         self._strangers = set[str]()
         self._reads_now = False
 
@@ -157,7 +160,18 @@ class TurnDataRights:
         return card_of(self._events(), self._turn)
 
     def note_read(self, what: DataRead) -> None:
-        """Remember that the turn's answer may repeat the person's data, also for the turns that will hear it."""
+        """Remember that the turn's answer may repeat the person's data, also for the turns that will hear it.
+
+        What comes back by another way, such as a note or a helper's answer, may say only that it is private. As soon as
+        a connector has answered this Heinzel that may be its words, so it counts as those of one hz can't name.
+        """
+        if what == "place" or (what in {"heard", "drafts"} and of_a_connector(self._events())):
+            self.note_place("", now=False)
+        else:
+            self._keeps(what)
+
+    def _keeps(self, what: DataRead) -> None:
+        """Remember what surely is no connector's."""
         with self._lock:
             self._has_read = self._read_other = True
             self._reads_now |= what != "heard"
@@ -167,7 +181,8 @@ class TurnDataRights:
     def note_place(self, place: str, *, now: bool = True) -> None:
         """Remember that a connector of the person's Claude account answered; not `now`: in an earlier turn.
 
-        That may hold their own data, as mail does: from then on no other place hears of it without a press.
+        That may hold their own data, as mail does: from then on no other place hears of it without a press. An empty
+        name is a connector nobody can name any more: then every place is another one.
         """
         with self._lock:
             self._reads_now |= now
@@ -211,15 +226,18 @@ class TurnDataRights:
             for place in sorted(places):
                 self.note_place(place, now=False)
             if other:
-                self.note_read("heard")
+                self._keeps("heard")
         if turns & turns_that_heard_a_stranger(events):
             self.note_stranger("heard")
 
     def note_stranger(self, where: str) -> None:
         """Remember that the turn heard words from outside, also for the turns that will hear its answer.
 
-        `where` is one of hz's own words, such as `page` or `plugin`: never a name. Nothing has to stay in for it.
+        `where` is one of hz's own words, such as `page` or `plugin`: never a name. Nothing has to stay in for it, but
+        in what a command printed or a Heinzel wrote into a file the words of a connector may stand.
         """
+        if where == _WRITTEN and of_a_connector(self._events()):
+            self.note_place("", now=False)
         with self._lock:
             if where in self._strangers:
                 return

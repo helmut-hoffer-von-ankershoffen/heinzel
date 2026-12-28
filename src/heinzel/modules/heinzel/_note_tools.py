@@ -25,7 +25,7 @@ from pydantic import JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._command_tools import HandTools
-from heinzel.modules.heinzel._data_journal import READ, note_read
+from heinzel.modules.heinzel._data_journal import READ, note_heard
 from heinzel.modules.heinzel._dream_heard import learned
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._message_names import YOU
@@ -241,11 +241,13 @@ class NoteTools(ThingTools):
         kinds = {str(each.data.get("kind")) for each in events if each.kind == READ and each.turn == self._turn}
         return sorted(kinds) or ["heard"]
 
-    def _heard_private(self) -> None:
+    def _heard_private(self, kinds: Sequence[str] = ()) -> None:
+        """Mark the turn for what may repeat private data; `kinds`: what whoever wrote it had read, as far as known."""
+        connector = "place" in kinds
         if self._rights is not None:
-            self._rights.note_read("heard")
+            self._rights.note_read("place" if connector else "heard")
         elif self._turn:
-            note_read(self._journal.crud.repository, self._session, self._turn, "heard")
+            note_heard(self._journal.crud.repository, self._session, self._turn, connector=connector)
 
     def _refuses(self, mark: NoteMark) -> str:
         if mark.private and not self._hears_all:

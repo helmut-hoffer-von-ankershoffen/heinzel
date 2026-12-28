@@ -380,6 +380,12 @@ def test_another_provider_of_servers_has_no_list():
             "macOS doesn't let it read your messages. Allow Heinzelmännchen Full Disk Access.",
             True,
         ),
+        (
+            "PermissionError: [Errno 1] Operation not permitted: '/Users/ada/Library/Calendars/Calendar.sqlitedb'",
+            "macOS doesn't let it read what it needs. Allow Heinzelmännchen Full Disk Access.",
+            True,
+        ),
+        ("listen: Operation not permitted", "Its program ended by itself. It said: listen: Operation not", False),
         ("Starting\n\nNo licence for ada@example.com\n", "Its program ended by itself. It said: No licence for", False),
         ("", "Its program ended by itself.", False),
     ],

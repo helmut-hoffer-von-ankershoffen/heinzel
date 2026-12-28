@@ -28,12 +28,21 @@ from pydantic import BeforeValidator, ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
-from heinzel.modules.heinzel._data_journal import note_read, note_stranger
+from heinzel.modules.heinzel._data_journal import note_heard, note_stranger
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._message_journal import MessageFacts, MessageJournal, Written
 from heinzel.modules.heinzel._message_models import A_TURN, MAX_TEXT, STEPS, WAIT, Address, HeinzelMessage
 from heinzel.modules.heinzel._message_names import Names, and_so_on
-from heinzel.modules.heinzel._message_told import before_it, heard_outside, mark_of, may_read, row, told, when
+from heinzel.modules.heinzel._message_told import (
+    before_it,
+    from_a_connector,
+    heard_outside,
+    mark_of,
+    may_read,
+    row,
+    told,
+    when,
+)
 from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._said_language import called, named, say
 from heinzel.modules.heinzel._session_models import RequestId
@@ -512,10 +521,11 @@ class TalkTools(JobTools):
             else:  # a turn that may read nothing: its answer may repeat it all the same
                 note_stranger(repository, self._session, turn, "heinzel")
         if any(each.mark is not None for each in messages):
+            connector = any(from_a_connector(each) for each in messages)
             if rights is not None:
-                rights.note_read("heard")
+                rights.note_read("place" if connector else "heard")
             else:
-                note_read(repository, self._session, turn, "heard")
+                note_heard(repository, self._session, turn, connector=connector)
 
     # Reading what was said --------------------------------------------------------------------------------------------
 

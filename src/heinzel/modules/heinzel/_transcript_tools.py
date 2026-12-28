@@ -35,6 +35,7 @@ from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._transcript import Line, Term, Transcript
 from heinzel.modules.heinzel._transcript_messages import messages_of
 from heinzel.modules.heinzel._turn_talk import moment_said
+from heinzel.services.session._data_heard import note_place
 from heinzel.services.session._data_heard import note_stranger as tell_rights
 from heinzel.spec._model import BaseModel
 
@@ -258,7 +259,10 @@ class TranscriptTools:
         private: list[DataRead] = list(dict.fromkeys(kind for line in shown for kind in line.private))
         if private and self._rights is not None:
             for kind in private:
-                self._rights.note_read(kind)
+                if kind != "place":  # which one it was stands beside it
+                    self._rights.note_read(kind)
+            for place in dict.fromkeys(place for line in shown for place in line.places):
+                note_place(self._rights, place)
         if private or any(line.stranger for line in shown) or (shown and not one.own):
             self._heard()
         if any(line.stranger for line in shown) or (shown and not one.own):

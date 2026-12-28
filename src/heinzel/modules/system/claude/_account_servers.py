@@ -75,7 +75,7 @@ class AccountServers:
         if connector is None or not connector.tools:
             return None
         told = self._lists.get(shape)
-        stands = (account.taken, told, shape)
+        stands = (account, told, shape)
         with self._lock:
             made = self._made.get(server.id)
             if made is not None and made[0] == stands:

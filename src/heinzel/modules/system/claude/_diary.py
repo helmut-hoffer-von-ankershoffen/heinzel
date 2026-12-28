@@ -25,7 +25,12 @@ _CLAUDE = re.compile(
     r"|Sign in to Claude|Update Claude Code|Your organization does not allow"
 )
 """What hz says itself about the person's Claude account; it stands as it is."""
-_LOCKED = re.compile(r"full disk access|authorization denied|operation not permitted", re.IGNORECASE)
+_LOCKED = re.compile(
+    r"full disk access|authorization denied"
+    r"|^(?=.*operation not permitted)(?=.*(?:\b(?:Library|Documents|Desktop|Downloads)/|\.(?:db|sqlite\w*)\b))",
+    re.IGNORECASE | re.MULTILINE,
+)
+"""macOS keeps a program from a file; "Operation not permitted" alone is also said of a port or another program."""
 _MESSAGES = re.compile(r"chat\.db|Library/Messages|imessage", re.IGNORECASE)
 NO_MESSAGES = "macOS doesn't let it read your messages. Allow Heinzelmännchen Full Disk Access."
 NO_FILES = "macOS doesn't let it read what it needs. Allow Heinzelmännchen Full Disk Access."

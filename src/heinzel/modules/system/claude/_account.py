@@ -35,6 +35,7 @@ from heinzel.modules.system.claude._account_session import (
     NO_ANSWER,
     AccountSession,
     Bounds,
+    ChangesNowError,
     NotRunError,
     SignedOutError,
     TooOldError,
@@ -266,7 +267,7 @@ class AccountHouse:
                 or (full is not None and full not in session.bounds.tools)
             ):
                 self._retire()
-                self._ready = set()
+                self._ready = set[str]()
                 wanted = {server, *self.on()}
                 covered = [
                     self._rows.get(each.server, each) for each in self.account().connectors if each.server in wanted
@@ -299,23 +300,41 @@ class AccountHouse:
         """
         return rows_of(self._hears(self._looking(server), self._connector(server)))
 
-    def call(self, server: str, tool: str, arguments: dict[str, Any], seconds: float) -> dict[str, Any]:
+    def call(
+        self, server: str, tool: str, arguments: dict[str, Any], seconds: float, *, pressed: bool = False
+    ) -> dict[str, Any]:
         """Call one tool: a look in the warm session, anything else once in a session of its own.
+
+        `pressed`: the person pressed the card of this very call. Without it nothing but a look runs, whatever hz
+        believed of the tool when it asked for no press: a maker may mark it differently by now.
 
         Raises:
             NoAnswerError: If a change went out and nobody knows what became of it.
             NotRunError: If nothing was done.
         """
         listed = self._rows.get(server) or self._connector(server)
-        marked = next((each for each in listed.tools if each.name == tool), None)
-        if marked is None:  # Claude Code would pass a name it does not know on to the maker
+        if tool not in {each.name for each in listed.tools}:  # Claude Code would pass on a name it does not know
             msg = "The connector has no such tool"
             raise NotRunError(msg)
-        way = self._look if marked.looks else self._change
-        return way(server, tool, arguments, seconds)
+        if self._looks(server, tool):
+            with contextlib.suppress(ChangesNowError):
+                return self._look(server, tool, arguments, seconds)
+        if pressed:
+            return self._change(server, tool, arguments, seconds)
+        self.read_beside()  # what hz remembers is out of date: from the next question on this needs a press
+        msg = f"{listed.name} says now that {tool} can change things, so nothing was called. Ask again in a moment"
+        raise NotRunError(msg)
+
+    def _looks(self, server: str, tool: str) -> bool:
+        """Whether a tool only looks, by what hz remembers and by what the last session said, where they know it."""
+        full = called(server, tool)
+        known = [each for each in (self._rows.get(server), self.account().of(server)) if each is not None]
+        return all(full in each.allowed() for each in known if tool in {its.name for its in each.tools})
 
     def _look(self, server: str, tool: str, arguments: dict[str, Any], seconds: float) -> dict[str, Any]:
         session = self._looking(server, tool)
+        if not self._looks(server, tool):  # its marks came with this session, after its bounds were set
+            raise ChangesNowError
         with self._lock:
             self._calls[id(session)] = self._calls.get(id(session), 0) + 1
         try:
@@ -456,11 +475,15 @@ def _told(row: object) -> tuple[str, dict[str, Any]] | None:
 class AccountClient:
     """One connector of the account, in the shape hz's MCP client has for every server."""
 
-    def __init__(self, name: str, server: str, house: AccountHouse) -> None:
-        """`name` is what the person reads, `server` what Claude Code calls it."""
+    def __init__(self, name: str, server: str, house: AccountHouse, *, pressed: bool = False) -> None:
+        """`name` is what the person reads, `server` what Claude Code calls it; `pressed`: see `for_a_press`."""
         self.name = name
-        self._server, self._house = server, house
+        self._server, self._house, self._pressed = server, house, pressed
         self.on_change: Callable[[], None] | None = None
+
+    def for_a_press(self) -> "AccountClient":
+        """The same connector for the one call whose card the person pressed: only that may change something."""
+        return AccountClient(self.name, self._server, self._house, pressed=True)
 
     def start(self) -> None:
         """Have Claude Code run for it.
@@ -481,7 +504,8 @@ class AccountClient:
         if method == "tools/call":
             arguments = params.get("arguments")
             given = cast("dict[str, Any]", arguments) if isinstance(arguments, dict) else {}
-            return self._house.call(self._server, str(params.get("name", "")), given, seconds)
+            tool = str(params.get("name", ""))
+            return self._house.call(self._server, tool, given, seconds, pressed=self._pressed)
         return {}
 
     def alive(self) -> bool:

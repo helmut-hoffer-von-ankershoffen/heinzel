@@ -22,6 +22,7 @@ from pydantic import JsonValue
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._crew import Crew
 from heinzel.modules.heinzel._crew_tools import About, Whom, elsewhere, looking
+from heinzel.modules.heinzel._data_journal import of_a_connector
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NOT_IN_A_RUN, or_none
 from heinzel.modules.heinzel._skill_tools import RunSkillTools
@@ -43,11 +44,16 @@ class OwnRunTools(RunSkillTools):
         turn = TodoTurn(
             self._session,
             by=lambda: NoteBy(heinzel=self._session, name=name, turn=self._turn or ""),
-            mark=lambda: NoteMark(private=sorted(self.unread.read()), strangers=self._heard_a_stranger()),
+            mark=lambda: NoteMark(private=self._has_read_by_now(), strangers=self._heard_a_stranger()),
             hears=lambda _mark: self.heard(),
             refuses=lambda mark: NOT_IN_A_RUN if mark.private else "",
         )
         return or_none(lambda: TodoTool(kernel, turn))
+
+    def _has_read_by_now(self) -> list[str]:
+        """The kinds of private data in this turn, and `place` for a connector of the person's Claude account."""
+        asked = of_a_connector(self._journal.crud.repository.control_read(self._session).events, self._turn or "")
+        return sorted([*self.unread.read(), *(["place"] if asked else [])])
 
     @override
     def notes_for(self, said: str) -> str:

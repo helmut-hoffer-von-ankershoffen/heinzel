@@ -43,7 +43,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pydantic import JsonValue
 
@@ -254,8 +254,13 @@ class FoundConnections(FoundHere):
         server, _ = self._entry(namespace)
         return self._problems.get(server.id) if server is not None else None
 
-    def call(self, server: str, tool: str, arguments: dict[str, Any], *, same: Seal | None = None) -> str:
+    def call(
+        self, server: str, tool: str, arguments: dict[str, Any], *, same: Seal | None = None, pressed: bool = False
+    ) -> str:
         """Call `tool` of the switched-on server `server`, starting it if it is not running.
+
+        `pressed`: the person pressed the card of this call. A connector of their Claude account changes nothing
+        without it, also when its tool only looked the last time hz read the list.
 
         What is compared with `same` is the entry this very connection was made from, not one read before or after.
         The tool it names an offer of is called only while this very connection offers just that.
@@ -291,7 +296,8 @@ class FoundConnections(FoundHere):
         with self._lock:
             connection.calls, connection.used = connection.calls + 1, self._clock()
         try:
-            text = call_tool(client, tool, arguments, connection.keys)
+            asked = cast("AccountClient", client).for_a_press() if pressed and connection.connector else client
+            text = call_tool(asked, tool, arguments, connection.keys)
         except HeinzelError as exc:
             self._failed(found, connection, client, exc)
             raise

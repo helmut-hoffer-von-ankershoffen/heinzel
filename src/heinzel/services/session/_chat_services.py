@@ -254,8 +254,13 @@ class FoundMcpServers:
     def stop_all(self) -> None:
         """Stop every server this process runs, as before it is replaced by another one."""
 
-    def call(self, server: str, tool: str, arguments: dict[str, Any], *, same: "Seal | None" = None) -> str:
+    def call(
+        self, server: str, tool: str, arguments: dict[str, Any], *, same: "Seal | None" = None, pressed: bool = False
+    ) -> str:
         """Call `tool` of the server `server` and return its text, which is untrusted data.
+
+        `pressed`: the person pressed the card of this very call. Only a connector of their Claude account is told,
+        and without it that one runs nothing but a look (ADR 0216).
 
         With `same`, a key and a stamp, only the very program or address the stamp stands for is called; and with an
         offer in it only the very tool that was offered, while its server marks it as one that only looks.

@@ -3,7 +3,8 @@
 `put(home, ...)` lays it at `~/.local/bin/claude` of a home. What it says stands in `~/.fake-claude.json`; every start,
 call and turn is one line of `~/.fake-claude.jsonl`. It allows only the tools and hosts its settings file names, as the
 real one does. A tool called `slow` never answers, `gone` ends the program in the middle of the call, `fail` answers
-that it did not work, `policy` is one the organization forbids.
+that it did not work, `policy` is one the organization forbids, `lost` ends in an error of Claude Code's after the call
+went out, whose words name an organization.
 """
 
 import fnmatch
@@ -87,6 +88,8 @@ class _Program:
             time.sleep(3600)
         if tools[name] == "gone":
             sys.exit(3)
+        if tools[name] == "lost":
+            return "MCP error -32001: Request timed out for organization acme"
         return {"content": [{"type": "text", "text": f"{tools[name]} says"}], "isError": tools[name] == "fail"}
 
     def turn(self, text: str) -> None:

@@ -98,17 +98,42 @@ def note_stranger(repository: SessionRepository, session: str, turn: str, where:
 
 
 def read_in(events: Iterable[SessionEvent], turns: frozenset[str]) -> tuple[frozenset[str], bool]:
-    """What the answers of `turns` may repeat: the connectors it came from, and whether there is anything else."""
+    """What the answers of `turns` may repeat: the connectors it came from, and whether there is anything else.
+
+    A connector nobody can name any more is the empty name.
+    """
     places, other = set[str](), False
     for event in events:
         if event.kind != READ or event.turn not in turns:
             continue
-        place = event.data.get("place")
-        if event.data.get("kind") == "place" and isinstance(place, str) and place:
-            places.add(place)
-        else:  # also one that names no place hz can read
+        if event.data.get("kind") == "place":
+            places.add(place_in(event))
+        else:
             other = True
     return frozenset(places), other
+
+
+def place_in(event: SessionEvent) -> str:
+    """The connector a record of a read names; empty when it names none."""
+    place = event.data.get("place")
+    return place if isinstance(place, str) else ""
+
+
+def of_a_connector(events: Iterable[SessionEvent], turn: str | None = None) -> bool:
+    """Whether `turn`, or any, read or heard what a connector of the person's Claude account answered (ADR 0216)."""
+    return any(
+        event.kind == READ and event.data.get("kind") == "place" and (turn is None or event.turn == turn)
+        for event in events
+    )
+
+
+def note_heard(repository: SessionRepository, session: str, turn: str, *, connector: bool = False) -> None:
+    """Record for a turn without rights that it heard what may repeat private data; `connector`: also a connector's.
+
+    What says no more than that it is private may be a connector's as soon as one has answered this Heinzel.
+    """
+    known = connector or of_a_connector(repository.control_read(session).events)
+    note_read(repository, session, turn, "place" if known else "heard")
 
 
 def note_read(repository: SessionRepository, session: str, turn: str, what: DataRead, place: str = "") -> None:

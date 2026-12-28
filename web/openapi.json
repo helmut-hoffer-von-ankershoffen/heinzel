@@ -20888,6 +20888,12 @@
             "description": "The company whose AI has seen that data. A Heinzel whose AI is another one's does not get the text. Null when hz can't tell; then none gets it.",
             "title": "Company"
           },
+          "connector": {
+            "default": false,
+            "description": "Whether a connector of your Claude account answered some of it: then no other server hears the words without a press of yours.",
+            "title": "Connector",
+            "type": "boolean"
+          },
           "kinds": {
             "description": "What had been read; empty when hz can't tell the kinds.",
             "items": {

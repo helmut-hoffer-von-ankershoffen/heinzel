@@ -117,13 +117,17 @@ has done the work already. hz asks their own Claude Code, unchanged and signed i
     plain line says so.
 18. **What hz remembers** is one private file: name, host, digest of the address, whether it works, and the names of the
     tools with their makers' marks. It is read when the person opens the list, every five minutes at most, and once a day.
-19. **Off until the person says yes**: one press for all that work, or one switch each.
+19. **Off until the person says yes**: one press for all that work, or one switch each. The yes is for the address of a
+    place, not for the account behind it. Whoever signs in to Claude with another account finds the same places on, with
+    what is in that account.
 20. **What a session may do is fixed before it starts**, in a private settings file that is gone with it: only the hosts of
     the places that are on, and only their tools that are marked as reading. One session stays warm for the looks and ends
     when no Heinzel has used it for a while. Claude Code refuses everything else, and hz refuses a name that is not on the
     list before it asks.
-21. **A change** waits on a card. The press starts a session of its own that may call that one tool, once. It is never sent
-    again, also when no answer came back.
+21. **A change** waits on a card. Only the press starts a session of its own that may call that one tool, once. It is never
+    sent again, also when no answer came back, and then nobody says that it failed. Whether a tool needs a card hz knows
+    from its list, which can be a day old. If the session says by then that the tool can change things, nothing is called,
+    the list is read again, and from the next question on the tool waits on a card.
 22. **What a tool is for** Claude Code tells only its model. Google's six tell everybody, so hz asks them. Any other is
     written down once by a small model in the person's Claude plan, which hears only the tools' names, when a Heinzel's
     search finds the tool, two at a time. Until then the search goes by the place, the tool's name and hz's own line. What
@@ -131,7 +135,10 @@ has done the work already. hz asks their own Claude Code, unchanged and signed i
 23. **What such a place answers is private**, except from PubMed, bioRxiv, ChEMBL, Clinical Trials, the Anthropic Economic
     Index, Audible and Booking.com. From then on a look at another server waits on a card in the chat and is refused in a
     job; the same place may be asked again. What hz's own connectors read goes to no connector of the account without that
-    press either. A failed look counts, for its error may tell something.
+    press either. A failed look counts, for its error may tell something. The rule goes along when the answer comes back
+    another way: out of what was said before, by a helper, in a message or a report of another Heinzel, or in a note. Where
+    the way does not tell which place it was, every other place waits. Once a place has answered a Heinzel, a widget, a
+    command's output or a file written after a stranger's words counts as its answer, too, for hz can't tell them apart.
 24. **One row for each address.** Where hz reaches a place itself, because it is open or the person signed in with hz, it
     does. hz itself and what Codex sets up for itself are no connectors.
 
@@ -160,6 +167,8 @@ apps from sending requests through a person's Claude plan.
   That is the one exception to "no server hears of it that the person has not switched on".
 - Bad: what a Heinzel looks up there passes through Anthropic, also when the Heinzel's own AI is another company's.
 - Bad: the first use of a tool takes ten to fifteen seconds longer, while its form is written down.
+- Bad: a file the Heinzel gets from its person carries no such mark. If they put a place's answer into one and give it
+  back, a look at another server that is not of the account does not wait.
 - Bad: the control protocol is Claude Code's own and may change; then the line is "Update Claude Code".
 - Good: alphaXiv, Brevo and Zapier become usable with one press, and so does every server that lets an app
   register itself.

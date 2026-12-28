@@ -36,6 +36,8 @@ class Written:
     row: "dict[str, Any]"
     private: bool = False
     strangers: bool = False
+    connector: bool = False
+    """Whether what it repeats may be a connector's of the person's Claude account."""
 
 
 def mood_of(crud: "SessionCrud", session: str) -> str:
@@ -82,7 +84,8 @@ def written(  # noqa: PLR0913 - whose, for whom, when, and what this turn may he
             words = LEFT_OUT if each.words is None else each.words[:_WORDS]
             marked = each.words is not None and each.private
             row = {"wrote_to": ", ".join(each.to), "words": words}
-            rows.append(Written(each.at, row, private=marked, strangers=each.strangers and each.words is not None))
+            told_all = each.words is not None
+            rows.append(Written(each.at, row, marked, each.strangers and told_all, each.connector and told_all))
     except (HeinzelError, OSError, ValueError):
         rows.append(Written(since, {"messages": _UNREAD}))
     if who[0]:

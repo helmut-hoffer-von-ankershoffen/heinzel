@@ -18,6 +18,7 @@ from heinzel.kernel import FOUND_MODULE, FoundMcpServers, redact_emails, untrust
 from heinzel.modules.system.runner.chat._models import ChatAction
 from heinzel.modules.system.runner.chat._unsure import unsure
 from heinzel.services.core._logging import log_event
+from heinzel.services.session._chat_services import ACCOUNT_SERVER
 from heinzel.services.session._chat_writes import write_log
 from heinzel.spec._outcomes import SaidNo, nobody_knows
 from heinzel.spec._run_changes import Seal
@@ -39,6 +40,8 @@ def called(
     # The very program it was prepared for, also when another one takes the name at this moment.
     sealed: dict[str, Any] = {"same": Seal(write_log(kernel).salt(), found.stamp)} if found.stamp else {}
     server = found.module.removeprefix(FOUND_MODULE)
+    if server.startswith(ACCOUNT_SERVER):  # an hz from before, still in memory, has none and knows no such word
+        sealed["pressed"] = True
     try:
         value = kernel.resolve(FoundMcpServers).call(server, found.operation, dict(found.arguments), **sealed)
         # Cut before it is wrapped, so the end of the untrusted block is never cut off.

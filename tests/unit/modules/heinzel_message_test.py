@@ -22,7 +22,13 @@ from heinzel.modules.heinzel import _message_tools, _message_wakes
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_tools import NEW
-from heinzel.modules.heinzel._data_journal import note_read, note_stranger, turns_that_heard_a_stranger, turns_that_read
+from heinzel.modules.heinzel._data_journal import (
+    note_read,
+    note_stranger,
+    of_a_connector,
+    turns_that_heard_a_stranger,
+    turns_that_read,
+)
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, JobWhen
 from heinzel.modules.heinzel._job_runs import JobRuns
@@ -841,6 +847,18 @@ def test_private_words_reach_one_whose_ai_has_them_already(crew, monkeypatch):
     crew.wakes.look([crew.ids["Nele"]])
     crew.settle()
     assert "The clinic wrote." in next(heard.prompt for name, heard in crew.heard if name == "Nele")
+    assert not of_a_connector(crew.crud.repository.control_read(crew.ids["Nele"]).events)
+
+
+def test_what_a_connector_answered_stays_marked_as_that_for_the_one_that_is_told(crew, monkeypatch):
+    crew.make("Nele")
+    monkeypatch.setattr(_message_wakes.MessageWakes, "company", lambda *_: "Another")
+    mark = Mark(company="Another", connector=True)
+    crew.write("Helmi", "Nele", "The clinic wrote.", own_word=True, outside=True, mark=mark)
+    crew.minds = {"Nele": lambda _: "I read it."}
+    crew.wakes.look([crew.ids["Nele"]])
+    crew.settle()
+    assert of_a_connector(crew.crud.repository.control_read(crew.ids["Nele"]).events)
 
 
 def _no_ai(_session: str) -> None:

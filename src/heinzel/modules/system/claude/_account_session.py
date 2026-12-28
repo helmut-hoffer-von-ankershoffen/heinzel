@@ -60,6 +60,10 @@ class NotRunError(McpClientError):
     """Claude Code says that the call never went out."""
 
 
+class ChangesNowError(NotRunError):
+    """The session that was started for a look says that the tool does more than that."""
+
+
 class SignedOutError(McpClientError):
     """Nobody is signed in to Claude here."""
 
@@ -164,11 +168,11 @@ class AccountSession(StdioClient):
     def _refused(self, answer: dict[str, Any]) -> McpClientError:
         """What an error means, in hz's words; Claude Code's own may repeat what a connector said."""
         said = str(cast("dict[str, Any]", answer["error"]).get("said", ""))
+        if not said.startswith(_NOT_RUN):  # it may have gone out, whatever else the words are about
+            return NoAnswerError("Claude could not finish it")
         if _POLICY.search(said):
             return NotRunError(FORBIDDEN)
-        if said.startswith(_NOT_RUN):
-            return NotRunError("Claude did not run it: it is not connected there, or not allowed")
-        return NoAnswerError("Claude could not finish it")
+        return NotRunError("Claude did not run it: it is not connected there, or not allowed")
 
     @override
     def _too_late(self, ident: int, method: str, seconds: float) -> str:
@@ -249,6 +253,7 @@ __all__ = [
     "UPDATE",
     "AccountSession",
     "Bounds",
+    "ChangesNowError",
     "NotRunError",
     "SignedOutError",
     "TooOldError",

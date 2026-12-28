@@ -20793,6 +20793,12 @@ export interface components {
              */
             company?: string | null;
             /**
+             * Connector
+             * @description Whether a connector of your Claude account answered some of it: then no other server hears the words without a press of yours.
+             * @default false
+             */
+            connector: boolean;
+            /**
              * Kinds
              * @description What had been read; empty when hz can't tell the kinds.
              */

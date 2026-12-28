@@ -1,15 +1,36 @@
 """What a connector of the Claude account answers stays with the person; no other place hears it (ADR 0216)."""
 
 import asyncio
+import hashlib
 from dataclasses import replace
+from datetime import datetime
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
 
 from heinzel import HeinzelError
 from heinzel.kernel.session._chat_services import FoundMcpServers, FoundMcpTool
-from heinzel.modules.heinzel._data_journal import turns_that_read
+from heinzel.modules.heinzel import _helper_record
+from heinzel.modules.heinzel._crew import Crew, Heard
+from heinzel.modules.heinzel._crew_tools import CrewTools
+from heinzel.modules.heinzel._data_journal import note_heard, of_a_connector, read_in, turns_that_read
+from heinzel.modules.heinzel._go_on import know_again
+from heinzel.modules.heinzel._helper_run import Asked, Caller
+from heinzel.modules.heinzel._helper_tools import Helpers
+from heinzel.modules.heinzel._helpers import _Work
+from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._message_models import Mark
+from heinzel.modules.heinzel._message_told import mark_of
+from heinzel.modules.heinzel._message_tools import TalkTools
+from heinzel.modules.heinzel._note_kit import NoteKit
+from heinzel.modules.heinzel._note_models import NoteMark
+from heinzel.modules.heinzel._note_tools import NoteTools
+from heinzel.modules.heinzel._session_bodies import immutable_body
+from heinzel.modules.heinzel._session_models import SessionMessage
 from heinzel.modules.heinzel._tool_search import CANT_TELL, Searchable, ToolIndex, places_of
+from heinzel.modules.heinzel._transcript import forget
+from heinzel.modules.heinzel._transcript_tools import TranscriptTools
 from heinzel.services.session._data_guard import KEPT_IN
 from tests.unit.modules.heinzel_data_rights_test import Chat, chat, during, kernel, person, ran  # noqa: F401 - its fixtures
 
@@ -115,6 +136,164 @@ def test_the_next_question_knows_which_place_the_answer_came_from(chat, servers)
         assert asks(turn, "mcp__Notes__find").startswith("Not run")
         chat.end(turn.turn)
         before = turn
+
+
+# The same answer by another way --------------------------------------------------------------------------------------
+
+LETTER = "Your mail says: Dear Pip, the code is 4711."
+
+
+def another(chat) -> Chat:  # noqa: F811
+    """The chat of another Heinzel of the same person."""
+    other = Chat(chat.kernel, chat.user)
+    other.session = other.crud.new_chat("create-another", "Nele").session_id
+    return other
+
+
+def with_a_letter(chat) -> str:  # noqa: F811
+    """A turn in which Mail answered, and its reply as the journal keeps it."""
+    begun = chat.begin("hello")
+    turn = begun.turn
+    asks(begun, "mcp__Mail__find")
+    ident = f"reply-{hashlib.sha256(turn.encode()).hexdigest()}"
+    now = datetime.now().astimezone()
+    said = SessionMessage(id=ident, seq=1, turn_id=turn, role="assistant", text=LETTER, at=now)
+    with chat.crud.repository.control_writer(chat.session) as writer:
+        body = immutable_body(writer, "reply", said.model_dump(mode="json"), control=True).model_dump(mode="json")
+        writer.append("message.replied", key=turn, turn=turn, data={"message_id": ident, **body})
+    return str(turn)
+
+
+def waits_elsewhere(turn) -> bool:
+    """Whether a look at a server that is not of the account waits for a press, as at any connector but Mail."""
+    assert asks(turn, "mcp__Notes__find", q="4711").startswith("Not run")
+    return asks(turn, "mcp__Town__find", q="4711").startswith("Not run")
+
+
+@pytest.mark.parametrize("tool", ["transcript_search", "transcript_read"])
+def test_an_answer_that_is_looked_up_in_what_was_said_still_waits_and_knows_its_place(chat, servers, tool):  # noqa: F811
+    forget()
+    with_a_letter(chat)
+    turn = chat.begin("second")
+    tools = TranscriptTools(chat.crud, chat.session, turn=turn.turn, rights=turn.rights)
+    found = tools.dispatch("transcript_search", {"words": ["4711"]})
+    if tool == "transcript_read":
+        turn = chat.begin("third")
+        place = next(word for word in found.split() if word[0] == "p" and word[1:].isdecimal())
+        tools = TranscriptTools(chat.crud, chat.session, turn=turn.turn, rights=turn.rights)
+        found = tools.dispatch(tool, {"place": place})
+    assert "4711" in found
+    assert waits_elsewhere(turn)
+    assert "Dear Pip" in asks(turn, "mcp__Mail__find")
+
+
+def helper_of(chat, turn, ident: str) -> _Work:  # noqa: F811
+    talk = SimpleNamespace(_crud=chat.crud, current=chat.user)
+    caller = Caller(talk, chat.kernel, chat.session, turn.turn, turn.rights, lambda: None)
+    return _Work(caller, Asked(ident, "Look at my mail"), wait=False, begun=Event(), over=Event())
+
+
+@pytest.mark.parametrize("who", ["the helper", "its Heinzel before"])
+def test_what_a_helper_that_went_on_found_still_waits(chat, servers, who):  # noqa: F811
+    turn = chat.begin("hello")
+    if who == "its Heinzel before":
+        asks(turn, "mcp__Mail__find")
+    rights = helper_of(chat, turn, "h1")._own_rights()
+    if who == "the helper":
+        rights.note_place("Mail")
+    assert rights.read_elsewhere("Town", only_places=True)
+    with chat.crud.repository.control_writer(chat.session) as writer:
+        data = {"id": "h1", "name": "Look", "task": "Look at my mail", "wait": False}
+        writer.append(_helper_record.STARTED, key="h1", turn=turn.turn, data=data)
+    _helper_record.end(
+        chat.crud.repository, chat.session, "h1", "done", "Done.", answer=LETTER, private=rights.has_read()
+    )
+    after = chat.begin("second")
+    assert "4711" in Helpers(helper_of(chat, after, "h2").caller).heard()
+    assert waits_elsewhere(after)
+
+
+def test_what_another_heinzel_wrote_after_it_still_waits(chat, servers):  # noqa: F811
+    before = with_a_letter(chat)
+    mark = mark_of(chat.events, before, "Made-up", read=True)
+    assert mark == Mark(company="Made-up", connector=True)
+    other = another(chat)  # the one that reads it, whose own record says nothing of a connector
+    turn = other.begin("hello")
+    tools = TalkTools(other.crud, other.session, None, turn=turn.turn, rights=turn.rights)
+    tools._note([SimpleNamespace(chain=SimpleNamespace(outside=False), mark=mark)])
+    assert waits_elsewhere(turn)
+    note_heard(other.crud.repository, other.session, "unwatched", connector=True)
+    assert read_in(other.events, frozenset({"unwatched"})) == (frozenset({""}), False)
+
+
+def test_a_mark_tells_an_older_hz_nothing_new_unless_there_is_something(chat, servers):  # noqa: F811
+    assert "connector" not in Mark(company="Made-up").model_dump(mode="json")
+    assert Mark.model_validate(Mark(connector=True).model_dump(mode="json")).connector
+
+
+def test_a_note_that_was_written_after_it_still_waits(chat, servers):  # noqa: F811
+    writer = with_a_letter(chat)
+    wrote = SimpleNamespace(
+        _read_data=lambda: True, _journal=JobJournal(chat.crud), _session=chat.session, _turn=writer
+    )
+    mark = NoteMark(private=NoteTools._kinds(wrote))
+    assert mark.private == ["place"]
+    other = another(chat)
+    turn = other.begin("hello")
+    reader = SimpleNamespace(_rights=turn.rights)
+    hears = SimpleNamespace(refuses=lambda _: "", heard_private=lambda kinds: NoteTools._heard_private(reader, kinds))
+    NoteKit._hear(SimpleNamespace(turn=hears), mark, "The code")
+    assert waits_elsewhere(turn)
+
+
+def test_what_is_told_of_another_heinzel_that_read_there_still_waits(chat, servers):  # noqa: F811
+    with_a_letter(chat)
+    one = SimpleNamespace(events=chat.events)
+    heard = Crew._connected(one, Heard({}, private=True))
+    assert heard.connector
+    assert not Crew._connected(one, Heard({})).connector  # nothing in it was written after a read
+    turn = another(chat).begin("hello")
+    hears = SimpleNamespace(
+        _heard_private=lambda kinds=(): NoteTools._heard_private(SimpleNamespace(_rights=turn.rights), kinds)
+    )
+    CrewTools._marked(hears, heard)
+    assert waits_elsewhere(turn)
+
+
+@pytest.mark.parametrize("again", ["heard", "drafts", "a file", "taken up"])
+def test_what_says_only_that_it_is_private_counts_as_a_connector_s_once_one_has_answered(chat, servers, again):  # noqa: F811
+    before = with_a_letter(chat)
+    turn = (
+        chat.begin("second") if again != "taken up" else SimpleNamespace(rights=chat.begin("hello", say=False).rights)
+    )
+    if again == "taken up":  # the same turn goes on after a break, and knows the place by its name
+        know_again(turn.rights, chat.events, before)
+        assert not turn.rights.read_elsewhere("Mail")
+        assert turn.rights.read_elsewhere("Town", only_places=True)
+        return
+    turn.rights.note_stranger("command") if again == "a file" else turn.rights.note_read(again)
+    assert not turn.rights.reads_now() or again == "a file"
+    assert waits_elsewhere(turn)
+
+
+def test_without_a_connector_s_answer_all_of_that_is_as_before(chat, servers):  # noqa: F811
+    turn = chat.begin("hello")
+    turn.rights.note_read("heard")
+    turn.rights.note_stranger("command")
+    assert not of_a_connector(chat.events)
+    assert "Dear Pip" in asks(turn, "mcp__Town__find")
+    assert asks(turn, "mcp__Mail__find").startswith("Not run")
+
+
+def test_what_surely_came_from_hzs_own_connectors_is_not_taken_for_one_of_the_account(chat, servers):  # noqa: F811
+    calendar = chat.begin("hello")
+    calendar.rights.note_read("calendar")
+    chat.end(calendar.turn)
+    asks(mail := chat.begin("second"), "mcp__Mail__find")
+    chat.end(mail.turn)
+    turn = chat.begin("third")
+    turn.rights.heard(frozenset({calendar.turn}))
+    assert "Dear Pip" in asks(turn, "mcp__Town__find")
 
 
 def test_where_nobody_watches_another_place_is_refused_and_the_same_one_is_not(chat, servers):  # noqa: F811
