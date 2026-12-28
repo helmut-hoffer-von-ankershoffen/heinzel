@@ -235,7 +235,8 @@ it("says of a file from outside what it is, and has nothing to compare", async (
   expect(await screen.findByText("AGENTS.md came from outside. It counts once you say yes.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Read it" }));
   expect(await screen.findByText("Use tabs.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Yes, AGENTS.md counts" })).toBeInTheDocument();
+  const reading = within(screen.getByRole("region", { name: "AGENTS.md" }));
+  expect(reading.getByRole("button", { name: "Yes, AGENTS.md counts" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "See what changed" })).not.toBeInTheDocument();
 });
 
