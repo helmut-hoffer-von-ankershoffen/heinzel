@@ -7,7 +7,13 @@ import { GivenFolders } from "./GivenFolders";
 
 const session = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const garden = { path: "/Users/mira/Documents/Garden", name: "Garden", change: false, why: "", history: false };
-const letters = { path: "/Users/mira/Letters", name: "Letters", change: true, why: "It is no longer there.", history: false };
+const letters = {
+  path: "/Users/mira/Letters",
+  name: "Letters",
+  change: true,
+  why: "It is no longer there.",
+  history: false,
+};
 
 function shown(folders: (typeof garden)[] | null) {
   let now = folders ?? [];
