@@ -275,7 +275,7 @@ def test_no_command_gets_a_session_for_a_picture_of_a_page_also_not_one_that_lef
         assert space.run(f"python3 ask.py '{place}' {OPEN}", network=network) == (0, "")
         until = time.monotonic() + scaled(20)
         while not (space.files / "said.txt").exists() and time.monotonic() < until:
-            time.sleep(0.05)
+            time.sleep(scaled(0.05))
         assert (space.files / "said.txt").read_text() == "PermissionError"
         assert asked == [OPEN]
     finally:
