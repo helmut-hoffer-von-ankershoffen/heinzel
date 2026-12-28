@@ -39,6 +39,7 @@ import time
 from collections.abc import Callable, Collection, Generator, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, NamedTuple
 
@@ -190,7 +191,8 @@ class Commands:
     @property
     def places(self) -> Places:
         """Where a command of this Heinzel may begin."""
-        return Places(self._kernel.settings, self._crud, self._session, self.files())
+        given = partial(folders_of, self._crud, self._session)
+        return Places(self._kernel.settings, self._crud, self._session, self.files(), given)
 
     def record(self, folder: Path | None = None, *, copies: bool = True) -> SpaceRecord:
         """What hz knows of the files in `Files`, or in a folder a person gave; `copies`: not where it only reads."""

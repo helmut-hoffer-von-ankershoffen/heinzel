@@ -15,14 +15,14 @@ __lazy_modules__ = [
 ]
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._command_fence import Openings, toolchains
-from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
+from heinzel.modules.heinzel._given_folders import GivenTo
 from heinzel.modules.heinzel._instruction_place import Place
 from heinzel.modules.heinzel._repository_copy import copies_of, copy_at
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
@@ -41,6 +41,8 @@ class Places:
     session: str
     files: Path
     """The shared files, by their real place."""
+    given: Callable[[], Iterable[GivenTo]]
+    """What its person gave it; asked only when a command begins in none of the others."""
 
     def leads(self, folder: str) -> tuple[Path, GivenTo | None, str]:
         """Where a command begins, the folder of its person that is in, and what to call it.
@@ -60,7 +62,7 @@ class Places:
             return at, None, NOTES
         if at.is_dir() and (copy := copy_at(self.settings, self.crud, self.session, at)) is not None:
             return at, copy, copy.name
-        given = [each for each in folders_of(self.crud, self.session) if not each.why and at.is_relative_to(each.path)]
+        given = [each for each in self.given() if not each.why and at.is_relative_to(each.path)]
         if not at.is_dir() or not given:
             msg = (
                 f"There is no folder “{folder}” you may use. A command begins in `Files`, in a folder in it that is "
