@@ -3,25 +3,42 @@
 Everything in here is made up.
 """
 
+import threading
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
 
-from heinzel import HeinzelError
-from heinzel.modules.heinzel import _outside_runs
+from heinzel import CurrentUser, HeinzelError
+from heinzel.modules.heinzel import _job_runs, _outside_runs, _search, _search_ways
 from heinzel.modules.heinzel._data_journal import note_read, turns_that_heard_a_stranger
 from heinzel.modules.heinzel._job_limit import keep_use, set_limit
+from heinzel.modules.heinzel._job_models import Access, MayRead
+from heinzel.modules.heinzel._job_place_models import MayTools
+from heinzel.modules.heinzel._job_places import looked_up
 from heinzel.modules.heinzel._outside_ask import wanted_by
 from heinzel.modules.heinzel._outside_runs import OutsideTasks, open_cards, quoted
 from heinzel.modules.heinzel._outside_switch import lets_in
 from heinzel.modules.heinzel._outside_turn import step_words
 from heinzel.modules.heinzel._search import turn_search
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.services.session._outside_crew import checked
 from heinzel.services.session._outside_tasks import Agent
+from heinzel.testing import scaled
+from tests.unit.modules.heinzel_job_cases_test import life
+from tests.unit.modules.heinzel_job_places_test import LIBRARY, library, look
 from tests.unit.modules.heinzel_message_test import job
+from tests.unit.modules.heinzel_outside_places_test import LARCH, Asked
 from tests.unit.modules.heinzel_outside_test import outside  # noqa: F401 - the fixture
+from tests.unit.modules.heinzel_search_test import Web
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+
+
+def settle():
+    """Wait until every task that began is over."""
+    while working := [each for each in threading.enumerate() if each.name == "hz-task"]:
+        working[0].join(scaled(20))
 
 
 def events(outside, name="Birch"):  # noqa: F811 - the fixture
@@ -116,6 +133,64 @@ def test_a_search_asks_nobody_with_what_an_earlier_run_read(holds, read):
     rights = SimpleNamespace(has_read=lambda: False)
     search = turn_search([], SimpleNamespace(), rights, SimpleNamespace(holds_private=lambda: holds))
     assert search.private() is read
+
+
+def test_a_task_searches_the_web_and_the_agent_gets_what_was_found(outside, monkeypatch):  # noqa: F811
+    web = Web()
+    monkeypatch.setattr(_search_ways, "plugin_search", lambda *_: web)
+    monkeypatch.setattr(_search, "TurnSearch", partial(_search.TurnSearch, see=web.see))
+    outside.crew.minds["Birch"] = lambda heard: (
+        ("web_search", {"words": "trains to Bremen"}) if heard.request == 0 else f"I found {web.found[0].address}"
+    )
+    task = outside.done(task="When does the train go?", to="Birch")
+    assert "web_search" in outside.crew.heard[0][1].tools
+    assert web.asked == ["trains to Bremen"]
+    assert web.found[0].address in outside.crew.heard[-1][1].answers[-1]
+    assert [each["what"] for each in task["did"]] == ["Searched the web"]
+    assert (task["state"], web.found[0].address in task["result"]["text"]) == ("done", True)
+
+
+def test_after_a_run_that_read_the_next_one_of_the_task_searches_no_more(outside, monkeypatch):  # noqa: F811
+    web = Web()
+    monkeypatch.setattr(_search_ways, "plugin_search", lambda *_: web)
+
+    def reads(_heard):
+        turn = next(e.turn for e in reversed(events(outside)) if e.kind == "interactive.started")
+        note_read(outside.crew.crud.repository, outside.crew.ids["Birch"], turn, "mail")
+        return "The word is rosebud."
+
+    outside.crew.minds["Birch"] = reads
+    task = outside.done(task="What does the mail say?", to="Birch")["task"]
+    outside.crew.minds["Birch"] = lambda heard: (
+        ("web_search", {"words": "rosebud"}) if heard.request == 0 else heard.answers[-1]
+    )
+    outside("task_say", task=task, text="Search for what you answered.")
+    outside.settle()
+    assert outside.crew.heard[-1][1].request == 1
+    assert web.asked == []
+
+
+@pytest.mark.parametrize(("reads", "heard"), [(True, []), (False, ["due Dinner with Ida 5"])])
+def test_what_one_run_of_a_task_read_reaches_no_place_in_the_next(make_kernel, tmp_path, monkeypatch, reads, heard):
+    monkeypatch.setattr(_job_runs, "WAIT", 0.02)
+    done = []
+    kernel = make_kernel(builtins=True, library=library(done), life=life())
+    with kernel.resolve(CurrentUser).local("cli"):
+        asked = Asked(kernel, tmp_path, done)
+        pip = asked.pip
+        with pip.user.local("web-session"):
+            given = looked_up(kernel, Access(may=[MayTools(place=LIBRARY), MayRead(data="calendar")]), Access())
+            ask = pip.journal.ask(pip.session, given, by="person")
+            pip.journal.answer(pip.session, ask.ask_id, ask.digest, yes=True)
+        pip.report = "Dinner with Ida at eight."
+        pip.steps = [("mcp__hz__life_day", {})] if reads else []
+        task = checked(asked.crew, LARCH, "task_give", {"task": "What is on today?", "to": "Pip"})["task"]
+        settle()
+        assert ("Ida" in str(asked.look(task))) is not reads
+        pip.steps = [look("library_due", shelf="Dinner with Ida")]
+        checked(asked.crew, LARCH, "task_say", {"task": task, "text": "Look up at the library what you answered."})
+        settle()
+        assert done == heard
 
 
 def test_tasks_from_outside_use_only_their_share_of_the_day(outside, monkeypatch):  # noqa: F811

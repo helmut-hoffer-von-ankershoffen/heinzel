@@ -488,6 +488,23 @@ def test_a_heinzel_that_can_not_be_read_now_still_counts_and_gets_no_second(mac,
     assert len(mac.crud.repository.heads()) == 1
 
 
+def test_while_the_heinzel_can_not_be_read_nothing_says_that_it_does_a_task_whose_old_one_is_off(mac, monkeypatch):
+    mac.claude.add()
+    mac.take()
+    mac.claude.rows.clear()
+    mac.claude.write()
+    assert "Larch watchdog does it. The old one is off." in render.render_task(mac.row()).plain
+
+    def broken(_self, _session):
+        msg = "it needs repair"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(_takeovers.JobJournal, "_events", broken)
+    said = render.render_task(mac.row()).plain
+    assert "Larch watchdog took it over. The old one is off." in said
+    assert "Larch watchdog does it" not in said
+
+
 def test_a_task_is_free_again_once_its_heinzel_is_deleted(mac, monkeypatch):
     mac.claude.add()
     mac.take()
