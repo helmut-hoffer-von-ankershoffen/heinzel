@@ -4,8 +4,10 @@ The AI does what the test says. Every key in here is made up.
 """
 
 import json
+from types import SimpleNamespace
 
 import pytest
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel._done_calls import Calls
@@ -16,6 +18,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_did import did_so_far
 from heinzel.modules.heinzel._turn_progress import Titles
+from heinzel.modules.heinzel._web_tools import SEARCH
 from heinzel.spec._untrusted import framed
 from tests.unit.modules.heinzel_data_operations_test import at_the_app
 from tests.unit.modules.heinzel_data_operations_test import run as through
@@ -123,6 +126,23 @@ def test_after_a_search_it_still_says_what_was_searched_for_and_who_got_the_word
     assert searched.searched.words == "hotel token=[hidden]"
     assert read.searched is None
     assert [(each.name, each.value) for each in read.went_in] == [("address", "https://hotel.example/rooms")]
+
+
+def test_the_step_that_searched_never_says_that_nothing_came_back(desk, monkeypatch):  # noqa: F811
+    """The copy ends right before the search: it has what went in, and must not have what came back."""
+    web = SimpleNamespace(goes_to="Made-up Search", standing=SimpleNamespace(key="ok"), search=lambda *_: [])
+    monkeypatch.setattr("heinzel.modules.heinzel._search_ways.service_search", lambda *_: web)
+    monkeypatch.setattr("heinzel.modules.heinzel._search_ways.own_search", lambda *_: None)
+    both = [*looks(1).parts, ToolCallPart(SEARCH, {"words": "moon"})]
+    desk.respond = in_turn(ModelResponse(both))
+    desk.ask("one")
+    shown = calls_of(desk).of_answer(TURN).answers[0].calls  # begun at the same time, so in either order
+    searched, looked = (
+        calls_of(desk).opened(each.id) for each in sorted(shown, key=lambda each: each.tool != "web:search")
+    )
+    assert (looked.copy_kept, looked.came_back) == ("search", "")
+    assert [each.value for each in looked.went_in] == ["1"]
+    assert (searched.copy_kept, searched.searched.words, searched.went_in) == ("search", "moon", [])
 
 
 def test_of_searches_at_the_same_time_none_is_taken_for_another(desk):  # noqa: F811

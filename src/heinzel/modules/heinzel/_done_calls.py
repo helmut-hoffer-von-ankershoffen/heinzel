@@ -376,10 +376,12 @@ class Calls:
             msg = "There is no such call here"
             raise HeinzelError(msg)
         kept, runs = self._kept(call), call.status == "running"
-        if kept is None:
-            return self._without_copy(call, runs=runs)
+        fields = [] if kept is None else [DoneField(name=n, value=self._named(v)) for n, v in _fields(kept.args)]
+        # The copy ends where the answer searched the web: it has what was asked for in that step, and nothing after it.
+        ends_there = kept is not None and kept.back is None and not runs and self._why_not(call) == "search"
+        if kept is None or ends_there:
+            return self._without_copy(call, [each for each in fields if len(each.value) <= _VALUE], runs=runs)
         back, most, longest = kept.back or "", ALL if whole else _VALUE, ALL if whole else LONGEST
-        fields = [DoneField(name=name, value=self._named(value)) for name, value in _fields(kept.args)]
         return DoneCallOpened(
             id=seq,
             copy_kept="yes",
@@ -391,8 +393,11 @@ class Calls:
             coming=runs and kept.back is None,
         )
 
-    def _without_copy(self, call: _Call, *, runs: bool) -> DoneCallOpened:
-        """What the journal alone has: the words of a search and who got them, or the address of a page."""
+    def _without_copy(self, call: _Call, fields: list[DoneField], *, runs: bool) -> DoneCallOpened:
+        """What the journal alone has: the words of a search and who got them, or the address of a page.
+
+        `fields`: what went in, where a copy has that much.
+        """
         web = call.name.startswith(_SEARCHED)
         beside = [(e.seq, e.over) for e in self._each() if e is not call and (e.turn, e.name) == (call.turn, call.name)]
         looked = self._crud, self._session, self._events, Within(call.turn, (call.seq, call.over), beside)
@@ -400,7 +405,7 @@ class Calls:
         return DoneCallOpened(
             id=call.seq,
             copy_kept=self._why_not(call),
-            went_in=[DoneField(name="address", value=address)] if address else [],
+            went_in=[DoneField(name="address", value=address)] if address else [] if search is not None else fields,
             coming=runs,
             searched=search,
         )
