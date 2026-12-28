@@ -143,12 +143,12 @@ class Commands:
 
     @staticmethod
     def able(kernel: "Kernel | None", crud: "SessionCrud") -> bool:
-        """Whether Heinzels run commands here: the flag is on, this Mac has a fence, and it is its owner's hz."""
+        """Whether Heinzels run commands here: they are switched on, this Mac has a fence, and it is its owner's hz."""
         return kernel is not None and users_feature_enabled(FLAG) and Commands.possible(kernel, crud)
 
     @staticmethod
     def possible(kernel: "Kernel", crud: "SessionCrud") -> bool:
-        """Whether they could once the flag is on."""
+        """Whether they could once they are switched on."""
         return not fence.missing() and Commands.its_owners(kernel, crud)
 
     @staticmethod

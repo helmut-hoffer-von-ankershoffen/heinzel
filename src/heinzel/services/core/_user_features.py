@@ -1,4 +1,4 @@
-"""A preview flag as the person's own files set it, for what a project's hz.toml must not switch."""
+"""A feature flag or switch as the person's own files set it, for what a project's hz.toml must not switch."""
 
 from pathlib import Path
 
@@ -10,7 +10,7 @@ from heinzel.spec._feature_flags import feature_enabled
 
 
 def users_feature_enabled(name: str) -> bool:
-    """Whether the person's own files switch the flag `name` on, read afresh; off when they can't be read."""
+    """Whether `name` is on by the person's own files, read afresh; off when they can't be read."""
     try:
         return feature_enabled(Config.load(Path.home()).settings(Settings, KERNEL_SECTION), name)
     except (HeinzelError, OSError, ValueError):

@@ -588,9 +588,11 @@ def test_while_commands_are_off_the_heinzel_says_where_its_person_switches_them_
     assert (off.says, "run" in off.names) == ("", True)
     monkeypatch.setattr(_commands, "users_feature_enabled", lambda _name: False)
     off = tools()
-    assert "“Preview features”, the switch “Heinzel hands”" in off.says
+    assert "page “Heinzels”, the switch “Commands on this Mac”" in off.says
     assert "run" not in off.names
-    assert setting_refusal("hz.features") or setting_refusal("hz.features", SettingNames.of(pip.kernel))
+    for switch in ("hz.features", "hz.heinzel_hands", "hz.heinzel_hands_network"):
+        assert setting_refusal(switch)
+        assert setting_refusal(switch, SettingNames.of(pip.kernel))
     monkeypatch.setattr(_commands.fence, "missing", lambda: "Commands need macOS")
     assert not tools().says
 

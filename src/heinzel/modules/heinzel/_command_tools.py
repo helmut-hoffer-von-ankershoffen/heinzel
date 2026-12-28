@@ -1,6 +1,6 @@
 """The hands of a Heinzel: `run` starts commands on this Mac, `processes` looks at them and stops them (ADR 0224).
 
-Every turn has them where the flag `heinzel_hands` is on, a run of a job as well. What a command may use, the person's
+Every turn has them unless `heinzel_hands` is switched off, a run of a job as well. What a command may use, the person's
 wishes and what the turn has read so far decide (`_commands`). What a command prints may be a stranger's words: then the
 turn is marked before the model hears it, as after a page or a file (ADR 0193).
 
@@ -62,11 +62,11 @@ _LINES: Final = 400
 
 
 _OFF: Final = (
-    "Commands are switched off on this Mac for now. Say so in a sentence when you are asked for one, and also when one "
+    "Commands are switched off on this Mac. Say so in a sentence when you are asked for one, and also when one "
     "would do at once what you can't or what takes you many steps, such as counting or changing something in all notes "
-    "or files. Say then where your person can switch them on: in hz's Settings, page “Configuration files”, "
-    "“Preview features”, the switch “Heinzel hands”; and offer what you can do without. Only they switch it on: never "
-    "offer to do it, and don't send them to a terminal instead. "
+    "or files. Say then where your person can switch them on: in hz's Settings, page “Heinzels”, the switch “Commands "
+    "on this Mac”; and offer what you can do without. Only they switch it on: never offer to do it, and don't send "
+    "them to a terminal instead. "
 )
 
 

@@ -21,6 +21,7 @@ from heinzel.services.core._config import Config
 from heinzel.services.core._origins import https_origins as _https_origin_values
 from heinzel.services.core._origins import split_origins as _split_origin_values
 from heinzel.spec._config import APP_NAME, KERNEL_SECTION, ModuleSettings
+from heinzel.spec._feature_flags import SWITCHES
 
 _PUBLISHED_MODULE = "heinzel.kernel._settings"
 
@@ -203,6 +204,38 @@ class Settings(ModuleSettings):
         description="Unfinished work to switch on by name; it may change or break. In the environment, separate them "
         "with commas.",
     )
+    # What a Heinzel can do unless its person switches it off (`heinzel.spec._feature_flags.SWITCHES`); read afresh from
+    # the person's own files each time it is asked for, so none needs a restart.
+    heinzel_things: bool = Field(
+        default=True,
+        title="Files and photos in a chat",
+        description="Add files, photos, folders and screenshots to a message with the plus, and point at files with @; "
+        "a Heinzel reads them, works on pictures and makes files. Off, a Heinzel sees no file and makes none. Photos "
+        "and PDFs need a Mac.",
+        json_schema_extra={"x-live": True},
+    )
+    heinzel_hands: bool = Field(
+        default=True,
+        title="Commands on this Mac",
+        description="A Heinzel runs commands, several at once and in the background. Each runs behind a fence that "
+        "opens only the shared folder and the folders you gave that Heinzel. Off, no command starts, and what runs "
+        "is ended. Needs a Mac.",
+        json_schema_extra={"x-live": True},
+    )
+    heinzel_hands_network: bool = Field(
+        default=True,
+        title="Web access for commands",
+        description="A command may reach web servers when the Heinzel asks for that; it then sees no notes and no "
+        "folder you gave. Off, no command has a network. It counts only while commands are on.",
+        json_schema_extra={"x-live": True},
+    )
+    work_sessions: bool = Field(
+        default=True,
+        title="Work sessions",
+        description="The groundwork for a Heinzel that works on code in a folder you give it. So far it is one check "
+        "in a terminal, hz work check, which tries whether the boundary around such work holds on this Mac.",
+        json_schema_extra={"x-live": True, "x-expert": True},
+    )
     disabled_modules: Annotated[frozenset[str], NoDecode] = Field(
         default=frozenset(),
         title="Switched-off modules",
@@ -280,6 +313,7 @@ class Settings(ModuleSettings):
             "update_channel",
             "update_check",
         }
+        | SWITCHES
     )
 
     @field_validator("features", "disabled_modules", "api_allowed_hosts", mode="before")

@@ -338,6 +338,7 @@ def test_four_asking_at_once_pass_a_limit_in_dollars_by_one_request_at_most(desk
     assert passed == ["asked"]
 
 
+@pytest.mark.usefixtures("without_commands")
 def test_its_person_sees_the_helpers_where_commands_are_off(desk: Desk):
     with desk.crud.repository.control_writer(desk.session) as writer:
         writer.append(record.STARTED, key="h-gone", data={"id": "h-gone", "name": "sweep", "task": "sweep"})

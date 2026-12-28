@@ -214,6 +214,7 @@ def test_only_the_service_runs_a_job_at_its_time_and_not_ahead_of_it(house):
         house.due(datetime.now(UTC) + timedelta(hours=1))
 
 
+@pytest.mark.usefixtures("without_commands")
 def test_a_run_nobody_watches_changes_nothing(house):
     house.job()
     before = house.journal.standing(house.session)
@@ -234,6 +235,7 @@ def test_a_run_nobody_watches_changes_nothing(house):
     assert house.offered == {"job_tell", "web_fetch"}
 
 
+@pytest.mark.usefixtures("without_commands")
 def test_a_run_nobody_allowed_anything_can_only_open_a_public_page(house):
     house.job(tell="every-time")
     house.due()
