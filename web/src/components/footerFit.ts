@@ -31,39 +31,3 @@ export function fitFooter(
     hidden: items.filter((item) => !selected.has(item.id)).map((item) => item.id),
   };
 }
-
-/** A control that can say its name beside its icon: its widths with and without it, and whose word goes first. */
-export type FooterWordMeasure = { id: string; expanded: number; compact: number; rank: number };
-
-/**
- * The widths of a control with and without its word, from how it stands now. A button never gets narrower than `least`:
- * counted narrower while its word stands, the bar gave the room to another word, took it back, and so on without end.
- */
-export function wordWidths(width: number, word: number, worded: boolean, least: number) {
-  const compact = worded ? Math.max(least, width - word) : width;
-  return { compact, expanded: worded ? width : compact + word };
-}
-
-/**
- * Which controls say their name beside their icon: by rank, each as long as every control still stands in the bar with
- * it. A word never costs another control its place.
- */
-export function footerWidths(
-  available: number,
-  items: readonly FooterMeasure[],
-  gap: number,
-  words: readonly FooterWordMeasure[],
-): { worded: string[]; items: FooterMeasure[] } {
-  const compact = new Map(words.map((word) => [word.id, word.compact]));
-  const shown = items.map((item) => ({ ...item, width: compact.get(item.id) ?? item.width }));
-  const given = new Set<string>();
-  const byRank = [...words].sort((left, right) => right.rank - left.rank || compareCodeUnits(left.id, right.id));
-  for (const word of byRank) {
-    const item = shown.find((candidate) => candidate.id === word.id);
-    if (!item) continue;
-    item.width = word.expanded;
-    if (size(shown, gap) <= available) given.add(word.id);
-    else item.width = word.compact;
-  }
-  return { worded: shown.filter((item) => given.has(item.id)).map((item) => item.id), items: shown };
-}
