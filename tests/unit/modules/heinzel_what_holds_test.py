@@ -12,11 +12,14 @@ from heinzel.modules.heinzel import _what_holds
 from heinzel.modules.heinzel._about_itself import LEFT_OUT
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._chat_places import switch_here
+from heinzel.modules.heinzel._chat_room import ChatRoom
 from heinzel.modules.heinzel._data_hour import clock_words
 from heinzel.modules.heinzel._data_journal import ANSWERED, TAKEN_BACK, WORDS
+from heinzel.modules.heinzel._effort_words import kilo
 from heinzel.modules.heinzel._given_folders import GivenTo
 from heinzel.modules.heinzel._levels import LevelChange
 from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._user_chat import UserChatService
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
 from tests.unit.modules.heinzel_crew_test import Crew, crew  # noqa: F401
 
@@ -53,7 +56,8 @@ def test_each_part_says_how_it_is_and_where_it_is_changed(crew):  # noqa: F811
 
 def test_where_nothing_was_chosen_it_says_so_in_words(crew):  # noqa: F811
     said = told(crew)
-    assert said["your_ai"]["thinks"] == "as hard as hz finds right"
+    assert said["your_ai"]["thinks"].startswith("Auto")
+    assert said["this_talk_is_summed_up"]["now"].startswith("By itself, at about ")
     assert said["data_you_may_read_here"]["without_asking"] == "none"
     for name in ("folders_you_were_given", "topics_you_follow", "you_may_alert_them_to"):
         assert said[name]["now"] == "none", name
@@ -79,7 +83,7 @@ def test_another_ai_and_level_are_what_it_says_next(crew):  # noqa: F811
     with helga.user.local("cli"):
         revision = helga.crud.snapshot(helga.session).profile_revision
         helga.crud.profile(helga.session, "another-level", revision, level=LevelChange(level="high"))
-    assert told(crew)["your_ai"]["thinks"] == "high"
+    assert told(crew)["your_ai"]["thinks"] == "Thoroughly"
 
 
 def test_the_limits_have_the_names_that_settings_give_them(crew):  # noqa: F811
@@ -134,13 +138,59 @@ def test_what_it_may_alert_to_is_left_out_where_private_words_may_not_be_heard(c
         )
         events = helga.crud.repository.control_read(helga.session).events
 
-        def said(*, hears_all: bool) -> Any:
-            return _what_holds.what_holds(helga.kernel, helga.crud, helga.session, events, hears_all=hears_all)[
+        def said(*, hears_all: bool, **more: Any) -> Any:
+            return _what_holds.what_holds(helga.kernel, helga.crud, helga.session, events, hears_all=hears_all, **more)[
                 "you_may_alert_them_to"
             ]["now"]
 
         assert said(hears_all=True) == ["New in #garden, also at night"]
         assert said(hears_all=False) == [f"{LEFT_OUT}, also at night"]
+        Alerts(helga.kernel, helga.crud).allow(helga.session, "rule:1", "Eve is late", watched=True, stranger=False)
+        events, marked = helga.crud.repository.control_read(helga.session).events, list[bool]()
+        assert "Eve" not in said(hears_all=True)[1]  # it may be a page's word, and nobody marks the turn
+        assert "Eve" not in said(hears_all=False, foreign=lambda: marked.append(True))[1]
+        assert not marked
+        assert said(hears_all=True, foreign=lambda: marked.append(True))[1] == "Eve is late"
+        assert marked
+
+
+def test_names_that_may_come_from_a_read_need_the_right_to_hear(crew, monkeypatch, tmp_path):  # noqa: F811
+    helga = crew.helga  # noqa: F811
+    given = (GivenTo(tmp_path / "a", "Taxes", change=False), GivenTo(tmp_path / "b", "Letters", change=True))
+    monkeypatch.setattr(_what_holds, "folders_of", lambda *_: given)
+    with helga.user.local("cli"):
+        helga.kernel.resolve(CalendarHeinzel).choose(crew.named("Anton").session)
+        # Anton's name was written after a read.
+        monkeypatch.setattr(_what_holds.Others, "hidden", lambda *_: frozenset({("", "name")}))
+        events = helga.crud.repository.control_read(helga.session).events
+        yes, no = (
+            _what_holds.what_holds(helga.kernel, helga.crud, helga.session, events, hears_all=hears)
+            for hears in (True, False)
+        )
+    assert [each["name"] for each in yes["folders_you_were_given"]["now"]] == ["Taxes", "Letters"]
+    assert [each["name"] for each in no["folders_you_were_given"]["now"]] == [LEFT_OUT, "Letters"]
+    assert yes["who_speaks_for_the_calendar"]["now"] == "Anton"
+    assert no["who_speaks_for_the_calendar"]["now"] == LEFT_OUT
+
+
+def test_looking_makes_no_shelf_where_nobody_has_a_skill(crew):  # noqa: F811
+    root = crew.helga.kernel.settings
+    before = {*root.data_dir.rglob("*skills*"), *root.state_dir.rglob("*skills*")}
+    assert told(crew)["switched_off_for_you"]["skills"] == "none"
+    assert {*root.data_dir.rglob("*skills*"), *root.state_dir.rglob("*skills*")} == before
+
+
+def test_the_length_of_the_talk_is_the_number_that_the_chat_offers(crew):  # noqa: F811
+    helga = crew.helga  # noqa: F811
+    with helga.user.local("cli"):
+        room = ChatRoom(helga.kernel.resolve(UserChatService), helga.crud, helga.user)
+        [size, *_] = room.sum_up_at(helga.session, 24).lengths
+    assert told(crew)["this_talk_is_summed_up"]["now"] == f"at about {kilo(size.tokens)} of talk, chosen for this chat"
+
+
+def test_the_ai_is_named_as_on_the_page(crew, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("HEINZEL_CAPABILITIES__AI_ACCESS", "claude-code")
+    assert told(crew)["your_ai"]["ai"] == "Claude, the one for all your person's Heinzels"
 
 
 def test_a_connector_that_is_off_in_this_chat_is_named(crew):  # noqa: F811

@@ -641,7 +641,7 @@ Pop up what deserves your attention: in the web app while it is open, else nativ
 | Install the native notifier (Heinzel Notifier on macOS) and pop up a test notification now. | `hz system notify install` | — | — | — | yes | expert |
 | End leftover Heinzel Notifier processes and make macOS forget its stray copies. | `hz system notify clean` | — | — | — | yes | expert |
 | Resolve shown notices whose condition holds, such as "hz X is available" once X is installed. | `hz system notify resolve` | — | — | — | yes | expert |
-| Open the system's notification settings to allow hz's pop-ups (macOS: System Settings). | `hz system notify settings` | — | — | `POST /api/system/notify/settings` | yes | expert |
+| Open a window on this computer: the system's notification settings, to allow hz's pop-ups there. | `hz system notify settings` | — | — | `POST /api/system/notify/settings` | yes | expert |
 | Show whether notices and questions also reach you in chat, and through which connector. | `hz system notify chat` | `system_notify_chat` | — | `GET /api/system/notify/chat` |  | expert |
 | Show whether notices are also pushed to your Apple devices, which kinds, and to which devices. | `hz system notify push` | `system_notify_push` | — | `GET /api/system/notify/push` |  | expert |
 | Remove a device: forget it here and at the relay, and refuse it until `push-allow`. | `hz system notify push-unregister` | — | — | `POST /api/system/notify/push-unregister` | yes | expert |
