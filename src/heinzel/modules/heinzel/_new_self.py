@@ -9,9 +9,10 @@ today and how it would be; what somebody changed in between stays. A file of its
 __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._changes",
-    "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._look_now",
+    "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._personal_profile",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -22,9 +23,10 @@ from typing import TYPE_CHECKING, Any, cast
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import PROFILE, Changes
-from heinzel.modules.heinzel._crew_words import look_words
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal, digest_of
 from heinzel.modules.heinzel._job_records import REMOVED
+from heinzel.modules.heinzel._look_now import last_dress
+from heinzel.modules.heinzel._look_words import look_words
 from heinzel.modules.heinzel._other_models import NewSelf, OtherHeinzel
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_bodies import immutable_body
@@ -132,7 +134,8 @@ def stands(
     today, now = one.profile.appearance, journal.role(one.session, one.events)
     wears = _worn(today, new)
     if new.look is not None:
-        new = new.model_copy(update={"look": wears, "was_look": today, "looks": look_words(wears, beside=today)})
+        words = look_words(wears, today, dress=last_dress())
+        new = new.model_copy(update={"look": wears, "was_look": today, "looks": words})
     was, wanted = today.model_dump(mode="json"), wears.model_dump(mode="json")
     parts = {part: was.get(part) for part in sorted(was | wanted) if was.get(part) != wanted.get(part)}
     if not parts and new.name in {None, one.name} and new.role in {None, now}:

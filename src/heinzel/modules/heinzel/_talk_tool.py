@@ -109,6 +109,12 @@ class TalkTool:
             }
         ]
 
+    def stands(self) -> str | None:
+        """On what it runs in this conversation, how hard it thinks here, and what else there is."""
+        if self._kernel is None:
+            return None
+        return _stands(chat_model_view(self._kernel.resolve(UserChatService), self._crud, self._session))
+
     def dispatch(self, name: str, arguments: dict[str, JsonValue]) -> str:
         """Change it, ask for it, or say how it stands.
 

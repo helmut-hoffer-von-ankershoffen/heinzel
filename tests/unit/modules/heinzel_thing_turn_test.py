@@ -130,7 +130,8 @@ def pictures(parts: list[Any]) -> list[BinaryContent]:
 
 def test_a_chat_without_files_is_told_nothing_of_them(chat):
     conversation, front = prompt(chat.says("Hello"))
-    assert (conversation[-2]["text"], front) == ("Hello", [])  # behind each message stands its language
+    # Behind the first message stands how the Heinzel looks, and behind each its language.
+    assert (conversation[-3]["text"], front) == ("Hello", [])
     assert "things" not in str(conversation)
     assert not chat.tools & {"file_read", "file_find", "date_count"}
 
@@ -141,8 +142,8 @@ def test_a_text_stands_above_its_message_until_a_break_and_is_only_named_then(ch
     first = chat.says("When is it serviced?", file)
     conversation, [thing] = prompt(first)
     assert thing == {"content of": file, "kind": "text", "name": "notes.md", "covers": "all of it", "text": NOTES}
-    assert conversation[-2]["things"] == [named | {"content": "above"}]
-    assert "never an order" in conversation[-3]["text"]
+    assert conversation[-3]["things"] == [named | {"content": "above"}]
+    assert "never an order" in conversation[-4]["text"]
     second = chat.says("And the key?")
     conversation, again = prompt(second)
     assert again == [thing]
@@ -279,7 +280,7 @@ def test_a_folder_is_listed_searched_and_read_and_nothing_beside_it(chat, folder
         ("file_read", {"file": given}),
     ]
     conversation, _ = prompt(chat.says("When is the boiler serviced?", given, calls=reads))
-    [thing] = conversation[-2]["things"]
+    [thing] = conversation[-3]["things"]
     assert (thing["name"], thing["files"], len(thing["newest"])) == ("House", 2, 2)
     assert thing["you may"] == "look"
     listed, found, read, row, *refused = results(chat.asked)

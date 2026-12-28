@@ -239,7 +239,8 @@ def test_a_stop_that_comes_too_late_does_not_deny_the_summary(room, monkeypatch)
 @pytest.mark.parametrize("letter", ["x", "ж"])
 def test_what_a_person_adds_takes_no_message_out_of_the_talk(room, letter):
     """Ten lines of 300 letters are all that hz allows; what was just said is heard, and not each time summed up."""
-    room.chat.pace = lambda: TurnPace(history_bytes=8000 if letter == "x" else 48_000)
+    # 8,000 bytes and the 400 that hz's line about how the Heinzel looks takes once in every talk.
+    room.chat.pace = lambda: TurnPace(history_bytes=8400 if letter == "x" else 48_000)
     text = letter * 1000
 
     def respond(_messages, info):

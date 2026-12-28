@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._context_kept",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._folder_words",
+    "heinzel.modules.heinzel._look_now",
     "heinzel.modules.heinzel._make_tools",
     "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._press_told",
@@ -56,6 +57,7 @@ from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._context_kept import files_again, goes_along_for
 from heinzel.modules.heinzel._data_journal import note_read
 from heinzel.modules.heinzel._folder_words import in_folder, newest
+from heinzel.modules.heinzel._look_now import LOOK, look_told
 from heinzel.modules.heinzel._make_tools import MakeTools
 from heinzel.modules.heinzel._mood_journal import MOOD, mood_changed
 from heinzel.modules.heinzel._mood_tools import MoodTools
@@ -87,6 +89,7 @@ if TYPE_CHECKING:
 
     from heinzel.modules.heinzel._data_rights import TurnDataRights
     from heinzel.modules.heinzel._direct_tools import TurnToolbox
+    from heinzel.modules.heinzel._look_words import Dress
     from heinzel.modules.heinzel._make_place import Places
     from heinzel.modules.heinzel._point_models import Pointed
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -177,6 +180,8 @@ class Things:
         """What hz knows of the files in such a folder; the empty name is the shared one."""
         self.places: Places | None = None
         """How a file is found by its name."""
+        self.dress: Dress | None = None
+        """What the app's theme draws otherwise about its look."""
         self.heard: Callable[[], None] = lambda: None
         """Told before the model hears what stands in a file (`hears`)."""
         self._toolbox: TurnToolbox | None = None
@@ -247,8 +252,8 @@ class Things:
     ) -> Prompt:
         """The conversation as the AI gets it (`_turn_talk.talk_for`), each file right above its message.
 
-        How the Heinzel is and what it senses changes: that stands behind the message it was said with, now and in
-        every later turn, so that the talk before a question is always the same.
+        How the Heinzel is, how it looks and what it senses changes: that stands behind the message it was said with,
+        now and in every later turn, so that the talk before a question is always the same.
         """
         beside = as_said(self._beside(entries))
         entries = apart(entries)
@@ -271,17 +276,18 @@ class Things:
         return talk_for(model, [*front, *before], [*said[-1], *beside], at, notes)
 
     def _beside(self, entries: Sequence[dict[str, Any]]) -> list[str]:
-        """What hz says with this message, kept for later turns: how the Heinzel is, what it senses, a press."""
+        """What hz says with this message, kept for later turns: how it is, how it looks, what it senses, a press."""
         session = self._journal.session
         pressed = press_told(self._crud, session, self._events, self._message.removeprefix("message-"))
         senses = senses_told(self._crud, session, self._events, self._message, told_before(entries, SENSED))
         mood = mood_changed(self._crud, session, told_before(entries, MOOD))
+        look = look_told(self._crud, session, self._events, told_before(entries, LOOK), self.dress)
         shop = "de" if began_in(self._crud, session, self._events) == "German" else "en"
         worlds = worlds_told(self._crud, shop, told_before(entries, WORLD))
         # The last of them, right beside the answer: it is short, and the others name a time zone.
         language = answer_in(self._crud, session, self._events, self._message, self._text)
         now = self._crud.clock()
-        told = [*worlds, *(with_time(line, now) for line in (senses, mood, pressed) if line)]
+        told = [*worlds, *(with_time(line, now) for line in (look, senses, mood, pressed) if line)]
         if lines := [*told, *([language] if language else [])]:
             keep_beside(self._crud, session, self._message, lines)
         return lines

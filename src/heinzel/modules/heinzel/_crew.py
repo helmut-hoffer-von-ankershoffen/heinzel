@@ -17,6 +17,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_first",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._look_now",
+    "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._message_told",
     "heinzel.modules.heinzel._new_self",
     "heinzel.modules.heinzel._older_in_memory",
@@ -40,16 +42,18 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from pydantic import JsonValue, ValidationError
 
-from heinzel import HeinzelError, SessionEvent, ThemeLet
+from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld
 from heinzel.modules.heinzel._change_models import Author, ChangedElsewhere, HeinzelChange
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_beside import lives_at, mood_of, tags_of, written
-from heinzel.modules.heinzel._crew_words import SEEN, Stand, change_line, look_words
+from heinzel.modules.heinzel._crew_words import Stand
 from heinzel.modules.heinzel._job_first import FIRST
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_records import CREW, STARTED, open_asks
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
+from heinzel.modules.heinzel._look_now import dress_of
+from heinzel.modules.heinzel._look_words import new_in, whole_look
 from heinzel.modules.heinzel._message_told import heard_outside
 from heinzel.modules.heinzel._new_self import restyle
 from heinzel.modules.heinzel._older_in_memory import profile_of
@@ -64,6 +68,7 @@ from heinzel.modules.heinzel._turn_talk import moment_said
 if TYPE_CHECKING:
     from heinzel.kernel import Kernel
     from heinzel.modules.heinzel._job_models import JobRun
+    from heinzel.modules.heinzel._look_words import Dress
     from heinzel.modules.heinzel._own_models import OwnTime
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._session_models import HeinzelAppearance
@@ -145,14 +150,14 @@ class Crew:
         self._journal, self._crud, self._session, self._hears_all = journal, journal.crud, session, hears_all
         self.others, self._kernel = Others(journal, session, hears_all=hears_all), kernel
 
-    def new_in(self, today: "HeinzelAppearance", look: "Mapping[str, JsonValue] | None") -> dict[str, JsonValue]:
-        """What of a wished `look` can't be seen today: the usual hat is a red one, so “a red hat” is there already.
+    @cached_property
+    def dress(self) -> "Dress | None":
+        """What the app's theme draws otherwise."""
+        return dress_of(self._kernel)
 
-        Where a theme draws the usual parts in its own way, hz can't tell what the person sees, and all of it is new.
-        """
-        themed = self._kernel is None or any(let.theme.heinzel is not None for _, let in self._kernel.lets(ThemeLet))
-        seen = {} if themed else {part: colour for part, colour in SEEN.items() if getattr(today, part) is None}
-        return {part: value for part, value in (look or {}).items() if seen.get(part, "") != value}
+    def new_in(self, today: "HeinzelAppearance", look: "Mapping[str, JsonValue] | None") -> dict[str, JsonValue]:
+        """What of a wished `look` can't be seen today: the usual hat is a red one, so “a red hat” is there already."""
+        return new_in(today, look or {}, self.dress)
 
     def dressed(self, today: "HeinzelAppearance", look: "Mapping[str, JsonValue] | None") -> "HeinzelAppearance":
         """`today`'s look with what is new in the wished one."""
@@ -237,7 +242,7 @@ class Crew:
         wakes = self._wakes(one)
         said = self._head(one) | {
             "there_for": _first_line(self._there_for(one)) or "nothing yet",
-            "looks": look_words(one.profile.appearance),
+            "looks": whole_look(one.profile.appearance, self.dress, brief=True),
             "state": _state(one.jobs) if one.jobs or not wakes else "on",
             "jobs": jobs or (_ITS_OWN if wakes else []),
             **({"wakes_itself": wakes} if wakes else {}),
@@ -279,7 +284,7 @@ class Crew:
         jobs = [
             {
                 **job.job.model_dump(mode="json", include={"title", "task", "tell", "today"}),
-                **({"thinking": level} if (level := getattr(job.job, "thinking", None)) else {}),
+                "thinking": getattr(job.job, "thinking", None) or "as deep as hz finds right for it",
                 **({"skill": skill} if (skill := getattr(job.job, "skill", None)) else {}),
                 "runs": when_in_words(job.job.when),
                 "state": paused_for_the_model(job.until) if job.paused else "on",
@@ -293,7 +298,7 @@ class Crew:
             self._head(one)
             | {
                 "there_for": (role if self._hears_all else self._there_for(one)) or "nothing yet",
-                "looks": look_words(one.profile.appearance),
+                "looks": whole_look(one.profile.appearance, self.dress),
                 "state": _state(one.jobs) if one.jobs or not wakes else "on",
                 "jobs": jobs or (_ITS_OWN if wakes else "none"),
                 **({"wakes_itself": wakes} if wakes else {}),
@@ -383,7 +388,7 @@ class Crew:
         by = f"your person, said to {change.through}" if change.through else by
         if change.after_reading:
             heard.foreign = heard.foreign or self._hears_all
-        line = change_line(change) if self._hears_all or not change.after_reading else LEFT_OUT
+        line = change.line if self._hears_all or not change.after_reading else LEFT_OUT
         return {"at": moment_said(change.at), "changed": line, "by": by} | ({"undone": True} if change.undone else {})
 
     def _other(self, event: "SessionEvent") -> str:

@@ -18,6 +18,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._look_now",
+    "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_undo",
@@ -56,6 +58,8 @@ from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED, Facts, apply
 from heinzel.modules.heinzel._job_times import when_in_words
+from heinzel.modules.heinzel._look_now import last_dress
+from heinzel.modules.heinzel._look_words import look_words
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
 from heinzel.modules.heinzel._own_undo import words_of_entry, write_back
@@ -294,15 +298,9 @@ def _short(text: str) -> str:
     return text if len(text) <= _SHORT else f"{text[: _SHORT - 1].rstrip()}…"
 
 
-def _looks(look: "HeinzelAppearance", other: "HeinzelAppearance | None") -> str:
-    """The look in words, only where it is not like `other`."""
-    said = list[str]()
-    for name in type(look).model_fields:  # all of them: a part nobody chose is left out of a dump
-        value = getattr(look, name)
-        if other is None or value != getattr(other, name):
-            words = ", ".join(cast("list[str]", value)) or "none" if isinstance(value, list) else value or "as in hz"
-            said.append(f"{name.replace('_', ' ')}: {words}")
-    return ", ".join(said)
+def _looks(look: "HeinzelAppearance", other: "HeinzelAppearance") -> str:
+    """What somebody who sees both finds different about `look`."""
+    return look_words(look, other, dress=last_dress())
 
 
 def _line(read: _Read) -> str:
@@ -323,16 +321,18 @@ def _line(read: _Read) -> str:
 
 
 def _changed(read: _Read, differs: "Iterable[What]", title: str) -> str:
-    said = [_bit(what, read.after.get(what, _NOTHING)) for what in differs]
+    said = [_bit(what, read.after.get(what, _NOTHING), read.before.get(what, _NOTHING)) for what in differs]
     return f"“{title}”: {', '.join(said)}" if read.step.thing[0] in _COMES_AND_GOES else "; ".join(said)
 
 
-def _bit(what: What, now: tuple[Any, str]) -> str:
+def _bit(what: What, now: tuple[Any, str], was: tuple[Any, str]) -> str:
     there, words = bool(now[0]), now[1]
+    if what == "look":
+        look = _looks(now[0], was[0])
+        return look[:1].upper() + look[1:]
     said: dict[What, str] = {
         "role": f"There for: {_short(words)}" if there else "What it is there for was taken out",
         "name": f"Its name is {words}",
-        "look": "Another look",
         "title": f"called “{words}”",
         "task": "other words for what to do",
         "when": f"runs {words}",

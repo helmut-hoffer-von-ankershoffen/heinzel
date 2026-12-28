@@ -6,14 +6,14 @@ nothing a model wrote. The Heinzel of this chat is spoken of plainly; another on
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._crew_words"]
+__lazy_modules__ = ["heinzel.modules.heinzel._look_words"]
 
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
-from heinzel.modules.heinzel._crew_words import part_words
+from heinzel.modules.heinzel._look_words import known_words
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -55,16 +55,13 @@ class _Part:
 
     def one(self, at: int) -> str:
         """With the article for something it wears now."""
-        return " ".join(filter(None, [_WORN[self.name][0], self.words[1]])) if self._bare(at) else self.words[at]
+        return " ".join(filter(None, [_WORN[self.name][0] if at else "", self.words[at]]))
 
     def the(self, at: int) -> str:
         """With the article for what comes back."""
         if at == 0:
             return "the " + re.sub(r"^(?:an?|the) ", "", self.words[0])
-        return f"{_WORN[self.name][1]} {self.words[1]}" if self._bare(at) else self.words[1]
-
-    def _bare(self, at: int) -> bool:
-        return at == 1 and not self.words[1].startswith(("die ", "das "))
+        return f"{_WORN[self.name][1]} {self.words[1]}"
 
 
 def _at(when: datetime, german: int) -> str:
@@ -76,12 +73,9 @@ def _at(when: datetime, german: int) -> str:
 
 def _parts(parts: "Sequence[ChangePart]", side: str) -> list[_Part]:
     """A look in hz's words; nothing when one part of it is none that hz can draw."""
-    said = [each for part in parts for each in re.split(r", (?=[a-z ]+: )", getattr(part, side))]
-    found = [
-        _Part(name, (part_words(name, value), part_words(name, value, "German")))
-        for name, value in (each.split(": ", 1) for each in said if ": " in each)
-    ]
-    return found if all(all(each.words) for each in found) else []
+    said = [each for part in parts for each in getattr(part, side).split(", ") if each]
+    found = [known_words().get(each) for each in said]
+    return [_Part(*each) for each in found if each is not None] if all(found) else []
 
 
 def _looks(parts: "Sequence[ChangePart]", who: str, at: int) -> Says | None:

@@ -43,6 +43,12 @@ Chosen option: **at once with a line and Undo where the person asked for it, els
    typed themselves (not one a program, an agent or hz sent, and not a text they passed on from elsewhere); the turn and
    what it hears of the conversation hold no words a stranger may have written, and no private data was read; and no new
    right to the person's data goes with it. A run nobody watches has none of these tools.
+   Of its own look less is asked: a call that says nothing but that counts at once whenever the turn answers a message
+   the person typed themselves, also after a page or a mail was read. It is a few drawn parts from a closed list and no
+   words, so it leaks nothing and gives no right; the person sees it at once and has the Undo. "Make it blue" brought a
+   card, for the talk had read something an hour before. The reason the model gives is not kept then. With a name, a
+   contract, a job, a pause or tags in the same call, for another Heinzel, and in a turn that somebody else's words
+   began, it is a card as before.
 2. **Four tools instead of five.** `heinzel_list` tells who is there, `heinzel_read` one of them word for word,
    `heinzel_change` changes one, itself too, and `heinzel_make` makes up to six in one call. They take the place of
    `job_list`, `job_change`, `role_change` and `heinzel_propose`; the profile tools of before still work and are no
@@ -51,8 +57,14 @@ Chosen option: **at once with a line and Undo where the person asked for it, els
    it and through whom, what it did with others, its messages and its notes. What was written after a read marks the
    turn that is told it. Of one in another workspace only its messages are known here, and the answer says so.
 3. **It knows itself.** Before each answer a chat hears its own name, what it is there for and its jobs, and "nothing
-   yet" where there is nothing. `heinzel_read` without a name adds its look, what it may use, and its latest runs with
-   their reports.
+   yet" where there is nothing. `heinzel_read` without a name adds what it may use, how hard it thinks here,
+   and its latest runs with their reports.
+   How it looks it knows without a tool. Beside the first message of a talk hz says every part as the person sees it, "a
+   red pointed hat, brown trousers", also the parts nobody chose, each of those with a star; and again only once it is
+   different, so that the talk before a question stays as it was
+   ([ADR 0203](0203-what-a-heinzel-costs-is-seen-kept-small-and-limited.md)). The red of a hat nobody chose stands in
+   the drawing alone, so a test reads `heinzel.ts` and holds hz's words to it. Where the app's theme draws the hat or
+   the shirt otherwise, that is what it hears, and that the theme has a picture of its own.
 4. **Nothing is private between the Heinzels of one person.** `heinzel_read` tells all of another one. Whose words they
    are stays known all the same: a report of a run that could read anything marks the turn that hears it, so what comes
    after it waits on a card. The list of all holds only what nobody else can have written (names, contract, times, and
@@ -61,12 +73,16 @@ Chosen option: **at once with a line and Undo where the person asked for it, els
 5. **A wish names a part, and the rest stays.** A look is its parts: hat and kind of hat, hair and how it is worn,
    beard, shirt and its pattern, trousers, boots, age, build and what it carries. The tool lists what can be drawn, and
    names what can't, such as a skirt; the Heinzel takes the nearest and says in one sentence what is missing. A part
-   nobody chose is not stored, so an older hz still reads every look that has none of the later parts. A new one gets a
+   nobody chose is not stored, so an older hz still reads every look that has none of the later parts; `usual` takes a
+   choice away again. What it carries is put on and taken off one by one, so "take the glasses off" leaves the scarf. A
+   colour is also understood as people say it, in English or German. A new one gets a
    hat and a shirt that nobody here wears together, unless the person said something about it.
 6. **A name belongs to one.** A new Heinzel, or a new name, that somebody living has already is refused, for the next
    wish names whom it is for.
 7. **One line for each Heinzel, and it is hz's own**, as in ADR 0198 point 12: who is new and when it works next, who is
-   called or looks different, who is retired. It says how it stands when the answer is done, not each step on the way.
+   called or looks different, who is retired. A changed look is named by what somebody sees: "a blue hat", never "another
+   look", in the line, on the card, in the list of changes and on the Undo. It says how it stands when the answer is
+   done, not each step on the way.
 8. **Undo stands below the answer, where it was said.** The chat keeps a record of what each answer did with others, by
    their ids. Undo of a new one retires it; Undo of retiring brings it back, its jobs paused; every other change is taken
    back from the list of the other Heinzel, where it says through whom it was said. Two wishes about the same thing in
@@ -81,9 +97,10 @@ Chosen option: **at once with a line and Undo where the person asked for it, els
     since less work needs no yes. To start one again, or to give a pause another end, stands on a card in its own chat,
     one for all its jobs, marked as written after a read. So "ask Mina to start again" from a chat that read the web ends
     in Mina's chat with one button.
-    The same holds for a name, a look, and a job that comes or goes, of itself or of another one: one card with how it
-    is and how it would be, the look as two figures. A second wish joins the card that waits. What the person changed in
-    between stays, and where they changed that very thing the card is another one. What is so already is no card.
+    The same holds for a name, a look (its own alone is point 1), and a job that comes or goes, of itself or of another
+    one: one card with how it is and how it would be, the look as two figures. A second wish joins the card that waits.
+    What the person changed in between stays, and where they changed that very thing the card is another one. What is so
+    already is no card.
 13. **Undo in this chat is told to the model of this chat**, so it does not do again what its person has taken back.
 14. **"Undo" can be said.** Alone it is all that the last answer or the last pressed card in this chat did, with this
     Heinzel or through it with others, and not older than a day; with a word ("undo funnier") it is the newest change that
@@ -117,7 +134,7 @@ What a stranger wrote may ask for all of this. What stops it is the table of ADR
 
 | Way in | What stops it |
 | --- | --- |
-| A mail that was read in this chat asks for a new Heinzel, or for another look of one | A new one is a card, marked as written after a read. A name, a look, a contract or a job that comes or goes is a card too, marked the same way. |
+| A mail that was read in this chat asks for a new Heinzel, or for another look of one | A new one is a card, marked as written after a read. A name, a look, a contract or a job that comes or goes is a card too, marked the same way. Only its own look alone counts at once, and only in an answer to what the person typed. |
 | The report of another Heinzel, read here, asks for it | The same: reading it marks the turn. |
 | A message that hz, a program or another agent wrote into the chat | It is not the person's word, so all of it is a card. |
 | A page tells the Heinzel to undo something | After a page no Undo is said in words. At most hz puts its one button there, which says truly what it does and never gives more than now; nothing is undone without the press. |
@@ -129,6 +146,8 @@ What a stranger wrote may ask for all of this. What stops it is the table of ADR
 - Good, because the same rule holds for itself, for another one and for a new one, and hz holds it in one place.
 - Bad, because hz can't tell the person's wish from an idea of the model's own in a clean turn: it is told to say its
   ideas in words, and an Undo stands below each answer.
+- Bad, because a page that says "wear a red hat" can get one put on in an answer to something else the person typed:
+  they see it, hz's line names it, and one press takes it back.
 - Bad, because a chat that once read a mail makes and changes through cards from then on; the person begins a new
   chat to be rid of them.
 - Bad, because a look with a later part, or a card about a pause with an end, a name, a look or a job that comes or
@@ -136,5 +155,6 @@ What a stranger wrote may ask for all of this. What stops it is the table of ADR
 
 ### Confirmation
 
-`tests/unit/modules/heinzel_crew_test.py` holds each point; `tests/unit/gates/crew_test.py` turns each
-condition of point 1 off and must fail. `web/src/heinzel/jobs/Elsewhere.test.tsx` holds what stands below the answer.
+`tests/unit/modules/heinzel_crew_test.py` holds each point, `heinzel_own_look_test.py` what it knows of its look and when
+that changes at once, `heinzel_look_words_test.py` the words and the drawing together; `tests/unit/gates/crew_test.py`
+turns each condition of point 1 off and must fail. `web/src/heinzel/jobs/Elsewhere.test.tsx` holds what stands below the answer.

@@ -18,6 +18,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._few_tools",
     "heinzel.modules.heinzel._go_on",
     "heinzel.modules.heinzel._long_turn",
+    "heinzel.modules.heinzel._look_now",
     "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._note_tools",
     "heinzel.modules.heinzel._plain_order",
@@ -76,6 +77,7 @@ from heinzel.modules.heinzel._go_on import GOES_ON, WENT_ON, begins, kept, know_
 from heinzel.modules.heinzel._host_tools import HostToolCatalog
 from heinzel.modules.heinzel._job_turn import JobTurn
 from heinzel.modules.heinzel._long_turn import answer_text, run_long_turn
+from heinzel.modules.heinzel._look_now import dress_of
 from heinzel.modules.heinzel._model_admission import ConnectedModelFactory, connected_model
 from heinzel.modules.heinzel._model_grants import ModelGrant, ModelGrants
 from heinzel.modules.heinzel._never_answered import refuse_too_long, said_before
@@ -331,6 +333,7 @@ class InteractiveTurn(TurnRecords):
                 raise HeinzelError(msg)
             files = (pace or TurnPace()).files_bytes
             things = ThingsAndNotes(self._crud, session_id, message, events, model, rights, files)
+            things.dress = dress_of(playbook_kernel)
             current_item: dict[str, JsonValue] = {"role": message.role, "at": moment_said(message.at)}
             current_item |= {"text": message.text} | things.pointed_now(playbook_kernel)
             if pace is None:  # a person's own is accepted already: refused here, it would hold up their whole chat

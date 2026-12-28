@@ -21,8 +21,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_tool_words",
     "heinzel.modules.heinzel._job_tools",
-    "heinzel.modules.heinzel._new_look",
     "heinzel.modules.heinzel._new_self",
+    "heinzel.modules.heinzel._own_look",
     "heinzel.modules.heinzel._plain_order",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
@@ -69,7 +69,6 @@ from heinzel.modules.heinzel._crew_words import (
     once_said,
     past,
     tags_line,
-    turned,
     until_when,
     with_a_doubt,
 )
@@ -79,12 +78,12 @@ from heinzel.modules.heinzel._job_models import Access, HeinzelJob, NewHeinzel
 from heinzel.modules.heinzel._job_records import PRESSES, REMOVED
 from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._job_tools import job_id_for
-from heinzel.modules.heinzel._new_look import HATS, SHIRTS
 from heinzel.modules.heinzel._new_self import SO_ALREADY, SoAlreadyError, ask_itself, ask_job
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NoteTools, or_none
+from heinzel.modules.heinzel._own_look import its_look_alone, look_of_a_new_one
 from heinzel.modules.heinzel._plain_order import PlainOrder
-from heinzel.modules.heinzel._said_changes import SAID, one_press, would
+from heinzel.modules.heinzel._said_changes import SAID, SAID_FOR_GOOD, one_press, would
 from heinzel.modules.heinzel._said_language import Called, language_of
 from heinzel.modules.heinzel._senses import sensed
 from heinzel.modules.heinzel._task_times import freed, timeless
@@ -287,8 +286,10 @@ class CrewTools(NoteTools):
         more = cast("dict[str, Any]", json.loads(super()._listed()))
         for known in ("other_heinzels", "you_are_there_for", "jobs", "you_may_use"):
             more.pop(known, None)
-        senses = {"what_you_sense": sensed(self._journal.crud, self._session, one.events)}
-        return json.dumps(heard.said | more | senses, ensure_ascii=False)
+        more["what_you_sense"] = sensed(self._journal.crud, self._session, one.events)
+        if (thinks := or_none(self._talk.stands)) is not None:
+            more["you_think_here"] = thinks
+        return json.dumps(heard.said | more, ensure_ascii=False)
 
     def _marked(self, heard: Heard) -> str:
         """What was found, for the model; before it is told, the turn is marked with whose words are in it."""
@@ -305,8 +306,8 @@ class CrewTools(NoteTools):
 
     # A change ---------------------------------------------------------------------------------------------------------
 
-    def _change_one(self, said: dict[str, JsonValue]) -> str:
-        """Do what a wish says about one Heinzel, or put it on a card.
+    def _change_one(self, said: dict[str, JsonValue], *, all_of_it: bool = True) -> str:
+        """Do what a wish says about one Heinzel, or put it on a card. `all_of_it`: the call said nothing else.
 
         Raises:
             HeinzelError: If it says nothing, or can't be done; the text is for the model.
@@ -321,8 +322,10 @@ class CrewTools(NoteTools):
         if wish.tags is not None:
             rest = {name: value for name, value in said.items() if name != "tags"}
             alone = set(rest) <= {"name", "job", "why"}
-            heard = "" if alone else self._change_one(rest)
+            heard = "" if alone else self._change_one(rest, all_of_it=False)
             return once_said([*filter(None, [heard]), self._tag(wish.name, wish.tags)])
+        if all_of_it and its_look_alone(self._message, said, self._is_itself):
+            return self._wear(wish)
         wish = fitting(wish, about_job, self._message)
         if self._is_itself(wish.name):
             return with_a_doubt(self._change_itself(wish, about_job), wish.state)
@@ -359,7 +362,12 @@ class CrewTools(NoteTools):
         self._tagged[one.session] = line
         self.recorded["heinzel:change"] = "heinzel:changed"
         self._changed()
-        return f"Done, and it counts at once. {line} {SAID}"
+        return f"Done, and it counts at once. {line} {SAID_FOR_GOOD}"
+
+    def _wear(self, wish: Wish) -> str:
+        """Change its own look at once; why, in free words, is kept only when they can be nobody else's."""
+        own = Wish(look=wish.look, why="" if self._heard_a_stranger() else wish.why)
+        return self._now(self._session, self._crew.stand(self._session), own, {}, words=False)
 
     def _change_itself(self, wish: Wish, about_job: dict[str, JsonValue]) -> str:
         if wish.state == "retire":
@@ -496,8 +504,12 @@ class CrewTools(NoteTools):
             found[job.job.job_id] = (fields, paused)
         return found
 
-    def _done(self, session: str, before: Stand, did: Did, *, words: bool = True, look: bool = False) -> str:
+    def _done(  # noqa: PLR0913 - who, how it stood, what was done and how it is told
+        self, session: str, before: Stand, did: Did, *, words: bool = True, look: bool = False, back: bool = False
+    ) -> str:
         """Note what was done, keep hz's lines for the end of the answer, and say it to the model.
+
+        `back`: it is an Undo.
 
         Raises:
             SoAlreadyError: If nothing is different; the text is for the model.
@@ -507,7 +519,7 @@ class CrewTools(NoteTools):
         if told.before is None:  # made in this very answer: its line is about how it stands
             told.lines = new_lines(Called(now.profile.name, language), now)
         else:
-            told.lines = lines(told.before, now, language, words=words)
+            told.lines = lines(told.before, now, language, words=words, dress=self._crew.dress, back=back)
         if now == before:
             raise SoAlreadyError(SO_ALREADY)
         if session != self._session:
@@ -666,7 +678,7 @@ class CrewTools(NoteTools):
             self._taken = TAKEN  # it is done, whatever is said of it
             if self._crew.stand(session) == before:
                 return self._undone(last)
-            return self._done(session, before, "changed")
+            return self._done(session, before, "changed", back=True)
         request = f"undo-{self._turn or secrets.token_hex(8)}-{session}"[:128]
         crud.retire(session, request, retired=last.did == "made", origin=crud.repository.authentication)
         self._taken = TAKEN
@@ -694,7 +706,9 @@ class CrewTools(NoteTools):
         for each in wanted:
             before, name = len(self._made), str(each.get("name") or "?")
             try:
-                look: JsonValue = self._own_look(name, each.get("look"))
+                own = self._crew.others.one(self._session)
+                worn = [one.profile.appearance for one in (*self._crew.others.living(), own) if one is not None]
+                look: JsonValue = look_of_a_new_one(name, each.get("look"), worn)
                 said_of_it = {key: value for key, value in each.items() if value is not None}  # models fill in all
                 card = super()._do("heinzel_propose", {**said_of_it, "look": look})
             except ValidationError as exc:
@@ -715,25 +729,6 @@ class CrewTools(NoteTools):
         if wrong:
             said.append(f"Not made, so call this once more for these alone: {' '.join(wrong)}")
         return " ".join(dict.fromkeys(said))
-
-    def _own_look(self, name: str, said: JsonValue) -> dict[str, JsonValue]:
-        """What was said of its look, and for the rest a hat and a shirt that nobody here wears together."""
-        look = dict(said) if isinstance(said, dict) else {}
-        if {"hat", "shirt"} <= set(look):
-            return look
-        worn = [one.profile.appearance for one in self._crew.others.living()]
-        worn += [own.profile.appearance] if (own := self._crew.others.one(self._session)) else []
-        begin = int(hashlib.sha256(name.casefold().encode()).hexdigest()[:8], 16)
-        hats = [str(look["hat"])] if "hat" in look else [*HATS]
-        shirts = [str(look["shirt"])] if "shirt" in look else [*SHIRTS]
-        pairs = [(hat, shirt) for shirt in turned(shirts, begin // len(HATS)) for hat in turned(hats, begin)]
-        # One that never chose is drawn in a red hat and a green shirt.
-        together: list[tuple[str, str]] = [(each.hat or HATS[0], each.shirt or SHIRTS[0]) for each in worn]
-        hats_worn, shirts_worn = [each[0] for each in together], [each[1] for each in together]
-        hat, shirt = min(
-            pairs, key=lambda pair: (pair in together, hats_worn.count(pair[0]), shirts_worn.count(pair[1]))
-        )
-        return {"hat": hat, "shirt": shirt, **look}
 
     @override
     def _ask(self, asked: Access | NewHeinzel, access: Access, why: str, needs: "Mapping[str, Sequence[str]]") -> str:

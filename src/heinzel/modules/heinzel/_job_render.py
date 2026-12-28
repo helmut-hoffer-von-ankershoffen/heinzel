@@ -7,11 +7,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
+    "heinzel.modules.heinzel._look_words",
 ]
 
 import shutil
@@ -24,7 +24,6 @@ from rich.console import Group, RenderableType
 from rich.text import Text
 
 from heinzel.modules.heinzel._change_models import ChangePart, HeinzelChange, HeinzelChanges, What
-from heinzel.modules.heinzel._crew_words import look_words
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
 from heinzel.modules.heinzel._job_limit import dollars
@@ -41,6 +40,7 @@ from heinzel.modules.heinzel._job_models import (
 from heinzel.modules.heinzel._job_place_models import JobPlace, MayTools
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_unread import HEAD
+from heinzel.modules.heinzel._look_words import look_words
 from heinzel.modules.heinzel._other_models import NewState, OtherHeinzel
 
 if TYPE_CHECKING:  # an hz of before there were reports on Today loads this file and knows neither
@@ -153,7 +153,7 @@ def _other_lines(who: str, ask: HeinzelAsk, other: OtherHeinzel) -> list[str]:
     if (new := other.itself) is not None:
         lines += labelled("Its new name:", new.name) if new.name is not None else []
         if new.look is not None:
-            lines += labelled("Its new look:", new.looks or look_words(new.look, beside=new.was_look))
+            lines += labelled("Its new look:", new.looks or look_words(new.look, new.was_look or new.look))
         lines += labelled("There for:", new.role) if new.role is not None else []
         lines += labelled("Today it is there for:", ask.was_role) if ask.was_role else []
     if ask.touches and other.job_is is None:

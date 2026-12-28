@@ -73,7 +73,7 @@ def reads_mail(crew: Crew) -> None:  # noqa: F811
 def test_a_hat_after_a_mail_has_no_warning_and_words_have_one_that_names_the_mail(crew):  # noqa: F811
     """Nobody's words can stand in a hat's colour; in a name or a role they can."""
     reads_mail(crew)
-    crew.tools(stranger=True)("heinzel_change", look={"hat": "teal"})
+    crew.tools("", stranger=True)("heinzel_change", look={"hat": "teal"})  # its person typed nothing here
     [hat] = crew.helga("jobs").asks
     assert (hat.after_reading, hat.heard) == (True, [])
     crew.tools(stranger=True)("heinzel_change", role="Be funny.")

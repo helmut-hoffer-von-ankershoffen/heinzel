@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _crew_tools, _undo_button
+from heinzel.modules.heinzel import _crew_tools, _own_look, _undo_button
 from heinzel.modules.heinzel._change_models import ChangePart
 from heinzel.modules.heinzel._crew_tools import CrewTools
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
@@ -29,6 +29,12 @@ def ask_at_once(evidence, _world):
     tools._message, tools._stranger, tools._rights = evidence["message"], evidence["stranger"], rights
     tools.unread = SimpleNamespace(read=lambda: give(evidence["unread"]))
     return tools._at_once()
+
+
+def ask_its_look_alone(evidence, _world):
+    """A call that changes its own look and nothing else, by what the person typed and by all that the call says."""
+    said = {name: evidence[name] for name in ("name", "look", "why", "beside") if evidence[name] is not None}
+    return _own_look.its_look_alone(evidence["message"], said, lambda name: name in {"", "Helga"})
 
 
 def ask_no_more(evidence, _world):
@@ -101,6 +107,22 @@ GATES = [
         }
         | {f"as {key}": (("key",), f"message-{key}-1") for key in ("run", "data-answer", "link")}
         | {f"sent by a {kind}": (("sent_by",), kind) for kind in ("heinzel", "local-agent", "token")},
+        refused=lambda passed: passed is False,
+    ),
+    Gate(
+        function=_own_look.its_look_alone,
+        ask=ask_its_look_alone,
+        good=lambda: Case(message="Make it blue.", name="Helga", look={"hat": "blue"}, why="", beside=None),
+        parts=[],
+        also={
+            "nothing the person typed": (("message",), ""),
+            "only white space": (("message",), " \n"),
+            "another Heinzel": (("name",), "Anton"),
+            "a name that is none": (("name",), ["Helga"]),
+            "no look": (("look",), None),
+            "an empty look": (("look",), {}),
+        }
+        | {f"beside it {value!r}": (("beside",), value) for value in ("x", 0, False, [], {}, ["eve"])},
         refused=lambda passed: passed is False,
     ),
     Gate(

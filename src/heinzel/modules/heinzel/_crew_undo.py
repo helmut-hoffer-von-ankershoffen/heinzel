@@ -33,7 +33,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._artifact_refresh import brought_back
 from heinzel.modules.heinzel._changes import Changes
-from heinzel.modules.heinzel._crew_words import change_line, undone_line
+from heinzel.modules.heinzel._crew_words import undone_line
 from heinzel.modules.heinzel._job_records import ANSWERED, CREW, RETIRED
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._session_crud import is_retired
@@ -97,7 +97,7 @@ class Last:
     @property
     def line(self) -> str:
         """What it was, in one line."""
-        return change_line(self.change) if self.change is not None else self.did
+        return self.change.line if self.change is not None else self.did
 
     def undone(self, language: str, *, named: bool) -> str:
         """What the person reads once it is taken back. `named`: whether the chat may hear its name."""

@@ -274,6 +274,9 @@ later. "New Heinzel" opens the same box for another one, and nothing is made bef
 A card shows the new Heinzel: its name and look, what it is there for, when it works, how it tells you, and what it may
 use. Whatever you did not say, the Heinzel chose, and says so. One press creates it, and its first run starts at once.
 
+Every Heinzel knows how it looks: ask it for the colour of its hat or its boots. "Make it blue", "take the glasses off"
+or "surprise me" changes that at once, and "undo" brings the old look back.
+
 A job is words and a time, so you change it by saying so in its chat, "make it every two hours", or on its page under
 "What Helmi does by itself": press the time and pick another one, or switch the job off and on. That counts at once. A
 new Heinzel's page has three examples; a press on one sets it up, and Undo takes it back. What it is there for counts at
@@ -284,9 +287,10 @@ Anton's job would be and how it is, and one press changes it. Pausing Anton, sta
 such cards as well. If nobody or more than one is called so, you are asked whom you mean.
 
 A mail, a web page or an answer of another service may hold a stranger's words. Once such words are in the chat, also in
-what the Heinzel told you there, a change is a card with the old words beside the new. Only a time that you name yourself
-counts at once: "make it 06:30". A link that opens a chat with a text counts as a stranger's words, for anybody can write
-one. While you are not there, a Heinzel changes nothing, not even its own job.
+what the Heinzel told you there, a change is a card with the old words beside the new. Two things
+still count at once when you type them: a time that you name yourself, "make it 06:30", and how this Heinzel looks and
+nothing else, "make your hat blue". A link that opens a chat with a text counts as a stranger's words, for anybody can
+write one. While you are not there, a Heinzel changes nothing, not even its own job.
 
 **Every change can be undone.** "History" on its page lists what you or the Heinzel changed about its jobs, what it is
 there for, its name and its look: when, who, why, before and after. Undo stands beside each one, and below the answer in
