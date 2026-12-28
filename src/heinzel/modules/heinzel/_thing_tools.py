@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._folder_words",
     "heinzel.modules.heinzel._make_tools",
     "heinzel.modules.heinzel._mood_journal",
+    "heinzel.modules.heinzel._own_sums",
     "heinzel.modules.heinzel._press_told",
     "heinzel.modules.heinzel._read_before",
     "heinzel.modules.heinzel._said_changes",
@@ -61,6 +62,7 @@ from heinzel.modules.heinzel._folder_words import in_folder, newest
 from heinzel.modules.heinzel._make_tools import MakeTools
 from heinzel.modules.heinzel._mood_journal import MOOD, mood_changed
 from heinzel.modules.heinzel._mood_tools import MoodTools
+from heinzel.modules.heinzel._own_sums import whose_sums
 from heinzel.modules.heinzel._press_told import press_told
 from heinzel.modules.heinzel._read_before import read_before
 from heinzel.modules.heinzel._said_changes import without_repeating
@@ -556,7 +558,8 @@ def _rows(opened: Opened, words: Sequence[str], first: int, room: int) -> str:
     )
     cut = f"Only the first {len(table.rows):,} rows of the file were read." if table.cut else ""
     added_up = reading.sums(table, [row for _, row in found]) if words else opened.sums(table)
-    return "\n".join(filter(None, [added_up, covers, cut, *lines, more]))
+    whose = whose_sums([row for _, row in found]) if added_up else ""
+    return "\n".join(filter(None, [added_up, whose, covers, cut, *lines, more]))
 
 
 class ThingTools(MoodTools, WebTools):
