@@ -279,7 +279,7 @@ def test_separate_processes_cannot_both_rotate_same_revision(tmp_path):
     processes = [
         subprocess.Popen([*args, value, str(tmp_path)], stdout=subprocess.PIPE, text=True) for value in ("a", "b")
     ]
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 60  # only until both have started: a busy Mac runner needed over 5 s to import hz
     while not all((tmp_path / value).exists() for value in ("a", "b")) and time.monotonic() < deadline:
         time.sleep(scaled(0.01))
     ready = all((tmp_path / value).exists() for value in ("a", "b"))
