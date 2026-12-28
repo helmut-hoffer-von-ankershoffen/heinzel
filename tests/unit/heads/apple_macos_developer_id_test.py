@@ -19,6 +19,7 @@ TEAM = "ABCDEFGHIJ"
 VERSION = "0.9.58"
 REVISION = "a" * 40
 GROUP = f"{TEAM}.team.heinzel.apple.activity"
+CAMERA = "com.apple.security.device.camera"
 
 
 @pytest.fixture(params=(guard.APP, guard.WIDGET), ids=("host", "widget"))
@@ -36,6 +37,9 @@ def metadata(request):
         "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
     }
     signed = {guard.GROUPS: [GROUP], "com.apple.security.app-sandbox": True}
+    if bundle_id == guard.APP:
+        info["NSCameraUsageDescription"] = "Take a photo."
+        signed[CAMERA] = True
     return bundle_id, info, signed
 
 
@@ -59,6 +63,23 @@ def test_accepts_exact_mac_widget_group_in_each_release_bundle(metadata):
     ],
 )
 def test_refuses_stale_or_unauthorized_distribution_metadata(metadata, area, field, value, message):
+    bundle_id, info, signed = metadata
+    (signed if area == "signed" else info)[field] = value
+    with pytest.raises(ValueError, match=message):
+        guard.verify_metadata(bundle_id, TEAM, VERSION, REVISION, info=info, signed=signed)
+
+
+@pytest.mark.parametrize("metadata", [guard.APP], indirect=True)
+@pytest.mark.parametrize(
+    ("area", "field", "value", "message"),
+    [
+        ("signed", CAMERA, None, "signed camera access"),
+        ("signed", CAMERA, False, "signed camera access"),
+        ("info", "NSCameraUsageDescription", None, "uses the camera for"),
+        ("info", "NSCameraUsageDescription", "", "uses the camera for"),
+    ],
+)
+def test_a_release_without_the_camera_its_page_offers_is_refused(metadata, area, field, value, message):
     bundle_id, info, signed = metadata
     (signed if area == "signed" else info)[field] = value
     with pytest.raises(ValueError, match=message):
@@ -96,6 +117,7 @@ def test_icloud_release_requires_the_apps_own_keychain_group():
         "HeinzelManagedInstall": "YES",
         "HeinzelCloudSignIn": "YES",
         "HeinzelWidgetEnrollmentEnabled": "NO",
+        "NSCameraUsageDescription": "Take a photo.",
     }
     own = f"1234567890.{guard.APP}"
     push = "1234567890.team.heinzel.push"
@@ -104,6 +126,7 @@ def test_icloud_release_requires_the_apps_own_keychain_group():
         "com.apple.application-identifier": own,
         guard.KEYCHAIN: [own, push],
         guard.APS: "production",
+        CAMERA: True,
     }
     assert (
         guard.verify_metadata(guard.APP, TEAM, VERSION, REVISION, info=info, signed=signed, cloud_sign_in=True) == "1"

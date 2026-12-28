@@ -25,7 +25,9 @@ State = Literal["running", "done", "failed", "stopped", "ended-by-hz", "cut-off"
 CommandId = Annotated[str, Field(pattern=r"^c-[0-9a-hjkmnp-tv-z]{10}$")]
 ABOUT: Final = "about.json"
 """The file in the folder of a command that says what it is."""
-How = Literal["ended", "time", "too-much", "full", "memory", "stopped", "restarted", "retired", "moved", "off"]
+How = Literal[
+    "ended", "time", "too-much", "full", "memory", "stopped", "restarted", "retired", "moved", "off", "offline"
+]
 """`ended`: by itself. `time`, `too-much`, `full`, `memory`: hz ended it. `stopped`: its person or the Heinzel did."""
 HOW: Final[dict[How, str]] = {
     "ended": "ended",
@@ -38,6 +40,7 @@ HOW: Final[dict[How, str]] = {
     "retired": "was stopped because this Heinzel was retired",
     "moved": "was stopped because this Heinzel moves to another computer; it does not go on there by itself",
     "off": "was stopped because commands were switched off on this Mac",
+    "offline": "was stopped because web access for commands was switched off on this Mac",
 }
 
 

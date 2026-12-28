@@ -145,9 +145,9 @@ class CodeRegistrations:
             consent: How the app asks before a plugin view runs it: `confirm` (a dialog, the default) or `click`
                 (saves on the person's genuine click; only for a private, reversible, non-destructive write with
                 `agents="never"`; ADR 0186).
-            data: The kind of the person's data it reads or changes: `work-items`, `mail`, `calendar` or
-                `documents`. It lets the owner's Heinzel ask for it in the chat; without it a private operation
-                stays unknown to every agent (ADR 0193).
+            data: The kind of the person's data it reads or changes: `work-items`, `mail`, `calendar`,
+                `documents` or `messages` (chats such as Slack). It lets the owner's Heinzel ask for it in the chat;
+                without it a private operation stays unknown to every agent (ADR 0193).
             contained: True if no text of its arguments leaves hz, except a choice from what hz already holds.
                 Without it a turn that nobody watches may not call it after it has read the person's data.
 

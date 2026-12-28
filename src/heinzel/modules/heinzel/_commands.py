@@ -21,6 +21,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._command_mark",
     "heinzel.modules.heinzel._command_room",
     "heinzel.modules.heinzel._command_start",
+    "heinzel.modules.heinzel._command_switch",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._skill_closed",
@@ -46,7 +47,7 @@ from heinzel.modules.heinzel import _command_beside as beside
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel import _command_keeper as keeper
 from heinzel.modules.heinzel import _command_kept as kept
-from heinzel.modules.heinzel._command_beside import Mark, beside_all
+from heinzel.modules.heinzel._command_beside import Mark, beside_all, whose
 from heinzel.modules.heinzel._command_ending import (
     BORN,
     FOLDER,
@@ -61,9 +62,10 @@ from heinzel.modules.heinzel._command_ending import (
 )
 from heinzel.modules.heinzel._command_mark import running
 from heinzel.modules.heinzel._command_may import NeedsYesError, Turn, closed_notes, may_see, no_network, not_there
-from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended
+from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended, How
 from heinzel.modules.heinzel._command_room import apart, meets, paths, room
-from heinzel.modules.heinzel._command_start import keep, prove, service_of
+from heinzel.modules.heinzel._command_start import keep, programs, prove, service_of
+from heinzel.modules.heinzel._command_switch import switched_off
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
@@ -88,7 +90,6 @@ MEMORY: Final = min(8 << 30, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_S
 KEPT: Final = 7 * 86_400.0
 """Seconds the output of a command stays."""
 _ALPHABET: Final = "0123456789abcdefghjkmnpqrstvwxyz"
-_PROGRAMS: Final = ("bash", "rg", "git", "python3", "node")
 
 
 class Reach(NamedTuple):
@@ -166,19 +167,6 @@ class Commands:
         """Whether a command may ask for the network at all."""
         return users_feature_enabled(NETWORK)
 
-    @staticmethod
-    def programs() -> dict[str, Path]:
-        """What is here of the programs a Heinzel is told about."""
-        path = ":".join([*fence.FOLDERS, os.environ.get("PATH", "")])
-        found = {name: shutil.which(name, path=path) for name in _PROGRAMS}
-        real = {name: Path(place) for name, place in found.items() if place}
-        if not any(each.exists() for each in fence.toolchains() if "Developer" in str(each)):
-            # Without Apple's tools these two only ask to install them.
-            real = {
-                name: at for name, at in real.items() if name not in {"git", "python3"} or at.parent != Path("/usr/bin")
-            }
-        return real
-
     def files(self) -> Path:
         """The shared folder where commands begin."""
         place = shared_folder(self._kernel.settings) / FILES
@@ -194,7 +182,7 @@ class Commands:
     def _write_in(self, folder: Path) -> list[Runs]:
         """The commands of all Heinzels that may have written in there since hz looked last."""
         return [
-            Runs(_whose(about), self._heard_beside(about, folder), about.started.timestamp())
+            Runs(whose(about), self._heard_beside(about, folder), about.started.timestamp())
             for about in beside.unnoted(self._root)
             if about.lost or meets(folder, [self.files(), *paths(about.given)])
         ]
@@ -245,13 +233,15 @@ class Commands:
         """Start all of them side by side; one that can't start says why, and the others go on.
 
         Raises:
-            HeinzelError: If this Heinzel was retired or its chat deleted, or no fence holds here.
+            HeinzelError: If commands are off by now, this Heinzel was retired or its chat deleted, or no fence holds
+                here.
         """
         prove(self._root, [self._state, self._kernel.settings.data_dir.resolve()])
         self._mine.mkdir(mode=0o700, parents=True, exist_ok=True)
         with alone(self._root):  # `forget` holds it too, so nothing starts in a chat that is being deleted
             self._still_there()
             self.settle()
+            self._still_on()
             going = self._going()
             self._look(self.record(), going)
             started, now = list[Running](), list(going)
@@ -283,6 +273,22 @@ class Commands:
                 self._mine.rmdir()  # only when it is empty, as after `forget`
             msg = "This Heinzel was retired or its chat deleted, so it runs no commands"
             raise HeinzelError(msg)
+
+    @staticmethod
+    def _still_on() -> None:
+        """Start nothing once commands are off: an answer keeps the tools it began with.
+
+        Raises:
+            HeinzelError: If they are, or hz can't tell.
+        """
+        if users_feature_enabled(FLAG):
+            return
+        msg = (
+            "Commands were switched off on this Mac, so none starts; your person switches them on in Settings, Heinzels"
+            if switched_off(FLAG)
+            else "hz can't read its settings, so it starts no command until your person has corrected them"
+        )
+        raise HeinzelError(msg)
 
     def _going(self) -> list[Known]:
         """Those of all Heinzels that run now; what the others changed is noted before anything else begins."""
@@ -475,7 +481,7 @@ class Commands:
     def _with_programs(self, openings: fence.Openings, home: Path) -> fence.Openings:
         """The same with the private folder of the command, and with programs that lie outside of every open folder."""
         tools, apart = [*fence.toolchains(), *map(Path, ("/usr/bin", "/bin"))], list[Path]()
-        for name, place in self.programs().items():
+        for name, place in programs().items():
             real = place.resolve()
             if name == "rg" and not any(real.is_relative_to(each) for each in tools):
                 (home / "bin" / name).symlink_to(real)
@@ -611,7 +617,7 @@ class Commands:
             return [(records[at], each) for at, each in known if (at, each.number) in done]
         about = beside.newest(self._root, about)
         there = place.is_dir()  # else its chat was deleted meanwhile, and no list names it again
-        mine = _whose(about) if there else Whose(*NOBODY)
+        mine = whose(about) if there else Whose(*NOBODY)
         found = [record.look([mine], outside=about.outside).changes for record in records]
         if there:
             for record in self._all_records(about)[len(records) :]:
@@ -753,14 +759,17 @@ class Commands:
     def settle(self) -> list[Command]:
         """End what must not run any more; those that were cut off with their keeper.
 
-        That is what a keeper left that is gone, whatever a Heinzel runs that was retired, and all once commands are
-        switched off.
+        That is what a keeper left that is gone, whatever a Heinzel runs that was retired, all once commands are
+        switched off, and what has the network once that is.
         """
-        cut, off = list[Command](), not users_feature_enabled(FLAG)
-        for each in self.everybodys():
-            if each.ended is None and (off or self._is_retired(each.about.session)):
+        cut, every = list[Command](), self.everybodys()
+        runs = any(each.ended is None for each in every)
+        off, offline = runs and switched_off(FLAG), runs and switched_off(NETWORK)
+        for each in every:
+            why: How | None = "off" if off else "offline" if offline and each.about.network else None
+            if each.ended is None and (why or self._is_retired(each.about.session)):
                 its = Commands(self._kernel, self._crud, each.about.session)
-                its.stop(each.about.id, "off" if off else "retired")
+                its.stop(each.about.id, why or "retired")
                 continue
             place = self._root / each.about.session / each.about.id
             age = (datetime.now(UTC) - each.about.started).total_seconds()
@@ -783,10 +792,6 @@ class Commands:
             return is_retired(self._crud.repository.control_read(session).events)
         except (HeinzelError, OSError):
             return False
-
-
-def _whose(about: Command) -> Whose:
-    return Whose(about.session, about.id, about.name)
 
 
 __all__ = ["FLAG", "Commands", "Known", "NeedsYesError", "Reach", "Running", "Turn"]

@@ -1,10 +1,11 @@
 """The calendar reads behind `GET /api/org/meetings`, kept so the menu bar answers at once (stale-while-revalidate).
 
-One answer needs three calendar reads (the agenda, the week, the countdown's events around now) and the speaker of
-the Heinzel that keeps the calendar; each read is one network call per selected calendar and account. In series they
-took 12.5 s on a loaded Mac mini, and the menu bar stayed on Loading. Here they run side by side, and their result is
-kept: a fresh one is served as it is; a stale one is served at once while one background read replaces it; only a
-missing one, one older than `STALE_LIMIT` or one for another calendar selection is read while the caller waits.
+One answer needs three calendar reads (the agenda, the week, the countdown's events around now) and the speaker of the
+Heinzel that keeps the calendar; each read is one network call per selected calendar and account. In series they took
+12.5 s on a loaded Mac mini, and the menu bar stayed on Loading. Here they run side by side, over one read of each
+calendar that the three share (`_calendar_round`), and their result is kept: a fresh one is served as it is; a stale one
+is served at once while one background read replaces it; only a missing one, one older than `STALE_LIMIT` or one for
+another calendar selection is read while the caller waits.
 
 Only calendar reads are kept. What the person did to the countdown (muted, extended, ended) lives in its own state
 file and is planned again from the kept events on every request, so an act shows on the next answer.

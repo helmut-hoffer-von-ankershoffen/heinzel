@@ -20,7 +20,7 @@ from heinzel.modules.heinzel._artifact_word import _OTHERS as OTHERS  # pyright:
 from heinzel.modules.heinzel._artifact_word import _QUOTED as QUOTED  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
 from heinzel.modules.heinzel._artifact_word import _clauses as clauses  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
 
-_MINE: Final = r"(?:(?:my|our|the|all\s+my|mein\w*|unser\w*|de[nmr]|die|das|alle[n]?\s+mein\w*)\s+)"
+_MINE: Final = r"(?:(?:my|our|the|all\s+my|mein\w*|uns[e]r\w*|de[nmr]|die|das|a[l]le[n]?\s+mein\w*)\s+)"
 _NAME: Final = (
     r"(?:i\s?-?phones?|i\s?-?pads?|(?:cell|mobile|smart)?\s?phones?|handys?|(?:smart)?(?:tele|ph)[of]n[es]?"
     r"|(?:home|lock)[\s-]?screens?|(?:start|sperr|home)[\s-]?bildschirm\w*|mac(?:book)?s?|desktop|schreibtisch"
@@ -31,7 +31,7 @@ _ONE: Final = rf"{_NAME}(?:\s+\d{{1,2}}\b)?(?:(?:['\u2019]?s)?[\s-]+{_NAME})?"
 _THEN: Final = (
     r"(?=\W*$|\s*[,:;.!?()\u2013\u2014]|\s+-\s|\s+(?:with|that|which|showing|of|from|and|or|so|when|where|what|how"
     r"|please|too|as|now|today|again|also|instead|in|at|by|next|beside|an?|the|my|if|to|for"
-    r"|mit|der|die|das|den|dem|was|wie|wo|wenn|und|o[d]er|bitte|auch|jetzt|heute|noch|ein\w*|mein\w*|als|an|aus|von|vom"
+    r"|mit|der|die|das|den|dem|was|wie|wo|wenn|und|o[d]er|bitte|auch|jetzt|heute|noch|e[i]n\w*|mein\w*|a[l]s|an|aus|von|vom"
     r"|neben|zeig\w*|anzeig\w*|sehen|haben|stell\w*|leg\w*|setz\w*|mach\w*|bau\w*|pack\w*|hinzu\w*)\b)"
 )
 """What may follow: “for my iPhone with …”; in “for my iPhone case shop” the phone only describes something else."""
@@ -51,7 +51,7 @@ _PUTS: Final = re.compile(
 )
 _AND_ONE_MORE: Final = re.compile(
     r"^\W*(?:(?:and|now|also|then|plus|next|please|und|jetzt|nun|dann|auch|außerdem|dazu|bitte)\W+){0,3}"
-    r"(?:an?|the|one|another|what|how\s+many|on|onto|for|ein\w*|noch|der|die|das|den|was|wie\s+viele?|auf|aufs"
+    r"(?:an?|the|one|another|what|how\s+many|on|onto|for|e[i]n\w*|noch|der|die|das|den|was|wie\s+viele?|auf|aufs"
     r"|für|fürs)\b",
     re.IGNORECASE,
 )
@@ -68,7 +68,7 @@ _ONLY_NOW: Final = re.compile(
     re.IGNORECASE,
 )
 _ELSEWHERE: Final = (
-    r"(?:to|into|in|zu[mr]?|ins?|im)\s+(?:the|an?|my|our|this|that|de[nmr]|die|das|mein\w*|unser\w*|eine?[nmr]?)\s+"
+    r"(?:to|into|in|zu[mr]?|ins?|im)\s+(?:the|an?|my|our|this|that|de[nmr]|die|das|mein\w*|uns[e]r\w*|eine?[nmr]?)\s+"
     rf"(?!{_NAME})\w"
 )
 """“… to the note”: it goes to another place, and the phone only says which number is meant."""
@@ -76,7 +76,7 @@ _ON_IT: Final = rf"(?:on|onto|to|in|auf|aufs|am|an|ans|im)\s+{_MINE}?{_ONE}{_THE
 _FOR_IT: Final = rf"(?:for|für|fürs)\s+{_MINE}?{_ONE}{_THEN}"
 _AND: Final = r"(?:^\W*(?:(?:and|now|also|then|plus|next|please|und|jetzt|nun|dann|auch|außerdem|dazu|bitte)\W+)"
 _A: Final = (
-    r"(?:(?:an?|one|another|ein\w*|noch\s+ein\w*)\s+(?:(?!(?:of|about|for|on|über|von|für|auf)\s)[\w-]+\s+){0,2}?)"
+    r"(?:(?:an?|one|another|e[i]n\w*|noch\s+e[i]n\w*)\s+(?:(?!(?:of|about|for|on|über|von|für|auf)\s)[\w-]+\s+){0,2}?)"
 )
 _WANTS: Final = r"\b(?:want|like|love|need|will|wollen|möchten?|hätten?)(?:\s+(?:also|auch|ich|wir|gern\w*))*\s+"
 _WISH: Final = (
@@ -84,7 +84,7 @@ _WISH: Final = (
     rf"|{_WANTS}|{_AND}{{0,3}}))"
 )
 _KIND: Final = (
-    r"[\w-]*(?:counter|countdown|chart|graph|gauge|list|number|count|ring|zähler|diagramm|anzeige|liste|zahl)\b"
+    r"[\w-]*(?:counter|countdown|chart|graph|gauge|list|number|count|ring|zähler|d[i]agramm|anzeige|liste|zahl)\b"
 )
 _ONLY_A_WIDGET: Final = r"(?:[\w-]*(?:counter|countdown|zähler)|(?:progress[\s-]?|fortschritts)?ring)\b"
 """What nobody makes “for my iPhone” but as a widget; a price list or a chart may be for something else."""
@@ -92,7 +92,7 @@ _A_FILES_PLACE: Final = re.compile(r"\b(?:mac(?:book)?s?|desktop|schreibtisch)\b
 _OF_THE_CLOCK: Final = re.compile(r"\b(?:[\w-]*wecker|alarms?|timers?|reminders?|erinnerung\w*)\b", re.IGNORECASE)
 _SAYS_WHAT: Final = (
     r"(?:what|how\s+many|was|wie\s+viele?|(?:the|an?|die|das|den|eine?n?)\s+(?:[\w-]+\s+)?"
-    r"(?:number|count|list|chart|graph|zahl|liste|diagramm|countdown|counter|zähler|ring))\b"
+    r"(?:number|count|list|chart|graph|zahl|liste|d[i]agramm|countdown|counter|zähler|ring))\b"
 )
 _PLACES_IT: Final = re.compile(
     rf"\b(?:put|add|pin|place|stick|stell\w*|leg|lege|pack\w*|häng\w*|setz\w*|pinn\w*)\b(?P<what>.*?)\b{_ON_IT}",
@@ -126,7 +126,7 @@ _COLOUR: Final = re.compile(
 )
 _A_NUMBER: Final = re.compile(
     r"\b(?:numbers?|values?|figures?|zahl\w*|wert\w*|widgets?)\b"
-    r"|\b(?:below|under|above|over|unter|über)\b.{0,20}?\d",
+    r"|\b(?:below|under|above|over|u[n]ter|über)\b.{0,20}?\d",
     re.IGNORECASE,
 )
 _ABOUT: Final = re.compile(r"\b(?:about|on|of|über|von|zum|zu)\s+(?:\w+\s+){0,2}?$", re.IGNORECASE)

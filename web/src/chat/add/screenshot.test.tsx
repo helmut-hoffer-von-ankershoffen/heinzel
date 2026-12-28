@@ -204,6 +204,7 @@ it.each([
   ["phone", undefined, "application/octet-stream", "Add files"],
   ["phone", true, "image/*,application/octet-stream", "Add files or photos"],
   ["mac", undefined, "", "Add files or photos"],
+  ["mac", true, "", "Add files or photos"],
 ])("an app on a %s that says camera: %s never offers one it can't open", async (where, camera, accept, line) => {
   if (where === "phone")
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone; CPU iPhone OS 27_0)");
@@ -218,4 +219,42 @@ it.each([
   expect(lines).toContain(line);
   expect(lines.includes("Take a photo")).toBe(camera === true);
   expect(screen.queryByText(/In Safari it works/) !== null).toBe(where === "phone" && !camera);
+});
+
+const cameraApp = (getUserMedia: unknown) => {
+  const enumerateDevices = async () => [{ kind: "videoinput" }];
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia, enumerateDevices } });
+  vi.stubGlobal("heinzelDesktop", { clientFlavor: "native", addFiles: true, camera: true });
+};
+
+it("opens the camera in the Mac app only on a press, and says it when the person refused", async () => {
+  const getUserMedia = vi.fn(async (_wish: object) => {
+    throw new DOMException("refused", "NotAllowedError");
+  });
+  cameraApp(getUserMedia);
+  shown();
+  await openMenu();
+  expect(getUserMedia).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("menuitem", { name: "Take a photo" }));
+  const sheet = await screen.findByRole("dialog", { name: "Take a photo" });
+  expect(await within(sheet).findByRole("alert")).toHaveTextContent("The camera is not allowed here.");
+  // The app asks for the camera alone: with the microphone it refuses.
+  expect(getUserMedia.mock.calls).toEqual([[{ video: expect.anything() }]]);
+  await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("button", { name: "Add files, photos or connectors" })).toHaveFocus();
+});
+
+it("opens the phone's own camera in an app that says it has one", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone; CPU iPhone OS 27_0)");
+  const getUserMedia = vi.fn();
+  cameraApp(getUserMedia);
+  const { container } = shown();
+  await openMenu();
+  const field = container.querySelector<HTMLInputElement>('input[type="file"][capture]') as HTMLInputElement;
+  const opened = vi.spyOn(field, "click").mockImplementation(() => {});
+  await userEvent.click(screen.getByRole("menuitem", { name: "Take a photo" }));
+  expect(opened).toHaveBeenCalledOnce();
+  expect(field).toHaveAttribute("accept", "image/*");
+  expect(getUserMedia).not.toHaveBeenCalled();
 });

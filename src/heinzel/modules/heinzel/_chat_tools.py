@@ -169,5 +169,5 @@ def tool_places(
 SERVER: Final = "mcp:"
 """How a connected server's place begins, as in a yes for a Heinzel's jobs: it never passes for one of hz's own."""
 _HZ: Final = frozenset({"system", "ai", "graph", "suggest", "telemetry", "ui", "work"})
-_NAMED: Final = frozenset({*OWN.values(), HZ})
+_NAMED: Final = frozenset({*OWN.values(), "messages", HZ})
 """The places the page has words of its own for."""

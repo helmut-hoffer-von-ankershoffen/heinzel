@@ -47,7 +47,7 @@ function show(...up: AlertView[]) {
     ...mockApi({
       "/api/heinzel/alerts": () => {
         if (failing) throw new TypeError("Failed to fetch");
-        return { up: now, next: null } satisfies AlertsUp;
+        return { up: now, next: null, hide_titles: false } satisfies AlertsUp;
       },
       "/api/heinzel/answer-alerts": async (request: Request) => {
         const said = (await request.clone().json()) as { alert_ids: string[]; answer: string };
@@ -309,10 +309,10 @@ it("looks again by itself after a look that failed, so what came just then is no
 
 it("looks again when one comes back, often while something is up, and else only when told", () => {
   const now = Date.parse("2026-03-04T06:00:00Z");
-  expect(nextLook({ up: [], next: null }, now)).toBe(false);
-  expect(nextLook({ up: [], next: "2026-03-04T06:10:00Z" }, now)).toBe(600_100);
-  expect(nextLook({ up: [], next: "2026-05-04T06:10:00Z" }, now)).toBe(86_400_000);
-  expect(nextLook({ up: [alert()], next: null }, now)).toBe(5_000);
+  expect(nextLook({ hide_titles: false, up: [], next: null }, now)).toBe(false);
+  expect(nextLook({ hide_titles: false, up: [], next: "2026-03-04T06:10:00Z" }, now)).toBe(600_100);
+  expect(nextLook({ hide_titles: false, up: [], next: "2026-05-04T06:10:00Z" }, now)).toBe(86_400_000);
+  expect(nextLook({ hide_titles: false, up: [alert()], next: null }, now)).toBe(5_000);
 });
 
 it("says until when an alert asked for in the evening comes at any hour", async () => {

@@ -208,6 +208,12 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show the model and effort of the talk with a Heinzel, and what there is to choose from. | `hz heinzel chat-model` | — | — | `GET /api/heinzel/chat-model` |  |  |
 | Choose the model and effort of a talk with a Heinzel, from its next answer on; its jobs keep theirs. | `hz heinzel set-chat-model` | — | — | `POST /api/heinzel/set-chat-model` | yes |  |
 | Show what your Heinzels wrote to each other, word for word. | `hz heinzel messages` | — | — | `GET /api/heinzel/messages` |  |  |
+| Give a Heinzel a task as an outside agent; it answers at once with the task's id. | `hz heinzel task-give` | — | — | — | yes | expert |
+| Answer a Heinzel's question about a task of an outside agent, or add something to the task. | `hz heinzel task-say` | — | — | — | yes | expert |
+| Wait until a task of an outside agent is over or wants something. | `hz heinzel task-wait` | — | — | — |  | expert |
+| List the outside agents that give your Heinzels tasks, with their last use and what they may hear. | `hz heinzel outside-agents` | — | — | `GET /api/heinzel/outside-agents` |  |  |
+| Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more. | `hz heinzel take-away-agent` | — | — | `POST /api/heinzel/take-away-agent` | yes |  |
+| Let an outside agent work with your Heinzels again; what it may hear is asked anew. | `hz heinzel let-agent-in` | — | — | `POST /api/heinzel/let-agent-in` | yes |  |
 | List the topics of your Heinzels: who follows each, and how much was said there. | `hz heinzel topics` | — | — | `GET /api/heinzel/topics` |  |  |
 | Read what was said in a topic, word for word, from its first day on. | `hz heinzel topic` | — | — | `GET /api/heinzel/topic` |  |  |
 | Write into a topic: every Heinzel that follows it hears of it. | `hz heinzel topic-write` | — | — | `POST /api/heinzel/topic-write` | yes |  |
@@ -494,7 +500,7 @@ Release notes of the installed version and of newer releases.
 | Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
 | --- | --- | --- | --- | --- | --- | --- |
 | Show the installed version's changelog as Markdown, or with `--newer` what newer releases bring. | `hz system changelog` | `system_changelog` | `GET /system/changelog` | `GET /api/system/changelog` |  | expert |
-| Show what is new in your version and the ones before it: at most eight plain sentences each, then its changes. | `hz system changelog news` | `system_changelog_news` | `GET /system/changelog/news` | `GET /api/system/changelog/news` |  | expert |
+| Show what is new in your version and the ones before it, in at most eight plain sentences each. | `hz system changelog news` | `system_changelog_news` | `GET /system/changelog/news` | `GET /api/system/changelog/news` |  | expert |
 | Show the installed version's GitHub publication time or changelog date. | `hz system changelog released` | `system_changelog_released` | `GET /system/changelog/released` | `GET /api/system/changelog/released` |  | expert |
 
 Settings: [`[system.changelog]`](CONFIGURATION.md#systemchangelog).
@@ -543,6 +549,7 @@ Show whether each connector is signed in and serves something, and test one live
 | Stop a sign-in that is waiting for consent; nothing changes in your account. | `hz system connector cancel` | — | — | `POST /api/system/connector/cancel` | yes | expert |
 | Open a sign-in's consent page in the browser of the machine hz runs on, where the vendor returns to. | `hz system connector open` | — | — | `POST /api/system/connector/open` | yes | expert |
 | Sign a connector's tool out through its own command; reading and writing through it stop. | `hz system connector disconnect` | — | — | `POST /api/system/connector/disconnect` | yes | expert |
+| Keep a secret you copied from the vendor in your keychain; it is never shown again. | — | — | — | `POST /api/system/connector/store-secret` | yes |  |
 
 ## `system.credential`
 

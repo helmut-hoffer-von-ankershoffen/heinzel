@@ -17,7 +17,7 @@ import sys
 import threading
 from collections.abc import Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel import _command_keeper as keeper
@@ -29,7 +29,21 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 
+_PROGRAMS: Final = ("bash", "rg", "git", "python3", "node")
 _proven: set[tuple[Path, int]] = set()
+
+
+def programs() -> dict[str, Path]:
+    """What is here of the programs a Heinzel is told about."""
+    path = ":".join([*fence.FOLDERS, os.environ.get("PATH", "")])
+    found = {name: shutil.which(name, path=path) for name in _PROGRAMS}
+    real = {name: Path(place) for name, place in found.items() if place}
+    if not any(each.exists() for each in fence.toolchains() if "Developer" in str(each)):
+        # Without Apple's tools these two only ask to install them.
+        real = {
+            name: at for name, at in real.items() if name not in {"git", "python3"} or at.parent != Path("/usr/bin")
+        }
+    return real
 
 
 def service_of(crud: "SessionCrud") -> int:
@@ -90,4 +104,4 @@ def keep(folder: Path, out: Path) -> int:
     return read
 
 
-__all__ = ["keep", "prove", "service_of"]
+__all__ = ["keep", "programs", "prove", "service_of"]

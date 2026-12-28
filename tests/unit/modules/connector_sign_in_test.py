@@ -6,7 +6,17 @@ from typing import ClassVar
 
 import pytest
 
-from heinzel import Document, Grant, GrantStatus, HeinzelError, Module, SignInOutcome, SignInProgress, SignInStatus
+from heinzel import (
+    Document,
+    Grant,
+    GrantStatus,
+    HeinzelError,
+    Module,
+    SignInOutcome,
+    SignInProgress,
+    SignInSecret,
+    SignInStatus,
+)
 from heinzel.kernel import CapabilityView, Config, Prompter, ScriptedPrompter
 from heinzel.modules.system.connector import ConnectorService, SignInFlow, SignIns, connect
 from heinzel.modules.system.connector._sign_in import wanted
@@ -97,6 +107,8 @@ def sign_ins(make_kernel):
     module = Module("notes", "Reads Notes for tests.")
     module.provides("documents", modes={"read"}, hosts=["notes.invalid"])(Notes)
     module.sign_in(grants=[READ, WRITE, SHARE])(Fake)
+    module.credential("button-token", purpose="token for buttons", service="notes", required=False)
+    module.credential("other-token", purpose="not asked for by the sign-in", service="notes", required=False)
     kernel = make_kernel(notes=module)
     found = SignIns(kernel)
     found.clock = lambda: NOW
@@ -495,3 +507,43 @@ def test_ctrl_c_while_waiting_stops_the_vendors_tool(sign_ins, monkeypatch):
         sign_ins.connect("notes", frozenset(), wait=True, prompter=ScriptedPrompter())
     [flow] = [r.flow for r in sign_ins._flows.values()]
     assert flow.state == "cancelled"
+
+
+class Kept:
+    """The credential store, as far as a pasted secret reaches it."""
+
+    def __init__(self) -> None:
+        self.values: list[tuple[str, str]] = []
+
+    def set(self, let, value: str) -> None:
+        self.values.append((let.name, value))
+
+
+def asks_for_a_token(self, *, live: bool) -> SignInStatus:
+    secret = SignInSecret(name="button-token", title="Token for buttons", begins="btn-", stored=False)
+    return SignInStatus(signed_in=True, secrets=[secret], live=live)
+
+
+def test_a_pasted_secret_the_sign_in_asks_for_goes_only_to_the_credential_store(sign_ins, monkeypatch, caplog):
+    monkeypatch.setattr(Fake, "status", asks_for_a_token)
+    kept = Kept()
+    sign_ins.store("notes", "button-token", "  btn-pasted-value \n", kept)
+    assert kept.values == [("button-token", "btn-pasted-value")]
+    assert "pasted-value" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("secret", "value", "message"),
+    [
+        ("other-token", "v", "asks for no secret"),
+        ("unheard-of", "v", "asks for no secret"),
+        ("button-token", "   ", "Nothing was entered."),
+        ("button-token", "usr-pasted-value", "the one asked for here begins with btn-$"),
+    ],
+)
+def test_nothing_else_can_be_written_through_a_sign_in(sign_ins, monkeypatch, secret, value, message):
+    monkeypatch.setattr(Fake, "status", asks_for_a_token)
+    kept = Kept()
+    with pytest.raises(HeinzelError, match=message):
+        sign_ins.store("notes", secret, value, kept)
+    assert kept.values == []

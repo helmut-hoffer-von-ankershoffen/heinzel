@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._command_kept",
     "heinzel.modules.heinzel._command_others",
+    "heinzel.modules.heinzel._command_start",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._data_journal",
@@ -40,6 +41,7 @@ from heinzel.modules.heinzel._command_models import (
     spent,
 )
 from heinzel.modules.heinzel._command_others import BEGINS, others, stop_other
+from heinzel.modules.heinzel._command_start import programs
 from heinzel.modules.heinzel._commands import Commands, Known, Running, Turn
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._data_journal import READ, note_read, note_stranger
@@ -109,7 +111,7 @@ class HandTools(TalkTools):
         """How the model sees them."""
         if self._hands is None:
             return super().schemas()
-        return [*super().schemas(), *_schemas(sorted(Commands.programs()), online=Commands.online())]
+        return [*super().schemas(), *_schemas(sorted(programs()), online=Commands.online())]
 
     @override
     def _do(self, name: str, arguments: "dict[str, JsonValue]") -> str:

@@ -239,8 +239,11 @@ struct HeinzelCardTests {
         precondition(HeinzelCardPage.from(german).hasPrefix("von ") && HeinzelCardPage.from(card(nil)).hasPrefix("from "))
         precondition(german.withoutPrivate().language == .de && german.expecting([:]).language == .de)
         precondition(says("and %@ more", "3") == "und 3 mehr" && says("%@ of %@", "%@", "5") == "% @ von 5" && says("Not in the list") == "Not in the list")
-        precondition(HeinzelCardFooter.age(from: now.addingTimeInterval(-300), to: now, locale: says.locale) == "vor 5 Min.")
-        precondition(HeinzelCardNumber.written(1.5, digits: nil, locale: says.locale) == "1,5")
+        precondition(HeinzelCardFooter.age(from: now.addingTimeInterval(-300), to: now, locale: says.locale) == "\u{76}or 5 Min.")
+        for (region, written) in [("en_US", "1,5"), ("en_GB", "1,5"), ("en_DE", "1,5"), ("de_DE", "1,5"), ("en_CH", "1.5")] {
+            let locale = says.locale(for: Locale(identifier: region))
+            precondition(HeinzelCardNumber.written(1.5, digits: nil, locale: locale) == written, "\(region): \(locale.identifier)")
+        }
         for (english, german) in HeinzelCardLanguage.german {
             precondition(english.components(separatedBy: "%@").count == german.components(separatedBy: "%@").count, english)
         }

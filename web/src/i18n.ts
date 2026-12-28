@@ -23,6 +23,7 @@ import { night } from "./messages/night";
 import { notes } from "./messages/notes";
 import { notify } from "./messages/notify";
 import { onboarding } from "./messages/onboarding";
+import { outside } from "./messages/outside";
 import { own } from "./messages/own";
 import { places } from "./messages/places";
 import { plugins } from "./messages/plugins";
@@ -60,6 +61,7 @@ const en = {
   ...night,
   ...notify,
   ...onboarding,
+  ...outside,
   ...own,
   ...alerts,
   ...places,

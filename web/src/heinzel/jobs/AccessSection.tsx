@@ -28,7 +28,8 @@ function JobAccess({ sessionId, name, jobs, retired }: AccessProps & { jobs: Hei
   // A Heinzel reads data or works in a folder, never both: beside a folder no kind of data is offered.
   const inFolder = access.may.some(({ kind }) => kind === "folder");
   const rows = [...access.may, ...(inFolder || retired ? [] : possible.filter((may) => !holds(access, may)))];
-  const missing = DATA_KINDS.filter((data) => !works(data) && !holds(access, reading(data)));
+  // No job reads chat messages, also with a chat connected: Settings would not help.
+  const missing = DATA_KINDS.filter((data) => data !== "messages" && !works(data) && !holds(access, reading(data)));
   const busy = ask.isPending || back.isPending;
   const failed = ask.error ?? back.error;
   const without = (may: May): Access => ({ may: access.may.filter((one) => nameOf(one) !== nameOf(may)) });

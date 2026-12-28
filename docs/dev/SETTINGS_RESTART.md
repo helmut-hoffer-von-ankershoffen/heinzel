@@ -31,7 +31,7 @@ set of modules truly needs a restart.
 | `hz.features` | yes | Which modules exist is decided once, when the server starts. |
 | `hz.heinzel_things` | no | Read again from the person's own files each time a file is added, listed or read. |
 | `hz.heinzel_hands` | no | Read again before every answer and every command; within a minute of going off, what still runs is ended. |
-| `hz.heinzel_hands_network` | no | Read again before every command. |
+| `hz.heinzel_hands_network` | no | Read again before every command; within a minute of going off, what runs with the network is ended. |
 | `hz.native_widgets` | no | Read afresh when a widget is asked for and at each turn. |
 | `hz.work_sessions` | no | Only a command uses it, and it reads it as it starts. |
 | `hz.disabled_modules` | yes | Which modules exist is decided once, when the server starts. |
@@ -86,6 +86,8 @@ set of modules truly needs a restart.
 | `heinzel.chat_history_kb` | no | Read again with every chat turn. |
 | `heinzel.retention_days` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `heinzel.shared_folder` | no | Read again whenever a Heinzel or the page opens the shared folder. |
+| `heinzel.outside_agents` | no | Read again at every call of an agent; the switch is on the MCP page. |
+| `heinzel.outside_agents_over_http` | yes | The tools of the server for agents with a token are listed as it starts. |
 | `heinzel.searches_month_max` | no | Read again before every search. |
 | `heinzel.searches_ask_first` | no | Read again before every search. |
 | `org.handle` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |

@@ -658,7 +658,12 @@ private enum MacAlerts {
                 MenuBarWorkspaceLink.shared.navigation?.openAlert(route: route)
             },
             veiled: { countdown.audience == .shared },
-            waits: { countdown.meetingShown }
+            waits: { countdown.meetingShown },
+            present: {
+                // Any event of a key or the pointer within the last minute; asking needs no permission.
+                guard let any = CGEventType(rawValue: ~0) else { return false }
+                return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any) < 60
+            }
         )
     }
 }

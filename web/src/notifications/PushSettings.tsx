@@ -22,6 +22,13 @@ import {
 const KINDS = ["draft", "heinzel", "failed", "doctor", "release", "plugin", "calendar"] as const;
 type Kind = (typeof KINDS)[number];
 
+type WidgetScope = "widget.press";
+/**
+ * What this hz lets the device's own key do for its widgets: press a button of a card. The app asks for a scope only when
+ * the page names it, since an hz refuses a registration with one it doesn't know, and the pushes with it.
+ */
+export const WIDGET_SCOPES: WidgetScope[] = ["widget.press"];
+
 type Registration = {
   device: string;
   name: string;
@@ -32,7 +39,7 @@ type Registration = {
   public_key: string;
   /** The app's Ed25519 key for this workspace and what it may do (ADR 0181); passed on as the app gives them. */
   action_key?: string;
-  action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention" | "widget.press")[];
+  action_scopes?: ("notice.reply" | "notice.decide" | "share.send" | "attention" | WidgetScope)[];
 };
 /** A key-only registration (ADR 0181): the action key for the countdown, no push token, nothing for the relay. */
 export type KeyRegistration = Pick<Registration, "device" | "name" | "platform" | "action_key" | "action_scopes">;
@@ -40,11 +47,12 @@ type PushBridge = (request: {
   action: "enable" | "disable" | "status" | "key";
   paired?: true;
   share?: boolean;
+  widgets?: WidgetScope[];
 }) => Promise<unknown>;
 
 /** Ask the app what this device registers. A paired browser says so: only then does the app add its action key. */
 export const askPush = (bridge: PushBridge, action: "enable" | "status") =>
-  bridge(deviceToken() ? { action, paired: true } : { action });
+  bridge(deviceToken() ? { action, paired: true, widgets: WIDGET_SCOPES } : { action });
 
 /** Tell the app whether this hz takes shares, so its Mac Services entry and menu bar drop stay off otherwise. */
 export const tellShares = (bridge: PushBridge, share: boolean) => bridge({ action: "status", share });

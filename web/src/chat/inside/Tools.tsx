@@ -9,6 +9,7 @@ import {
   ListTodo,
   type LucideIcon,
   Mail,
+  MessagesSquare,
   Puzzle,
   Users,
 } from "lucide-react";
@@ -28,6 +29,7 @@ const PLACES: Record<string, LucideIcon> = {
   mail: Mail,
   "work-items": ListTodo,
   documents: FileText,
+  messages: MessagesSquare,
   browser: Globe,
   heinzels: Bot,
   team: Users,

@@ -8,7 +8,7 @@ from typing import Final
 DU: Final = "In German say “du”, unless they say “\u0053ie”. "  # the escape: the spelling check takes it for English
 PLAIN: Final = (
     "Your person knows neither “hz” nor “contract”: say “this app”, never “hz”, and “what I do for you”, never "
-    "“contract”, both in the language of your answer. "
+    "“contract”, both in the language of your answer. Only when you tell your own story, name what it names. "
 )
 """The words of hz itself for two things nobody outside knows by them."""
 MOOD_SAYS: Final = (
