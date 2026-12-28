@@ -17,6 +17,7 @@ import logging
 import secrets
 import time
 from collections.abc import Callable
+from functools import partial
 from typing import Final, Protocol
 
 from heinzel import HeinzelError
@@ -26,6 +27,9 @@ from heinzel.modules.heinzel._move_store import Comes, Coming, Leaves, MoveStore
 
 PATIENCE: Final = 600.0
 """Seconds a Heinzel stands still for a workspace that does not answer, as long as this side may still decide."""
+FRESH: Final = 8.0
+"""Seconds after an answer in which the question that follows it lets a Heinzel begin. Whoever asks waits longer than
+that for the word (`_between_call.TIMEOUT`), and nobody can take it back there while the question waits."""
 GONE_BY: Final = 14 * 86_400.0
 """Seconds after which one that never came whole will never come."""
 
@@ -33,6 +37,14 @@ _EVENTS: Final = get_logger("heinzel.moves")
 
 type Ask = Callable[[MoveAsk], MoveWord]
 """Asks the other side, signed there and back; it raises when nobody answers."""
+
+
+class NobodyWaitsError(HeinzelError):
+    """Nobody waits for this word any more, so its person may have taken it back by now."""
+
+    def __init__(self) -> None:
+        """Say so."""
+        super().__init__("The old home of this Heinzel does not wait for the word any more")
 
 
 class Goes(Protocol):
@@ -86,8 +98,14 @@ class Arrives(Protocol):
         """
         ...
 
-    def begin(self, heinzel: str, move: str) -> None:
-        """Let it work: from here on it lives here."""
+    def begin(self, heinzel: str, move: str, may: Callable[[], bool]) -> None:
+        """Let it work: from here on it lives here. One that works already only gets the rest of its things.
+
+        `may`: whether it may begin at this very moment; asked right before it does.
+
+        Raises:
+            NobodyWaitsError: If it may not any more. All its things stay as they are, for another time.
+        """
         ...
 
     def works(self, heinzel: str, move: str) -> bool:
@@ -144,7 +162,10 @@ class Going:
             elif word.word == "here" or word.have == one.size:
                 self._store.let_decide(one.move, self._clock())
         else:
-            word = ask(_about(one, "end" if one.back else "settle"))
+            last = _about(one, "end" if one.back else "settle")
+            word = ask(last)
+            if word.word == "wait" and word.told is not None:
+                word = ask(last.model_copy(update={"told": word.told}))
             if word.word == "never":
                 self._stays(one, word.why)
             elif word.word == "here" and word.heinzel is not None:
@@ -221,9 +242,15 @@ class Going:
 class ComingIn:
     """The side a Heinzel comes to."""
 
-    def __init__(self, store: MoveStore, arrives: Arrives, clock: Callable[[], float] = time.time) -> None:
-        """Keep what a step needs."""
-        self._store, self._arrives, self._clock = store, arrives, clock
+    def __init__(
+        self,
+        store: MoveStore,
+        arrives: Arrives,
+        clock: Callable[[], float] = time.time,
+        stands: Callable[[str], bool] = lambda _: True,
+    ) -> None:
+        """Keep what a step needs. `clock` goes on while the computer sleeps; `stands`: whether a connection does."""
+        self._store, self._arrives, self._clock, self._stands = store, arrives, clock, stands
 
     def answer(self, connection: str, asked: MoveAsk) -> MoveWord:
         """What the side it leaves hears; it has shown that it is this connection."""
@@ -240,9 +267,16 @@ class ComingIn:
                     self._never(one, "There is no room for it on that computer")
                 elif asked.step == "settle" and self._arrives.have(one.move) == one.size:
                     self._decide(one)
-            elif one.state == "here" and not one.begun and one.here is not None and asked.step != "offer":
-                self._tries(one.move, one.here)  # it is still asked for, so nobody has taken it back
+            elif one.state == "here" and not one.begun and one.here is not None and asked.told is not None:
+                self._tries(one.move, one.here, partial(self._waits, connection, asked.told))
             return self._word(asked.move)
+
+    def _waits(self, connection: str, told: float) -> bool:
+        """Whether the old home still waits for this very answer: as long as it does, nobody can take it back there.
+
+        A question may come late, and this computer may stall or sleep in the middle of it.
+        """
+        return 0 <= self._clock() - told < FRESH and self._stands(connection)
 
     def _known(self, connection: str, asked: MoveAsk) -> Comes:
         now, whole = self._clock(), asked.sealed is not None and asked.size is not None
@@ -271,7 +305,7 @@ class ComingIn:
         if one.state == "never":
             return MoveWord(word="never", why=one.why[:300])
         if not one.begun:  # decided, but not all of it is done: until then the other side keeps what it packed
-            return MoveWord(word="wait", have=one.size or 0)
+            return MoveWord(word="wait", have=one.size or 0, told=self._clock())
         return MoveWord(word="here", heinzel=one.here)
 
     def _decide(self, one: Comes) -> None:
@@ -280,19 +314,18 @@ class ComingIn:
         except HeinzelError as exc:
             self._never(one, str(exc)[:300])
             return
-        # The word stands before it works: a power cut in between leaves one that waits to be asked again, never two.
-        if self._store.decide(one.move, "here", self._clock(), here=here):
-            self._tries(one.move, here)
+        # The word stands before it works, and it begins only at the next question: all this may have taken too long.
+        self._store.decide(one.move, "here", self._clock(), here=here)
 
-    def _tries(self, move: str, here: str) -> None:
+    def _tries(self, move: str, here: str, may: Callable[[], bool]) -> None:
         """Let it work, or finish that; what can't be done now is tried again, and `here` is said no sooner."""
         try:
-            self._begin(move, here)
+            self._begin(move, here, may)
         except (HeinzelError, OSError) as exc:
             log_event(_EVENTS, "move.begin.failed", level=logging.WARNING, problem=type(exc).__name__)
 
-    def _begin(self, move: str, here: str) -> None:
-        self._arrives.begin(here, move)
+    def _begin(self, move: str, here: str, may: Callable[[], bool]) -> None:
+        self._arrives.begin(here, move, may)
         self._store.started(move, self._clock())
         self._arrives.drop(move)
 
@@ -318,7 +351,7 @@ class ComingIn:
             now = self._store.coming(move)
             if now is not None and now.state == "here" and now.here is not None and not now.begun:
                 if self._arrives.works(now.here, now.move):
-                    self._begin(now.move, now.here)
+                    self._begin(now.move, now.here, _only_the_rest)
             elif now is not None and self._too_old(now):
                 self._never(now, "It did not come within two weeks")
 
@@ -371,10 +404,15 @@ class ComingIn:
                 if now is None or now.begun or now.state == "never":
                     continue
                 if now.state == "here" and now.here is not None and self._arrives.works(now.here, now.move):
-                    self._tries(now.move, now.here)  # it lives here, only some of its things are missing
+                    self._tries(now.move, now.here, _only_the_rest)
                     continue
                 self._store.give_up(now.move, "The connection was cut", self._clock())
                 self._arrives.drop(now.move)
+
+
+def _only_the_rest() -> bool:
+    """It lives here already, and only some of its things are missing: nobody asked, so nothing begins."""
+    return False
 
 
 def _about(one: Leaves, step: str) -> MoveAsk:
@@ -390,4 +428,4 @@ def _about(one: Leaves, step: str) -> MoveAsk:
     )
 
 
-__all__ = ["Arrives", "Ask", "ComingIn", "Goes", "Going"]
+__all__ = ["Arrives", "Ask", "ComingIn", "Goes", "Going", "NobodyWaitsError"]

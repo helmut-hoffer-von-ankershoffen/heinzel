@@ -28,7 +28,7 @@ __lazy_modules__ = [
 import contextlib
 import os
 import shutil
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, override
@@ -70,7 +70,7 @@ from heinzel.modules.heinzel._move_record import (
     read_whole,
     write_beside,
 )
-from heinzel.modules.heinzel._moves import Arrives, Goes
+from heinzel.modules.heinzel._moves import Arrives, Goes, NobodyWaitsError
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._thing_journal import ThingJournal
@@ -433,7 +433,7 @@ class Arriving(_Home, Arrives):
         ]
 
     @override
-    def begin(self, heinzel: str, move: str) -> None:
+    def begin(self, heinzel: str, move: str, may: Callable[[], bool]) -> None:
         folder, repository = self._laid_out(move), self._crud.repository
         try:
             head = _head_of(folder)
@@ -454,7 +454,7 @@ class Arriving(_Home, Arrives):
         try:
             self._bring_the_rest(head, folder)
         finally:  # whatever is wrong with a note, it lives here; the next visit tries the rest again
-            self._goes_on_here(head)
+            self._goes_on_here(head, may)
         self._close(folder, move)
 
     def _bring_the_rest(self, head: Luggage, folder: Path) -> None:
@@ -477,9 +477,9 @@ class Arriving(_Home, Arrives):
         coming = self._moves.coming(move)
         return coming.connection if coming is not None else ""
 
-    def _goes_on_here(self, head: Luggage) -> None:
+    def _goes_on_here(self, head: Luggage, may: Callable[[], bool]) -> None:
         """Say in its record that it lives here now, and let it work."""
-        with self._crud.repository.mover_writer(head.heinzel) as writer:
+        with self._crud.repository.mover_writer(head.heinzel):
             events = self._events(head.heinzel)
             if leaves_by(events) != head.move:
                 return  # it was begun before
@@ -492,11 +492,34 @@ class Arriving(_Home, Arrives):
                 "made_by": head.made_by.model_dump(mode="json") if head.made_by is not None else None,
                 "gave": gave(self._crud, head.heinzel, events),
             }
-            writer.append(MOVED, key=f"moved-{head.move}", data=data)
+            marks: list[tuple[str, str, dict[str, JsonValue]]] = [(MOVED, f"moved-{head.move}", data)]
             if facts_of(events).access is not None:  # said once more in a word that an older hz knows
-                writer.append(TAKEN, key=f"moved-{head.move}", data=self._who())
-            writer.append("heinzel.restored", key=f"came-{head.move}", data={MOVES: head.move, **self._who()})
+                marks.append((TAKEN, f"moved-{head.move}", self._who()))
+            marks.append(("heinzel.restored", f"came-{head.move}", {MOVES: head.move, **self._who()}))
+            self._mark(head.heinzel, marks, self._laid_out(head.move) / "begins.new", may)
         self._tell()
+
+    def _mark(
+        self,
+        heinzel: str,
+        marks: "Sequence[tuple[str, str, dict[str, JsonValue]]]",
+        beside: Path,
+        may: Callable[[], bool],
+    ) -> None:
+        """Write all marks at one stroke, for half of them would shut its way here for good; the caller holds its lock.
+
+        Raises:
+            NobodyWaitsError: If it may not begin any more. Then none of them stands.
+        """
+        store, read = self._store("control"), self._crud.repository.control_read(heinzel)
+        new = [
+            SessionEvent(seq=read.events[-1].seq + number, ts=store.clock(), kind=kind, key=key, data=data, prev=None)
+            for number, (kind, key, data) in enumerate(marks, 1)
+        ]
+        write_beside(raw_of(store.root / heinzel), read.hashes[-1], new, beside)
+        if not may():  # with the next line it works; the disk may have kept this waiting, or the computer slept
+            raise NobodyWaitsError
+        put_in_place(beside, store.root, heinzel)
 
     def _close(self, folder: Path, move: str) -> None:
         """Keep both records as they came, byte for byte."""

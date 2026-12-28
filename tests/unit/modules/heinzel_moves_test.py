@@ -12,9 +12,10 @@ from dataclasses import dataclass, field
 import pytest
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._between_call import TIMEOUT
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._move_store import MoveStore
-from heinzel.modules.heinzel._moves import GONE_BY, PATIENCE, ComingIn, Going
+from heinzel.modules.heinzel._moves import FRESH, GONE_BY, PATIENCE, ComingIn, Going, NobodyWaitsError
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -57,6 +58,8 @@ class World:
     starts: int = 0
     stuck: bool = False
     """What it needs to begin can't be written."""
+    slow: float = 0
+    """Seconds that the first beginning takes until it may work."""
 
     def act(self) -> None:
         """Something that lasts is about to happen, or has just happened."""
@@ -111,10 +114,13 @@ class World:
         self.act()
         return THERE
 
-    def begin(self, heinzel: str, move: str) -> None:
+    def begin(self, heinzel: str, move: str, may) -> None:
         self.act()
         if self.stuck:
             raise HeinzelError(LOST)
+        self.now, self.slow = self.now + self.slow, 0
+        if not self.works["new"] and not may():
+            raise NobodyWaitsError
         self.starts += not self.works["new"]
         self.works["new"] = True
         self.act()
@@ -346,7 +352,10 @@ def test_many_ask_at_once_and_one_word_comes_of_it(tmp_path):
         def ask(step: str, asked=asked, words=words, gate=gate, world=world) -> None:
             side = ComingIn(MoveStore(world.folder / "new"), New(world), world.clock)
             gate.wait()
-            words.append(side.answer(LINK, asked.model_copy(update={"step": step})).word)
+            word = side.answer(LINK, asked.model_copy(update={"step": step}))
+            if word.told is not None:  # as the old side does it
+                word = side.answer(LINK, asked.model_copy(update={"step": step, "told": word.told}))
+            words.append(word.word)
 
         threads = [threading.Thread(target=ask, args=(step,)) for step in ("settle", "end") * 3]
         for each in threads:
@@ -453,6 +462,48 @@ def test_one_that_could_not_begin_never_does_once_its_person_can_take_it_back(tm
     world.stuck = False
     both.new.go_on()
     assert world.works == {"old": True, "new": False}
+
+
+@pytest.mark.parametrize("late", [1, 2], ids=["the first question", "the one that lets it begin"])
+def test_a_question_that_comes_after_it_was_taken_back_lets_it_not_begin(tmp_path, late):
+    """The whole question was held up on its way, and the new place has not heard of the cut."""
+    world = World(tmp_path)
+    start(world)
+    both = Both(world)
+    asked, answer = list[MoveAsk](), both.new.answer
+
+    def held_up(link: str, question: MoveAsk) -> MoveWord:
+        if question.step == "settle":
+            asked.append(question)
+            if len(asked) == late:
+                raise NobodyError(LOST)
+        return answer(link, question)
+
+    both.new.answer = held_up
+    while len(asked) < late:
+        both.round()
+    both.old.cut(LINK)
+    [one] = both.old._store.all_leaving()
+    both.old.take_back(one.move)
+    world.now += TIMEOUT
+    for question in [*asked, asked[-1]]:
+        answer(LINK, question)
+        assert world.works == {"old": True, "new": False}
+
+
+def test_one_that_took_too_long_begins_at_the_next_question(tmp_path):
+    world = World(tmp_path, slow=FRESH)
+    start(world)
+    both = Both(world)
+    while world.slow:
+        both.round()
+    assert (ends(both), world.works) == (("settling", "here"), {"old": False, "new": False})
+    both.round()
+    assert (ends(both), world.works, world.starts) == (("gone", "here"), {"old": False, "new": True}, 1)
+
+
+def test_the_old_place_waits_longer_than_the_new_one_may_take():
+    assert FRESH < TIMEOUT
 
 
 def test_it_ends_what_it_does_before_it_goes(tmp_path):

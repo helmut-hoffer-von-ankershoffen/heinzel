@@ -23,7 +23,8 @@ class MoveAsk(Wire):
     """One question about one move.
 
     `offer`: a Heinzel stands still there and wants to come; the other side may fetch its things. `bring`: give me its
-    things from `at` on. `settle`: say now whether it lives with you. `end`: it should not come any more.
+    things from `at` on. `settle`: say now whether it lives with you. `end`: it should not come any more. The last two
+    are asked a second time at once, with `told`, when the answer holds one.
     """
 
     step: Literal["offer", "bring", "settle", "end"]
@@ -34,6 +35,8 @@ class MoveAsk(Wire):
     """All its things in one hash, taken after it stood still."""
     size: Bytes | None = None
     at: Annotated[int, Field(ge=0, le=MOST_LUGGAGE)] = 0
+    told: float | None = None
+    """`told` of the answer just heard: it shows that this question was asked after that answer."""
 
 
 class MoveWord(Wire):
@@ -51,6 +54,8 @@ class MoveWord(Wire):
     why: Annotated[str, Field(max_length=300)] = ""
     piece: Annotated[str, Field(max_length=PIECE * 4 // 3 + 8)] = ""
     """Some of its things, in base64; only for `bring`."""
+    told: float | None = None
+    """What the clock shows where it comes to, when all is decided there and it only has to begin."""
 
 
 __all__ = ["MOST_LUGGAGE", "PIECE", "MoveAsk", "MoveId", "MoveWord"]
