@@ -574,6 +574,22 @@ class WakeScheduleView(BaseModel):
     )
 
 
+class AwayTime(BaseModel):
+    """A time of the talk that no longer counts."""
+
+    since: datetime = Field(description="When its first message came.")
+    until: datetime = Field(description="When its person went back.")
+
+
+class RewoundTalk(BaseModel):
+    """That the person has gone back in this talk (ADR 0242)."""
+
+    rewind_id: str | None = Field(
+        default=None, description="What `undo-rewind` takes; null once something new was written, or it was undone."
+    )
+    away: list[AwayTime] = Field(description="The times that no longer count, the oldest first.")
+
+
 class SessionSnapshot(BaseModel):
     """Current metadata plus one message page; a fresh Heinzel can chat before it has an approved contract."""
 
@@ -632,6 +648,11 @@ class SessionSnapshot(BaseModel):
     has_more: bool = Field(default=False, description="Whether newer messages follow this page.")
     earlier_cursor: str | None = Field(
         description="Opaque cursor for the page before this one; absent at the start.", default=None, max_length=1024
+    )
+    rewound: RewoundTalk | None = Field(
+        default=None,
+        description="What of the talk its person went back from; absent while all of it counts.",
+        exclude_if=lambda value: value is None,
     )
 
     @model_validator(mode="after")

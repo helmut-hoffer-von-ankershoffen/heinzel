@@ -6,7 +6,8 @@ import { SentThings } from "@/chat/add/SentThings";
 import { sameThings, thingsOf } from "@/chat/add/things";
 import type { Thing } from "@/chat/add/types";
 import { Answer } from "@/chat/answer/Answer";
-import { AnswerFoot, OwnFoot } from "@/chat/answer/Foot";
+import { AnswerFoot } from "@/chat/answer/Foot";
+import { OwnRow, RewindQuestion, RewoundLine } from "@/chat/answer/OwnRow";
 import { MadeFiles } from "@/chat/at/MadeFiles";
 import { SignText } from "@/chat/at/SignText";
 import { signsOf } from "@/chat/at/signs";
@@ -28,6 +29,7 @@ import { ToolEvents } from "@/chat/ToolEvents";
 import { inputComparison } from "@/chat/ToolLog";
 import { nothingBeforeStop, TurnEnding } from "@/chat/TurnEnding";
 import { UncertainTurnRecovery } from "@/chat/UncertainTurnRecovery";
+import { useRewind } from "@/chat/useRewind";
 import { WorkingLine } from "@/chat/WorkingLine";
 import { NotFresh } from "@/components/common";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -110,9 +112,14 @@ function OnWayBubble({
       {(text || !things?.length) && <MessageText {...words} />}
     </div>
   );
-  if (!at) return <div className={TIME_ROOM}>{bubble}</div>;
   return (
-    <MessageTime at={at} own tabbable={false} zone={zone}>
+    <MessageTime
+      at={at}
+      own
+      tabbable={false}
+      zone={zone}
+      foot={(shown) => <OwnRow at={at} zone={zone} shown={shown} text={text} />}
+    >
       {bubble}
     </MessageTime>
   );
@@ -227,6 +234,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
   } = chat;
   const crew = useCrew(chat);
   const keep = useSettledRows();
+  const rewind = useRewind(chat);
   // The person's newest words, for asking again and for changing them; what they shared is no text of theirs.
   const asked = pages.messages.findLast(
     (message) => speakerOf(message) === "you" && !message.job_run && !sharedItem(message),
@@ -369,8 +377,81 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 )}
             </div>
           );
-          const timed = message.at ? (
-            <MessageTime at={message.at} own={own} tabbable={index === newestTimed} zone={zone}>
+          // How a message without an answer stands; under one's own it is between the bubble and its row.
+          const state = joined ? (
+            <>
+              <MessageState kind={joined} />
+              {heldWords(message.id)}
+            </>
+          ) : own && message.id === pending?.request_id ? (
+            waitingLine("own")
+          ) : isHead ? (
+            waitingLine("head", own)
+          ) : isLeft ? (
+            <LeftMessage
+              sessionId={sessionId}
+              message={message}
+              own={own}
+              settings={aiSettings}
+              disabled={sendBlocked}
+              sent={pages.messages.slice(index + 1).some((next) => next.role === "user" && next.text === message.text)}
+              onRetry={() => void send(anew(message.text, message.id, thingsOf(message), message.pointed))}
+            />
+          ) : own &&
+            message.seq > lastReply &&
+            message.status === "pending" &&
+            pages.messages.some(
+              (other) =>
+                other.seq > lastReply &&
+                other.seq < message.seq &&
+                other.role === "user" &&
+                other.status === "pending" &&
+                !left.has(other.id),
+            ) ? (
+            <MessageState kind="queued" />
+          ) : null;
+          const asks = rewind.asks?.id === message.id ? rewind.asks : null;
+          const said = rewind.said?.id === message.id ? rewind.said.text : null;
+          const shared = own && sharedItem(message) !== null;
+          const changes =
+            message.id === asked?.id &&
+            message.seq < lastReply &&
+            !composerDisabled &&
+            // Files, and what an @ points at, would be left behind without a word: such a message is asked again as it is.
+            !thingsOf(message).length &&
+            !message.pointed?.length;
+          const timed = own ? (
+            <MessageTime
+              at={message.at}
+              own
+              tabbable={index === newestTimed}
+              zone={zone}
+              open={Boolean(asks || said)}
+              under={state}
+              foot={(shown) => (
+                <OwnRow
+                  at={message.at}
+                  zone={zone}
+                  shown={shown}
+                  text={shared ? "" : message.text}
+                  onRewind={() => rewind.press(message)}
+                  onChange={
+                    changes
+                      ? () => {
+                          updateComposer({ text: message.text });
+                          requestAnimationFrame(() => composerInput.current?.focus());
+                        }
+                      : undefined
+                  }
+                  // What stands in the field already is never written over.
+                  changeBlocked={Boolean(draft.trim())}
+                />
+              )}
+            >
+              {bubble}
+            </MessageTime>
+          ) : message.at ? (
+            <MessageTime at={message.at} own={false} tabbable={index === newestTimed} zone={zone}>
               {bubble}
             </MessageTime>
           ) : (
@@ -399,62 +480,22 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
               {/* The person's own row sits on the right: its bubble takes the free space on its left. */}
               <div className={cn("min-w-0 space-y-1", own ? OWN_COLUMN : "flex-1")}>
                 {found && <span className="block text-xs font-medium">{t("chatSearch.opened")}</span>}
-                {own ? (
-                  <div className="flex max-w-full items-end">
-                    {/* Files, and what an @ points at, would be left behind without a word: a message with some is asked again as it is. */}
-                    {message.id === asked?.id &&
-                      message.seq < lastReply &&
-                      !composerDisabled &&
-                      !thingsOf(message).length &&
-                      !message.pointed?.length && (
-                        <OwnFoot
-                          // What stands in the field already is never written over.
-                          disabled={Boolean(draft.trim())}
-                          onChange={() => {
-                            updateComposer({ text: message.text });
-                            requestAnimationFrame(() => composerInput.current?.focus());
-                          }}
-                        />
-                      )}
-                    <div className="min-w-0">{timed}</div>
-                  </div>
-                ) : (
-                  timed
-                )}
-                {joined ? (
-                  <>
-                    <MessageState kind={joined} />
-                    {heldWords(message.id)}
-                  </>
-                ) : own && message.id === pending?.request_id ? (
-                  waitingLine("own")
-                ) : isHead ? (
-                  waitingLine("head", own)
-                ) : isLeft ? (
-                  <LeftMessage
-                    sessionId={sessionId}
-                    message={message}
-                    own={own}
-                    settings={aiSettings}
-                    disabled={sendBlocked}
-                    sent={pages.messages
-                      .slice(index + 1)
-                      .some((next) => next.role === "user" && next.text === message.text)}
-                    onRetry={() => void send(anew(message.text, message.id, thingsOf(message), message.pointed))}
+                {timed}
+                {asks && (
+                  <RewindQuestion
+                    goes={asks.goes}
+                    name={heinzelName}
+                    busy={rewind.busy}
+                    onYes={() => rewind.yes(message)}
+                    onCancel={rewind.cancel}
                   />
-                ) : own &&
-                  message.seq > lastReply &&
-                  message.status === "pending" &&
-                  pages.messages.some(
-                    (other) =>
-                      other.seq > lastReply &&
-                      other.seq < message.seq &&
-                      other.role === "user" &&
-                      other.status === "pending" &&
-                      !left.has(other.id),
-                  ) ? (
-                  <MessageState kind="queued" />
-                ) : null}
+                )}
+                {said && (
+                  <p role="alert" className="text-xs text-muted-foreground">
+                    {said}
+                  </p>
+                )}
+                {!own && state}
                 {message.role === "assistant" && !nothingBeforeStop(message) && (
                   <AnswerFoot
                     sessionId={sessionId}
@@ -505,6 +546,8 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             !joined &&
             !isHead &&
             !isLeft &&
+            !asks &&
+            !said &&
             message.origin !== "daemon" &&
             ![asked?.id, lastMessage?.id, pending?.request_id].includes(message.id);
           const shown = !settled
@@ -535,6 +578,14 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
           <PageButton onPress={pages.newer} reading={pages.busy && pages.way === "later"}>
             {t("durable.newer")}
           </PageButton>
+        )}
+        {rewind.last && !sending && !onWay && !working && (
+          <RewoundLine
+            messages={rewind.messages}
+            busy={rewind.busy}
+            failed={rewind.said?.id === rewind.last ? rewind.said.text : undefined}
+            onUndo={rewind.undo}
+          />
         )}
         {onWay && (
           <>

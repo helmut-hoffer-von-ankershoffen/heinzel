@@ -1,6 +1,6 @@
-// Under an answer, in one quiet line: how it came about, folded, and what can be done with it. Under the person's newest
-// words: change them and send again. All of it is always there, for a finger can't hover.
-import { Check, Copy, PencilLine, RotateCcw } from "lucide-react";
+// Under an answer, in one quiet line: how it came about, folded, and what can be done with it. All of it is always
+// there, for a finger can't hover.
+import { Check, Copy, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 import type { SchemaSessionMessage } from "@/api/schema";
 import { CostLine } from "@/chat/CostLine";
@@ -83,12 +83,3 @@ export function AnswerFoot({
     </div>
   );
 }
-
-/** Beside the person's newest words, once they were answered. */
-export const OwnFoot = ({ onChange, disabled }: { onChange: () => void; disabled: boolean }) => (
-  <div data-own-foot="" className="shrink-0 text-muted-foreground pointer-coarse:-mb-1">
-    <PaneAction ghost icon={PencilLine} disabled={disabled} onClick={onChange}>
-      {t("answer.change")}
-    </PaneAction>
-  </div>
-);

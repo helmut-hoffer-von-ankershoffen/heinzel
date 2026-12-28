@@ -5,6 +5,7 @@ Cursors are navigation hints, not credentials or tamper-proof attestations.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
 ]
@@ -15,6 +16,7 @@ import hashlib
 from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._rewind import gone
 from heinzel.modules.heinzel._session_crud import SessionCrud, history_cursor_before
 from heinzel.modules.heinzel._session_models import SessionMessage
 from heinzel.spec._model import BaseModel
@@ -116,7 +118,9 @@ def search_history(service: SessionCrud, request: HistorySearchRequest) -> Histo
     page, (high, high_hash) = service.repository.control_indexed_page(
         request.session_id, position=position, anchor=anchor, limit=SCAN
     )
-    selected = [event for event in page.events if event.kind in {"message.accepted", "message.replied"}]
+    out = gone(service.repository.control_read(request.session_id).events)
+    said = {"message.accepted", "message.replied"}
+    selected = [event for event in page.events if event.kind in said and event.seq not in out]
     matches = [
         message
         for event in selected

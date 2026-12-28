@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._session_crud",
 ]
@@ -20,6 +21,7 @@ from heinzel import CurrentUser, HeinzelError, Kernel, Module
 from heinzel.modules.heinzel._beside import KIND, lines_of
 from heinzel.modules.heinzel._job_operations import Identity
 from heinzel.modules.heinzel._job_reader import is_the_owner
+from heinzel.modules.heinzel._rewind import said_still
 from heinzel.modules.heinzel._senses import lives_on, look_around, looked_at, sensed
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.spec._model import BaseModel
@@ -88,7 +90,7 @@ def register_sense_operations(module: Module) -> None:
         _person_only(current)
         look_around(kernel, service)
         events = service.repository.control_read(session_id).events
-        kept = [event for event in events if event.kind == KIND]
+        kept = [event for event in said_still(events) if event.kind == KIND]
         found = [HeardLines(at=each.ts, lines=lines_of(service, session_id, each)) for each in kept[-limit:]]
         return HeinzelHeard(
             heard=[each for each in reversed(found) if each.lines],

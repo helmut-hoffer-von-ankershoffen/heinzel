@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._model_names",
     "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._never_answered",
+    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
@@ -56,6 +57,7 @@ from heinzel.modules.heinzel._model_names import with_run
 from heinzel.modules.heinzel._mood_journal import mood_in
 from heinzel.modules.heinzel._never_answered import answerable, left_messages, marked, waiting_head
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
+from heinzel.modules.heinzel._rewind import REWOUND, rewound_talk, said_still
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
     CHECK_IN_CONTRACT,
@@ -542,7 +544,7 @@ class SessionCrud(ApprovalIssuer):
         request = MessageRequest.model_validate_json(request.model_dump_json())
         with self.repository.control_writer(session_id) as writer:
             events = self.repository.control_read(session_id).events
-            if any(e.seq > question and e.kind in {"message.accepted", "message.replied"} for e in events):
+            if any(e.seq > question and e.kind in {"message.accepted", "message.replied", REWOUND} for e in events):
                 return None
             return self.accept_within(session_id, request, writer)
 
@@ -1692,7 +1694,10 @@ class SessionCrud(ApprovalIssuer):
         contracts = self._contracts(session_id, events)
         schedule = self._schedule_view(session_id, events)
         approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
-        page = message_page(session_id, [event for event in events if event.kind in _VISIBLE_KINDS], place, limit)
+        visible = [event for event in said_still(events) if event.kind in _VISIBLE_KINDS]
+        if isinstance(place, SearchJumpCursor) and all(event.seq != place.target for event in visible):
+            raise HeinzelError(INVALID_CURSOR)
+        page = message_page(session_id, visible, place, limit)
         projected = for_its_reader(self, session_id, events, page.events)
         head = waiting_head(self, session_id, events)
         if isinstance(place, SearchJumpCursor) and (not projected or projected[0].status == "expired"):
@@ -1718,6 +1723,7 @@ class SessionCrud(ApprovalIssuer):
             next_cursor=page.later,
             next_after_seq=page.events[-1].seq if page.later is not None else None,
             earlier_cursor=page.earlier,
+            rewound=rewound_talk(events),
         )
 
     def recent_history(self, session_id: str, limit: int = 20) -> list[SessionMessage]:
@@ -1730,7 +1736,7 @@ class SessionCrud(ApprovalIssuer):
             msg = f"Choose between 1 and {MAX_RECENT_HISTORY} recent messages"
             raise HeinzelError(msg)
         events = self.repository.control_read(session_id).events
-        page = [event for event in events if event.kind in _VISIBLE_KINDS][-limit:]
+        page = [event for event in said_still(events) if event.kind in _VISIBLE_KINDS][-limit:]
         return for_an_agent(self, session_id, events, page)
 
     def listing(self) -> SessionList:

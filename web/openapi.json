@@ -3260,6 +3260,29 @@
         ],
         "type": "string"
       },
+      "AwayTime": {
+        "description": "A time of the talk that no longer counts.",
+        "properties": {
+          "since": {
+            "description": "When its first message came.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "description": "When its person went back.",
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "until"
+        ],
+        "title": "AwayTime",
+        "type": "object"
+      },
       "BackendBinding": {
         "description": "The effective choice pinned to a turn; changing it takes effect between turns.",
         "properties": {
@@ -29631,6 +29654,102 @@
         "title": "Restarted",
         "type": "object"
       },
+      "Rewound": {
+        "description": "How a talk stands after going back, or how it would.",
+        "properties": {
+          "done": {
+            "description": "What the Heinzel did in that part, in plain words. It stays done, whatever goes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Done",
+            "type": "array"
+          },
+          "exchanges": {
+            "description": "How many questions these were, each with its answer.",
+            "minimum": 0.0,
+            "title": "Exchanges",
+            "type": "integer"
+          },
+          "messages": {
+            "description": "How many messages of both no longer count.",
+            "minimum": 0.0,
+            "title": "Messages",
+            "type": "integer"
+          },
+          "pointed": {
+            "description": "What its words point at with an @.",
+            "items": {
+              "$ref": "#/components/schemas/Pointed"
+            },
+            "title": "Pointed",
+            "type": "array"
+          },
+          "rewind_id": {
+            "default": "",
+            "description": "What `undo-rewind` takes; empty while nothing has gone.",
+            "title": "Rewind Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "description": "The words of the message, to change and send again.",
+            "title": "Text",
+            "type": "string"
+          },
+          "things": {
+            "description": "The files that went along with it.",
+            "items": {
+              "$ref": "#/components/schemas/Added"
+            },
+            "title": "Things",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_id",
+          "messages",
+          "exchanges"
+        ],
+        "title": "Rewound",
+        "type": "object"
+      },
+      "RewoundTalk": {
+        "description": "That the person has gone back in this talk (ADR 0242).",
+        "properties": {
+          "away": {
+            "description": "The times that no longer count, the oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/AwayTime"
+            },
+            "title": "Away",
+            "type": "array"
+          },
+          "rewind_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `undo-rewind` takes; null once something new was written, or it was undone.",
+            "title": "Rewind Id"
+          }
+        },
+        "required": [
+          "away"
+        ],
+        "title": "RewoundTalk",
+        "type": "object"
+      },
       "RollingConnectedGrantProposal": {
         "additionalProperties": false,
         "description": "A distinct reviewed rolling-window grant, never an implicit upgrade of a fixed grant.",
@@ -31784,6 +31903,17 @@
               }
             ],
             "description": "The earliest accepted message without a recorded answer or resolution, across all pages."
+          },
+          "rewound": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RewoundTalk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What of the talk its person went back from; absent while all of it counts."
           },
           "schedule": {
             "anyOf": [
@@ -44605,6 +44735,48 @@
         "title": "heinzel_revoke_release_workflow_Input",
         "type": "object"
       },
+      "heinzel_rewind_chat_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "Only show what would go.",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "message_id": {
+            "description": "The message of yours before which the chat goes on.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "seen": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many messages you saw go; refused when there are more or fewer by now.",
+            "title": "Seen"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "message_id"
+        ],
+        "title": "heinzel_rewind_chat_Input",
+        "type": "object"
+      },
       "heinzel_run_command_Input": {
         "additionalProperties": false,
         "properties": {
@@ -46123,6 +46295,29 @@
           "number"
         ],
         "title": "heinzel_undo_dream_Input",
+        "type": "object"
+      },
+      "heinzel_undo_rewind_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "rewind_id": {
+            "description": "The time you went back, as its answer names it.",
+            "pattern": "^rewind-[0-9a-f]{16}$",
+            "title": "Rewind Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "rewind_id"
+        ],
+        "title": "heinzel_undo_rewind_Input",
         "type": "object"
       },
       "heinzel_workspace_accept_Input": {
@@ -54974,6 +55169,48 @@
         ]
       }
     },
+    "/heinzel/rewind-chat": {
+      "post": {
+        "description": "Take a chat back to before one of your messages; the Heinzel no longer knows what came after.\n\nNothing is erased, and what the Heinzel did stays done.",
+        "operationId": "heinzel_rewind_chat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_rewind_chat_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rewound"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take a chat back to before one of your messages; the Heinzel no longer knows what came after.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/run-command": {
       "post": {
         "description": "Run a command on this Mac in the background; its Heinzel hears what comes out.\n\nRaises:\n    HeinzelError: If it can't start.",
@@ -57511,6 +57748,48 @@
           }
         },
         "summary": "Take back one thing a night did; the note is as it was, and what went into it is back.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/undo-rewind": {
+      "post": {
+        "description": "Let the part of a chat count again that you went back from; only until you write something new.",
+        "operationId": "heinzel_undo_rewind",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_undo_rewind_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rewound"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let the part of a chat count again that you went back from; only until you write something new.",
         "tags": [
           "heinzel"
         ]

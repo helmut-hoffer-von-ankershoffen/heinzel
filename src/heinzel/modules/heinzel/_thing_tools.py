@@ -21,6 +21,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._press_told",
     "heinzel.modules.heinzel._read_before",
+    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._space_record",
@@ -61,6 +62,7 @@ from heinzel.modules.heinzel._mood_journal import MOOD, mood_changed
 from heinzel.modules.heinzel._mood_tools import MoodTools
 from heinzel.modules.heinzel._press_told import press_told
 from heinzel.modules.heinzel._read_before import read_before
+from heinzel.modules.heinzel._rewind import REWOUND
 from heinzel.modules.heinzel._said_changes import without_repeating
 from heinzel.modules.heinzel._senses import SENSED, WORLD, senses_told, worlds_told
 from heinzel.modules.heinzel._space_record import GIVEN
@@ -206,8 +208,19 @@ class Things:
         if self._all is None:
             files = self._journal.all() if switched_on() else []
             files = [each for each in files if self._hears_all or each.file in self._ids]
-            self._all = [each for each in files if each.sent or each.came_from != "chat"]
+            still = self._still_given() if any(event.kind == REWOUND for event in self._events) else None
+            self._all = [
+                each
+                for each in files
+                if each.came_from != "chat"
+                or (each.sent and (still is None or each.kind == "folder" or each.file in still))
+            ]
         return {each.file: each for each in self._all}
+
+    def _still_given(self) -> set[str]:
+        """The files of the messages that count: one of a message its person went back from is not there for the AI."""
+        along = (each.data.get("things") for each in self._events if each.kind == "message.accepted")
+        return {str(file) for files in along if isinstance(files, list) for file in files} | set(self._ids)
 
     @property
     def offered(self) -> bool:

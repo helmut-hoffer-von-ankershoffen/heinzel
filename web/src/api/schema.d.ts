@@ -3355,6 +3355,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/rewind-chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a chat back to before one of your messages; the Heinzel no longer knows what came after.
+         * @description Take a chat back to before one of your messages; the Heinzel no longer knows what came after.
+         *
+         *     Nothing is erased, and what the Heinzel did stays done.
+         */
+        post: operations["heinzel_rewind_chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/run-command": {
         parameters: {
             query?: never;
@@ -4483,6 +4505,26 @@ export interface paths {
          * @description Take back one thing a night did; the note is as it was, and what went into it is back.
          */
         post: operations["heinzel_undo_dream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/undo-rewind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let the part of a chat count again that you went back from; only until you write something new.
+         * @description Let the part of a chat count again that you went back from; only until you write something new.
+         */
+        post: operations["heinzel_undo_rewind"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10338,6 +10380,24 @@ export interface components {
         };
         /** @enum {string} */
         AvatarSlot: "hat-young" | "hat-grown" | "hat-old" | "outfit-baby" | "outfit-young" | "outfit-grown" | "outfit-old";
+        /**
+         * AwayTime
+         * @description A time of the talk that no longer counts.
+         */
+        AwayTime: {
+            /**
+             * Since
+             * Format: date-time
+             * @description When its first message came.
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date-time
+             * @description When its person went back.
+             */
+            until: string;
+        };
         /**
          * BackendBinding
          * @description The effective choice pinned to a turn; changing it takes effect between turns.
@@ -25604,6 +25664,70 @@ export interface components {
             version: string;
         };
         /**
+         * Rewound
+         * @description How a talk stands after going back, or how it would.
+         */
+        Rewound: {
+            /**
+             * Done
+             * @description What the Heinzel did in that part, in plain words. It stays done, whatever goes.
+             */
+            done?: string[];
+            /**
+             * Exchanges
+             * @description How many questions these were, each with its answer.
+             */
+            exchanges: number;
+            /**
+             * Messages
+             * @description How many messages of both no longer count.
+             */
+            messages: number;
+            /**
+             * Pointed
+             * @description What its words point at with an @.
+             */
+            pointed?: components["schemas"]["Pointed"][];
+            /**
+             * Rewind Id
+             * @description What `undo-rewind` takes; empty while nothing has gone.
+             * @default
+             */
+            rewind_id: string;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Text
+             * @description The words of the message, to change and send again.
+             * @default
+             */
+            text: string;
+            /**
+             * Things
+             * @description The files that went along with it.
+             */
+            things?: components["schemas"]["Added"][];
+        };
+        /**
+         * RewoundTalk
+         * @description That the person has gone back in this talk (ADR 0242).
+         */
+        RewoundTalk: {
+            /**
+             * Away
+             * @description The times that no longer count, the oldest first.
+             */
+            away: components["schemas"]["AwayTime"][];
+            /**
+             * Rewind Id
+             * @description What `undo-rewind` takes; null once something new was written, or it was undone.
+             */
+            rewind_id?: string | null;
+        };
+        /**
          * RollingConnectedGrantProposal
          * @description A distinct reviewed rolling-window grant, never an implicit upgrade of a fixed grant.
          */
@@ -26891,6 +27015,8 @@ export interface components {
             questions?: components["schemas"]["Question"][];
             /** @description The earliest accepted message without a recorded answer or resolution, across all pages. */
             queue_head?: components["schemas"]["SessionMessage"] | null;
+            /** @description What of the talk its person went back from; absent while all of it counts. */
+            rewound?: components["schemas"]["RewoundTalk"] | null;
             /** @description The authoritative schedule and effective eligibility, when available. */
             schedule?: components["schemas"]["WakeScheduleView"] | null;
             /**
@@ -34304,6 +34430,30 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_rewind_chat_Input */
+        heinzel_rewind_chat_Input: {
+            /**
+             * Dry Run
+             * @description Only show what would go.
+             * @default false
+             */
+            dry_run: boolean;
+            /**
+             * Message Id
+             * @description The message of yours before which the chat goes on.
+             */
+            message_id: string;
+            /**
+             * Seen
+             * @description How many messages you saw go; refused when there are more or fewer by now.
+             */
+            seen?: number | null;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** heinzel_run_command_Input */
         heinzel_run_command_Input: {
             /**
@@ -35085,6 +35235,19 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_undo_rewind_Input */
+        heinzel_undo_rewind_Input: {
+            /**
+             * Rewind Id
+             * @description The time you went back, as its answer names it.
+             */
+            rewind_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** heinzel_workspace_accept_Input */
         heinzel_workspace_accept_Input: {
             /**
@@ -35598,6 +35761,7 @@ export type SchemaAutomaticUpdates = components['schemas']['AutomaticUpdates'];
 export type SchemaAvailablePlugin = components['schemas']['AvailablePlugin'];
 export type SchemaAvatar = components['schemas']['Avatar'];
 export type SchemaAvatarSlot = components['schemas']['AvatarSlot'];
+export type SchemaAwayTime = components['schemas']['AwayTime'];
 export type SchemaBackendBinding = components['schemas']['BackendBinding'];
 export type SchemaBackgroundSettings = components['schemas']['BackgroundSettings'];
 export type SchemaBindingResult = components['schemas']['BindingResult'];
@@ -36032,6 +36196,8 @@ export type SchemaRequirementStatus = components['schemas']['RequirementStatus']
 export type SchemaResolveWhen = components['schemas']['ResolveWhen'];
 export type SchemaRestart = components['schemas']['Restart'];
 export type SchemaRestarted = components['schemas']['Restarted'];
+export type SchemaRewound = components['schemas']['Rewound'];
+export type SchemaRewoundTalk = components['schemas']['RewoundTalk'];
 export type SchemaRollingConnectedGrantProposal = components['schemas']['RollingConnectedGrantProposal'];
 export type SchemaRollingWindowPolicy = components['schemas']['RollingWindowPolicy'];
 export type SchemaRowAction = components['schemas']['RowAction'];
@@ -36303,6 +36469,7 @@ export type SchemaHeinzelReviewReleaseDraftInput = components['schemas']['heinze
 export type SchemaHeinzelRevokeConnectedReadInput = components['schemas']['heinzel_revoke_connected_read_Input'];
 export type SchemaHeinzelRevokeConnectedReadSetInput = components['schemas']['heinzel_revoke_connected_read_set_Input'];
 export type SchemaHeinzelRevokeReleaseWorkflowInput = components['schemas']['heinzel_revoke_release_workflow_Input'];
+export type SchemaHeinzelRewindChatInput = components['schemas']['heinzel_rewind_chat_Input'];
 export type SchemaHeinzelRunCommandInput = components['schemas']['heinzel_run_command_Input'];
 export type SchemaHeinzelRunJobNowInput = components['schemas']['heinzel_run_job_now_Input'];
 export type SchemaHeinzelSaveJobInput = components['schemas']['heinzel_save_job_Input'];
@@ -36340,6 +36507,7 @@ export type SchemaHeinzelTopicFollowInput = components['schemas']['heinzel_topic
 export type SchemaHeinzelTopicWriteInput = components['schemas']['heinzel_topic_write_Input'];
 export type SchemaHeinzelUndoChangeInput = components['schemas']['heinzel_undo_change_Input'];
 export type SchemaHeinzelUndoDreamInput = components['schemas']['heinzel_undo_dream_Input'];
+export type SchemaHeinzelUndoRewindInput = components['schemas']['heinzel_undo_rewind_Input'];
 export type SchemaHeinzelWorkspaceAcceptInput = components['schemas']['heinzel_workspace_accept_Input'];
 export type SchemaHeinzelWorkspaceCodeReadInput = components['schemas']['heinzel_workspace_code_read_Input'];
 export type SchemaHeinzelWorkspaceCutInput = components['schemas']['heinzel_workspace_cut_Input'];
@@ -41624,6 +41792,39 @@ export interface operations {
             };
         };
     };
+    heinzel_rewind_chat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_rewind_chat_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rewound"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_run_command: {
         parameters: {
             query?: never;
@@ -43408,6 +43609,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DreamNights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_undo_rewind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_undo_rewind_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rewound"];
                 };
             };
             /** @description Validation Error */

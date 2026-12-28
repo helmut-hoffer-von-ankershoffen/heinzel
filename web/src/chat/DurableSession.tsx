@@ -1560,6 +1560,7 @@ function useDurableChat({
     model,
     readScopedChat,
     reading,
+    refreshConversation,
     recoverAgentProposal,
     recoverSchedule,
     recoveryBlocked,

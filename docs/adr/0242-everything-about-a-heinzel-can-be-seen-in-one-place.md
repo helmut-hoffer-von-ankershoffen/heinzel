@@ -80,6 +80,20 @@ Chosen option: **three tabs of parts that are built once**.
     words. It has no end date, as the copy of an answer has none, and retiring the Heinzel keeps it. The last few copies
     a person looked at are held in memory; `_done_copies.forget` drops those of a Heinzel that is deleted for good.
 
+**Going back in a talk** (2026-12-28)
+
+14. **A person can take a talk back to before any message of theirs.** Its words and files stand in the message field
+    again. From then on nothing after that point counts: not for the AI, its summaries, the search in the talk or the sum
+    of the talk. The money spent still counts, for it is spent.
+15. **Nothing is erased.** Going back is one line in the journal (`talk.rewound`) that names the first message that no
+    longer counts; taking that back is a second line (`talk.rewind-undone`). One place (`_rewind.gone`) says which
+    messages these are, and whoever reads the talk asks it. A summary that knew a part that is gone, or was written while a
+    part was gone that is back, is not used.
+16. **What the Heinzel did stays done**, and the question before says so and names it. Files, jobs and sent things have
+    ways back of their own. A message that an answer took in while it was written belongs to that answer's question.
+17. Going back waits until nothing is being answered, and can be undone until the person writes again. No agent has it: a
+    Heinzel that could make its person's talk forget would hide what it said.
+
 ### Consequences
 
 - Good, because a new part of a Heinzel has a place: a tab and a size, no page of its own.
@@ -88,9 +102,12 @@ Chosen option: **three tabs of parts that are built once**.
   get. Both stand there, the second one beside the choice.
 - Bad, because a longer talk makes each question dearer. The choice says so.
 
+- Bad, because an hz from before going back existed shows and tells the whole talk again when somebody returns to it.
+
 ### Confirmation
 
 `tests/unit/modules/heinzel_context_test.py` holds that the parts add up, that unknown sizes stay unknown, and that turn
 and page go by the same length. `heinzel_done_test.py` puts a made-up key into calls, outputs and the kept copy and looks
 for it, also in the files on disk. `Inside.test.tsx`, `InsideTabs.test.tsx` and the walk `web/e2e/chat-inside.mjs` hold the
-tabs, the lines and what is read when.
+tabs, the lines and what is read when. `heinzel_rewind_test.py` asks what the AI hears, what a search finds and what the
+sum says after going back and after Undo; `Rewind.test.tsx` holds the row, the question and what comes back.
