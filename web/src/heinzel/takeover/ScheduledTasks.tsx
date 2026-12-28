@@ -149,7 +149,7 @@ function Compare({ task }: { task: Task }) {
     queryFn: async () =>
       (await unwrap(api.GET("/heinzel/compare-takeover", { params: { query: { key: task.key } } }))) as Compared,
     // The first run goes on for a moment after the press.
-    refetchInterval: 20_000,
+    refetchInterval: ({ state }) => (state.data?.heinzel[0]?.text ? 20_000 : 3_000),
     retry: false,
   });
   return (
@@ -187,7 +187,7 @@ function Row({ task }: { task: Task }) {
   return (
     <li className="px-3 py-2">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <div className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere]">
           <p className="font-medium">{title}</p>
           <p className="text-muted-foreground">
             {[t(`takeover.where.${task.source}`), seen(task.when), !task.on && t("takeover.off")]

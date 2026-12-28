@@ -68,13 +68,13 @@ def render_plan(result: "TakeoverPlan") -> Text:
         *labelled("When:", result.when),
         *(labelled("As a job:", result.new_when) if result.new_when and not result.same_times else []),
         "",
-        "What it does:",
-        *(f"  {line}" for line in task.prompt.splitlines()),
+        *labelled("What it does:", task.prompt),
         "",
         "What it needs:",
     ]
     for each in result.needs:
-        lines += labelled("  has" if each.has else "  missing", f"{each.what}. {each.says}".strip())
+        lines += labelled("  has:" if each.has else "  missing:", each.what)
+        lines += [f"      {each.says}"] if each.says else []
     if not result.needs:
         lines.append("  Nothing beside its own words.")
     lines += ["", *result.limits, ""]
@@ -91,7 +91,7 @@ def _results(name: str, results: "list[RunResult]") -> list[str]:
     lines = [f"{name}:"]
     for each in results:
         lines += labelled(f"  {each.at.astimezone():%a %d %b, %H:%M}", each.went or "")
-        lines += [f"    {line}" for line in each.text.splitlines()]
+        lines += labelled("  Said:", each.text) if each.text else []
     return lines if results else [f"{name}: nothing yet."]
 
 
