@@ -48,17 +48,21 @@ Chosen option: **iCloud Keychain, through the signed Mac app**. The app alone ho
 4. **Taking it back.** The person removes the key only here, takes it back from the other Macs, or removes it on all.
    Each Mac removes its own copy when its app next looks: at start, when it comes to the front, and every five minutes.
    No press is needed there, because it was made on the Mac that took the key back. A Mac that keeps the key says so
-   before anything is taken back, so a failure on the way never costs it its copy. A key left in iCloud Keychain by such
-   a failure is removed at the next look of any Mac.
+   before anything is taken back, so a failure on the way never costs it its copy. Its own key is ended last, so after
+   such a failure its page still has the switch to take the rest back. A key left in iCloud Keychain by a failure is
+   removed at the next look of any Mac.
 5. **Who still has it.** Every Mac writes one line about its own copy: it uses the key, removed it, or has another one
    since. The list shows a Mac as waiting until that Mac itself said that its copy is gone. Whether a key arrived is read
-   from the keychain, not from how hz ended. It never says "everywhere", because two kinds of Mac are not in it: one
-   where somebody typed the key by hand, and one that was set up from another Mac and got its keychain. The dialog says
-   that deleting the key at the company stops it at once.
+   from the keychain, not from how hz ended. An error of the keychain counts as no answer, never as "removed". A Mac whose
+   hz keeps its keys elsewhere by now stays waiting, because the copy in its login keychain is still there. The list never says
+   "everywhere", because two kinds of Mac are not in it: one where somebody typed the key by hand, and one that was set up
+   from another Mac and got its keychain. The dialog says that deleting the key at the company stops it at once.
 6. **Another key is never removed from another Mac.** The app notes when the keychain entry was written. If that time
-   changed, or the entry is older than the press that took the shared key, the Mac has a key of its own. It stays
-   whatever becomes of the shared one. The Mac that shared a key first is no exception to taking back: it loses the key
-   when another Mac takes it back.
+   changed, the Mac has a key of its own. It stays whatever becomes of the shared one. A take can be cut short before that
+   time is noted. The next look then notes it, but only for an entry written within 90 seconds after the press: hz gets
+   60 to keep a key, so an older or later entry is another key. While iCloud Keychain refuses the note, the app itself
+   remembers it. The Mac that shared a key first is no exception to taking back: it loses the key when another Mac takes
+   it back.
 7. **What it costs.** Each Mac counts its limits for itself. The dialog names the sum in dollars from the month's limit in
    its own field and the number of Macs, since the limits of the others are not known here.
 
@@ -87,13 +91,15 @@ The answer is a fact or a word for what went wrong.
   among the person's own Macs, or offer them another key than the person's. It gets no key by that, and another Mac takes
   one only by a press there.
 - Bad: a key typed on a Mac in the very moment its app removes a shared one there can be removed with it.
+- Bad: if the app ends before it noted that time, and another key is typed on that Mac within 90 seconds of the press and
+  before the app looks again, that one counts as the shared key.
 - Bad: a Mac that was given away stays in the list as waiting.
 
 ### Confirmation
 
 `apple_shared_keys_test.py` compiles the app's part and runs it on made-up Macs with one made-up cloud. It holds the
 presses, the replaced key, the key taken back from a Mac that slept, a refusal, a failure at each step of sharing, taking
-and taking back, and that the key is in no fact, argument or answer. `KeyOnMyMacs.test.tsx` holds what the dialog says and
-in which order it asks,
+and taking back, a key typed by hand after a take cut short, a login keychain that gives an error, and that the key is in
+no fact, argument or answer. `KeyOnMyMacs.test.tsx` holds what the dialog says and in which order it asks,
 `ai_access_key_test.py` that `key-place` tells no value, and `apple_macos_developer_id_test.py` who is in the keychain
 group. Two real Macs with a signed candidate and a made-up key are still to be tried.

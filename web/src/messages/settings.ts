@@ -284,6 +284,7 @@ export const settings = {
   "sharedKey.no.cloud":
     "iCloud Keychain didn't answer. Look whether it is on: System Settings, your name, iCloud, Passwords.",
   "sharedKey.no.refused": "macOS didn't give the app the key. Nothing changed.",
+  "sharedKey.no.keychain": "macOS didn't say whether the key is in this Mac's keychain. Look again in a minute.",
   "sharedKey.no.type": "Type the key here once more to share it.",
   "sharedKey.no.elsewhere":
     "hz keeps this Mac's keys outside your login keychain, so none can go to your other Macs or come from them.",

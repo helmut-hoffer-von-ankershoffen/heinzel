@@ -392,10 +392,13 @@ describe("one key on all my Macs", () => {
     await waitFor(() => expect(log).toEqual(["press back", "app back"]));
   });
 
-  it("says so when iCloud Keychain doesn't answer, and offers no switch", async () => {
-    mac({ kept: true, refuse: { facts: "cloud" } });
+  it.each([
+    ["iCloud Keychain", "cloud", /iCloud Keychain didn't answer/],
+    ["this Mac's keychain", "keychain", /macOS didn't say whether the key is in this Mac's keychain/],
+  ])("says so when %s doesn't answer, and offers no switch", async (_, problem, words) => {
+    mac({ kept: true, refuse: { facts: problem } });
     const { here } = await dialogOf();
-    expect(await here.findByText(/iCloud Keychain didn't answer/)).toBeInTheDocument();
+    expect(await here.findByText(words)).toBeInTheDocument();
     expect(here.queryByRole("switch", { name: SWITCH })).not.toBeInTheDocument();
   });
 });

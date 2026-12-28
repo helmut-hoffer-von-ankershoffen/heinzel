@@ -25,6 +25,7 @@ const WORDS: Record<string, MessageKey> = {
   build: "sharedKey.no.build",
   cloud: "sharedKey.no.cloud",
   refused: "sharedKey.no.refused",
+  keychain: "sharedKey.no.keychain",
   type: "sharedKey.no.type",
   elsewhere: "sharedKey.no.elsewhere",
   arriving: "sharedKey.no.arriving",
