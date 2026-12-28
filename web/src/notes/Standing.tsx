@@ -41,21 +41,17 @@ export function Standing({ note }: Readonly<{ note: Note }>) {
   if (!state && !fresh && !checked) return null;
   return (
     <div className="flex flex-col gap-1 text-sm">
-      {state && (
-        <p className={status === "draft" ? "text-muted-foreground" : "text-warn"}>
-          {state}{" "}
-          {instead?.note && (
-            <Button
-              type="button"
-              variant="ghost"
-              data-pane-action
-              onClick={() => instead.note && navigate(noteAt(instead.note))}
-              className="h-auto max-w-full whitespace-normal px-1 py-0 text-left text-foreground underline"
-            >
-              {t("note.instead", { title: instead.title })}
-            </Button>
-          )}
-        </p>
+      {state && <p className={status === "draft" ? "text-muted-foreground" : "text-warn"}>{state}</p>}
+      {instead?.note && (
+        <Button
+          type="button"
+          variant="outline"
+          data-pane-action
+          onClick={() => instead.note && navigate(noteAt(instead.note))}
+          className="h-auto max-w-full self-start whitespace-normal text-left"
+        >
+          {t("note.instead", { title: instead.title })}
+        </Button>
       )}
       {fresh && (
         <p className={fresh === "fresh" ? "text-muted-foreground" : "text-warn"}>

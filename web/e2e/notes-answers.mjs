@@ -93,10 +93,13 @@ const lots = () => [
   ),
 ];
 
-/** One more note that says until when it holds and what it is made from. */
+/** Two more notes: one says until when it holds and what it is made from, and it took the place of the other. */
 export const withHall = (kept) => {
   const hall = { ...note(HALL.title, HALL.text, ["choir"], "Nele", 60 * 24 * 20), standing: HALL.standing() };
-  kept.notes = [...kept.notes, hall];
+  const old = note("Where the choir sang", "In the church.", ["choir"], "Nele", 60 * 24 * 90);
+  const instead = { note: hall.row.note, title: HALL.title, workspace: hall.row.workspace, around: "", mark: null };
+  old.standing = { status: "deprecated", instead };
+  kept.notes = [...kept.notes, hall, old];
 };
 
 export function notesAnswers(state) {

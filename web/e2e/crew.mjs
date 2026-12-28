@@ -396,7 +396,10 @@ async function notes(browser, options) {
       await page.getByText("Green, not too hot.").waitFor();
       await page.getByText("Choir", { exact: true }).last().waitFor();
       await button("All notes").click();
-      await page.getByRole("button", { name: /^Where the choir sings/ }).click();
+      await page.getByRole("button", { name: /^Where the choir sang/ }).click();
+      await page.getByText("This doesn't hold any longer.").waitFor();
+      await picture("note-retired");
+      await button("Now there is Where the choir sings").click();
       await page.getByText("it was meant to hold until 1 November 2026").waitFor();
       await page.getByRole("link", { name: "The plan of the town" }).waitFor();
       await picture("note-standing");
