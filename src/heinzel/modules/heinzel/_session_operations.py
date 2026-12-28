@@ -15,8 +15,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._history_fts",
     "heinzel.modules.heinzel._history_search",
     "heinzel.modules.heinzel._input_receipts",
-    "heinzel.modules.heinzel._job_choice",
-    "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._level_operations",
     "heinzel.modules.heinzel._model_grants",
     "heinzel.modules.heinzel._model_policy_operations",
@@ -26,7 +24,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._schedule_suggestions",
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._self_chat_questions",
-    "heinzel.modules.heinzel._session_repository",
+    "heinzel.modules.heinzel._session_service",
     "heinzel.modules.heinzel._source_suggestions",
     "heinzel.modules.heinzel._turn_operations",
     "heinzel.modules.heinzel._turn_stop",
@@ -38,7 +36,7 @@ import getpass
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue
 
@@ -81,8 +79,6 @@ from heinzel.modules.heinzel._draft_workflow_share import DraftWorkflowShare, sh
 from heinzel.modules.heinzel._history_fts import IndexedHistoryPage, indexed_search
 from heinzel.modules.heinzel._history_search import HistorySearchPage, HistorySearchRequest, search_history
 from heinzel.modules.heinzel._input_receipts import InputSnapshotPage, snapshot_history
-from heinzel.modules.heinzel._job_choice import effort_on
-from heinzel.modules.heinzel._key_limit import limits_now
 from heinzel.modules.heinzel._level_operations import register_level_operations
 from heinzel.modules.heinzel._model_grants import ModelGrants
 from heinzel.modules.heinzel._model_policy_operations import ModelPolicyService, register_model_policy_operations
@@ -116,18 +112,13 @@ from heinzel.modules.heinzel._session_models import (
     SkillSharingPage,
     SkillSharingProposal,
 )
-from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
+from heinzel.modules.heinzel._session_service import HostedSessions
 from heinzel.modules.heinzel._source_suggestions import SourceSuggestion, latest_source_suggestion
 from heinzel.modules.heinzel._turn_operations import register_turn_operations
 from heinzel.modules.heinzel._turn_stop import process_ends
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.heinzel._user_chat_models import UserToolActivity
 from heinzel.modules.heinzel._waiting_cards import register_session_list
-
-if TYPE_CHECKING:
-    from heinzel.kernel import Effort
-    from heinzel.modules.heinzel._job_model import JobModel
-    from heinzel.modules.heinzel._job_models import HeinzelJob
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
@@ -138,11 +129,7 @@ Appearance = Annotated[
 
 
 def _crud(current: CurrentUser, kernel: Kernel) -> SessionCrud:
-    def with_effort(session: str, job: "HeinzelJob", effort: "Effort") -> "JobModel":
-        return effort_on(kernel.resolve(UserChatService), crud, session, job, effort)
-
-    crud = SessionCrud(PersonalSessionRepository(current), limits_now, with_effort=with_effort)
-    return crud
+    return HostedSessions(current, kernel)
 
 
 class _SessionApprovalIssuer(ApprovalIssuer):
