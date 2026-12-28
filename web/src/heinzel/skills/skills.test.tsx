@@ -550,6 +550,9 @@ describe("the open skills of a Heinzel", () => {
     await unfold("Bake");
     await userEvent.click(screen.getByRole("button", { name: "Undo the last change" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Another version counts by now.");
+    // Below the press, where one looks: the row can be longer than a phone.
+    const undo = screen.getByRole("button", { name: "Undo the last change" });
+    expect(undo.compareDocumentPosition(screen.getByRole("alert"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     const [press] = posted(calls, "/heinzel/skill-undo");
     expect(await press?.json()).toEqual({ name: "bake", version: 2 });
     await userEvent.click(screen.getByRole("button", { name: /^Greet/ }));

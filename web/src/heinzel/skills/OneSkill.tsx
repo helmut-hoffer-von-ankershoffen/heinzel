@@ -99,6 +99,10 @@ type Props = {
   onChange: () => void;
 };
 
+/** Why hz refused the last press, where that press is. */
+const Refused = ({ press }: { press: ReturnType<typeof usePressSkill> }) =>
+  press.isError && <p role="alert">{reasonOf(press.error)}</p>;
+
 function Opened({
   skill,
   sessionId,
@@ -165,6 +169,7 @@ function Opened({
           <p className="text-xs text-muted-foreground @lg:text-sm">{t("skills.open.retireHelp")}</p>
         </div>
       )}
+      {press.variables?.press.do !== "switch" && <Refused press={press} />}
     </>
   );
 }
@@ -178,6 +183,7 @@ export function OneSkill({ group, onGone, ...props }: Props) {
   const [open, setOpen] = useState(false);
   const user = userOf(skill, sessionId);
   const off = user?.off ?? false;
+  const switched = press.isError && press.variables.press.do === "switch";
   /** The pressed button goes away with it: the keyboard stays in this row. */
   const move = (what: "retire" | "bring-back") =>
     press.mutate(
@@ -225,10 +231,10 @@ export function OneSkill({ group, onGone, ...props }: Props) {
           </div>
         )}
       </div>
-      {press.isError && (
-        <p role="alert" className="px-3 pb-3">
-          {reasonOf(press.error)}
-        </p>
+      {switched && (
+        <div className="px-3 pb-3">
+          <Refused press={press} />
+        </div>
       )}
       <div id={id} hidden={!open} className="flex flex-col items-start gap-3 px-3 pt-1 pb-4 [overflow-wrap:anywhere]">
         {open && <Opened {...props} press={press} onRetire={() => move("retire")} onBack={() => move("bring-back")} />}
