@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._changes",
     "heinzel.modules.heinzel._crew_beside",
     "heinzel.modules.heinzel._crew_words",
+    "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_first",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
