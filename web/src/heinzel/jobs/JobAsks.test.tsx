@@ -145,10 +145,12 @@ it("shows what would be new about a job beside what stands today, and warns afte
 });
 
 const opus = { model: "opus", effort: "high" as const, access: "claude-code", title: "Opus 5.6" };
+const HAIKU = { model: "haiku", title: "Haiku 5.5", effort: null, effort_title: null };
 const DEAR = "This job will cost clearly more than now. Opus 5.6 costs clearly more than Haiku 5.5 for the same work.";
 
 it.each([
-  ["what it costs", { costs_more: true, warning: DEAR, problem: null }, DEAR],
+  ["what it costs", { now: HAIKU, costs_more: true, warning: DEAR, problem: null }, DEAR],
+  ["which one does it now", { now: HAIKU, costs_more: false, warning: "", problem: null }, "Now it runs on Haiku 5.5."],
   ["that hz can't say", { status: 503, body: { error: "hz is away" } }, /hz can't say now whether this costs more/],
 ])("a card where only the model is another one names both, and says %s", async (_, answer, says) => {
   mockApi({

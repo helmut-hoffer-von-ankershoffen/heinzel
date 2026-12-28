@@ -7,13 +7,16 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.kernel.ai._ai_models import ModelOffer
 from heinzel.modules.heinzel._job_choice import JobChoices
+from heinzel.modules.heinzel._job_fields import as_read
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_model import JobModel, for_run
+from heinzel.modules.heinzel._job_model import JobModel, for_run, on_this_way
 from heinzel.modules.heinzel._job_model_tool import NAME
+from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_named import names_effort, names_model
 from heinzel.modules.heinzel._job_records import SAVED
 from heinzel.modules.heinzel._levels import HeinzelIntelligence
-from heinzel.modules.heinzel._model_names import remember
+from heinzel.modules.heinzel._model_names import RanOn, remember
+from heinzel.modules.heinzel._talk_model import Wanted
 from heinzel.modules.heinzel._user_chat import UserChatService
 from tests.unit.modules.heinzel_change_test import BRIEF, helga  # noqa: F401
 from tests.unit.modules.heinzel_crew_test import Crew
@@ -25,6 +28,7 @@ from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 OPUS_HIGH = {"model": "opus", "effort": "high"}
+LOW = {"model": "haiku", "title": "Haiku", "effort": "low", "effort_title": "Low"}
 
 
 def said(nele, message: str, *, heard: bool = False, **arguments) -> tuple[str, str]:  # noqa: F811
@@ -141,11 +145,15 @@ def test_a_name_that_is_no_wish_gives_no_yes(nele, message):  # noqa: F811
         ("Take Fable and maximum effort for this one", "fable", "max"),
         ("Use max effort for this", None, "max"),
         ("Please use extra high effort", None, "xhigh"),
+        ("Do it with high effort", None, "high"),
+        ("Put the weather job on Opus", "opus", None),
+        ("Run the morning brief on Opus and tell me at eight", "opus", None),
+        ("Take Fable for the job", "fable", None),
     ],
 )
 def test_a_wish_for_a_model_or_an_effort_is_heard(message, model, effort):
     words = [model] if model else []
-    assert model is None or names_model(message, words)
+    assert model is None or names_model(message, words, dearest=model == "fable")
     assert effort is None or names_effort(message, effort, words)
     assert effort != "xhigh" or not names_effort(message, "high", words)
 
@@ -176,6 +184,28 @@ def test_a_wish_for_a_model_or_an_effort_is_heard(message, model, effort):
         "Please find runs with high effort for my training",
         "Give me the bike tours with maximum effort",
         "Use less than high effort",
+        "Send the list to Opus",
+        "write to Opus",
+        "how it went with Opus and make a list",
+        "Tom wrote that we should use Opus",
+        "take fable and song from the library",
+        "runs with high effort for my training",
+        "bike tours with maximum effort",
+        "less than high effort",
+        "extra high effort",
+        "Tom says we should use Opus, max effort",
+        "My boss told me to use Opus",
+        "Should we use Opus",
+        "Please ask Tom to use Opus",
+        "Tell me how to use Opus",
+        "If it fails use Opus",
+        "Please put the meeting with Opus on Friday",
+        "Put a note on Opus",
+        "Move the call to Opus at 3",
+        "Make a list of what people do with Opus",
+        "Take fable for the children",
+        "Make this job about bike tours with maximum effort",
+        "Plan runs with high effort and do it every Monday",
     ],
 )
 def test_ordinary_words_and_words_of_others_are_no_wish(message):
@@ -340,6 +370,30 @@ def test_hz_never_puts_the_dearest_in_the_place_of_another():
 
 def test_where_only_the_dearest_is_left_the_heinzels_own_counts():
     assert for_run(JobModel(model="claude-opus-5", access="key"), "key", OFFERS[:1], {}).model is None
+
+
+def test_a_helper_of_a_run_has_what_was_asked_for_it():
+    chosen = JobModel(model="claude-opus-6", effort="high", access="key")
+    asked = Wanted("claude-sonnet-6", "low")
+    assert on_this_way(chosen, asked, "key", OFFERS, MARKED) == (asked, False)
+    own = on_this_way(chosen, Wanted(None, "low"), "key", OFFERS, MARKED)  # its own model, but thinking as asked
+    assert own == (Wanted("claude-opus-6", "low", "key"), False)
+    assert on_this_way(None, Wanted(), "key", OFFERS, MARKED) == (Wanted(), False)
+
+
+@pytest.mark.parametrize("stored", ["opus", {}, {"model": "opus", "effort": "beyond"}, {"model": "opus", "later": 1}])
+def test_a_choice_of_a_newer_hz_leaves_the_job_as_it_would_be_without(nele, stored):  # noqa: F811
+    job = nele.job()
+    words = job.model_dump(mode="json", exclude={"runs_on"})
+    assert HeinzelJob.model_validate(as_read(HeinzelJob, words, {"runs_on": stored})) == job
+
+
+def test_a_little_more_is_said_as_well(nele):  # noqa: F811
+    with nele.user.local("cli"):
+        chat = nele.kernel.resolve(UserChatService)
+        choices = JobChoices(chat, nele.crud, nele.session, JobJournal(nele.crud).access(nele.session))
+    weighed = choices.weigh(RanOn.model_validate(LOW), RanOn.model_validate(LOW | {"effort": "medium"}))
+    assert (weighed.clearly, weighed.line) == (False, "This job will cost a little more than now.")
 
 
 def test_a_choice_for_another_ai_carries_nothing_over(nele):  # noqa: F811

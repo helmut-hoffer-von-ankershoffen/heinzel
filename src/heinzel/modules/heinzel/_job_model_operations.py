@@ -62,7 +62,7 @@ class JobModelView(BaseModel):
     now: RanOn | None = Field(description="What it runs on as it is saved; for a new job what hz chooses.")
     would: RanOn | None = Field(description="What it would run on with this choice.")
     costs_more: bool = Field(description="Whether it will clearly cost more than now, or hz can't tell.")
-    warning: str = Field(description="That in a sentence or two, to read before saving; empty when it does not.")
+    warning: str = Field(description="What more it costs, in a sentence or two; empty when it is not more.")
     instead: str = Field(description="Why it runs on something else than was chosen for it; empty when it does not.")
     problem: str | None = Field(description="Why no job of this Heinzel can run now; none when one can.")
 

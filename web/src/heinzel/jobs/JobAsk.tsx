@@ -11,7 +11,7 @@ import { whenWords } from "./when";
 import { lines, seen } from "./words";
 
 /** A model or an effort by name, as somebody chose it: "Opus 5.6 · High". */
-const chosenWords = (on: HeinzelJob["runs_on"] | undefined): string | null =>
+export const chosenWords = (on: HeinzelJob["runs_on"] | undefined): string | null =>
   on ? [on.title || on.model, on.effort && t(`jobs.effort.${on.effort}`)].filter(Boolean).join(" · ") : null;
 
 /** Each part of a job in words, in the order a person asks for them. */

@@ -49,7 +49,7 @@ class Weighed:
     """Whether it costs more at all, as far as hz can tell; also when it can't."""
     clearly: bool
     line: str
-    """What a person reads before they save; empty where it is not clearly more."""
+    """What a person reads before they save; empty where it is not more."""
 
 
 def turn_of(job: "HeinzelJob", access: "Access") -> JobTurn:
@@ -142,7 +142,7 @@ class JobChoices:
             return Weighed(more=True, clearly=True, line=line)
         more, clearly = times * longer > 1, times * longer >= _CLEARLY
         if not clearly:
-            return Weighed(more, clearly, "")
+            return Weighed(more, clearly, "This job will cost a little more than now." if more else "")
         said = list[str]()
         if times > 1:
             known = self._price(now.model) and self._price(then.model)

@@ -207,6 +207,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Add to a Heinzel's list, tick something, or strike it out. | `hz heinzel todo-change` | — | — | `POST /api/heinzel/todo-change` | yes |  |
 | Show the model and effort of the talk with a Heinzel, and what there is to choose from. | `hz heinzel chat-model` | — | — | `GET /api/heinzel/chat-model` |  |  |
 | Choose the model and effort of a talk with a Heinzel, from its next answer on; its jobs keep theirs. | `hz heinzel set-chat-model` | — | — | `POST /api/heinzel/set-chat-model` | yes |  |
+| Show what a job runs on, what else it could run on, and whether a choice would cost clearly more. | `hz heinzel job-model` | — | — | `GET /api/heinzel/job-model` |  |  |
 | Show what your Heinzels wrote to each other, word for word. | `hz heinzel messages` | — | — | `GET /api/heinzel/messages` |  |  |
 | List the topics of your Heinzels: who follows each, and how much was said there. | `hz heinzel topics` | — | — | `GET /api/heinzel/topics` |  |  |
 | Read what was said in a topic, word for word, from its first day on. | `hz heinzel topic` | — | — | `GET /api/heinzel/topic` |  |  |

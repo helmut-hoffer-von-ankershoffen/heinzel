@@ -77,7 +77,6 @@ const runsOn = (model, title, effort = null) => ({
   title,
   effort,
   effort_title: effort && effort[0].toUpperCase() + effort.slice(1),
-  note: "",
 });
 const offered = (model, title, line) => ({
   model,

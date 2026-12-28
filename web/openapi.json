@@ -5174,6 +5174,7 @@
               "tell",
               "thinking",
               "skill",
+              "runs_on",
               "today",
               "state",
               "model",
@@ -16533,6 +16534,17 @@
             "title": "Job Id",
             "type": "string"
           },
+          "runs_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model and effort somebody chose for this job; then `thinking` is null. Null: by `thinking`."
+          },
           "skill": {
             "anyOf": [
               {
@@ -18711,7 +18723,7 @@
             "type": "array"
           },
           "warning": {
-            "description": "That in a sentence or two, to read before saving; empty when it does not.",
+            "description": "What more it costs, in a sentence or two; empty when it is not more.",
             "title": "Warning",
             "type": "string"
           },

@@ -42,25 +42,40 @@ _WISHES: Final = re.compile(
     re.IGNORECASE,
 )
 _TELLS: Final = re.compile(
-    r"^\W*(?:(?:do|have) (?:you|they|we|i)|(?:did|does|has|had|are|is|was|were) \w+|hast|habt|hat|war)\b"
+    r"^\W*(?:(?:do|have) (?:you|they|we|i)|(?:should|shall|can|could|would) (?:we|i)"
+    r"|(?:did|does|has|had|are|is|was|were) \w+|hast|habt|hat|war)\b"
+    r"|\b(?:says?|said|told|asked|thinks|wants|sagt\w*|meint\w*|findet)\b"
     r"|\b(?:went|wrote|lief|ging|schrieb|yesterday|last (?:time|week|night|month)|gestern|neulich|letzte\w*)\b",
     re.IGNORECASE,
 )
-"""A question without its sign, or what was: neither wishes for anything."""
+"""A question without its sign, what was, or what somebody else says: none of them wishes for anything."""
+_FOR_ELSE: Final = re.compile(
+    r"\b(?:tell|remind|ask|write|sag|frag\w*|schreib\w*|erinner\w*|how|what|wie|was|if|unless|falls|wenn|about|über"
+    r"|meetings?|calls?|appointments?|termin\w*|treffen)\b",
+    re.IGNORECASE,
+)
+"""Before the name: then somebody else is to do it, only maybe, or it is what the job is about."""
 _TAKES: Final = (
     r"(?:(?:with|use|take|try|mit|nimm|nehme?|nutze?|benutze?|verwende?)"
-    r"|(?:switch|change|set|move|put|run|stell\w*|setz\w*|wechs\w+|soll\w*)\b[^,;]*\s(?:on|onto|to|auf|zu))\s+"
+    r"|(?:(?:switch|run|wechs\w+|soll\w*)\b[^,;]*"
+    r"|(?:change|set|move|put|stell\w*|setz\w*)\b(?:[^,;]*\b(?:jobs?|tasks?|auftr[aä]g\w*|aufgaben?)\b"
+    r"|(?:\s+(?:it|this|that|them|these|one|over|back|now|please|es|das|dies\w*|ihn|sie|bitte|jetzt))+))"
+    r"\s+(?:on|onto|to|auf|zu))\s+"
     r"(?:(?:dafür|hier|da|bitte)\s+)?(?:(?:the|das|dem) (?:model|modell)\s+)?(?:claude\s+)?"
 )
-"""“To” and “on” take a model only behind a word that changes something: a list is sent to somebody, too."""
+"""“To” and “on” take a model only behind a word that changes the job: lists are sent to somebody, notes put on them."""
 _NUMBER: Final = r"(?:\s+\d+(?:\.\d+)*)?"
 _GOES_ON: Final = (
     r"(?=\s*(?:$|[,;.!?)]|(?:for|and|with|at|on|from|now|again|please|instead|here|today|every|each|in|high|low|medium|"
     r"max|extra|für|und|mit|ab|jetzt|wieder|bitte|hier|heute|jede\w*|im|laufen|machen|erledigen|nehmen|nutzen)\b))"
 )
 """What may follow the name of a model: “use fable style” is about something else."""
-_AND_MORE: Final = rf"(?!\s+(?:and|und)\s+(?!(?:with|at|mit|auf)\b|(?:{'|'.join(_EFFORTS.values())})\b))"
-"""Behind the dearest, “and” leads only to an effort: “take fable and song from the library” is about books."""
+_AND_MORE: Final = (
+    rf"(?!\s+(?:and|und)\s+(?!(?:with|at|mit|auf)\b|(?:{'|'.join(_EFFORTS.values())})\b))"
+    r"(?!\s+(?:for|für)\s+(?!(?:this|that|it|das|dies\w*|(?:the|your|den|die|deinen?)\s+(?:jobs?|tasks?|auftrag|aufgabe))\b))"
+)
+"""Behind the dearest, “and” leads only to an effort and “for” to the job: “take fable and song from the library” and
+“take fable for the children” are about books."""
 _ENOUGH: Final = r"\s+(?:is enough|is fine|will do|does it|reicht|genügt)\b"
 _EFFORT: Final = r"(?:effort|thinking|(?:denk)?aufwand)"
 _OF_A_JOB: Final = (
@@ -80,8 +95,13 @@ def _theirs(message: str) -> str:
 
 def _wish(message: str, *forms: str, about: str = "") -> bool:
     found, of_it = re.compile("|".join(forms), re.IGNORECASE), re.compile(about, re.IGNORECASE)
-    pieces = [each for each in wishes(_theirs(message)) if not _TELLS.search(each) and of_it.search(each)]
-    return any(found.search(each) and (_WISHES.search(each) or re.search(_ENOUGH, each)) for each in pieces)
+    pieces = [each for each in wishes(_theirs(message)) if _WISHES.search(each) or re.search(_ENOUGH, each)]
+    return any(
+        not _FOR_ELSE.search(each, 0, hit.start()) and of_it.search(each, 0, hit.end())
+        for each in pieces
+        if not _TELLS.search(each)
+        for hit in found.finditer(each)
+    )
 
 
 def _one_of(words: "Iterable[str]") -> str:

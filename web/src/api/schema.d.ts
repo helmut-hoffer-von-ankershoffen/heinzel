@@ -11603,7 +11603,7 @@ export interface components {
              * @description What it is.
              * @enum {string}
              */
-            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "thinking" | "skill" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native";
+            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "thinking" | "skill" | "runs_on" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native";
         };
         /**
          * ChangeRef
@@ -19413,7 +19413,7 @@ export interface components {
             simple: components["schemas"]["SimpleRuns"][];
             /**
              * Warning
-             * @description That in a sentence or two, to read before saving; empty when it does not.
+             * @description What more it costs, in a sentence or two; empty when it is not more.
              */
             warning: string;
             /** @description What it would run on with this choice. */

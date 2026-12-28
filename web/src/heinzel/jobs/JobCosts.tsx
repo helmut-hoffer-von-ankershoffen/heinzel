@@ -1,9 +1,10 @@
-// What a job runs on, asked of hz before anything is saved (ADR 0227), and the line under a card about a job that says
-// whether a yes makes it clearly dearer.
+// What a job runs on, asked of hz before anything is saved (ADR 0227), and the lines under a card about a job: what
+// does it now, and whether a yes makes it dearer.
 import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaJobModelView } from "@/api/schema";
+import { runsOnWords } from "@/chat/model/effort";
 import { t } from "@/i18n";
 import type { HeinzelJob } from "./types";
 
@@ -41,13 +42,18 @@ export const useJobModel = (sessionId: string, jobId: string, choice: RunsOnChoi
     placeholderData: (before: SchemaJobModelView | undefined) => before,
   });
 
-/** Under a card about a job: whether a yes makes it clearly dearer. */
+/** Under a card about a job: which model does it now, and whether a yes makes it dearer. */
 export function JobCosts({ sessionId, job, was }: { sessionId: string; job: HeinzelJob; was: HeinzelJob | null }) {
   const choice = choiceOf(job);
   const other = !!was && !sameChoice(choice, choiceOf(was));
   const { data, isError, isPending } = useJobModel(sessionId, job.job_id, choice, other);
   if (!other) return null;
   if (isPending) return <p className="text-muted-foreground">{t("jobs.costs.asking")}</p>;
-  const says = isError || data?.problem ? t("jobs.costs.unknown") : data?.costs_more ? data.warning : null;
-  return says && <p className="text-warn">{says}</p>;
+  const says = isError || data?.problem ? t("jobs.costs.unknown") : data?.warning;
+  return (
+    <>
+      {data?.now && <p className="text-muted-foreground">{t("jobs.costs.now", { model: runsOnWords(data.now) })}</p>}
+      {says && <p className="text-warn">{says}</p>}
+    </>
+  );
 }

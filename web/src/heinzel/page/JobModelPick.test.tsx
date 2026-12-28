@@ -23,7 +23,6 @@ const on = (model: Name, effort: "low" | "medium" | "high" | null = null): Schem
   title: TITLES[model],
   effort,
   effort_title: effort && { low: "Low", medium: "Medium", high: "High" }[effort],
-  note: "",
 });
 const offer = (model: Name): SchemaTalkOffer => ({
   model,
@@ -137,6 +136,13 @@ it("takes a model and an effort by name", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Use it all the same" }));
   await waitFor(() => expect(saved.at(-1)).toMatchObject({ thinking: null, model: "opus", effort: null }));
   await expectAccessible(container);
+});
+
+it("the row says a chosen model before anybody opens it, and nothing where hz chooses", async () => {
+  show({ runs_on: { model: "opus", effort: "high", access: null, title: "Opus 5.6" } });
+  expect(await screen.findByText("Runs on Opus 5.6 · High")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Look after the blog", expanded: false }));
+  expect(screen.queryByText("Runs on Opus 5.6 · High")).toBeNull();
 });
 
 it("says when the chosen model is gone, and what does it now", async () => {

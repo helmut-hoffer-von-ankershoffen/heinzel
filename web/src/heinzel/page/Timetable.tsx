@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { EMPTY_JOB } from "@/heinzel/examples";
 import { useHeinzelChanges } from "@/heinzel/jobs/changes";
+import { chosenWords } from "@/heinzel/jobs/JobAsk";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { JobRuns, runLine, runMoment } from "@/heinzel/jobs/JobRuns";
 import { useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
@@ -151,6 +152,7 @@ function Row({
   const [picked, setPicked] = useState(false);
   const clock = useRef<HTMLButtonElement>(null);
   const { days, next, last, wrong } = glance(view, jobs, name, waits);
+  const runsOn = chosenWords(job.runs_on);
   const working = view.last_run?.outcome === "running" || attempt.isPending;
   const failure = attempt.error ?? change.error;
   const time = oneTime(job.when);
@@ -216,6 +218,7 @@ function Row({
                 ? days
                 : (off || held ? [next, days] : [days, next]).filter(Boolean).join(" · ")}
           </p>
+          {runsOn && !open && <p>{t("page.self.runsOn", { model: runsOn })}</p>}
           {last && !open && <p className={cn("line-clamp-3 [overflow-wrap:anywhere]", wrong && "text-warn")}>{last}</p>}
         </div>
       </div>

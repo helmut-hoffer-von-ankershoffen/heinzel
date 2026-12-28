@@ -3112,6 +3112,8 @@ $ hz heinzel save-job [OPTIONS] {session_id} {task}
 * `--job-id <str>`: The job this replaces; empty: a new one.
 * `--thinking <quick|normal|thorough>`: How hard it thinks in each run; empty: hz chooses by the job.
 * `--skill <str>`: The skill whose steps it goes by; empty: none. Left out: as before.
+* `--model <str>`: The model of every run, as job-model names it, e.g. `haiku`; empty: none; null leaves it.
+* `--effort <low|medium|high|xhigh|max>`: How hard it thinks in every run, low to max; goes with `model`, or alone.
 * `--saw <int>`: Its `saved` as you saw it: only what you changed since counts. 0: all of it.  [default: 0]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
