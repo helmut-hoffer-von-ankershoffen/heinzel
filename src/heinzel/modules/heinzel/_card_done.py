@@ -8,11 +8,13 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._changes",
     "heinzel.modules.heinzel._crew_undo",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._personal_profile",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._undo_words",
 ]
 
