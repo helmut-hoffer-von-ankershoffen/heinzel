@@ -112,6 +112,27 @@ async function chatOn(width, height, first = async () => {}) {
   return { page, field };
 }
 
+/** Answers of hz that wait until the test lets each go: `late[path].resolve()`. `running()` is what runs right now. */
+async function heldBack(page, running) {
+  const late = {};
+  const answer = async (path, json) => {
+    if (path !== "ai/access/list") late[path] = Promise.withResolvers();
+    await page.route(new RegExp(`/api/${path}(\\?|$)`), async (route) => {
+      await late[path]?.promise;
+      await route.fulfill({ json: json() });
+    });
+  };
+  const chosen = { level: "auto", provider: null, model: null, runs_as: null };
+  const problem = "Claude Code is not signed in.";
+  await answer("heinzel/level", () => ({ session_id: ID, profile_revision: 1, ...chosen, problem }));
+  await answer("heinzel/commands", () => ({ able: true, why: "", running: running(), ended: [] }));
+  await answer("heinzel/todo", () => ({ session_id: ID, items: [{ what: "Pack the books", state: "doing" }] }));
+  const claude = { name: "claude-code", title: "Claude Code", status: "not signed in", fix: "claude login" };
+  const options = [{ ...claude, heinzels: true, key: null, plugin: null, models: [], in_use: true }];
+  await answer("ai/access/list", () => ({ selected: "claude-code", options }));
+  return late;
+}
+
 const SIZES = [
   [844, 390],
   [667, 375],
@@ -155,24 +176,10 @@ try {
   for (const [width, height] of SIZES)
     for (const kind of ["safari", "app"]) {
       const name = `${width}x${height} ${kind} late`;
-      /** The answers of hz that are held back until the test lets each go. */
-      const late = {};
+      let late;
       let running = [COMMAND];
       const { page, field } = await chatOn(width, height, async (page) => {
-        const answer = (path, json) =>
-          page.route(new RegExp(`/api/${path}(\\?|$)`), async (route) => {
-            await late[path]?.promise;
-            await route.fulfill({ json: json() });
-          });
-        for (const path of ["heinzel/level", "heinzel/commands", "heinzel/todo"]) late[path] = Promise.withResolvers();
-        const chosen = { level: "auto", provider: null, model: null, runs_as: null };
-        const problem = "Claude Code is not signed in.";
-        await answer("heinzel/level", () => ({ session_id: ID, profile_revision: 1, ...chosen, problem }));
-        await answer("heinzel/commands", () => ({ able: true, why: "", running, ended: [] }));
-        await answer("heinzel/todo", () => ({ session_id: ID, items: [{ what: "Pack the books", state: "doing" }] }));
-        const claude = { name: "claude-code", title: "Claude Code", status: "not signed in", fix: "claude login" };
-        const options = [{ ...claude, heinzels: true, key: null, plugin: null, models: [], in_use: true }];
-        await answer("ai/access/list", () => ({ selected: "claude-code", options }));
+        late = await heldBack(page, () => running);
         await page.route(/\/api\/heinzel\/file-add(\?|$)/, (route) =>
           route.fulfill({ status: 400, json: { error: "This picture can't be opened." } }),
         );
@@ -216,6 +223,57 @@ try {
       late["heinzel/todo"].resolve();
       await inView("[data-chat-foot] [aria-label='What Helmi has to do']", "a checklist and a sign-in", false);
       result.cases.push({ width, height, kind: `${kind} late` });
+      await page.close();
+    }
+  // The same with a connector picked for the message, whose line stands in the field, and everything at once.
+  for (const [width, height] of SIZES)
+    for (const kind of ["safari", "app"]) {
+      let late;
+      const { page, field } = await chatOn(width, height, async (page) => {
+        late = await heldBack(page, () => [COMMAND]);
+        const calendar = {
+          place: "known:calendar",
+          name: "Calendar",
+          about: "Reads your calendar.",
+          letter: "C",
+          why: "",
+        };
+        const never = { since: null, signing_in: null, yes_as: null, last_used: null, last_fault: null, picture: null };
+        const ready = { state: "ready", source: "known", account: "", by_itself: "no", tools: 4, off_here: false };
+        await page.route(/\/api\/heinzel\/tool-places(\?|$)/, (route) =>
+          route.fulfill({
+            json: { places: [{ ...calendar, ...never, ...ready }], hidden: [], machine: "Pat's Mac mini", here: true },
+          }),
+        );
+      });
+      await page.getByRole("button", { name: "Add files, photos or connectors" }).tap();
+      await page.getByRole("menuitem", { name: "Connectors" }).tap();
+      await page.locator("[data-place-pick]").tap();
+      await page.getByText("with Calendar").waitFor();
+      await field.tap();
+      await keyboardOf(page, kind, [width, height], true);
+      await field.pressSequentially("On my way");
+      for (const [path, what] of [
+        ["heinzel/commands", "[aria-label='What Helmi has going on']"],
+        ["heinzel/todo", "[aria-label='What Helmi has to do']"],
+        ["heinzel/level", "[data-wrong-ai]"],
+      ]) {
+        late[path].resolve();
+        await page.locator(`[data-chat-foot] ${what}`).waitFor({ state: "attached" });
+      }
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(shots, `low-writing-${engine}-${width}-${kind}-connector.png`) });
+      const { field: whole, send, typed, focused } = await seen(page);
+      const framed = await field.evaluate((words) => {
+        const frame = words.closest("[data-chat-field]").getBoundingClientRect();
+        return frame.bottom >= words.getBoundingClientRect().bottom;
+      });
+      assert.deepEqual(
+        { field: whole, send, typed, focused, framed },
+        { field: true, send: true, typed: "On my way", focused: true, framed: true },
+        `${width}x${height} ${kind}: the field with a connector, under all of them`,
+      );
+      result.cases.push({ width, height, kind: `${kind} connector` });
       await page.close();
     }
   // The same with what stood there before: the open list of what runs, and an older message that waits.
