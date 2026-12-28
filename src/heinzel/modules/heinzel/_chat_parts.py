@@ -133,11 +133,20 @@ def _printed(it: "HeinzelDeletion", chat: str) -> None:
     _command_kept.forget(chat)
 
 
+def _page_read(it: "HeinzelDeletion", chat: str) -> None:
+    """Of all Heinzels, as with what was said."""
+    del it, chat
+    from heinzel.modules.heinzel import _note_profile  # noqa: PLC0415 - loads only when a chat goes
+
+    _note_profile.forget_pages()
+
+
 MEMORY: Final[tuple[Part, ...]] = (
     Part("what the search knows of it", _search),
     Part("what it did, as it was last looked at", _calls),
     Part("what was said, as it was last looked through", _said),
     Part("its commands, as they were last looked at", _printed),
+    Part("its page, as it was last read", _page_read),
 )
 """What this process holds of the record in memory. It goes after the record, which could fill it again before."""
 

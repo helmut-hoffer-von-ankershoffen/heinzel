@@ -305,6 +305,18 @@ def test_which_files_a_command_must_not_see(book, kernel, monkeypatch):
     assert MOST_NAMED == 200
 
 
+def test_the_counts_of_the_tags_are_those_of_the_tags(book):
+    book.make(YOU, "Beans", "In May.", ["plants", "food"])
+    book.make(YOU, "Roses", "In June.", ["garden", "plants"])
+    book.make(YOU, "Soup", "With beans.", ["zest", "food"])
+    broken = book.folder.root / book.folder.own / "Soup.md"
+    broken.write_text("---\ntitle: [\n---\nHi")
+    with book.looking() as look:
+        expected = [(tag, len(notes)) for tag, notes in look.tags().items()]
+        assert list(look.tag_counts().items()) == expected
+    assert expected == [("plants", 2), ("food", 1), ("garden", 1)]
+
+
 def test_copies_count_as_the_crew_s_only_while_the_workspace_is_trusted(book, kernel, monkeypatch):
     birch = book.folder.root / "birch"
     birch.mkdir(parents=True)
@@ -340,3 +352,34 @@ def test_copies_count_as_the_crew_s_only_while_the_workspace_is_trusted(book, ke
     assert names == {".trash", "Offer.md", "Newer.md", "Wrong.md", "Mail.md", "Broken.md"}
     trusted.clear()
     assert marks()["Plan"] == (True, False)
+
+
+def test_a_page_that_is_kept_follows_the_trust_of_its_workspace(book, kernel, helmi, monkeypatch):
+    Profiles(kernel).own(helmi, tags=["plants"], by=NoteBy(heinzel=helmi, name="Helmi"))
+    with book.looking() as look:
+        [page] = look.pages()
+    birch = book.folder.root / "birch"
+    birch.mkdir()
+    (birch / "Helmi.md").write_text((book.folder.root / page.path).read_text(encoding="utf-8"), encoding="utf-8")
+    trusted = set()
+
+    class Between:
+        def of_the_crew(self, workspace):
+            return workspace in trusted
+
+    module = ModuleType("heinzel.modules.heinzel._between")
+    module.Between = Between
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setattr(kernel, "provides", lambda _: True)
+    resolve = kernel.resolve
+    monkeypatch.setattr(kernel, "resolve", lambda what: Between() if what is Between else resolve(what))
+
+    def marked() -> bool:
+        [there] = [each for each in Profiles(kernel).all(kept=True) if not each.mine]
+        return there.marked
+
+    assert marked()
+    trusted.add("birch")
+    assert not marked(), "the file was not touched, and still it counts as the workspace does now"
+    trusted.clear()
+    assert marked()

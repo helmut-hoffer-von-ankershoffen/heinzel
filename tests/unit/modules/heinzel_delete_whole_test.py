@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel import CurrentUser, HeinzelError
-from heinzel.modules.heinzel import _chat_parts, _heinzel_delete, _helper_record
+from heinzel.modules.heinzel import _chat_parts, _heinzel_delete, _helper_record, _note_profile
 from heinzel.modules.heinzel._alert_board import AlertBoard
 from heinzel.modules.heinzel._alert_models import Alert
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
@@ -115,11 +115,14 @@ def test_all_of_one_goes_and_all_of_the_other_stays(whole):
 
     for heinzel, page in ((whole.ada, widget), (whole.bo, others)):
         keep_memory(whole.state, heinzel, page, CardMemory(cells={"glasses": Cell(value=5)}))
+    assert {each.name for each in Profiles(whole.kernel).all(kept=True)} == {"Ada", "Bo"}
+    assert _note_profile._PAGES_READ
 
     result = whole.deletion.delete(whole.ada)
 
     assert result.deleted_at
     assert [each.name for each in (whole.state / "heinzel" / "cards").iterdir()] == [whole.bo]
+    assert _note_profile._PAGES_READ == {}
     assert (result.waits_for, result.stays_on, result.copies_unknown) == ([], [], False)
     assert whole.left() == bos_alone(whole)
     assert [each.name for each in values.iterdir()] == [f"{others}.json"]

@@ -170,6 +170,16 @@ def clock() -> datetime:
     return datetime.now(UTC)
 
 
+def countdown_window(now: datetime, ahead: timedelta = AHEAD) -> Window:
+    """What the countdown reads around `now`."""
+    return Window(since=now - AROUND, until=now + ahead)
+
+
+def countdown_soon() -> Window:
+    """What it reads when it begins within the next minute, for who reads ahead of it."""
+    return countdown_window(clock(), AHEAD + timedelta(minutes=1))
+
+
 def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how far
     calendar: Calendar,
     view: CapabilityView,
@@ -192,7 +202,7 @@ def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how f
         return CalendarEvents()
     try:
         now = clock()
-        window = Window(since=now - AROUND, until=now + ahead)
+        window = countdown_window(now, ahead)
         selection = effective_selection(adapter, None, choice)
         read = read_steady(calendar, window, adapter, selection, last, now)
     except HeinzelError:

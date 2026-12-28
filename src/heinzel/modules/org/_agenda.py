@@ -6,12 +6,14 @@ or an adapter error (an expired sign-in) comes back as `problem`, with the comma
 
 __lazy_modules__ = [
     "heinzel.modules.org._calendar_merge",
+    "heinzel.modules.org._calendar_round",
     "heinzel.modules.org._discovery",
 ]
 
+import contextlib
 import contextvars
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Annotated, Literal, Protocol, Self, cast
@@ -44,6 +46,7 @@ from heinzel.kernel import (
     link_problem,
 )
 from heinzel.modules.org._calendar_merge import Copy, merge_copies
+from heinzel.modules.org._calendar_round import CalendarRound
 from heinzel.modules.org._discovery import local_timezone
 from heinzel.services.core._attention import unsettled
 from heinzel.services.core._meeting_events import is_meeting, titled
@@ -56,8 +59,8 @@ CALENDAR_WRITE = Requirement.parse("calendar:write")
 SET_LOCATION = "set_working_location"
 LOOKAHEAD_DAYS = 2
 READERS = 4
-"""Calendars read at the same time in this process: the meetings answer runs three rounds of reads side by side, and
-each read may start a tool of its own."""
+"""Calendars read at the same time in this process: several answers may read side by side, and each read may start a
+tool of its own."""
 READ_WAIT = 5.0
 """Seconds a read waits for its turn, then it runs anyway: a calendar that hangs must never stop the others."""
 _READING = threading.BoundedSemaphore(READERS)
@@ -217,22 +220,36 @@ def read_selected(
     return [Event.model_validate(e.model_dump(exclude={"calendar_id"})) for e in events], warnings, chosen
 
 
+@contextlib.contextmanager
+def reading() -> Generator[None]:
+    """One of the `READERS` turns to read a calendar, or none after `READ_WAIT`.
+
+    Yields:
+        Nothing; the turn is given back when the read ends.
+    """
+    turn = _READING.acquire(timeout=READ_WAIT)
+    try:
+        yield
+    finally:
+        if turn:
+            _READING.release()
+
+
 def _read_calendar(reader: CalendarSources, source: CalendarSource, window: Window) -> tuple[list[Copy], str | None]:
     """The events of one calendar and why it could not be read; what a read gave before it failed still counts."""
     held: list[Copy] = []
-    turn = _READING.acquire(timeout=READ_WAIT)
+    # In a round of several answers only the one that reads takes a turn, not those that wait for what it finds.
+    shared = isinstance(reader, CalendarRound)
     try:
-        held.extend(
-            (source.id, source.primary, _on_local_days(event, window.since.tzinfo))
-            for event in reader.events_for(source.id, window)
-        )
+        with contextlib.nullcontext() if shared else reading():
+            held.extend(
+                (source.id, source.primary, _on_local_days(event, window.since.tzinfo))
+                for event in reader.events_for(source.id, window)
+            )
     except HeinzelError as exc:
         return held, f"{clean_text(source.title)}: {exc}"
     except Exception as exc:  # noqa: BLE001 - keep other calendars visible when one adapter read fails
         return held, f"{clean_text(source.title)}: {type(exc).__name__}"
-    finally:
-        if turn:
-            _READING.release()
     return held, None
 
 
@@ -425,6 +442,21 @@ def single_source_note(adapter: str) -> str:
     )
 
 
+def week_window(now: datetime, offset: int = 0) -> Window:
+    """The local calendar week of `now`, or one `offset` weeks away: Monday's midnight to the next Monday's."""
+    monday = now.date() - timedelta(days=now.weekday()) + timedelta(weeks=offset)
+    return Window(
+        since=datetime.combine(monday, time(), tzinfo=now.tzinfo),
+        until=datetime.combine(monday + timedelta(days=7), time(), tzinfo=now.tzinfo),
+    )
+
+
+def agenda_window(now: datetime) -> Window:
+    """What the agenda reads: from `now` to the end of tomorrow."""
+    midnight = datetime.combine(now.date() + timedelta(days=LOOKAHEAD_DAYS), time(), tzinfo=now.tzinfo)
+    return Window(since=now, until=midnight)
+
+
 def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection comes from
     calendar: Calendar,
     bindings: Bindings,
@@ -434,9 +466,8 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
     choice: Chosen | None = None,
 ) -> CalendarWeek:
     """Read one local calendar week through the bound calendar capability."""
-    monday = now.date() - timedelta(days=now.weekday()) + timedelta(weeks=offset)
-    since = datetime.combine(monday, time(), tzinfo=now.tzinfo)
-    until = datetime.combine(monday + timedelta(days=7), time(), tzinfo=now.tzinfo)
+    window = week_window(now, offset)
+    since, until = window.since, window.until
     zone = getattr(now.tzinfo, "key", None)
     adapter, problem = bindings.serves(CALENDAR)
     if adapter is None or problem is not None:
@@ -456,7 +487,6 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
             problem=f"Calendar unavailable: {problem}. {bindings.fix('calendar')}",
         )
     try:
-        window = Window(since=since, until=until)
         used = effective_selection(adapter, selection, choice)
         events, sources, warnings = week_sources(calendar, window, adapter, used)
     except HeinzelError as exc:
@@ -481,7 +511,7 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
         excluded=used.excluded,
         warnings=warnings,
         sources_note=None if sources is not None else single_source_note(adapter),
-        web=read_web(calendar, [monday + timedelta(days=n) for n in range(7)]),
+        web=read_web(calendar, [since.date() + timedelta(days=n) for n in range(7)]),
         has_working_locations=has_locations(calendar),
         events=sorted(
             (
@@ -537,15 +567,13 @@ def read_agenda(
             problem=f"Your calendar binding {bound!r} can't be used: {problem}. {bindings.fix(CALENDAR.capability)}",
         )
     writable = bindings.serves(CALENDAR_WRITE)[1] is None
-    midnight = datetime.combine(now.date() + timedelta(days=LOOKAHEAD_DAYS), time(), tzinfo=now.tzinfo)
+    window = agenda_window(now)
     try:
         around = None if known is None else known()
         events, warnings, chosen = (
-            read_selected(
-                calendar, Window(since=now, until=midnight), adapter, effective_selection(adapter, None, choice)
-            )
+            read_selected(calendar, window, adapter, effective_selection(adapter, None, choice))
             if around is None
-            else ([e for e in around.everything if e.end > now and e.start < midnight], [], True)
+            else ([e for e in around.everything if e.end > now and e.start < window.until], [], True)
         )
         if warnings and not events and chosen:
             return Agenda(
