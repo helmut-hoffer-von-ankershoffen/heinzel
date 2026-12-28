@@ -116,7 +116,7 @@ def test_an_entry_of_another_zone_blocks_the_same_moment():
         start=datetime(2027, 1, 4, 18, tzinfo=ZoneInfo("Asia/Tokyo")),
         end=datetime(2027, 1, 4, 19, tzinfo=ZoneInfo("Asia/Tokyo")),
     )
-    assert stretches([tokyo]) == [("Mon 11:00", "18:00")]
+    assert stretches([tokyo]) == [("Mon 09:00", "10:00"), ("Mon 11:00", "18:00")]
 
 
 class Week(TwoCalendars):
