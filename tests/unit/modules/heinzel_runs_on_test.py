@@ -10,14 +10,15 @@ import pytest
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
-from heinzel import CurrentUser, HeinzelError, ModelOffer
-from heinzel.modules.heinzel import _helper_tools, _runs_on, _this_mac
+from heinzel import CurrentUser, HeinzelError, ModelOffer, UsageEntry
+from heinzel.modules.heinzel import _helper_tools, _runs_on, _search_ways, _this_mac
 from heinzel.modules.heinzel._job_models import HeinzelJob
-from heinzel.modules.heinzel._runs_on import BEGINS, RunsOn, another, line_of, runs_on
+from heinzel.modules.heinzel._runs_on import BEGINS, RunsOn, another, as_it_ran, line_of, runs_on
 from heinzel.modules.heinzel._session_models import BackendBinding, MessageRequest, SessionMessage
 from heinzel.modules.heinzel._this_mac import Slow
 from heinzel.modules.heinzel._turn_tracked import ended_as, of_answer, turns_of
 from tests.unit.modules.heinzel_job_cases_test import MORNING, Life, life
+from tests.unit.modules.heinzel_search_test import SITE, Web
 from tests.unit.modules.user_chat_plugin_test import Plugin, Settings, service
 from tests.unit.modules.user_chat_test import setup_chat
 
@@ -60,11 +61,14 @@ class Talk:
         self.sent: list[tuple[list, str]] = []
         self.names_itself: str | None = None
         self.asked = 0
+        self.steps: list[tuple[str, dict]] = []
         plugin = Acme(model_factory=lambda name: Names(self.model, name, lambda: self.names_itself))
         self.chat = service(self.crud, self.user, plugin, self.settings, [])
 
     def model(self, messages, info):
         self.sent.append((messages, info.instructions or ""))
+        if self.steps:
+            return ModelResponse(parts=[ToolCallPart(*self.steps.pop(0))])
         parts = [ToolCallPart(info.output_tools[0].name, {"report": "Answered", "summary": "Hello."})]
         return ModelResponse(parts=parts)
 
@@ -172,6 +176,20 @@ def test_a_model_without_effort_says_that_it_takes_none(talk):
     assert (ran.effort, ran.takes_effort, reply.backend_binding.effort) == (None, False, None)
 
 
+def test_a_thinking_model_without_a_chosen_effort_is_not_said_to_take_none(talk):
+    talk.settings.effort = None
+    talk.ask()
+    assert "effort not known" in talk.heard()
+    talk.settings.model = "acme-plain-3"
+    talk.ask()
+    told = talk.heard().partition("before: ")[2]
+    assert told.startswith("Acme Fast 2 (acme-fast-2), effort not known, through acme.")
+    talk.settings.model = "acme-fast-2"
+    talk.ask()
+    assert "before: Acme Plain 3, it takes no effort" in talk.heard().replace(" (acme-plain-3)", "")
+    assert [(each.effort, each.takes_effort) for each in talk.turns()] == [(None, True), (None, False), (None, True)]
+
+
 def test_a_fallback_is_named_with_the_model_that_was_asked_for(talk):
     talk.names_itself = "acme-plain-3"
     talk.ask()
@@ -181,6 +199,35 @@ def test_a_fallback_is_named_with_the_model_that_was_asked_for(talk):
     assert [(each.asked_model, each.model, each.other_answered) for each in talk.turns()] == [
         ("acme-fast-2", "acme-plain-3", True)
     ] * 2
+
+
+class SmallModelSearches(Web):
+    """A web that is searched by a small model of its own, whose request the turn pays for."""
+
+    def __init__(self, meter, wrote: int) -> None:
+        super().__init__()
+        self.meter, self.wrote = meter, wrote
+
+    def search(self, *asked):
+        entry = UsageEntry(at=datetime.now(UTC), cause="chat", model="claude-haiku-5-5", output_tokens=self.wrote)
+        self.meter.record(entry, beside=True)
+        return super().search(*asked)
+
+
+@pytest.mark.parametrize("wrote", [1, 100_000])
+def test_the_model_of_a_search_is_not_taken_for_the_one_that_answers(talk, monkeypatch, wrote):
+    monkeypatch.setattr(_search_ways, "plugin_search", lambda *given: SmallModelSearches(given[-1], wrote))
+    talk.steps = [("web_search", {"words": "trains to Porto"})]
+    reply = talk.ask("When does the train go?")
+    behind = everything(talk.sent[-1][0])
+    assert f"{SITE}/1" in behind, "it did search"
+    assert "haiku" not in behind.casefold()
+    assert reply.used.output_tokens > wrote
+    assert (reply.used.model, reply.ran_on.model) == ("acme-fast-2", "acme-fast-2")
+    talk.ask()
+    assert "haiku" not in everything(talk.sent[-1][0]).casefold(), "nor a turn later"
+    assert "before:" not in talk.heard()
+    assert [(each.model, each.other_answered) for each in talk.turns()] == [("acme-fast-2", False)] * 2
 
 
 @pytest.mark.parametrize(
@@ -193,6 +240,15 @@ def test_a_fallback_is_named_with_the_model_that_was_asked_for(talk):
         ("acme-large", "acme-large-2026", False),
         ("gpt-6", "gpt-5", True),
         ("gpt-6", None, False),
+        ("gpt-6", "gpt-6-mini-2026-10-01", True),
+        ("gpt-6-mini", "gpt-6", True),
+        ("gpt-6", "gpt-6-2026-10-01", False),
+        ("gpt-6-2026-10-01", "gpt-6-2026-12-01", True),
+        ("gpt-6-latest", "gpt-6-2026-12-01", False),
+        ("anthropic/claude-opus-5.6", "claude-opus-5-6", False),
+        ("claude-opus-5", "claude-opus-5-6", True),
+        ("us.anthropic.claude-opus-5-6-20261007-v1:0", "claude-opus-5-6", False),
+        ("llama3.2", "llama3.2:latest", False),
     ],
 )
 def test_what_counts_as_another_model(asked, named, other):
@@ -352,6 +408,10 @@ def test_the_time_to_the_first_word_is_taken_from_the_answer_that_has_it():
     ("ending", "more", "ended"),
     [
         (None, {}, "done"),
+        (None, {"status": "failed"}, "failed"),
+        (None, {"status": "interrupted"}, "failed"),
+        (None, {"status": "timeout"}, "limit"),
+        (None, {"status": "expired"}, None),
         ("stopped", {}, "stopped"),
         ("time", {}, "limit"),
         ("provider", {"problem": "The provider failed the request (500); try again later."}, "failed"),
@@ -359,7 +419,8 @@ def test_the_time_to_the_first_word_is_taken_from_the_answer_that_has_it():
     ],
 )
 def test_how_a_turn_ended_is_told_apart(ending, more, ended):
-    assert ended_as(SimpleNamespace(ending=ending, **({"limit": None, "problem": ""} | more))) == ended
+    reply = {"ending": ending, "status": "completed", "limit": None, "problem": ""} | more
+    assert ended_as(SimpleNamespace(**reply)) == ended
 
 
 def test_an_old_record_stays_readable_and_nothing_in_it_is_guessed(talk):
@@ -377,11 +438,16 @@ def test_an_old_record_stays_readable_and_nothing_in_it_is_guessed(talk):
     found = of_answer(reply)
     assert all(found[name] is None for name in ("first_word_seconds", "hz_version", "cost_usd"))
     assert "model" not in found
+    assert "takes_effort" not in found
+
+    bound = reply.model_copy(update={"backend_binding": BackendBinding(backend="acme", mode="api", model="fast")})
+    assert "takes_effort" not in of_answer(bound), "a model that thinks may have had no effort chosen"
+    assert as_it_ran(bound).takes_effort is None
 
     with talk.crud.repository.control_writer(talk.session) as writer:
         writer.append("interactive.started", key="turn-old", turn="turn-old", data={"message_id": "old"})
     [ran] = talk.turns()
-    assert (ran.asked_model, ran.model, ran.effort, ran.hz_version, ran.ended) == (None,) * 5
+    assert (ran.asked_model, ran.model, ran.effort, ran.takes_effort, ran.hz_version, ran.ended) == (None,) * 6
 
 
 # Its Mac ------------------------------------------------------------------------------------------------------------
@@ -419,6 +485,13 @@ def test_a_mac_that_never_slept_or_whose_clock_was_put_right_says_nothing_of_sle
     asleep["kern.waketime"] = NOW + 500
     assert _this_mac.in_a_line(NOW) == "on for 2 days 3 h"
     asleep["kern.waketime"], asleep["kern.sleeptime"] = NOW - 240, NOW - 10
+    assert _this_mac.in_a_line(NOW) == "on for 2 days 3 h; awake for 4 min"
+
+
+def test_a_short_wake_at_night_does_not_pass_for_the_whole_sleep(asleep, monkeypatch):
+    """After a row of short wakes macOS keeps only the last few seconds of sleep."""
+    battery(monkeypatch, None, plugged=None)
+    asleep["kern.sleeptime"] = asleep["kern.waketime"] - 4
     assert _this_mac.in_a_line(NOW) == "on for 2 days 3 h; awake for 4 min"
 
 

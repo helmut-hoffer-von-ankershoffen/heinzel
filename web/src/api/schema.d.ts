@@ -31140,7 +31140,7 @@ export interface components {
             question_changed: number;
             /**
              * Refused Cards
-             * @description How many cards the person said no to.
+             * @description How many cards the person said no to: those that ask for leave to change, make or read something or to search. A draft that was sent back is none.
              */
             refused_cards: number;
             /** @description How long they took. */

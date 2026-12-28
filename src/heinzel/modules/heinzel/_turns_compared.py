@@ -85,7 +85,10 @@ class TurnsAlike(BaseModel):
     asked_again: int = Field(description="After how many the person asked the same once more.")
     question_changed: int = Field(description="After how many the person wrote the question anew.")
     undone: int = Field(description="How many changes the person took back.")
-    refused_cards: int = Field(description="How many cards the person said no to.")
+    refused_cards: int = Field(
+        description="How many cards the person said no to: those that ask for leave to change, make or read "
+        "something or to search. A draft that was sent back is none.",
+    )
     access: list[str] = Field(description="The ways to the AI they went.")
     hz_versions: list[str] = Field(description="The versions of hz they ran in.")
 
@@ -114,13 +117,14 @@ def _read_in_all(turn: TurnRan) -> float | None:
 
 def _alike(turns: Sequence[TurnRan], titles: dict[str, str]) -> TurnsAlike:
     one = turns[-1]
+    takes = {each.takes_effort for each in turns} - {None}
     return TurnsAlike(
         kind=one.kind,
         job=titles.get(one.job, one.job) if one.job is not None else None,
         model=title_of(one.ran_on) if one.ran_on else _NOT_RECORDED,
-        version=one.model,
+        version=next((each.model for each in turns if each.model), None),
         effort=one.effort,
-        takes_effort=one.takes_effort,
+        takes_effort=takes.pop() if len(takes) == 1 else None,
         turns=len(turns),
         enough=len(turns) >= ENOUGH,
         first=turns[0].began,
@@ -144,7 +148,23 @@ def _alike(turns: Sequence[TurnRan], titles: dict[str, str]) -> TurnsAlike:
     )
 
 
-def _notes(groups: Sequence[TurnsAlike]) -> list[str]:
+def _unnamed(turns: Sequence[TurnRan]) -> str:
+    """That some turns stand apart from others that asked for the same model, for nobody told them its version."""
+
+    def choice(turn: TurnRan) -> tuple[str | None, ...]:
+        return turn.kind, turn.job, turn.asked_model, turn.effort
+
+    named = {choice(turn) for turn in turns if turn.model is not None and turn.model != turn.asked_model}
+    apart = sum(turn.model is None and turn.asked_model is not None and choice(turn) in named for turn in turns)
+    if not apart:
+        return ""
+    return (
+        f"{apart} turn{'s' if apart != 1 else ''} got no version from the AI, mostly because they failed, and so stand "
+        "apart from those that asked for the same model. Count them too before you say how often it fails."
+    )
+
+
+def _notes(groups: Sequence[TurnsAlike], unnamed: str) -> list[str]:
     if not groups:
         return ["No turn is recorded for that."]
     few = sum(not group.enough for group in groups)
@@ -154,6 +174,8 @@ def _notes(groups: Sequence[TurnsAlike]) -> list[str]:
         said.append(
             f"{which} rest on fewer than {ENOUGH} turns: say how few there are, and don't call one better or worse."
         )
+    if unnamed:
+        said.append(unnamed)
     if any(group.model == _NOT_RECORDED or group.version is None or group.seconds is None for group in groups):
         said.append("What is null or “not recorded” was not written down then. Don't guess it.")
     return said
@@ -167,7 +189,7 @@ def compared(turns: Sequence[TurnRan], since: datetime, titles: dict[str, str] |
     groups = [_alike(each, titles or {}) for each in alike.values()]
     order = {"chat": 0, "job": 1, "helper": 2}
     groups.sort(key=lambda group: (order[group.kind], group.job or "", -group.turns))
-    return TurnsCompared(since=since, turns=len(turns), groups=groups, notes=_notes(groups))
+    return TurnsCompared(since=since, turns=len(turns), groups=groups, notes=_notes(groups, _unnamed(turns)))
 
 
 def compare(  # noqa: PLR0913 - whose turns, and which of them

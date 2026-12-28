@@ -2,18 +2,26 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 import pytest
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel import _data_journal, _search_journal
 from heinzel.modules.heinzel._direct_tools import what_it_did
+from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._skill_ask import answer_skill, ask_for_skill, open_skill_asks
+from heinzel.modules.heinzel._skill_models import SkillAsk
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_tracked import TurnRan, turns_of
 from heinzel.modules.heinzel._turn_words import plain
 from heinzel.modules.heinzel._turns_compared import NAME, TurnsTool, compare, compared
 from heinzel.modules.heinzel._turns_operations import _render
+from heinzel.spec._ai_model_types import PluginModelError
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
+from tests.unit.modules.heinzel_job_runs_test import cut_off, house, sleeper  # noqa: F401
 from tests.unit.modules.heinzel_runs_on_test import mac, talk  # noqa: F401
+from tests.unit.modules.user_chat_plugin_test import Plugin, Settings, service
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -84,6 +92,51 @@ def test_how_they_ended_and_what_failed_is_counted():
     assert (other.version, other.other_answered) == ("claude-opus-5-6", 1)
 
 
+def test_turns_whose_version_nobody_named_are_not_left_out_of_what_failed():
+    """A turn that was refused never heard which Sonnet it was, so it can't stand among those of Sonnet 5.6."""
+    turns = [ran(number) for number in range(1, 13)]
+    turns += [ran(number, model=None, ended="refused") for number in range(13, 18)]
+    found = compared(turns, BEGAN)
+    assert [(each.model, each.turns, each.ended) for each in found.groups] == [
+        ("Sonnet 5.6", 12, {"done": 12}),
+        ("Sonnet", 5, {"refused": 5}),
+    ]
+    [note] = [each for each in found.notes if "got no version" in each]
+    assert "5 turns" in note
+    assert "Count them too" in note
+    assert not any("got no version" in each for each in compared(turns[:12], BEGAN).notes)
+    apart = compared([*turns[:12], ran(20, model=None, ended="refused", asked_model="opus")], BEGAN)
+    assert not any("got no version" in each for each in apart.notes), "those of another model say nothing of this one"
+
+
+def test_a_turn_without_an_answer_takes_no_version_from_the_others_of_its_group():
+    turns = [ran(1, asked_model="acme-2", model="acme-2"), ran(2, asked_model="acme-2", model=None, ended="failed")]
+    [group] = compared(turns, BEGAN).groups
+    assert (group.version, group.ended) == ("acme-2", {"done": 1, "failed": 1})
+
+
+def test_a_run_whose_ai_can_not_be_built_has_failed(house):  # noqa: F811
+    def refuse(_name):
+        msg = "The sign-in is gone"
+        raise PluginModelError(msg)
+
+    chat = service(house.crud, house.user, Plugin(refuse), Settings(), [])
+    house.runs = JobRuns(house.kernel, house.crud, chat)
+    house.job()
+    house.due()
+    assert house.messages()[-1][1].startswith("This run did not get done")
+    [group] = compare(house.crud, house.session).groups
+    assert (group.kind, group.job, group.ended) == ("job", "Look after my blog", {"failed": 1})
+
+
+def test_a_run_that_was_cut_off_when_the_app_closed_has_failed(house, sleeper):  # noqa: F811
+    house.job()
+    cut_off(house, sleeper)
+    assert house.runs.tidy() == 1
+    [group] = compare(house.crud, house.session).groups
+    assert (group.kind, group.ended) == ("job", {"failed": 1})
+
+
 # The signs of the person ---------------------------------------------------------------------------------------------
 
 
@@ -133,6 +186,40 @@ def test_a_no_to_its_card_counts_for_the_turn_that_left_it(helga):  # noqa: F811
         writer.append("talk.asked", key="ask-1", data={})
         writer.append("heinzel.answered", key="ask-1", data={"yes": False})
     assert [each.refused_cards for each in tracked(helga)] == [1]
+
+
+def replies(helga, turn: str) -> None:  # noqa: F811
+    with helga.user.local("cli"), helga.crud.repository.control_writer(helga.session) as writer:
+        writer.append("message.accepted", key=f"message-{turn}", data={"message_id": turn, "origin": "cli"})
+        writer.append("message.replied", key=turn, turn=turn, data={"message_id": f"reply-{turn}"})
+
+
+@pytest.mark.parametrize("kind", ["skill", "search", "data"])
+def test_a_refused_card_of_a_skill_a_search_or_data_counts_once_for_its_turn(helga, kind):  # noqa: F811
+    begins(helga, "turn-1")
+    crud, session = helga.crud, helga.session
+    with helga.user.local("cli"):
+        if kind == "skill":
+            wanted = SkillAsk(did="new", name="tidy-up", description="Tidies up.", text="Tidy up.")
+            ask_for_skill(crud, session, wanted, after_reading=True, turn="turn-1")
+        elif kind == "search":
+            assert _search_journal.note_asked(crud, session, "turn-1", "trains to Porto", "Acme")
+        else:
+            _data_journal.note(crud.repository, session, "turn-1", "mail", _data_journal.ASKED)
+    replies(helga, "turn-1")
+    assert [each.refused_cards for each in tracked(helga)] == [0]
+    with helga.user.local("web-session"):
+        if kind == "skill":
+            [asked] = open_skill_asks(crud, session)
+            refuse = partial(answer_skill, helga.kernel, crud, session, asked.ask_id, asked.digest, yes=False)
+        elif kind == "search":
+            refuse = partial(_search_journal.press, crud, session, _search_journal.question_id("turn-1"), "no")
+        else:
+            refuse = partial(_data_journal.press, crud, session, _data_journal.question_id("turn-1", "mail"), "no")
+        refuse()
+        refuse()  # the same press after a lost reply
+    begins(helga, "turn-2")
+    assert [each.refused_cards for each in tracked(helga)] == [1, 0]
 
 
 # For the Heinzel and for people ---------------------------------------------------------------------------------------
