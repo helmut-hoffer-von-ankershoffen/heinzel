@@ -235,6 +235,17 @@ async function journey(width, colorScheme) {
   await until("the keyboard is at the message that was found", () =>
     chat.getByText("Search result").evaluate((mark) => Boolean(document.activeElement?.contains(mark))),
   );
+
+  // All Heinzels: one of them has a damaged record, and the search says so beside what it found.
+  if (touch) await openInside(page, "Search this chat");
+  else await page.keyboard.press("ControlOrMeta+f");
+  await field.waitFor();
+  await search.getByRole("button", { name: "Who, when and where" }).click();
+  await search.getByRole("button", { name: "All Heinzels" }).click();
+  await field.fill("teapot");
+  await search.getByRole("button", { name: new RegExp(tuesday.slice(0, 15)) }).waitFor();
+  assert.ok(await search.getByText("One chat is damaged and could not be searched").isVisible());
+  await picture("9-search-all");
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
     false,

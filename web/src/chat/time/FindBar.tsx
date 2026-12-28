@@ -13,16 +13,18 @@ import { dayShort } from "./words";
 /** One message that was found. */
 export type Hit = NonNullable<Find["found"]>["hits"][number];
 
-/** The words of a hit, with what was looked for set apart. */
+/** The words of a hit, with what was looked for set apart. hz counts whole signs, so an emoji is one and not two. */
 function Marked({ text, marks }: Pick<Hit, "text" | "marks">) {
+  const signs = Array.from(text);
+  const cut = (from: number, to?: number) => signs.slice(from, to).join("");
   const parts: ReactNode[] = [];
   let done = 0;
   for (const [from = 0, to = 0] of marks ?? []) {
     if (from < done || to <= from) continue;
     parts.push(
-      text.slice(done, from),
+      cut(done, from),
       <mark key={from} className="rounded-sm bg-primary/20 text-inherit">
-        {text.slice(from, to)}
+        {cut(from, to)}
       </mark>,
     );
     done = to;
@@ -30,7 +32,7 @@ function Marked({ text, marks }: Pick<Hit, "text" | "marks">) {
   return (
     <>
       {parts}
-      {text.slice(done)}
+      {cut(done)}
     </>
   );
 }
@@ -75,6 +77,7 @@ export function FindBar({
   }, [focusAgain]);
   const change = (more: Partial<typeof asked>) => setAsked({ ...asked, ...more });
   const total = found?.total ?? 0;
+  const damaged = found?.damaged ?? 0;
   const said = !asks(asked)
     ? ""
     : failed
@@ -222,6 +225,11 @@ export function FindBar({
             </label>
           ))}
         </div>
+      )}
+      {damaged > 0 && (
+        <p role="status" className="px-2 py-1.5 text-xs text-muted-foreground">
+          {damaged === 1 ? t("chatFind.damaged.one") : t("chatFind.damaged.many", { count: damaged })}
+        </p>
       )}
       {list && (
         <ol className="max-h-[45dvh] overflow-y-auto overscroll-contain">

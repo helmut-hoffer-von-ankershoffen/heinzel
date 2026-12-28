@@ -112,3 +112,21 @@ it("leaves a short chat, and one of an older hz, as they were", async () => {
   expect(chat.queryByRole("slider", { name: "Time in this chat" })).not.toBeInTheDocument();
   expect(chat.queryByRole("button", { name: /Go to another day/ })).not.toBeInTheDocument();
 });
+
+it("marks the word itself behind an emoji, and says that a damaged chat was not searched", async () => {
+  const text = "\u{1F3B6}\u{1F3B6} the choir sings";
+  const hit = { session_id: sessionId, place: 1, at: ago(59), who: "person", run: "", text, marks: [[7, 12]] };
+  const find = vi.fn(() => ({ hits: [hit], total: 1, places: [], looked: 9, gone: 0, damaged: 1 }));
+  const { chat } = await open({ "/api/heinzel/chat-find": find });
+  const composer = chat.getByLabelText(/^Message /);
+  composer.focus();
+  fireEvent.keyDown(composer, { key: "f", metaKey: true });
+  const search = within(await chat.findByRole("search", { name: "Search Heinzel chats" }));
+  fireEvent.click(search.getByRole("button", { name: "Who, when and where" }));
+  fireEvent.click(search.getByRole("button", { name: "All Heinzels" }));
+  fireEvent.change(search.getByLabelText("Search messages"), { target: { value: "choir" } });
+  const row = await search.findByRole("button", { name: /the choir sings/ });
+  expect(row.querySelector("mark")).toHaveTextContent(/^choir$/);
+  expect(row).toHaveTextContent(text);
+  expect(search.getByText("One chat is damaged and could not be searched")).toBeInTheDocument();
+});

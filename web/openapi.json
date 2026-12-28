@@ -6021,6 +6021,13 @@
       "ChatFound": {
         "description": "What a look through one chat, or through all, has found.",
         "properties": {
+          "damaged": {
+            "default": 0,
+            "description": "How many chats could not be looked through, for their record is damaged.",
+            "minimum": 0.0,
+            "title": "Damaged",
+            "type": "integer"
+          },
           "gone": {
             "description": "How many are no longer kept, so nobody finds anything in them.",
             "minimum": 0.0,
