@@ -47,7 +47,15 @@ def test_it_knows_its_whole_story_in_at_most_170_words_and_keeps_it_to_itself(la
 
 @pytest.mark.parametrize(
     ("words", "language"),
-    [(["6:15", "Wann ist mein Termin?"], "German"), (["What is the time?", "Und jetzt auf Deutsch, bitte"], "English")],
+    [
+        (["6:15", "Wann ist mein Termin?"], "German"),
+        (["What is the time?", "Und jetzt auf Deutsch, bitte"], "English"),
+        (["Wer hat dich gemacht?"], "German"),
+        (["Guten Morgen"], "German"),
+        (["Moin!"], "German"),
+        (["Good morning"], "English"),
+        (["Qui t'a créé ?"], "English"),
+    ],
 )
 def test_who_it_is_stays_in_the_language_the_talk_began_in(words: list[str], language: str) -> None:
     """The rules never change within a talk, so the AI's cache holds them."""
