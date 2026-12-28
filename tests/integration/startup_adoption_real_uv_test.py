@@ -1025,6 +1025,15 @@ def test_a_file_that_passes_by_during_the_look_is_no_lasting_no(restarted, looks
     assert _startup_adoption.adopt_restarted(restarted.installation, restarted.state).adopted
 
 
+def test_the_marker_of_a_record_killed_half_way_holds_the_next_start_no_longer(restarted):
+    pending = restarted.installation.prefix / ".heinzel-startup-pending"
+    pending.touch(mode=0o600)
+    (restarted.installation.prefix / f".heinzel-continuity-{'0' * 32}").touch(mode=0o600)
+    assert _startup_adoption.adopt_restarted(restarted.installation, restarted.state).adopted
+    assert not pending.exists()
+    assert restarted.installation.startup_state_matches()
+
+
 def test_a_record_made_private_again_speaks_again(restarted):
     restarted.forget_wheel()
     restarted.record.chmod(0o644)

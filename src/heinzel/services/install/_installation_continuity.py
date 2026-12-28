@@ -57,6 +57,9 @@ _ATTEMPTS = 5
 """Reads in all, counting those that noticed a change under them and start the pair again."""
 _RETRY_SECONDS = 0.05
 GONE = "Installation changed during inspection (entry gone)."
+_LEFT_RECORD = re.compile(r"\.heinzel-continuity-[0-9a-f]{32}")
+_RECORD_BYTES = 65
+"""A fingerprint in hex and its newline."""
 _settled: dict[Path, tuple[object, str, str, int]] = {}
 _seen: set[Path] = set()
 
@@ -630,11 +633,15 @@ def _remove_stale_marker(directory: int) -> None:
     os.fsync(directory)
 
 
-def clear_stale_pending(prefix: Path, authority: Callable[[], object]) -> bool:
+def clear_stale_pending(
+    prefix: Path, authority: Callable[[], object], *, restarted: Callable[[], bool] = lambda: False
+) -> bool:
     """Remove a pending marker left by an unfinished transaction when the installation matches its record again.
 
     That is the case after a put-back restored the verified generation, or when the transaction failed before it
-    changed anything. Under the writer lock, so no transaction is running. True if a marker was removed.
+    changed anything. `restarted` says it of a tool whose record is from before the computer started again: a record
+    killed half way. What that record had only half written goes first. Under the writer lock, so no transaction is
+    running. True if a marker was removed.
 
     Raises:
         HeinzelError: If the marker is unsafe.
@@ -646,12 +653,32 @@ def clear_stale_pending(prefix: Path, authority: Callable[[], object]) -> bool:
             fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return False  # a writer runs now and finishes its own marker
-        if not _pending_exists(directory) or not matches(prefix, authority, pending=True):
+        if not _pending_exists(directory):
+            return False
+        _remove_left_records(directory)
+        if not matches(prefix, authority, pending=True) and not restarted():
             return False
         _remove_stale_marker(directory)
         return True
     finally:
         os.close(directory)
+
+
+def _remove_left_records(directory: int) -> None:
+    """Remove records a killed writer had not put in place; the caller holds the writer lock.
+
+    Only `record`'s own names, and only private regular files of this user with no more than a record's bytes.
+
+    Raises:
+        OSError: If the folder can't be read or one can't be removed.
+    """
+    with os.scandir(directory) as scan:
+        names = [entry.name for entry in scan if _LEFT_RECORD.fullmatch(entry.name)]
+    for name in names:
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        private = info.st_uid == os.getuid() and not info.st_mode & 0o077 and info.st_nlink == 1
+        if stat.S_ISREG(info.st_mode) and private and info.st_size <= _RECORD_BYTES:
+            os.unlink(name, dir_fd=directory)
 
 
 def _validate_expected(expected: object) -> None:

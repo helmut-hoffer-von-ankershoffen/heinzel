@@ -10,13 +10,15 @@ from pydantic import Field, JsonValue
 
 from heinzel import Check, Config, Kernel, Module, Progress, Settings, Status, __version__
 from heinzel import HeinzelError as HeinzelError
-from heinzel.kernel import HeadRefresh, OwnedWebFacts, PersistentWeb, WebHeadRefresh, WebOverview
+from heinzel.kernel import HeadRefresh, Installation, OwnedWebFacts, PersistentWeb, WebHeadRefresh, WebOverview
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.modules.system.lifecycle._runtime import desktop_app_checks, runtime_checks
 from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.lifecycle._web_models import WebChange, WebRestart
 from heinzel.modules.ui._clients import UiStatus, read_status, render_status
 from heinzel.modules.ui._overview import WebOverviewService
+from heinzel.services.install._follows_releases import follows_releases
+from heinzel.services.install._receipt_pins import CorePin
 from heinzel.services.install._updates_itself import updates_itself
 from heinzel.spec._picture_sessions import PictureSessions
 
@@ -123,11 +125,23 @@ def _resolved_web_head(kernel: Kernel) -> WebHeadRefresh:
 module.service(WebHeadRefresh, _web_head_refresh)
 
 
+def _pin(kernel: Kernel, settings: Settings) -> CorePin | None:
+    """What holds hz, so that neither it nor its app is updated by itself; None when it follows its releases or main."""
+    try:
+        pin = kernel.resolve(Installation).core_pin()
+    except (HeinzelError, OSError):  # the doctor says it of the installation itself
+        return None
+    follows = settings.update_channel == "main" or follows_releases(settings.state_dir, pin, settings.update_channel)
+    return None if follows else pin
+
+
 @module.health
 def runtime(kernel: Kernel) -> list[Check]:
     """One owned web backend per user: it serves the installed version, and the desktop app followed it."""
-    automatic = updates_itself(kernel.fresh_settings())
-    app = desktop_app_checks(__version__, desktop_app_here(), Path.home(), automatic=automatic)
+    settings = kernel.fresh_settings()
+    pin = _pin(kernel, settings)
+    automatic = updates_itself(settings) and pin is None
+    app = desktop_app_checks(__version__, desktop_app_here(), Path.home(), automatic=automatic, pin=pin)
     try:
         service = kernel.resolve(WebService)
     except HeinzelError as exc:

@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,7 @@ def invoke(machine, *args):
         text=True,
         check=False,
         timeout=process_hang(),
+        start_new_session=True,  # no terminal, also when a person runs the tests in one
     )
 
 
@@ -215,6 +217,34 @@ def test_upstream_failure_or_missing_executable_never_launches_heinzel_and_clean
     assert not list(root.glob("heinzel-install.*"))
 
 
+def test_the_official_installer_never_reads_what_was_piped_in_for_the_command(machine):
+    root, _, _, env = machine
+    downloader(machine, "curl")
+    upstream = Path(env["UV_FAKE_INSTALLER"])
+    upstream.write_text('if IFS= read -r line; then printf "%s" "$line" > "$TRACE.read"; fi\n' + upstream.read_text())
+    result = subprocess.run(
+        ["/bin/sh", str(INSTALLER)], input="data\n", env=env, capture_output=True, text=True, check=False,
+        timeout=process_hang(), start_new_session=True,
+    )  # fmt: skip
+    assert result.returncode == 0, result.stderr
+    assert not (root / "trace.read").exists()
+
+
+def test_a_download_that_was_cut_off_starts_nothing_and_never_ends_well(machine):
+    """`curl … | sh` runs what arrives: half of the last line would name another package than heinzel."""
+    root, commands, binary, env = machine
+    (commands / "uv").symlink_to(binary)
+    script = INSTALLER.read_bytes()
+    lines = [place for place, byte in enumerate(script) if byte == ord("\n") and place > script.index(b"\n{ ") + 1]
+    for size in [*lines[:-1], *range(len(script) - 60, len(script) - 1)]:
+        result = subprocess.run(
+            ["/bin/sh"], input=script[:size], env=env, capture_output=True, check=False, timeout=process_hang(),
+            start_new_session=True,
+        )  # fmt: skip
+        assert result.returncode, f"cut after {size} bytes"
+        assert not (root / "trace").exists(), f"cut after {size} bytes"
+
+
 def test_missing_downloader_is_actionable_and_has_no_side_effects(machine):
     root, _, _, _ = machine
     result = invoke(machine)
@@ -231,3 +261,144 @@ def test_windows_is_explicitly_unsupported_before_any_installation(machine):
     assert "macOS and Linux" in result.stderr
     assert "Windows is not supported" in result.stderr
     assert not (root / "trace").exists()
+
+
+LAUNCHER = """
+import json, os, sys
+from pathlib import Path
+
+from heinzel import HeinzelError
+from heinzel.heads import bootstrap
+
+app, saved = Path("/fixture/bin/hz"), Path(os.environ["SAVED"])
+missing = [] if os.environ.get("COMPLETE") else [("org.name", [], None)]
+
+
+def ensure(**_):
+    if os.environ.get("BROKEN"):
+        raise HeinzelError("The download failed.")
+    if os.environ.get("STOPPED"):
+        raise KeyboardInterrupt
+    return app
+
+
+bootstrap._ensure_app = ensure
+bootstrap.installed_app = lambda: app
+bootstrap._supports_app = lambda: False
+bootstrap._service_choices = lambda _arguments: []
+bootstrap._workspace_command = lambda *_: ["ui", "open"]
+bootstrap._profile_questions = lambda *_, **__: missing
+bootstrap._write_setting = lambda _app, _environment, key, value: saved.write_text(f"{key}={value}")
+bootstrap._configure_ai = bootstrap._verify_setup = lambda *_: None
+bootstrap._launch_app = lambda _app, workspace, environment: print("opened", *workspace, sorted(
+    name for name in environment if name.startswith("HEINZEL_")))
+if sys.argv[4:]:  # a command of hz, which reads what it is given
+    bootstrap._launch_app = lambda _app, command, _environment: print("ran", *command, "with", sys.stdin.readline())
+sys.argv = ["heinzel", *sys.argv[4:]]
+bootstrap.main()
+"""
+"""The real launcher behind the installer, with only the managed app replaced: what it asks and how it ends is real."""
+IN_A_TERMINAL = "import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))"
+"""Runs a command in a new session that has a pseudo-terminal, types standard input into it and shows what it shows."""
+
+
+@pytest.fixture
+def new_computer(machine, monkeypatch):
+    """A throwaway home whose uv starts this checkout's launcher; nothing of the installed hz is read or changed."""
+    root, commands, _, env = machine
+    (commands / "cat").symlink_to(shutil.which("cat"))
+    (root / "launcher.py").write_text(LAUNCHER)
+    script(commands / "uv", 'exec "$PYTHON" "$LAUNCHER" "$@"\n')
+    for name in [name for name in env if name.startswith(("HZ_", "HEINZEL_", "XDG_"))]:
+        del env[name]
+    env |= {"HOME": str(root), "SAVED": str(root / "saved"), "INSTALLER": str(INSTALLER)}
+    env |= {"PYTHON": sys.executable, "LAUNCHER": str(root / "launcher.py"), "TERM": "dumb"}
+    env |= {f"HZ_{kind}": str(root / kind.lower()) for kind in ("CONFIG_HOME", "DATA_DIR", "STATE_DIR", "CACHE_DIR")}
+    return root, env
+
+
+def run(env, command, *, terminal, typed=""):
+    """`command` in a shell: with a terminal that a person types into, or in a session that has none."""
+    shell = ["/bin/sh", "-c", command]
+    return subprocess.run(
+        [sys.executable, "-c", IN_A_TERMINAL, *shell] if terminal else shell,
+        input=typed, env=env, capture_output=True, text=True, check=False, timeout=process_hang(),
+        start_new_session=True,
+    )  # fmt: skip
+
+
+PIPED = 'cat "$INSTALLER" | sh'
+
+
+@pytest.mark.parametrize(
+    "command",
+    [PIPED, 'cat "$INSTALLER" | /bin/bash', 'sh "$INSTALLER"'],
+    ids=["piped", "piped into a shell named by its path", "started from its file"],
+)
+def test_in_a_terminal_the_setup_asks_there_and_opens_the_app(new_computer, command):
+    root, env = new_computer
+    result = run(env, command, terminal=True, typed="Mira\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Your name" in result.stdout
+    assert (root / "saved").read_text() == "org.name=Mira"
+    assert "opened ui open []" in result.stdout, "and the app never sees the installer's own variable"
+
+
+@pytest.mark.parametrize(
+    ("command", "given"),
+    [('echo piped | sh "$INSTALLER" status', "piped"), ('cat "$INSTALLER" | sh -s -- status', "typed")],
+    ids=["the script is a file", "the script is the pipe"],
+)
+def test_a_command_gets_what_is_piped_into_it_unless_that_was_the_script(new_computer, command, given):
+    _, env = new_computer
+    result = run(env, command, terminal=True, typed="typed\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"ran status with {given}" in result.stdout
+
+
+def test_without_a_terminal_the_install_ends_well_and_says_in_one_line_what_to_run(new_computer):
+    root, env = new_computer
+    result = run(env, PIPED, terminal=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+    (line,) = result.stderr.splitlines()
+    assert line.startswith("Heinzelmännchen is installed.")
+    assert "`uvx heinzel@latest`" in line
+    assert not (root / "saved").exists()
+
+
+def test_without_a_terminal_a_complete_profile_still_opens_the_app(new_computer):
+    _, env = new_computer
+    result = run({**env, "COMPLETE": "1"}, PIPED, terminal=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "opened ui open []"
+
+
+@pytest.mark.parametrize("terminal", [True, False])
+def test_an_install_that_failed_still_ends_as_a_failure(new_computer, terminal):
+    _, env = new_computer
+    result = run({**env, "BROKEN": "1"}, PIPED, terminal=terminal)
+    assert result.returncode == 1
+    assert "The download failed." in result.stdout + result.stderr
+
+
+def test_after_a_stop_the_named_command_is_found_in_the_same_window(new_computer):
+    """The window has the PATH from before the script installed uv."""
+    root, env = new_computer
+    folder = Path(env["UV_INSTALL_DIR"])
+    folder.mkdir()
+    (root / "commands/uv").rename(folder / "uv")
+    script(folder / "uvx", 'printf "found"\n')
+    stopped = run({**env, "STOPPED": "1"}, PIPED, terminal=True)
+    assert stopped.returncode == 130, stopped.stdout
+    command = stopped.stdout.partition("What finished stays; ")[2].partition(" continues.")[0]
+    assert run(env, command, terminal=False).stdout == "found", stopped.stdout
+
+
+def test_input_a_person_took_away_is_not_given_back(new_computer):
+    """`</dev/null` in a terminal says that nobody answers: nothing is asked."""
+    root, env = new_computer
+    result = run(env, 'sh "$INSTALLER" </dev/null', terminal=True, typed="Mira\n")
+    assert result.returncode == 0, result.stdout
+    assert "Your name" not in result.stdout
+    assert not (root / "saved").exists()

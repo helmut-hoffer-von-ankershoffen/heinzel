@@ -44,7 +44,7 @@ class ToolError(RuntimeError):
 
 
 def red_below(workflow: str) -> float:
-    """The badge's red threshold (MINIMUM_ORANGE), the floor. Read from the workflow, so the two can't drift.
+    """The floor: the workflow's MINIMUM_ORANGE. Read, so the two can't drift.
 
     Raises:
         ToolError: The workflow doesn't set it.

@@ -612,7 +612,7 @@ def _complete_profile(executable: Path, environment: dict[str, str], prompter: P
 def _require_profile(executable: Path, environment: dict[str, str]) -> None:
     if _profile_questions(executable, environment):
         msg = "Setup is incomplete: run `uvx heinzel@latest` in an interactive terminal to complete your real profile."
-        raise HeinzelError(msg)
+        raise words.SetupIncompleteError(msg)
 
 
 def _configure_ai(executable: Path, environment: dict[str, str], prompter: Prompter | None = None) -> None:
@@ -769,6 +769,7 @@ def _start(arguments: list[str], flags: set[str]) -> None:
 def main() -> None:
     """Install the verified standard app, offer separate interactive services, and open its workspace."""
     arguments, flags = _start_options(sys.argv[1:])
+    script_uv = os.environ.pop(words.INSTALL_SCRIPT, "")  # taken out here, so no app or service inherits it
     if any(argument in {"--help", "-h", "--version", "-V", "--command-tree"} for argument in arguments):
         from heinzel.heads.cli import main as cli_main  # noqa: PLC0415 - argument-driven CLI remains independent
 
@@ -778,14 +779,18 @@ def main() -> None:
         _start(arguments, flags)
     except KeyboardInterrupt:
         _event("start.outcome", outcome="interrupted")
-        sys.stderr.write(words.with_start_command(words.INTERRUPTED) + "\n")
+        sys.stderr.write(words.with_start_command(words.INTERRUPTED, script_uv) + "\n")
         sys.exit(130)
     except HeinzelError as error:
+        if Path(script_uv).is_file() and isinstance(error, words.SetupIncompleteError):
+            _event("start.outcome", outcome="setup_left")
+            sys.stderr.write(words.SETUP_LEFT + "\n")
+            return  # What was asked for is done: `uvx heinzel@latest` itself still fails, because nothing runs.
         _event("start.outcome", outcome="error", error_type=type(error).__name__)
         sys.stderr.write(f"Heinzel could not start. {error}\n")
         sys.exit(1)
     except (OSError, ValueError, ValidationError, subprocess.SubprocessError):
-        sys.stderr.write(words.with_start_command(words.NOT_STARTED) + "\n")
+        sys.stderr.write(words.with_start_command(words.NOT_STARTED, script_uv) + "\n")
         sys.exit(1)
 
 
