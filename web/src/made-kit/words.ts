@@ -85,7 +85,8 @@ export function numberOf(value: unknown): number {
   const found =
     /^(?:[^\d\s\p{L}+\-−.,]{1,3}|EUR|USD|GBP|CHF)?\s*([+\-−]?\s*\d[\d.,\s\u00a0\u202f']*)\s*([^\d]{0,14})$/u.exec(said);
   // “27 Dec” is a day and no 27.
-  if (/^(?:jan|feb|m[aä]r|apr|ma(?:i|y)\b|jun|jul|aug|sep|o[ck]t|nov|de[cz])/i.test(found?.[2] ?? "")) return Number.NaN;
+  if (/^(?:jan|feb|m[aä]r|apr|ma(?:i|y)\b|jun|jul|aug|sep|o[ck]t|nov|de[cz])/i.test(found?.[2] ?? ""))
+    return Number.NaN;
   const plain = found?.[1]
     ?.replace(/[\s\u00a0\u202f']/g, "")
     .replace("−", "-")
