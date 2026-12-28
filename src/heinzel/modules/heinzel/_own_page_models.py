@@ -34,8 +34,8 @@ _IN_WORDS: Final[dict[PageTurns, tuple[str, str]]] = {
     "changed": ("when {site} changes", "wenn sich {site} ändert"),
     "says": ("when {site} says {words}", "wenn auf {site} {words} steht"),
     "says_not": ("when {site} no longer says {words}", "wenn auf {site} nicht mehr {words} steht"),
-    "down": ("when {site} is down", "wenn {site} nicht erreichbar ist"),
-    "up": ("when {site} is there again", "wenn {site} wieder erreichbar ist"),
+    "down": ("when {site} is down", "wenn {site} nicht mehr antwortet"),
+    "up": ("when {site} is there again", "wenn {site} wieder antwortet"),
 }
 """In English and in German."""
 
