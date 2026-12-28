@@ -16,6 +16,7 @@ from pydantic import JsonValue
 from heinzel.kernel import installation_mutation_paths
 from heinzel.modules.system.lifecycle._profile import environment_command, validated_profile
 from heinzel.modules.system.lifecycle._recovery_launcher import recover_config, render
+from heinzel.modules.system.lifecycle._web_asked import AskedRestart
 
 WEB_SERVICE_LABEL = "io.github.helmut-hoffer-von-ankershoffen.heinzel.web"
 MAX_PORT = 65535
@@ -25,7 +26,7 @@ PROCESS_TYPE = "Interactive"
 SUPERSEDED_PROCESS_TYPES = ("Background", "Standard")
 
 
-class WebRegistration:
+class WebRegistration(AskedRestart):
     """Registration policy and rendering for the service's own paths and installation."""
 
     if TYPE_CHECKING:

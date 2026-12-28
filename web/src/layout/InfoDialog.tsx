@@ -1,7 +1,6 @@
 // What's new and help inside the app, as dialogs over the screen (`?panel=changelog|help`), not pages on GitHub.
 import { ListTree, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { SchemaPlainNotes } from "@/api/client";
 import { useChangelog, useExpert, useNews } from "@/api/queries";
 import { CopyCommand, Loaded } from "@/components/common";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
@@ -10,6 +9,7 @@ import { ordinal, shownVersion, t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { releaseTime } from "@/lib/releaseTime";
 import { cn } from "@/lib/utils";
+import { ChangelogVersions } from "./ChangelogVersions";
 
 export type Panel = "changelog" | "help";
 
@@ -55,31 +55,6 @@ export function testVersionLine(version: string): string | null {
   return next && count ? t("changelog.test", { version, nth: ordinal(Number(count)), next }) : null;
 }
 
-/** What one version brings: its number, its day and its sentences. */
-function Version({ notes }: Readonly<{ notes: SchemaPlainNotes }>) {
-  const day = releaseTime(null, notes.day);
-  return (
-    <section className="mb-5">
-      <h3 className="font-medium">
-        {shownVersion(notes.version)} {day && <span className="text-sm font-normal text-muted-foreground">{day}</span>}
-      </h3>
-      <Sentences lines={notes.sentences ?? []} />
-    </section>
-  );
-}
-
-/** The sentences as the pull requests gave them, or that there is none. */
-export function Sentences({ lines }: Readonly<{ lines: readonly string[] }>) {
-  if (lines.length === 0) return <p className="mt-1 text-muted-foreground">{t("changelog.nothing")}</p>;
-  return (
-    <ul className="mt-1 list-disc space-y-1 pl-5">
-      {lines.map((line) => (
-        <li key={line}>{line}</li>
-      ))}
-    </ul>
-  );
-}
-
 function Changelog() {
   const [newer, setNewer] = useState(false);
   const [everything, setEverything] = useState(false);
@@ -111,9 +86,7 @@ function Changelog() {
           return (
             <>
               {test && <p className="mb-4 text-sm text-muted-foreground">{test}</p>}
-              {versions.map((notes) => (
-                <Version key={notes.version} notes={notes} />
-              ))}
+              <ChangelogVersions key={String(newer)} versions={versions} />
               {everything ? (
                 <Everything newer={newer} />
               ) : (

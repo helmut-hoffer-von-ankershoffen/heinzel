@@ -3,7 +3,7 @@
 // restore` is Restore all on every head, one write. Hiding only takes the card off Today; the module behind it keeps running.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EyeOff, RotateCcw, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
@@ -65,8 +65,8 @@ export function useWidgetVisibility() {
 /** Takes away the line that shows now. */
 let lineShown: (() => void) | null = null;
 
-/** "Hidden. Undo" right after hiding; it goes by itself, or when the next card is hidden: one line at a time. */
-export function HideToast({ onUndo, onDone }: { onUndo: () => void; onDone: () => void }) {
+/** The one line at the foot of Today; it goes by itself, or when the next one comes: one line at a time. */
+function TodayLine({ role, onDone, children }: { role: "status" | "alert"; onDone: () => void; children: ReactNode }) {
   const done = useRef(onDone);
   done.current = onDone;
   useEffect(() => {
@@ -83,16 +83,34 @@ export function HideToast({ onUndo, onDone }: { onUndo: () => void; onDone: () =
   }, [onDone]);
   return (
     <div
-      role="status"
-      className="fixed bottom-16 left-1/2 z-(--layer-popover) flex -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-popover p-1.5 pl-3 text-sm shadow-xl"
+      role={role}
+      className="fixed bottom-16 left-1/2 z-(--layer-popover) flex w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-popover p-1.5 pl-3 text-sm shadow-xl"
     >
+      {children}
+    </div>
+  );
+}
+
+/** "Hidden. Undo" right after hiding. */
+export function HideToast({ onUndo, onDone }: { onUndo: () => void; onDone: () => void }) {
+  return (
+    <TodayLine role="status" onDone={onDone}>
       <span>{t("today.hidden")}</span>
       <PaneActions className="mt-0 border-t-0 p-0">
         <PaneAction key="undo" icon={Undo2} onClick={onUndo}>
           {t("today.undo")}
         </PaneAction>
       </PaneActions>
-    </div>
+    </TodayLine>
+  );
+}
+
+/** A refused hide is said: a card that springs back without a word looks like a broken X. */
+export function HideFailed({ title, onDone }: { title: string; onDone: () => void }) {
+  return (
+    <TodayLine role="alert" onDone={onDone}>
+      <span className="py-1 pr-2">{t("today.hideFailed", { title })}</span>
+    </TodayLine>
   );
 }
 
