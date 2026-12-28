@@ -19,10 +19,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_mark",
+    "heinzel.modules.heinzel._command_place",
     "heinzel.modules.heinzel._command_room",
     "heinzel.modules.heinzel._command_start",
-    "heinzel.modules.heinzel._instruction_place",
-    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._skill_closed",
@@ -64,11 +63,10 @@ from heinzel.modules.heinzel._command_ending import (
 from heinzel.modules.heinzel._command_mark import running
 from heinzel.modules.heinzel._command_may import NeedsYesError, Turn, closed_notes, may_see, no_network, not_there
 from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended
+from heinzel.modules.heinzel._command_place import Places, with_programs
 from heinzel.modules.heinzel._command_room import apart, meets, paths, room
 from heinzel.modules.heinzel._command_start import keep, prove, service_of
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
-from heinzel.modules.heinzel._instruction_place import Place
-from heinzel.modules.heinzel._repository_copy import copies_of, copy_at
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
 from heinzel.modules.heinzel._skill_closed import lay_for_a_command, skills_for_commands
@@ -188,6 +186,11 @@ class Commands:
         place = shared_folder(self._kernel.settings) / FILES
         place.mkdir(mode=0o700, parents=True, exist_ok=True)
         return place.resolve()
+
+    @property
+    def places(self) -> Places:
+        """Where a command of this Heinzel may begin."""
+        return Places(self._kernel.settings, self._crud, self._session, self.files())
 
     def record(self, folder: Path | None = None, *, copies: bool = True) -> SpaceRecord:
         """What hz knows of the files in `Files`, or in a folder a person gave; `copies`: not where it only reads."""
@@ -317,7 +320,7 @@ class Commands:
 
     def _begin(self, one: Running, turn: Turn, going: list[Known]) -> None:
         asked = one.asked
-        at, given, called = self._place(asked.folder)
+        at, given, called = self.places.leads(asked.folder)
         if given is not None:
             self._look(self.record(given.path) if given.change else self._only_read(given.path), going)
         openings, outside, read = self.reach(one, turn, given)
@@ -338,7 +341,7 @@ class Commands:
         except (HeinzelError, OSError):
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        openings = self._with_programs(openings, home)
+        openings = with_programs(openings, home, self.programs())
         about = Command(
             id=name,
             session=self._session,
@@ -465,56 +468,6 @@ class Commands:
         one.hidden += len(closed)
         return closed
 
-    def begins_at(self, folder: str) -> Place | None:
-        """The place in a folder of its person where such a command begins; None if it begins elsewhere.
-
-        Raises:
-            HeinzelError: If it may not begin there.
-        """
-        at, given, _ = self._place(folder)
-        if given is None:
-            return None
-        return self._of_the_person(at, given.path) if given.code else Place(at)
-
-    def _of_the_person(self, at: Path, copy: Path) -> Place | None:
-        """The same place in the folder a copy of code was made from."""
-        copies = copies_of(self._kernel.settings, self._crud, self._session)
-        made = next((each for each in copies if each.place == copy), None)
-        return Place(Path(made.folder, at.relative_to(copy)), at) if made is not None else None
-
-    def _place(self, folder: str) -> tuple[Path, GivenTo | None, str]:
-        """Where a command begins, the folder of its person that is in, and what to call it.
-
-        Raises:
-            HeinzelError: If it may not begin there.
-        """
-        files = self.files()
-        if not folder or folder == FILES:
-            return files, None, FILES
-        named = Path(folder.removeprefix(f"{FILES}/"))
-        at = Path(os.path.realpath(named if named.is_absolute() else files / named))
-        if at.is_relative_to(files) and at.is_dir():
-            return at, None, f"{FILES}/{at.relative_to(files)}".removesuffix("/.")
-        notes = (shared_folder(self._kernel.settings) / NOTES).resolve()
-        if at.is_relative_to(notes) and at.is_dir():
-            return at, None, NOTES
-        if at.is_dir() and (copy := copy_at(self._kernel.settings, self._crud, self._session, at)) is not None:
-            return at, copy, copy.name
-        given = [
-            each for each in folders_of(self._crud, self._session) if not each.why and at.is_relative_to(each.path)
-        ]
-        if not at.is_dir() or not given:
-            msg = (
-                f"There is no folder “{folder}” you may use. A command begins in `Files`, in a folder in it that is "
-                "there, or in a folder your person gave you with the + in this chat"
-            )
-            raise HeinzelError(msg)
-        innermost = max(given, key=lambda each: len(each.path.parts))
-        if any(part.startswith(".") for part in at.parts):
-            msg = "hz opens no hidden folder to a command: keys and passwords are often there"
-            raise HeinzelError(msg)
-        return at, innermost, innermost.name
-
     def _in_a_copy(self, one: Running, turn: Turn, copy: GivenTo | None) -> Reach:
         """What a command may use that begins in the Heinzel's own copy of a code folder: that copy and nothing else.
 
@@ -534,25 +487,6 @@ class Commands:
         outside = STRANGER if strange else max(turn.heard, GIVEN)
         printed = tuple(self._outputs(each) for each in range(outside + 1))
         return Reach(fence.Openings(self._mine, (copy.path,), printed, code=(copy.path,)), outside, read=True)
-
-    def _with_programs(self, openings: fence.Openings, home: Path) -> fence.Openings:
-        """The same with the private folder of the command, and with programs that lie outside of every open folder."""
-        tools, apart = [*fence.toolchains(), *map(Path, ("/usr/bin", "/bin"))], list[Path]()
-        for name, place in self.programs().items():
-            real = place.resolve()
-            if name == "rg" and not any(real.is_relative_to(each) for each in tools):
-                (home / "bin" / name).symlink_to(real)
-                apart.append(real)
-        return fence.Openings(
-            home,
-            change=openings.change,
-            look=openings.look,
-            given=openings.given,
-            closed=openings.closed,
-            programs=tuple(apart),
-            code=openings.code,
-            network=openings.network,
-        )
 
     def _outputs(self, outside: int) -> Path:
         place = self._mine / f"printed-{outside}"

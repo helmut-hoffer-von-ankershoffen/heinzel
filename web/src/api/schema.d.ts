@@ -1445,8 +1445,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed.
-         * @description Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed.
+         * Show one thing an AI has before it, word for word: a rule, a tool, a message, what it sensed.
+         * @description Show one thing an AI has before it, word for word: a rule, a tool, a message, what it sensed.
          */
         get: operations["heinzel_context_text"];
         put?: never;

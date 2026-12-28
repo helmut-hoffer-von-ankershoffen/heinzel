@@ -87,10 +87,7 @@ from heinzel.modules.heinzel._profile_out import goes_out
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
 from heinzel.modules.heinzel._search_ways import Answers, search_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._session_models import (
-    QUESTION_ASKED,
-    BackendBinding,
-)
+from heinzel.modules.heinzel._session_models import QUESTION_ASKED, BackendBinding
 from heinzel.modules.heinzel._stop_now import (
     StoppableWork,
     StoppedTurn,
@@ -190,11 +187,6 @@ class UserChatService(TurnAccess):
         self.titles = Titles(tools_kernel)
         self.questions: QuestionRelay | None = None
         """Asks a turn's question in chat too, when the owner switched that on (ADR 0160); None asks nothing."""
-
-    @property
-    def playbook_kernel(self) -> "Kernel | None":
-        """What knows what a talk hears first: the profile, the skills and the folders."""
-        return self._playbook_kernel
 
     def connected_grants(self) -> ConnectedReadGrants:
         """Resolve owner-bound connected grants only inside an authenticated host call.

@@ -133,7 +133,7 @@ class HandTools(TalkTools):
             return  # a folder of the person's is closed to it
         for each in _Run.model_validate(arguments).commands:
             with contextlib.suppress(HeinzelError):
-                if (place := self._hands.begins_at(each.folder)) is not None:
+                if (place := self._hands.places.begins_at(each.folder)) is not None:
                     yield place
 
     def _start(self, hands: Commands, asked: list[Asked]) -> str:

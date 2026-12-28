@@ -112,7 +112,7 @@ class ChatRoom:
 
     def __init__(self, chat: UserChatService, crud: SessionCrud, current: CurrentUser) -> None:
         self._chat, self._crud, self._current = chat, crud, current
-        self._kernel: Kernel | None = getattr(chat, "playbook_kernel", None)  # an updated hz has an older `chat`
+        self._kernel: Kernel | None = getattr(chat, "_playbook_kernel", None)  # an updated hz has an older `chat`
 
     def _events(self, session: str) -> list[SessionEvent]:
         """What its journal holds, without the messages that nobody will ever answer: those hold up no summary."""

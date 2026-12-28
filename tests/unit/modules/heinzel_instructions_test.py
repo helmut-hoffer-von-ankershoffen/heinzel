@@ -149,7 +149,7 @@ def test_nothing_outside_and_nothing_hidden_is_opened_only_named(shop, tmp_path,
 
 
 def test_what_is_only_in_icloud_no_text_or_too_large_says_so(shop, monkeypatch):
-    (shop / "AGENTS.md").write_bytes(b"caf\xe9")
+    (shop / "AGENTS.md").write_bytes(b"\xe9\xff")
     (shop / "web" / "AGENTS.md").write_text("x" * (MOST_BYTES + 1))
     (shop / "web" / "cart" / "AGENTS.md").write_text("Away.")
     away = (shop / "web" / "cart" / "AGENTS.md").stat().st_ino

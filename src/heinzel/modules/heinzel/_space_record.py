@@ -46,6 +46,7 @@ from heinzel.modules.heinzel._space_changes import (
     change_of,
     fitting,
     older,
+    to_replace,
     whose_of,
 )
 
@@ -660,7 +661,7 @@ class SpaceRecord:
                 file.write(raw)
                 file.flush()
                 if over is not None:
-                    os.fchmod(file.fileno(), _to_replace(folder, name, over))
+                    os.fchmod(file.fileno(), to_replace(folder, name, over))
             if over is not None:
                 os.rename(new, name, src_dir_fd=folder, dst_dir_fd=folder)
                 return name
@@ -754,28 +755,6 @@ class SpaceRecord:
     def _names(self) -> Iterator[str]:
         with contextlib.suppress(OSError), os.scandir(self._copies) as entries:
             yield from [entry.name for entry in entries]
-
-
-def _to_replace(folder: int, name: str, over: str) -> int:
-    """The rights of a file that may be replaced now, for the new one.
-
-    Raises:
-        HeinzelError: If it is another file than the one that was read, or its person locked it.
-    """
-    try:
-        with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder), "rb") as file:
-            about = os.fstat(file.fileno())
-            same = stat.S_ISREG(about.st_mode) and hashlib.file_digest(file, "sha256").hexdigest() == over
-    except FileNotFoundError:
-        about = None
-        same = False
-    if about is None or not same:
-        msg = f"“{name}” was changed by somebody else since it was read, so nothing was written; read it again first"
-        raise HeinzelError(msg)
-    if not about.st_mode & stat.S_IWUSR:
-        msg = f"“{name}” is locked against changes, so nothing was written"
-        raise HeinzelError(msg)
-    return stat.S_IMODE(about.st_mode)
 
 
 def not_written(name: str, exc: OSError) -> str:

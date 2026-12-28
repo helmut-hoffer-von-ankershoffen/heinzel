@@ -52888,7 +52888,7 @@
     },
     "/heinzel/context-text": {
       "get": {
-        "description": "Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed.",
+        "description": "Show one thing an AI has before it, word for word: a rule, a tool, a message, what it sensed.",
         "operationId": "heinzel_context_text",
         "parameters": [
           {
@@ -52952,7 +52952,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show one thing of what an AI has before it, word for word: a rule, a tool, a message, what it sensed.",
+        "summary": "Show one thing an AI has before it, word for word: a rule, a tool, a message, what it sensed.",
         "tags": [
           "heinzel"
         ]

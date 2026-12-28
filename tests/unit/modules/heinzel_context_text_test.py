@@ -335,7 +335,7 @@ def test_without_a_profile_there_is_none_to_read(known):
 
 def test_the_list_of_what_it_goes_by_says_what_the_last_answer_had(known):
     def rows():
-        found = GoesByReader(known.chat.playbook_kernel, known.crud, known.session).all()
+        found = GoesByReader(known.chat._playbook_kernel, known.crud, known.session).all()
         return found.recorded, {each.kind: (each.last, each.changed) for each in found.rows}
 
     assert rows() == (False, dict.fromkeys(("profile", "rules", "role", "learned", "skills"), ("unknown", False)))
