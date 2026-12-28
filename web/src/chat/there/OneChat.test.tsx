@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { api } from "@/api/client";
-import { heardOf, livesThere } from "@/api/there";
+import { heardOf, livesHere, livesThere } from "@/api/there";
 import { forgetInside, setInside } from "@/chat/inside/place";
 import { base } from "@/test/chat";
 import { ask, heinzelJobs, kuno, suggest } from "@/test/jobs";
@@ -58,6 +58,7 @@ const panel = async () => within(await screen.findByRole("complementary", { name
 
 afterEach(() => {
   forgetInside();
+  livesHere([]);
   heardOf([]);
   sessionStorage.clear();
   localStorage.clear();
@@ -86,6 +87,37 @@ describe("where a request goes", () => {
       `${at}/system/runner/chat/confirm`,
     ]);
     expect(await calls[3]?.json()).toEqual({ session_id: nele, request_id: "one" });
+  });
+
+  it("keeps what is written to a Heinzel of this computer here, whoever else names it", async () => {
+    const { calls } = mockApi({
+      "/api/heinzel/sessions": { sessions: [{ session_id: helmi, name: "Helmi", state: "awake" }] },
+      "/api/system/runner/chat/heinzel-actions": [{ id: "chat-1", actions: [] }],
+      [`${at}/system/runner/chat/heinzel-actions`]: [{ id: "chat-1", actions: [] }],
+    });
+    const says = () =>
+      api.POST("/heinzel/chat", {
+        body: { session_id: helmi, request_id: "one", message: "Hello", when_busy: "follow_up" },
+      });
+    heardOf([elsewhere, { ...elsewhere, id: helmi }]); // before the page has read who lives here
+    await api.GET("/heinzel/sessions");
+    expect(livesThere(helmi)).toBeUndefined();
+    heardOf([elsewhere, { ...elsewhere, id: helmi }]);
+    expect(livesThere(helmi)).toBeUndefined();
+    expect(livesThere(nele)).toBeDefined();
+    await says();
+    for (const id of [helmi, nele])
+      await api.GET("/system/runner/chat/heinzel-actions", { params: { query: { durable_session: id } } });
+    await api.POST("/system/runner/chat/confirm", {
+      params: { query: { session: "chat-1", action: "a", seen: "s" } },
+    });
+    expect(calls.map(path)).toEqual([
+      "/api/heinzel/sessions",
+      "/api/heinzel/chat",
+      "/api/system/runner/chat/heinzel-actions",
+      `${at}/system/runner/chat/heinzel-actions`,
+      "/api/system/runner/chat/confirm",
+    ]);
   });
 
   it("never asks here for one whose chats were closed, and forgets one that is gone", () => {
@@ -127,6 +159,17 @@ describe("a chat with a Heinzel on another computer", () => {
     const kept = /(chat-context|chat-model|todo|commands|messages|own-schedule)$/;
     expect(calls.map(path).filter((each) => each.startsWith(at) && kept.test(each))).toEqual([]);
     await expectAccessible(document.body);
+  });
+
+  it("puts no command of another computer into the terminal here", async () => {
+    const command = "```sh\nrm -rf notes\n```";
+    open({
+      [`${at}/heinzel/session`]: () => talk(said("m1", 1, "user", "Hello"), said("m2", 2, "assistant", command)),
+    });
+    const chat = await panel();
+    expect(await chat.findByText("rm -rf notes")).toBeInTheDocument();
+    expect(chat.getByRole("button", { name: "Copy the code" })).toBeInTheDocument();
+    expect(chat.queryByRole("button", { name: /terminal/i })).not.toBeInTheDocument();
   });
 
   it("offers no look inside, no change and no going back: that is done where it lives", async () => {

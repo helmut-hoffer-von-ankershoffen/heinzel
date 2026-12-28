@@ -1,7 +1,8 @@
 // An answer of a Heinzel in the chat: Markdown with its widgets, and lists that can be ticked off.
 import { Children, isValidElement, type ReactNode, useContext, useMemo } from "react";
 import type { Components } from "react-markdown";
-import { answerComponents, Prose, type ProseState } from "@/components/Prose";
+import { useThere } from "@/api/there";
+import { answerComponents, Prose, type ProseState, WrittenHere } from "@/components/Prose";
 import { cn } from "@/lib/utils";
 import { AnswerPlace } from "./place";
 import { useTick } from "./ticks";
@@ -75,12 +76,15 @@ export function Answer({
   text: string;
   state?: ProseState;
 }) {
+  const here = useThere(sessionId) === undefined;
   const place = useMemo(() => ({ sessionId, messageId }), [sessionId, messageId]);
   return (
     <AnswerPlace.Provider value={place}>
-      <Prose state={state} drawn={DRAWN} className="[&>:first-child]:mt-0 [&>:last-child]:mb-0">
-        {text}
-      </Prose>
+      <WrittenHere.Provider value={here}>
+        <Prose state={state} drawn={DRAWN} className="[&>:first-child]:mt-0 [&>:last-child]:mb-0">
+          {text}
+        </Prose>
+      </WrittenHere.Provider>
     </AnswerPlace.Provider>
   );
 }

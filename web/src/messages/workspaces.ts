@@ -46,7 +46,7 @@ export const workspaces = {
   "workspaces.chats": "Chats",
   "workspaces.chatsLet": "Open my chats from {name}",
   "workspaces.chatsLetHint":
-    "Whoever uses {name} can then read and write your chats here, press the cards in them, and ask your Heinzels here for everything they may read. Commands, settings, jobs, wake times, skills, new Heinzels and rights that last wait for a press here. Only to pause its own job, and to pause, resume or end its own wake times, a Heinzel needs none. Off, it ends at once.",
+    "Whoever uses {name} can then read and write your chats here, press the cards in them, and ask your Heinzels here for everything they may read. Commands, settings, jobs, wake times, skills, new Heinzels and rights that last wait for a press here. Only to pause its own job, and to pause, resume or end its own wake times, a Heinzel needs none. What was written from {name} counts like a stranger’s words in later answers of that chat, too: such a change waits for a press then, unless your message here asks for it itself. Off, it ends at once.",
   "workspaces.chatsUsed": "Last used from there: {when}",
   "workspaces.chatsShow": "Open the chats of {name} here",
   "workspaces.chatsShowHint":

@@ -155,6 +155,9 @@ it("opens the chats of this workspace to another one only by its switch, and nam
   expect(chats).toHaveAccessibleDescription(
     /jobs, wake times, .* wait for a press here\. Only to pause its own job, and to pause, resume or end its own wake times, a Heinzel needs none\./,
   );
+  expect(chats).toHaveAccessibleDescription(
+    /What was written from birch counts like a stranger’s words in later answers .* unless your message here asks for it itself\./,
+  );
   expect(card.getByText(/switch on “Open my chats from larch”/)).toBeInTheDocument();
   expect(calls.some((call) => call.url.includes("workspace-chats"))).toBe(false);
   await user.click(chats);
