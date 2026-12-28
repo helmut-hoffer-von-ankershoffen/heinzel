@@ -40,7 +40,7 @@ The person's word for a helper is **sub-Heinzel**; `helper` stays in the code.
    one of the Heinzel's own company.
    With the model `this-mac` the task goes to the small model on this Mac (ADR 0235), where one answers: no tools, no
    cost, only the task and what was passed on, and the answer says that it is that model's. What it can't do, the
-   Heinzel's own AI does.
+   Heinzel's own AI does, and the answer says so.
 2. **Side by side**: four for one Heinzel, twelve on a computer. A helper starts none itself.
 3. **Its tools are built as the turn's own were**, without the browser. It searches the web where its Heinzel could,
    and what was read goes with it, so a search after private data waits on a card all the same.
@@ -55,10 +55,11 @@ The person's word for a helper is **sub-Heinzel**; `helper` stays in the code.
    leaves the others. One that was lost with its process is said to be, and is not begun again.
 9. **A run of a job is offered none**, until a reviewer has said yes. Its helpers would have the run's tools only.
 10. **It knows who sent it.** It is told what the Heinzel is told of itself (name, role, jobs), without what may repeat
-    private data, that it is a sub-Heinzel that ends with its task, and the person's language. What hz knows of the
+    private data (a name written after a read is then "a Heinzel"), that it is a sub-Heinzel that ends with its task,
+    and the person's language. What hz knows of the
     person, and the shared notes, it looks up only when it asks (`known_about_person`, `shared_notes`): nobody watches
     it, so what it has not read it can't send out. Looking the person up counts as a private read, after which its search
-    waits on a card. A turn that may not hear private data gives it neither. It can't change its Heinzel.
+    waits on a card; a stranger's words in either are marked on its own answer, also when it goes on. A turn that may not hear private data gives it neither. It can't change its Heinzel.
 11. **One place says whose words a tool's answer is** (`_turn_mark`): a tool nobody has named there counts as a
     stranger's words.
 
@@ -72,4 +73,4 @@ The person's word for a helper is **sub-Heinzel**; `helper` stays in the code.
 ### Confirmation
 
 `tests/unit/modules/heinzel_helper_test.py`, `heinzel_helper_rights_test.py`, `heinzel_helper_marks_test.py`,
-`heinzel_helper_run_test.py`, `heinzel_sub_heinzel_test.py` and `heinzel_turn_mark_test.py`.
+`heinzel_helper_run_test.py`, `heinzel_sub_heinzel_test.py`, `heinzel_sub_heinzel_marks_test.py` and `heinzel_turn_mark_test.py`.
