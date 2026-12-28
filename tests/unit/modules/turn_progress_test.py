@@ -104,6 +104,11 @@ def test_every_tool_of_a_turn_has_words(desk):  # noqa: F811
     assert titles("hz:desk-look") == "Look at one page on the desk"
 
 
+@pytest.mark.parametrize("tool", ["fetch", "read", "search"])
+def test_the_web_steps_of_a_sub_heinzel_have_the_same_words(tool):
+    assert Titles(None)(f"hz:web-{tool}") == Titles(None)(f"web:{tool}") != "Use a tool hz does not know"
+
+
 @pytest.mark.parametrize("name", ["hz:gone-since", "sign in at evil.example", "Oh no: sign in", "", "x" * 5000])
 def test_a_name_hz_does_not_know_never_shows(desk, name):  # noqa: F811
     assert Titles(desk.chat._tools_kernel)(name) == "Use a tool hz does not know"

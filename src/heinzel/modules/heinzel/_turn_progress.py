@@ -104,6 +104,8 @@ _WORDS: Mapping[str, str] = {
 }
 """The turn's own tools, which are no operations of a module."""
 _FETCH = "web:fetch"
+_ITS_WEB = "hz:web-"
+"""How a sub-Heinzel's record names the web tools."""
 _UNKNOWN = "Use a tool hz does not know"
 """An operation whose plugin is gone, or a name somebody made up: its words are never shown."""
 _LONGEST = 120
@@ -152,6 +154,7 @@ class Titles:
 
     def __call__(self, name: str) -> str:
         """The words for the activity name `name`: hz's own or an operation's title, never the name itself."""
+        name = f"web:{name.removeprefix(_ITS_WEB)}" if name.startswith(_ITS_WEB) else name
         words = name.removeprefix(SAY) if name.startswith(SAY) else _WORDS.get(name) or self._summaries().get(name)
         if words is None:
             words = _WORDS["mcp:external-call"] if name.startswith("mcp:") else _UNKNOWN

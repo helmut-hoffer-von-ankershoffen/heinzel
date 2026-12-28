@@ -512,6 +512,24 @@ def test_a_command_is_told_with_its_output_and_the_call_that_started_it(pip):
 
 
 @on_a_mac
+def test_the_list_of_what_runs_and_its_output_hold_no_key(pip):
+    """Neither one in the line nor one printed, also when it begins above the last lines."""
+    begins, inside = "-----BEGIN PRIVATE " + "KEY-----", [f"MIIEvQIBADAN{number}Bgkqhkizz" for number in range(6)]
+    prints = f"echo '{begins}'; for n in 0 1 2 3 4 5; do echo MIIEvQIBADAN${{n}}Bgkqhkizz; done"
+    pip.run("Try", (f"Sign in, token={KEY}", f"echo token={KEY}"), ("Show it", prints))
+    with pip.user.using(at_the_app(pip.user)), calling(Caller("person", "web-session")):
+        listed = run(pip.kernel, "commands", session_id=pip.session)
+        assert len(listed.ended) == 2
+        said = [listed.model_dump_json()]
+        said += [
+            run(pip.kernel, "command-printed", session_id=pip.session, command=each.id).text for each in listed.ended
+        ]
+    assert not any(secret in text for text in said for secret in (KEY, *inside))
+    assert {each.last for each in listed.ended} == {"token=[hidden]", "[hidden]"}
+    assert all(text.endswith("[hidden]") for text in said[1:])
+
+
+@on_a_mac
 def test_a_command_stays_in_the_list_after_a_week(pip, monkeypatch):
     pip.run("Once", ("Once", "echo larch > a.txt; echo hello"))
     [work] = pip.works().page().works
