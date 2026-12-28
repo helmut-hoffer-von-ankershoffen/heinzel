@@ -269,7 +269,8 @@ function workspace({
       now.role = said;
       return state();
     },
-    "/api/heinzel/save-job": ({ session_id, at = [], days = [], every_minutes = null, first, last, saw, ...job }) => {
+    "/api/heinzel/save-job": ({ session_id, at = [], days = [], every_minutes = null, first, last, saw, ...rest }) => {
+      const { of_month: [month] = ["none"], not_after: latest, ...job } = rest;
       assert.equal(
         saw,
         now.jobs.find((one) => one.job.job_id === job.job_id)?.saved ?? 0,
@@ -279,7 +280,15 @@ function workspace({
         ...job,
         job_id: job.job_id || `job-${now.jobs.length + 1}`,
         title: job.title.trim() || job.task.slice(0, 60),
-        when: { times: at, days, every_minutes, first: first || null, last: last || null },
+        when: {
+          times: at,
+          days,
+          every_minutes,
+          first: first || null,
+          last: last || null,
+          ...(month !== "none" && { of_month: [month] }),
+          ...(latest && { not_after: latest }),
+        },
       };
       now.saved.push(kept);
       const view = { job: kept, saved: now.saved.length, state: "on", next_run: nextFull(24), last_run: null };
@@ -591,7 +600,7 @@ async function day(options) {
   const task = form.getByRole("textbox", { name: "What should Pip do?" });
   await task.fill("Look at my calendar. Tell me what today brings, and remind me of one thing I would forget.");
   await form.getByRole("combobox", { name: "When" }).selectOption("weekdays");
-  await press(form.getByText("Short name, and how hard it thinks"));
+  await press(form.getByText("Short name, latest start, and how hard it thinks"));
   await form.getByRole("textbox", { name: "Short name" }).fill("Prepare my day");
   await sound("new", form);
   await press(form.getByRole("button", { name: "Switch it on" }));
@@ -909,6 +918,57 @@ async function change(options) {
     hz.presses.map(({ digest: named, yes }) => [named, yes]),
     [[digest("f"), true]],
   );
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+/** What hz sets for each run: on both cards word for word, on the page to read, with a day of the month to choose. */
+async function fixed(options) {
+  const setup = {
+    fixed: [
+      { name: "REHEARSAL", value: "1" },
+      { name: "RUN", value: "{run}" },
+    ],
+    ask_first: "tools/may-run --today",
+  };
+  const was = { ...talks, setup: { ...setup, fixed: [{ name: "REHEARSAL", value: "0" }], ask_first: "" } };
+  const months = { ...talks.when, days: [], of_month: ["last"], not_after: "10:00" };
+  const wish = asked("d", { was, job: { ...talks, setup, when: months } });
+  const born = { ...kuno, jobs: [{ ...kuno.jobs[0], setup }] };
+  const hz = workspace({
+    jobs: [{ job: { ...talks, setup, when: months }, state: "on", next_run: at(5), last_run: null }],
+    asks: [wish, asked("e", { heinzel: born })],
+  });
+  const cards = await opened(options.browser, { ...options, view: "today", name: "fixed", hz });
+  const card = cards.page.getByRole("region", { name: `Pip wants to change its job “${talks.title}”` });
+  await card.waitFor();
+  await says(card, [
+    "On the last day of each month at 08:00, if missed not after 10:00",
+    "REHEARSAL=1",
+    "RUN={run}",
+    "REHEARSAL=0",
+    "tools/may-run --today",
+  ]);
+  await says(cards.page.getByRole("region", { name: "Kuno", exact: true }), ["REHEARSAL=1", "tools/may-run --today"]);
+  await cards.sound("cards");
+  assert.deepEqual(cards.errors, []);
+  await cards.context.close();
+
+  hz.now.asks = [];
+  const { page, context, press, sound, errors } = await opened(options.browser, {
+    ...options,
+    view: "day",
+    name: "fixed",
+    hz,
+  });
+  const row = rowOf(page, talks.title);
+  await row.getByText("On the last day of each month, if missed not after 10:00", { exact: false }).waitFor();
+  await openRow(press, row, talks.title);
+  await row.getByText("tools/may-run --today").waitFor();
+  await press(row.getByText("Short name, latest start, and how hard it thinks"));
+  await sound("page", row);
+  await row.getByRole("combobox", { name: "On", exact: true }).selectOption("1");
+  await saved(page, hz, { when: { ...talks.when, days: [], of_month: ["1"], not_after: "10:00" } });
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -1491,6 +1551,7 @@ try {
               place,
               today,
               change,
+              fixed,
               other,
               role,
               undo,

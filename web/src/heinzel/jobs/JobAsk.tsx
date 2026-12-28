@@ -4,6 +4,7 @@ import { useId } from "react";
 import { SkillNeeds } from "@/heinzel/skills/SkillNeeds";
 import { t } from "@/i18n";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
+import { setupWords } from "./SetupLines";
 import { type Piece, sideBySide } from "./sideBySide";
 import type { HeinzelJob } from "./types";
 import { whenWords } from "./when";
@@ -11,7 +12,7 @@ import { lines, seen } from "./words";
 
 /** Each part of a job in words, in the order a person asks for them. */
 const PARTS: readonly {
-  part: "task" | "when" | "title" | "tell" | "thinking" | "skill" | "today";
+  part: "task" | "when" | "title" | "tell" | "thinking" | "skill" | "setup" | "today";
   words: (job: HeinzelJob) => string;
 }[] = [
   { part: "task", words: ({ task }) => lines(task) },
@@ -20,6 +21,7 @@ const PARTS: readonly {
   { part: "tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
   { part: "thinking", words: ({ thinking }) => t(`jobs.field.thinking.${thinking ?? "auto"}`) },
   { part: "skill", words: ({ skill }) => (skill ? seen(skill) : t("jobs.field.skill.none")) },
+  { part: "setup", words: ({ setup }) => setupWords(setup) || t("jobs.setup.none") },
   { part: "today", words: ({ today }) => t(today ? "jobs.other.today.yes" : "jobs.other.today.no") },
 ];
 
@@ -67,7 +69,9 @@ export function Part({ label, now, before }: { label: string; now: string; befor
 export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null }) {
   const changed = was ? PARTS.filter(({ words }) => words(job) !== words(was)) : [];
   // With nothing to compare with, the whole job stands there.
-  const whole = PARTS.filter(({ part }) => part !== "skill" || job.skill);
+  const whole = PARTS.filter(
+    ({ part }) => (part !== "skill" || job.skill) && (part !== "setup" || setupWords(job.setup)),
+  );
   const shown = changed.length > 0 ? changed : whole;
   return (
     <>

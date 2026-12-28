@@ -143,6 +143,16 @@ it("shows what would be new about a job beside what stands today, and warns afte
   expect(await press?.json()).toEqual({ session_id: pip, ask_id: "ask-job", digest: "c".repeat(64), yes: true });
 });
 
+it("shows a new value beside the one that stands, for each needs a yes of its own", async () => {
+  const fixed = (value: string) => ({ setup: { fixed: [{ name: "REHEARSAL", value }], ask_first: "" } });
+  hz(heinzelJobs({ asks: [change({ was: morning(fixed("1")), job: morning(fixed("0")) })] }), () => heinzelJobs());
+  show();
+  const card = await screen.findByRole("region", { name: CHANGE });
+  const part = within(card).getByRole("region", { name: "Fixed for each run" });
+  expect(part).toHaveTextContent(/REHEARSAL=0\s*Until now: .*REHEARSAL=1/);
+  expect(within(card).getAllByRole("region")).toHaveLength(1);
+});
+
 it("names another level of a job, for the yes covers it too", async () => {
   hz(heinzelJobs({ asks: [change({ job: morning({ thinking: "thorough" }) })] }), () => heinzelJobs());
   show();

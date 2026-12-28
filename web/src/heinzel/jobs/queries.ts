@@ -105,7 +105,7 @@ export type Seen = { current: Pick<JobView, "job" | "saved"> };
 
 async function putJob(sessionId: string, job: HeinzelJob, saw = 0): Promise<HeinzelJobs> {
   const { job_id, title, task, when, tell, today, thinking, skill } = job;
-  const { times, days, every_minutes, first, last } = when;
+  const { times, days, every_minutes, first, last, of_month, not_after } = when;
   const often = every_minutes === null ? { at: times } : { every_minutes };
   const body = {
     session_id: sessionId,
@@ -119,6 +119,8 @@ async function putJob(sessionId: string, job: HeinzelJob, saw = 0): Promise<Hein
     days,
     first: first ?? "",
     last: last ?? "",
+    of_month: of_month?.length ? of_month : ["none"],
+    not_after: not_after ?? "",
     ...often,
     saw,
   };

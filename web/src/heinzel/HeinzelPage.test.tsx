@@ -122,7 +122,16 @@ describe("the Heinzel's page", () => {
           days: [],
           tell: "every-time",
         });
-        const when = { times: at, days, every_minutes: null, first: null, last: null, but: null };
+        const when = {
+          times: at,
+          days,
+          every_minutes: null,
+          first: null,
+          last: null,
+          but: null,
+          of_month: null,
+          not_after: null,
+        };
         now = { ...now, jobs: [view({ job: job({ job_id: "job-new", title, task, when }), last_run: null })] };
         changes = [
           {

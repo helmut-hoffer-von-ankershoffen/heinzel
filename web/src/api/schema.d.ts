@@ -3411,8 +3411,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Give a Heinzel a job, or write one anew; it counts at once.
-         * @description Give a Heinzel a job, or write one anew; it counts at once.
+         * Give a Heinzel a job, or write one anew; it counts at once, but fixed words from a terminal wait for a press.
+         * @description Give a Heinzel a job, or write one anew; it counts at once, but fixed words from a terminal wait for a press.
          *
          *     Raises:
          *         HeinzelError: If it isn't you, or the times don't fit together.
@@ -11275,7 +11275,7 @@ export interface components {
              * @description What it is.
              * @enum {string}
              */
-            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "thinking" | "skill" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every";
+            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "thinking" | "skill" | "setup" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every";
         };
         /**
          * ChangeRef
@@ -16421,6 +16421,22 @@ export interface components {
             servers: string[];
         };
         /**
+         * FixedWord
+         * @description One name and its value, as every command of a run finds it.
+         */
+        FixedWord: {
+            /**
+             * Name
+             * @description The name of the environment variable, such as REHEARSAL.
+             */
+            name: string;
+            /**
+             * Value
+             * @description Its value; `{run}` in it is hz's own sign of the run.
+             */
+            value: string;
+        };
+        /**
          * Folder
          * @description One folder in a list.
          */
@@ -17716,6 +17732,8 @@ export interface components {
              * @description Stays the same when the job changes.
              */
             job_id: string;
+            /** @description What hz sets for the commands of each run and asks before it; null for nothing. A Heinzel can propose it, and only your yes on a card makes it count. */
+            setup?: components["schemas"]["JobSetup"] | null;
             /**
              * Skill
              * @description The skill whose steps each run goes by (ADR 0237); null for none.
@@ -19059,6 +19077,23 @@ export interface components {
             unread?: string[];
         };
         /**
+         * JobSetup
+         * @description What hz sets and asks for each run of a job, as its person approved it.
+         */
+        JobSetup: {
+            /**
+             * Ask First
+             * @description A command that is asked before each run; ends it with another code than 0, the run is left out. Empty: none.
+             * @default
+             */
+            ask_first: string;
+            /**
+             * Fixed
+             * @description Words every command of a run has.
+             */
+            fixed?: components["schemas"]["FixedWord"][];
+        };
+        /**
          * JobSource
          * @description Where one kind of data comes from, as far as hz knows without asking the service.
          */
@@ -19148,6 +19183,16 @@ export interface components {
              * @description With `first`: no run after this time, one exactly then counts; before `first` it is the next day.
              */
             last?: string | null;
+            /**
+             * Not After
+             * @description The latest start of a run that was missed or had to wait: the first such time after its own, one exactly then counts. Later it is left out, and hz says so. Null: it is made up for whenever it can be.
+             */
+            not_after?: string | null;
+            /**
+             * Of Month
+             * @description Instead of weekdays, only on these days of each month: `1`, `last`, `last fri`, `first workday`. A month without a 31st has its last day for it.
+             */
+            of_month?: string[] | null;
             /**
              * Times
              * @description Clock times, HH:MM.
@@ -34362,6 +34407,11 @@ export interface components {
         /** heinzel_save_job_Input */
         heinzel_save_job_Input: {
             /**
+             * Ask First
+             * @description A command that is asked before each run and can say no; empty: none. Left out: as before.
+             */
+            ask_first?: string | null;
+            /**
              * At
              * @description Or clock times, like 07:00.
              */
@@ -34383,6 +34433,11 @@ export interface components {
              */
             first: string;
             /**
+             * Fixed
+             * @description Words every command of each run finds in its environment, like REHEARSAL=1; `none`: none. Left out: as before. Another value waits for a press in the app.
+             */
+            fixed?: string[] | null;
+            /**
              * Job Id
              * @description The job this replaces; empty: a new one.
              * @default
@@ -34394,6 +34449,16 @@ export interface components {
              * @default
              */
             last: string;
+            /**
+             * Not After
+             * @description The latest start of a missed run, like 05:00: later it is left out. Empty: it is made up for whenever it can be. Left out: as before.
+             */
+            not_after?: string | null;
+            /**
+             * Of Month
+             * @description Instead of days: days of each month, like 1, 15, last, last fri or first workday; `none`: every day. Left out: as before, unless you name days.
+             */
+            of_month?: string[] | null;
             /**
              * Saw
              * @description Its `saved` as you saw it: only what you changed since counts. 0: all of it.
@@ -35767,6 +35832,7 @@ export type SchemaFileView = components['schemas']['FileView'];
 export type SchemaFilters = components['schemas']['Filters'];
 export type SchemaFirstAnswer = components['schemas']['FirstAnswer'];
 export type SchemaFirstRunNotice = components['schemas']['FirstRunNotice'];
+export type SchemaFixedWord = components['schemas']['FixedWord'];
 export type SchemaFolder = components['schemas']['Folder'];
 export type SchemaFolderGiven = components['schemas']['FolderGiven'];
 export type SchemaFolders = components['schemas']['Folders'];
@@ -35841,6 +35907,7 @@ export type SchemaJobPlace = components['schemas']['JobPlace'];
 export type SchemaJobReport = components['schemas']['JobReport'];
 export type SchemaJobReports = components['schemas']['JobReports'];
 export type SchemaJobRun = components['schemas']['JobRun'];
+export type SchemaJobSetup = components['schemas']['JobSetup'];
 export type SchemaJobSource = components['schemas']['JobSource'];
 export type SchemaJobView = components['schemas']['JobView'];
 export type SchemaJobWhen = components['schemas']['JobWhen'];

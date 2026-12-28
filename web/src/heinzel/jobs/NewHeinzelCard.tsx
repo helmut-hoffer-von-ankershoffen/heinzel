@@ -23,6 +23,7 @@ import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
 import { AfterReading } from "./QuestionCard";
 import { useHeinzelJobs } from "./queries";
+import { SetupLines } from "./SetupLines";
 import { useNoticePlace, useUsage } from "./thisHz";
 import type { HeinzelAsk, NewHeinzel, Source } from "./types";
 import { createdWords, timeWords } from "./when";
@@ -89,6 +90,7 @@ export function NewHeinzelCard({
         <div key={job.job_id} className="flex flex-col gap-1 border-l-2 border-border pl-3">
           <p className="font-medium [overflow-wrap:anywhere]">{seen(job.title)}</p>
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task.split("\n").map(seen).join("\n")}</p>
+          <SetupLines setup={job.setup} />
         </div>
       ))}
       <ul className="flex flex-col gap-1.5">
