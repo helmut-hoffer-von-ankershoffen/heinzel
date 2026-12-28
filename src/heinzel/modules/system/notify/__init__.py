@@ -9,6 +9,7 @@ chat as an extra place: then notices, and a Heinzel's questions, also go to your
 
 __lazy_modules__ = [
     "heinzel.modules.system.notify._native",
+    "heinzel.modules.system.notify._removal",
     "heinzel.modules.system.notify._upkeep",
 ]
 
@@ -44,8 +45,10 @@ from heinzel.modules.system.notify._push import (
     Platform,
     PushStatus,
 )
+from heinzel.modules.system.notify._removal import NoticeRemoval
 from heinzel.modules.system.notify._service import NotifyService
 from heinzel.modules.system.notify._upkeep import refresh_notifier
+from heinzel.services.core._notifications import HeinzelNoticeRemoval
 
 
 def render_installed(result: Installed) -> RenderableType:
@@ -101,6 +104,13 @@ def _notifications(service: NotifyService) -> Notifications:
 
 
 module.service(Notifications, _notifications)
+
+
+def _notice_removal(service: NotifyService) -> HeinzelNoticeRemoval:
+    return NoticeRemoval(service)
+
+
+module.service(HeinzelNoticeRemoval, _notice_removal)
 
 # Notices name your contracts and what failed on your machine: like `drafts`, they aren't for the unauthenticated REST
 # head, which any web page can reach; the web head's token closes that hole (ADR 0039).

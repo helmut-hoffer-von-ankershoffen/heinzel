@@ -170,7 +170,7 @@ def erase_copies(kernel: "Kernel", workspace: str, notes: Iterable[str]) -> int:
                 if _id_in(book, path) in wanted:
                     _remove(book, path)
                     gone += 1
-        if gone:
+        if gone or (wanted and book.index.is_there):  # the try before may have ended between the files and the index
             book.index.wipe()
     return gone
 

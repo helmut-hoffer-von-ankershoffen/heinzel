@@ -39,7 +39,7 @@ def _lifecycle_origin(current: CurrentUser) -> str:
 
 
 def register_lifecycle_operations(module: Module) -> None:
-    """Retire and restore: reversible, history kept (ADR 0049 §7); deleting for good is separate work."""
+    """Retire and restore: reversible, history kept (ADR 0049 §7); deleting for good is ADR 0148."""
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
     def retire(

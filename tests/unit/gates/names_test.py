@@ -73,6 +73,7 @@ from heinzel.modules.system.doctor import _activity
 from heinzel.modules.system.lifecycle import _launcher_transition, _store
 from heinzel.modules.system.lifecycle import _service as _web
 from heinzel.modules.system.notify import _action_port, _push
+from heinzel.modules.system.notify import _removal as _notice_removal
 from heinzel.modules.system.notify._device_action import DeviceActionCheck
 from heinzel.modules.system.plugin import _service as _plugins
 from heinzel.modules.system.runner import chat
@@ -288,6 +289,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         _themes.require_static_avatar,
         _bookmarks.BookmarkService._require_room,
         _claude_code._allowed_executable_stat,
+        _notice_removal._may_name,
         _setup.Runner._require_tools,
         _tool_install.verify_fresh_python_policy,
         _tool_python._allows,
