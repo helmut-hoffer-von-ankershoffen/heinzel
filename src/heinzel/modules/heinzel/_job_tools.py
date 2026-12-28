@@ -105,7 +105,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._turn_mark import repeated
 from heinzel.modules.heinzel._turn_words import reason_of
-from heinzel.modules.heinzel._with_sound import SOUND, refuse_unheard
+from heinzel.modules.heinzel._with_sound import SOUND, hearable, refuse_unheard
 from heinzel.services.core import _jobs_changed
 
 if TYPE_CHECKING:
@@ -731,7 +731,7 @@ class JobTools:
             skill=new.skill or None,
         )
         new = needing_a_yes(new, self._kernel, self._journal, self._session, f"{new.role} {new.title} {new.task}")
-        job, access = timeless(job), Access(may=new.access())
+        job, access = timeless(hearable(job)), Access(may=new.access())
         look = look_for(new.name, new.look)
         asked = NewHeinzel(name=new.name, role=new.role, appearance=look, jobs=[job], access=access)
         holds = f"The card says: {new.name}, “{job.title}” runs {when_in_words(when)}. {_ANEW}"
