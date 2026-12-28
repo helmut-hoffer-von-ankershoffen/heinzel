@@ -74,7 +74,8 @@ keys then also decides which key is used, and no caller has to change.
 10. A reply goes to the connector that holds the mail. A new draft goes to the first one that can write. One that only
     reads says so when it is asked to write.
 11. `read_several` is an optional read: hz asks each connector for its own mails, and reads one after the other where a
-    connector lacks it.
+    connector lacks it. The files of a mail (`attachment`, `attachments`) are optional too, and come from the connector
+    that holds the mail.
 
 ### Consequences
 
@@ -90,7 +91,8 @@ keys then also decides which key is used, and no caller has to change.
 ### Confirmation
 
 `tests/unit/modules/connector_sign_in_test.py` holds the sign-in rules, `tests/unit/kernel/multi_adapter_test.py` the
-routing, and `tests/integration/mail_test.py` that a mailbox that fails is named. That one account's token never serves
+routing, `tests/integration/mail_test.py` that a mailbox that fails is named, and
+`tests/unit/modules/heinzel_job_two_accounts_test.py` a brief over two accounts, from the run to Today. That one account's token never serves
 another is tested in the plugin that keeps it.
 
 ## More Information
