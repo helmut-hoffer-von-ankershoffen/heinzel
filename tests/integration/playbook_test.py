@@ -324,7 +324,10 @@ def test_a_dry_run_reads_every_input_and_costs_nothing(kernel):
 
 def drafted(service: DaemonService) -> list[JobRun]:
     """What one tick ran as the service runs it, without hz's own jobs, which look at their own times."""
-    own = {f"heinzel:{name}" for name in ("alerts-later", "files-tidy", "job-runs-left", "messages-left", "prune")}
+    own = {
+        f"heinzel:{name}"
+        for name in ("alerts-later", "files-tidy", "job-runs-left", "messages-left", "outside-left", "prune")
+    }
     with service._kernel.resolve(CurrentUser).local("daemon"):
         runs = [run for run in service.tick().runs if run.job.startswith("heinzel:")]
     assert not [(run.job, run.error) for run in runs if run.job in own and run.error]
