@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 import tomlkit
+from fastapi.testclient import TestClient
 
 from heinzel import HeinzelError, Progress
+from heinzel.heads import api
 from heinzel.kernel import ENTRY_POINT_GROUP, Installation
 from heinzel.modules.system.plugin import _refresh
 from heinzel.modules.system.plugin._models import PluginSettings
@@ -267,3 +269,18 @@ def test_refresh_of_an_unknown_plugin_is_refused(service, tool_env):
     installed_from(tool_env, {"specifier": ">=1"})
     with pytest.raises(HeinzelError, match="not installed"):
         made.refresh("heinzel-nothing")
+
+
+def test_the_web_look_at_a_commit_of_a_monorepo_plugin_is_an_answer(service, tool_env, make_kernel):
+    made, calls = service
+    commit_id = "a" * 40
+    source = f"https://github.com/org/plugins?subdirectory=plugins%2F{NAME}&rev={commit_id}"
+    installed_from(tool_env, {"git": source}, revision=commit_id)
+    kernel = make_kernel(builtins=True)
+    kernel.resolve(PluginService)._installation = made._installation
+    with TestClient(api.build(kernel, head="web", token="t"), base_url="http://127.0.0.1") as client:
+        answer = client.post(
+            f"/system/plugin/refresh?distribution={NAME}&preview=true", headers={"Authorization": "Bearer t"}
+        )
+    assert (answer.status_code, answer.json()["state"]) == (200, "blocked")
+    assert not calls
