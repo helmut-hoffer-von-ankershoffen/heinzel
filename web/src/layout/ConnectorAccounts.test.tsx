@@ -266,3 +266,16 @@ it("never says that an account is added again before anybody signed in", async (
   expect(screen.queryByText("Family is added.")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Read and change: sign in to Google" })).toBeVisible();
 });
+
+it("asks for a pasted secret of the connector's own only, never in the row of another account", async () => {
+  const own = access([FIRST, FAMILY]);
+  const secrets = [{ name: "button-token", title: "Token for buttons", hint: "", begins: "", stored: false }];
+  mockApi({ "/api/system/connector/access": { ...own, status: { ...own.status, secrets } } });
+  const { unmount } = show(<ConnectorSignIn name="google" title="Google" />);
+  expect(await screen.findByLabelText(/Token for buttons/)).toBeVisible();
+  unmount();
+  show(<ConnectorSignIn name="google" title="Google" account="Family" />);
+  // This button is there once hz has said how the account stands, and so what is asked for.
+  expect(await screen.findByRole("button", { name: "Read and change: sign in to Google" })).toBeVisible();
+  expect(screen.queryByLabelText(/Token for buttons/)).toBeNull();
+});
