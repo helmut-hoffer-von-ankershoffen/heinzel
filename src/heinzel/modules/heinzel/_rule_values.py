@@ -40,7 +40,9 @@ _PLAIN: Final = re.compile(r"[+-]?\d+(?:\.\d+)?")
 _GROUPED: Final = re.compile(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
 _GROUPED_BY_DOTS: Final = re.compile(r"[+-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?")
 _COMMA: Final = re.compile(r"[+-]?\d+,\d+")
-_MONEY: Final = re.compile(r"(?i)^(?:[€$£¥]|eur\b|usd\b|gbp\b|chf\b)\s*|\s*(?:[€$£¥%]|\beur|\busd|\bgbp|\bchf)$")
+_MONEY: Final = re.compile(
+    r"(?i)(?:^(?:[€$£¥]|eur\b|usd\b|gbp\b|chf\b)\s*)|(?:\s*(?:[€$£¥%]|\beur|\busd|\bgbp|\bchf)$)"
+)
 _CENTS: Final = re.compile(r"^\D*\d+\.\d{1,2}\D*$")
 _CENTS_BY_COMMA: Final = re.compile(r"\d,\d{1,2}\D*$")
 _ISO_DAY: Final = re.compile(r"(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?(?!\d)")
