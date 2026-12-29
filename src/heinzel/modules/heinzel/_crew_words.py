@@ -212,6 +212,28 @@ SEEN: Final = {"hat": "red", "shirt": "green"}
 """What the usual parts look like where no theme draws them otherwise (`HATS`, `SHIRTS` in `heinzel.ts`)."""
 _USUAL: Final = {"hat_kind": "pointed", "hair_style": "short", "pattern": "plain"}
 """What a part is where nobody chose; said only when it is another, or was."""
+_BEARDS: Final = {"baby": "none", "young": "none", "grown": "short", "old": "long"}
+"""The beard each age has where nobody chose one (`BY_AGE` in `heinzel.ts`)."""
+_HAIRS: Final = {"baby": "blond", "old": "white"}
+"""The hair of an age that is one of the colours to choose (`HAIRS` there); young and grown have one of their own."""
+
+
+def never_seen(today: HeinzelAppearance, part: str) -> str:
+    """Why nobody can see this part on one that looks like `today`, whatever is wished for it; empty if they can."""
+    if today.age == "baby" and part in {"beard", "hat", "hat_kind"}:
+        return "A baby has no beard and no hat, so none was put on: that takes another age."
+    if part == "hat" and today.hat_kind == "none":
+        return "Without a hat on, a hat's colour can't be seen, so it was left out: that takes a hat_kind with it."
+    return ""
+
+
+def worn_already(today: HeinzelAppearance, part: str, value: "JsonValue") -> bool:
+    """Whether a wished part looks as it does today, in every theme: what nobody chose is drawn in its usual way."""
+    if part == "accessories" and isinstance(value, list):
+        return sorted(map(str, value)) == sorted(today.accessories)
+    of_age = _BEARDS if part == "beard" else _HAIRS if part == "hair" else _USUAL
+    usual = of_age.get(part if of_age is _USUAL else today.age)
+    return usual is not None and value == usual and getattr(today, part) is None
 
 
 def part_words(name: str, value: str, language: str = "") -> str:

@@ -1,12 +1,17 @@
 """Another name, look or job after a stranger's words is a card, and Undo in words (ADR 0220). All of it is made up."""
 
+import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from heinzel import HeinzelError, ThemeLet
+from heinzel.modules.heinzel._crew_words import _HAIRS
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._mood_journal import _answers
+from heinzel.modules.heinzel._outside_runs import pressed
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
@@ -66,6 +71,88 @@ def test_the_usual_hat_is_red_already_so_a_red_one_is_no_card(crew):  # noqa: F8
     assert crew.look(crew.of(crew.anton)).hat == "red"
 
 
+@pytest.mark.parametrize(
+    "look",
+    [{"hat_kind": "pointed"}, {"hair_style": "short"}, {"pattern": "plain"}, {"beard": "short"}, {"shirt": "green"}],
+)
+def test_every_usual_part_is_there_already_so_it_is_no_card(crew, look):  # noqa: F811
+    """The card showed the same picture twice: a part that nobody chose is drawn in its usual way."""
+    assert crew.look(crew.of(crew.anton)).beard is None
+    for more in ({}, {"stranger": True}):
+        with pytest.raises(HeinzelError, match="It is so already"):
+            crew.tools(**more)("heinzel_change", name="Anton", look=look)
+    assert crew.helga("jobs").asks == []
+
+
+@pytest.mark.parametrize(
+    ("today", "wish", "says"),
+    [
+        ({"age": "old"}, {"hair": "white"}, "It is so already"),
+        ({"age": "baby"}, {"hair": "blond"}, "It is so already"),
+        ({"age": "baby"}, {"beard": "long"}, "A baby has no beard"),
+        ({"age": "baby"}, {"hat_kind": "straw"}, "A baby has no beard and no hat"),
+        ({"age": "baby"}, {"hat": "teal"}, "A baby has no beard and no hat"),
+        ({"hat_kind": "none"}, {"hat": "teal"}, "Without a hat on"),
+    ],
+)
+def test_what_nobody_could_see_is_no_card_and_is_said(crew, today, wish, says):  # noqa: F811
+    """Each of these was drawn the same before and after, and still asked for a yes."""
+    crew.tools()("heinzel_change", name="Anton", look=today)
+    before = crew.look(crew.of(crew.anton))
+    for more in ({}, {"stranger": True}):
+        with pytest.raises(HeinzelError, match=says):
+            crew.tools(**more)("heinzel_change", name="Anton", look=wish)
+    assert crew.helga("jobs").asks == []
+    assert crew.look(crew.of(crew.anton)) == before
+
+
+def test_the_hair_of_each_age_is_the_one_that_is_drawn():
+    drawing = (Path(__file__).parents[3] / "web/src/components/heinzel.ts").read_text(encoding="utf-8")
+    line = r'^  (\w+): \{(?: tip: [^,]+,)? hair: "(#\w+)", brow: "(#\w+)", light: "(#\w+)"'
+    drawn = [(name, colours) for name, *colours in re.findall(line, drawing, re.MULTILINE)]
+    ages = {name: colours for name, colours in drawn if name in {"baby", "young", "grown", "old"}}
+    assert len(ages) == 4
+    assert {
+        age: name for age, its in ages.items() for name, colours in drawn if name not in ages and colours == its
+    } == (_HAIRS)
+
+
+def test_the_part_that_can_be_seen_is_done_and_the_other_one_is_said(crew):  # noqa: F811
+    said = crew.tools()("heinzel_change", name="Anton", look={"age": "baby", "beard": "long"})
+    assert "A baby has no beard" in said
+    assert (crew.look(crew.of(crew.anton)).age, crew.look(crew.of(crew.anton)).beard) == ("baby", None)
+    said = crew.tools(stranger=True)("heinzel_change", name="Anton", look={"shirt": "blue", "hat": "teal"})
+    assert "stands on a card" in said
+    assert "A baby has no beard and no hat" in said
+    press(crew)
+    now = crew.look(crew.of(crew.anton))
+    assert (now.shirt, now.hat) == ("blue", None)
+    crew.tools()("heinzel_change", look={"hat_kind": "none"})
+    said = crew.tools()("heinzel_change", look={"hat": "teal"}, role="Be funny.")
+    assert "Without a hat on" in said
+    assert crew.helga("jobs").role == "Be funny."
+
+
+def test_a_hat_that_comes_with_its_colour_is_put_on(crew):  # noqa: F811
+    crew.tools()("heinzel_change", look={"hat_kind": "none"})
+    crew.tools()("heinzel_change", look={"hat_kind": "straw", "hat": "teal"})
+    assert (crew.look(crew.helga).hat_kind, crew.look(crew.helga).hat) == ("straw", "teal")
+
+
+def test_a_beard_is_measured_by_the_age_that_is_wished_with_it(crew):  # noqa: F811
+    """An old one has a long beard where nobody chose: a short one is something else, though a grown one has it."""
+    crew.tools()("heinzel_change", name="Anton", look={"age": "old", "beard": "short"})
+    now = crew.look(crew.of(crew.anton))
+    assert (now.age, now.beard) == ("old", "short")
+
+
+def test_the_same_things_in_another_order_are_no_card(crew):  # noqa: F811
+    crew.tools()("heinzel_change", look={"accessories": ["scarf", "glasses"]})
+    with pytest.raises(HeinzelError, match="It is so already"):
+        crew.tools(stranger=True)("heinzel_change", look={"accessories": ["glasses", "scarf"]})
+    assert crew.helga("jobs").asks == []
+
+
 def test_where_a_theme_draws_the_hat_a_red_one_is_new(crew, monkeypatch):  # noqa: F811
     winter = SimpleNamespace(theme=SimpleNamespace(heinzel=object()))
     lets = type(crew.helga.kernel).lets
@@ -89,6 +176,84 @@ def test_a_second_wish_joins_the_card_that_waits(crew):  # noqa: F811
     now = crew.look(crew.helga)
     assert (now.hat, now.shirt) == ("teal", "blue")
     assert "Hella" in crew.everybody()
+
+
+@pytest.mark.parametrize(
+    ("today", "first", "then", "put_on"),
+    [
+        ({"age": "baby"}, {"age": "grown"}, {"hat_kind": "straw"}, {"age": "grown", "hat_kind": "straw"}),
+        ({"age": "baby"}, {"age": "grown"}, {"beard": "long"}, {"age": "grown", "beard": "long"}),
+        ({"hat_kind": "none"}, {"hat_kind": "straw"}, {"hat": "teal"}, {"hat_kind": "straw", "hat": "teal"}),
+        ({"age": "old"}, {"age": "grown"}, {"hair": "white"}, {"age": "grown", "hair": "white"}),
+        ({}, {"age": "old"}, {"beard": "short"}, {"age": "old", "beard": "short"}),
+        ({}, {"shirt": "blue", "hat": "teal"}, {"hat": "red"}, {"shirt": "blue"}),
+    ],
+)
+def test_a_second_wish_is_measured_with_the_card_that_waits(crew, today, first, then, put_on):  # noqa: F811
+    """A straw hat for a baby that the card makes grown was dropped, and hz still said it stands on the card."""
+    if today:  # he is grown without anybody choosing it
+        crew.tools()("heinzel_change", name="Anton", look=today)
+    before = crew.look(crew.of(crew.anton))
+    tools = crew.tools(stranger=True)
+    tools("heinzel_change", name="Anton", look=first)
+    said = tools("heinzel_change", name="Anton", look=then)
+    assert "stands on a card" in said
+    assert "A baby has no" not in said
+    assert "Without a hat" not in said
+    press(crew)
+    assert crew.look(crew.of(crew.anton)) == before.model_copy(update=put_on)
+
+
+@pytest.mark.parametrize(
+    ("first", "then"),
+    [
+        ({"hat_kind": "straw"}, {"hat_kind": "pointed"}),
+        ({"hat": "teal"}, {"hat": "red"}),
+        ({"shirt": "blue"}, {"shirt": "green"}),
+        ({"age": "old"}, {"age": "grown"}),
+    ],
+)
+def test_a_second_wish_that_ends_where_it_is_today_takes_the_card_away(crew, first, then):  # noqa: F811
+    """The card went on asking for the straw hat after the person wanted the pointed one again."""
+    anton = crew.of(crew.anton)
+    before = crew.look(anton)
+    tools = crew.tools(stranger=True)
+    tools("heinzel_change", name="Anton", look=first)
+    [old] = crew.helga("jobs").asks
+    said = tools("heinzel_change", name="Anton", look=then)
+    assert "the card that waited is gone" in said
+    assert "stands on a card" not in said
+    assert crew.helga("jobs").asks == []
+    with pytest.raises(HeinzelError, match="not open any more"):
+        crew.helga("answer-ask", ask_id=old.ask_id, digest=old.digest, yes=True)
+    assert crew.look(anton) == before
+    with crew.helga.user.local("cli"):
+        events = crew.helga.crud.repository.control_read(crew.helga.session).events
+    assert [each for each in _answers(events) if each.kind == "turned-down"] == []  # nobody said no to it
+    assert pressed(events, [old.ask_id]) == {}
+    tools("heinzel_change", name="Anton", look=first)
+    assert len(crew.helga("jobs").asks) == 1
+
+
+def test_what_else_stands_on_the_card_stays_when_the_look_is_taken_back(crew):  # noqa: F811
+    tools = crew.tools(stranger=True)
+    tools("heinzel_change", name="Anton", look={"hat": "teal"}, new_name="Tick")
+    said = tools("heinzel_change", name="Anton", look={"hat": "red"})
+    assert "stands on a card" in said
+    before = crew.look(crew.of(crew.anton))
+    ask = press(crew)
+    assert (ask.other.itself.name, ask.other.itself.look) == ("Tick", None)
+    assert crew.look(crew.of(crew.anton)) == before
+
+
+def test_a_wish_that_takes_the_card_away_does_not_hold_back_a_new_job(crew):  # noqa: F811
+    tools = crew.tools(stranger=True)
+    tools("heinzel_change", look={"hat_kind": "straw"})
+    said = tools("heinzel_change", look={"hat_kind": "pointed"}, job_is="new", at=["18:00"], **LIFT)
+    assert "stands on a card" in said
+    assert "the card that waited is gone" in said
+    [ask] = crew.helga("jobs").asks
+    assert ask.other.job_is == "new"
 
 
 def test_what_the_person_changed_meanwhile_stays_and_makes_the_card_another_one(crew):  # noqa: F811

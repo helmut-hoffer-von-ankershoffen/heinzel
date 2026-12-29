@@ -87,7 +87,14 @@ from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._job_tools import job_id_for
 from heinzel.modules.heinzel._move_tool import MOVE, Where, goes, move, move_schemas
 from heinzel.modules.heinzel._new_look import HATS, SHIRTS
-from heinzel.modules.heinzel._new_self import SO_ALREADY, SoAlreadyError, ask_itself, ask_job
+from heinzel.modules.heinzel._new_self import (
+    NO_CARD_NOW,
+    SO_ALREADY,
+    SoAlreadyError,
+    ask_itself,
+    ask_job,
+    wished_by_now,
+)
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NoteTools, or_none
 from heinzel.modules.heinzel._plain_order import PlainOrder
@@ -416,9 +423,10 @@ class CrewTools(NoteTools):
             if self._at_once():
                 return self._now(self._session, now, wish, about_job, words=False)
             return self._itself_on_a_card(wish.model_copy(update={"role": None}), about_job)
-        except SoAlreadyError:
+        except SoAlreadyError as exc:
             if wish.role or ((about_job or wish.state) and wish.job_is is None):
-                return "How you look and what you are called is so already."
+                unseen = str(exc) != SO_ALREADY
+                return f"{exc}." if unseen else "How you look and what you are called is so already."
             raise
 
     def _change_other_now(self, wish: Wish, about_job: dict[str, JsonValue]) -> str:
@@ -454,7 +462,7 @@ class CrewTools(NoteTools):
             else Author(why=wish.why, said_to=(self._session, self._turn or ""))
         )
         wears = before.profile.appearance
-        look = self._crew.dressed(wears, wish.look)
+        look, unseen = self._crew.dressed(wears, wish.look), self._crew.left_out(wears, wish.look)
         if wish.new_name and plain(wish.new_name) != plain(before.profile.name):
             self._crew.refuse_taken(wish.new_name, but=session)
         new = self._new_job(before, about_job) if wish.job_is == "new" else None
@@ -472,7 +480,7 @@ class CrewTools(NoteTools):
             self._journal.change(session, gone, REMOVED, author)
         for job, (fields, paused) in changes.items():
             self._journal.update(session, job, fields, author, paused=paused, until=until)
-        return self._done(session, before, "changed", words=words, look=wish.look is not None)
+        return self._done(session, before, "changed", words=words, look=wish.look is not None, unseen=unseen)
 
     def _new_job(self, now: Stand, said: "Mapping[str, JsonValue]") -> HeinzelJob:
         """One more job for one that is there.
@@ -514,7 +522,9 @@ class CrewTools(NoteTools):
             found[job.job.job_id] = (fields, paused)
         return found
 
-    def _done(self, session: str, before: Stand, did: Did, *, words: bool = True, look: bool = False) -> str:
+    def _done(  # noqa: PLR0913 - whose change it is, and what to say of it
+        self, session: str, before: Stand, did: Did, *, words: bool = True, look: bool = False, unseen: str = ""
+    ) -> str:
         """Note what was done, keep hz's lines for the end of the answer, and say it to the model.
 
         Raises:
@@ -527,7 +537,7 @@ class CrewTools(NoteTools):
         else:
             told.lines = lines(told.before, now, language, words=words)
         if now == before:
-            raise SoAlreadyError(SO_ALREADY)
+            raise SoAlreadyError(unseen or SO_ALREADY)
         if session != self._session:
             self._crew.note(self._turn, session, did)
         self.recorded["heinzel:change"] = "heinzel:changed"
@@ -538,7 +548,7 @@ class CrewTools(NoteTools):
         left = (
             "If they wished for something nobody can wear, say in one short sentence what is missing. " if look else ""
         )
-        return f"Done, and it counts at once. {said} {left}{SAID}"
+        return f"Done, and it counts at once. {said} {f'{unseen}. ' if unseen else ''}{left}{SAID}"
 
     def _on_a_card(self, wish: Wish, about_job: dict[str, JsonValue]) -> str:
         """The change of another one as a card, for this turn holds words that may not be the person's.
@@ -580,23 +590,28 @@ class CrewTools(NoteTools):
         )
         if wish.new_name and plain(wish.new_name) != plain(stand.profile.name):
             self._crew.refuse_taken(wish.new_name, but=one.session)
-        asks = list["HeinzelAsk"]()
+        asks, wears = list["HeinzelAsk | None"](), stand.profile.appearance
+        look = wished_by_now(self._journal, self._session, one.session, wish.look)
+        unseen = self._crew.left_out(wears, look)
         if wish.new_name or wish.look or wish.role:
             about = ask_itself(
                 self._journal,
                 self._session,
                 one,
                 name=wish.new_name,
-                look=self._crew.new_in(stand.profile.appearance, wish.look),
+                look=self._crew.new_in(wears, look),
                 role=wish.role,
                 after_reading=stranger,
+                unseen=unseen,
             )
             asks.append(about)
         if job is not None:
             asks.append(ask_job(self._journal, self._session, one, job, after_reading=stranger))
         name = self._name() if itself else wish.name
-        will_be = " and ".join(would(name, ask, ask.other) for ask in asks if ask.other is not None)
-        return f"The change stands on a card right below your answer. {one_press(will_be)}"
+        will_be = " and ".join(would(name, ask, ask.other) for ask in asks if ask is not None and ask.other is not None)
+        said = [f"The change stands on a card right below your answer. {one_press(will_be)}"] if will_be else []
+        said += [f"{NO_CARD_NOW}."] if None in asks else []
+        return " ".join([*said, *([f"{unseen}."] if unseen else [])])
 
     # Undo -------------------------------------------------------------------------------------------------------------
 

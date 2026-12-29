@@ -5,6 +5,10 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._own_sums",
+]
+
 import csv
 import io
 import re
@@ -15,6 +19,7 @@ from decimal import Decimal
 from typing import Final
 
 from heinzel import HeinzelError, clean_text
+from heinzel.modules.heinzel._own_sums import own_total, totals_said
 
 ROOM: Final = 12_000
 """The most characters of one answer to a model."""
@@ -164,11 +169,15 @@ def _amounts(cells: Sequence[str]) -> list[Decimal] | None:
 def sums(table: Table, rows: Sequence[list[str]]) -> str:
     """What each column of numbers comes to in `rows`, in a sentence of hz's; empty if there is none."""
     said = list[str]()
+    rows = [row for row in rows if not own_total(row)]
     for at, name in enumerate(table.head):
         numbers = _amounts([row[at] for row in rows if at < len(row) and row[at]])
         if numbers and len(numbers) > 1:
             said.append(f"{name[:_CELL]} {sum(numbers)} (from {min(numbers)} to {max(numbers)})")
-    return f"hz added up all {len(rows):,} of these rows, also those not shown here: {'; '.join(said)}." if said else ""
+    if not said:
+        return ""
+    own = totals_said(table.rows)
+    return f"hz added up all {len(rows):,} of these rows, also those not shown here: {'; '.join(said)}.{own}"
 
 
 def with_words(table: Table, words: Sequence[str]) -> list[tuple[int, list[str]]]:
