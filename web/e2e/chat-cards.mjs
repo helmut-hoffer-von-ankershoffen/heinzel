@@ -533,6 +533,7 @@ function answersOf(state) {
     asks: state.asks ?? [],
     search: state.search ?? null,
   };
+  const told = messages.length;
   const presses = [];
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
   const session = () => ({
@@ -544,7 +545,8 @@ function answersOf(state) {
     profile_revision: 1,
     contract_version: null,
     state: "awake",
-    last_seq: messages.length,
+    // Going back is one more line in the record: its number only ever grows, though messages are away.
+    last_seq: told + (now.rewound ? 1 : 0),
     messages,
     pending_actions: [],
     questions: [],
