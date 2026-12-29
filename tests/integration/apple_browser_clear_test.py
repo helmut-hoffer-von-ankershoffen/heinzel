@@ -45,6 +45,7 @@ def browser_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
                     "BrowserIdentity",
                     "DefaultBrowser",
                     "IntegratedBrowser",
+                    "BrowserAgentCommands",
                 )
             ),
             str(ROOT / "tests/fixtures/apple-browser-clear.swift"),
