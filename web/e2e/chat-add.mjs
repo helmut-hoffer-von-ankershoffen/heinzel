@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
+import { endsMoving, foundAtRest } from "./at-rest.mjs";
 import { scaled } from "./timing.mjs";
 import { journeyServer } from "./vite-server.mjs";
 
@@ -459,21 +460,14 @@ async function walk(options) {
     ].every(([over, down]) => button.contains(document.elementFromPoint(over, down)));
   };
   const sound = async (state) => {
-    await page.evaluate(() =>
-      Promise.all(
-        document
-          .getAnimations()
-          .filter((one) => one.effect.getTiming().iterations !== Infinity)
-          .map((one) => one.finished.catch(() => null)),
-      ),
-    );
+    await endsMoving(page);
     shot += 1;
     if (pictures)
       await page.screenshot({
         path: `${pictures}/${String(shot).padStart(2, "0")}-${state}-${engine}-${width}-${mode}.png`,
       });
     await page.evaluate(axe);
-    const violations = await page.evaluate(async () => {
+    const violations = await foundAtRest(page, async () => {
       const found = await window.axe.run(document.body, {
         runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
       });

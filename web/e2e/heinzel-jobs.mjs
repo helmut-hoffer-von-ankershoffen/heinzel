@@ -759,6 +759,7 @@ async function day(options) {
   await press(ask.getByRole("button", { name: "Allow" }));
   await chat.getByText("Saved: it may use this in its jobs.").waitFor();
   await press(chat.getByRole("button", { name: "Close the chat" }));
+  await chat.waitFor({ state: "detached" });
   await may.getByRole("button", { name: "Take back: Reads your calendars" }).waitFor();
   assert.deepEqual(hz.presses, [{ session_id: pip, ask_id: "ask-c", digest: digest("c"), yes: true }]);
   await sound("may-yes", may);
@@ -1079,11 +1080,13 @@ async function place(options) {
   await sound("look", ask);
   await press(ask.getByRole("button", { name: "Allow" }));
   await press(chat.getByRole("button", { name: "Close the chat" }));
+  await chat.waitFor({ state: "detached" });
   await may.getByRole("button", { name: /^Take back: Looks things up in Town Library/ }).waitFor();
   await press(may.getByRole("button", { name: "Let it prepare changes in Town Library" }));
   await says(ask, ["Looks things up in Town Library and prepares changes there. Each change waits for your press"]);
   await press(ask.getByRole("button", { name: "Allow" }));
   await press(chat.getByRole("button", { name: "Close the chat" }));
+  await chat.waitFor({ state: "detached" });
   await may.getByText(/prepares changes there/).waitFor();
   await sound("changes", may);
   assert.equal(hz.now.access.may.length, 2, "one entry for each thing it may use");
