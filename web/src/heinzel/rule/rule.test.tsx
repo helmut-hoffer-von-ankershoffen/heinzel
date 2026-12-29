@@ -15,7 +15,7 @@ import type { TaskRule } from "./queries";
 import { entryName, linesOf, lineWords, type Rule, turned } from "./words";
 
 const EN = "when it is below 0 °C at home (until above 2 °C), and also you are not at work";
-const DE = "wenn es zuhause unter 0 °C (bis über 2 °C) ist, und außerdem du nicht bei der Arbeit bist";
+const DE = "wenn es zuhause unter 0 °C (bis über 2 °C) ist und du nicht bei der Arbeit bist";
 const rule = {
   when: {},
   wake: "true",

@@ -56,8 +56,8 @@ def _sentence(rule: Rule, names: Mapping[str, str], language: Language) -> str:
     if language == "de":
         return {
             "true": f"wenn {said}",
-            "false": f"wenn nicht mehr gilt: {said}",
-            "both": f"jedes Mal, wenn das beginnt oder endet: {said}",
+            "false": f"wenn nicht mehr gilt, dass {said}",
+            "both": f"jedes Mal, wenn es beginnt oder endet, dass {said}",
         }[rule.wake]
     return {
         "true": f"when {said}",
@@ -77,7 +77,7 @@ def _said(part: Part, names: Mapping[str, str], language: Language, *, top: bool
         return {"en": f"it is not so that ({said})", "de": f"nicht gilt, dass ({said})"}[language]
     parts = [_said(each, names, language) for each in part.parts]
     if part.how == "all":
-        joint = {"en": ", and also ", "de": ", und außerdem "}[language]
+        joint = {"en": ", and also ", "de": " und "}[language]
         said = joint.join(parts)
         return said if top else f"({said})"
     first, more = {"en": ("either ", " or "), "de": ("", " oder ")}[language]

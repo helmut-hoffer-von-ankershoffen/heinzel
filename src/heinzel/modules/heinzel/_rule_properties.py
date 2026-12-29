@@ -197,7 +197,7 @@ class WeatherKind(_Placed):
         if each.way == "is_not":
             return {
                 "en": f"it is not so {place} that {_listed(words, language)}",
-                "de": f"nicht so ist, dass es {place} {_listed(words, language)}",
+                "de": f"es nicht so ist, dass es {place} {_listed(words, language)}",
             }[language]
         if language == "de":
             return f"es {place} {_listed(words, language)}"

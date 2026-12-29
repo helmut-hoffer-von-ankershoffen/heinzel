@@ -193,19 +193,13 @@ GARDEN = many(
                 "when it is not so that (either you are at home or you are at work), and also it rains or it "
                 "snows where you are"
             ),
-            (
-                "wenn nicht gilt, dass (du zuhause bist oder du bei der Arbeit bist), und außerdem es bei dir regnet "
-                "oder schneit"
-            ),
+            ("wenn nicht gilt, dass (du zuhause bist oder du bei der Arbeit bist) und es bei dir regnet oder schneit"),
         ),
         (
             EVENING,
             "true",
             "when you are not at home, and also it is from 20:00 on, and also it is a weekday (Monday to Friday)",
-            (
-                "wenn du nicht zuhause bist, und außerdem es ab 20:00 Uhr ist, und außerdem es ein Werktag "
-                "(Montag bis Freitag) ist"
-            ),
+            ("wenn du nicht zuhause bist und es ab 20:00 Uhr ist und es ein Werktag (Montag bis Freitag) ist"),
         ),
         (
             GARDEN,
@@ -216,9 +210,8 @@ GARDEN = many(
                 "“Garden” that it rains"
             ),
             (
-                "jedes Mal, wenn das beginnt oder endet: es bei „Garden“ über 28 °C (bis unter 25 °C) ist, und "
-                "außerdem nicht "
-                "so ist, dass es bei „Garden“ regnet"
+                "jedes Mal, wenn es beginnt oder endet, dass es bei „Garden“ über 28 °C (bis unter 25 °C) ist und es "
+                "nicht so ist, dass es bei „Garden“ regnet"
             ),
         ),
         (
@@ -229,7 +222,7 @@ GARDEN = many(
                 "Mac has no network)"
             ),
             (
-                "wenn nicht mehr gilt: dein Mac auf Akku läuft oder (dein Mac viel zu tun hat, und außerdem dein Mac "
+                "wenn nicht mehr gilt, dass dein Mac auf Akku läuft oder (dein Mac viel zu tun hat und dein Mac "
                 "kein Netz hat)"
             ),
         ),

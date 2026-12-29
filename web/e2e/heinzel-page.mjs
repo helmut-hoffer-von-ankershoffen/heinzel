@@ -124,7 +124,7 @@ async function states(options) {
     rules: [
       "Warn me about frost",
       "When either it is below 0 °C at home (until above 2 °C) or it is below 0 °C at work (until above 2 °C)",
-      "Sagt dir, ob der Garten dich braucht, jedes Mal, wenn das beginnt oder endet:",
+      "Sagt dir, ob der Garten dich braucht, jedes Mal, wenn es beginnt oder endet, dass",
       "Helmi asks you something",
     ],
     runs: ["Inside Helmi", "At work", "Count the words in all notes", "Clean up the shopping list"],
