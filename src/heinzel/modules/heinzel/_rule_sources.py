@@ -72,6 +72,8 @@ class Value:
     """Whether somebody else may have written it: it then stands in a frame, and marks the run it wakes."""
     shown: str = ""
     """How a person reads it, where that is not plainly the value."""
+    anew: str = ""
+    """Another word here than last time: nobody did anything, hz only learned how it is. That wakes nobody."""
 
 
 @dataclass(frozen=True, slots=True)

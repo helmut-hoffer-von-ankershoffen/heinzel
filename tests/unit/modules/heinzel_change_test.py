@@ -477,6 +477,7 @@ def test_every_field_of_a_job_is_kept_as_a_change():
     """A new field of a job must have its words here, or a change of it would be done and never shown."""
     shown = set(get_args(What)) - {"role", "name", "look", "state", "model", "effort"}
     shown -= {"called", "shows", "place", "size", "order", "every", "native"}  # of a widget (ADR 0238)
+    shown -= {"reach", "where"}  # of a place (ADR 0264)
     assert shown == set(HeinzelJob.model_fields) - {"job_id"}
 
 

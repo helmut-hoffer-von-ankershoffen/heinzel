@@ -26,8 +26,9 @@ from heinzel.modules.heinzel._own_models import OwnPause, OwnWhen
 from heinzel.modules.heinzel._own_times import moment_of, pause_of, when_of
 from heinzel.modules.heinzel._own_tools import moment
 from heinzel.modules.heinzel._said_changes import day_or_time, soon
+from heinzel.modules.heinzel._sun import sun_times, sun_words
 from heinzel.modules.heinzel._transcript_tools import _moment
-from heinzel.modules.heinzel._turn_talk import moment_said
+from heinzel.modules.heinzel._turn_talk import line, moment_said
 from heinzel.modules.heinzel._two_places import (
     answering,
     by_whose_clock,
@@ -37,6 +38,7 @@ from heinzel.modules.heinzel._two_places import (
     places_line,
     said_at,
     with_line,
+    without_line,
     workspace_town,
 )
 from heinzel.modules.system.place import PlaceService
@@ -49,7 +51,7 @@ LISBON, MADRID, BERLIN = ZoneInfo("Europe/Lisbon"), ZoneInfo("Europe/Madrid"), Z
 
 
 def place(town: str, country: str, **more: object) -> Place:
-    return Place(town=town, country=country, latitude=0, longitude=0, at=NOW, **more)
+    return Place(town=town, country=country, at=NOW, **{"latitude": 0, "longitude": 0, **more})
 
 
 HER = place("Lisbon", "Portugal", on="an iPhone")
@@ -154,12 +156,103 @@ def test_what_the_ai_hears_word_for_word(both: BothPlaces, yours: ZoneInfo, mine
     assert line_of(both, NOW.astimezone(yours), NOW.astimezone(mine)) == line
 
 
+AT_LISBON = HER.model_copy(update={"latitude": 38.72, "longitude": -9.14})
+AT_PORTO = place("Porto", "Portugal", latitude=41.15, longitude=-8.61)
+HERS = " YOUR PERSON's sun: day now; first light 07:24, sunrise 07:54, sunset 17:23, last light 17:52."
+MY = " YOUR sun: day now; first light 07:28, sunrise 07:59, sunset 17:13, last light 17:44."
+
+
+def sun_placed(both: BothPlaces, yours: ZoneInfo = LISBON, mine: ZoneInfo = LISBON, *, at: datetime) -> str:
+    """What the line tells of the sun at a moment."""
+
+    class Then(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_two_places, "datetime", Then)
+        line = places_line(desk(Known(yours, mine, both)))
+    plain = line_of(both, at.astimezone(yours), at.astimezone(mine))
+    assert line.startswith(plain)
+    return line.removeprefix(plain)
+
+
+NOON = datetime(2026, 12, 28, 12, tzinfo=UTC)
+
+
+def test_two_places_have_each_its_sun() -> None:
+    assert sun_placed(BothPlaces(person=AT_LISBON, workspace=AT_PORTO), at=NOON) == HERS + MY
+
+
+def test_one_place_has_one_sun_on_the_persons_clock() -> None:
+    both = BothPlaces(person=AT_LISBON, workspace=AT_LISBON, together=True)
+    one = " Sun there: day now; first light 07:24, sunrise 07:54, sunset 17:23, last light 17:52."
+    assert sun_placed(both, at=NOON) == one
+    apart = sun_placed(both, LISBON, MADRID, at=NOON)
+    assert apart == one.replace("there:", "there, by their clock:")
+
+
+@pytest.mark.parametrize(
+    ("clock", "phase"),
+    [("07:00", "night"), ("07:40", "dawn"), ("08:00", "day"), ("17:40", "dusk"), ("18:00", "night")],
+)
+def test_whether_it_is_night_dawn_day_or_dusk_there(clock: str, phase: str) -> None:
+    at = datetime.fromisoformat(f"2026-12-28T{clock}+00:00")
+    assert sun_placed(BothPlaces(person=AT_LISBON), at=at).startswith(f" YOUR PERSON's sun: {phase} now; ")
+
+
+def test_each_place_has_the_date_of_its_own_clock() -> None:
+    late = datetime(2027, 6, 21, 23, 30, tzinfo=UTC)  # the 22nd already on a clock in Tokyo
+    words = sun_placed(BothPlaces(person=AT_LISBON, workspace=AT_PORTO), LISBON, ZoneInfo("Asia/Tokyo"), at=late)
+    hers = sun_words(38.72, -9.14, late.astimezone(LISBON))
+    mine = sun_words(41.15, -8.61, late.astimezone(ZoneInfo("Asia/Tokyo")))
+    assert words == f" YOUR PERSON's sun: {hers}. YOUR sun: {mine}."
+    assert late.astimezone(ZoneInfo("Asia/Tokyo")).day == 22
+    assert sun_times(41.15, -8.61, late.astimezone(ZoneInfo("Asia/Tokyo"))).sunrise.day == 22
+
+
+@pytest.mark.parametrize(
+    "both",
+    [
+        BothPlaces(why="location is off on this iPhone"),
+        BothPlaces(last=AT_LISBON.model_copy(update={"age": "last"})),
+        BothPlaces(
+            person=AT_LISBON.model_copy(update={"age": "last"}),
+            workspace=AT_LISBON.model_copy(update={"age": "last"}),
+            together=True,
+        ),
+    ],
+)
+def test_no_sun_for_a_place_that_is_only_the_last_one_known_or_none(both: BothPlaces) -> None:
+    assert sun_placed(both, at=NOON) == ""
+
+
+def test_the_workspaces_sun_stands_when_the_persons_place_is_not_known() -> None:
+    both = BothPlaces(last=AT_LISBON.model_copy(update={"age": "last"}), workspace=AT_PORTO)
+    assert sun_placed(both, at=NOON) == MY
+
+
+@pytest.mark.parametrize("towns", [True, False])
+def test_an_outside_agent_hears_no_sun(towns: bool) -> None:
+    known = desk(Known(LISBON, LISBON, BothPlaces(workspace=AT_PORTO)))
+    assert "sunrise" in places_line(known)
+    with asking(Asker(outside=True)):
+        assert "sun" not in places_line(known, towns=towns)
+
+
+def test_a_program_that_is_no_heinzel_hears_no_sun(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_two_places, "caller_or_none", lambda: SimpleNamespace(agent=True, kind="agent"))
+    assert "sun" not in places_line(desk(Known(LISBON, LISBON, BothPlaces(workspace=AT_PORTO))))
+
+
 def test_a_helper_hears_the_clocks_and_no_town() -> None:
     known = desk(Known(LISBON, MADRID, BothPlaces(person=HER, workspace=MINE)))
     line = places_line(known, towns=False)
     assert line.startswith("Right now. YOUR PERSON's clock: ")
     assert "Lisbon" not in line
     assert "Madrid" not in line
+    assert "sun" not in line
     assert "Lisbon" in places_line(known)
     assert places_line(desk(Known(LISBON, LISBON)), towns=False).startswith("Right now. It is ")
 
@@ -357,3 +450,22 @@ def test_a_note_written_near_midnight_has_the_date_of_the_persons_day() -> None:
     with answering(desk(Known(LISBON, MADRID)), {}, NOW):
         assert day(late) == "2026-12-28"
     assert day(late) == "2026-12-29"
+
+
+def test_a_sun_that_fails_takes_neither_the_clock_nor_the_towns(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fails(*_args: object) -> str:
+        msg = "no sun"
+        raise ImportError(msg)
+
+    monkeypatch.setattr(_two_places, "sun_words", fails)
+    line = places_line(desk(Known(LISBON, LISBON, BothPlaces(workspace=AT_PORTO))))
+    assert "Porto" in line
+    assert "sun" not in line
+
+
+def test_what_is_kept_leaves_the_line_out_wherever_it_stands() -> None:
+    where = 'Right now. "here"'
+    note = line({"role": "system", "text": where})
+    kept = {"parts": [{"content": ["Do it.", note]}, {"content": f"a\n{note}\nb"}, {"content": with_line(where, "c")}]}
+    assert without_line(kept, where) == {"parts": [{"content": ["Do it."]}, {"content": "a\nb"}, {"content": "c"}]}
+    assert without_line(kept, "") == kept

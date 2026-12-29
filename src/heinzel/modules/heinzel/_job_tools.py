@@ -30,6 +30,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._other_models",
     "heinzel.modules.heinzel._own_tools",
+    "heinzel.modules.heinzel._place_tool",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._session_crud",
@@ -57,14 +58,7 @@ from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_day_tool import NEW_THINKING, THINKING, Day, DayTool, day_tool, named_fields
 from heinzel.modules.heinzel._job_fields import ChangedMeanwhileError, different
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
-from heinzel.modules.heinzel._job_models import (
-    Access,
-    HeinzelJob,
-    JobWhen,
-    NewHeinzel,
-    Tell,
-    Weekday,
-)
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, NewHeinzel, Tell, Weekday
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
 from heinzel.modules.heinzel._job_places import looked_up, places
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
@@ -92,6 +86,7 @@ from heinzel.modules.heinzel._one_day import ONE_DAY
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import MAX_ROLE, HeinzelRole, NewState
 from heinzel.modules.heinzel._own_tools import OwnTools
+from heinzel.modules.heinzel._place_tool import PlaceTool
 from heinzel.modules.heinzel._rule_wake import SAME_RULE, as_listed, rule_in
 from heinzel.modules.heinzel._said_changes import (
     SAID,
@@ -271,6 +266,10 @@ class JobTools:
         """Its name, and whether it has one job: read with a change, for the end of an answer must not fail on it."""
         self._cards = dict[str, str]()
         """The cards for a new Heinzel that this turn made, by its name."""
+        typed = lambda: bool(message) and self._may_ask()  # noqa: E731 - one line for both
+        self._places = PlaceTool(
+            crud, session, kernel, turn=turn, run=run, theirs=typed, heard=self._heard_a_stranger, words=message
+        )
         self._own = OwnTools(
             crud,
             session,
@@ -278,7 +277,7 @@ class JobTools:
             of=entry if run else None,
             turn=turn,
             heard=self._heard_a_stranger,
-            theirs=lambda: bool(message) and self._may_ask(),
+            theirs=typed,
             read=self._read,
             hears_all=hears_all,
             repeats=self.hears_a_stranger,
@@ -324,7 +323,7 @@ class JobTools:
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
         tell = frozenset({"job_tell"}) if self._notice is not None else frozenset[str]()
-        return self._own.names | self._artifacts.names | (tell if self._run else _IN_A_CHAT)
+        return self._own.names | self._artifacts.names | self._places.names | (tell if self._run else _IN_A_CHAT)
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
         """How the model sees them."""
@@ -443,6 +442,7 @@ class JobTools:
             ),
             *self._own.schemas(),
             *self._artifacts.schemas(),
+            *self._places.schemas(),
         ]
 
     def tools(self, call: "Callable[[str, dict[str, JsonValue]], str]") -> "list[Tool[Any]]":
@@ -512,7 +512,7 @@ class JobTools:
             case "heinzel_propose" | "heinzel_change" | "access_ask":
                 return self._put_on_a_card(name, arguments)
             case _:
-                its = next((each for each in (self._own, self._artifacts) if each.knows(name)), None)
+                its = next((each for each in (self._own, self._artifacts, self._places) if each.knows(name)), None)
                 return its.dispatch(name, arguments) if its is not None else self._listed()
 
     def _put_on_a_card(self, name: str, arguments: "dict[str, JsonValue]") -> str:

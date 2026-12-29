@@ -424,6 +424,15 @@ class Notifications:
         """Connect a background action under `scope`, there while `enabled` says; without `system.notify`, nothing."""
         del name, scope, run, enabled
 
+    def action_parent(self, device: str) -> str | None:
+        """The paired device behind one that signs actions, by its id for pushes; None without `system.notify`."""
+        del device
+        return None
+
+    def wake_apps(self) -> int:
+        """Wake the apps of the paired iPhones and iPads without a word, so that they ask hz anew; how many."""
+        return 0
+
     def has_device_action(self, name: str) -> bool:
         """Whether a background action `name` exists and is switched on (ADR 0181); without `system.notify`, no."""
         del name

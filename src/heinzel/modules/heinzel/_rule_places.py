@@ -14,12 +14,12 @@ __lazy_modules__ = [
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, override
+from typing import TYPE_CHECKING, Any, ClassVar, Final, override
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._rule_models import HERE, WORKSPACE, Comparison
 from heinzel.modules.heinzel._rule_sources import Language, Look, Source, Told, Value
-from heinzel.spec._named_places import NamedPlace, NamedPlaces
+from heinzel.spec._named_places import NamedPlace, NamedPlaces, Standing
 from heinzel.spec._place import from_outside
 
 if TYPE_CHECKING:
@@ -84,13 +84,16 @@ class _ByPlace(Source):
             raise HeinzelError(msg)
         return places, found
 
+    not_of: ClassVar[str]
+    """The crossings that are for the other source: a place has a band of its own, a distance names its lines."""
+
     def _crossed(self, look: Look, each: Comparison, after: datetime) -> list[tuple[Told, bool, float]]:
         places, place = self._where(look, each)
         wanted = lines(each, place)
         return [
             (Told(f"{each.at} {one.id}", one.at, Value(None), late=one.late), one.inside, one.km)
             for one in places.crossed(place.id, after)
-            if any(abs(one.km - line) < _BY_A_LINE for line in wanted)
+            if one.of != self.not_of and any(abs(one.km - line) < _BY_A_LINE for line in wanted)
         ]
 
 
@@ -99,6 +102,7 @@ class Near(_ByPlace):
 
     values = (True, False)
     ways = frozenset({"is", "is_not"})
+    not_of = "line"
 
     @override
     def agreed(self, look: Look, each: Comparison) -> Comparison:
@@ -116,12 +120,10 @@ class Near(_ByPlace):
     @override
     def now(self, look: Look, each: Comparison, keep: dict[str, Any]) -> Value:
         places, place = self._where(look, each)
-        stands = places.standing(place.id, place.km)
-        return (
-            Value(stands.inside, why=stands.why or "no device has told it yet")
-            if stands.inside is None
-            else Value(stands.inside)
-        )
+        stands = places.standing(place.id)
+        if stands.inside is None:
+            return Value(None, why=stands.why or "no device has told it yet", anew=_learned(stands))
+        return Value(stands.inside, anew=_learned(stands))
 
     @override
     def told(self, look: Look, each: Comparison, after: datetime) -> Sequence[Told]:
@@ -150,6 +152,7 @@ class Distance(_ByPlace):
     """How far the person is from a place, in kilometres."""
 
     ways = frozenset({"more", "less"})
+    not_of = "place"
 
     @override
     def agreed(self, look: Look, each: Comparison) -> Comparison:
@@ -173,12 +176,12 @@ class Distance(_ByPlace):
         places, place = self._where(look, each)
         stands = places.standing(place.id, float(each.value) if isinstance(each.value, int | float) else place.km)
         if stands.km is None:
-            return Value(None, why=stands.why or "no device has told it yet")
+            return Value(None, why=stands.why or "no device has told it yet", anew=_learned(stands))
         km = stands.km
         limit = each.value
         if stands.inside is not None and isinstance(limit, int | float) and stands.inside is not (km <= limit):
             km = _beyond(float(limit), inside=stands.inside)  # the line is exact, the rounded points are not
-        return Value(km, shown=f"{km:.1f} km")
+        return Value(km, shown=f"{km:.1f} km", anew=_learned(stands))
 
     @override
     def told(self, look: Look, each: Comparison, after: datetime) -> Sequence[Told]:
@@ -202,6 +205,10 @@ class Distance(_ByPlace):
             "de": f"du {'mehr' if far else 'weniger'} als {number} {_from(place)} weg bist "
             f"(bis {'unter' if far else 'über'} {until})",
         }[language]
+
+
+def _learned(stands: Standing) -> str:
+    return stands.anew.isoformat() if stands.anew is not None else ""
 
 
 def _from(place: str) -> str:

@@ -53,12 +53,12 @@ class Map(NamedPlaces):
     def all(self) -> list[NamedPlace]:
         return self.places
 
-    def standing(self, place: str, km: float) -> Standing:
+    def standing(self, place: str, km: float | None = None) -> Standing:
         if self.person is None:
             return Standing(why="no device tells where you are")
         its = next(each for each in self.places if each.id == place)
         far = kilometres((its.latitude, its.longitude), self.person)
-        return Standing(inside=far <= km, km=far)
+        return Standing(inside=far <= (its.km if km is None else km), km=far)
 
     def crossed(self, place: str, after: datetime) -> list[Crossed]:
         return [each for of, each in self.told if of == place and each.at > after]

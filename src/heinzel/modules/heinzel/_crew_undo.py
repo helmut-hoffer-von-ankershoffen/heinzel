@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._older_in_memory",
+    "heinzel.modules.heinzel._place_undo",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._turn_activity",
 ]
@@ -36,6 +37,7 @@ from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_words import change_line, undone_line
 from heinzel.modules.heinzel._job_records import ANSWERED, CREW, RETIRED
 from heinzel.modules.heinzel._older_in_memory import profile_of
+from heinzel.modules.heinzel._place_undo import remember
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
@@ -354,6 +356,7 @@ def take_back(  # noqa: PLR0913, PLR0917 - whose change, which one, what goes wi
     kernel: "Kernel | None", crud: "SessionCrud", session: str, change_id: str, also: list[str], by: "Author"
 ) -> None:
     """Undo one change. What may alert again by it waits for the person's press: nobody pressed Undo here."""
+    remember(kernel)
     Changes(crud, session).undo(change_id, also, by=by)
     if kernel is not None:
         brought_back(kernel, crud, session, pressed=False)

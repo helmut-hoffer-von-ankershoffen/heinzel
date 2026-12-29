@@ -5238,7 +5238,9 @@
               "size",
               "order",
               "every",
-              "native"
+              "native",
+              "reach",
+              "where"
             ],
             "title": "What",
             "type": "string"
@@ -22459,6 +22461,190 @@
           "end"
         ],
         "title": "MovedTo",
+        "type": "object"
+      },
+      "NamedPlaceView": {
+        "description": "One place the person named.",
+        "properties": {
+          "away": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How far you are from it, in kilometres, if that is known.",
+            "title": "Away"
+          },
+          "id": {
+            "description": "Stays the same when the place is called something else.",
+            "title": "Id",
+            "type": "string"
+          },
+          "km": {
+            "description": "How near counts as being there, in kilometres.",
+            "title": "Km",
+            "type": "number"
+          },
+          "name": {
+            "description": "What you call it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "near": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether you are there; none when it is not known.",
+            "title": "Near"
+          },
+          "rough": {
+            "description": "Whether it is only as exact as a town. Say it once more while you are there.",
+            "title": "Rough",
+            "type": "boolean"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when, where a device told that.",
+            "title": "Since"
+          },
+          "tasks": {
+            "description": "The tasks that need it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "where": {
+            "default": "",
+            "description": "The town it is in; empty when hz has no name for it.",
+            "title": "Where",
+            "type": "string"
+          },
+          "why": {
+            "default": "",
+            "description": "Why it is not known, in words.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "km",
+          "rough"
+        ],
+        "title": "NamedPlaceView",
+        "type": "object"
+      },
+      "NamedPlacesView": {
+        "description": "The places you named, and what tells when you come and go.",
+        "properties": {
+          "missing": {
+            "default": "",
+            "description": "What is missing, and what to press; empty when all is well.",
+            "title": "Missing",
+            "type": "string"
+          },
+          "on": {
+            "description": "Whether “Places you name” is switched on.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "places": {
+            "description": "Your places, in the order you named them.",
+            "items": {
+              "$ref": "#/components/schemas/NamedPlaceView"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "tells": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedTeller"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The device that tells now; none when none does."
+          },
+          "watched": {
+            "default": 0,
+            "description": "How many of them the device watches.",
+            "title": "Watched",
+            "type": "integer"
+          },
+          "wished": {
+            "default": 0,
+            "description": "How many circles your tasks need.",
+            "title": "Wished",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "on",
+          "places"
+        ],
+        "title": "NamedPlacesView",
+        "type": "object"
+      },
+      "NamedTeller": {
+        "description": "The device that tells now where you are.",
+        "properties": {
+          "heard": {
+            "description": "When it told something last.",
+            "format": "date-time",
+            "title": "Heard",
+            "type": "string"
+          },
+          "name": {
+            "description": "What kind of device it is.",
+            "title": "Name",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when it is the one that tells.",
+            "title": "Since"
+          },
+          "this": {
+            "description": "Whether it is the one you are on.",
+            "title": "This",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "this",
+          "heard"
+        ],
+        "title": "NamedTeller",
         "type": "object"
       },
       "Native": {
@@ -49368,6 +49554,48 @@
         "title": "system_notify_push_register_Input",
         "type": "object"
       },
+      "system_place_change_named_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "km": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How near counts as being there, 0.2 to 100 kilometres.",
+            "title": "Km"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What you call it from now on.",
+            "title": "Name"
+          },
+          "place": {
+            "description": "The place, by its name or its id.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place"
+        ],
+        "title": "system_place_change_named_Input",
+        "type": "object"
+      },
       "system_place_forget_Input": {
         "additionalProperties": false,
         "properties": {
@@ -49385,6 +49613,29 @@
           }
         },
         "title": "system_place_forget_Input",
+        "type": "object"
+      },
+      "system_place_forget_named_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "place": {
+            "description": "The place, by its name or its id.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Place",
+            "type": "string"
+          },
+          "sure": {
+            "default": false,
+            "description": "Also when tasks need it; that part is then not known.",
+            "title": "Sure",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "place"
+        ],
+        "title": "system_place_forget_named_Input",
         "type": "object"
       },
       "system_place_switch_Input": {
@@ -65149,6 +65400,48 @@
         ]
       }
     },
+    "/system/place/change-named": {
+      "post": {
+        "description": "Call a place you named something else, or change how near counts as being there.",
+        "operationId": "system_place_change_named",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_change_named_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedPlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call a place you named something else, or change how near counts as being there.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/place/forget": {
       "post": {
         "description": "Forget the place of a device, or of the workspace, at once.",
@@ -65186,6 +65479,70 @@
           }
         },
         "summary": "Forget the place of a device, or of the workspace, at once.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/forget-named": {
+      "post": {
+        "description": "Forget a place you named.",
+        "operationId": "system_place_forget_named",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_forget_named_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedPlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget a place you named.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/named": {
+      "get": {
+        "description": "List the places you named, whether you are there, and which device tells it.",
+        "operationId": "system_place_named",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedPlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the places you named, whether you are there, and which device tells it.",
         "tags": [
           "system"
         ]

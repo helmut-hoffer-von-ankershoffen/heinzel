@@ -165,6 +165,19 @@ class DeviceActionPort(Notifications):
         """Connect the background action `name`: `run` gets the verified device's id and the signed body."""
         self.actions.add(name, scope, run, enabled)
 
+    def action_parent(self, device: str) -> str | None:
+        """The paired device behind one that signs actions, by its id for pushes."""
+        found = self.pusher.action_device(device)
+        return found.parent if found is not None else None
+
+    def wake_apps(self) -> int:
+        """Wake the apps of the paired iPhones and iPads without a word, so that they ask hz anew; how many."""
+        try:
+            return self.pusher.wake_phones(self._clock()) if self.push_feature() and self.pusher.on() else 0
+        except Exception as exc:  # noqa: BLE001 - isolation boundary: the app asks by itself the next time it runs
+            log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
+            return 0
+
     def has_device_action(self, name: str) -> bool:
         """Whether the background action `name` exists and is on (ADR 0181)."""
         return self.actions.has(name)

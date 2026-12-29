@@ -1,11 +1,14 @@
 """What a Heinzel hears of the two places and the two clocks, and on whose clock a time is (ADR 0251).
 
 The line goes out with one question and is kept nowhere: what stands beside a message stays in the talk for good
-(`_beside`), and hz keeps no record of where a person was. So the message holds only the device and the minutes of its
-clock. Times are worked out here, never by the AI.
+(`_beside`), the copy of a turn that may be taken up again leaves the line out (`without_line`), and hz keeps no record
+of where a person was. So the message holds only the device and the minutes of its clock. Times are worked out here,
+never by the AI.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
+
+__lazy_modules__ = ["heinzel.modules.heinzel._sun"]
 
 import contextlib
 import logging
@@ -15,11 +18,15 @@ from datetime import UTC, datetime, tzinfo
 from typing import TYPE_CHECKING, Any, Final
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._sun import sun_words
+from heinzel.services.ai._callers import caller_or_none
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
-from heinzel.spec._place import BothPlaces, Place, Places, asker_of, asking, fixed, minutes_of, who_asks
+from heinzel.spec._place import BothPlaces, Place, Places, asker_of, asking, fixed, from_outside, minutes_of, who_asks
 
 if TYPE_CHECKING:
+    from pydantic import JsonValue
+
     from heinzel import Kernel
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._turn_talk import Prompt
@@ -79,11 +86,11 @@ def led_from_outside(crud: "SessionCrud", session: str, turn: str) -> bool:
     runs = (e.data.get("job_id") for e in events if e.kind == STARTED and interactive_turn_id(e.key or "") == turn)
     if any(set_from_outside(crud, session, str(job)) for job in runs):
         return True
-    asked = [e.data.get("message_id") for e in events if e.kind == "interactive.started" and e.key == turn]
+    asked = {str(e.data.get("message_id")) for e in events if e.kind == "interactive.started" and e.key == turn}
     return any(
         asker_of(e.data, e.ts).outside
         for e in events
-        if e.kind == "message.accepted" and e.data.get("message_id") in asked
+        if e.kind == "message.accepted" and str(e.data.get("message_id")) in asked
     )
 
 
@@ -97,7 +104,8 @@ def set_from_outside(crud: "SessionCrud", session: str, job_id: str) -> bool:
     except HeinzelError:
         return True  # nobody can tell now, and the run says itself what is wrong
     return any(
-        event.data.get("outside") is True and job_id in map(event.data.get, ("job_id", "entry_id")) for event in events
+        event.data.get("outside") is True and job_id in (event.data.get("job_id"), event.data.get("entry_id"))
+        for event in events
     )
 
 
@@ -204,7 +212,13 @@ def places_line(kernel: "Kernel | None", *, towns: bool = True, job: bool = Fals
     try:
         now = datetime.now(UTC)
         yours, mine = now.astimezone(places.person_clock()), now.astimezone(places.workspace_clock())
-        return line_of(places.both(), yours, mine) if towns else _clocks_only(yours, mine)
+        if not towns:
+            return _clocks_only(yours, mine)
+        both = places.both()
+        from heinzel.modules.heinzel._place_line import named_line  # noqa: PLC0415 - it needs this file itself
+
+        # Sunrise times give away where somebody is: an agent that is no Heinzel hears none.
+        return line_of(both, yours, mine) + ("" if _for_outside() else named_line(kernel) + _suns(both, yours, mine))
     except Exception as exc:  # noqa: BLE001 - as above
         log_event(logger, "heinzel.places.unsaid", level=logging.WARNING, error=broke(exc))
         return ""
@@ -215,6 +229,55 @@ def with_line(where: str, said: "Prompt") -> "Prompt":
     if not where:
         return said
     return f"{where}\n{said}" if isinstance(said, str) else [where, *said]
+
+
+def without_line(kept: "JsonValue", where: str) -> "JsonValue":
+    """What is kept of a turn, without the line, as a note or in front of what was heard; a part left empty goes."""
+    from heinzel.modules.heinzel._turn_talk import line  # noqa: PLC0415 - it needs this file itself
+
+    if not where:
+        return kept
+    forms = (line({"role": "system", "text": where}), where)
+
+    def left(value: "JsonValue") -> "JsonValue":
+        if isinstance(value, dict):
+            return {key: left(each) for key, each in value.items()}
+        if isinstance(value, list):
+            return [after for each in value if (after := left(each)) != "" or each == ""]
+        if isinstance(value, str):
+            for form in forms:
+                value = value.replace(f"{form}\n", "").replace(f"\n{form}", "").replace(form, "")
+        return value
+
+    return left(kept)
+
+
+def _for_outside() -> bool:
+    """Whether what is heard now may reach an agent that is no Heinzel."""
+    caller = caller_or_none()
+    return from_outside() or (caller is not None and caller.agent and caller.kind != "heinzel")
+
+
+def _suns(both: BothPlaces, yours: datetime, mine: datetime) -> str:
+    """The sun where the person is and where the workspace is, each on its own clock; once where both are one.
+
+    Only for a place that is so now or was so earlier today: not for the last one known, and not for none.
+    """
+    person, workspace = (
+        place if place is not None and place.age != "last" else None for place in (both.person, both.workspace)
+    )
+    try:
+        if both.together and person is not None:
+            by = "" if yours.utcoffset() == mine.utcoffset() else ", by their clock"
+            return f" Sun there{by}: {sun_words(person.latitude, person.longitude, yours)}."
+        return "".join(
+            f" {whose} sun: {sun_words(place.latitude, place.longitude, now)}."
+            for whose, place, now in (("YOUR PERSON's", person, yours), ("YOUR", workspace, mine))
+            if place is not None
+        )
+    except Exception as exc:  # noqa: BLE001 - also a file that can't be loaded: the clocks and the towns still go out
+        log_event(logger, "heinzel.places.no_sun", level=logging.WARNING, error=broke(exc))
+        return ""
 
 
 def _time(at: datetime) -> str:
