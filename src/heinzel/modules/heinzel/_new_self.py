@@ -24,7 +24,7 @@ from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import PROFILE, Changes
 from heinzel.modules.heinzel._crew_words import look_words
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal, digest_of
-from heinzel.modules.heinzel._job_records import REMOVED
+from heinzel.modules.heinzel._job_records import ANSWERED, REMOVED, facts_of
 from heinzel.modules.heinzel._other_models import NewSelf, OtherHeinzel
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._session_bodies import immutable_body
@@ -40,6 +40,8 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._other_heinzels import Living
 
 SO_ALREADY = "It is so already, nothing is different. Say so"
+NO_CARD_NOW = "With that nothing is different from today any more, so the card that waited is gone. Say so"
+"""A later wish took back all that stood on the card."""
 
 
 class SoAlreadyError(HeinzelError):
@@ -50,14 +52,45 @@ def _alike(one: str, other: str) -> bool:
     return " ".join(one.split()).casefold() == " ".join(other.split()).casefold()
 
 
-def _worn(today: HeinzelAppearance, new: NewSelf | None) -> HeinzelAppearance:
-    """How it would look: today's look with the parts that `new` wants to be different."""
+def _wanted(new: NewSelf | None) -> "dict[str, JsonValue]":
+    """The parts of a look that `new` wants to be different."""
     if new is None or new.look is None or new.was_look is None:
-        return today
+        return {}
     was, wanted = new.was_look.model_dump(), new.look.model_dump()
     # A part that nobody chose is not in the dump, so what is taken off again is looked for on both sides.
-    parts = {part: wanted.get(part) for part in was | wanted if was.get(part) != wanted.get(part)}
-    return HeinzelAppearance.model_validate(today.model_dump() | parts)
+    return {part: wanted.get(part) for part in was | wanted if was.get(part) != wanted.get(part)}
+
+
+def _worn(today: HeinzelAppearance, new: NewSelf | None) -> HeinzelAppearance:
+    """How it would look: today's look with the parts that `new` wants to be different."""
+    return HeinzelAppearance.model_validate(today.model_dump() | _wanted(new))
+
+
+def _waiting(journal: JobJournal, session: str, about: str) -> "HeinzelAsk | None":
+    """The card in the chat of `session` that waits with another name, look or role of the one called `about`."""
+    asks = journal.standing(session).asks
+    return next((ask for ask in asks if ask.other and ask.other.session_id == about and ask.other.itself), None)
+
+
+def wished_by_now(
+    journal: JobJournal, session: str, about: str, look: "Mapping[str, JsonValue] | None"
+) -> "dict[str, JsonValue]":
+    """All that is wished of the look of `about`: what stands on the card that waits, and on top of it `look`.
+
+    It is measured against today as one wish. Alone, "a straw hat" for a baby is nothing; for one that a card makes
+    grown it is.
+    """
+    waits = _waiting(journal, session, about)
+    return _wanted(waits.other.itself if waits is not None and waits.other is not None else None) | dict(look or {})
+
+
+def _take_away(journal: JobJournal, session: str, ask_id: str) -> None:
+    """Close a card that would change nothing any more. Nobody said no to it, so the record says neither yes nor no."""
+    repository = journal.crud.repository
+    with repository.control_writer(session) as writer:
+        if ask_id in facts_of(repository.control_read(session).events).open:
+            who: dict[str, JsonValue] = {"owner": repository.principal_id, "origin": repository.authentication}
+            writer.append(ANSWERED, key=ask_id, data={"withdrawn": True, **who})
 
 
 def ask_itself(  # noqa: PLR0913 - who asks, whom it is about, and the three things that may be different
@@ -70,31 +103,28 @@ def ask_itself(  # noqa: PLR0913 - who asks, whom it is about, and the three thi
     role: str | None,
     after_reading: bool,
     unseen: str = "",
-) -> "HeinzelAsk":
-    """Put another name, look or role of `one` on a card in the chat of `session`.
+) -> "HeinzelAsk | None":
+    """Put another name, look or role of `one` on a card in the chat of `session`; None if that took a card away.
 
-    `unseen`: what of the wished look nobody could see, and why, to say when nothing else is left of the wish.
+    `look`: what of `wished_by_now` can be seen on it. `unseen`: what of it nobody could see, and why, to say when
+    nothing else is left of the wish.
 
     What a card about it already waits with comes along: "a red hat" and then "and a scarf" make one card with both.
 
     Raises:
         SoAlreadyError: If nothing would be different.
     """
-    waits = next(
-        (
-            ask
-            for ask in journal.standing(session).asks
-            if ask.other is not None and ask.other.session_id == one.session and ask.other.itself is not None
-        ),
-        None,
-    )
+    waits = _waiting(journal, session, one.session)
     begun = waits.other.itself if waits is not None and waits.other is not None else None
     today, now = one.profile.appearance, journal.role(one.session, one.events)
-    wears = HeinzelAppearance.model_validate(_worn(today, begun).model_dump() | dict(look))
+    wears = HeinzelAppearance.model_validate(today.model_dump() | dict(look))
     called = name or (begun.name if begun is not None else None)
     does = role.strip() if role else begun.role if begun is not None else None
     called, does = (None if called == one.name else called), (None if does == now else does)
     if called is None and does is None and wears == today:
+        if waits is not None:
+            _take_away(journal, session, waits.ask_id)
+            return None
         raise SoAlreadyError(unseen or SO_ALREADY)
     new = (
         NewSelf(name=called, role=does)
@@ -201,4 +231,14 @@ def do(journal: JobJournal, ask: "HeinzelAsk", other: OtherHeinzel) -> list[str]
     return [each.change_id for each in made if int(each.change_id.removeprefix("change-")) > before]
 
 
-__all__ = ["SO_ALREADY", "SoAlreadyError", "ask_itself", "ask_job", "do", "restyle", "stands"]
+__all__ = [
+    "NO_CARD_NOW",
+    "SO_ALREADY",
+    "SoAlreadyError",
+    "ask_itself",
+    "ask_job",
+    "do",
+    "restyle",
+    "stands",
+    "wished_by_now",
+]

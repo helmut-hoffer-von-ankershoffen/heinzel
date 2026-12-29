@@ -565,7 +565,7 @@ def pressed(events: "Iterable[SessionEvent]", cards: "Collection[str]") -> dict[
     return {
         event.key: (event.data.get("yes") is True, event.ts)
         for event in events
-        if event.kind == ANSWERED and event.key and event.key in cards
+        if event.kind == ANSWERED and event.key and event.key in cards and not event.data.get("withdrawn")
     }
 
 

@@ -80,7 +80,14 @@ from heinzel.modules.heinzel._job_records import PRESSES, REMOVED
 from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._job_tools import job_id_for
 from heinzel.modules.heinzel._new_look import HATS, SHIRTS
-from heinzel.modules.heinzel._new_self import SO_ALREADY, SoAlreadyError, ask_itself, ask_job
+from heinzel.modules.heinzel._new_self import (
+    NO_CARD_NOW,
+    SO_ALREADY,
+    SoAlreadyError,
+    ask_itself,
+    ask_job,
+    wished_by_now,
+)
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NoteTools, or_none
 from heinzel.modules.heinzel._plain_order import PlainOrder
@@ -565,15 +572,16 @@ class CrewTools(NoteTools):
         )
         if wish.new_name and plain(wish.new_name) != plain(stand.profile.name):
             self._crew.refuse_taken(wish.new_name, but=one.session)
-        asks, wears = list["HeinzelAsk"](), stand.profile.appearance
-        unseen = self._crew.left_out(wears, wish.look)
+        asks, wears = list["HeinzelAsk | None"](), stand.profile.appearance
+        look = wished_by_now(self._journal, self._session, one.session, wish.look)
+        unseen = self._crew.left_out(wears, look)
         if wish.new_name or wish.look or wish.role:
             about = ask_itself(
                 self._journal,
                 self._session,
                 one,
                 name=wish.new_name,
-                look=self._crew.new_in(wears, wish.look),
+                look=self._crew.new_in(wears, look),
                 role=wish.role,
                 after_reading=stranger,
                 unseen=unseen,
@@ -582,9 +590,10 @@ class CrewTools(NoteTools):
         if job is not None:
             asks.append(ask_job(self._journal, self._session, one, job, after_reading=stranger))
         name = self._name() if itself else wish.name
-        will_be = " and ".join(would(name, ask, ask.other) for ask in asks if ask.other is not None)
-        left = f" {unseen}." if unseen else ""
-        return f"The change stands on a card right below your answer. {one_press(will_be)}{left}"
+        will_be = " and ".join(would(name, ask, ask.other) for ask in asks if ask is not None and ask.other is not None)
+        said = [f"The change stands on a card right below your answer. {one_press(will_be)}"] if will_be else []
+        said += [f"{NO_CARD_NOW}."] if None in asks else []
+        return " ".join([*said, *([f"{unseen}."] if unseen else [])])
 
     # Undo -------------------------------------------------------------------------------------------------------------
 

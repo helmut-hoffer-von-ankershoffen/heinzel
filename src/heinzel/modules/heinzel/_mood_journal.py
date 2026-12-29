@@ -97,7 +97,7 @@ def _answers(events: list[SessionEvent]) -> Iterable[Happened]:
     return (
         Happened("taken" if event.data.get("yes") is True else "turned-down", event.ts)
         for event in events
-        if event.kind == ANSWERED and event.key in its and event.data.get("birth") is not True
+        if event.kind == ANSWERED and event.key in its and not {"birth", "withdrawn"} & event.data.keys()
     )
 
 

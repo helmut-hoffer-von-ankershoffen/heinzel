@@ -83,7 +83,8 @@ Chosen option: **at once with a line and Undo where the person asked for it, els
     in Mina's chat with one button.
     The same holds for a name, a look, and a job that comes or goes, of itself or of another one: one card with how it
     is and how it would be, the look as two figures. A second wish joins the card that waits. What the person changed in
-    between stays, and where they changed that very thing the card is another one. What is so already is no card.
+    between stays, and where they changed that very thing the card is another one. What is so already is no card,
+    and a card goes when a later wish takes back all that stood on it.
 13. **Undo in this chat is told to the model of this chat**, so it does not do again what its person has taken back.
 14. **"Undo" can be said.** Alone it is all that the last answer or the last pressed card in this chat did, with this
     Heinzel or through it with others, and not older than a day; with a word ("undo funnier") it is the newest change that
