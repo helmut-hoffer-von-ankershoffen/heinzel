@@ -164,8 +164,11 @@ class DoneCall(BaseModel):
     tool: str = Field(description="Its name in the record, for the filter.")
     title: str = Field(description="What it does, in plain words.")
     about: str = Field(default="", description="On what, in a few words.")
-    status: Literal["running", "completed", "proposed", "failed", "denied", "dropped"] = Field(
-        description="How it ended; proposed waits for your yes, dropped was begun when the answer ended."
+    status: Literal["running", "completed", "proposed", "failed", "denied", "unchanged", "impossible", "dropped"] = (
+        Field(
+            description="How it ended; proposed waits for your yes, unchanged was so already, impossible is nothing "
+            "it can do, dropped was begun when the answer ended."
+        )
     )
     commands: list[str] = Field(default_factory=list[str], description="The commands it started, by their ids.")
     commands_failed: int = Field(default=0, ge=0, description="How many of them failed.")

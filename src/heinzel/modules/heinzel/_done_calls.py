@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._done_hidden",
     "heinzel.modules.heinzel._helper_record",
     "heinzel.modules.heinzel._made_files",
+    "heinzel.modules.heinzel._not_done",
     "heinzel.modules.heinzel._turn_at_rest",
 ]
 
@@ -45,6 +46,7 @@ from heinzel.modules.heinzel._helper_record import COPY as HELPER_COPY
 from heinzel.modules.heinzel._helper_record import ENDED as HELPER_ENDED
 from heinzel.modules.heinzel._helper_record import STARTED as HELPER_STARTED
 from heinzel.modules.heinzel._made_files import MadeThings
+from heinzel.modules.heinzel._not_done import ending
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
 
 if TYPE_CHECKING:
@@ -70,10 +72,9 @@ _READS: Final = {
 }
 """Where it came from, for one its person did not give in the chat; empty for one hz no longer knows."""
 _FILE: Final = re.compile(r"\bf-\w{6}\b")
-_FAILED: Final = frozenset({"failed", "denied"})
-_ENDS: Final = {"completed", "failed", "denied"}
+_FAILED: Final = frozenset({"failed", "denied", "impossible"})
 
-type Status = Literal["running", "completed", "proposed", "failed", "denied", "dropped"]
+type Status = Literal["running", "completed", "proposed", "failed", "denied", "unchanged", "impossible", "dropped"]
 
 
 @dataclass(slots=True)
@@ -156,12 +157,12 @@ class Calls:
 
     @staticmethod
     def _ends(call: _Call, event: SessionEvent) -> None:
-        status, about = event.data.get("status"), event.data.get("about")
+        ended, about = ending(event.data), event.data.get("about")
         if isinstance(about, str):
             call.about = about
-        if status in _ENDS:
+        if ended is not None:
             call.ended = event.ts
-            call.status = "proposed" if event.data.get("proposed") is True else cast("Status", status)
+            call.status = "proposed" if event.data.get("proposed") is True else ended
 
     def _drop(self, calls: list[_Call], over: set[str]) -> None:
         """Say of a call without an end whether its answer is still being written."""

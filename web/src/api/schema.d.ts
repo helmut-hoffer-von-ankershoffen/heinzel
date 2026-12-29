@@ -15847,10 +15847,10 @@ export interface components {
             seconds?: number | null;
             /**
              * Status
-             * @description How it ended; proposed waits for your yes, dropped was begun when the answer ended.
+             * @description How it ended; proposed waits for your yes, unchanged was so already, impossible is nothing it can do, dropped was begun when the answer ended.
              * @enum {string}
              */
-            status: "running" | "completed" | "proposed" | "failed" | "denied" | "dropped";
+            status: "running" | "completed" | "proposed" | "failed" | "denied" | "unchanged" | "impossible" | "dropped";
             /**
              * Title
              * @description What it does, in plain words.
@@ -32330,10 +32330,10 @@ export interface components {
             seconds?: number | null;
             /**
              * Status
-             * @description How it ended; proposed waits for approval, dropped was begun when the turn ended.
+             * @description How it ended; proposed waits for approval, unchanged was so already, impossible is nothing it can do, dropped was begun when the turn ended.
              * @enum {string}
              */
-            status: "running" | "completed" | "proposed" | "failed" | "denied" | "dropped";
+            status: "running" | "completed" | "proposed" | "failed" | "denied" | "unchanged" | "impossible" | "dropped";
             /**
              * Step
              * @description Its number in the turn.

@@ -381,7 +381,13 @@ def _steps(known: Known, events: "Sequence[SessionEvent]") -> tuple[str | None, 
             if each.status == "running":
                 doing = each.title
                 continue
-            refused = each.title == SUGGESTED and each.status in {"denied", "failed", "dropped"}
+            refused = each.title == SUGGESTED and each.status in {
+                "denied",
+                "unchanged",
+                "impossible",
+                "failed",
+                "dropped",
+            }
             did.append(Step(at=each.at, what=NOT_SUGGESTED if refused else each.title))
     if known.running is not None and known.stopped is None:
         return doing or "Thinks", did[-_STEPS:]

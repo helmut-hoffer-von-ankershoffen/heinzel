@@ -99,6 +99,8 @@ export const insideDone = {
   "done.calls.completed": "Worked",
   "done.calls.failed": "Failed",
   "done.calls.denied": "Not allowed",
+  "done.calls.unchanged": "Nothing to change",
+  "done.calls.impossible": "Not possible",
   "done.calls.proposed": "Asked for your yes",
   "done.calls.running": "Still at it",
   "done.calls.dropped": "Not finished",

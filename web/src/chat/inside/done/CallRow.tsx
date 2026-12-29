@@ -1,5 +1,5 @@
 // One call of a tool: opened it shows what went in and what came back, and for a sub-Heinzel each call it made.
-import { Ban, Check, CircleDashed, Hourglass, Loader2, type LucideIcon, X } from "lucide-react";
+import { Ban, Check, CircleDashed, Equal, Hourglass, Loader2, type LucideIcon, X } from "lucide-react";
 import { useState } from "react";
 import type { SchemaDoneCall, SchemaDoneCallOpened } from "@/api/schema";
 import { t } from "@/i18n";
@@ -12,6 +12,8 @@ const SIGNS: Record<SchemaDoneCall["status"], LucideIcon> = {
   completed: Check,
   failed: X,
   denied: Ban,
+  unchanged: Equal,
+  impossible: X,
   proposed: Hourglass,
   running: Loader2,
   dropped: CircleDashed,

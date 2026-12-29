@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._not_done",
     "heinzel.modules.heinzel._session_protocol",
     "heinzel.modules.heinzel._turn_at_rest",
     "heinzel.modules.heinzel._turn_done",
@@ -24,6 +25,7 @@ from pydantic import Field
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.kernel import Emit, Kernel, exposed
+from heinzel.modules.heinzel._not_done import ending
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
@@ -148,8 +150,11 @@ class TurnStep(BaseModel):
 
     step: int = Field(ge=1, description="Its number in the turn.")
     title: str = Field(description="What it does, from the operation's own title.")
-    status: Literal["running", "completed", "proposed", "failed", "denied", "dropped"] = Field(
-        description="How it ended; proposed waits for approval, dropped was begun when the turn ended."
+    status: Literal["running", "completed", "proposed", "failed", "denied", "unchanged", "impossible", "dropped"] = (
+        Field(
+            description="How it ended; proposed waits for approval, unchanged was so already, impossible is nothing "
+            "it can do, dropped was begun when the turn ended."
+        )
     )
     at: datetime = Field(description="When it began, in UTC.")
     seconds: float | None = Field(default=None, ge=0, description="How long it took; absent while it has no end.")
@@ -223,10 +228,10 @@ def turn_steps(
             begun = TurnStep(
                 step=len(found) + 1, title=titles(name), status="running" if running else "dropped", at=event.ts
             )
-        if status in {"completed", "failed", "denied"}:
+        if (ended := ending(event.data)) is not None:
             begun = begun.model_copy(
                 update={
-                    "status": "proposed" if event.data.get("proposed") is True else status,
+                    "status": "proposed" if event.data.get("proposed") is True else ended,
                     "seconds": max(0.0, (event.ts - begun.at).total_seconds()),
                 }
             )
