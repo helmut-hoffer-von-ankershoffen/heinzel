@@ -11,11 +11,13 @@ from heinzel.modules.ai._usage import AiSettings, UsageLedger
 from heinzel.modules.heinzel import _job_limit, _outside_runs
 from heinzel.modules.heinzel._job_models import JobWhen
 from heinzel.modules.heinzel._own_operations import register_own_operations
+from heinzel.modules.heinzel._rule_tasks import HeinzelTriggerTasks
 from heinzel.modules.system import daemon
 from heinzel.modules.system.daemon._models import JobInfo, LogLine, TaskInfo
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.notify import NotifyService, NotifySettings, list_
 from heinzel.modules.system.notify._native import Native
+from heinzel.spec._trigger_tasks import TriggerTasks
 from heinzel.testing.transports import RestHarness
 from tests.unit.modules.heinzel_job_runs_test import ALL
 from tests.unit.modules.heinzel_own_schedule_test import berlin
@@ -38,6 +40,7 @@ class Told(Lisbon):
         )
         self.real.push_in_background = False
         self.services[Notifications] = self.real
+        self.services[TriggerTasks] = HeinzelTriggerTasks(self.crud)
         self.ledger = UsageLedger(self.settings, Config.empty())
         self.chat._usage = self.ledger.record
         self.operations = {}
@@ -52,7 +55,7 @@ class Told(Lisbon):
         assert self.moves(SINTRA) == 1
 
     def spent(self):
-        return usage(self.ledger, AiSettings(), self.user, "month", "job")
+        return usage(self.ledger, AiSettings(), self.user, self.kernel, "month", "job")
 
     def answers(self) -> dict[str, str]:
         """What every such answer says, as text."""
@@ -129,7 +132,9 @@ def test_a_notice_of_a_task_on_a_trigger_has_the_name_of_its_heinzel_and_the_wor
     assert "Garden" not in notice.model_dump_json()
     assert "Garden" not in world.ledger.path.read_text()
     [row] = world.spent().breakdowns["job"]
-    assert (row.name, row.runs) == ("A task on a trigger", 1)
+    assert (row.name, row.runs) == (TITLE, 1)  # out of the records, for its person; the file has no title
+    del world.services[TriggerTasks]
+    assert world.spent().breakdowns["job"][0].name == "A task on a trigger"
 
 
 def test_a_task_on_a_schedule_is_still_told_to_an_agent(world):
@@ -142,31 +147,40 @@ def test_a_task_on_a_schedule_is_still_told_to_an_agent(world):
     assert '"name":"Looks"' in heard["costs"]
 
 
-def test_the_service_tells_an_agent_not_when_a_heinzel_was_woken(world):
-    at = world.now
+def test_the_service_tells_an_agent_not_when_a_trigger_woke_a_heinzel(world):
+    at, its, other = world.now, f"heinzel:own-{world.session.lower()}", "heinzel:own-another"
     more = {"summary": "", "schedule": "", "scope": "personal", "timeout_seconds": 1, "retries": 0}
     jobs = [
         JobInfo(job=name, catch_up="latest", next_run=at, last_disposition="rendered", last_as_of=at, tried=at, **more)
-        for name in ("heinzel:own-abc", "org:meetings")
+        for name in (its, other, "org:meetings")
     ]
-    lines = [
-        LogLine(at=at, level="INFO", message="done", job="heinzel:own-abc"),
-        LogLine(at=at, level="INFO", message="posted 1 notice(s)"),
-        LogLine(at=at, level="INFO", message="done", job="org:meetings"),
-    ]
+    lines = [LogLine(at=at, level="INFO", message="done", job=each.job) for each in jobs]
+    lines.append(LogLine(at=at, level="INFO", message="posted 1 notice(s)"))
     status = daemon.DaemonStatus.model_construct(
-        installed=False, overdue=[], tasks=[TaskInfo(id=each.job, trigger="every", last=at) for each in jobs]
+        installed=False, overdue=[its], tasks=[TaskInfo(id=each.job, trigger="every", last=at) for each in jobs]
     )
     service = SimpleNamespace(
         jobs=lambda: jobs, logs=lambda _: lines, status=lambda **_: status, state_dir=world.settings.state_dir
     )
-    assert daemon.jobs(service, world.user) == jobs
-    with world.agent():
-        own, other = daemon.jobs(service, world.user)
-        assert (own.job, own.last_as_of, own.tried, own.next_run) == ("heinzel:own-abc", None, None, None)
-        assert other == jobs[1]
-        assert [each.job for each in daemon.logs(service, world.user, 5)] == ["org:meetings"]
-        assert [each.id for each in daemon.status(service, world.user).tasks] == ["org:meetings"]
+
+    def told() -> tuple[list[str], list[str], list[str]]:
+        """The jobs an agent hears whole, by each of the three answers."""
+        with world.agent():
+            whole = [each.job for each in daemon.jobs(service, world.user, world.kernel) if each.last_as_of]
+            said = [each.job for each in daemon.logs(service, world.user, world.kernel, 5)]
+            return whole, said, [each.id for each in daemon.status(service, world.user, world.kernel).tasks]
+
+    everything = [each.job for each in jobs]
+    assert told() == (everything, everything, everything)  # it has a schedule at most, which is no secret of a place
+    world.trigger(near("Garden"), wake="both")
+    assert told() == ([other, "org:meetings"],) * 3
+    world.begins()
+    world.comes_and_goes()
+    world.its.drop_entry(world.session, world.entry().entry_id)
+    assert told() == ([other, "org:meetings"],) * 3  # what it did stays unsaid
+    assert daemon.jobs(service, world.user, world.kernel) == jobs
+    del world.services[TriggerTasks]  # nobody can tell now
+    assert told() == (["org:meetings"],) * 3
 
 
 def test_the_open_rest_server_tells_nobody_when_a_heinzel_was_woken(make_kernel, monkeypatch):

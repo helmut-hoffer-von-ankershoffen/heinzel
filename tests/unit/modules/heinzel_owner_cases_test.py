@@ -95,10 +95,10 @@ both_languages = pytest.mark.parametrize("language", ["en", "de"])
 def test_0_a_commute(world, language):
     world.hears(0, language)
     assert world.moves(SINTRA) == 1
-    assert "stopped being true at" in world.prompts[-1]
+    assert "stopped being true today at" in world.prompts[-1]
     world.restart()
     assert world.moves(CASCAIS) == 1
-    assert "became true at" in world.prompts[-1]
+    assert "became true today at" in world.prompts[-1]
     assert world.look(60) == 0
 
 

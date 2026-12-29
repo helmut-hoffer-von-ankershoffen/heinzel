@@ -241,8 +241,9 @@ def heard(each: Ruled, changes: list[Change], now: datetime) -> str:
 
 
 def _line(change: Change, now: datetime) -> str:
-    day = "today" if theirs(change.at).date() == theirs(now).date() else f"on {theirs(change.at):%A, %Y-%m-%d}"
-    at = f"{'at the latest at ' if change.late else 'at '}{clock_of(change.at)} {day}"
+    """One change in words; the day stands first, for the times of two clocks may follow it."""
+    day = "today" if theirs(change.at).date() == theirs(now).date() else f"on {theirs(change.at):%A, %Y-%m-%d},"
+    at = f"{day} at {'the latest at ' if change.late else ''}{clock_of(change.at)}"
     said = f"- It {'became true' if change.became else 'stopped being true'} {at}. "
     said += "; ".join(each.text for each in change.because if not each.outside)
     if now - change.at >= timedelta(minutes=10):

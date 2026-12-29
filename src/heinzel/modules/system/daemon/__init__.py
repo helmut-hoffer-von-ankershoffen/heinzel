@@ -21,7 +21,12 @@ from heinzel.kernel import (
     HostServiceManager,
     parse_duration,
 )
-from heinzel.modules.system.daemon._for_agents import jobs_for_an_agent, lines_for_an_agent, status_for_an_agent
+from heinzel.modules.system.daemon._for_agents import (
+    jobs_for_an_agent,
+    lines_for_an_agent,
+    status_for_an_agent,
+    woken_by_a_trigger,
+)
 from heinzel.modules.system.daemon._heal_note import open_background_settings, with_note
 from heinzel.modules.system.daemon._maintenance import SystemHostServiceManager
 from heinzel.modules.system.daemon._models import (
@@ -164,7 +169,7 @@ def restart(service: DaemonService) -> Restarted:
 
 
 @module.operation
-def status(service: DaemonService, current: CurrentUser) -> DaemonStatus:
+def status(service: DaemonService, current: CurrentUser, kernel: Kernel) -> DaemonStatus:
     """Check-ins need a resumed daemon with 5m ticks and a matching service version.
 
     For five-minute check-ins, the daemon must be installed and tick every five minutes or faster. If it is absent,
@@ -175,7 +180,7 @@ def status(service: DaemonService, current: CurrentUser) -> DaemonStatus:
     slower cadence.
     """
     now = with_note(service.status(polled=True), service.state_dir)  # the status item polls it every few seconds
-    return status_for_an_agent(now) if an_agent_reads(current) else now
+    return status_for_an_agent(now, woken_by_a_trigger(kernel)) if an_agent_reads(current) else now
 
 
 # Opens a window on the machine hz runs on, for the person who clicked: the CLI and the web app, not agents.
@@ -193,11 +198,12 @@ module.status(source="status", name="daemon", order=700)(status_item)
 def logs(
     service: DaemonService,
     current: CurrentUser,
+    kernel: Kernel,
     lines: Annotated[int, Field(description="How many of the latest lines to show.", ge=1, le=10_000)] = 50,
 ) -> list[LogLine]:
     """Show the latest lines of the daemon's log."""
     said = service.logs(lines)
-    return lines_for_an_agent(said) if an_agent_reads(current) else said
+    return lines_for_an_agent(said, woken_by_a_trigger(kernel)) if an_agent_reads(current) else said
 
 
 # Ticks spend money and act with your rights; REST is reachable from a browser, so the CLI (which launchd and systemd
@@ -281,10 +287,10 @@ def resume(service: DaemonService) -> Toggled:
 
 
 @module.operation(render=render_jobs)
-def jobs(service: DaemonService, current: CurrentUser) -> list[JobInfo]:
+def jobs(service: DaemonService, current: CurrentUser, kernel: Kernel) -> list[JobInfo]:
     """List every job with its schedule, next slot and last run, or why it is quarantined."""
     found = service.jobs()
-    return jobs_for_an_agent(found) if an_agent_reads(current) else found
+    return jobs_for_an_agent(found, woken_by_a_trigger(kernel)) if an_agent_reads(current) else found
 
 
 # Housekeeping is an ordinary job (ADR 0020, decision 10).

@@ -100,7 +100,9 @@ def test_forgetting_one_that_a_task_needs_names_the_task_first(chat):
     assert "Nothing was forgotten yet" in said
     assert "“turns on the light”" in said
     assert len(chat.places.all()) == 1
-    assert "that part is not known now" in chat.does("yes, forget home", do="forget", place="home", sure=True)
+    said = chat.does("yes, forget home", do="forget", place="home", sure=True)
+    assert "that part is not known now, so they may miss a coming or a leaving: “turns on the light”" in said
+    assert "offer to set their rule anew" in said
     assert chat.places.all() == []
     assert chat.changes()[0].line == "The place “home” was forgotten"
     chat.undo()

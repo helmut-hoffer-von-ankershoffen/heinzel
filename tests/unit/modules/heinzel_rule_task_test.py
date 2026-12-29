@@ -1,12 +1,18 @@
 """Tasks on a trigger from the rule to the run, in a made-up world (ADR 0264)."""
 
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel import _rule_properties, _rule_runs, _two_places
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._job_models import JobWhen
+from heinzel.modules.heinzel._rule_memory import Change
+from heinzel.modules.heinzel._rule_models import Comparison, holds
+from heinzel.modules.heinzel._rule_sources import Look
+from heinzel.modules.heinzel._two_places import answering
 from heinzel.spec._named_places import NamedPlace, NamedPlaces
 from heinzel.spec._weather_at import WeatherAt
 from tests.unit.modules.heinzel_own_schedule_test import berlin
@@ -39,7 +45,7 @@ def test_freezing_at_home_or_at_work_wakes_once_for_either_and_knows_them_apart(
     assert world.look() == 0
     world.sky.is_at(PORTO, degrees=-1)
     assert world.look(15) == 1
-    assert "It became true at" in world.prompts[-1]
+    assert "It became true today at" in world.prompts[-1]
     assert "degrees at work: -1 °C" in world.prompts[-1]
     assert "degrees at Home: 15 °C" in world.prompts[-1]
     world.sky.is_at(LISBON, degrees=-3)  # the other one freezes, too: nothing turns
@@ -206,11 +212,33 @@ def test_both_directions_wake_each_time_and_the_run_hears_which(world):  # cases
     world.map.person = PORTO
     world.crosses(HOME, left, inside=False)
     assert world.look(5) == 1
-    assert "It stopped being true at 09:05" in world.prompts[-1]
+    assert "It stopped being true today at 09:05" in world.prompts[-1]
     world.restart()
     world.map.person = LISBON
     assert world.look(5) == 1
-    assert "It became true at" in world.prompts[-1]
+    assert "It became true today at" in world.prompts[-1]
+
+
+def test_with_two_clocks_the_day_stands_before_both_times(world, monkeypatch):
+    monkeypatch.setattr(_two_places, "_known", [world.around])  # Lisbon, and this Mac in Berlin
+    at = datetime.fromisoformat("2026-12-29T23:51:00Z")
+    change = Change(at=at, became=True)
+    with answering(world.kernel, {}, at):
+        said = _rule_runs._line(change, at + timedelta(days=1))
+    assert "It became true on Tuesday, 2026-12-29, at 23:51 your time, 00:51 at mine on Wednesday. " in said
+
+
+def test_the_hour_that_comes_twice_in_autumn_wakes_once(world):
+    world.around.zone = "Europe/Lisbon"
+    clock, each = _rule_properties.Clock(), Comparison(of="clock", way="more", value="01:30")
+    before, so = Comparison(of="clock", way="less", value="01:30"), list[tuple[bool, bool]]()
+    began = datetime.fromisoformat("2026-10-25T00:00:00Z")  # 01:00, and once more an hour later
+    for minutes in range(0, 180, 5):
+        look = Look(world.kernel, world.crud, world.session, began + timedelta(minutes=minutes), {}, {})
+        value = clock.now(look, each, {})
+        so.append((holds(each, value.value, None), holds(before, value.value, None)))
+        assert value.shown == f"{look.now.astimezone(ZoneInfo('Europe/Lisbon')):%H:%M}"
+    assert so == [(False, True)] * 6 + [(True, False)] * 30
 
 
 def test_crossings_told_late_count_in_their_order_at_their_own_time_and_once(world):
@@ -222,7 +250,7 @@ def test_crossings_told_late_count_in_their_order_at_their_own_time_and_once(wor
     assert world.look(180) == 1  # one run for both
     said = world.prompts[-1]
     assert "It turned 2 times since you last heard of it" in said
-    assert said.index("stopped being true at 09:13") < said.index("became true at the latest at 10:13")
+    assert said.index("stopped being true today at 09:13") < said.index("became true today at the latest at 10:13")
     assert "hz tells you only now" in said
     world.restart()
     assert world.look() == 0
@@ -315,7 +343,7 @@ def test_a_run_cut_off_by_the_end_of_hz_loses_no_change(world, monkeypatch):
     world.own.tidy()
     heard = len(world.prompts)
     assert sum(world.look(5) for _ in range(12)) == 1
-    assert "It became true at" in world.prompts[heard]
+    assert "It became true today at" in world.prompts[heard]
 
 
 def test_one_rule_wakes_twelve_times_a_day_and_then_waits_for_tomorrow(world):

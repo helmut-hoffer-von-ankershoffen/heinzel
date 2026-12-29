@@ -403,7 +403,10 @@ class Clock(_ByClock):
     @override
     def now(self, look: Look, each: Comparison, keep: dict[str, Any]) -> Value:
         there = self._there(look, each)
-        return Value(there.hour * 60 + there.minute, shown=f"{there:%H:%M}")
+        minutes = there.hour * 60 + there.minute
+        if there.fold:  # in autumn an hour comes twice; the second time what it brought stays, and nothing turns again
+            minutes = minutes // 60 * 60 + 59
+        return Value(minutes, shown=f"{there:%H:%M}")
 
     @override
     def subject(self, each: Comparison, place: str, language: Language) -> str:

@@ -226,7 +226,12 @@ class PlaceTool:
                 "is not known. Tell your person that and ask; only if they still want it, call this again with sure"
             )
         self._write(before, lambda: places.forget(before.id))
-        without = f" For these tasks that part is not known now, so say it: {tasks}." if tasks else ""
+        without = (
+            f" For these tasks that part is not known now, so they may miss a coming or a leaving: {tasks}. Say that, "
+            "and offer to set their rule anew without this place."
+            if tasks
+            else ""
+        )
         return f"Done: {_name(before)} is forgotten.{without} The Undo below your answer works for one day."
 
     def _write(self, before: NamedPlace | None, do: Callable[[], NamedPlace | None]) -> NamedPlace | None:

@@ -16,10 +16,10 @@ import logging
 import os
 import tempfile
 from collections import defaultdict
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import ClassVar, Final, Literal
 
 from pydantic import Field, ValidationError
 
@@ -36,6 +36,7 @@ KEEP = timedelta(days=60)
 LIMIT = 4 * 1024 * 1024
 Period = Literal["today", "week", "month"]
 Dimension = Literal["access", "model", "heinzel", "cause", "job"]
+_ON_A_TRIGGER: Final = "A task on a trigger"
 DIMENSIONS: tuple[Dimension, ...] = ("access", "model", "heinzel", "cause", "job")
 
 
@@ -256,8 +257,17 @@ def for_an_agent(entries: Iterable[UsageEntry]) -> list[UsageEntry]:
 
 def _name(entry: UsageEntry, dimension: Dimension) -> str:
     if dimension == "job" and entry.job and not entry.job_title:
-        return "A task on a trigger"
+        return _ON_A_TRIGGER
     return (entry.job_title if dimension == "job" else getattr(entry, dimension)) or _key(entry, dimension)
+
+
+def with_titles(said: UsageReport, titles: Mapping[str, str]) -> UsageReport:
+    """The report for the person, with what their tasks on a trigger are called now; the file doesn't hold that."""
+    jobs = [
+        row.model_copy(update={"name": titles[row.key]}) if row.name == _ON_A_TRIGGER and row.key in titles else row
+        for row in said.breakdowns["job"]
+    ]
+    return said.model_copy(update={"breakdowns": {**said.breakdowns, "job": jobs}})
 
 
 def _runs(entries: Iterable[UsageEntry]) -> int:
@@ -355,4 +365,4 @@ def report(  # noqa: PLR0913 - what is asked, and who asks when
     )
 
 
-__all__ = ["AiSettings", "UsageLedger", "UsageReport", "UsageRow", "UsageTotal", "compact", "report"]
+__all__ = ["AiSettings", "UsageLedger", "UsageReport", "UsageRow", "UsageTotal", "compact", "report", "with_titles"]

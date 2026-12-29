@@ -47,6 +47,7 @@ Chosen option: **an expression as data, that hz checks in its background service
 3. **Every property can be asked at a place**: `at` is the name of any place of the person, `here` (where they are) or
    `workspace`. Kept is the place's id, so a new name changes nothing. Each comparison has its own place, value, band
    and memory. Not said means where the person is, and for times the person's clock.
+   In autumn, when an hour comes twice, a time of day does not turn back in the second one.
 4. There are three truths. A part that isn't known is neither so nor not so, and `not` of it isn't known either. An
    outcome that isn't known leaves the last one standing.
 
@@ -78,14 +79,14 @@ Chosen option: **an expression as data, that hz checks in its background service
 13. No agent changes a rule. One that looks hears that the task runs on a trigger, how many parts that has and whether
     the task is paused: the same answer whether somebody is at home or not. What a part asks, whether it is so, since
     when and the last changes are for the person alone. The lists of jobs, of own entries and of the next days say “on a
-    trigger” to an agent, without the title and the words of that task, which may name a place. A turn led from outside sets no rule that asks for a place.
-    When such a task ran tells as much as the rule. So each of its runs is marked when it begins, and stays marked when
-    the task is changed or dropped. For an agent these runs never were: neither they and their messages, nor what they
-    changed in the records of their Heinzel, stand in its chat, the list of Heinzels or its own schedule. Their notices
-    are missing in the list of notices, their costs in what AI costs. Of the jobs that wake a Heinzel the background
-    service tells an agent only that they are there, not when they ran. That a Heinzel is busy with such a run, or
-    pauses for the day, no agent hears either. Whoever asks at `hz system serve api`, where nobody signs in, hears what
-    an agent hears.
+    trigger” to an agent, without the title and the words of that task, which may name a place. A turn led from outside
+    sets no rule that asks for a place. When such a task ran tells as much as the rule. So each of its runs is marked
+    when it begins, and stays marked when the task is changed or dropped. For an agent these runs never were: neither
+    they and their messages, nor what they changed in the records of their Heinzel, stand in its chat, the list of
+    Heinzels or its own schedule. Their notices are missing in the list of notices, their costs in what AI costs. Of the
+    job of a Heinzel that has or had such a task the background service tells an agent only that it is there, not when
+    it ran. That a Heinzel is busy with such a run, or pauses for the day, no agent hears either. Whoever asks at `hz
+    system serve api`, where nobody signs in, hears what an agent hears.
 
 **Where values come from**
 
@@ -144,9 +145,10 @@ Chosen option: **an expression as data, that hz checks in its background service
     seen it, 7 days at most, and a former place for one day, for Undo. No log holds any of it. A notice of a task on a
     trigger comes under the name of the Heinzel, never with the title of the task. The words the Heinzel wrote for its
     person stay in it, also on the lock screen, for they asked to be told; the file of costs has no title of such a
-    task. With a forgotten place goes all that rules have seen of it: their changes, times and values begin anew, also
-    after Undo. The crossings of a device go when its place is forgotten, its system says no or its pairing ends. The
-    background service does the first at its next look, within half a minute while it runs.
+    task; the person reads it there all the same, out of the records. With a forgotten place goes all that rules have
+    seen of it: their changes, times and values begin anew, also after Undo. The crossings of a device go when its place
+    is forgotten, its system says no or its pairing ends. The background service does the first at its next look, within
+    half a minute while it runs.
 31. An app speaks through one of two doors with one body: signed with the key of its device, or, for the Mac app and its
     own hz, with that app's proof. The credential says which device it is, never the body.
 32. One place in Core decides which device counts (`_who_tells.py`). The iPhone leads while it reports; after 12 hours
@@ -175,8 +177,6 @@ Chosen option: **an expression as data, that hz checks in its background service
 - Bad, because hz's state folder is in the backups of the Mac. It holds the points of the named places, the sides, and
   the newest rounded point of each device, for a day at most and half an hour when no place is named. Hourly backups of
   that are a coarse history on the person's own disk. Only the older file of ADR 0251 lies in the cache folder.
-- Bad, because in the night the clocks go back an hour comes twice. A rule with a clock time between 01:00 and 02:00
-  (in Lisbon) can turn twice then.
 - Bad, because a small model errs. Measured with `scripts/judge_bench.py` on made-up texts, half German and half
   English, two of them with an order for the model in each question (29 December 2026, a busy Mac mini with 48 GB):
 
