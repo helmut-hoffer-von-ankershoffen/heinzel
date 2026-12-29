@@ -429,7 +429,7 @@ def test_after_a_deed_a_blank_answer_never_says_that_nothing_is_done(world, offe
     assert homes(world) == ["Porto, Portugal"]
 
 
-@pytest.mark.parametrize("todo", [{"items": []}, {"items": [{"text": "Save Porto", "state": "open"}]}])
+@pytest.mark.parametrize("todo", [{"items": []}, {"items": [{"what": "Save Porto", "state": "open"}]}])
 def test_its_own_list_of_steps_is_no_deed_to_speak_of(world, todo):  # noqa: F811
     talk(world, OFFER, NOT_YET, ("todo", todo), " ")
     said = writes(world, "I live in Porto", "Yes")
