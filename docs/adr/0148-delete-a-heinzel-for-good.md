@@ -97,7 +97,8 @@ It covers personal Heinzels only; a team Heinzel's state on `hz/state` (ADR 0049
    (session id; the record's time). In the owner-wide budget and subscription ledgers and draft-target fences:
    existing records naming the session id with amounts, token envelopes and digests, and no text. Ids without
    content may also stay in the calendar's Heinzel choice and the self-chat thread ledgers, which drop them on their
-   next use. Not recalled, because they left hz: messages already sent to a chat or channel, notices already shown by
+   next use, and in the list of Claude's tasks that Heinzels took over (`claude-takeovers.json`), where a deleted one
+   counts as gone and its task can be taken over again. Not recalled, because they left hz: messages already sent to a chat or channel, notices already shown by
    macOS Notification Center, and drafts already placed in a document. The user guide says so.
 
 4. **Channel copies.** hz no longer posts approval requests to channels, so deletion asks no plugin to forget

@@ -156,6 +156,14 @@ describe("a chat with a Heinzel on another computer", () => {
     expect(chat.queryByRole("button", { name: "Look at it" })).not.toBeInTheDocument();
   });
 
+  it("says of a retired one where it is brought back, and offers neither that nor its deletion", async () => {
+    open({ [`${at}/heinzel/session`]: { ...talk(said("m1", 1, "user", "Hello")), state: "retired" } });
+    const chat = await panel();
+    expect(await chat.findByText("Nele is retired. To bring Nele back, press on birch.")).toBeInTheDocument();
+    expect(chat.queryByRole("button", { name: /^(Bring|Restore|Delete)/ })).not.toBeInTheDocument();
+    expect(chat.queryByLabelText("Message Nele")).not.toBeInTheDocument();
+  });
+
   it.each([
     { wrote: "nothing", notes: [], says: "Nothing" },
     { wrote: "a note", notes: [{ note: "n-1", title: "Washing", did: "new" }], says: "Washing · written" },

@@ -60,7 +60,8 @@ export function SessionField({ chat }: { chat: DurableChat }) {
     waitingLine,
     wrongAi,
   } = chat;
-  const there = useThere(sessionId) !== undefined;
+  const lives = useThere(sessionId);
+  const there = lives !== undefined;
   return (
     <div data-chat-foot="" className="flex max-h-[60%] shrink-0 flex-col border-t border-border">
       <ThereFoot sessionId={sessionId} name={heinzelName} />
@@ -82,9 +83,16 @@ export function SessionField({ chat }: { chat: DurableChat }) {
         </section>
       )}
       {query.data?.state === "retired" ? (
-        // A retired Heinzel takes no message: one line says so, and here it comes back.
+        // A retired Heinzel takes no message: one line says so, and here it comes back. One that lives on another
+        // computer is brought back or deleted there only.
         <div className="p-3">
-          <LifecycleSection snapshot={query.data} part="restore" />
+          {lives ? (
+            <p role="status" className="text-sm">
+              {t("there.retired", { name: heinzelName, place: lives.workspace })}
+            </p>
+          ) : (
+            <LifecycleSection snapshot={query.data} part="restore" />
+          )}
         </div>
       ) : (
         <form

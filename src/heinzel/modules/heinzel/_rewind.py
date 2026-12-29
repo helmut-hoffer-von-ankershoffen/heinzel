@@ -29,6 +29,8 @@ from heinzel.modules.heinzel._rewind_models import AwayTime, RewoundTalk
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
 if TYPE_CHECKING:
+    from pydantic import JsonValue
+
     from heinzel.modules.heinzel._message_page import Around, Cursor, MessagePage
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
@@ -144,9 +146,9 @@ def _stale(crud: "SessionCrud", session: str, event: SessionEvent, starts: dict[
     return False  # nobody can read it any more, so nobody goes by it
 
 
-def known_by(events: Iterable[SessionEvent]) -> dict[str, list[str]]:
+def known_by(events: Iterable[SessionEvent]) -> "dict[str, JsonValue]":
     """What a summary of these events says of the lines that hold; nothing when there is none."""
-    holds = [one.key for one in rewinds(events)]
+    holds: list[JsonValue] = [one.key for one in rewinds(events)]
     return {KNEW: holds} if holds else {}
 
 

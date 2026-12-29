@@ -47,6 +47,8 @@ from heinzel.modules.heinzel._turn_history import SUMMARY, Summary, Told, charac
 from heinzel.modules.heinzel._turn_stop import TurnWork
 
 if TYPE_CHECKING:
+    from pydantic import JsonValue
+
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 LONGEST = 6000
@@ -139,7 +141,11 @@ async def sum_up(  # noqa: PLR0913 - the turn's own inputs
             writer.append(SUMMARY, key=f"summary-{deps.turn_id}", turn=deps.turn_id, data={"failed": True})
             return SummedUp(told, spent, tokens)
         body = immutable_body(writer, "conversation-summary", summary.body(), control=True)
-        kept = {**body.model_dump(mode="json"), **({AHEAD: True} if ahead else {}), **known_by(events)}
+        kept: dict[str, JsonValue] = {
+            **body.model_dump(mode="json"),
+            **({AHEAD: True} if ahead else {}),
+            **known_by(events),
+        }
         writer.append(SUMMARY, key=f"summary-{deps.turn_id}", turn=deps.turn_id, data=kept)
     return SummedUp(newest_that_fit(crud, deps.session_id, events, earlier, room, summary), spent, tokens)
 
