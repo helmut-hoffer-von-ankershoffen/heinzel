@@ -700,8 +700,7 @@ html[data-sidebar-resizing] :is(iframe, canvas, .xterm) {
 @media (pointer: coarse) {
   body:has([data-pane-kept])
     iframe:not([data-pane-kept] iframe, dialog iframe, [role="dialog"] iframe, [role="alertdialog"] iframe),
-  body[data-pane-closing]
-    iframe:not(dialog iframe, [role="dialog"] iframe, [role="alertdialog"] iframe) {
+  body[data-pane-closing] iframe:not(dialog iframe, [role="dialog"] iframe, [role="alertdialog"] iframe) {
     pointer-events: none;
   }
 }
