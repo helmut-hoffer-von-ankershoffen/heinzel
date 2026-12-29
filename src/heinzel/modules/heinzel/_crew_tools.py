@@ -12,7 +12,6 @@ Three tools of before are gone from the list, for these four do their work: `job
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._answered_in",
-    "heinzel.modules.heinzel._between",
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._crew",
     "heinzel.modules.heinzel._crew_beside",

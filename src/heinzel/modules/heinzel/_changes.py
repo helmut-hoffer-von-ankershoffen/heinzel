@@ -9,7 +9,6 @@ What a Heinzel may use is no part of this: no Undo gives any of it back. A file 
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._artifact_journal",
     "heinzel.modules.heinzel._artifact_undo",
     "heinzel.modules.heinzel._change_steps",
     "heinzel.modules.heinzel._change_words",
@@ -21,7 +20,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._look_parts",
     "heinzel.modules.heinzel._older_in_memory",
-    "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_undo",
     "heinzel.modules.heinzel._personal_profile",
     "heinzel.modules.heinzel._place_undo",
