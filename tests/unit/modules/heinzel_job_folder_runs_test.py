@@ -442,7 +442,7 @@ def test_git_signs_in_only_at_the_servers_its_person_said_yes_to(garden, monkeyp
     monkeypatch.setattr(Works, "begin", lambda works, left: (used.append(works.servers), begins(works, left))[1])
     more = r"[remote \"%s\"]\n\turl = %s\n"
     garden.go(one(f'printf "{more}" new https://bank.example.net/x more git@example.com:a/b.git >> .git/config'))
-    assert "example.net" in settings.read_text()
+    assert "\turl = https://bank.example.net/x" in settings.read_text().splitlines()
     assert "new server" not in garden.messages()[-1][1]
     garden.go()
     assert used == [{"https": ["example.org"]}] * 2

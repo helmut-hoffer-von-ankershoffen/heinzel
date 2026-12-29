@@ -36,6 +36,9 @@ from heinzel.heads.web._workspace_version import (  # type: ignore[attr-defined]
 )
 from heinzel.kernel import CurrentUser, HeinzelError
 
+NOT_OPENED = "Open Heinzel on this device once to keep its widgets up to date"
+"""What the widget hears when the page was not open for too long: always this, never the text of an error."""
+
 
 class _Status(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -70,7 +73,7 @@ def _refusal(error: Exception) -> JSONResponse:
     if isinstance(error, ValidationError):
         return _answer(HTTPStatus.BAD_REQUEST, error="Invalid widget request.")
     if isinstance(error, client.WidgetNotOpenedError):
-        return _answer(HTTPStatus.FORBIDDEN, error=str(error), why="open")
+        return _answer(HTTPStatus.FORBIDDEN, error=NOT_OPENED, why="open")
     if isinstance(error, FenceConflictError):
         return _answer(HTTPStatus.CONFLICT, error="Widget operation conflict.")
     return _answer(HTTPStatus.SERVICE_UNAVAILABLE, error="Widget fence unavailable.")
