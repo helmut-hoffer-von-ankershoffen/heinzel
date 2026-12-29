@@ -30,6 +30,27 @@ def test_the_plugin_history_that_can_not_be_read_or_is_cut_stops_nothing(tmp_pat
     assert excluded_plugins(history, standard, set) == set()
 
 
+def test_a_plugin_history_cut_inside_a_letter_does_not_stop_the_installer(tmp_path, capsys):
+    from heinzel.heads.install import excluded_plugins
+
+    history = tmp_path / "plugins.jsonl"
+    removed = json.dumps({"action": "remove", "distribution": "heinzel-y"}) + "\n"
+    history.write_bytes((removed + '{"action":"develop","requirement":"/work/\u00fc').encode()[:-1])
+    standard = {"heinzel", "heinzel-x", "heinzel-y"}
+    assert excluded_plugins(history, standard, lambda: {"heinzel-x"}) == {"heinzel-y"}
+    assert not capsys.readouterr().err  # nothing is left out because of the half line
+
+
+def test_a_folder_with_an_unusual_line_break_leaves_no_plugin_out(tmp_path, capsys):
+    from heinzel.heads.install import excluded_plugins
+
+    history = tmp_path / "plugins.jsonl"
+    event = {"action": "develop", "requirement": "/work/one\u2028two", "distribution": "heinzel-x"}
+    history.write_text(json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert excluded_plugins(history, {"heinzel", "heinzel-x"}) == set()
+    assert not capsys.readouterr().err
+
+
 def test_one_failed_open_of_the_startup_record_stops_before_the_reinstall(tmp_path, monkeypatch):
     from heinzel import HeinzelError
     from heinzel.services.install import _continuity_records as records
