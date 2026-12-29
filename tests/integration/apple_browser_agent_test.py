@@ -22,12 +22,11 @@ from pathlib import Path
 import anyio
 import pytest
 import uvicorn
-from mcp import Client
 
-from heinzel.heads import mcp, web
 from heinzel.heads.web import _browser_bridge
 from heinzel.kernel._browser import BrowserBridge, BrowserCommand, BrowserError
 from heinzel.testing import process_hang, scaled
+from heinzel.testing.transports import McpHarness, WebHarness
 from tests.fixtures.https_site import website
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -255,7 +254,7 @@ def app(probe: Path, kernel, tmp_path: Path) -> Iterator[App]:
     with contextlib.closing(socket.socket()) as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
-    served = web.build(kernel, port=port, token=SESSION, static=None, bridge_token=slots)
+    served = WebHarness(kernel, port=port, token=SESSION, bridge_token=slots).app
     server = uvicorn.Server(uvicorn.Config(served, host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -289,7 +288,7 @@ def app(probe: Path, kernel, tmp_path: Path) -> Iterator[App]:
 
 def _tools(kernel, *calls: tuple[str, dict]) -> list[dict]:
     async def run() -> list[dict]:
-        async with Client(mcp.build(kernel)) as client:
+        async with McpHarness(kernel).client() as client:
             answers = [await client.call_tool(name, arguments) for name, arguments in calls]
         assert not [answer.content for answer in answers if answer.is_error]
         return [json.loads(answer.content[0].text) for answer in answers]
