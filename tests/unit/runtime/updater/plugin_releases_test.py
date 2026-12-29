@@ -974,3 +974,23 @@ def test_the_first_party_repositories_are_those_plugin_provenance_trusts():
         assert is_first_party(f"https://github.com/{owner}/{name}")
     assert is_first_party(OWN)
     assert not is_first_party(REPO)
+
+
+@pytest.mark.parametrize(
+    ("error", "why"),
+    [
+        (LookupError("Not Found"), "Its repository can't be read."),
+        (OSError("timed out"), "Its repository couldn't be reached just now."),
+    ],
+)
+def test_a_repository_that_failed_is_unread_and_only_a_read_one_tags_nothing(error, why):
+    class Failing(GitHub):
+        def __call__(self, path):
+            if path == f"{API}/git/matching-refs/tags/heinzel-weather/v":
+                raise error
+            return super().__call__(path)
+
+    github = Failing({"heinzel-maps": []}, {})
+    receipt = Receipt([tagged_pin("heinzel-weather"), tagged_pin("heinzel-maps")], {})
+    news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, lambda r: True)
+    assert (news.bare, news.unread, news.followed) == (["heinzel-maps"], {"heinzel-weather": why}, [])

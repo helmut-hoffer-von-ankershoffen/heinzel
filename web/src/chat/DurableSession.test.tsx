@@ -2493,8 +2493,17 @@ it("shows a search match beyond the loaded conversation page while one types", a
   const search = within(panel.getByRole("search", { name: "Search Heinzel chats" }));
   const field = search.getByLabelText("Search messages");
   expect(field).toHaveFocus();
+  // Where the keyboard stands in the very moment the message comes onto the page, before anything is left to run.
+  let focusedWhenShown: Element | null | undefined;
+  const shows = new MutationObserver(() => {
+    if (focusedWhenShown === undefined && document.getElementById("message-154"))
+      focusedWhenShown = document.activeElement;
+  });
+  shows.observe(document.body, { childList: true, subtree: true });
   fireEvent.change(field, { target: { value: "matching" } });
   await waitFor(() => expect(panel.getByText("Search result")).toBeInTheDocument());
+  shows.disconnect();
+  expect(focusedWhenShown).toBe(field);
   expect(panel.getByText("Search result").parentElement).toHaveTextContent("Old matching message");
   expect(search.getByRole("status")).toHaveTextContent("1 of 1");
   // The keyboard stays with the search, and goes to the message once it is closed.

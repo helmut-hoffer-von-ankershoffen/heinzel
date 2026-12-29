@@ -22,6 +22,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -405,6 +406,22 @@ class ThingJournal:
                 path.unlink(missing_ok=True)
         return freed
 
+    def forget(self) -> None:
+        """Remove every file of a chat that is deleted for good; it needs nothing of the chat's record.
+
+        Raises:
+            HeinzelError: If this names no chat.
+            OSError: If something can't be removed now.
+        """
+        if self._crud.repository.deletion_state(self.session) == "live":  # also refuses an id that is none
+            msg = "Only a chat that is being deleted loses all its files"
+            raise HeinzelError(msg)
+        folder = self.above() / self.session
+        if folder.is_symlink():
+            folder.unlink()
+        elif folder.exists():
+            shutil.rmtree(folder)
+
     def _ever(self, events: Sequence[SessionEvent]) -> list[Thing]:
         """Every file that ever came, as it came, also those that are gone."""
         found = list[Thing]()
@@ -600,7 +617,11 @@ def tidy_all(crud: "SessionCrud") -> int:
     freed, above = 0, ThingJournal(crud, "").above()
     for folder in sorted(above.iterdir()) if above.is_dir() and not above.is_symlink() else []:
         with contextlib.suppress(HeinzelError, OSError):  # one damaged chat does not keep the others from it
-            freed += ThingJournal(crud, folder.name).tidy()
+            files = ThingJournal(crud, folder.name)
+            if crud.repository.deletion_state(folder.name) == "live":
+                freed += files.tidy()
+            else:
+                files.forget()  # one that arrived in the moment its chat was deleted
     return freed
 
 

@@ -149,10 +149,19 @@ describe("a chat with a Heinzel on another computer", () => {
     await user.click(chat.getByRole("button", { name: "Nele, On birch. Switch Heinzel" }));
     expect(await screen.findByRole("button", { name: "New Heinzel" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Search this chat" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete Nele/ })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     await user.click(chat.getByText("About this answer"));
     expect(chat.getByText("Answered by")).toBeInTheDocument();
     expect(chat.queryByRole("button", { name: "Look at it" })).not.toBeInTheDocument();
+  });
+
+  it("says of a retired one where it is brought back, and offers neither that nor its deletion", async () => {
+    open({ [`${at}/heinzel/session`]: { ...talk(said("m1", 1, "user", "Hello")), state: "retired" } });
+    const chat = await panel();
+    expect(await chat.findByText("Nele is retired. To bring Nele back, press on birch.")).toBeInTheDocument();
+    expect(chat.queryByRole("button", { name: /^(Bring|Restore|Delete)/ })).not.toBeInTheDocument();
+    expect(chat.queryByLabelText("Message Nele")).not.toBeInTheDocument();
   });
 
   it.each([

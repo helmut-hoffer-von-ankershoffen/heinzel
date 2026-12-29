@@ -1,11 +1,13 @@
-// The field of a chat: a plus at its left for a photo, a file, a folder or a connector, and at its right one round
-// button, an arrow that sends or, while an answer comes, a square that stops it. One line high until one writes more. What the plus opens, and
-// what a paste or a drop needs, loads with its first use: the chat's first paint and the typing never wait for it.
+// The field of a chat: the words have the whole width of the box, one line high until one writes more. Under them one
+// row: a plus at the left for a photo, a file, a folder or a connector, and at the right one round button, an arrow that
+// sends or, while an answer comes, a square that stops it. What the plus opens, and what a paste or a drop needs, loads
+// with its first use: the chat's first paint and the typing never wait for it.
 import { ArrowUp, Blocks, LoaderCircle, Plus, RotateCw, Square, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
   lazy,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
   Suspense,
@@ -23,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { registerReloadHold } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
 import { isIOS } from "@/lib/browser";
+import { cursorToEnd } from "@/lib/growingField";
 import { cn } from "@/lib/utils";
 import { AddedRow, useToldOnce } from "./AddedRow";
 import { filesAlone, type ShotWay, screenshotBy } from "./device";
@@ -126,7 +129,7 @@ export function ChatField({
   send: SendButton;
   /** An answer runs: the button stops it. */
   stop?: (() => void) | null;
-  /** Stands between the words and the round button: how full the chat is, and what it runs on. */
+  /** Stands under the words, before the round button: how full the chat is, and what it runs on. */
   sign?: ReactNode;
 }) {
   const frame = useRef<HTMLDivElement>(null);
@@ -294,7 +297,17 @@ export function ChatField({
           <ScreenshotHelp opener={plus} onWindow={() => shoot("window")} onClose={() => setMayNot(false)} />
         </Suspense>
       )}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the text field is the control; the box only takes the press beside it */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard reaches the text field itself */}
       <div
+        // The field keeps the focus, and a phone its keyboard, while the press goes down.
+        onMouseDown={(event) => isEmptyPart(event) && event.preventDefault()}
+        onClick={(event) => {
+          const field = input.current;
+          if (!field || !isEmptyPart(event) || document.activeElement === field) return;
+          toField();
+          cursorToEnd(field);
+        }}
         ref={frame}
         data-chat-field=""
         className="flex min-h-0 min-w-0 flex-col rounded-3xl border border-border bg-input transition-colors has-[textarea:focus-visible]:border-foreground"
@@ -329,36 +342,15 @@ export function ChatField({
             )}
           </div>
         )}
-        <div className={cn("flex shrink-0 items-end", wordsOnly && "pl-4")}>
-          {!wordsOnly && (
-            <Button
-              type="button"
-              ref={plus}
-              variant="ghost"
-              size="icon"
-              aria-label={t("add.open")}
-              title={t("add.open")}
-              aria-haspopup="menu"
-              aria-expanded={open}
-              disabled={disabled}
-              className="size-11 shrink-0 rounded-full [&_svg]:size-6"
-              onPointerEnter={() => void loadMenu()}
-              onFocus={() => void loadMenu()}
-              onClick={() => {
-                void loadScreenshot(); // the app and the browser want the press to be a moment ago
-                setWanted(true);
-                setOpen((shown) => !shown);
-              }}
-            >
-              <Plus aria-hidden="true" className={cn("transition-transform duration-150", open && "rotate-45")} />
-            </Button>
-          )}
+        {/* Two rows by wrapping, always, so that nothing jumps while one writes. Only where hardly any height is left (a
+            phone in landscape with its keyboard) and the words keep 12rem, they stand in one. */}
+        <div className="flex shrink-0 flex-wrap items-end">
           <label htmlFor={id} className="sr-only">
             {label}
           </label>
           {!wordsOnly && at.list}
           {/* items-start: a stretched field would never measure less than it was, and stay tall once it is sent. */}
-          <div className="relative flex min-w-0 flex-1 items-start">
+          <div className="relative flex min-w-0 grow-999 basis-full items-start in-data-low-writing:basis-48">
             <StableTextarea
               {...at.field}
               id={id}
@@ -367,7 +359,7 @@ export function ChatField({
               grows
               data-focus-ring="parent"
               className={cn(
-                "min-h-11 min-w-0 flex-1 resize-none border-0 bg-transparent py-2.75 pr-1 pl-0.5 text-base leading-5.5 outline-none placeholder:truncate",
+                "min-w-0 flex-1 resize-none border-0 bg-transparent px-3.5 pt-2.75 pb-1 text-base leading-5.5 outline-none placeholder:truncate in-data-low-writing:min-h-11",
                 signs.length > 0 && "text-transparent caret-foreground",
               )}
               value={value}
@@ -385,29 +377,55 @@ export function ChatField({
             />
             {signs.length > 0 && <SignLayer field={input} text={value} signs={signs} />}
           </div>
-          {sign}
-          {stop ? (
-            <Round
-              type="button"
-              label={t("chat.stop")}
-              // The second click of a double-click on Send lands here, and means nothing.
-              onClick={(event) => {
-                if (event.detail < 2) stop();
-              }}
-            >
-              <Square aria-hidden="true" className="size-3 fill-current" />
-            </Round>
-          ) : null}
-          {(!stop || send.beside) && (
-            <Round
-              type="submit"
-              label={send.label}
-              title={things.ready ? send.label : t("add.wait")}
-              disabled={send.disabled}
-            >
-              <Sign aria-hidden="true" className={cn("size-5", send.look === "busy" && "animate-spin")} />
-            </Round>
-          )}
+          <div className="flex min-w-0 grow cursor-text items-center">
+            {!wordsOnly && (
+              <Button
+                type="button"
+                ref={plus}
+                variant="ghost"
+                size="icon"
+                aria-label={t("add.open")}
+                title={t("add.open")}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                disabled={disabled}
+                className="size-11 shrink-0 rounded-full [&_svg]:size-6"
+                onPointerEnter={() => void loadMenu()}
+                onFocus={() => void loadMenu()}
+                onClick={() => {
+                  void loadScreenshot(); // the app and the browser want the press to be a moment ago
+                  setWanted(true);
+                  setOpen((shown) => !shown);
+                }}
+              >
+                <Plus aria-hidden="true" className={cn("transition-transform duration-150", open && "rotate-45")} />
+              </Button>
+            )}
+            <div className="grow" />
+            {sign}
+            {stop ? (
+              <Round
+                type="button"
+                label={t("chat.stop")}
+                // The second click of a double-click on Send lands here, and means nothing.
+                onClick={(event) => {
+                  if (event.detail < 2) stop();
+                }}
+              >
+                <Square aria-hidden="true" className="size-3 fill-current" />
+              </Round>
+            ) : null}
+            {(!stop || send.beside) && (
+              <Round
+                type="submit"
+                label={send.label}
+                title={things.ready ? send.label : t("add.wait")}
+                disabled={send.disabled}
+              >
+                <Sign aria-hidden="true" className={cn("size-5", send.look === "busy" && "animate-spin")} />
+              </Round>
+            )}
+          </div>
         </div>
       </div>
       {over &&
@@ -428,6 +446,14 @@ export function ChatField({
   );
 }
 
+/** Whether a press met nothing in the box: no button, no words, nothing that opens from it. What stands around it, as
+ *  the panel of the workspace, does not count. */
+function isEmptyPart({ target, currentTarget }: MouseEvent<HTMLElement>) {
+  if (!(target instanceof Element) || !currentTarget.contains(target)) return false;
+  const met = target.closest("button, textarea, li, p, span, dialog, [role]");
+  return !met || !currentTarget.contains(met);
+}
+
 /** One round button at the end of the field, 44 px to press; the disc is what one sees. */
 function Round({
   label,
@@ -439,7 +465,7 @@ function Round({
   label: string;
   title?: string;
   disabled?: boolean;
-  onClick?: (event: React.MouseEvent) => void;
+  onClick?: (event: MouseEvent) => void;
   children: React.ReactNode;
 }) {
   return (

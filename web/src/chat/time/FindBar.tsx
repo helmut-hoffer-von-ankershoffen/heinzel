@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, List, SlidersHorizontal, X } from "lucide-react
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useHeinzelSessions } from "@/api/queries";
 import { Button } from "@/components/ui/button";
+import { NavRow } from "@/components/ui/nav-row";
 import { t } from "@/i18n";
 import { timeOfDay, useNow } from "@/lib/dayTime";
 import { cn } from "@/lib/utils";
@@ -236,16 +237,14 @@ export function FindBar({
         <ol className="max-h-[45dvh] overflow-y-auto overscroll-contain">
           {found?.hits.map((hit) => (
             <li key={`${hit.session_id}:${hit.place}`}>
-              <Button
-                type="button"
-                variant="ghost"
+              <NavRow
                 aria-current={hit.place === find.place && !asked.all ? "location" : undefined}
                 onClick={() => {
                   setListed(false); // it covers half of a phone, and now the talk is what one wants to see
                   onHit(hit);
                 }}
                 className={cn(
-                  "block h-auto min-h-11 w-full px-2 py-1.5 text-left font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "block w-full py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   hit.place === find.place && !asked.all && "bg-accent",
                 )}
               >
@@ -256,7 +255,7 @@ export function FindBar({
                 <span className="line-clamp-2 [overflow-wrap:anywhere]">
                   <Marked text={hit.text} marks={hit.marks} />
                 </span>
-              </Button>
+              </NavRow>
             </li>
           ))}
           {total > (found?.hits.length ?? 0) && (

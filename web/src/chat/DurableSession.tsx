@@ -376,7 +376,8 @@ function useDurableChat({
   }, [pendingSearchJump, setParams, showFound, jumpTo]);
   // Each jump scrolls and focuses its message once; a refetch or poll never takes focus back from the composer.
   const { jumped } = pages;
-  useEffect(() => {
+  // Before the page is painted: the older place never stands there unscrolled, with the keyboard nowhere.
+  useLayoutEffect(() => {
     if (jumped === undefined) return;
     searchTarget.current?.scrollIntoView?.({ block: "center" });
     // Who goes from place to place in the search keeps the keyboard there.

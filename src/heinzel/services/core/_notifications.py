@@ -226,6 +226,18 @@ class Notice(BaseModel):
     resolved: str | None = Field(default=None, description="Why it disappeared, in words; none while it is shown.")
 
 
+class HeinzelNoticeRemoval:
+    """Removes the notices kept about a personal Heinzel being deleted for good; `system.notify` provides it."""
+
+    def forget_heinzel(self, session_id: str) -> int:
+        """Remove every kept notice whose route is `/heinzel?chat=<session_id>`, archives included; how many.
+
+        Raises:
+            OSError: If the notification store cannot be changed safely; the deletion retries later.
+        """
+        raise NotImplementedError
+
+
 class Notifications:
     """Where modules report notices and heads find what to show; `system.notify` provides the subclass (ADR 0043).
 

@@ -7,6 +7,7 @@ import { keys } from "@/api/keys";
 import type { SchemaChatSection } from "@/api/schema";
 import { result } from "@/chat/sessionQuery";
 import { Button } from "@/components/ui/button";
+import { NavRow } from "@/components/ui/nav-row";
 import { t } from "@/i18n";
 import { dayHeading, dayOf, timeOfDay } from "@/lib/dayTime";
 import { cn } from "@/lib/utils";
@@ -136,12 +137,10 @@ export function Contents({
                   index === here && "bg-accent",
                 )}
               >
-                <Button
-                  type="button"
-                  variant="ghost"
+                <NavRow
                   aria-current={index === here ? "location" : undefined}
                   onClick={() => onGo(index)}
-                  className="h-auto min-h-11 min-w-0 flex-1 justify-start gap-3 px-2 text-left font-normal hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="min-w-0 flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <time dateTime={section.at} className="shrink-0 text-xs text-muted-foreground tabular-nums">
                     {timeOfDay(section.at, zone)}
@@ -149,7 +148,7 @@ export function Contents({
                   <span className={cn("min-w-0 truncate", section.kind === "runs" && "text-muted-foreground")}>
                     {nameOf(section)}
                   </span>
-                </Button>
+                </NavRow>
                 {section.kind === "talk" && (
                   <Button
                     type="button"

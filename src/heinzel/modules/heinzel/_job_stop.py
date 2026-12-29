@@ -1,4 +1,4 @@
-"""What ends a run before its line stands in the chat: a Stop, something taken back, a paused job (ADR 0224, point 10).
+"""What ends a run before its line stands in the chat: a Stop, something taken back, a paused job (ADR 0224, point 11).
 
 A run waits for its turn, and a command may be asked first, which works in the folder already. The page offers Stop
 from the first moment on, so it counts in this time too: the wish is kept, and the run looks for it.

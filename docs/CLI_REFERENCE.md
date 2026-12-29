@@ -972,6 +972,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `check`: (expert) Check contracts and list every...
 * `claude-task`: Show what a scheduled task does, when,...
 * `claude-tasks`: List the scheduled tasks of Claude on this...
+* `code-work`: List the copies of your code a Heinzel...
 * `coming`: Show what all your Heinzels do by...
 * `compare-takeover`: Show the latest results of a scheduled...
 * `crew-net`: Show who of your Heinzels talks with whom,...
@@ -1761,6 +1762,27 @@ $ hz heinzel claude-tasks [OPTIONS]
 
 **Options**:
 
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel code-work`
+
+List the copies of your code a Heinzel works in, with its commits and what is different.
+
+**Usage**:
+
+```console
+$ hz heinzel code-work [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
+* `--work <str>`: Only this copy, with the difference itself.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -4393,7 +4415,7 @@ $ hz heinzel task-give [OPTIONS] {task}
 **Options**:
 
 * `--named <str>`: What the agent is called, as in its MCP settings; it sees only the tasks of this name.  [default: An agent]
-* `--to <str>`: The Heinzel&#x27;s name; left out: whoever fits.
+* `--to <str>`: The Heinzel&#x27;s name, or the id of its chat; left out: whoever fits.
 * `--done-when <str>`: How one sees that it is done.
 * `--request <str>`: An id of your own: the same call sent again then does it once.
 * `--program <str>`: What its program calls itself, such as `claude-code`: a yes of the person is for that AI company.

@@ -12,11 +12,18 @@ import {
   HAIRS,
   HAT_KINDS,
   HATS,
+  type HeinzelLook,
   PATTERNS,
   SHIRTS,
 } from "@/components/heinzel";
 
-export type Look = SchemaHeinzelAppearance;
+/**
+ * The look a person chooses, as hz saves it. What a drawing shows beside it (what the Heinzel does, its mood, the theme)
+ * may not stand in it: hz refuses a look with more than its own fields, and nothing would be saved.
+ */
+export type Look = SchemaHeinzelAppearance & {
+  [Drawn in Exclude<keyof HeinzelLook, keyof SchemaHeinzelAppearance>]?: never;
+};
 export type Random = () => number;
 
 /** Names offered as the suggestion; the first one is what the first start shows. */

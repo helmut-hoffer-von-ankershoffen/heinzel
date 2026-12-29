@@ -72,7 +72,7 @@ Larch is where the person sits, birch is where the Heinzel lives.
    - **An alert over the person's screen** begins only by words that were written at birch, whoever asks for the answer:
      birch's own queue may answer a message from larch, too. Asked from larch, hz begins none and says at which computer
      to write it. An alert can be ended from larch.
-6. **A message that came this way** says so in its record. Its answer has no commands of
+6. **A message that came this way** says so in its record. Its answer has no commands and no tools for code of
    [0224](0224-a-heinzel-runs-commands-behind-a-fence.md), makes nothing that could run some later (point 5), and has
    nothing given for an hour at birch
    ([0193](0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md)). It does not join an answer that was begun

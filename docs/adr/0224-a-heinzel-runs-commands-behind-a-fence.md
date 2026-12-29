@@ -84,8 +84,39 @@ folder differ. There is one fence and one record of what ran and changed.
 9. **Skills** (ADR 0237). A command finds in `$SKILLS` a copy of its own of those it may read, made when it starts:
    what is brought in or changed later never reaches it. One that was written after reading something private is closed
    to the network only: its person has read it and said yes to it for every chat.
+10. **Code is worked on in a copy.** In a given folder everything hidden is closed, so there is no git in there. For a
+    folder under git, `code_copy` makes a clone of the branch that is checked out, with a branch of its own
+    (`heinzel/NAME`), in `~/Heinzel/Code`. Only what is committed comes along, and that is more than the given folder
+    shows: hidden files that were committed, and every older version, so also what was deleted since. hz says so before
+    the press that gives such a folder, and beside it in the list of given folders. The person's folder stays as it is.
+    Every copy closes as soon as they take that folder back. While commands are off none of this is there, also not in
+    an answer that is at work.
+    - A command that begins in the copy sees that copy, what its Heinzel's commands printed, its own copy of the
+      skills (point 9), and nothing else: no network, no `Files`, no notes. So it runs there also after a stranger's
+      words, unlike in a folder of the person, but only in a turn that somebody watches. What it prints is marked as
+      that turn is.
+    - It reads whatever is called `.git` and never writes it. Else a git that hz starts, or the person at the top of the
+      copy, would run what a command wrote into its settings. hz commits (`code_commit`), with no hook and nobody's
+      settings, and only while no command runs in there. `code_change` replaces words that stand in a file exactly once.
+    - Nothing leaves the Mac without a press. `code_send` leaves a card with the commit, the address, the text, and the
+      files that are different, also those that one commit changed and a later one put back. It names them up to 20,000
+      characters, and says first how many there are and how many it does not name. Of a commit it shows the first line
+      of the message, and says so if there are more. At most three such cards wait at once.
+      The press looks at the commit, the address and the folder again, pushes that commit to the copy's branch, never
+      with force, and opens a pull request with the person's own `gh`. An address hz can't use is not repeated, for a
+      password may stand in it. The person's own hooks don't run at that push, for one could obey a file that a command
+      wrote.
+    - A push takes along every older commit the other place lacks. So no card is made for work on commits that are only
+      on this Mac by what the person's folder remembers of its origin, nor for a folder that gets from one place and
+      sends to another. That memory can be wrong: git keeps it when the address of origin changes, also after a fetch.
+      So the press asks the place itself, before anything is pushed: if no branch and no tag there leads to the commit
+      the copy began with, or the place can't be asked, nothing is sent and the person reads why. To count, hz gets
+      commits it doesn't know into a folder of its own that goes at once; the copy and the person's folder stay as they
+      are.
 
-10. **A job can work in one folder its person chose.** The folder stands on the card of what the Heinzel may use (ADR
+    ADR 0192 hosts the person's own coding program instead; both can stand side by side.
+
+11. **A job can work in one folder its person chose.** The folder stands on the card of what the Heinzel may use (ADR
    0194), beside nothing else, and a yes to it needs the person themself (ADR 0199). Without a folder a job stays as it
    is. With one, each run of its jobs works there by itself and asks nobody:
 
@@ -119,11 +150,11 @@ folder differ. There is one fence and one record of what ran and changed.
    hz's own update waits for them, three hours at most. Stop, taking the folder back and pausing the job each end it,
    also while the command asked first runs; when commands are switched off, none starts any more.
 
-11. **A rehearsal can send nothing.** If the person wants to see first what a Heinzel would do, each run works in a copy
+12. **A rehearsal can send nothing.** If the person wants to see first what a Heinzel would do, each run works in a copy
    of the folder. Its commands have no network and no sign-in, which the fence holds and not the AI. The copy shares its
    blocks with the folder, so it is there in a moment; the newest one stays to be looked at. The AI itself still hears
    what the commands print, as in every run.
-12. **No command reaches launchd.** The keeper takes the way to it away before the fence closes, so a command starts,
+13. **No command reaches launchd.** The keeper takes the way to it away before the fence closes, so a command starts,
    ends, disables and changes no background service and no login variable. Tried on macOS 27.2 with a service made for
    it: every order of `launchctl` ended with an error, and the service ran on.
 
@@ -149,11 +180,16 @@ Known limits:
   the card says so.
 - Tools that keep their sign-in in the Keychain or in a hidden folder, such as `gh`, are not signed in there.
 - While a run with a folder goes on, the chat with that Heinzel waits. Stop ends the run.
+- In a copy of code, programs that lie in the person's home folder (`uv`, a virtual environment, `node_modules`) are not
+  there, and nothing can be downloaded into it. Git can't rebase, switch or stash there.
+- A command can make a folder inside the copy that looks like git's own data under another name. A git that the person
+  starts inside that folder obeys the settings in it. At the top of the copy it does not, and hz starts none in there.
 
 ### Confirmation
 
 `tests/unit/modules/heinzel_command_test.py`, `tests/unit/modules/heinzel_command_fence_test.py`,
 `tests/unit/modules/heinzel_command_beside_test.py`, `tests/unit/modules/heinzel_command_off_test.py` and
-`tests/unit/modules/heinzel_command_card_test.py`. For a folder: `tests/unit/modules/heinzel_folder_space_test.py`,
-`tests/unit/modules/heinzel_job_folder_runs_test.py` and `tests/unit/modules/heinzel_job_person_test.py`; for launchd
-`tests/unit/modules/heinzel_folder_launchd_test.py`, whose real orders run only on a throwaway Mac.
+`tests/unit/modules/heinzel_command_card_test.py`; for code `tests/unit/modules/heinzel_code_test.py`. For a folder:
+`tests/unit/modules/heinzel_folder_space_test.py`, `tests/unit/modules/heinzel_job_folder_runs_test.py` and
+`tests/unit/modules/heinzel_job_person_test.py`; for launchd `tests/unit/modules/heinzel_folder_launchd_test.py`, whose
+real orders run only on a throwaway Mac.

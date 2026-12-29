@@ -138,7 +138,6 @@ EARLY: Final = timedelta(seconds=1)
 LONGEST: Final = timedelta(minutes=5) + BUSY + MARGIN
 """How long a run may take in all; the five minutes are `PACE`'s."""
 
-
 _CLOSED: Final = "hz was stopped during this run"
 _USED_UP: Final = "The runs before it had used up what this Heinzel's jobs may use in a day."
 
@@ -301,7 +300,7 @@ class JobRuns:
             return self._carry_out(session, job, run, ends)
         context = contextvars.copy_context()
         work = threading.Thread(
-            target=context.run, args=(self._carry_out, session, job, run, ends), name="hz-job-now", daemon=True
+            target=context.run, args=(self._in_the_back, session, job, run, ends), name="hz-job-now", daemon=True
         )
         work.start()
         return run
@@ -326,18 +325,29 @@ class JobRuns:
         return run
 
     def work(self, session: str, run_id: str, leaving: Callable[[], bool], until: Callable[[datetime], None]) -> None:
-        """Carry out a run that was handed to this process, once; `until` hears when its time is over.
-
-        `leaving` says that this process is about to end.
-        """
+        """Carry out a run handed to this process, once; `until` hears its latest end, `leaving` says that hz ends."""
         if (taken := self.folders.take(session, run_id)) is None:
             return
         run, job, over = taken
         until(over)
-        if job is None:  # removed in the moment between: nobody waits for a word about it
+        if job is not None:
+            self._in_the_back(session, job, run, leaving, over)
+        else:  # removed in the moment between: nobody waits for a word about it
             self._journal.end_run(session, run.model_copy(update={"outcome": "failed", "reason": "The job is gone"}))
-            return
-        self._carry_out(session, job, run, leaving, over)
+
+    def _in_the_back(
+        self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool], over: datetime | None = None
+    ) -> None:
+        """Carry out a run nobody waits for; one whose Heinzel is deleted for good meanwhile has nowhere to end.
+
+        Raises:
+            HeinzelError: If the end of the run can't be written down, though its Heinzel is there.
+        """
+        try:
+            self._carry_out(session, job, run, ends, over)
+        except HeinzelError:
+            if self._crud.repository.deletion_state(session) == "live":
+                raise
 
     def _notice(self, session: str, run_id: str, job: HeinzelJob) -> RunNotice:
         """The run's one notice; it keeps the words to itself also when nobody can tell what the Heinzel may use."""
@@ -359,9 +369,8 @@ class JobRuns:
 
         `over`: when this process ends at the latest; only the one of a run in a folder does.
         """
-        outside = set_from_outside(self._crud, session, job.job_id)
         # Its times are told on the clock of the person's own device.
-        with answering(self._kernel, {}, run.started_at, outside=outside):
+        with answering(self._kernel, {}, run.started_at, outside=set_from_outside(self._crud, session, job.job_id)):
             return self._on_their_clock(session, job, run, ends, over)
 
     def _on_their_clock(
@@ -717,9 +726,7 @@ class JobRuns:
             said = left.end_command()
             with contextlib.suppress(HeinzelError):
                 run, job = self._journal.cut_off(left.session, left.run_id)
-                reason = " ".join(
-                    filter(None, ["This app was closed in the middle of it, so its result is not known.", said])
-                )
+                reason = f"This app was closed in the middle of it, so its result is not known. {said}".rstrip()
                 cost = used_by(self._crud.repository.control_read(left.session).events, left.run_id)
                 ended = run.model_copy(update={"outcome": "failed", "reason": reason, "cost_usd": cost})
                 if job is None:  # removed meanwhile: nobody waits for a word about it
@@ -743,14 +750,10 @@ def job_lets(kernel: Kernel, crud: SessionCrud, runs: JobRuns) -> list[JobLet]:
     except HeinzelError:
         return []
     lets: list[JobLet] = []
-    for head in heads:
-        if head.problem:
-            continue
+    for head in (each for each in heads if not each.problem):
         with contextlib.suppress(HeinzelError, OSError):
             standing = JobJournal(crud).standing(head.session)
-            if standing.retired:
-                continue
-            for job in standing.jobs:
+            for job in () if standing.retired else standing.jobs:
                 if not job.paused or job.until is not None:  # `due` says no until then, so its first time is not late
                     lets.extend(_lets(runs, head.session, job.job))
     return lets

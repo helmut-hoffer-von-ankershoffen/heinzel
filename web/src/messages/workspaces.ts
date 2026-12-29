@@ -68,6 +68,7 @@ export const workspaces = {
   "there.onceMeans": "“This time” holds for the next answer. What holds for longer you say on {place}.",
   "there.pressedThere": "A yes to this is pressed on {place}. Here you can only say no.",
   "there.againThere": "To do it again, press on {place}.",
+  "there.retired": "{name} is retired. To bring {name} back, press on {place}.",
   "there.undo": "Undo is on {place}.",
   "there.press": "“{what}” is on {place}.",
   "workspaces.handHeinzels": "Heinzels that {name} may write to",

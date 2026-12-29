@@ -190,6 +190,8 @@ function stand(here) {
     slow: 0,
     answer: "",
     hold: null,
+    /** Where set, a switch is not answered before it resolves. */
+    switched: null,
     asked: [],
   };
   const at = () => new Date().toISOString();
@@ -261,7 +263,8 @@ function stand(here) {
       ...{ goes_to: "Claude", machine: "Pat's Mac mini" },
     }),
     "/api/heinzel/tool-places": () => ({ places, hidden: [], machine: "Pat's Mac mini", here }),
-    "/api/heinzel/switch-place": ({ place: id, on, session_id }) => {
+    "/api/heinzel/switch-place": async ({ place: id, on, session_id }) => {
+      await now.switched;
       const place = places.find((one) => one.place === id);
       if (session_id) place.off_here = !on;
       else place.state = on ? "ready" : "off";
@@ -493,8 +496,9 @@ async function walk(options) {
   await field.waitFor();
   await page.waitForFunction(() => document.querySelector("textarea")?.disabled === false);
 
-  // One line high until one writes more, and nothing asked for the plus before anybody pressed it.
-  assert.ok((await page.locator("[data-chat-field]").boundingBox()).height <= 46, "the field is one line high");
+  // One line to write in and its buttons close under it, until one writes more (e2e/chat-box.mjs measures it), and
+  // nothing asked for the plus before anybody pressed it.
+  assert.ok((await page.locator("[data-chat-field]").boundingBox()).height <= 84, "the field is one line high");
   const heights = () => field.evaluate((box) => [box.offsetHeight, box.parentElement.offsetHeight]);
   const [low] = await heights();
   await field.fill("Three lines\nof a letter\nto the school");
@@ -778,11 +782,17 @@ async function walk(options) {
   assert.deepEqual(await order(), before, "no row jumps");
   await pubmed.scrollIntoViewIfNeeded();
   await sound("off-in-this-chat");
+  // The switch turns with the press; the row can be picked only once hz has answered, which here comes late.
+  let answer;
+  hz.now.switched = new Promise((done) => (answer = done));
   await press(pubmed);
   await connectors.getByRole("switch", { name: "PubMed in this chat", checked: true }).waitFor();
   await connectors.getByRole("searchbox").or(connectors.getByRole("textbox")).fill("papers");
-  assert.equal(await connectors.locator("[data-place]").count(), 2);
-  await press(connectors.locator("[data-place-pick]").first());
+  assert.deepEqual(await order(), ["known:pubmed", "known:alphaxiv"]);
+  // By its name: until hz has answered, PubMed's row is no button yet, and the first one that is one is another's.
+  const picking = press(connectors.locator('[data-row="known:pubmed"] [data-place-pick]'));
+  answer();
+  await picking;
   await connectors.waitFor({ state: "hidden" });
   await page.getByText("with PubMed").waitFor();
   await field.fill("What helps against black spots on roses?");

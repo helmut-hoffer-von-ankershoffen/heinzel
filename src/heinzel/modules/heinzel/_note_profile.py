@@ -86,6 +86,11 @@ _PAGES_READ: dict[Path, dict[str, "tuple[_Stamp, Open]"]] = {}
 """For each folder of notes, the pages as they were last read. A file that was not touched says the same."""
 
 
+def forget_pages() -> None:
+    """Hold no page any more, after one was deleted for good; the others are read anew at the next question."""
+    _PAGES_READ.clear()
+
+
 def _stamp(file: Path) -> _Stamp | None:
     """What is different when a file was written; None when it can't be said, and then it is read."""
     try:
@@ -362,4 +367,14 @@ def prepared(text: str) -> str:
     return text
 
 
-__all__ = ["ABOUT_YOU", "BY_HZ", "FACTS", "HEADINGS", "Profile", "Profiles", "in_parts", "section_of"]
+__all__ = [
+    "ABOUT_YOU",
+    "BY_HZ",
+    "FACTS",
+    "HEADINGS",
+    "Profile",
+    "Profiles",
+    "forget_pages",
+    "in_parts",
+    "section_of",
+]

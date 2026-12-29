@@ -52,12 +52,14 @@ from heinzel.modules.heinzel._between_operations import register_between_operati
 from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
 from heinzel.modules.heinzel._change_operations import register_change_operations
 from heinzel.modules.heinzel._chat_time_operations import register_chat_time_operations
+from heinzel.modules.heinzel._code_send import register_code_operations
 from heinzel.modules.heinzel._coming import register_coming_operations
 from heinzel.modules.heinzel._command_operations import register_command_operations
 from heinzel.modules.heinzel._crew_net_operations import register_crew_net_operations
 from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._done_operations import register_done_operations
 from heinzel.modules.heinzel._dream_operations import register_dream_operations, register_dreaming
+from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion, register_deletion
 from heinzel.modules.heinzel._inside_operations import register_inside_operations
 from heinzel.modules.heinzel._job_model_operations import register_job_model_operations
 from heinzel.modules.heinzel._job_operations import register_job_operations
@@ -245,8 +247,10 @@ register_note_operations(module)
 register_note_changes(module)
 register_profile_operations(module)
 register_skill_operations(module)
+register_deletion(module)
 register_folder_operations(module)
 register_command_operations(module)
+register_code_operations(module)
 register_sense_operations(module)
 register_made_operations(module)
 register_point_operations(module)
@@ -531,9 +535,9 @@ def prune_expired(service: HeinzelService) -> JsonValue:
 
 
 @module.health
-def health(service: HeinzelService) -> list[Check]:
-    """Contracts with errors and scheduled contracts whose capabilities no adapter serves."""
-    return service.health()
+def health(service: HeinzelService, deletions: HeinzelDeletion) -> list[Check]:
+    """Contracts with errors, scheduled contracts no adapter serves, and unfinished deletions."""
+    return [*service.health(), *deletions.health()]
 
 
 __all__ = [

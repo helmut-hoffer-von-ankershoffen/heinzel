@@ -268,6 +268,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take a skill out of the trash. | `hz heinzel skill-bring-back` | — | — | `POST /api/heinzel/skill-bring-back` | yes |  |
 | Delete a skill in the trash for good, with all its versions; this can't be taken back. | `hz heinzel skill-drop` | — | — | `POST /api/heinzel/skill-drop` | yes |  |
 | Say what happens here with skills that were deleted on another of your Macs. | `hz heinzel skill-deleted-there` | — | — | `POST /api/heinzel/skill-deleted-there` | yes |  |
+| List the copies of your code a Heinzel works in, with its commits and what is different. | `hz heinzel code-work` | — | — | `GET /api/heinzel/code-work` |  |  |
 | List the files a Heinzel made, changed and removed, the newest first: who, when and how often. | `hz heinzel done-files` | — | — | `GET /api/heinzel/done-files` |  |  |
 | List the commands and sub-Heinzels of a Heinzel: how each ended, how long it took and what it cost. | `hz heinzel done-work` | — | — | `GET /api/heinzel/done-work` |  |  |
 | List every call a Heinzel made of a tool, under the answer it was for, the newest first. | `hz heinzel done-calls` | — | — | `GET /api/heinzel/done-calls` |  |  |
@@ -352,6 +353,9 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Find where words stand in one chat or in all of them. | — | — | — | `POST /api/heinzel/chat-find` | yes |  |
 | Move what your Heinzels noted about you into your profile, so that all of them know it. | — | — | — | `POST /api/heinzel/person-profile-move` | yes |  |
 | Read one of these files for the field of your profile; nothing is saved. | — | — | — | `POST /api/heinzel/person-profile-take` | yes |  |
+| Say what would go with a Heinzel, for the question before it is deleted for good. | — | — | — | `GET /api/heinzel/deletion-preview` |  |  |
+| Delete a Heinzel for good with its chat, its jobs and its files; there is no way back. | — | — | — | `POST /api/heinzel/delete-for-good` | yes |  |
+| Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left. | — | — | — | `POST /api/heinzel/delete-unclear-chat` | yes |  |
 | List the folders in one folder of this computer; it names no file. | — | — | — | `GET /api/heinzel/folders` |  |  |
 | Give this Heinzel a folder and add it to the next message; it may use it until you take it back. | — | — | — | `POST /api/heinzel/folder-add` | yes |  |
 | List the folders you gave this Heinzel, and what it may do in each. | — | — | — | `GET /api/heinzel/given-folders` |  |  |
@@ -363,6 +367,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show the newest lines a command of a Heinzel has printed. | — | — | — | `GET /api/heinzel/command-printed` |  |  |
 | List which files in the shared folder were changed, when and by which Heinzel, since the first day. | — | — | — | `GET /api/heinzel/space-changes` |  |  |
 | Bring back what a shared file was before a change; what is there now is kept as well. | — | — | — | `POST /api/heinzel/space-restore` | yes |  |
+| Send a Heinzel's commits to where your code folder sends its own, as a branch or a pull request. | — | — | — | `POST /api/heinzel/code-send` | yes |  |
 | Show on which Mac a Heinzel lives, in which town, and since when. | — | — | — | `GET /api/heinzel/home` |  |  |
 | Show what a Heinzel heard of its surroundings with your messages, and what it senses now. | — | — | — | `GET /api/heinzel/heard` |  |  |
 | Give one file of this chat whole, to save it on this device. | — | — | — | `GET /api/heinzel/made-file` |  |  |

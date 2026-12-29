@@ -23,7 +23,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import Final, cast, override
+from typing import Any, Final, cast, override
 
 from pydantic import ValidationError
 
@@ -433,7 +433,7 @@ def _whole(came: Came) -> tuple[int, dict[str, str]]:
         said = None
     finally:
         came.close()
-    return came.status, cast("dict[str, str]", said) if isinstance(said, dict) else {}
+    return came.status, cast("dict[str, Any]", said) if isinstance(said, dict) else {}
 
 
 __all__ = ["CLOSED", "DOOR", "Chats"]

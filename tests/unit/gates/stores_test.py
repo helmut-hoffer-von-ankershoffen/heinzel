@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from heinzel import SessionRead
 from heinzel.heads import _desktop_bundle, _desktop_installation, bootstrap, install
 from heinzel.kernel import HeinzelError
 from heinzel.modules.heinzel import (
@@ -866,6 +867,7 @@ def ask_reserved(evidence, world):
     store = SimpleNamespace(
         current=SimpleNamespace(directory=world.tmp / "heinzel"),
         principal_id=OWNER.id,
+        _catalog=SessionRead,  # nothing was ever deleted
         _verify_reserved_namespace=_session_repository.PersonalSessionRepository._verify_reserved_namespace,
     )
     _session_repository.PersonalSessionRepository.verify_reserved_session_stores(store, ("hz-a",))

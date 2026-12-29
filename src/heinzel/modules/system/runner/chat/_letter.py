@@ -23,6 +23,7 @@ from heinzel.spec._unseen import show_unseen
 ANSWER: Final = ("mail", "post-answer")
 """hz's own way to answer a mail; `message` is how the mailbox names that mail, which says nothing to a person."""
 COMMAND: Final = ("heinzel", "run-command")
+CODE: Final = ("heinzel", "code-send")
 _ABOUT: Final = ("subject", "title")
 _HIDDEN: Final = frozenset({"message", "mailbox", "account"})
 """What an answer to a mail goes with that has its own place on the card, or says nothing to a person."""
@@ -64,8 +65,8 @@ def answers_a_mail(action: "ChatAction") -> bool:
 
 
 def only_on_a_card(action: "ChatAction") -> bool:
-    """Whether no agent is offered that operation: only hz writes such a card, for an answer or a command (ADR 0224)."""
-    return answers_a_mail(action) or (action.module, action.operation) == COMMAND
+    """Whether no agent is offered it: only hz writes such a card, for an answer, a command or code (ADR 0224)."""
+    return answers_a_mail(action) or (action.module, action.operation) in {COMMAND, CODE}
 
 
 def _parts(action: "ChatAction") -> _Parts | None:

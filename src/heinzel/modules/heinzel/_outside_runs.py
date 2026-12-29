@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_agents",
     "heinzel.modules.heinzel._outside_ask",
     "heinzel.modules.heinzel._outside_places",
+    "heinzel.modules.heinzel._outside_room",
     "heinzel.modules.heinzel._outside_same",
     "heinzel.modules.heinzel._outside_switch",
     "heinzel.modules.heinzel._outside_turn",
@@ -63,6 +64,7 @@ from heinzel.modules.heinzel._outside_agents import OutsideAgents
 from heinzel.modules.heinzel._outside_ask import ask_for_hearing, note_wanted
 from heinzel.modules.heinzel._outside_journal import Known, OutsideJournal
 from heinzel.modules.heinzel._outside_places import ASKED, LOST, left_by, not_made, placed, pressed_at
+from heinzel.modules.heinzel._outside_room import REFUSED, on_no_card
 from heinzel.modules.heinzel._outside_same import Suggested
 from heinzel.modules.heinzel._outside_switch import lets_in
 from heinzel.modules.heinzel._outside_turn import (
@@ -136,6 +138,10 @@ class _Work:
     asked: frozenset[str] = frozenset()
     """The cards that waited before it."""
     tools: "OutsideTools | None" = None
+    refused: dict[str, str] = field(default_factory=dict[str, str])
+    """The changes that may not wait for the person beside all that waits, and why (`_outside_room`)."""
+    lost: list[str] = field(default_factory=list[str])
+    """The cards of earlier runs that can't be read any more; it hears of them."""
 
     @property
     def session(self) -> str:
@@ -233,6 +239,8 @@ class OutsideTasks(JobRuns):
         if OutsideAgents(self.journal).of(work.task.by).away:  # it was given in the moment its agent was sent away
             self.journal.stop(work.task.by, work.task.key)
             return True
+        if self.journal.stop_if_gone(work.task):
+            return True
         if why := self._why_not(work.session, work.task.by):
             return self._holds(work, why)
         _mine.add(work.run_id)
@@ -272,7 +280,8 @@ class OutsideTasks(JobRuns):
         report = work.tools.report if work.tools is not None else ""
         events = self._crud.repository.control_read(work.session).events
         declined = work.tools is not None and work.tools.declined
-        state: TaskState = "asks-you" if question_of(report) else "declined" if declined else "done"
+        full = next(iter(work.refused.values()), "")
+        state: TaskState = "asks-you" if question_of(report) else "declined" if declined or full else "done"
         state = "failed" if outcome == "failed" else state
         kinds = self._kinds(events, work.run_id, work.task.kinds)
         cards = [each for each in open_cards(events) if each not in work.asked]
@@ -280,7 +289,9 @@ class OutsideTasks(JobRuns):
             cards += left_by(self._kernel, work.session, work.run_id)
         # First the card, then the end: an agent that looks in between never hears that nobody was asked.
         self._ask(work.task.key, report, kinds)
-        self.journal.end(work.task.key, work.run_id, state, report, why=why, kinds=kinds, cards=cards)
+        self.journal.end(
+            work.task.key, work.run_id, state, report, why=why or full, kinds=kinds, cards=cards, lost=work.lost
+        )
         known = [usd for meter in work.meters if (usd := meter.known_usd) is not None]
         ended = work.run().model_copy(
             update={
@@ -316,6 +327,7 @@ class OutsideTasks(JobRuns):
     async def _answer(self, work: _Work) -> SessionMessage:
         """One turn for the task."""
         ASKED_BY.set(ASKED.format(agent=work.task.agent_name))  # each card this turn leaves says so
+        REFUSED.set(work.refused)
         turn = self._turn_for(work)
         still = partial(self._require_still, work.task, self._journal.access(work.session))
         turn.tools.still = still
@@ -376,6 +388,7 @@ class OutsideTasks(JobRuns):
         new = [str(said.get("task") or said.get("text", "")) for line, said in words[heard:] if line.theirs]
         tools.came = quoted(task.agent_name, new)
         there = placed(self._kernel, session, task.cards)
+        work.lost = there.lost
         decided = pressed(self._crud.repository.control_read(session).events, task.cards) | pressed_at(there.cards)
         who, now = _known_as(self._crud, session), datetime.now(UTC)
         return OutsideTurn(
@@ -386,7 +399,7 @@ class OutsideTasks(JobRuns):
                 talk,
                 now,
                 pressed_words([yes for yes, _ in decided.values()]),
-                [*not_made(there.cards).values(), *([LOST] if there.lost else [])],
+                [*not_made(there.cards).values(), *filter(None, [LOST if there.lost else None, on_no_card(task)])],
             ),
             tools,
             kinds_of(access),
@@ -440,6 +453,8 @@ class OutsideTasks(JobRuns):
         """Pick up what waits and what was cut off; the background service asks every minute, and this waits for it."""
         journal, now = self.journal, datetime.now(UTC)
         known, folder = journal.all(), folder_of(self._kernel.settings.state_dir)
+        for gone in [key for key, each in known.items() if each.unfinished and journal.stop_if_gone(each)]:
+            del known[gone]  # else it would hold up the tasks of all the others
         for task in known.values():
             run = task.running
             if run is None or now - run.at < LEFT or (folder / f"{run.run_id}.json").exists():

@@ -172,6 +172,14 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 test = "unit/modules/plugin_service_test.py::test_a_same_version_foreign_source_cannot_satisfy_a_pypi_add"
 fails = "Failed: DID NOT RAISE HeinzelError"
 
+["src/heinzel/modules/system/runner/chat/_task_cards.py:require_known_task"]
+test = "unit/modules/heinzel_outside_again_test.py::test_nothing_is_pressed_while_nobody_can_say_whether_its_task_was_stopped"
+fails = "Failed: DID NOT RAISE HeinzelError"
+
+["src/heinzel/modules/system/runner/chat/_task_cards.py:require_room"]
+test = "unit/modules/heinzel_outside_places_test.py::test_only_so_many_cards_of_tasks_wait_at_once"
+fails = "AssertionError: assert [('Dune', 'pe...', 'pending')] == [('Dune', 'pe...', 'pending')]"
+
 ["src/heinzel/modules/system/write/_service.py:WriteLog.allow"]
 test = "unit/modules/agent_writes_log_test.py::test_allowing_names_a_plugin_that_asks"
 fails = "Failed: DID NOT RAISE HeinzelError"

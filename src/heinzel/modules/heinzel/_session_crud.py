@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._never_answered",
+    "heinzel.modules.heinzel._profile_changed",
     "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
@@ -57,6 +58,7 @@ from heinzel.modules.heinzel._mood_journal import mood_in
 from heinzel.modules.heinzel._move_marks import last_word, not_elsewhere, why_silent
 from heinzel.modules.heinzel._never_answered import answerable, left_messages, marked, waiting_head
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
+from heinzel.modules.heinzel._profile_changed import require_newest
 from heinzel.modules.heinzel._rewind import REWOUND, page_still_said, rewound_talk, said_still
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
@@ -480,10 +482,8 @@ class SessionCrud(ApprovalIssuer):
                     raise HeinzelError(msg)
             else:
                 current, revision = self._profile(session_id, events)
-                if type(expected_revision) is not int or expected_revision != revision:
-                    what = "saving your appearance" if level is None else "setting its level"
-                    msg = f"This Heinzel's profile changed; reload before {what}"
-                    raise HeinzelError(msg)
+                what = "saving your appearance" if level is None else "setting its level"
+                require_newest(expected_revision, revision, before=what)
                 profile = PersonalProfile(
                     name=current.name if name is None else name,
                     appearance=current.appearance if appearance is None else appearance,

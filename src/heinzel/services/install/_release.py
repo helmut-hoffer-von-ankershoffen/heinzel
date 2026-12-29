@@ -80,6 +80,10 @@ class PluginNews:
     """Plugins pinned to a GitHub commit whose repository tags their releases: no longer updated by hand."""
     withdrawn: list[str] = field(default_factory=list[str])
     """Plugins in `releases` whose installed version is no longer published: yanked, or its release is gone."""
+    bare: list[str] = field(default_factory=list[str])
+    """Plugins pinned to a full commit whose repository was read and tags no release of them."""
+    unread: dict[str, str] = field(default_factory=dict[str, str])
+    """Plugins pinned to a commit whose repository this check could not read, each with why."""
 
 
 class ReleaseSource:

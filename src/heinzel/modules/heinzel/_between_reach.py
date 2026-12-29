@@ -97,7 +97,7 @@ def stays(module: str) -> bool:
 
 def _said(body: bytes) -> dict[str, Any] | None:
     try:
-        said = cast("object", json.loads(body)) if body else dict[str, Any]()
+        said: object = json.loads(body) if body else {}
     except (ValueError, RecursionError):
         return None
     return cast("dict[str, Any]", said) if isinstance(said, dict) else None

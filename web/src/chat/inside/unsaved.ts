@@ -47,6 +47,12 @@ export function useUnsaved(typed: boolean): void {
   }, [typed, sessionId, tab]);
 }
 
+/** It is deleted for good, and what was typed in its view with it: nothing keeps that view, or the page, any more. */
+export function dropUnsaved(sessionId: string): void {
+  for (const form of forms) if (form.sessionId === sessionId) forms.delete(form);
+  changed();
+}
+
 /** The Heinzels in whose view such words stand. */
 export const useHeld = (): readonly string[] => useSyncExternalStore(subscribe, () => held);
 /** Whether such words stand in this tab of a Heinzel's view. */

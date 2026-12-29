@@ -10,8 +10,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 import contextlib
 import json
-import re
-import socket
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,13 +19,14 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from heinzel.services.core._browser_relay import CONNECTIONS, RECORD, REQUEST_LIMIT, BrowserRelay, relay
 from heinzel.services.core._private_control import private_write
+from heinzel.services.session._outside_names import without_quotation_marks
 from heinzel.services.session._outside_tasks import Agent, Find, Found, Give, Look, Say, Stop, Task, Tasks
 from heinzel.spec._errors import HeinzelError
 
 _FOLDER: Final = "outside-agents"
 _KIND: Final = "crew"
 _LOOK_SECONDS: Final = 5.0
-"""How often the line looks whether it was closed; a call is answered at once, whatever this says."""
+"""How often the line looks whether it can still be found; a call and its end wake it at once, whatever this says."""
 WAITING: Final = CONNECTIONS // 2
 """So many looks may wait at once; one more is answered right away, so that a place is left for whoever has work."""
 NOT_THERE: Final = (
@@ -123,9 +122,7 @@ def checked(crew: OutsideCrew, agent: Agent, tool: str, arguments: dict[str, Any
 class _Line(BrowserRelay):
     """The end of the line in the web service."""
 
-    def _run(self) -> None:
-        self._socket.settimeout(_LOOK_SECONDS)  # a line that is open for days wakes nobody five times a second
-        super()._run()
+    _look_seconds = _LOOK_SECONDS  # a line that is open for days wakes nobody five times a second
 
     @override
     def _look(self) -> None:
@@ -134,15 +131,6 @@ class _Line(BrowserRelay):
         if not record.exists() and not self._closed.is_set():
             with contextlib.suppress(HeinzelError, OSError):  # the next look tries again
                 private_write(record, self._record)
-
-    @override
-    def close(self) -> None:
-        """Stop at once: a call wakes the line, which else looks only every few seconds whether it was closed."""
-        self._closed.set()
-        with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as wakes:
-            wakes.settimeout(1.0)
-            wakes.connect(str(self.path))
-        super().close()
 
 
 def _folder(state_dir: Path) -> Path:
@@ -199,7 +187,7 @@ def called(name: str) -> str:
     Raises:
         HeinzelError: If nothing readable is left, or it is too long.
     """
-    plain = " ".join("".join(each if each.isprintable() else " " for each in _QUOTES.sub("", name)).split())
+    plain = without_quotation_marks(name)
     if not 0 < len(plain) <= _LONGEST:
         msg = f"Give the agent a name of 1 to {_LONGEST} letters, such as “Claude on the Pro”"
         raise HeinzelError(msg)
@@ -212,11 +200,6 @@ def program(client: str) -> str:
 
 
 _LONGEST: Final = 60
-_QUOTES: Final = re.compile(
-    '["\u00ab\u00bb\u02ba\u02dd\u02ee\u201c-\u201f\u2033\u2036\u2039\u203a\u275d\u275e\u300c-\u300f\u301d-\u301f\uff02]'
-    "|['`\u00b4\u02b9-\u02bd\u2018-\u201b\u2032\u2035\uff07]{2,}"
-)
-"""Every double quotation mark, and simple ones in a row, which look like one; an apostrophe stays."""
 
 
 def ask(state_dir: Path, name: str, tool: str, arguments: dict[str, Any], client: str = "") -> dict[str, JsonValue]:

@@ -9,23 +9,23 @@ A file of its own, which no published hz has loaded (ADR 0180).
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from types import MappingProxyType
-from typing import Final, NamedTuple
+from typing import TYPE_CHECKING, Final, NamedTuple, cast
 
 from heinzel import CurrentUser, Kernel
 from heinzel.kernel import McpChatSessions
 from heinzel.spec._chat_tool_contracts import AUTHENTICATION
 from heinzel.spec._run_changes import Card, CardState
 
+if TYPE_CHECKING:
+    from pydantic import JsonValue
+
+    from heinzel.modules.heinzel._outside_journal import Known
+
 ASKED: Final = "“{agent}”, a program outside, asked for this."
 """What such a card says before the press."""
-MOST: Final = 20
-"""So many changes that tasks prepared wait at once for one Heinzel's person, who has to read each."""
-FULL: Final = "{most} changes that tasks from outside prepared wait for your person already, and more can't wait"
 LOST: Final = "A change of this task can't be read any more, so nobody knows whether it was made"
 NOT_DONE: Final = frozenset[CardState]({"failed", "unknown"})
 """How a change can end after a yes so that nobody may call its task done."""
-_OF_A_TASK: Final = "/run-out-"
-"""What the run of a task has in its name (`_outside_runs`)."""
 _ENDS: Final[Mapping[CardState, str]] = MappingProxyType(
     {
         "gone": "A change of this task went without a press, so it was not made",
@@ -47,6 +47,20 @@ def left_by(kernel: Kernel, session: str, run_id: str) -> list[str]:
     return [card.card for card in _cards(kernel, session) if card.run.endswith(f"/{run_id}")]
 
 
+def not_heard(known: "Known", lost: Collection[str]) -> list[str]:
+    """Those of the `lost` cards that no run has begun with: until one has, the loss counts as a failure.
+
+    When a chat was damaged nobody knows. So each run writes down which cards it could not read any more.
+    """
+    heard = {
+        str(each)
+        for run in known.runs
+        if run.ended is not None
+        for each in cast("list[JsonValue]", run.ended.data.get("lost") or [])
+    }
+    return [each for each in lost if each not in heard]
+
+
 class Placed(NamedTuple):
     """How the changes of one task stand that are about a place."""
 
@@ -59,13 +73,30 @@ def placed(kernel: Kernel, session: str, cards: Collection[str]) -> Placed:
     """How those of `cards` stand that are about a place; the id of a question in the record has no `/`.
 
     When a later card took the place of one, for the very same was asked for again, also by somebody else, that one
-    says how the change stands.
+    says how the change stands. When a later run of the task wrote a letter again, only the newer text counts: the
+    older one may still wait for somebody else.
     """
     mine = [each for each in cards if "/" in each]
     every = _cards(kernel, session) if mine else []
     known = {card.card: card for card in every}
-    found = [_newest(known[each], every) for each in mine if each in known]
+    own = [known[each] for each in mine if each in known]
+    found = [stands for card in own if not _written_again(card, stands := _newest(card, every), own)]
     return Placed(list({card.card: card for card in found}.values()), [each for each in mine if each not in known])
+
+
+def _written_again(card: Card, stands: Card, own: Sequence[Card]) -> bool:
+    """Whether a later run of the same task wrote this letter again before anybody had decided about it.
+
+    `stands`: the card that stands for it now; `own`: those the runs of the task left.
+    """
+    letter = getattr(card, "letter", "")  # an older hz in memory has none
+    return bool(letter) and any(
+        each.proposed > card.proposed
+        and each.run != card.run
+        and getattr(each, "letter", "") == letter
+        and (stands.decided is None or stands.decided >= each.proposed)
+        for each in own
+    )
 
 
 def _newest(card: Card, every: Sequence[Card]) -> Card:
@@ -76,14 +107,6 @@ def _newest(card: Card, every: Sequence[Card]) -> Card:
             break
         card = newer
     return card
-
-
-def too_many(kernel: Kernel, session: str, run: str) -> str:
-    """Why this run can't leave one more change for the person now; empty when it can, and for each run of a job."""
-    if _OF_A_TASK not in run:
-        return ""
-    waiting = sum(card.state == "waits" and _OF_A_TASK in card.run for card in _cards(kernel, session))
-    return FULL.format(most=MOST) if waiting >= MOST else ""
 
 
 def pressed_at(cards: Sequence[Card]) -> dict[str, tuple[bool, datetime]]:
@@ -104,4 +127,14 @@ def not_made(cards: Sequence[Card], since: datetime | None = None) -> dict[CardS
     }
 
 
-__all__ = ["ASKED", "LOST", "MOST", "NOT_DONE", "Placed", "left_by", "not_made", "placed", "pressed_at", "too_many"]
+__all__ = [
+    "ASKED",
+    "LOST",
+    "NOT_DONE",
+    "Placed",
+    "left_by",
+    "not_heard",
+    "not_made",
+    "placed",
+    "pressed_at",
+]

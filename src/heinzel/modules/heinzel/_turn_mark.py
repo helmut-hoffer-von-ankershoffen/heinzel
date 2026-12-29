@@ -36,10 +36,11 @@ _OWN_TOOLS: Final = (
     "source_propose tag_follow tag_join text.word_count think_change todo wake_me "
 )
 _SELF_TOOLS: Final = (
-    "answer_of answer_talk connected_read connected_read_set draft_key file_find file_make file_read file_work "
-    "heinzel_list heinzel_read known_about_person mail_post_answer message_list message_send note_read note_search "
-    "note_write picture_change place_change place_look place_tools processes run shared_notes skill_open tag_list "
-    "transcript_read transcript_search transcript_timeline turns_compare web_fetch web_search widget "
+    "answer_of answer_talk code_change code_commit code_copy code_send connected_read connected_read_set draft_key "
+    "file_find file_make file_read file_work heinzel_list heinzel_read known_about_person mail_post_answer "
+    "message_list message_send note_read note_search note_write picture_change place_change place_look place_tools "
+    "processes run shared_notes skill_open tag_list transcript_read transcript_search transcript_timeline "
+    "turns_compare web_fetch web_search widget "
 )
 
 OWN_WORDS: Final = frozenset([*(_OPERATIONS + name for name in _OWN_OPERATIONS.split()), *_OWN_TOOLS.split()])
