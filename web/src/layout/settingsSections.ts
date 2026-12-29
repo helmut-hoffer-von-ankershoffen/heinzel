@@ -172,10 +172,12 @@ export const PAGES: Page[] = [
       "hz.heinzel_hands",
       "hz.heinzel_hands_network",
       "hz.native_widgets",
+      "hz.wake_rules",
+      "hz.home_and_work",
       "hz.work_sessions",
     ],
     keywords:
-      "chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen switch off",
+      "chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen trigger rule places work switch off",
   },
   {
     id: CONNECTORS,

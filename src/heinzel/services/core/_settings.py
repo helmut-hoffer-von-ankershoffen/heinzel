@@ -254,6 +254,22 @@ class Settings(ModuleSettings):
         "the button and its key are gone.",
         json_schema_extra={"x-live": True},
     )
+    wake_rules: bool = Field(
+        default=True,
+        title="Tasks that run on a trigger",
+        description="A Heinzel's task can run when something is so, like freezing at home or a build that broke, "
+        "instead of at times. hz looks by itself, on this Mac and without any AI. Off, no such task runs; they stay as "
+        "they are until you switch this on again.",
+        json_schema_extra={"x-live": True},
+    )
+    home_and_work: bool = Field(
+        default=True,
+        title="Places you name",
+        description='Tell a Heinzel "I\'m at home now", or name any other place, and a task can run when you come or '
+        "leave. Your exact places stay on your own device; hz keeps a rounded point and whether you are there. Off, "
+        "your devices tell nothing of it.",
+        json_schema_extra={"x-live": True},
+    )
     work_sessions: bool = Field(
         default=True,
         title="Work sessions",

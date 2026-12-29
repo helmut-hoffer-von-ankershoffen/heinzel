@@ -2918,6 +2918,40 @@
         "title": "Artifacts",
         "type": "object"
       },
+      "Aside": {
+        "additionalProperties": false,
+        "description": "The side of a task that is not chosen now, kept for whoever switches back. Nothing runs by it.",
+        "properties": {
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___rule_models__Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its rule, while it runs on a schedule."
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its times, while it runs on a trigger.",
+            "title": "Schedule"
+          }
+        },
+        "title": "Aside",
+        "type": "object"
+      },
       "AssetTypeDoc": {
         "description": "An asset type of a playbook (ADR 0037).",
         "properties": {
@@ -19277,8 +19311,19 @@
       },
       "JobWhen": {
         "additionalProperties": false,
-        "description": "When a job runs, in the workspace's own time; nothing set means only when asked.",
+        "description": "When a job runs: at times in the workspace's own time, or on a trigger; nothing set means only when asked.",
         "properties": {
+          "aside": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Aside"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its other side, the times or the rule it had before; nothing runs by it."
+          },
           "but": {
             "anyOf": [
               {
@@ -19352,6 +19397,17 @@
             ],
             "description": "With `first`: no run after this time, one exactly then counts; before `first` it is the next day.",
             "title": "Last"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___rule_models__Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instead of all times: it runs when this becomes so (ADR 0264)."
           },
           "times": {
             "description": "Clock times, HH:MM.",
@@ -25559,6 +25615,12 @@
             "title": "By Person",
             "type": "boolean"
           },
+          "can_switch": {
+            "default": false,
+            "description": "Whether its other side is known, so that one press switches it (`task-runs-on`).",
+            "title": "Can Switch",
+            "type": "boolean"
+          },
           "done": {
             "default": 0,
             "description": "How many times it came since its times were set.",
@@ -25594,6 +25656,17 @@
             "description": "The words the Heinzel wakes with; empty for what hz itself set.",
             "title": "Prompt",
             "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___rule_models__Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its trigger, when it runs on one; null: on a schedule."
           },
           "standing": {
             "default": false,
@@ -25761,7 +25834,7 @@
           "rules": {
             "description": "When its person hears of it.",
             "items": {
-              "$ref": "#/components/schemas/Rule"
+              "$ref": "#/components/schemas/heinzel__modules__heinzel___artifact_models__Rule"
             },
             "maxItems": 8,
             "title": "Rules",
@@ -31237,119 +31310,185 @@
         "title": "RowAction",
         "type": "object"
       },
-      "Rule": {
-        "additionalProperties": false,
-        "description": "What the person wants to hear of a value; hz looks at each new one (ADR 0238).",
+      "RuleChange": {
+        "description": "One time the outcome of the rule turned.",
         "properties": {
-          "above": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Tell when it is above this.",
-            "title": "Above"
+          "at": {
+            "description": "When it turned.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
           },
-          "asks": {
-            "default": false,
-            "description": "Whether it waits for the person's press and does nothing yet.",
-            "title": "Asks",
+          "became": {
+            "description": "Whether it became true.",
+            "title": "Became",
             "type": "boolean"
           },
-          "below": {
+          "because": {
+            "description": "What each part said then.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Because",
+            "type": "array"
+          },
+          "late": {
+            "default": false,
+            "description": "Whether it was then at the latest.",
+            "title": "Late",
+            "type": "boolean"
+          },
+          "why": {
+            "default": "",
+            "description": "Why none did, or not yet.",
+            "title": "Why",
+            "type": "string"
+          },
+          "woken": {
+            "description": "Whether a run came of it.",
+            "title": "Woken",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "became",
+          "because",
+          "woken"
+        ],
+        "title": "RuleChange",
+        "type": "object"
+      },
+      "RuleLine": {
+        "description": "One line of the expression: a comparison, or a bracket.",
+        "properties": {
+          "depth": {
+            "description": "How far it is indented.",
+            "title": "Depth",
+            "type": "integer"
+          },
+          "part": {
             "anyOf": [
               {
-                "type": "number"
+                "$ref": "#/components/schemas/RulePart"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Tell when it is below this.",
-            "title": "Below"
+            "description": "How it stands; null for a bracket."
           },
-          "column": {
-            "default": "",
-            "description": "Which number of its rows; empty: the first one.",
-            "maxLength": 60,
-            "title": "Column",
+          "text": {
+            "description": "The line, such as `AND degrees at home less 0, back 2`.",
+            "title": "Text",
             "type": "string"
-          },
-          "do": {
-            "default": "notice",
-            "description": "A notice, or the alert screen.",
-            "enum": [
-              "notice",
-              "alert"
-            ],
-            "title": "Do",
-            "type": "string"
-          },
-          "equals": {
+          }
+        },
+        "required": [
+          "depth",
+          "text"
+        ],
+        "title": "RuleLine",
+        "type": "object"
+      },
+      "RulePart": {
+        "description": "One comparison of the rule and how it stands.",
+        "properties": {
+          "holds": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "boolean"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Tell when it is exactly this.",
-            "title": "Equals"
+            "description": "Whether it is so now; null when it is not known.",
+            "title": "Holds"
           },
-          "language": {
-            "default": "",
-            "description": "In which language they asked; empty: English.",
-            "maxLength": 20,
-            "title": "Language",
-            "type": "string"
+          "known": {
+            "description": "Whether hz knows its value now.",
+            "title": "Known",
+            "type": "boolean"
           },
-          "many": {
-            "default": "",
-            "description": "What stands after other numbers: “PRs merged”.",
-            "maxLength": 40,
-            "title": "Many",
-            "type": "string"
-          },
-          "one": {
-            "default": "",
-            "description": "What stands after 1: “PR merged”; or its name, if no count.",
-            "maxLength": 40,
-            "title": "One",
-            "type": "string"
-          },
-          "per": {
+          "looked_at": {
             "anyOf": [
               {
-                "enum": [
-                  "hour",
-                  "day",
-                  "week",
-                  "month"
-                ],
+                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Over which time its number counts; empty: hz can't tell, or an older hz made it.",
-            "title": "Per"
+            "description": "When hz last looked.",
+            "title": "Looked At"
+          },
+          "next_look": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it looks next; null: with every look.",
+            "title": "Next Look"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when; null: since the first look.",
+            "title": "Since"
           },
           "value": {
-            "description": "What the page calls it.",
-            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+            "default": "",
+            "description": "Its value when hz last looked, in words; empty when it is not known.",
             "title": "Value",
+            "type": "string"
+          },
+          "why": {
+            "default": "",
+            "description": "Why it is not known.",
+            "title": "Why",
             "type": "string"
           }
         },
         "required": [
-          "value"
+          "known"
         ],
-        "title": "Rule",
+        "title": "RulePart",
+        "type": "object"
+      },
+      "RuleWords": {
+        "additionalProperties": false,
+        "description": "The rule as one plain sentence, written by hz when the rule was set.",
+        "properties": {
+          "de": {
+            "description": "In German.",
+            "title": "De",
+            "type": "string"
+          },
+          "en": {
+            "description": "In English.",
+            "title": "En",
+            "type": "string"
+          }
+        },
+        "required": [
+          "en",
+          "de"
+        ],
+        "title": "RuleWords",
         "type": "object"
       },
       "RunCommand": {
@@ -31596,6 +31735,43 @@
           "operation"
         ],
         "title": "RunOperation",
+        "type": "object"
+      },
+      "RunsOn": {
+        "description": "Which side of a task counts after a change.",
+        "properties": {
+          "runs_on": {
+            "description": "What it runs on now.",
+            "enum": [
+              "schedule",
+              "trigger"
+            ],
+            "title": "Runs On",
+            "type": "string"
+          },
+          "says": {
+            "default": "",
+            "description": "With a new rule: what each part says now, and what is odd about it.",
+            "title": "Says",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "The task.",
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "task_id",
+          "runs_on"
+        ],
+        "title": "RunsOn",
         "type": "object"
       },
       "SamplerState": {
@@ -37408,6 +37584,126 @@
         "title": "TaskInfo",
         "type": "object"
       },
+      "TaskRule": {
+        "description": "The trigger of a task, with its values now and its last changes.",
+        "properties": {
+          "active": {
+            "description": "Whether hz looks at it now: not when the task is paused or over.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "changes": {
+            "description": "The last changes, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/RuleChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "lines": {
+            "description": "The expression, one part a line.",
+            "items": {
+              "$ref": "#/components/schemas/RuleLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "looked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When hz last looked at the rules here.",
+            "title": "Looked At"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the whole is true; null: not known yet.",
+            "title": "Outcome"
+          },
+          "runs_on": {
+            "description": "Which side counts; the rule waits on a schedule.",
+            "enum": [
+              "trigger",
+              "schedule"
+            ],
+            "title": "Runs On",
+            "type": "string"
+          },
+          "sentence": {
+            "$ref": "#/components/schemas/RuleWords",
+            "description": "The rule as one plain sentence."
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when; null: since hz first looked.",
+            "title": "Since"
+          },
+          "switched_off": {
+            "default": false,
+            "description": "Whether triggers are off in Settings: then no such task runs.",
+            "title": "Switched Off",
+            "type": "boolean"
+          },
+          "task_id": {
+            "description": "The job, or the entry of its own schedule.",
+            "title": "Task Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "All of it as text, to be copied.",
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "description": "What the task is called.",
+            "title": "Title",
+            "type": "string"
+          },
+          "wake": {
+            "$ref": "#/components/schemas/Wake",
+            "description": "Whether it runs when this becomes true, stops being true, or both."
+          }
+        },
+        "required": [
+          "session_id",
+          "task_id",
+          "title",
+          "runs_on",
+          "active",
+          "sentence",
+          "wake",
+          "lines",
+          "text"
+        ],
+        "title": "TaskRule",
+        "type": "object"
+      },
       "TeamGraphDocument": {
         "additionalProperties": false,
         "description": "A JSON Graph Format v2 document holding one graph: `{\"graph\": {...}}`.",
@@ -41355,6 +41651,14 @@
         ],
         "type": "string"
       },
+      "Wake": {
+        "enum": [
+          "true",
+          "false",
+          "both"
+        ],
+        "type": "string"
+      },
       "WakeAsk": {
         "description": "An entry of its own schedule as it would be after a yes.\n\nIt asks for that once it has heard words somebody else may have written; else its schedule counts at once.",
         "properties": {
@@ -41558,8 +41862,18 @@
         "description": "One thing a Heinzel does when something is so, at a time nobody knows before.",
         "properties": {
           "id": {
-            "description": "The entry of its own schedule.",
+            "description": "The job, or the entry of its own schedule.",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "own",
+            "description": "A job, or an entry of its own schedule.",
+            "enum": [
+              "job",
+              "own"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "name": {
@@ -43064,6 +43378,121 @@
         "title": "Waiting",
         "type": "object"
       },
+      "heinzel__modules__heinzel___artifact_models__Rule": {
+        "additionalProperties": false,
+        "description": "What the person wants to hear of a value; hz looks at each new one (ADR 0238).",
+        "properties": {
+          "above": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tell when it is above this.",
+            "title": "Above"
+          },
+          "asks": {
+            "default": false,
+            "description": "Whether it waits for the person's press and does nothing yet.",
+            "title": "Asks",
+            "type": "boolean"
+          },
+          "below": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tell when it is below this.",
+            "title": "Below"
+          },
+          "column": {
+            "default": "",
+            "description": "Which number of its rows; empty: the first one.",
+            "maxLength": 60,
+            "title": "Column",
+            "type": "string"
+          },
+          "do": {
+            "default": "notice",
+            "description": "A notice, or the alert screen.",
+            "enum": [
+              "notice",
+              "alert"
+            ],
+            "title": "Do",
+            "type": "string"
+          },
+          "equals": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tell when it is exactly this.",
+            "title": "Equals"
+          },
+          "language": {
+            "default": "",
+            "description": "In which language they asked; empty: English.",
+            "maxLength": 20,
+            "title": "Language",
+            "type": "string"
+          },
+          "many": {
+            "default": "",
+            "description": "What stands after other numbers: “PRs merged”.",
+            "maxLength": 40,
+            "title": "Many",
+            "type": "string"
+          },
+          "one": {
+            "default": "",
+            "description": "What stands after 1: “PR merged”; or its name, if no count.",
+            "maxLength": 40,
+            "title": "One",
+            "type": "string"
+          },
+          "per": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hour",
+                  "day",
+                  "week",
+                  "month"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Over which time its number counts; empty: hz can't tell, or an older hz made it.",
+            "title": "Per"
+          },
+          "value": {
+            "description": "What the page calls it.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "Rule",
+        "type": "object"
+      },
       "heinzel__modules__heinzel___artifact_models__Waiting": {
         "additionalProperties": false,
         "description": "How many cards and questions of all Heinzels wait for the person's press.",
@@ -43506,6 +43935,41 @@
           }
         },
         "title": "Access",
+        "type": "object"
+      },
+      "heinzel__modules__heinzel___rule_models__Rule": {
+        "additionalProperties": false,
+        "description": "When something is so, a task runs: comparisons joined by all, any and not.",
+        "properties": {
+          "said": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleWords"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same as a sentence, as hz wrote it when the rule was set."
+          },
+          "wake": {
+            "$ref": "#/components/schemas/Wake",
+            "default": "true",
+            "description": "Run when it becomes true, when it stops being true, or at both, once each time."
+          },
+          "when": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "What must be so, like {\"any\": [{\"of\": \"degrees\", \"at\": \"home\", \"less\": 0, \"back\": 2}, …]}.",
+            "title": "When",
+            "type": "object"
+          }
+        },
+        "required": [
+          "when"
+        ],
+        "title": "Rule",
         "type": "object"
       },
       "heinzel__modules__org___coming__Coming": {
@@ -46427,6 +46891,29 @@
         "title": "heinzel_run_job_now_Input",
         "type": "object"
       },
+      "heinzel_run_own_entry_now_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "description": "The task: a job as `jobs` names it, or an entry of `own-schedule`.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "entry_id"
+        ],
+        "title": "heinzel_run_own_entry_now_Input",
+        "type": "object"
+      },
       "heinzel_save_job_Input": {
         "additionalProperties": false,
         "properties": {
@@ -47788,6 +48275,46 @@
           "line_id"
         ],
         "title": "heinzel_take_out_of_summary_Input",
+        "type": "object"
+      },
+      "heinzel_task_runs_on_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "rule": {
+            "default": "",
+            "description": "With trigger: a new rule as JSON; empty: the one it had.",
+            "maxLength": 5000,
+            "title": "Rule",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "side": {
+            "description": "What it runs on from now on.",
+            "enum": [
+              "schedule",
+              "trigger"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "The task: a job as `jobs` names it, or an entry of `own-schedule`.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "task_id",
+          "side"
+        ],
+        "title": "heinzel_task_runs_on_Input",
         "type": "object"
       },
       "heinzel_todo_change_Input": {
@@ -57494,6 +58021,48 @@
         ]
       }
     },
+    "/heinzel/run-own-entry-now": {
+      "post": {
+        "description": "Run one entry of a Heinzel's own schedule now, whatever its times or its trigger say.",
+        "operationId": "heinzel_run_own_entry_now",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_run_own_entry_now_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run one entry of a Heinzel's own schedule now, whatever its times or its trigger say.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/save-job": {
       "post": {
         "description": "Give a Heinzel a job, or write one anew; it counts at once.\n\nRaises:\n    HeinzelError: If it isn't you, or the times don't fit together.",
@@ -59599,6 +60168,100 @@
           }
         },
         "summary": "Take a line of yours out of a chat's summary again.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/task-rule": {
+      "get": {
+        "description": "Show the trigger of a task: its rule, what each part says now, and why it did or didn't run.",
+        "operationId": "heinzel_task_rule",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show the trigger of a task: its rule, what each part says now, and why it did or didn't run.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/task-runs-on": {
+      "post": {
+        "description": "Let a task run on its schedule or on its trigger; the other side is kept for when you switch back.\n\nRaises:\n    HeinzelError: If it never had that side, or the rule can't be watched.",
+        "operationId": "heinzel_task_runs_on",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_task_runs_on_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsOn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a task run on its schedule or on its trigger; the other side is kept for when you switch back.",
         "tags": [
           "heinzel"
         ]

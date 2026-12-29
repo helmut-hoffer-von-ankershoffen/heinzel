@@ -1,0 +1,307 @@
+"""Runs a task when its rule turned: the same run a time would begin, a job's or one of its own schedule (ADR 0264).
+
+One process of the background service looks at all rules, every half minute, and asks the Heinzel's own job to start as
+soon as something waits (`watch`). That job begins one run for a task, and the run hears of every change that waits. If
+nobody has looked for a while, as without the resident service, that job looks itself.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_runs",
+    "heinzel.modules.heinzel._own_journal",
+    "heinzel.modules.heinzel._own_records",
+    "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._rule_memory",
+    "heinzel.modules.heinzel._rule_words",
+    "heinzel.modules.heinzel._rules",
+    "heinzel.modules.heinzel._self_chat_questions",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._two_places",
+]
+
+import contextlib
+import hashlib
+import logging
+import secrets
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Final, override
+
+from pydantic import JsonValue
+
+import heinzel  # NothingDue: an older hz that updates itself loads this file, and lacks the name
+from heinzel import CurrentUser, HeinzelError, JobInactive, Kernel
+from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun
+from heinzel.modules.heinzel._job_runs import LONGEST
+from heinzel.modules.heinzel._own_journal import used_up
+from heinzel.modules.heinzel._own_records import own_facts
+from heinzel.modules.heinzel._own_runs import OwnRuns
+from heinzel.modules.heinzel._own_times import Due
+from heinzel.modules.heinzel._rule_memory import Change
+from heinzel.modules.heinzel._rule_words import of_others
+from heinzel.modules.heinzel._rules import Known, Ruled, Rules, ruled
+from heinzel.modules.heinzel._self_chat_questions import short_lived_process
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._two_places import clock_of, theirs
+from heinzel.services.core import _jobs_changed, _start_now
+from heinzel.services.core._error_kind import broke
+from heinzel.services.core._logging import log_event
+from heinzel.services.core._user_features import users_feature_enabled
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from heinzel.modules.heinzel._job_notice import RunNotice
+    from heinzel.modules.heinzel._skill_tools import RunSkillTools
+    from heinzel.modules.heinzel._user_chat import UserChatService
+
+logger = logging.getLogger(__name__)
+
+SWITCH: Final = "wake_rules"
+EVERY: Final = timedelta(seconds=30)
+_FRESH: Final = timedelta(minutes=2)
+"""If nobody has looked for so long, the Heinzel's own job looks itself."""
+_ASKED_AGAIN: Final = timedelta(minutes=5)
+"""How long after it asked for a run hz asks once more, if what waits still does: each ask starts a process."""
+_READ_ANEW: Final = timedelta(minutes=5)
+"""How long the tasks are not read again without a word that they changed."""
+_ONE_PROCESS: Final = timedelta(minutes=30)
+"""After this the looking process ends and a new one begins: it then has the settings and plugins of today."""
+_LATE: Final = timedelta(hours=1)
+_OLD_NEWS: Final = "If your words only make sense at that very moment, say nothing now: your person has moved on since."
+
+
+def switched_on() -> bool:
+    """Whether tasks may run on a trigger, by the person's own switch."""
+    return users_feature_enabled(SWITCH)
+
+
+class RuleRuns(OwnRuns):
+    """The runs of a Heinzel's own schedule and of its jobs, begun by a time or by a rule."""
+
+    def __init__(self, kernel: Kernel, crud: SessionCrud, chat: "UserChatService") -> None:
+        """No run goes on yet."""
+        super().__init__(kernel, crud, chat)
+        self._its, self._woken, self._tools_of = {}, "", {}
+        self._woken_by = dict[str, tuple[Ruled, list[Change]]]()
+        """What each run that goes on hears."""
+
+    @override
+    def wake(self, session: str, slot: datetime) -> "JsonValue | JobInactive | heinzel.NothingDue":
+        """Begin what a rule brought, else what is due by its time.
+
+        Raises:
+            HeinzelError: If somebody else than the background service asks.
+        """
+        self._only_the_service(slot)
+        now = datetime.now(UTC)
+        rules, looked = Rules(self._kernel, self._crud, session), False
+        if switched_on() and ruled(self._crud, session, now):
+            looked = self._look_if_old(rules, now)
+            if (answer := self._by_rule(session, rules, now)) is not None:
+                return answer
+        answer = super().wake(session, slot)
+        if looked and isinstance(answer, heinzel.NothingDue):
+            return JobInactive(reason="nothing turned")  # nobody else looks, so this job comes again in a minute
+        return answer
+
+    def run_own(self, session: str, entry_id: str) -> JobRun:
+        """Run an entry of a Heinzel's own schedule now, because its person asked; the answer is the run as it ended.
+
+        Raises:
+            HeinzelError: If there is none, it is paused, or a run of it still goes on.
+        """
+        now = datetime.now(UTC)
+        kept = self._journal.one(session, entry_id)
+        run = JobRun(run_id=f"run-{secrets.token_hex(20)}", job_id=entry_id, started_at=now, outcome="running")
+        job = self._journal.start_run(session, run, LONGEST)
+        if job is None:
+            return run
+        self._its, self._woken, self._tools_of = {run.run_id: Due(kept, now, missed=False)}, session, {}
+        return self._carry_out(session, job, run, self._ends())
+
+    @staticmethod
+    def _look_if_old(rules: Rules, now: datetime) -> bool:
+        """Look here when nobody has for a while; whether it did."""
+        last = rules.memory.read().looked
+        if last is not None and timedelta(0) <= now - last < _FRESH:
+            return False
+        with contextlib.suppress(TimeoutError):  # then somebody looks right now
+            rules.look(now)
+        return True
+
+    def _by_rule(
+        self, session: str, rules: Rules, now: datetime
+    ) -> "JsonValue | JobInactive | heinzel.NothingDue | None":
+        """Begin the run of the first task that waits and may; None when no rule needs one."""
+        if not (ready := rules.ready(now)):
+            return None
+        if self._answers_now(session):
+            return JobInactive(reason="the Heinzel does something else; this comes right after it")
+        if self._held(session):
+            return None
+        for each, seen in ready:
+            if (problem := self._chat.access_problem(session)) and self._said_already(session, each.task, problem):
+                continue
+            words = f"{session}\0{each.task}\0{seen.waits[0].at.isoformat()}\0{seen.waits[0].number}\0{seen.tried}"
+            run = JobRun(
+                run_id=f"run-{hashlib.sha256(words.encode()).hexdigest()[:40]}",
+                job_id=each.task,
+                meant_for=min(seen.waits[-1].at, now).astimezone(UTC),
+                started_at=now,
+                outcome="running",
+            )
+            if (answer := self._begin_by_rule(session, rules, each, run, now)) is not None:
+                return answer
+        return None
+
+    def _begin_by_rule(self, session: str, rules: Rules, each: Ruled, run: JobRun, now: datetime) -> JsonValue | None:
+        changes = rules.begun(each.task, run.run_id, now)
+        job: HeinzelJob | None = None
+        with contextlib.suppress(HeinzelError):  # paused, changed or gone this very moment: the next look knows
+            job = self._start(session, each, run, now)
+        if job is None:
+            rules.not_begun(each.task)
+            return None
+        self._woken_by, self._woken, self._tools_of = {run.run_id: (each, changes)}, session, {}
+        self._its = {run.run_id: Due(each.own, run.meant_for or now, missed=False)} if each.own is not None else {}
+        with short_lived_process():  # a question the turn asks goes to chat through a detached helper
+            outcome = self._carry_out(session, job, run, self._ends()).outcome
+        with contextlib.suppress(TimeoutError):
+            if outcome in {"done", "partly"}:
+                rules.taken(each)
+            rules.look(datetime.now(UTC))  # what the run itself changed is known now, and wakes nobody
+        return {"run": run.run_id, "outcome": outcome}
+
+    def _start(self, session: str, each: Ruled, run: JobRun, now: datetime) -> HeinzelJob | None:
+        """Record that the run begins, if the task still stands with this very rule.
+
+        Raises:
+            HeinzelError: If it may not begin now.
+        """
+
+        def still(events: "list[heinzel.SessionEvent]") -> None:
+            stands = next((one for one in ruled(self._crud, session, now, events) if one.task == each.task), None)
+            if stands is None or stands.rests or stands.rule.digest != each.rule.digest:
+                msg = "This task runs no more on this trigger"
+                raise HeinzelError(msg)
+            if stands.own is not None and (why := used_up(stands.own, own_facts(events), now)):
+                raise HeinzelError(why)
+
+        return self._journal.start_run(session, run, LONGEST, still)
+
+    @override
+    def _tools(self, session: str, job: HeinzelJob, run: JobRun, notice: "RunNotice | None") -> "RunSkillTools":
+        by = self._woken_by.get(run.run_id)
+        tools = super()._tools(session, job, run, notice)
+        tools.keeps_files = job.when.rule is not None and job.job_id.startswith("own-")
+        if by is not None and any(why.outside for change in by[1] for why in change.because):
+            tools.repeats_a_stranger()  # somebody else may have written the value that stands in its first words
+        return tools
+
+    @override
+    def _said(self, job: HeinzelJob, role: str, run: JobRun, before: datetime | None, sample: str, mails: str) -> str:
+        said = super()._said(job, role, run, before, sample, mails)
+        by = self._woken_by.get(run.run_id)
+        if by is not None:
+            return f"{heard(*by, datetime.now(UTC))}\n{said}"
+        return f"{_ASKED}\n{said}" if job.when.rule is not None else said
+
+
+_ASKED: Final = "Your person asked for this run right now: the trigger of this task did not wake you."
+
+
+def heard(each: Ruled, changes: list[Change], now: datetime) -> str:
+    """What a run hears of the changes that woke it, the oldest first."""
+    words = each.rule.said.en if each.rule.said is not None else "on a trigger"
+    lines = [f"You were woken because of the rule of this task. It runs {words}."]
+    if len(changes) > 1:
+        lines.append(f"It turned {len(changes)} times since you last heard of it, in this order; this run is for all:")
+    lines += [_line(change, now) for change in changes]
+    if changes and now - changes[-1].at >= _LATE:
+        lines.append(_OLD_NEWS)
+    return "\n".join(lines)
+
+
+def _line(change: Change, now: datetime) -> str:
+    day = "today" if theirs(change.at).date() == theirs(now).date() else f"on {theirs(change.at):%A, %Y-%m-%d}"
+    at = f"{'at the latest at ' if change.late else 'at '}{clock_of(change.at)} {day}"
+    said = f"- It {'became true' if change.became else 'stopped being true'} {at}. "
+    said += "; ".join(each.text for each in change.because if not each.outside)
+    if now - change.at >= timedelta(minutes=10):
+        said += f". hz tells you only now, at {clock_of(now)}"
+    if outside := [each.text for each in change.because if each.outside]:
+        said += "\n" + of_others(outside)
+    return said
+
+
+# The one process that looks -------------------------------------------------------------------------------------------
+
+
+def with_rules(crud: SessionCrud, now: datetime) -> list[str]:
+    """The Heinzels that have a task on a trigger which doesn't rest."""
+    found = list[str]()
+    for head in crud.repository.heads():
+        if head.problem:
+            continue
+        with contextlib.suppress(HeinzelError, OSError):
+            if any(not each.rests for each in ruled(crud, head.session, now)):
+                found.append(head.session)
+    return found
+
+
+def job_of(session: str) -> str:
+    """The name of the job that begins the runs of this Heinzel, as the background service knows it."""
+    return f"heinzel:own-{session.lower()}"
+
+
+def watch(
+    kernel: Kernel,
+    crud: SessionCrud,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    looks: int | None = None,
+) -> "JobInactive | heinzel.NothingDue | None":
+    """Look at all rules every half minute, and have the background service start whom one woke.
+
+    It ends when there is no rule any more, and after half an hour, when the service starts it anew.
+    """
+    told: Path = kernel.settings.state_dir / "daemon" / _jobs_changed.FILE
+    nobody = heinzel.NothingDue(result=JobInactive(reason="no task runs on a trigger"), unless=(told,))
+    if not kernel.provides(CurrentUser) or not switched_on():
+        return nobody
+    kernel.resolve(CurrentUser).context()
+    known, began, read, changed = Known(), clock(), None, None
+    asked = dict[str, datetime]()
+    sessions, number = list[str](), 0
+    while looks is None or number < looks:
+        number, now, word = number + 1, clock(), _jobs_changed.told(told.parent)
+        if read is None or word != changed or not timedelta(0) <= now - read < _READ_ANEW:
+            sessions, read, changed = with_rules(crud, now) if switched_on() else [], now, word
+        if not sessions:
+            return nobody
+        if now - began >= _ONE_PROCESS:
+            return None
+        for session in sessions:
+            if not _look_at(kernel, crud, session, known, now):
+                asked.pop(session, None)
+            elif session not in asked or not timedelta(0) <= now - asked[session] < _ASKED_AGAIN:
+                asked[session] = now
+                _start_now.ask(kernel.settings.state_dir, job_of(session), now)
+        sleep(EVERY.total_seconds())
+    return None
+
+
+def _look_at(kernel: Kernel, crud: SessionCrud, session: str, known: Known, now: datetime) -> bool:
+    """One look at the rules of one Heinzel; whether one of its tasks waits for a run."""
+    try:
+        return Rules(kernel, crud, session, known).look(now)
+    except Exception as exc:  # noqa: BLE001 - the rules of one Heinzel stop those of no other
+        log_event(logger, "heinzel.rules.broke", level=logging.ERROR, error=broke(exc))
+        return False
+
+
+__all__ = ["EVERY", "SWITCH", "RuleRuns", "heard", "job_of", "switched_on", "watch", "with_rules"]

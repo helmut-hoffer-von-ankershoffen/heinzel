@@ -309,6 +309,7 @@ from heinzel.kernel.look._contributions import (
 )
 from heinzel.spec._local_model import LocalModel, LocalModelAnswer, LocalModelNow
 from heinzel.spec._place import BothPlaces, Place, Places
+from heinzel.spec._weather_at import PointWeather, WeatherAt
 from heinzel.spec._web_search import SearchService, WebResult, WebSearch, WebSearchError
 from heinzel.spec._world import World, WorldLet
 
@@ -485,6 +486,7 @@ __all__ = [
     "Place",
     "Places",
     "PlaybookLet",
+    "PointWeather",
     "PostedMessage",
     "PrerequisiteCheck",
     "PrerequisiteContext",
@@ -591,6 +593,7 @@ __all__ = [
     "UsageLog",
     "VerifiedChannelReply",
     "ViewLet",
+    "WeatherAt",
     "WebResult",
     "WebSearch",
     "WebSearchError",

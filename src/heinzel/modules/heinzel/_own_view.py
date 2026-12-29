@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._rule_models",
 ]
 
 from datetime import UTC, datetime, timedelta
@@ -21,10 +22,11 @@ from typing import Final
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._own_entries import entries_of
 from heinzel.modules.heinzel._own_journal import used_up
-from heinzel.modules.heinzel._own_models import OwnState, OwnTime, OwnTimes
+from heinzel.modules.heinzel._own_models import OwnState, OwnTime, OwnTimes, OwnWhen
 from heinzel.modules.heinzel._own_records import OwnFacts, own_facts
 from heinzel.modules.heinzel._own_standing import standing_entry
 from heinzel.modules.heinzel._own_times import Kept, due, line_of, next_at
+from heinzel.modules.heinzel._rule_models import rule_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
 
 SAID_FOR: Final = timedelta(days=7)
@@ -52,6 +54,12 @@ def _stands(each: Kept, now: datetime) -> bool:
     return not each.over(now) or (each.missed(now) is not None and now - each.ended(now) < SAID_FOR)
 
 
+def _can_switch(when: OwnWhen) -> bool:
+    """Whether it has another side to go back to."""
+    aside = getattr(when, "aside", None)  # as with `rule_in`
+    return aside is not None and (aside.rule if rule_in(when) is None else aside.schedule) is not None
+
+
 def _time(each: Kept, facts: OwnFacts, now: datetime) -> OwnTime:
     entry, pause = each.entry, each.entry.pause
     standing = standing_entry(entry.entry_id) is not None
@@ -64,6 +72,8 @@ def _time(each: Kept, facts: OwnFacts, now: datetime) -> OwnTime:
         prompt="" if standing else entry.prompt,
         state=state,
         next_at=next_at(each, now) if entry.when.it_is is None else None,
+        rule=rule_in(entry.when),
+        can_switch=_can_switch(entry.when),
         done=each.standing.used,
         by_person=entry.rests(now) and pause is not None and pause.by == "person",
         after_reading=entry.after_reading,

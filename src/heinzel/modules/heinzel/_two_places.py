@@ -79,7 +79,7 @@ def led_from_outside(crud: "SessionCrud", session: str, turn: str) -> bool:
     runs = (e.data.get("job_id") for e in events if e.kind == STARTED and interactive_turn_id(e.key or "") == turn)
     if any(set_from_outside(crud, session, str(job)) for job in runs):
         return True
-    asked = {e.data.get("message_id") for e in events if e.kind == "interactive.started" and e.key == turn}
+    asked = [e.data.get("message_id") for e in events if e.kind == "interactive.started" and e.key == turn]
     return any(
         asker_of(e.data, e.ts).outside
         for e in events
@@ -97,8 +97,7 @@ def set_from_outside(crud: "SessionCrud", session: str, job_id: str) -> bool:
     except HeinzelError:
         return True  # nobody can tell now, and the run says itself what is wrong
     return any(
-        event.data.get("outside") is True and job_id in {event.data.get("job_id"), event.data.get("entry_id")}
-        for event in events
+        event.data.get("outside") is True and job_id in map(event.data.get, ("job_id", "entry_id")) for event in events
     )
 
 

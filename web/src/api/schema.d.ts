@@ -3579,6 +3579,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/run-own-entry-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run one entry of a Heinzel's own schedule now, whatever its times or its trigger say.
+         * @description Run one entry of a Heinzel's own schedule now, whatever its times or its trigger say.
+         */
+        post: operations["heinzel_run_own_entry_now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/save-job": {
         parameters: {
             query?: never;
@@ -4518,6 +4538,49 @@ export interface paths {
          * @description Take a line of yours out of a chat's summary again.
          */
         post: operations["heinzel_take_out_of_summary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/task-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the trigger of a task: its rule, what each part says now, and why it did or didn't run.
+         * @description Show the trigger of a task: its rule, what each part says now, and why it did or didn't run.
+         */
+        get: operations["heinzel_task_rule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/task-runs-on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a task run on its schedule or on its trigger; the other side is kept for when you switch back.
+         * @description Let a task run on its schedule or on its trigger; the other side is kept for when you switch back.
+         *
+         *     Raises:
+         *         HeinzelError: If it never had that side, or the rule can't be watched.
+         */
+        post: operations["heinzel_task_runs_on"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10560,6 +10623,21 @@ export interface components {
              * @description Each one, by its place.
              */
             artifacts?: components["schemas"]["ArtifactCard"][];
+        };
+        /**
+         * Aside
+         * @description The side of a task that is not chosen now, kept for whoever switches back. Nothing runs by it.
+         */
+        Aside: {
+            /** @description Its rule, while it runs on a schedule. */
+            rule?: components["schemas"]["heinzel__modules__heinzel___rule_models__Rule"] | null;
+            /**
+             * Schedule
+             * @description Its times, while it runs on a trigger.
+             */
+            schedule?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
         };
         /**
          * AssetTypeDoc
@@ -20005,9 +20083,11 @@ export interface components {
         };
         /**
          * JobWhen
-         * @description When a job runs, in the workspace's own time; nothing set means only when asked.
+         * @description When a job runs: at times in the workspace's own time, or on a trigger; nothing set means only when asked.
          */
         JobWhen: {
+            /** @description Its other side, the times or the rule it had before; nothing runs by it. */
+            aside?: components["schemas"]["Aside"] | null;
             /**
              * But
              * @description Single days with other times; every other day stays as it is.
@@ -20033,6 +20113,8 @@ export interface components {
              * @description With `first`: no run after this time, one exactly then counts; before `first` it is the next day.
              */
             last?: string | null;
+            /** @description Instead of all times: it runs when this becomes so (ADR 0264). */
+            rule?: components["schemas"]["heinzel__modules__heinzel___rule_models__Rule"] | null;
             /**
              * Times
              * @description Clock times, HH:MM.
@@ -23650,6 +23732,12 @@ export interface components {
              */
             by_person: boolean;
             /**
+             * Can Switch
+             * @description Whether its other side is known, so that one press switches it (`task-runs-on`).
+             * @default false
+             */
+            can_switch: boolean;
+            /**
              * Done
              * @description How many times it came since its times were set.
              * @default 0
@@ -23676,6 +23764,8 @@ export interface components {
              * @default
              */
             prompt: string;
+            /** @description Its trigger, when it runs on one; null: on a schedule. */
+            rule?: components["schemas"]["heinzel__modules__heinzel___rule_models__Rule"] | null;
             /**
              * Standing
              * @description Whether hz set it for every Heinzel, like dreaming: you can pause it, not remove it.
@@ -23791,7 +23881,7 @@ export interface components {
              * Rules
              * @description When its person hears of it.
              */
-            rules?: components["schemas"]["Rule"][];
+            rules?: components["schemas"]["heinzel__modules__heinzel___artifact_models__Rule"][];
             /**
              * Script
              * @description JavaScript, for a worker without a page.
@@ -27054,72 +27144,120 @@ export interface components {
             kind: "install" | "sign-in" | "bind" | "settings" | "check";
         };
         /**
-         * Rule
-         * @description What the person wants to hear of a value; hz looks at each new one (ADR 0238).
+         * RuleChange
+         * @description One time the outcome of the rule turned.
          */
-        Rule: {
+        RuleChange: {
             /**
-             * Above
-             * @description Tell when it is above this.
+             * At
+             * Format: date-time
+             * @description When it turned.
              */
-            above?: number | null;
+            at: string;
             /**
-             * Asks
-             * @description Whether it waits for the person's press and does nothing yet.
+             * Became
+             * @description Whether it became true.
+             */
+            became: boolean;
+            /**
+             * Because
+             * @description What each part said then.
+             */
+            because: string[];
+            /**
+             * Late
+             * @description Whether it was then at the latest.
              * @default false
              */
-            asks: boolean;
+            late: boolean;
             /**
-             * Below
-             * @description Tell when it is below this.
-             */
-            below?: number | null;
-            /**
-             * Column
-             * @description Which number of its rows; empty: the first one.
+             * Why
+             * @description Why none did, or not yet.
              * @default
              */
-            column: string;
+            why: string;
             /**
-             * Do
-             * @description A notice, or the alert screen.
-             * @default notice
-             * @enum {string}
+             * Woken
+             * @description Whether a run came of it.
              */
-            do: "notice" | "alert";
+            woken: boolean;
+        };
+        /**
+         * RuleLine
+         * @description One line of the expression: a comparison, or a bracket.
+         */
+        RuleLine: {
             /**
-             * Equals
-             * @description Tell when it is exactly this.
+             * Depth
+             * @description How far it is indented.
              */
-            equals?: number | null;
+            depth: number;
+            /** @description How it stands; null for a bracket. */
+            part?: components["schemas"]["RulePart"] | null;
             /**
-             * Language
-             * @description In which language they asked; empty: English.
-             * @default
+             * Text
+             * @description The line, such as `AND degrees at home less 0, back 2`.
              */
-            language: string;
+            text: string;
+        };
+        /**
+         * RulePart
+         * @description One comparison of the rule and how it stands.
+         */
+        RulePart: {
             /**
-             * Many
-             * @description What stands after other numbers: “PRs merged”.
-             * @default
+             * Holds
+             * @description Whether it is so now; null when it is not known.
              */
-            many: string;
+            holds?: boolean | null;
             /**
-             * One
-             * @description What stands after 1: “PR merged”; or its name, if no count.
-             * @default
+             * Known
+             * @description Whether hz knows its value now.
              */
-            one: string;
+            known: boolean;
             /**
-             * Per
-             * @description Over which time its number counts; empty: hz can't tell, or an older hz made it.
+             * Looked At
+             * @description When hz last looked.
              */
-            per?: ("hour" | "day" | "week" | "month") | null;
+            looked_at?: string | null;
+            /**
+             * Next Look
+             * @description When it looks next; null: with every look.
+             */
+            next_look?: string | null;
+            /**
+             * Since
+             * @description Since when; null: since the first look.
+             */
+            since?: string | null;
             /**
              * Value
-             * @description What the page calls it.
+             * @description Its value when hz last looked, in words; empty when it is not known.
+             * @default
              */
             value: string;
+            /**
+             * Why
+             * @description Why it is not known.
+             * @default
+             */
+            why: string;
+        };
+        /**
+         * RuleWords
+         * @description The rule as one plain sentence, written by hz when the rule was set.
+         */
+        RuleWords: {
+            /**
+             * De
+             * @description In German.
+             */
+            de: string;
+            /**
+             * En
+             * @description In English.
+             */
+            en: string;
         };
         /**
          * RunCommand
@@ -27249,6 +27387,34 @@ export interface components {
              * @default true
              */
             show_command: boolean;
+        };
+        /**
+         * RunsOn
+         * @description Which side of a task counts after a change.
+         */
+        RunsOn: {
+            /**
+             * Runs On
+             * @description What it runs on now.
+             * @enum {string}
+             */
+            runs_on: "schedule" | "trigger";
+            /**
+             * Says
+             * @description With a new rule: what each part says now, and what is odd about it.
+             * @default
+             */
+            says: string;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Task Id
+             * @description The task.
+             */
+            task_id: string;
         };
         /**
          * SamplerState
@@ -30850,6 +31016,78 @@ export interface components {
             trigger: string;
         };
         /**
+         * TaskRule
+         * @description The trigger of a task, with its values now and its last changes.
+         */
+        TaskRule: {
+            /**
+             * Active
+             * @description Whether hz looks at it now: not when the task is paused or over.
+             */
+            active: boolean;
+            /**
+             * Changes
+             * @description The last changes, newest first.
+             */
+            changes?: components["schemas"]["RuleChange"][];
+            /**
+             * Lines
+             * @description The expression, one part a line.
+             */
+            lines: components["schemas"]["RuleLine"][];
+            /**
+             * Looked At
+             * @description When hz last looked at the rules here.
+             */
+            looked_at?: string | null;
+            /**
+             * Outcome
+             * @description Whether the whole is true; null: not known yet.
+             */
+            outcome?: boolean | null;
+            /**
+             * Runs On
+             * @description Which side counts; the rule waits on a schedule.
+             * @enum {string}
+             */
+            runs_on: "trigger" | "schedule";
+            /** @description The rule as one plain sentence. */
+            sentence: components["schemas"]["RuleWords"];
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Since
+             * @description Since when; null: since hz first looked.
+             */
+            since?: string | null;
+            /**
+             * Switched Off
+             * @description Whether triggers are off in Settings: then no such task runs.
+             * @default false
+             */
+            switched_off: boolean;
+            /**
+             * Task Id
+             * @description The job, or the entry of its own schedule.
+             */
+            task_id: string;
+            /**
+             * Text
+             * @description All of it as text, to be copied.
+             */
+            text: string;
+            /**
+             * Title
+             * @description What the task is called.
+             */
+            title: string;
+            /** @description Whether it runs when this becomes true, stops being true, or both. */
+            wake: components["schemas"]["Wake"];
+        };
+        /**
          * TeamGraphDocument
          * @description A JSON Graph Format v2 document holding one graph: `{"graph": {...}}`.
          */
@@ -33087,6 +33325,8 @@ export interface components {
         };
         /** @enum {string} */
         WaitsFor: "command" | "message" | "time" | "person";
+        /** @enum {string} */
+        Wake: "true" | "false" | "both";
         /**
          * WakeAsk
          * @description An entry of its own schedule as it would be after a yes.
@@ -33209,9 +33449,16 @@ export interface components {
         Watching: {
             /**
              * Id
-             * @description The entry of its own schedule.
+             * @description The job, or the entry of its own schedule.
              */
             id: string;
+            /**
+             * Kind
+             * @description A job, or an entry of its own schedule.
+             * @default own
+             * @enum {string}
+             */
+            kind: "job" | "own";
             /**
              * Name
              * @description What it is called.
@@ -33995,6 +34242,74 @@ export interface components {
             summary: string;
         };
         /**
+         * Rule
+         * @description What the person wants to hear of a value; hz looks at each new one (ADR 0238).
+         */
+        heinzel__modules__heinzel___artifact_models__Rule: {
+            /**
+             * Above
+             * @description Tell when it is above this.
+             */
+            above?: number | null;
+            /**
+             * Asks
+             * @description Whether it waits for the person's press and does nothing yet.
+             * @default false
+             */
+            asks: boolean;
+            /**
+             * Below
+             * @description Tell when it is below this.
+             */
+            below?: number | null;
+            /**
+             * Column
+             * @description Which number of its rows; empty: the first one.
+             * @default
+             */
+            column: string;
+            /**
+             * Do
+             * @description A notice, or the alert screen.
+             * @default notice
+             * @enum {string}
+             */
+            do: "notice" | "alert";
+            /**
+             * Equals
+             * @description Tell when it is exactly this.
+             */
+            equals?: number | null;
+            /**
+             * Language
+             * @description In which language they asked; empty: English.
+             * @default
+             */
+            language: string;
+            /**
+             * Many
+             * @description What stands after other numbers: “PRs merged”.
+             * @default
+             */
+            many: string;
+            /**
+             * One
+             * @description What stands after 1: “PR merged”; or its name, if no count.
+             * @default
+             */
+            one: string;
+            /**
+             * Per
+             * @description Over which time its number counts; empty: hz can't tell, or an older hz made it.
+             */
+            per?: ("hour" | "day" | "week" | "month") | null;
+            /**
+             * Value
+             * @description What the page calls it.
+             */
+            value: string;
+        };
+        /**
          * Waiting
          * @description How many cards and questions of all Heinzels wait for the person's press.
          */
@@ -34255,6 +34570,26 @@ export interface components {
              * @description Each thing it may use.
              */
             may?: (components["schemas"]["MayFolder"] | components["schemas"]["MayRead"] | components["schemas"]["MayTools"])[];
+        };
+        /**
+         * Rule
+         * @description When something is so, a task runs: comparisons joined by all, any and not.
+         */
+        heinzel__modules__heinzel___rule_models__Rule: {
+            /** @description The same as a sentence, as hz wrote it when the rule was set. */
+            said?: components["schemas"]["RuleWords"] | null;
+            /**
+             * @description Run when it becomes true, when it stops being true, or at both, once each time.
+             * @default true
+             */
+            wake: components["schemas"]["Wake"];
+            /**
+             * When
+             * @description What must be so, like {"any": [{"of": "degrees", "at": "home", "less": 0, "back": 2}, …]}.
+             */
+            when: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
         };
         /**
          * Coming
@@ -35922,6 +36257,19 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_run_own_entry_now_Input */
+        heinzel_run_own_entry_now_Input: {
+            /**
+             * Entry Id
+             * @description The task: a job as `jobs` names it, or an entry of `own-schedule`.
+             */
+            entry_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** heinzel_save_job_Input */
         heinzel_save_job_Input: {
             /**
@@ -36613,6 +36961,31 @@ export interface components {
              * @description The stable personal session id returned by new-chat or sessions.
              */
             session_id: string;
+        };
+        /** heinzel_task_runs_on_Input */
+        heinzel_task_runs_on_Input: {
+            /**
+             * Rule
+             * @description With trigger: a new rule as JSON; empty: the one it had.
+             * @default
+             */
+            rule: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+            /**
+             * Side
+             * @description What it runs on from now on.
+             * @enum {string}
+             */
+            side: "schedule" | "trigger";
+            /**
+             * Task Id
+             * @description The task: a job as `jobs` names it, or an entry of `own-schedule`.
+             */
+            task_id: string;
         };
         /** heinzel_todo_change_Input */
         heinzel_todo_change_Input: {
@@ -37341,6 +37714,7 @@ export type SchemaArtifact = components['schemas']['Artifact'];
 export type SchemaArtifactCard = components['schemas']['ArtifactCard'];
 export type SchemaArtifactValue = components['schemas']['ArtifactValue'];
 export type SchemaArtifacts = components['schemas']['Artifacts'];
+export type SchemaAside = components['schemas']['Aside'];
 export type SchemaAssetTypeDoc = components['schemas']['AssetTypeDoc'];
 export type SchemaAssetView = components['schemas']['AssetView'];
 export type SchemaAttachmentRef = components['schemas']['AttachmentRef'];
@@ -37807,10 +38181,14 @@ export type SchemaRestarted = components['schemas']['Restarted'];
 export type SchemaRollingConnectedGrantProposal = components['schemas']['RollingConnectedGrantProposal'];
 export type SchemaRollingWindowPolicy = components['schemas']['RollingWindowPolicy'];
 export type SchemaRowAction = components['schemas']['RowAction'];
-export type SchemaRule = components['schemas']['Rule'];
+export type SchemaRuleChange = components['schemas']['RuleChange'];
+export type SchemaRuleLine = components['schemas']['RuleLine'];
+export type SchemaRulePart = components['schemas']['RulePart'];
+export type SchemaRuleWords = components['schemas']['RuleWords'];
 export type SchemaRunCommand = components['schemas']['RunCommand'];
 export type SchemaRunMeasure = components['schemas']['RunMeasure'];
 export type SchemaRunOperation = components['schemas']['RunOperation'];
+export type SchemaRunsOn = components['schemas']['RunsOn'];
 export type SchemaSamplerState = components['schemas']['SamplerState'];
 export type SchemaSaved = components['schemas']['Saved'];
 export type SchemaSavedFile = components['schemas']['SavedFile'];
@@ -37906,6 +38284,7 @@ export type SchemaTalkChosen = components['schemas']['TalkChosen'];
 export type SchemaTalkLength = components['schemas']['TalkLength'];
 export type SchemaTalkOffer = components['schemas']['TalkOffer'];
 export type SchemaTaskInfo = components['schemas']['TaskInfo'];
+export type SchemaTaskRule = components['schemas']['TaskRule'];
 export type SchemaTeamGraphDocument = components['schemas']['TeamGraphDocument'];
 export type SchemaTeamShow = components['schemas']['TeamShow'];
 export type SchemaTemplateView = components['schemas']['TemplateView'];
@@ -37966,6 +38345,7 @@ export type SchemaUserTurnSteps = components['schemas']['UserTurnSteps'];
 export type SchemaValidationError = components['schemas']['ValidationError'];
 export type SchemaViewEntry = components['schemas']['ViewEntry'];
 export type SchemaWaitsFor = components['schemas']['WaitsFor'];
+export type SchemaWake = components['schemas']['Wake'];
 export type SchemaWakeAsk = components['schemas']['WakeAsk'];
 export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
 export type SchemaWakeWords = components['schemas']['WakeWords'];
@@ -37994,11 +38374,13 @@ export type SchemaAiAccessRemovePluginKeyInput = components['schemas']['ai_acces
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
 export type SchemaAiAccessSetPluginKeyInput = components['schemas']['ai_access_set_plugin_key_Input'];
 export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
+export type SchemaHeinzelModulesHeinzelArtifactModelsRule = components['schemas']['heinzel__modules__heinzel___artifact_models__Rule'];
 export type SchemaHeinzelModulesHeinzelArtifactModelsWaiting = components['schemas']['heinzel__modules__heinzel___artifact_models__Waiting'];
 export type SchemaHeinzelModulesHeinzelComingComing = components['schemas']['heinzel__modules__heinzel___coming__Coming'];
 export type SchemaHeinzelModulesHeinzelContextModelsChatContext = components['schemas']['heinzel__modules__heinzel___context_models__ChatContext'];
 export type SchemaHeinzelModulesHeinzelContextModelsChatSummary = components['schemas']['heinzel__modules__heinzel___context_models__ChatSummary'];
 export type SchemaHeinzelModulesHeinzelJobModelsAccess = components['schemas']['heinzel__modules__heinzel___job_models__Access'];
+export type SchemaHeinzelModulesHeinzelRuleModelsRule = components['schemas']['heinzel__modules__heinzel___rule_models__Rule'];
 export type SchemaHeinzelModulesOrgComingComing = components['schemas']['heinzel__modules__org___coming__Coming'];
 export type SchemaHeinzelModulesSystemConnectorModelsAccess = components['schemas']['heinzel__modules__system__connector___models__Access'];
 export type SchemaHeinzelModulesSystemRunnerChatModelsChatContext = components['schemas']['heinzel__modules__system__runner__chat___models__ChatContext'];
@@ -38085,6 +38467,7 @@ export type SchemaHeinzelRevokeConnectedReadSetInput = components['schemas']['he
 export type SchemaHeinzelRevokeReleaseWorkflowInput = components['schemas']['heinzel_revoke_release_workflow_Input'];
 export type SchemaHeinzelRunCommandInput = components['schemas']['heinzel_run_command_Input'];
 export type SchemaHeinzelRunJobNowInput = components['schemas']['heinzel_run_job_now_Input'];
+export type SchemaHeinzelRunOwnEntryNowInput = components['schemas']['heinzel_run_own_entry_now_Input'];
 export type SchemaHeinzelSaveJobInput = components['schemas']['heinzel_save_job_Input'];
 export type SchemaHeinzelSaveOwnEntryInput = components['schemas']['heinzel_save_own_entry_Input'];
 export type SchemaHeinzelScheduleControlInput = components['schemas']['heinzel_schedule_control_Input'];
@@ -38119,6 +38502,7 @@ export type SchemaHeinzelTakeAwayAgentInput = components['schemas']['heinzel_tak
 export type SchemaHeinzelTakeBackDataInput = components['schemas']['heinzel_take_back_data_Input'];
 export type SchemaHeinzelTakeFolderInput = components['schemas']['heinzel_take_folder_Input'];
 export type SchemaHeinzelTakeOutOfSummaryInput = components['schemas']['heinzel_take_out_of_summary_Input'];
+export type SchemaHeinzelTaskRunsOnInput = components['schemas']['heinzel_task_runs_on_Input'];
 export type SchemaHeinzelTodoChangeInput = components['schemas']['heinzel_todo_change_Input'];
 export type SchemaHeinzelTopicFollowInput = components['schemas']['heinzel_topic_follow_Input'];
 export type SchemaHeinzelTopicWriteInput = components['schemas']['heinzel_topic_write_Input'];
@@ -43719,6 +44103,39 @@ export interface operations {
             };
         };
     };
+    heinzel_run_own_entry_now: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_run_own_entry_now_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRun"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_save_job: {
         parameters: {
             query?: never;
@@ -45218,6 +45635,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["heinzel__modules__heinzel___context_models__ChatSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_task_rule: {
+        parameters: {
+            query: {
+                session_id: string;
+                task_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRule"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_task_runs_on: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_task_runs_on_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsOn"];
                 };
             };
             /** @description Validation Error */

@@ -92,6 +92,7 @@ from heinzel.modules.heinzel._one_day import ONE_DAY
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import MAX_ROLE, HeinzelRole, NewState
 from heinzel.modules.heinzel._own_tools import OwnTools
+from heinzel.modules.heinzel._rule_wake import SAME_RULE, as_listed, rule_in, with_rule_tried
 from heinzel.modules.heinzel._said_changes import (
     SAID,
     job_line,
@@ -151,6 +152,7 @@ _TIMES: Final[dict[str, JsonValue]] = {
         "items": {"type": "string", "enum": list(get_args(Weekday))},
         "description": "With at, or with from and to; leave it out for every day.",
     },
+    "rule": SAME_RULE,
 }
 _NEW_TIMES: Final[dict[str, JsonValue]] = {
     **_TIMES,
@@ -494,6 +496,9 @@ class JobTools:
             raise HeinzelError(msg) from None
 
     def _do(self, name: str, arguments: "dict[str, JsonValue]") -> str:
+        return with_rule_tried(self._as_job, name, arguments, self._kernel, self._journal.crud, self._session)
+
+    def _as_job(self, name: str, arguments: "dict[str, JsonValue]") -> str:
         match name:
             case "job_tell":
                 return self._tell(_Notice.model_validate(arguments).text)
@@ -711,8 +716,8 @@ class JobTools:
 
     def _propose(self, new: _Propose) -> str:
         when = new.when()
-        if not when.times and when.every_minutes is None:
-            msg = "Say when it runs: every_minutes, or at"
+        if not when.times and when.every_minutes is None and rule_in(when) is None:
+            msg = "Say when it runs: every_minutes, at or rule"
             raise HeinzelError(msg)
         job = HeinzelJob(
             job_id=job_id_for(new.title),
@@ -787,9 +792,8 @@ class JobTools:
         last = next(iter(self._journal.runs(self._session, job.job.job_id)), None)
         due = next_time(job.job.when, datetime.now(UTC)) if not job.paused else None
         return {
-            "job": job.job.model_dump(mode="json"),
+            **as_listed(self._kernel, self._journal.crud, self._session, job, "" if self._hears_all else LEFT_OUT),
             "state": "paused" if job.paused else "on",
-            "when": runs_when(job.job.when),
             "next_run": due.astimezone().isoformat(timespec="minutes") if due is not None else None,
             "last_run": last.model_dump(mode="json", include={"outcome", "meant_for", "reason"}) if last else None,
         }

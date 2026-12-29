@@ -5,6 +5,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._rule_models",
+    "heinzel.modules.heinzel._rule_sides",
 ]
 
 from datetime import datetime
@@ -12,6 +14,7 @@ from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, ConfigDict, Field, JsonValue
 
+from heinzel import HeinzelError
 from heinzel.modules.heinzel._change_models import MAX_WHY
 from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_models import ClockTime, JobWhen, Tell, Weekday
@@ -20,6 +23,8 @@ from heinzel.modules.heinzel._job_times import changed
 from heinzel.modules.heinzel._job_uses import Uses
 from heinzel.modules.heinzel._one_day import SaidDay
 from heinzel.modules.heinzel._other_models import MAX_ROLE, NewState
+from heinzel.modules.heinzel._rule_models import Rule
+from heinzel.modules.heinzel._rule_sides import on_trigger
 from heinzel.modules.heinzel._session_models import RequestId
 from heinzel.spec._model import BaseModel
 
@@ -47,10 +52,20 @@ class Times(Words):
     at: list[ClockTime] = Field(default_factory=list[ClockTime])
     days: list[Weekday] = Field(default_factory=list[Weekday])
     one_day: list[SaidDay] = Field(default_factory=list[SaidDay])
+    rule: dict[str, JsonValue] | None = None
 
     def when(self, before: JobWhen | None = None) -> JobWhen:
-        """The times it names; what it leaves out stays as it was `before`."""
+        """The times or the rule it names; what it leaves out stays as it was `before`.
+
+        Raises:
+            HeinzelError: If it names both.
+        """
         named = self.model_dump(by_alias=True, include={*Times.model_fields} & self.model_fields_set)
+        if (rule := named.pop("rule", None)) is not None:
+            if times := sorted(named):
+                msg = f"A job runs on a schedule or on a trigger, never both: leave out {', '.join(times)}, or rule"
+                raise HeinzelError(msg)
+            return on_trigger(JobWhen, before, Rule.model_validate(rule))
         return changed(before or JobWhen(), named)
 
 

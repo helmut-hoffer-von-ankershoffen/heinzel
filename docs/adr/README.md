@@ -220,6 +220,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0247](0247-an-outside-agent-gives-a-heinzel-a-task.md) An outside agent gives a Heinzel a task | proposed · 26 Dec<br>partial |  |
 | [0249](0249-a-native-widget-of-a-heinzel-is-data-that-one-widget-of-the-app-draws.md) A native widget of a Heinzel is data that one widget of the app draws | proposed · 26 Dec<br>partial |  |
 | [0251](0251-two-places-and-two-clocks-the-persons-and-the-workspaces.md) Two places and two clocks: the person's and the workspace's | proposed · 28 Dec<br>partial |  |
+| [0264](0264-a-task-runs-on-a-schedule-or-on-a-trigger-that-hz-checks-without-ai.md) A task runs on a schedule or on a trigger that hz checks without any AI | proposed · 29 Dec<br>partial |  |
 
 </div>
 <!-- adr-index:end -->

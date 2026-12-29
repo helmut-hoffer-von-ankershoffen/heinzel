@@ -38,8 +38,10 @@ SWITCHES: frozenset[str] = frozenset(
         "heinzel_hands",
         "heinzel_hands_network",
         "heinzel_things",
+        "home_and_work",
         "native_widgets",
         "point_at_it",
+        "wake_rules",
         "work_sessions",
     }
 )

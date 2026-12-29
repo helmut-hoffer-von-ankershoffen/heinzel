@@ -1517,6 +1517,37 @@ Module `heinzel`. Read-only. Result: `OwnTimes {session_id: string, entries: lis
 }
 ```
 
+## `heinzel_task_rule`
+
+Show the trigger of a task: its rule, what each part says now, and why it did or didn't run.
+
+Module `heinzel`. Read-only. Result: `TaskRule {session_id: string, task_id: string, title: string, runs_on: 'trigger' \| 'schedule', active: boolean, switched_off: boolean, sentence: RuleWords, wake: Wake, lines: list[RuleLine], outcome: boolean \| null, since: string \| null, looked_at: string \| null, changes: list[RuleChange], text: string}`.
+
+```json
+{
+  "properties": {
+    "session_id": {
+      "description": "The stable personal session id returned by new-chat or sessions.",
+      "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "task_id": {
+      "description": "The task: a job as `jobs` names it, or an entry of `own-schedule`.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+      "title": "Task Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session_id",
+    "task_id"
+  ],
+  "title": "heinzel_task_ruleArguments",
+  "type": "object"
+}
+```
+
 ## `heinzel_list`
 
 List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run.

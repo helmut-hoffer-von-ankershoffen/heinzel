@@ -14,7 +14,6 @@ back. A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_journal",
     "heinzel.modules.heinzel._artifact_undo",
-    "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_times",
@@ -22,6 +21,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_undo",
     "heinzel.modules.heinzel._personal_profile",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -52,7 +52,6 @@ from heinzel.modules.heinzel._change_models import (
     UndoOffer,
     What,
 )
-from heinzel.modules.heinzel._job_fields import as_read
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED, Facts, apply
@@ -61,6 +60,7 @@ from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
 from heinzel.modules.heinzel._own_undo import words_of_entry, write_back
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
+from heinzel.modules.heinzel._rule_sides import job_in
 from heinzel.modules.heinzel._said_changes import paused_in_words
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
@@ -398,7 +398,7 @@ class Changes:
             case "entry" | "artifact" as kind:
                 return cast("Fields", words_of_entry(body, _TELLS) if kind == "entry" else words_of_artifact(body))
             case "job":
-                job = HeinzelJob.model_validate(as_read(HeinzelJob, body, state.saved.data))
+                job = HeinzelJob.model_validate(job_in(self._crud, self._session, state.saved))
                 level = getattr(job, "thinking", None)  # an hz in memory may know none yet
                 return {
                     "title": (job.title, job.title),

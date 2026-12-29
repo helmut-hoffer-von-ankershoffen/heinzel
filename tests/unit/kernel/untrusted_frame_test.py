@@ -13,7 +13,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.heads.web import _share
 from heinzel.kernel import ChatToolError, untrusted
-from heinzel.modules.heinzel import _command_words, _job_place_tools, _job_uses, _message_told
+from heinzel.modules.heinzel import _command_words, _job_place_tools, _job_uses, _message_told, _rule_words, _run_files
 from heinzel.modules.heinzel._draft_prompt import draft_prompt
 from heinzel.modules.heinzel._job_models import Access
 from heinzel.modules.heinzel._job_place_models import MayTools
@@ -39,6 +39,8 @@ PLACES = {
     "modules/heinzel/_job_place_tools.py": 2,  # what a place answers a run, and how a tool there is called
     "modules/heinzel/_job_uses.py": 2,  # the tools of a place, for a card that names one it does not have
     "modules/heinzel/_lazy_mcp.py": 1,  # the schema of a found MCP server's tool
+    "modules/heinzel/_rule_words.py": 1,  # the values of a rule that somebody else may have written
+    "modules/heinzel/_run_files.py": 1,  # a text file that a task on a trigger keeps
     "modules/heinzel/_waiting_texts.py": 1,  # a text it wrote that waits, which may quote a stranger
     "services/session/_chat_policy.py": 1,  # what a found MCP server answers, in every chat and turn
     "services/session/_data_guard.py": 2,  # what a Heinzel reads of its owner's data, and what a failed read says
@@ -127,6 +129,14 @@ def of_another_heinzel(text: str) -> str:
     return _message_told.told([{"from": "Nele", "text": text}])
 
 
+def values(text: str) -> str:
+    return _rule_words.of_others([text])
+
+
+def file_of_a_run(text: str) -> str:
+    return _run_files.RunFiles._shown((text, "commute.md"), "commute.md")
+
+
 def printed(text: str) -> str:
     about, end = SimpleNamespace(name="count", id="c-1"), SimpleNamespace(words=lambda: "it ended well")
     with TemporaryDirectory() as folder:
@@ -142,6 +152,7 @@ FRAMES |= {place: (frame, "untrusted-data") for place, frame in [("told", told),
 FRAMES |= {place: (frame, "untrusted-data") for place, frame in [("on the card", on_the_card), ("no card", no_card)]}
 FRAMES |= {"waits": (waits, "untrusted-data")}
 FRAMES |= {"printed": (printed, "command-output"), "of another": (of_another_heinzel, "messages-of-heinzels")}
+FRAMES |= {"values": (values, "values"), "file": (file_of_a_run, "a-file")}
 FRAMES |= {"private": (private, "untrusted-data"), "failed": (failed, "untrusted-data")}
 
 

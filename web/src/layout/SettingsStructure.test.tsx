@@ -216,6 +216,8 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
       ["heinzel_hands", "Commands on this Mac"],
       ["heinzel_hands_network", "Web access for commands"],
       ["native_widgets", "Widgets from your Heinzels"],
+      ["wake_rules", "Tasks that run on a trigger"],
+      ["home_and_work", "Places you name"],
       ["work_sessions", "Work sessions"],
     ].map(([key = "", title]) => ({
       ...{ section: "hz", key, value: true, default: true, source: "default", env: `HZ_${key.toUpperCase()}` },

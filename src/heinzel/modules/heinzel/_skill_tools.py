@@ -10,11 +10,13 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._make_tools",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_shelf",
+    "heinzel.modules.heinzel._thing_models",
 ]
 
 import logging
@@ -25,13 +27,17 @@ from pydantic import JsonValue
 
 from heinzel.modules.heinzel._crew_tools import CrewTools
 from heinzel.modules.heinzel._data_journal import note_stranger
+from heinzel.modules.heinzel._make_tools import its_owners
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._note_tools import RunNoteTools, or_none
+from heinzel.modules.heinzel._run_files import NAME as OWN_FILE
+from heinzel.modules.heinzel._run_files import RunFiles
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press, without_repeating
 from heinzel.modules.heinzel._said_language import language_of
 from heinzel.modules.heinzel._skill_ask import ask_for_skill
 from heinzel.modules.heinzel._skill_kit import OPEN, RETIRE, WRITE, SkillKit, Turn, schemas, wants
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
+from heinzel.modules.heinzel._thing_models import switched_on as files_on
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 from heinzel.spec._skill_declarations import Skills
@@ -238,6 +244,27 @@ class RunSkillTools(RunNoteTools):
         kit = or_none(lambda: kit_of(kernel, turn))
         return kit if kit is not None and (self._skill or or_none(kit.entries)) else None
 
+    keeps_files = False
+    """Whether this run is of its own task on a trigger: a job has only what its card names."""
+
+    @cached_property
+    def _files(self) -> RunFiles | None:
+        """The text files it keeps for a task on a trigger; None where hz makes none for this Heinzel."""
+        if (kernel := self._kernel) is None or not self.keeps_files or not self._turn or not files_on():
+            return None
+        crud, turn = self._journal.crud, self._turn
+        if not or_none(lambda: its_owners(kernel, crud)):
+            return None
+        return RunFiles(
+            kernel,
+            crud,
+            self._session,
+            turn,
+            heard=self.repeats_a_stranger,
+            strangers=self._heard_a_stranger,
+            private=self.holds_something_private,
+        )
+
     def _opened(self, _skill: str) -> None:
         self.hears_a_stranger()
         rights = self._rights or self.run_rights
@@ -252,17 +279,21 @@ class RunSkillTools(RunNoteTools):
     @override
     def names(self) -> frozenset[str]:
         """The tools this run has."""
-        return super().names | (_IN_A_RUN if self._skills is not None else frozenset[str]())
+        files = {OWN_FILE} if self._files is not None else frozenset[str]()
+        return super().names | (_IN_A_RUN if self._skills is not None else frozenset[str]()) | files
 
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
-        return [*super().schemas(), *(schemas(run=True) if self._skills is not None else [])]
+        files = [self._files.schema()] if self._files is not None else []
+        return [*super().schemas(), *(schemas(run=True) if self._skills is not None else []), *files]
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
         if self._skills is not None and name in _IN_A_RUN:
             return self._skills.do(name, arguments)
+        if self._files is not None and name == OWN_FILE:
+            return self._files.do(arguments)
         if self._skills is not None and name in _NAME_ONE:
             arguments = with_real_skills(self._skills, arguments)
         return super()._do(name, arguments)

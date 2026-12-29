@@ -27,6 +27,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_ask",
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._own_reach",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_tools",
@@ -78,6 +79,7 @@ from heinzel.modules.heinzel._other_models import MAX_ROLE
 from heinzel.modules.heinzel._outside_ask import answer_outside, open_outside_asks, wanted_by
 from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
 from heinzel.modules.heinzel._own_reach import service_runs
+from heinzel.modules.heinzel._rule_sides import with_rule_beside
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._skill_ask import answer_skill, open_skill_asks
@@ -319,7 +321,11 @@ def _register_jobs(module: Module) -> None:
             )
             now = {each.job.job_id: each.job for each in JobJournal(service).jobs(session_id)} if job_id else {}
             if job_id in now:  # the days that are different stay: this form knows nothing of them
-                when = when.model_copy(update={"but": now[job_id].when.but})
+                before = now[job_id].when
+                if before.rule is not None and not when.schedule:
+                    when = before  # it runs on a trigger, and this form names no times instead
+                else:
+                    when = with_rule_beside(before, when.model_copy(update={"but": before.but}))
             job = HeinzelJob(
                 job_id=job_id or job_id_for(named),
                 title=named,

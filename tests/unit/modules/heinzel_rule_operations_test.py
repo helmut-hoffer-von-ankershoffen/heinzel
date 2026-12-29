@@ -1,0 +1,222 @@
+"""The look at a rule, the one toggle, the run right now, the service that looks, and the file of a run (ADR 0264)."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from heinzel import CallIdentity, CurrentUser, HeinzelError
+from heinzel.modules.heinzel import _rule_runs
+from heinzel.modules.heinzel._job_models import JobWhen
+from heinzel.modules.heinzel._rule_operations import register_rule_operations
+from heinzel.modules.heinzel._rule_runs import watch
+from heinzel.modules.heinzel._run_files import RunFiles
+from tests.unit.modules.heinzel_job_runs_test import ALL
+from tests.unit.modules.heinzel_own_schedule_test import berlin
+from tests.unit.modules.heinzel_rule_world import LISBON, PORTO, Dial, World
+
+__all__ = ["berlin"]
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+
+FILE = {"of": {"file": "todo.md"}, "more": 10, "back": 7}
+NEAR = {"all": [{"of": "near", "at": "home", "is": True}, {"not": FILE}]}
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    made = World(tmp_path, monkeypatch)
+    with made.user.local("web-session"):
+        yield made
+
+
+@pytest.fixture
+def call(world):
+    """Call one of the operations as `who`, its person in the app unless said otherwise."""
+    operations = {}
+
+    def operation(**_said):
+        return lambda function: operations.setdefault(function.__name__, function)
+
+    register_rule_operations(SimpleNamespace(operation=operation, job=operation))
+    given = {
+        "service": world.crud,
+        "kernel": world.kernel,
+        "current": world.user,
+        "chat": world.chat,
+        "session_id": world.session,
+    }
+
+    def called(name, *, who="web-session", **arguments):
+        function = operations[name]
+        takes = {key: value for key, value in given.items() if key in function.__annotations__}
+        with world.user.using(CallIdentity(world.user.owner(), who, "x", "hz", ALL)):
+            return function(**takes, **arguments)
+
+    return called
+
+
+def test_a_rule_is_shown_with_every_value_its_last_changes_and_when_hz_looks_next(world, call):
+    Dial.values_now["todo.md"] = 12
+    world.trigger(NEAR)
+    world.look()
+    Dial.values_now["todo.md"] = 2
+    world.look()
+    shown = call("show_rule", task_id=world.entry().entry_id)
+    assert shown.outcome is True
+    assert shown.sentence.en == (
+        "when you are at home, and also it is not so that (“todo.md” is more than 10 (until below 7))"
+    )
+    assert [(line.depth, line.part.value, line.part.holds) for line in shown.lines if line.part] == [
+        (0, "yes", True),
+        (0, "2", False),
+    ]
+    assert all(line.part.next_look > line.part.looked_at for line in shown.lines if line.part)
+    assert [(each.became, each.woken) for each in shown.changes] == [(True, True)]
+    assert "AND NOT file todo.md more 10, back 7" in shown.text
+
+
+def test_an_agent_that_looks_hears_no_place_file_or_value(world, call):
+    Dial.values_now["todo.md"] = 12
+    world.trigger(NEAR)
+    world.look()
+    Dial.values_now["todo.md"] = 2
+    world.look()
+    told = call("show_rule", who="mcp-stdio", task_id=world.entry().entry_id)
+    for word in ("Home", "home", "todo", "12", "does it"):
+        assert word not in told.model_dump_json(exclude={"session_id", "task_id"}).replace("2026-12", "")
+    assert told.outcome is True
+    assert "near: " in told.text
+
+
+def test_the_toggle_keeps_the_other_side_and_never_has_both(world, call):
+    world.says({"do": "add", "what": "does it", "prompt": "Do it.", "every_minutes": 60})
+    task = world.entry().entry_id
+    with pytest.raises(HeinzelError, match="never ran on a trigger"):
+        call("task_runs_on", task_id=task, side="trigger")
+    Dial.values_now["todo.md"] = 0
+    changed = call("task_runs_on", task_id=task, side="trigger", rule=json.dumps({"when": FILE}))
+    assert (changed.runs_on, world.entry().when.every_minutes) == ("trigger", None)
+    assert "[now 0: not so]" in changed.says
+    call("task_runs_on", task_id=task, side="schedule")
+    assert (world.entry().when.every_minutes, world.entry().when.rule) == (60, None)
+    call("task_runs_on", task_id=task, side="trigger")
+    assert world.entry().when.rule.when == FILE
+    for who in ("mcp-stdio", "self-chat"):
+        with pytest.raises(HeinzelError):
+            call("task_runs_on", who=who, task_id=task, side="schedule")
+    with pytest.raises(HeinzelError, match="A rule is JSON"):
+        call("task_runs_on", task_id=task, side="trigger", rule="when it rains")
+
+
+def test_a_job_has_the_same_toggle(world, call):
+    Dial.values_now["todo.md"] = 0
+    world.job()
+    call("task_runs_on", task_id="blog", side="trigger", rule=json.dumps({"when": FILE}))
+    assert world.journal.jobs(world.session)[0].job.when.rule.when == FILE
+    call("task_runs_on", task_id="blog", side="schedule")
+    assert world.journal.jobs(world.session)[0].job.when.times == ["08:00"]
+    with pytest.raises(HeinzelError, match="no such task"):
+        call("task_runs_on", task_id="other", side="schedule")
+
+
+def test_its_person_runs_an_entry_right_now_whatever_its_trigger_says(world, call):
+    Dial.values_now["todo.md"] = 0
+    world.trigger(FILE)
+    ran = call("run_own_entry_now", entry_id=world.entry().entry_id)
+    assert ran.outcome == "done"
+    assert "Your person asked for this run right now" in world.prompts[-1]
+
+
+def test_the_service_looks_at_all_rules_and_asks_for_the_run_of_the_one_that_turned(world, monkeypatch):
+    world.kernel.resolve = _with_user(world)
+    monkeypatch.setattr(_rule_runs, "switched_on", lambda: True)
+    asked = []
+    monkeypatch.setattr(_rule_runs._start_now, "ask", lambda _state, job, _now: asked.append(job))
+    assert "no task runs on a trigger" in watch(world.kernel, world.crud, sleep=world.fail).result.reason
+    Dial.values_now["todo.md"] = 0
+    world.trigger(FILE)
+    values = iter([0, 12, 12, 12])
+
+    def goes_by(seconds):
+        world.wait(seconds=seconds)
+        Dial.values_now["todo.md"] = next(values)
+
+    assert watch(world.kernel, world.crud, sleep=goes_by, clock=lambda: world.now, looks=4) is None
+    assert asked == [_rule_runs.job_of(world.session)]
+    monkeypatch.setattr(_rule_runs, "switched_on", lambda: False)
+    assert watch(world.kernel, world.crud, sleep=world.fail, clock=lambda: world.now).result is not None
+
+
+def test_the_service_starts_anew_after_half_an_hour_and_one_broken_rule_stops_no_other(world, monkeypatch):
+    world.kernel.resolve = _with_user(world)
+    monkeypatch.setattr(_rule_runs, "switched_on", lambda: True)
+    Dial.values_now["todo.md"] = 0
+    world.trigger(FILE)
+    monkeypatch.setattr(_rule_runs.Rules, "look", lambda *_: 1 / 0)
+    slept = []
+
+    def goes_by(seconds):
+        slept.append(seconds)
+        world.wait(seconds=seconds)
+
+    assert watch(world.kernel, world.crud, sleep=goes_by, clock=lambda: world.now) is None
+    assert len(slept) == 60
+
+
+def _with_user(world):
+    own = world.kernel.resolve
+    world.fail = lambda _seconds: pytest.fail("it waits, though there is nothing to look at")
+    provides = world.kernel.provides
+    world.kernel.provides = lambda kind: kind is CurrentUser or provides(kind)
+    return lambda kind: world.user if kind is CurrentUser else own(kind)
+
+
+# The case the whole began with: the minutes of a way, kept in one file ------------------------------------------------
+
+
+@pytest.fixture
+def its_file(world, tmp_path):
+    heard = []
+    return RunFiles(
+        world.kernel,
+        world.crud,
+        world.session,
+        "turn",
+        heard=lambda: heard.append(True),
+        strangers=lambda: False,
+        private=lambda: False,
+    )
+
+
+def test_a_run_keeps_one_file_line_by_line(world, its_file):
+    assert "There is no “commute.md”" in its_file.do({"do": "read", "file": "commute.md"})
+    its_file.do({"do": "add", "file": "commute.md", "text": "Mon 08:02 left Home"})
+    its_file.do({"do": "add", "file": "Files/commute.md", "text": "Mon 08:40 at work, 38 minutes"})
+    shown = its_file.do({"do": "read", "file": "commute.md"})
+    assert "Mon 08:02 left Home\nMon 08:40 at work, 38 minutes" in shown
+    its_file.do({"do": "replace", "file": "commute.md", "old": "38 minutes", "text": "39 minutes"})
+    assert "39 minutes" in its_file.do({"do": "read", "file": "commute.md"})
+    with pytest.raises(HeinzelError, match="plain text alone"):
+        its_file.do({"do": "add", "file": "commute.docx", "text": "x"})
+    with pytest.raises(HeinzelError):
+        its_file.do({"do": "add", "file": "../commute.md", "text": "x"})
+
+
+def test_the_way_from_home_to_work_is_one_run_when_it_begins_and_one_when_it_ends(world):  # case 0
+    leaves = {"of": "near", "at": "home", "is": False}
+    arrives = {"of": "near", "at": "work", "is": True}
+    world.trigger(leaves, what="notes the start")
+    world.trigger(arrives, what="notes the end")
+    world.look()
+    began = []
+    for spot in ((40.0, -9.0), PORTO, (40.0, -9.0), LISBON):
+        world.map.person = spot
+        world.look()
+        began.append(world.prompts[-1])
+    assert len({each for each in began if "near at Home: no" in each}) == 1
+    assert sum("near at work: yes" in each for each in dict.fromkeys(began)) == 1
+
+
+def test_words_of_a_version_without_triggers_are_read_as_ever():
+    assert JobWhen.model_validate({"times": ["08:00"]}).rule is None
+    assert "rule" not in JobWhen(times=["08:00"]).model_dump(mode="json", exclude_defaults=True)

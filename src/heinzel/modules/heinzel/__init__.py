@@ -86,6 +86,7 @@ from heinzel.modules.heinzel._results import (
     PruneReport,
     RunResult,
 )
+from heinzel.modules.heinzel._rule_operations import register_rule_operations
 from heinzel.modules.heinzel._search_operations import register_search_operations
 from heinzel.modules.heinzel._sense_operations import register_sense_operations
 from heinzel.modules.heinzel._service import HeinzelService
@@ -219,6 +220,7 @@ register_data_operations(module)
 register_job_operations(module)
 register_change_operations(module)
 register_own_operations(module)
+register_rule_operations(module)
 register_coming_operations(module)
 register_alert_operations(module)
 register_artifact_operations(module)

@@ -189,6 +189,9 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Pause one entry of a Heinzel's own schedule; it can't start that again itself. | `hz heinzel pause-own-entry` | — | — | `POST /api/heinzel/pause-own-entry` | yes |  |
 | Let a paused entry of a Heinzel's own schedule go on; nothing of the pause is caught up on. | `hz heinzel resume-own-entry` | — | — | `POST /api/heinzel/resume-own-entry` | yes |  |
 | Take one entry out of a Heinzel's own schedule. | `hz heinzel drop-own-entry` | — | — | `POST /api/heinzel/drop-own-entry` | yes |  |
+| Show the trigger of a task: its rule, what each part says now, and why it did or didn't run. | `hz heinzel task-rule` | `heinzel_task_rule` | — | `GET /api/heinzel/task-rule` |  |  |
+| Let a task run on its schedule or on its trigger; the other side is kept for when you switch back. | `hz heinzel task-runs-on` | — | — | `POST /api/heinzel/task-runs-on` | yes |  |
+| Run one entry of a Heinzel's own schedule now, whatever its times or its trigger say. | `hz heinzel run-own-entry-now` | — | — | `POST /api/heinzel/run-own-entry-now` | yes |  |
 | Show what all your Heinzels do by themselves in the next days, by day and time. | `hz heinzel coming` | — | — | `GET /api/heinzel/coming` |  |  |
 | Show the alerts on your screen now: what you asked a Heinzel to bring up at once. | `hz heinzel alerts` | — | — | `GET /api/heinzel/alerts` |  |  |
 | Take alerts off your screen, or put them off for ten minutes. | `hz heinzel answer-alerts` | — | — | `POST /api/heinzel/answer-alerts` | yes |  |

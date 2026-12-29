@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_reach",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._user_chat",
 ]
 
@@ -36,12 +37,13 @@ from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_limit import limit_of
 from heinzel.modules.heinzel._job_operations import HEADS
 from heinzel.modules.heinzel._job_reader import is_the_owner
-from heinzel.modules.heinzel._job_times import times_between, zone_name
+from heinzel.modules.heinzel._job_times import times_between, when_in_words, zone_name
 from heinzel.modules.heinzel._other_heinzels import Living, Others
 from heinzel.modules.heinzel._own_entries import entries_of
 from heinzel.modules.heinzel._own_reach import service_runs
 from heinzel.modules.heinzel._own_standing import standing_entry
 from heinzel.modules.heinzel._own_times import Kept, next_own, when_of
+from heinzel.modules.heinzel._rule_models import rule_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -81,7 +83,8 @@ class Watching(BaseModel):
 
     session_id: SessionId = Field(description="The Heinzel.")
     name: str = Field(description="What it is called.")
-    id: str = Field(description="The entry of its own schedule.")
+    kind: Literal["job", "own"] = Field(default="own", description="A job, or an entry of its own schedule.")
+    id: str = Field(description="The job, or the entry of its own schedule.")
     title: str = Field(description="What it does.")
     when: str = Field(description="What it waits for, in words, such as “when it rains, from 08:00 to 22:00”.")
     paused: bool = Field(description="Whether it rests now, so that it does not come.")
@@ -126,9 +129,21 @@ def _what(kept: Kept, *, hears_all: bool) -> str:
 
 
 def _watching(crud: SessionCrud, one: Living, now: datetime, *, hears_all: bool) -> list[Watching]:
-    found = list[Watching]()
+    found = [
+        Watching(
+            session_id=one.session,
+            name=one.name,
+            kind="job",
+            id=job.job.job_id,
+            title=job.job.title,
+            when=when_in_words(job.job.when),
+            paused=job.paused,
+        )
+        for job in one.jobs
+        if rule_in(job.job.when) is not None
+    ]
     for kept in entries_of(crud, one.session, one.events, now):
-        if kept.entry.when.it_is is None or kept.over(now):
+        if (kept.entry.when.it_is is None and rule_in(kept.entry.when) is None) or kept.over(now):
             continue
         title = _what(kept, hears_all=hears_all)
         found.append(
@@ -178,7 +193,7 @@ def _of_one(  # noqa: PLR0913 - one Heinzel, which days, and what the caller kno
         slots: _Slots = [(slot, stands(slot, paused=job.paused, until=job.until)) for slot in times]
         add("job", job.job.job_id, job.job.title, slots)
     for kept in entries_of(crud, one.session, one.events, now):
-        if kept.entry.when.it_is is not None:
+        if kept.entry.when.it_is is not None or rule_in(kept.entry.when) is not None:
             continue
         title = _what(kept, hears_all=hears_all)
         standing = standing_entry(kept.entry.entry_id) is not None

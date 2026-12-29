@@ -36,7 +36,7 @@ _OWN_TOOLS: Final = (
 )
 _SELF_TOOLS: Final = (
     "answer_of answer_talk connected_read connected_read_set draft_key file_find file_make file_read file_work "
-    "heinzel_list heinzel_read mail_post_answer message_list message_send note_read note_search note_write "
+    "heinzel_list heinzel_read mail_post_answer message_list message_send note_read note_search note_write own_file "
     "picture_change place_change place_look place_tools processes run skill_open tag_list transcript_read "
     "transcript_search transcript_timeline web_fetch web_search widget "
 )

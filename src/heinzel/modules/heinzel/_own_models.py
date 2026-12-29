@@ -15,6 +15,7 @@ from pydantic import AwareDatetime, ConfigDict, Field, model_validator
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen, OneLine, Tell
 from heinzel.modules.heinzel._one_day import apart
 from heinzel.modules.heinzel._own_months import MonthDay, is_one_of
+from heinzel.modules.heinzel._rule_models import Rule
 from heinzel.modules.heinzel._senses_so import Condition
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.spec._model import BaseModel
@@ -83,9 +84,11 @@ class OwnWhen(JobWhen):
         Raises:
             ValueError: If it doesn't.
         """
+        if self.rule is not None:
+            return self  # `one_side` has seen that no time stands beside it
         again = bool(self.times) or self.every_minutes is not None
         if self.once is None and not again:
-            msg = "Say when: every_minutes, at or once"
+            msg = "Say when: every_minutes, at, once or rule"
             raise ValueError(msg)
         if self.it_is is not None and self.every_minutes != LOOKS_EVERY:
             msg = "it_is stands instead of every_minutes, at and once"
@@ -217,6 +220,10 @@ class OwnTime(BaseModel):
     )
     with_sound: bool | None = Field(
         default=None, description="Whether its notification comes with a sound; null when it sends none."
+    )
+    rule: Rule | None = Field(default=None, description="Its trigger, when it runs on one; null: on a schedule.")
+    can_switch: bool = Field(
+        default=False, description="Whether its other side is known, so that one press switches it (`task-runs-on`)."
     )
 
 

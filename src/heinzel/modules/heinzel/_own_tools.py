@@ -60,6 +60,7 @@ from heinzel.modules.heinzel._own_months import MonthDay
 from heinzel.modules.heinzel._own_reach import what_is_off
 from heinzel.modules.heinzel._own_standing import standing_entry, switch_standing
 from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at, next_own, when_of, with_days
+from heinzel.modules.heinzel._rule_wake import TriesRules, by_rule, rule_in, rule_schema, rule_text, with_rule_beside
 from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._senses_so import CONDITIONS, IN_WORDS, Condition, cannot_tell
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -78,9 +79,9 @@ HAVE: Final = "You have this already"
 NAME: Final = "wake_me"
 _DESCRIPTION: Final = (
     "Your own schedule: hz wakes you at these times with your own words, also when nobody is here. Use it when you "
-    "yourself shall look, do, ask or say something later or again and again, like “look every hour until six”, "
-    "“remind me tomorrow at 9” or “ask me every morning”. Do it even if you can't see the thing yourself, like a "
-    "washing machine: then ask your person about it each time, with tell every-time, and say so. It counts at once. "
+    "yourself shall look, do, ask or say something later, again and again, or when something becomes so, like “look "
+    "every hour until six”, “remind me tomorrow at 9” or “ask me every morning”. Do it even if you can't see the thing "
+    "yourself, like a washing machine: ask your person each time, with tell every-time, and say so. It counts at once. "
     "Before you speak of your schedule, list it. “Just tomorrow at 8 instead” is change with one_day: every other day "
     "stays. The times of a job you have are heinzel_change."
 )
@@ -128,6 +129,7 @@ class Wake(BaseModel):
     of_month: list[MonthDay] | None = None
     not_on: list[date] | None = None
     it_is: Condition | None = None
+    rule: dict[str, Any] | None = None
     once: _Moment | None = None
     until: _Moment | None = None
     times: int | None = Field(default=None, ge=0, le=1000)
@@ -146,8 +148,11 @@ class Wake(BaseModel):
             HeinzelError: If a moment it names has passed, or it names one moment and more.
         """
         named = self.model_dump(by_alias=True, exclude_unset=True)
-        if not (_TIMES | _ENDS) & set(named):
+        if self.rule is None and not (_TIMES | _ENDS) & set(named):
             return None
+        triggered, before = by_rule(self.rule, before, set(named), self._ends(before, now))
+        if triggered is not None:
+            return triggered
         if self.once:
             if self.every_minutes or self.at or self.it_is or self.one_day:
                 msg = "Say either once, or every_minutes, at or it_is; one_day goes with every_minutes or at"
@@ -162,22 +167,23 @@ class Wake(BaseModel):
             clock = changed(clock or _nothing(), times)
         if self.of_month and not self.days and clock is not None:
             clock = clock.model_copy(update={"days": []})  # they take the place of the days of the week
-        until, count = (before.until, before.count) if before is not None else (None, None)
-        if self.until is not None:
-            until = moment(self.until, now, end=True) if self.until.strip() else None
-        if self.times is not None:
-            count = self.times or None
         when = OwnWhen.model_validate(
             {
                 **(clock or _nothing()).model_dump(),
-                "until": until,
-                "count": count,
+                **self._ends(before, now),
                 "it_is": it_is,
                 **self._days(before, now),
             }
         )
         stood = before is not None and before.every_weeks == when.every_weeks and before.starts == when.starts
         return when if stood else with_days(when, now)
+
+    def _ends(self, before: OwnWhen | None, now: datetime) -> dict[str, Any]:
+        """How often and until when: what it names, else what stood."""
+        until, count = (before.until, before.count) if before is not None else (None, None)
+        if self.until is not None:
+            until = moment(self.until, now, end=True) if self.until.strip() else None
+        return {"until": until, "count": (self.times or None) if self.times is not None else count}
 
     def _watches(self, clock: JobWhen | None, times: dict[str, Any]) -> tuple[JobWhen | None, dict[str, Any]]:
         """The clock before and the times named, as those hz looks at by itself.
@@ -328,6 +334,7 @@ def _schema() -> "dict[str, JsonValue]":
             "description": "Instead of times: hz watches without you and wakes you when this turns so, like “tell me "
             "when it rains”. from, to, days and until say when it watches; times 1: only the first time.",
         },
+        "rule": rule_schema(),
         "until": text(
             "When all of it ends, like 2027-01-04T18:00, or a last day, like 2027-01-04. “Until six” is today at six."
         ),
@@ -374,7 +381,7 @@ def _again(when: OwnWhen, now: datetime) -> bool:
     return first is not None and next_own(when, first) is not None
 
 
-class OwnTools:
+class OwnTools(TriesRules):
     """What one turn does with its Heinzel's own schedule."""
 
     def __init__(  # noqa: PLR0913 - whose schedule it is, and what this turn knows
@@ -521,9 +528,10 @@ class OwnTools:
 
     def _add(self, said: Wake) -> str:
         now = datetime.now(UTC)
+        said = said.model_copy(update=self._try(self._kernel, self._crud, self._session, said.rule))
         when = said.when(None, now)
         if not said.what or not said.prompt or when is None:
-            msg = "An entry needs what, prompt and when: every_minutes, at, once or it_is"
+            msg = "An entry needs what, prompt and when: every_minutes, at, once or rule"
             raise HeinzelError(msg)
         entry = OwnEntry(
             entry_id=f"own-{secrets.token_hex(4)}",
@@ -566,7 +574,9 @@ class OwnTools:
             return "It is not paused."
         if said.do == "pause" and said.paused_until:
             refuse_a_pause_for_one_day(self._words)
-        when, heard, alone = said.when(each.entry.when, now), self._heard(), self._alone
+        said = said.model_copy(update=self._try(self._kernel, self._crud, self._session, said.rule))
+        before, heard, alone = each.entry.when, self._heard(), self._alone
+        when = with_rule_beside(before, said.when(before, now))
         until = moment(said.paused_until, now) if said.paused_until else None
         if not self._watched:
             refuse_to_end(each, said.do, when, now, said.tell)
@@ -642,7 +652,7 @@ class OwnTools:
             HeinzelError: The first time in a turn; it holds the call that changes one day alone.
         """
         before, last = each.entry.when, next_own(when, now)
-        if last is None or when.it_is is not None or not _again(before, now):
+        if last is None or when.it_is is not None or rule_in(when) is not None or not _again(before, now):
             return
         if not (said.once or said.times == 1 or (said.at and next_own(when, last) is None)):
             return
@@ -664,8 +674,9 @@ class OwnTools:
         line = self._line(Kept.new(asked.model_copy(update={"pause": None}), now), now)
         return (
             f"Not kept yet: you read {self._read()}, so it stands on a card right below your answer and waits for your "
-            f"person: {line}. {one_press('I would wake at these times')} To put it right, call this again with the "
-            f"same what; the new card takes the place of this one. {what_is_off(self._kernel, asked.tell, asked.where)}"
+            f"person: {line}. {self._as_tried()}{one_press('I would wake at these times')} To put it "
+            "right, call this again with the same what; the new card takes the place of this one. "
+            f"{what_is_off(self._kernel, asked.tell, asked.where)}"
         ).rstrip()
 
     def _switch(self, said: Wake) -> str:
@@ -693,6 +704,8 @@ class OwnTools:
             HeinzelError: If its end is before its first time.
         """
         each = Kept.new(entry, now)
+        if rule_in(entry.when) is not None and (entry.when.until is None or entry.when.until > now):
+            return
         if next_at(each, now) is None and not entry.rests(now):
             first = next_time(entry.when, now)
             comes = f": the first time would be {moment_of(first, now)}" if first is not None else ""
@@ -727,6 +740,8 @@ class OwnTools:
                 f"hz watches by itself and wakes you when it turns so: {IN_WORDS[when_so]}. What is so already "
                 "now wakes you only the next time."
             )
+        elif rule_in(entry.when) is not None:
+            said.append(self._as_tried() or "hz watches by itself and wakes you when it turns so.")
         elif comes is not None:
             said.append(f"It comes next {moment_of(comes, now)}{self._then(entry.when, comes, now)}.")
         said.append(_TELLS[entry.tell])
@@ -767,6 +782,8 @@ class OwnTools:
             comes = f" Next {moment_of(each.next_at, datetime.now(UTC))}." if each.next_at is not None else ""
             prompt = f" Your words: {each.prompt}" if each.prompt else " hz set this for every Heinzel."
             lines.append(f"- {each.entry_id}: {each.line}.{comes}{prompt}")
+            if each.rule is not None and self._kernel is not None:
+                lines.append(rule_text(self._kernel, self._crud, self._session, each.entry_id))
         for ask in open_own_asks(self._crud, self._session):
             if (wake := ask.wake) is not None:
                 if self._hears_all:

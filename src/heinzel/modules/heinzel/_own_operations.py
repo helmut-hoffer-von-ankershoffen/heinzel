@@ -16,6 +16,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._own_tools",
     "heinzel.modules.heinzel._own_view",
+    "heinzel.modules.heinzel._rule_models",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -37,6 +39,8 @@ from heinzel.modules.heinzel._own_standing import standing_entry, switch_standin
 from heinzel.modules.heinzel._own_times import with_days
 from heinzel.modules.heinzel._own_tools import moment
 from heinzel.modules.heinzel._own_view import own_times
+from heinzel.modules.heinzel._rule_models import rule_in
+from heinzel.modules.heinzel._rule_sides import with_rule_beside
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId
 from heinzel.services.core import _jobs_changed
@@ -114,8 +118,11 @@ def register_own_operations(module: Module) -> None:
         times = own_times(service, session_id)
         if is_the_owner(current):
             return times
-        hidden = {"line": "Left out here: it may repeat private data.", "prompt": ""}
-        entries = [each.model_copy(update=hidden) if each.after_reading else each for each in times.entries]
+        hidden = {"line": "Left out here: it may repeat private data.", "prompt": "", "rule": None}
+        entries = [
+            each.model_copy(update=hidden) if each.after_reading or each.rule is not None else each
+            for each in times.entries
+        ]
         return times.model_copy(update={"entries": entries})
 
     @module.operation(private=True, read_only=False, heads=CHANGES, audience="everyday", agents="never", render=_render)
@@ -159,9 +166,12 @@ def register_own_operations(module: Module) -> None:
         owner_only(current)
         now, journal = datetime.now(UTC), OwnJournal(service)
         before = journal.one(session_id, entry_id).entry if entry_id else None
+        trigger = rule_in(before.when) if before is not None else None
+        timed = any((every_minutes, first, last, at, days, once, starts, every_weeks, of_month, not_on))
         try:
             when = OwnWhen.model_validate(
                 {
+                    "rule": trigger if not timed else None,  # its times are left out, so it stays on its trigger
                     "every_minutes": every_minutes,
                     "first": first or None,
                     "last": last or None,
@@ -176,7 +186,9 @@ def register_own_operations(module: Module) -> None:
                     "not_on": sorted(set(not_on or [])),
                 }
             )
-            when = with_days(when, now)
+            when = with_rule_beside(before.when, with_days(when, now)) if before is not None else with_days(when, now)
+            if rule_in(when) is not None and before is not None:
+                when = when.model_copy(update={"aside": before.when.aside})
             entry = OwnEntry(
                 entry_id=entry_id or f"own-{secrets.token_hex(4)}",
                 what=what,
