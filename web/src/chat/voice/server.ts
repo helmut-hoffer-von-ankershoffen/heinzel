@@ -8,6 +8,8 @@ export type Hearing = {
   languages: Language[];
   /** What Apple offers and the Mac has not got. */
   missing: Language[];
+  /** The Mac could not be asked: this answer says nothing. */
+  unsure?: boolean;
   getting?: { language: Language; part: number; over: boolean; problem: string } | null | undefined;
 };
 export type Words = { text: string; perhaps?: Language | null | undefined };

@@ -17,7 +17,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._device_action import PUSH_OFF, DeviceActions, signed_out
 from heinzel.modules.system.notify._notice_actions import NoticeActions, NoticeDecider, kernel_replier
 from heinzel.modules.system.notify._push import FEATURE as PUSH_FEATURE
-from heinzel.modules.system.notify._push import PushDevice, Pusher
+from heinzel.modules.system.notify._push import PushDevice, Pusher, PushStatus
 from heinzel.modules.system.notify._push_payload import GrantOffer
 from heinzel.modules.system.notify._push_widgets import FEATURE as WIDGET_FEATURE
 from heinzel.modules.system.notify._push_widgets import CardsNow, WidgetPushes
@@ -48,6 +48,15 @@ class DeviceActionPort(Notifications):
     def _push_settings(self) -> "NotifySettings | None":
         """The settings if pushes may go out now; None otherwise."""
         raise NotImplementedError
+
+    def push_status(self) -> PushStatus:
+        """How pushes stand."""
+        raise NotImplementedError
+
+    def push_unregister(self, device: str, *, own: bool = False) -> PushStatus:
+        """Forget a device here and at the relay; unless it switched itself off, refuse it until allowed again."""
+        self.pusher.unregister(device, own=own)
+        return self.push_status()
 
     def countdown_push_ready(self) -> bool:
         """Push on, calendar reminders pushed, not quiet, and an iPhone or iPad registered. Never raises."""

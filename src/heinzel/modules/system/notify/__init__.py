@@ -268,11 +268,20 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
         list[ActionScope] | None,
         Field(description="What the action key may do, each switched on separately.", max_length=5),
     ] = None,
+    places: Annotated[
+        bool | None,
+        Field(
+            description=(
+                "Whether the action key shall tell when you come to a place you named or leave it (ADR 0264); left out "
+                "by an app from before this question."
+            )
+        ),
+    ] = None,
 ) -> PushStatus:
     """Register this device for pushes, or give it a new APNs token; the same device keeps its route.
 
     Without `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device
-    gets an action key for the countdown, never a push, and nothing goes to the relay.
+    gets an action key for the countdown and your places, never a push, and nothing goes to the relay.
 
     Raises:
         HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay
@@ -282,6 +291,7 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
     return service.push_register(
         action_key=action_key,
         action_scopes=action_scopes or (),
+        places=places,
         device=device,
         name=name,
         platform=platform,

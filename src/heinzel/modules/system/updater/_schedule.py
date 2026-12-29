@@ -442,6 +442,9 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
             log_event(log, "update.auto.check", outcome="error", target="plugins", error=_said(exc))
             news = None
             plugins_ok = False
+            if (unread := getattr(exc, "unread", None)) is not None:  # any other error leaves the earlier answers
+                bare = list(dict.fromkeys([*self._repositories[0], *getattr(exc, "bare", ())]))
+                self._repositories = (bare, {n: why for n, why in unread.items() if n not in bare})
             self._plugins_error = error_reason(exc)
             errors.append(f"plugins: {self._plugins_error}")
         self._looked = (now, core_ok, plugins_ok)

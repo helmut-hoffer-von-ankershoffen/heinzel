@@ -56,6 +56,15 @@ def run(target: CodexRunner, tmp_path: Path, **overrides: object):
     return target.run("Summarize the week.", **arguments)  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\u0085"])
+def test_an_answer_with_an_unusual_line_break_is_read_whole(mark, tmp_path):
+    said = f"The first line.{mark}The second one."
+    message = {"type": "item.completed", "item": {"id": "i3", "type": "agent_message", "text": said}}
+    lines = "\n".join(json.dumps(event, ensure_ascii=False) for event in [*EVENTS[:2], message, EVENTS[-1]])
+    result = run(runner(Fake(Outcome(returncode=0, stdout=lines, stderr=""))), tmp_path)
+    assert (result.status, result.draft) == ("completed", said)
+
+
 def test_runs_codex_exec_read_only_ephemeral_with_the_prompt_on_standard_input(tmp_path):
     fake = Fake()
     result = run(runner(fake, codex_model="gpt-5-codex", codex_effort="high"), tmp_path)

@@ -69,7 +69,7 @@ function Editor(props: PartProps & { opener: RefObject<HTMLElement | null>; onCl
   const field = useRef<HTMLTextAreaElement>(null);
   usePaneFocus({ open: true, pane: form, opener, onClose, into: "none" });
   useEffect(() => field.current?.focus(), []);
-  useEffect(() => registerReloadHold(() => words !== part.text), [words, part.text]);
+  useEffect(() => registerReloadHold(() => words !== part.text && "words"), [words, part.text]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending) return;

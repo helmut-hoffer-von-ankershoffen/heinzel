@@ -35,7 +35,7 @@ export function SkillEditor({
   const differs =
     name !== (skill?.title ?? "") || about !== (skill?.description ?? "") || steps !== (skill?.text ?? "");
   // Words nobody has saved yet hold off the reload an automatic update needs.
-  useEffect(() => registerReloadHold(() => differs), [differs]);
+  useEffect(() => registerReloadHold(() => differs && "words"), [differs]);
   const ready = differs && name.trim() !== "" && about.trim() !== "" && steps.trim() !== "";
   const send = () =>
     save.mutate(

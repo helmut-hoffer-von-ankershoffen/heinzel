@@ -152,7 +152,7 @@ function Wants({ now }: Readonly<{ now: ProfileView }>) {
   const letters = lettersOf(draft.text);
   const over = letters - now.most;
   // Words nobody has saved yet hold off the reload an automatic update needs, and ask before another page opens.
-  useEffect(() => registerReloadHold(() => dirty), [dirty]);
+  useEffect(() => registerReloadHold(() => dirty && "words"), [dirty]);
   const leaving = useBlocker(
     ({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname,
   );

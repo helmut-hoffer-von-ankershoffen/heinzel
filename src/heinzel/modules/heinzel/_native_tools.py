@@ -23,6 +23,7 @@ __lazy_modules__ = [
 import contextlib
 import json
 import re
+import sys
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast, get_args
 
@@ -42,6 +43,7 @@ from heinzel.modules.heinzel._native_open import OpenWords
 from heinzel.modules.heinzel._native_pictures import Pictures
 from heinzel.modules.heinzel._native_sources import NAMES, Values, given_rows, hides
 from heinzel.modules.heinzel._native_tree import TreeError
+from heinzel.services.core._nobody_paired import nobody_paired
 from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._model import BaseModel
 
@@ -81,9 +83,18 @@ _PUT: Final = (
     "It is on their devices now: where a widget of hz stands already it can be chosen there. Who has none yet holds "
     "the Home Screen (on the Mac: right-click the desktop), takes Edit, then Add Widget, and chooses hz."
 )
-WAITS: Final = (
-    "It is on their devices now and shows what was read. It renews itself only from when your person says Yes on the "
-    "card below your answer; tell them so, and never that a press brings it to the device. What waits"
+_UNPAIRED: Final = (
+    "It is ready for their devices, but none is paired with this app yet, so say that no iPhone, iPad or other "
+    "computer shows it now: it needs the Heinzel app there first, paired with this one. Then it can be chosen there."
+)
+_THIS_MAC: Final = (
+    "Only the Heinzel app on this Mac needs no pairing: who has it right-clicks the desktop, takes Edit Widgets and "
+    "chooses hz."
+)
+_THERE: Final = "It is on their devices now and shows what was read. "
+_RENEWS: Final = (
+    "It renews itself only from when your person says Yes on the card below your answer; tell them so, and never that "
+    "a press brings it to the device. What waits"
 )
 _TAP: Final = "A tap on the number opens the card that has waited longest."
 _NOT_THERE: Final = (
@@ -481,8 +492,18 @@ class NativeTools:
         if ON in artifact.places:
             self._put = artifact if ON not in before else self._put
             said = [_PUT] if ON not in before else ["Their devices show it at their next look, mostly in minutes."]
+            if self._nobody():
+                said = [_UNPAIRED, *([_THIS_MAC] if sys.platform == "darwin" else [])]
             return [*said, _TAP] if _counts_what_waits(artifact) else said
         return [_OFFERED] if artifact.native is not None and place == ON else []
+
+    def waits(self) -> str:
+        """What stands before the cards that have to be pressed before it renews itself."""
+        return _RENEWS if self._nobody() else _THERE + _RENEWS
+
+    def _nobody(self) -> bool:
+        """Whether no device is paired, so that none can show it."""
+        return self._kernel is not None and nobody_paired(self._kernel.settings.state_dir)
 
     def read(self, kept: Kept) -> tuple[str, bool]:
         """The look and what its buttons counted, for `read`; and whether something on the card is private."""
@@ -561,7 +582,6 @@ __all__ = [
     "OFF",
     "ON",
     "PLACE",
-    "WAITS",
     "NativeTools",
     "NativeWish",
     "masked",

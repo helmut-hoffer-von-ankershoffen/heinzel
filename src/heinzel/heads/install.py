@@ -314,12 +314,12 @@ def excluded_plugins(
     cut: list[str] = []
     unreadable = False
     try:
-        text = history.read_text(encoding="utf-8")
+        text = history.read_text(encoding="utf-8", errors="replace")  # a line may be cut inside a letter
     except FileNotFoundError:
         return excluded
     except OSError:
         text, unreadable = "", True
-    for line in text.splitlines():
+    for line in text.split("\n"):  # a folder may hold other line breaks in its name
         if not line.strip():
             continue
         try:

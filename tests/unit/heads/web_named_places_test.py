@@ -106,7 +106,7 @@ def test_too_much_nonsense_a_locked_list_and_no_places(desk) -> None:
 def test_the_signed_door_goes_by_the_pairing_never_by_the_body(desk) -> None:
     post(desk)
     scope, run, enabled = desk.has[Notifications].actions[ACTION]
-    assert (scope, enabled()) == ("attention", True)
+    assert (scope, enabled()) == ("place", True)
     assert run("push-1", b"{}")[0] == 200
     assert desk.has[NamedPlaces].said[-1] == ("device:d1", b"{}")
     assert run("push-2", b"{}")[0] == 401

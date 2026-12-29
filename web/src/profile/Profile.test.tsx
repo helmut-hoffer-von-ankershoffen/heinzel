@@ -3,6 +3,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { keys } from "@/api/keys";
+import { wordsHoldReload } from "@/features/runtime/updates/work";
 import { shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -104,6 +105,7 @@ describe("what I want of every Heinzel", () => {
     shown({ now: view("Short."), save: ({ text }) => way.then(() => view(text)) });
     const text = await field();
     await user.type(text, " Kind.");
+    expect(wordsHoldReload(), "an update that waits says that it waits for them").toBe(true);
     await user.click(button("Save"));
     await user.type(text, " Warm.");
     arrive();

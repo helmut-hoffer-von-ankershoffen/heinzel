@@ -33,7 +33,7 @@ export function useUnsaved(typed: boolean): void {
   const tab = useContext(TabOf);
   useEffect(() => {
     if (!typed) return;
-    return registerReloadHold(() => true);
+    return registerReloadHold(() => "words");
   }, [typed]);
   useEffect(() => {
     if (!typed || sessionId === null) return;

@@ -390,6 +390,9 @@ import Foundation
         phone.pass(60)
         await phone.settle()
         check(phone.one.heard.count == asked, "nor asked again at once")
+        phone.places.opened(scope: Phone.scope, workspace: Phone.scope)
+        await phone.settle()
+        check(phone.one.heard.count > asked, "but as soon as the page says that its key may tell now (ADR 0181)")
         phone.one.code = 200
         phone.pass(3600)
         await phone.settle()

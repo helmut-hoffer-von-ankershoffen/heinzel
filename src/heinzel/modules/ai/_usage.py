@@ -189,7 +189,7 @@ class UsageLedger(UsageLog):
     def entries(self, since: datetime | None = None) -> list[UsageEntry]:
         """The entries since `since` (all when none); unreadable lines are skipped."""
         try:
-            text = self.path.read_text(encoding="utf-8")
+            text = self.path.read_text(encoding="utf-8", errors="replace")  # a line may end inside a letter
         except OSError:
             return []
         return self._parsed(text, since)
@@ -198,7 +198,7 @@ class UsageLedger(UsageLog):
     def _foreign(text: str) -> list[str]:
         """The lines that are JSON but don't fit this version (a cost line of a newer hz): they stay, as they are."""
         found: list[str] = []
-        for line in text.splitlines():
+        for line in text.split("\n"):  # a text in it may hold other line breaks as they are
             try:
                 row = json.loads(line)
             except ValueError:
@@ -212,7 +212,7 @@ class UsageLedger(UsageLog):
     @staticmethod
     def _parsed(text: str, since: datetime | None = None) -> list[UsageEntry]:
         found: list[UsageEntry] = []
-        for line in text.splitlines():
+        for line in text.split("\n"):
             with contextlib.suppress(ValidationError, ValueError):
                 entry = UsageEntry.model_validate_json(line)
                 if since is None or entry.at >= since:

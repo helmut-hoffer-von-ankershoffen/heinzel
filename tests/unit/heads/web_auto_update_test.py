@@ -37,6 +37,7 @@ from heinzel.modules.system.updater import _busy as busy_rules
 from heinzel.modules.system.updater import _schedule as auto
 from heinzel.modules.system.updater import _schedule_early, _schedule_policy, _schedule_release, _update_core
 from heinzel.modules.system.updater import _schedule_plan as auto_plan
+from heinzel.modules.system.updater._plugin_releases import UnreachedError
 from heinzel.modules.system.updater._room import NoRoomError
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
@@ -1080,8 +1081,14 @@ def test_only_a_repository_that_was_read_says_a_commit_has_nothing_to_update(mak
         def __init__(self):
             super().__init__()
             self.unread: dict[str, str] = {}
+            self.away = True
+            self.fails: Exception | None = None
 
         def announceable(self, timeout, old_enough):
+            if self.fails is not None:
+                raise self.fails
+            if self.away:
+                raise UnreachedError(OSError("timed out"), {"heinzel-anthropic": "Its repository couldn't be reached."})
             return PluginNews({}, bare=[] if self.unread else ["heinzel-anthropic"], unread=self.unread)
 
     found = Read()
@@ -1092,14 +1099,36 @@ def test_only_a_repository_that_was_read_says_a_commit_has_nothing_to_update(mak
     ]
     assert made.status().by_hand == ["heinzel-anthropic", "heinzel-here"]  # before any look
     advance(made, clock, 5 * 60)
+    assert [(hold.name, hold.how) for hold in made.status().holds] == [
+        ("heinzel-anthropic", "unread"),  # without a network nobody can say that a person has to update it
+        ("heinzel-here", "git"),
+    ]
+    found.away = False
+    clock.now += timedelta(minutes=31)
+    made.check(clock.now)
     assert made.status().holds[0].how == "commit"
     assert made.status().by_hand == ["heinzel-here"]
+    found.away = True
+    clock.now += timedelta(minutes=31)
+    made.check(clock.now)
+    assert made.status().holds[0].how == "commit"  # it was read before
+    found.away = False
     found.unread = {"heinzel-anthropic": "Its repository can't be read."}
     clock.now += timedelta(minutes=31)
     made.check(clock.now)
     hold = made.status().holds[0]
     assert (hold.how, hold.reason) == ("unread", "Its repository can't be read.")
     assert made.status().by_hand == ["heinzel-anthropic", "heinzel-here"]
+    for fails in (OSError("HTTP Error 403: rate limit exceeded"), ValueError("no JSON")):
+        found.fails = fails  # it says nothing of any repository, so what was read before stays
+        clock.now += timedelta(minutes=31)
+        made.check(clock.now)
+        assert made.status().plugins_checked is False
+        assert made.status().holds[0] == hold
+    found.fails = UnreachedError(OSError("rate limit exceeded"), {}, ["heinzel-anthropic"])
+    clock.now += timedelta(minutes=31)
+    made.check(clock.now)
+    assert made.status().holds[0].how == "commit"  # read by a look that ended early
 
 
 def test_the_status_says_whether_hz_and_the_plugins_each_answered_at_the_last_look(make_kernel, tmp_path):

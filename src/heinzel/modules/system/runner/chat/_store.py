@@ -564,7 +564,8 @@ class ChatStore(McpChatSessions):
         if not path.is_file():
             return []
         actions: list[ChatAction] = []
-        for line in path.read_text(encoding="utf-8").split("\n"):  # a text may hold other line breaks as they are
+        # A text may hold other line breaks as they are, and a line that was cut off may end inside a letter.
+        for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
             with contextlib.suppress(ValidationError):
                 actions.append(ChatAction.model_validate_json(line))
         return actions
@@ -579,7 +580,7 @@ class ChatStore(McpChatSessions):
         self._check_personal_action(chat, call.module, call.operation, call.arguments)
         path = self.directory(call.session) / PROPOSALS
         descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, PRIVATE_FILE)
-        with os.fdopen(descriptor, "r+", encoding="utf-8") as handle:
+        with os.fdopen(descriptor, "r+", encoding="utf-8", errors="replace") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)  # the agent may call tools in parallel: one id each
             try:
                 chat = self.load(call.session)
@@ -597,7 +598,8 @@ class ChatStore(McpChatSessions):
                     raise HeinzelError(msg)
                 require_room(self, self._kernel, chat, call, now())
                 handle.seek(0)
-                count = sum(1 for line in handle if line.strip())
+                before = handle.read()
+                count = sum(1 for line in before.split("\n") if line.strip())
                 if count >= MAX_PROPOSALS:
                     msg = f"This chat has {count} proposed actions, the most it takes; open a new chat."
                     raise HeinzelError(msg)
@@ -612,7 +614,9 @@ class ChatStore(McpChatSessions):
                     **origin(call),
                     guessed=getattr(call, "guessed", []),  # a call from before an update has none (ADR 0180)
                 )
-                handle.write(action.model_dump_json() + "\n")
+                # Behind a line that was cut off the card begins one of its own, or it would never show.
+                begin = "\n" if before and not before.endswith("\n") else ""
+                handle.write(begin + action.model_dump_json() + "\n")
                 handle.flush()
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)

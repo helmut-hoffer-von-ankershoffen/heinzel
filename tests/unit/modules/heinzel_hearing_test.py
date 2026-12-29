@@ -83,7 +83,8 @@ def test_only_the_person_speaks(mac, through):
 
 def test_off_there_is_no_microphone_and_no_way_in(mac, through, monkeypatch):
     monkeypatch.setattr(_hearing, "users_feature_enabled", lambda _name: False)
-    assert not through("hearing").ready
+    off = through("hearing")
+    assert (off.ready, off.unsure) == (False, False)
     with pytest.raises(HeinzelError, match="not switched on"):
         through("hear", sound=base64.b64encode(SECOND).decode())
     assert mac["calls"] == []
@@ -193,8 +194,10 @@ def test_a_stopped_language_is_over_at_once_and_can_be_had_again(english, throug
 
 def test_one_failed_look_at_the_languages_is_not_believed(mac, through, monkeypatch):
     good, mac["languages"] = mac["languages"], ProcessOutcome(None, "", "")
-    assert not through("hearing").ready
+    now = through("hearing")
+    assert (now.ready, now.unsure) == (False, True)  # not the same as switched off
     mac["languages"] = good
+    assert not through("hearing").unsure
     assert through("hearing").languages == ["de", "en"]
     # What was known stays while a later look fails.
     monkeypatch.setattr(_hearing, "KNOWN_SECONDS", 0)
@@ -264,3 +267,43 @@ def test_the_surer_language_is_kept():
     assert surest([english, german]) is german
     assert surest([_Heard(language="de-DE", text=" ", sure=1, reads=1), english]) is english
     assert surest([]) is None
+
+
+def test_stop_pressed_during_the_look_at_the_languages_holds(english, through):
+    looking, go = threading.Event(), threading.Event()
+    said = english["languages"]
+
+    def look(_command, **_given):
+        looking.set()
+        assert go.wait(scaled(10))
+        return ProcessOutcome(0, json.dumps(said), "")
+
+    english["languages"] = look
+    english["fetch"] = ProcessOutcome(0, '{"part": 1}', "")
+    press = threading.Thread(target=_hearing.fetch, args=("de",))
+    press.start()
+    try:
+        assert looking.wait(scaled(10))
+        _hearing.stop_fetch()
+    finally:
+        go.set()
+        press.join(scaled(10))
+    _over()
+    now = _hearing.fetching()
+    assert (now.over, now.problem) == (True, "stopped")
+    assert all(call[0][1] != "fetch" for call in english["calls"])
+
+
+def test_a_look_that_breaks_leaves_no_download_that_never_runs(english, monkeypatch):
+    def broken():
+        raise OSError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_hearing, "here", broken)
+        with pytest.raises(OSError):  # noqa: PT011 - any will do
+            _hearing.fetch("de")
+    assert _hearing.fetching() is None
+    english["fetch"] = ProcessOutcome(0, '{"part": 1}', "")
+    _hearing.fetch("de")
+    _over()
+    assert any(call[0][1] == "fetch" for call in english["calls"])

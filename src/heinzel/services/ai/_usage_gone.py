@@ -32,7 +32,8 @@ _UNFINISHED: Final = ".usage-"
 _BEGINS: Final = re.compile(rb'(?=\{"at"\s*:)')
 """Where a line begins that was added behind half a one."""
 _HEINZEL: Final = re.compile(rb'"heinzel"\s*:')
-_SESSION: Final = re.compile(rb'"session"\s*:\s*"[^"]+"')
+_SESSION: Final = re.compile(rb'"session"\s*:\s*"[^"{]+"')
+"""An id that is whole: one that was cut off runs into the `{"` of the line behind it."""
 
 
 @contextmanager

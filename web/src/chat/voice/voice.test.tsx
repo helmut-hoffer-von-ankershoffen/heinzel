@@ -365,3 +365,123 @@ it.each([
   expect(screen.queryByRole("button", { name: "Speak" })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("a get that fails late leaves the recording begun since then alone", async () => {
+  reads.mockReturnValue(["de"]);
+  hearing.mockResolvedValue(english);
+  let fail = (_why: Error) => {};
+  get.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+  stopGetting.mockResolvedValue(english);
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speak English" }));
+  await screen.findByRole("button", { name: "Done speaking" });
+  await act(async () => fail(new TypeError("Failed to fetch")));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "Done speaking" })).toBeVisible();
+});
+
+it.each([
+  ["is not there", english, "German could not be fetched"],
+  ["is there after all", both, "German is here"],
+])("stops waiting when hz no longer knows of the download and German %s", async (_how, after, says) => {
+  reads.mockReturnValue(["de"]);
+  hearing.mockResolvedValueOnce(english).mockResolvedValue(after); // hz started anew: no `getting`
+  get.mockResolvedValue(getting(0));
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  expect(await screen.findByText(new RegExp(says), {}, { timeout: 3000 })).toBeVisible();
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
+it("stops waiting too when a look on focus is the first to come back from an hz that started anew", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    reads.mockReturnValue(["de"]);
+    hearing.mockResolvedValue(english);
+    get.mockResolvedValue(getting(0));
+    show();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    fireEvent.click(screen.getByRole("button", { name: "Speak" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get German" }));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    fireEvent.focus(window);
+    await act(() => vi.advanceTimersByTimeAsync(10)); // the page has drawn that answer before it asks again
+    await act(() => vi.advanceTimersByTimeAsync(3_200));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("alert")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("goes on waiting while hz has not yet taken up the download", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    reads.mockReturnValue(["de"]);
+    hearing.mockResolvedValue(english);
+    get.mockReturnValue(new Promise(() => {}));
+    show();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    fireEvent.click(screen.getByRole("button", { name: "Speak" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get German" }));
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(screen.getByRole("progressbar")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the recording when hz could not look at the languages on focus", async () => {
+  hear.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  show();
+  await userEvent.click(await speak());
+  await screen.findByRole("alert");
+  hearing.mockResolvedValueOnce({ ...both, ready: false, languages: [], unsure: true });
+  await act(async () => fireEvent.focus(window));
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(field()).toHaveValue("um fünf Uhr"));
+  expect(record).toHaveBeenCalledOnce();
+});
+
+it("keeps the two minutes of a running recording when hz could not look on focus", async () => {
+  show();
+  await speak();
+  hearing.mockResolvedValueOnce({ ...both, ready: false, languages: [], unsure: true });
+  await act(async () => fireEvent.focus(window));
+  expect(screen.getByRole("button", { name: "Done speaking" })).toBeVisible();
+  expect(finish).not.toHaveBeenCalled();
+});
+
+const unsure: server.Hearing = { ...both, ready: false, languages: [], unsure: true };
+
+it("goes on getting a language when hz could not look in between", async () => {
+  reads.mockReturnValue(["de"]);
+  hearing.mockResolvedValueOnce(english).mockResolvedValue(unsure);
+  get.mockResolvedValue(getting(0));
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  await waitFor(() => expect(hearing).toHaveBeenCalledTimes(3), { timeout: 4000 });
+  expect(screen.getByRole("progressbar")).toBeVisible();
+  hearing.mockResolvedValue(both);
+  expect(await screen.findByText(/German is here/, {}, { timeout: 3000 })).toBeVisible();
+});
+
+it("keeps the microphone when hz could not look as the download was stopped", async () => {
+  reads.mockReturnValue(["de"]);
+  hearing.mockResolvedValue(english);
+  get.mockResolvedValue(getting(0));
+  stopGetting.mockResolvedValue(unsure);
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await act(async () => {});
+  expect(stopGetting).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Speak" })).toBeVisible();
+});
