@@ -27,7 +27,7 @@ function tellOthers() {
 type Row = { id: string; seq: number; role: string; text: string; at: string; turn_id?: string };
 
 /** An hz in whose chat another window has just sent “from the phone”, and its answer runs until `ends`. */
-function phoneAsks({ stateIsSlow = false, refuses = "" } = {}) {
+function phoneAsks({ stateIsSlow = false, stateLags = false, refuses = "" } = {}) {
   const at = new Date().toISOString();
   const rows: Row[] = [{ id: "phone", seq: 1, role: "user", text: "from the phone", at }];
   const sent: { request_id: string; message: string; when_busy: string }[] = [];
@@ -62,9 +62,10 @@ function phoneAsks({ stateIsSlow = false, refuses = "" } = {}) {
     "/api/heinzel/chat-turn-state": async (request: Request) => {
       const request_id = new URL(request.url).searchParams.get("request_id") ?? "";
       if (stateIsSlow) await read;
-      const running = request_id === "phone" && !isOver("phone");
-      const status = isOver(request_id) ? "completed" : running ? "unresolved" : "pending";
-      return { session_id: sessionId, request_id, status, running, tools: 0 };
+      const over = !stateLags && isOver(request_id);
+      const running = request_id === "phone" && !over;
+      const status = over ? "completed" : running ? "unresolved" : "pending";
+      return { session_id: sessionId, request_id, turn_id: `turn-${request_id}`, status, running, tools: 0 };
     },
     "/api/heinzel/chat": async (request: Request) => {
       const body = await request.json();
@@ -139,4 +140,21 @@ it("drops the line of a message as soon as the record has its answer", async () 
   await hz.reread();
   await waitFor(() => expect(screen.queryByText(/Something was in the way/)).toBeNull());
   expect(await field()).toBeEnabled();
+});
+
+it("sends the next message as one of its own once the record has the answer, before its state is read anew", async () => {
+  const at = new Date().toISOString();
+  const pending = { request_id: "phone", message: "from the phone", at, accepted: true };
+  const kept = { version: 1, session_id: sessionId, text: "", pending, agentPending: null, checkInRequest: null };
+  sessionStorage.setItem(`hz.durable.composer.${sessionId}`, JSON.stringify(kept)); // this window asked, and was reloaded
+  const hz = phoneAsks({ stateLags: true });
+  renderAt(`/?chat=${sessionId}`);
+  await waitFor(() => expect(document.querySelector("[data-working-line]")).toBeInTheDocument());
+  hz.answers("phone");
+  await hz.reread();
+  await screen.findByText("Answer to phone.");
+  await enters("and a red one");
+  await waitFor(() => expect(hz.sent.map((each) => each.message)).toEqual(["and a red one"]));
+  await waitFor(() => expect(hz.asked).toEqual([hz.sent[0]?.request_id])); // its answer is streamed to this window
+  expect(screen.queryByText("Will be read at the next step")).toBeNull();
 });

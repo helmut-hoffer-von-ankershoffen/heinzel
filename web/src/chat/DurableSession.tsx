@@ -531,8 +531,16 @@ function useDurableChat({
       .filter((message) => message.role === "assistant" && !message.took_in)
       .map((message) => message.seq),
   );
+  // The record tells of an answer at once, and how its turn stands is read a little later: from here on it is over, and
+  // the next message is one of its own.
+  const ownTurn = pending?.accepted && !busy ? turnState.data?.turn_id : undefined;
+  const ownRecorded =
+    !!ownTurn &&
+    !!query.data?.messages?.some(
+      (message) => message.role === "assistant" && message.turn_id === ownTurn && !message.took_in,
+    );
   const ownWaits =
-    !pending || sending
+    !pending || sending || ownRecorded
       ? null
       : pending.accepted
         ? waitsFor(turnState, error, tried, ownHead !== null && justSent(ownHead, turnState.dataUpdatedAt))
@@ -1096,7 +1104,7 @@ function useDurableChat({
     if (foreignHead) void settle(foreignHead.id, true, beginHead, () => null);
   };
   // The answer came after all, while this chat was not looking: it only has to be read.
-  const answered = !!pending?.accepted && !busy && turnState.data?.status === "completed";
+  const answered = !!pending?.accepted && !busy && (ownRecorded || turnState.data?.status === "completed");
   // It is said to have failed, and the record goes on: another window, or hz itself, may have had it answered.
   const { refetch: lookAgain } = turnState;
   const saysFailed = ownWaits === "failed" && !!pending?.accepted;
