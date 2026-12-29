@@ -16,7 +16,7 @@ from heinzel.modules.heinzel._crew_words import past, until_when
 from heinzel.modules.heinzel._data_hour import clock_words
 from heinzel.modules.heinzel._job_first import sample_line
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, JobWhen
-from heinzel.modules.heinzel._job_times import here_and_now, next_in_words
+from heinzel.modules.heinzel._job_times import here_and_now, next_in_words, too_late
 from heinzel.modules.heinzel._job_turn import line_of as line_of_run
 from heinzel.modules.heinzel._make_file import FileAsk, make
 from heinzel.modules.heinzel._mood import HeinzelMood, MoodFact
@@ -425,6 +425,17 @@ def test_a_countdown_and_the_next_run_say_whose_time_it_is() -> None:
     with answering(desk(Known(MADRID, MADRID)), {}, NOW):
         assert shows_in_words(six) == "the time left until 31 December 2026, 19:00"
         assert next_in_words(evening, NOW) == "at 18:00"
+
+
+@pytest.mark.usefixtures("on_madrid_time")
+def test_a_run_that_was_left_out_names_its_times_on_both_clocks() -> None:
+    morning = JobWhen(times=["08:00"], not_after="09:00")
+    slot, now = datetime(2026, 12, 28, 7, tzinfo=UTC), datetime(2026, 12, 28, 9, tzinfo=UTC)
+    with answering(desk(Known(LISBON, MADRID)), {}, NOW):
+        assert too_late(morning, slot, now) == (
+            "It was left out: it was meant for 07:00 your time, 08:00 at mine and could begin only at "
+            "09:00 your time, 10:00 at mine, but not after 08:00 your time, 09:00 at mine, as its times say."
+        )
 
 
 @pytest.mark.usefixtures("on_madrid_time")

@@ -62,7 +62,8 @@ class There(Chats):
         """All that a wish could have set, without what only waits."""
         views = [jobs_view(self.crud, self.kernel, each).model_dump(exclude={"asks"}) for each in heinzels]
         names = sorted(self.crud.snapshot(each.session).name for each in self.crud.repository.heads())
-        times = [own_times(self.crud, each).entries for each in heinzels]
+        # What always stands, as the night's own, moves by itself when somebody has just written; no wish set it.
+        times = [[one for one in own_times(self.crud, each).entries if not one.standing] for each in heinzels]
         thought = [event for each in heinzels for event in self.events(each) if event.kind == "talk.model"]
         return [views, names, times, thought, [each.name for each in SkillShelf(self.kernel).all()]]
 
