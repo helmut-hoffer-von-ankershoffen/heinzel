@@ -227,7 +227,11 @@ struct WorkspaceView: WebRepresentable {
                         ask === true && navigator.userActivation?.isActive ? "ask" : "now"),
                     settings: () => navigator.userActivation?.isActive
                         ? window.webkit.messageHandlers.heinzelPlace.postMessage("settings") : Promise.resolve(false),
-                    changed: () => window.webkit.messageHandlers.heinzelPlace.postMessage("changed")
+                    changed: () => window.webkit.messageHandlers.heinzelPlace.postMessage("changed"),
+                    // For the places the person named: what the system allows, and also while the app is closed.
+                    may: () => window.webkit.messageHandlers.heinzelPlace.postMessage("may"),
+                    always: () => window.webkit.messageHandlers.heinzelPlace.postMessage(
+                        navigator.userActivation?.isActive ? "always" : "may")
                 });
                 const share = request => window.webkit.messageHandlers.heinzelShare.postMessage({ title: String(request?.title ?? ""), url: String(request?.url ?? "") });
                 const screenshot = way => window.webkit.messageHandlers.heinzelScreenshot.postMessage(way === "window" ? "window" : "area");

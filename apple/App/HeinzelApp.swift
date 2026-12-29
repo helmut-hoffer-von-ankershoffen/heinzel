@@ -306,6 +306,7 @@ struct HeinzelApp: App {
         PushNotifications.cloudSignIn = { origin in
             WorkspaceKeychain.signIn(address: origin.absoluteString, newerThan: nil).flatMap { Endpoint($0.link)?.token }
         }
+        PushNotifications.shared.alsoEnds = { NamedPlaces.shared.forget(scope: $0) }
         #if os(macOS)
         PushNotifications.shared.localOrigin = {
             guard let endpoint = MenuBarWorkspaceLink.shared.navigation?.countdownEndpoint,
@@ -314,6 +315,12 @@ struct HeinzelApp: App {
         }
         #endif
         #if os(iOS)
+        #if targetEnvironment(simulator)
+        // A phone's workspace is behind https; the simulator's may be an hz of its own on this Mac.
+        PushNotifications.shared.localOrigin = {
+            UserDefaults.standard.string(forKey: "serverOrigin").flatMap(URL.init(string:)).flatMap { $0.scheme == "http" ? $0 : nil }
+        }
+        #endif
         // At launch: a Lock Screen button or a notification may be what started the app.
         AttentionPhone.install(links: { PhoneCountdown.links() }, gone: { PhoneCountdown.gone() },
                                signer: { PhoneCountdown.signer() })
@@ -4555,6 +4562,9 @@ struct ConnectionView: View {
         mine.onSwitch = { Task { await place.say() } }
         place.tell = { await service.tellPlace($0, device: mine.headers(for: Endpoint.thisMac, touched: false)) }
         place.start()
+        if service.knowsPlace {
+            NamedPlaces.shared.start(own: { await service.tellNamedPlaces($0, device: mine.headers(for: Endpoint.thisMac, touched: false)) })
+        }
     }
 
     /// While another computer is in the window, no page of this Mac's hz asks for the app's update: the app does.

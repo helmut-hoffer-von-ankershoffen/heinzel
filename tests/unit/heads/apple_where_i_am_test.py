@@ -8,6 +8,7 @@ import pytest
 pytestmark = pytest.mark.unit
 APP = Path(__file__).resolve().parents[3] / "apple" / "App"
 WHY = "So that the weather and your Heinzels know where you are."
+ALWAYS = "So that your Heinzels know when you come home or leave, also when the app is closed."
 
 
 def _plist(name: str) -> dict[str, object]:
@@ -18,10 +19,12 @@ def test_the_question_of_the_system_says_why() -> None:
     info = _plist("Info.plist")
     assert {info["NSLocationUsageDescription"], info["NSLocationWhenInUseUsageDescription"]} == {WHY}
     phone = _plist("iOS-Info.plist")
-    # While the app is in use and never in the background: an iPhone is asked only by the page in front.
+    # The second question comes up only after the person named a place, or pressed for it (ADR 0264).
     assert {key: phone[key] for key in phone if key.startswith("NSLocation")} == {
-        "NSLocationWhenInUseUsageDescription": WHY
+        "NSLocationWhenInUseUsageDescription": WHY,
+        "NSLocationAlwaysAndWhenInUseUsageDescription": ALWAYS,
     }
+    # The system watches the lines itself; the app never measures on and on behind others.
     assert "location" not in phone.get("UIBackgroundModes", [])
 
 
@@ -44,12 +47,29 @@ def test_the_page_can_ask_only_through_the_app_and_with_a_press() -> None:
     assert 'name: "heinzelPlace"' in page
     # A page may say anything: the app itself holds against it that the person has just pressed (`ExternalLinkHandoff`).
     app = " ".join((APP / "Navigation.swift").read_text(encoding="utf-8").split())
-    assert '["ask", "settings"].contains(message.body as? String) && externalLinks.consumeActivation()' in app
+    assert '["ask", "settings", "always"].contains(message.body as? String) && externalLinks.consumeActivation()' in app
     assert 'ask: action == "ask" && pressed' in app
     assert "guard pressed else { return false }" in app
+    assert "if pressed, where_.isMine(endpoint.placeName)" in app
+    assert 'navigator.userActivation?.isActive ? "always" : "may"' in page
     place = (APP / "WhereIAm.swift").read_text(encoding="utf-8")
     assert "CLGeocoder" not in place, "Apple is not asked for the name of a town"
     assert "MKReverseGeocodingRequest" not in place
+
+
+def test_the_app_listens_for_crossings_at_every_start_and_never_writes_a_place_down() -> None:
+    """The system stops watching a line while no app listens, and a log would be a record of where somebody was."""
+    push = (APP / "PushNotifications.swift").read_text(encoding="utf-8")
+    start = push.index("didFinishLaunchingWithOptions")
+    assert "NamedPlaces.shared.start()" in push[start : start + 300]
+    app = (APP / "HeinzelApp.swift").read_text(encoding="utf-8")
+    assert "alsoEnds = { NamedPlaces.shared.forget(scope: $0) }" in app, "signing out forgets the places"
+    for name in ("NamedPlaces.swift", "PlaceWatch.swift", "WhereIAm.swift"):
+        source = (APP / name).read_text(encoding="utf-8")
+        assert not any(word in source for word in ("print(", "NSLog", "Logger(", "os_log")), name
+    kept = (APP / "NamedPlaces.swift").read_text(encoding="utf-8")
+    assert "isExcludedFromBackup = true" in kept
+    assert "completeFileProtectionUntilFirstUserAuthentication" in kept
 
 
 def test_the_time_by_car_needs_its_own_yes() -> None:
