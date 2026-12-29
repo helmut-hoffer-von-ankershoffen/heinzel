@@ -23,6 +23,7 @@ import { rememberHeinzel } from "./defaultHeinzel";
 import { COMPOSER_LENGTH, prefillDurableDraft, queueDurableSend } from "./durableDraft";
 import { readSession } from "./sessionQuery";
 import { makeFirstHeinzel, settleFirstHeinzel } from "./startRequest";
+import { usePasteLimit } from "./usePasteLimit";
 import { WrongAiLine } from "./WrongAiLine";
 
 /** Before the first Heinzel is made: the AI it would answer with waits for a sign-in. */
@@ -67,6 +68,7 @@ export function MessageBox({
   const sending = useRef(false);
   const field = useId();
   const input = useRef<HTMLTextAreaElement>(null);
+  const tooLong = usePasteLimit(COMPOSER_LENGTH, text);
   useComposerFocus(input, focuses);
   useEffect(() => {
     if (opened) input.current?.focus();
@@ -154,6 +156,7 @@ export function MessageBox({
           readOnly={busy}
           placeholder={hint ?? t("page.say.hint")}
           onValue={type}
+          onPaste={tooLong.refused}
           onKeyDown={(event) => {
             // Enter sends, as in every chat of the app; Shift+Enter starts a new line.
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -173,6 +176,7 @@ export function MessageBox({
           {t(drafts ? "page.say.toChat" : "messageBox.send")}
         </Button>
       </div>
+      {tooLong.line}
       {!to && <FirstWrongAi />}
       {failed && (
         <p role="alert" className="text-sm">

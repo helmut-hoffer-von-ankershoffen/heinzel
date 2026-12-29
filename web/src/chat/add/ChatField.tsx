@@ -24,6 +24,7 @@ import { registerReloadHold } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
 import { isIOS } from "@/lib/browser";
 import { cn } from "@/lib/utils";
+import { usePasteLimit } from "../usePasteLimit";
 import { AddedRow, useToldOnce } from "./AddedRow";
 import { filesAlone, type ShotWay, screenshotBy } from "./device";
 import { hasUnsent, setFirst, type Things, tilesOf } from "./things";
@@ -229,8 +230,9 @@ export function ChatField({
     add([...data.files].filter((file) => !folders.includes(file.name)));
     toField();
   });
+  const tooLong = usePasteLimit(maxLength, value);
   const paste = (event: ClipboardEvent) => {
-    if (wordsOnly) return;
+    if (tooLong.refused(event) || wordsOnly) return;
     const files = [...event.clipboardData.files];
     // Text copied from a document brings a picture of itself along: then the words are meant.
     if (!files.length || event.clipboardData.types.includes("text/plain")) return;
@@ -410,6 +412,7 @@ export function ChatField({
           )}
         </div>
       </div>
+      {tooLong.line}
       {over &&
         createPortal(
           <div

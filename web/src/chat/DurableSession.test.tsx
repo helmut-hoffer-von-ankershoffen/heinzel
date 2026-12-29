@@ -9,6 +9,8 @@ import { DurableSession, grownReply } from "@/chat/DurableSession";
 import { queueDurableSend } from "@/chat/durableDraft";
 import { preserveUpdateWork } from "@/features/runtime/updates/work";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
+import { dayHeading, timeOfDay } from "@/lib/dayTime";
+import { ownZone } from "@/lib/ownZone";
 import { frame } from "@/test/chat";
 import { dataRights } from "@/test/dataRights";
 import { config, shell } from "@/test/fixtures";
@@ -2215,8 +2217,8 @@ it("grows a streamed reply by its deltas and starts over when the stream says so
   expect(grownReply(text, { event: "text", data: { text: "Which day?", replace: true } })).toBe("Which day?");
 });
 
-it("tells message days and times in the calendar's zone, not the browser's", async () => {
-  // 12:00 UTC is 02:00 the next day at UTC+14: whatever zone the test runs in, only the calendar's says "31 October".
+it("tells message days and times on this device's clock, not in the calendar's zone", async () => {
+  // 12:00 UTC is 02:00 the next day at UTC+14: a chat that took the calendar's zone would say "31 October".
   const at = "2026-10-30T12:00:00Z";
   mockApi({
     ...shell,
@@ -2229,12 +2231,10 @@ it("tells message days and times in the calendar's zone, not the browser's", asy
   });
   renderAt(`/?chat=${sessionId}`);
   await screen.findByText("Good day", { exact: false });
-  await waitFor(() =>
-    expect(document.querySelector(`time.sr-only[datetime="${at}"]`)).toHaveTextContent(
-      "Saturday 31 October 2026, 02:00",
-    ),
-  );
-  expect(document.querySelector("[data-day-heading]")).toHaveTextContent("Saturday 31 October");
+  const own = timeOfDay(at, ownZone());
+  expect(own).not.toBe("02:00");
+  await waitFor(() => expect(document.querySelector(`time.sr-only[datetime="${at}"]`)).toHaveTextContent(own));
+  expect(document.querySelector("[data-day-heading]")).toHaveTextContent(dayHeading(at, new Date(), ownZone()));
 });
 
 it("keeps the conversation first: no Details block in the chat, and the button says Send", async () => {
