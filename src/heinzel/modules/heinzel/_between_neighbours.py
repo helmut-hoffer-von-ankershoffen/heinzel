@@ -1,5 +1,7 @@
 """How one workspace speaks of the Heinzels of another one: what that one said, with what their pages say (ADR 0219)."""
 
+__lazy_modules__ = ["heinzel.modules.heinzel._move_marks"]
+
 import contextlib
 import re
 from collections.abc import Iterable, Iterator

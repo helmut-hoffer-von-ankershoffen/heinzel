@@ -219,7 +219,8 @@ class JobModelTool:
     def _take_back(self, asked: _Asked, one: "Living", job_id: str, fields: dict[str, Any]) -> None:
         """Take another model off the card that waits, for the person has just named this one instead."""
         now = next(each.job for each in self._journal.jobs(one.session) if each.job.job_id == job_id)
-        if (waits := self._waiting(one, job_id)) is None or waits[1].runs_on in {None, now.runs_on}:
+        waits = self._waiting(one, job_id)
+        if waits is None or waits[1].runs_on is None or waits[1].runs_on == now.runs_on:
             return
         ask, wanted = waits
         if ask.other is not None and ask.other.state is None and set(different(now, wanted)) <= {"runs_on", "thinking"}:

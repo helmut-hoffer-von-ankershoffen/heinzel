@@ -15,6 +15,7 @@ __lazy_modules__ = [
 ]
 
 from collections.abc import Callable, Mapping
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, override
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -143,7 +144,7 @@ class FolderTools(RunSkillTools):
             raise HeinzelError(msg)
         return super().notes_for(said)
 
-    @property
+    @cached_property
     def _kit(self) -> None:  # a run in a folder has no notes, also not behind a skill
         return None
 

@@ -31,6 +31,13 @@ export default defineConfig({
     chunkSizeWarningLimit: 1024,
     // The licenses of what the app bundles, served next to it: MIT and EPL-2.0 (elkjs) both ask for their notices.
     license: { fileName: LICENSES },
+    // An icon that two parts of the app show would come as a file of its own, each a few hundred bytes. One file holds
+    // them, for hz checks at most 128 files after an update (tests/e2e/web_diagrams_test.py).
+    rolldownOptions: {
+      output: {
+        codeSplitting: { groups: [{ name: "icons", test: /node_modules[\\/]lucide-react/, minShareCount: 2 }] },
+      },
+    },
   },
   server: api
     ? {

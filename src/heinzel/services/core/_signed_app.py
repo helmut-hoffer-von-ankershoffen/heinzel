@@ -6,7 +6,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 import plistlib
 import subprocess
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 from xml.parsers.expat import ExpatError
 
 from heinzel.services.core._desktop_app import NATIVE_ID, desktop_app_here
@@ -44,11 +44,12 @@ def asking_program() -> Path | None:
         )
         if seen.returncode != 0:
             return None
-        facts = plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes())
+        facts = cast("object", plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes()))
     except (OSError, ValueError, ExpatError, subprocess.SubprocessError):
         return None
-    name = facts.get("CFBundleExecutable") if isinstance(facts, dict) else None
-    if not isinstance(name, str) or facts.get(ASKS_PERSON) is not True:
+    known = cast("dict[str, object]", facts) if isinstance(facts, dict) else {}
+    name = known.get("CFBundleExecutable")
+    if not isinstance(name, str) or known.get(ASKS_PERSON) is not True:
         return None
     return bundle / "Contents" / "MacOS" / Path(name).name
 

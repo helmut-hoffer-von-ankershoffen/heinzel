@@ -210,9 +210,8 @@ class Settings(ModuleSettings):
         default=True,
         title="Meeting countdown",
         description="Counts down to your next meeting and to the end of the one you are in, with Join, On my way and "
-        "Running late at hand. The Mac and iPhone apps show it by themselves; it needs a connected calendar. Off, "
-        "nothing counts down and the meeting cards have no such buttons. Calendar reminders are a setting of their "
-        "own and still come if they are on.",
+        "Running late at hand. The Mac and iPhone apps show it by themselves, once a calendar is connected. Off, "
+        "nothing counts down and the meeting cards have no such buttons. Calendar reminders have their own setting.",
         json_schema_extra={"x-live": True},
     )
     heinzel_things: bool = Field(

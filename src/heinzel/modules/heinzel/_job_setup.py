@@ -137,7 +137,7 @@ def changed_setup(before: JobSetup | None, fixed: "Sequence[str] | None", ask_fi
     """
     words = [each.model_dump() for each in before.fixed] if before is not None else []
     if fixed is not None:
-        words = []
+        words = list[dict[str, str]]()
         for each in fixed:
             name, there, value = each.partition("=")
             if not there:
