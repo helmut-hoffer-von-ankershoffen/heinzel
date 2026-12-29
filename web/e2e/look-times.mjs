@@ -1,5 +1,6 @@
 // How long a new look takes until the last figure of the Heinzel has it, against a real hz: by its chat, a card, the
-// editor and Undo, five times each, in the window where it was done, a second one and a second browser of a phone's size.
+// editor and Undo, five times each, in the window where it was done, a second one and a second browser of a phone's size, and
+// in the chat of another Heinzel, where Helmi stands in a row below the answer that changed it.
 // A press counts from the press. In a chat hz makes the change: it counts from the moment that hz has it in its record.
 // Usage: node e2e/look-times.mjs LINK SESSION chromium|webkit; HZ_LOOK_PICTURES: a folder for pictures.
 import assert from "node:assert/strict";
@@ -90,6 +91,15 @@ try {
     "second window": await open(desk, `/heinzel/${session}`),
     "second browser": await open(small, `/heinzel/${session}`),
   };
+  // Fritz has changed Helmi once, so his answer shows its figure too.
+  const { session_id: fritz } = await ask("new-chat", { session_id: undefined, request_id: "fritz", name: "Fritz" });
+  const other = await open(desk, `/heinzel/${fritz}?chat=${fritz}`);
+  const toFritz = heinzelComposer(other);
+  await toFritz.fill('call heinzel_change with {"name": "Helmi", "look": {"trousers": "black"}}');
+  await toFritz.press("Enter");
+  const row = other.getByRole("listitem").filter({ has: other.getByRole("button", { name: /^Undo/ }) });
+  await row.locator("svg[data-shirt=rose]").waitFor();
+  windows["chat of another one"] = other;
   const main = mine.getByRole("main");
   const composer = heinzelComposer(mine);
   const clicked = () => mine.evaluate(() => window.hzClicked);

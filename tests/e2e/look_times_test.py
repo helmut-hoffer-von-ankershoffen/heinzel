@@ -100,7 +100,8 @@ def test_the_last_figure_is_new_within_half_a_second(make_kernel, tmp_path, monk
     with helmi(make_kernel, tmp_path, monkeypatch, engine) as walks:
         took = walks("look-times.mjs")
     assert {way: {where: len(times) for where, times in by.items()} for way, by in took.items()} == {
-        way: {"same window": 5, "second window": 5, "second browser": 5} for way in ("chat", "card", "editor", "undo")
+        way: dict.fromkeys(("same window", "second window", "second browser", "chat of another one"), 5)
+        for way in ("chat", "card", "editor", "undo")
     }
 
 
