@@ -21,6 +21,7 @@ from heinzel import (
     Check,
     ConfiguredApiAccess,
     Credentials,
+    CurrentUser,
     Kernel,
     Module,
     Progress,
@@ -47,6 +48,7 @@ from heinzel.modules.ai.access._pydantic import API_KEY, PydanticAiAccess, model
 from heinzel.modules.ai.access._pydantic import NAME as PYDANTIC_AI
 from heinzel.modules.ai.access._service import AccessService
 from heinzel.services.ai._sign_in import keep_key
+from heinzel.services.core._heinzel_news import tell
 from heinzel.spec._model import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -195,6 +197,7 @@ def list_(service: AccessService) -> AccessList:
 @module.operation(read_only=False, render=render, heads={"cli", "web"})
 def use(
     service: AccessService,
+    current: CurrentUser,
     name: Annotated[
         str,
         Field(
@@ -204,7 +207,9 @@ def use(
     ],
 ) -> AccessList:
     """Use an AI access option: sets capabilities.ai_access, and agent_runner if the option names one."""
-    return service.use(name)
+    used = service.use(name)
+    tell(current.directory.parent, "", "level")  # every window shows with which AI a Heinzel answers
+    return used
 
 
 @module.operation(

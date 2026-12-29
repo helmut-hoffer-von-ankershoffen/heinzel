@@ -9,20 +9,28 @@ import ast
 import base64
 import importlib
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
 import pytest
 
 import heinzel
-from heinzel import CallIdentity, CurrentUser
+from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel import _thing_folder
+from heinzel.modules.ai.access._models import AccessList
+from heinzel.modules.ai.access._service import AccessService
+from heinzel.modules.heinzel import _news_rows, _thing_folder
+from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._news_parts import KINDS, PARTS, QUIET_STORES
+from heinzel.modules.heinzel._news_rows import news_since
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._note_profile import Profiles
+from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
+from heinzel.modules.system.claude._models import ServerSwitch
+from heinzel.modules.system.claude._service import ClaudeService
 from heinzel.services.core import _heinzel_news as news
 from heinzel.services.session._tool_places import McpPlace, McpPlaces, Renewed
 from tests.unit.modules.heinzel_job_review_test import did, pip, turn  # noqa: F401 - the fixtures
@@ -159,6 +167,16 @@ def _allowed(hands: Hands) -> None:
     hands("skill-allow", name="greet", saw=hands("skill", name="greet").print)
 
 
+def _alerted(hands: Hands) -> None:
+    alerts, now = Alerts(hands.kernel, hands.kernel.resolve(SessionCrud)), datetime.now(UTC)
+    with hands.user.local("cli"):
+        alerts.allow(hands.pip, "topic:garden", "New in #garden", watched=True, stranger=False, at_night=True)
+        up = {"title": "Garden", "line": "It has rained", "opens": "chat", "key": "topic:garden", "at": now}
+        alerts.alert(hands.pip, **up)
+        [alert] = alerts.up().up
+    hands("answer-alerts", alert_ids=[alert.alert_id], answer="got-it")
+
+
 def _folder(hands: Hands) -> str:
     hands.of("folder-add", path=str(hands.folder))
     return str(hands.folder)
@@ -216,6 +234,7 @@ PRESSES: dict[str, tuple[set[str], Press]] = {
         ),
     ),
     "drop-own-entry": ({"own"}, lambda h: h.of("drop-own-entry", entry_id=h.entry())),
+    "answer-alerts": ({"alerts"}, _alerted),
     "todo-change": ({"todo"}, lambda h: h.of("todo-change", do="add", what="Water the fern")),
     # What it has and may use
     "file-add": ({"folders"}, Hands.file),
@@ -296,7 +315,6 @@ BY_RECORD: dict[str, tuple[str, ...]] = {
     "dream-now": ("dream.ended",),
     "undo-dream": ("dream.undone",),
     # What a Heinzel made or asked for
-    "answer-alerts": ("alert.allowed", "alert.ended"),
     "end-alert-right": ("alert.ended",),
     "change-artifact": ("artifact.saved",),
     "remove-artifact": ("artifact.removed",),
@@ -365,6 +383,14 @@ CHANGES_NO_HEINZEL: dict[str, str] = {
 """Each of the others with the reason why no window has to hear of it."""
 
 
+FOR_ALL = [
+    ("ai.access.use", {"name": "chatgpt"}, "level"),
+    ("system.claude.enable", {"server": "library"}, "places"),
+    ("system.claude.disable", {"server": "library"}, "places"),
+]
+"""The settings outside of the Heinzels that every window shows at them."""
+
+
 @pytest.fixture
 def hands(make_kernel, tmp_path, monkeypatch) -> Hands:
     kernel = make_kernel(builtins=True)
@@ -391,6 +417,19 @@ def test_every_press_there_is_stands_in_one_of_the_tables(make_kernel):
     tables = [set(PRESSES), set(BY_RECORD), set(CHANGES_NO_HEINZEL)]
     assert set[str]().union(*tables) == changing
     assert sum(map(len, tables)) == len(changing), "one stands in two tables"
+
+
+@pytest.mark.parametrize(("press", "said", "part"), FOR_ALL)
+def test_a_setting_of_hz_for_all_heinzels_is_told(hands, monkeypatch, press, said, part):
+    """Which AI answers and which tools there are is shown at every Heinzel, and each window has to know."""
+    monkeypatch.setattr(AccessService, "use", lambda *_: AccessList(selected="chatgpt", options=[], uses=[]))
+    switched = ServerSwitch(id="library", name="Library", scope=None, enabled=True, changed=True)
+    monkeypatch.setattr(ClaudeService, "switch", lambda *_, **__: switched)
+    [let] = [let for record, let in hands.kernel.lets(OperationLet) if f"{record.qualname}.{let.name}" == press]
+    before = news.number(hands.root)
+    with hands.user.using(CallIdentity(hands.user.owner(), "web-session", "session", "hz-web", ALL)):
+        hands.kernel.invoke(let, **said)
+    assert [(word.session, word.parts) for word in news.since(hands.root, before) or ()] == [("", (part,))]
 
 
 def _kinds(module: object, wrote: ast.expr) -> set[str]:
@@ -464,6 +503,50 @@ def test_the_open_questions_of_the_news_are_those_of_its_page(hands):
     hands.of("answer-ask", ask_id=asked.ask_id, digest=asked.digest, yes=False)
     [row] = [one for one in hands("news", since=0).heinzels if one.now.session_id == hands.pip]
     assert row.asks == [ask.ask_id for ask in hands.of("jobs").asks] == []
+
+
+@pytest.mark.parametrize(
+    ("way", "caller", "person"),
+    [
+        ("web-session", Caller("person", "web", attended=True), True),
+        ("web-device", Caller("person", "web", attended=True), True),
+        ("web-session", Caller("agent", "web", attended=False), False),
+        ("web-session", Caller("heinzel", "web", attended=False), False),
+        ("mcp-stdio", Caller("person", "mcp", attended=True), False),
+    ],
+)
+def test_only_the_person_reads_what_it_is_there_for_its_tags_and_its_questions(hands, way, caller, person):
+    hands.of("set-role", role="Looks after the garden.")
+    asked, crud = hands.asked(), hands.kernel.resolve(SessionCrud)
+    with hands.user.using(CallIdentity(hands.user.owner(), way, "one", "hz-test", ALL)), calling(caller):
+        [row] = news_since(hands.kernel, crud, 0).heinzels
+    assert row.now.session_id == hands.pip
+    wanted = ("Looks after the garden.", [], [asked.ask_id]) if person else (None, None, None)
+    assert (row.role, row.tags, row.asks) == wanted
+
+
+def test_a_damaged_heinzel_leaves_the_news_of_the_others(hands, monkeypatch):
+    other, whole = hands("new-chat", request_id="request-9", name="Nele").session_id, _news_rows.summary_of
+
+    def damaged(crud, head, now):
+        if head.session == hands.pip:
+            msg = "The record needs repair"
+            raise HeinzelError(msg)
+        return whole(crud, head, now)
+
+    monkeypatch.setattr(_news_rows, "summary_of", damaged)
+    assert [one.now.session_id for one in hands("news", since=0).heinzels] == [other]
+
+
+def test_what_changes_nothing_is_not_told(hands):
+    note = hands.note()
+    kept = hands("note", note=note)
+    hands.skill()
+    hands("skills")
+    hands("skills")
+    assert hands.heard == []
+    hands("note-save", note=note, title="Plants", text="The fern is dry.", tags=["garden"], version=kept.version)
+    assert [word for word in hands.heard if "notes" in word.parts] == []
 
 
 def test_a_heinzel_deleted_for_good_is_told_as_gone_and_never_again_as_one_that_stands(hands):

@@ -27,9 +27,9 @@ import contextlib
 import json
 import time
 from collections.abc import AsyncGenerator, Callable
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Annotated, Final
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -81,7 +81,7 @@ def add_stream(
 
     @app.get(PATH, include_in_schema=False)
     async def stream(
-        request: Request, popups: bool = False, once: bool = False, since: int | None = None
+        request: Request, popups: bool = False, once: bool = False, since: Annotated[int | None, Query(ge=0)] = None
     ) -> StreamingResponse:
         notifications, news = kernel.resolve(Notifications), StreamNews(kernel)  # here, where it is known who asks
         events = (

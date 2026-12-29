@@ -1,6 +1,6 @@
 """Making a Heinzel, its name and look, and by its person alone retiring it and bringing it back (ADR 0049).
 
-Whatever it still runs ends as it is retired. After each of these every open window hears that it has to look.
+Whatever it still runs ends as it is retired. What it wrote down tells every open window (ADR 0255).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -46,7 +46,7 @@ def _lifecycle_origin(current: CurrentUser) -> str:
 
 
 def _told(kernel: Kernel, now: SessionSnapshot) -> SessionSnapshot:
-    """How it is now, once every open window was told to look."""
+    """How it is now, once the background service was told to look at the jobs anew."""
     _jobs_changed.tell(kernel.settings.state_dir)
     return now
 

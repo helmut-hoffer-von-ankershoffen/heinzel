@@ -42,7 +42,7 @@ Chosen option: **tell each change where it is written, with a number, and send h
 - **One place.** The writer of a Heinzel's record tells, after each entry: which Heinzel, and which parts the entry is about, by
   a table from the kind of entry. An entry of a kind that is not in the table is told with all parts. Five places keep something
   that is no record, and tell where they write: the notes, the skills, the alerts, the places for all Heinzels and the choice
-  who speaks for the calendar. Whole stores that only count tell nothing.
+  who speaks for the calendar. So do two settings of hz for all Heinzels: which AI access is used, and which found MCP server is on. Whole stores that only count tell nothing.
 - **Numbers.** Each change gets a number from the clock, always larger than the one before. The last few hundred stand in a small
   file of the workspace, so every process of hz hears of it: in the same process at once, from another one within a quarter of a
   second. The file holds numbers, ids and names of parts, and no words of anybody.
