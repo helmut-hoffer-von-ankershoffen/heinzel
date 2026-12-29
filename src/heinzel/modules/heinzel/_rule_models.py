@@ -124,7 +124,10 @@ class Rule(BaseModel):
             ValueError: If the rule wakes at its end, too, or `within` stands under a not.
         """
         if self.wake != "true" and any(each.within is not None for each in self.comparisons):
-            msg = 'within goes only with wake "true": such a thing always ends by itself after those minutes'
+            msg = (
+                'within goes only with wake "true": such a thing always ends by itself after those minutes. For both, '
+                "leave it out and write each place once: that wakes you when it begins and when it ends"
+            )
             raise ValueError(msg)
         return self
 

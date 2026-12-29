@@ -219,6 +219,11 @@ def test_both_directions_wake_each_time_and_the_run_hears_which(world):  # cases
     assert "It became true today at" in world.prompts[-1]
 
 
+def test_both_with_within_hears_how_it_is_right(world):
+    with pytest.raises(HeinzelError, match="For both, leave it out and write each place once"):
+        world.trigger(NEAR_HOME | {"within": 15}, wake="both")
+
+
 def test_with_two_clocks_the_day_stands_before_both_times(world, monkeypatch):
     monkeypatch.setattr(_two_places, "_known", [world.around])  # Lisbon, and this Mac in Berlin
     at = datetime.fromisoformat("2026-12-29T23:51:00Z")
