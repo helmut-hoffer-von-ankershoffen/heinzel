@@ -5,6 +5,7 @@ import { keys } from "@/api/keys";
 import { t } from "@/i18n";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import { tellTheApp } from "./device";
+import { tellWhere } from "./where";
 
 /** A phone tells hz when it comes and goes; the open page looks as often as hz does. */
 const LOOKS_MS = 30_000;
@@ -40,6 +41,25 @@ export function useChangeNamedPlaces() {
     onSuccess: (now) => {
       client.setQueryData(keys.system.namedPlaces, now);
       tellTheApp();
+    },
+  });
+}
+
+/** Name where the person is now, by the press on it. The answer also has what stood there before, for Undo. */
+export function useNameHere() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (name: string) => {
+      const measured = tellWhere({ ask: true }); // at once: the system takes only a press of just now
+      const { places: old } = await unwrap(api.GET("/system/place/named"));
+      await measured; // whatever it says: an iPhone may know it, and hz says why when nobody does
+      const now = await unwrap(api.POST("/system/place/name-here", { body: { name } }));
+      const place = now.places.find((each) => !old.some(({ point }) => point === each.point));
+      return { now, place, before: old.find(({ id }) => id === place?.id) };
+    },
+    onSuccess: ({ now }) => {
+      client.setQueryData(keys.system.namedPlaces, now);
+      tellTheApp(); // which keeps the exact middle, where this is one
     },
   });
 }

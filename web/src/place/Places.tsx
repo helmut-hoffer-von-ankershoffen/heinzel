@@ -3,15 +3,16 @@
 // kind and last use alone, never by where it is. The town of the workspace set by hand is the setting's own row below,
 // and so is the switch for asking online. Whose names of towns these are stands at the end: their licences ask for it.
 import { ExternalLink, MapPin, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { SchemaPlacesView } from "@/api/client";
 import { useChangePlaces, usePlaces } from "@/api/queries";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
-import { appPlace, inAnApp, switchedOff } from "./device";
+import { switchedOff } from "./device";
 import { NamedPlaces } from "./NamedPlaces";
-import { tellWhere, type Word } from "./where";
+import { Names } from "./Names";
+import { useSharing } from "./share";
 
 function Toggle({
   label,
@@ -40,38 +41,17 @@ function Toggle({
   );
 }
 
-/** What stands under the switch once the system or the address said no; nothing while all is well. */
-function refusal(word: Word | null): string | null {
-  if (word === "denied") return t(inAnApp() ? "places.deniedApp" : "places.deniedBrowser");
-  if (word === "insecure") return t("places.insecure");
-  return word === "unknown" ? t("places.unknown") : null;
-}
-
 function You({ view }: { view: SchemaPlacesView }) {
-  const change = useChangePlaces();
-  const [asking, setAsking] = useState(false);
-  const [said, setSaid] = useState<Word | null>(null);
-  const own = view.devices.find((device) => device.this);
-  const know = own?.know ?? !switchedOff.get();
-  const use = async () => {
-    setAsking(true);
-    switchedOff.set(false);
-    const on = own && !know ? change.mutateAsync({ what: "switch", know: true }).catch(() => undefined) : undefined;
-    setSaid(await tellWhere(on ? { ask: true, after: on } : { ask: true }));
-    setAsking(false);
-  };
+  const { change, own, know, busy, no, tooOld, allow, use, stop } = useSharing(view);
   const toggle = () => {
-    switchedOff.set(know);
-    change.mutate({ what: "switch", know: !know });
+    if (know) return stop();
+    switchedOff.set(false);
+    change.mutate({ what: "switch", know: true });
   };
   const forget = () => {
     switchedOff.set(true); // else it would be measured and told again as soon as this window comes to the front
     change.mutate({ what: "forget" });
   };
-  const busy = change.isPending || asking;
-  const no = refusal(said);
-  // An app from before this has no way to say where it is; it says so instead of a button that does nothing.
-  const tooOld = inAnApp() && !appPlace()?.now;
   return (
     <section aria-label={t("places.you")} className="space-y-3">
       <Toggle label={t("places.know")} why={t("places.why")} on={know} busy={busy} onToggle={toggle} />
@@ -99,8 +79,8 @@ function You({ view }: { view: SchemaPlacesView }) {
             {t("places.use")}
           </PaneAction>
         )}
-        {said === "denied" && appPlace()?.settings && (
-          <PaneAction icon={ExternalLink} type="button" onClick={() => void appPlace()?.settings?.()}>
+        {allow && (
+          <PaneAction icon={ExternalLink} type="button" onClick={allow}>
             {t("places.allow")}
           </PaneAction>
         )}
@@ -141,15 +121,6 @@ function Others({ view, busy, forget }: { view: SchemaPlacesView; busy: boolean;
         </li>
       ))}
     </ul>
-  );
-}
-
-/** Whose names these are: hz's own list is from GeoNames; a name with a credit is from the map online. */
-function Names({ view }: { view: SchemaPlacesView }) {
-  const credit = [view.you.place, view.workspace.place].map((place) => place?.credit).find(Boolean);
-  if (!view.towns) return null;
-  return (
-    <p className="text-xs text-muted-foreground">{credit ? t("places.namesOnline", { credit }) : t("places.names")}</p>
   );
 }
 

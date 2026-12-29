@@ -170,6 +170,9 @@ Chosen option: **an expression as data, that hz checks in its background service
     job. The Heinzels on the person's own linked Macs do: they hear the sentence of a rule with the name of its place.
     Once somebody said that this workspace is another person's, their device tells nothing here, also after hz's cache
     was cleaned.
+    The person also names a place without a Heinzel: the plus at the message field has “I'm at home”, “I'm at work” and
+    a field for any other name (`system.place.name-here`). It measures anew at that press and sets the place as the
+    Heinzel's tool does. Undo there is that of Settings. No agent can call it.
 35. Two places whose circles touch are named when they are set and when a rule asks for both: on the way from the one to
     the other nothing may turn. A device can also miss a leaving. A run for coming and leaving hears that a half may be
     missing, so that it writes that and guesses no time.

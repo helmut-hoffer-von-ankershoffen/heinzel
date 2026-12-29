@@ -69,6 +69,15 @@ _NOT_TOLD: Final = "Where your person is stays between them and you"
 NO_PLACE: Final = "This place is not named any more"
 
 
+class NotHereError(HeinzelError):
+    """No device tells well enough where the person is. The message is for a Heinzel, `to_them` for the person."""
+
+    def __init__(self, why: str, to_them: str) -> None:
+        """Say why, in words for each of the two."""
+        super().__init__(f"Nothing was set, for hz doesn't know where your person is now: {why}")
+        self.to_them = f"Nothing was set, for hz doesn't know where you are now: {to_them}"
+
+
 class NamedPlaceService(NamedPlaces):
     """The person's own places."""
 
@@ -160,6 +169,17 @@ class NamedPlaceService(NamedPlaces):
             )
             _put(kept, KeptPlace(place=place, asked=now, known=now), now)
         return place
+
+    def name_here(self, name: str) -> NamedPlace:
+        """As `set_here`, for the person who presses it themselves.
+
+        Raises:
+            HeinzelError: If no device tells that well enough; it says to them what to press.
+        """
+        try:
+            return self.set_here(name)
+        except NotHereError as exc:
+            raise HeinzelError(exc.to_them) from exc
 
     @override
     def set_town(self, name: str, town: str, km: float | None = None) -> NamedPlace:
@@ -486,7 +506,7 @@ class NamedPlaceService(NamedPlaces):
         """Where the person is: by the device they write on, else by their iPhone.
 
         Raises:
-            HeinzelError: If neither tells it well enough.
+            NotHereError: If neither tells it well enough.
         """
         known, asker = self._devices.known(now), who_asks()
         this = asker.device if asker is not None else ""
@@ -503,24 +523,31 @@ class NamedPlaceService(NamedPlaces):
             if newest is not None and now - newest.at <= CURRENT and newest.accuracy <= _EXACT:
                 zone = newest.zone or (known.devices[key].zone if key in known.devices else tellers[key].zone)
                 return newest.model_copy(update={"zone": zone})
-        msg = f"Nothing was set, for hz doesn't know where your person is now: {self._why_not_here(known, this, now)}"
-        raise HeinzelError(msg)
+        raise NotHereError(*self._why_not_here(known, this, now))
 
-    def _why_not_here(self, known: Known, this: str, now: datetime) -> str:
+    def _why_not_here(self, known: Known, this: str, now: datetime) -> tuple[str, str]:
+        """Why, and what to press: as a Heinzel hears it of its person, and as the person reads it."""
         device = known.devices.get(this)
-        how = "Then they say it once more"
+        how, now_you = "Then they say it once more", "Then say it once more"
+        use = "“Use where I am” in Settings > Places"
         if this and not self._devices.switches().wants(this):
-            return f"“Know where I am” is off for this device. They press “Use where I am” in Settings > Places. {how}"
+            why = "“Know where I am” is off for this device"
+            return f"{why}. They press {use}. {how}", f"{why}. Press {use}. {now_you}"
         if device is not None and device.word == "denied":
-            return f"the system gives this device's place to nobody. They allow it in the system's settings. {how}"
+            why = "the system gives this device's place to nobody"
+            allow = "allow it in the system's settings"
+            return f"{why}. They {allow}. {how}", f"{why}. {allow.capitalize()}. {now_you}"
         if device is not None and device.word == "insecure":
-            return f"this address is not secure, so the browser gives no place. {how} in the Heinzel app"
+            why = "this address is not secure, so the browser gives no place"
+            return f"{why}. {how} in the Heinzel app", f"{why}. Say it in the Heinzel app"
         if device is not None and device.fix is not None and now - device.fix.at <= CURRENT:
+            why = "this device measured it only roughly"
             return (
-                "this device measured it only roughly. They switch on Precise Location for it, or say it on their "
-                "iPhone, in the Heinzel app"
+                f"{why}. They switch on Precise Location for it, or say it on their iPhone, in the Heinzel app",
+                f"{why}. Switch on Precise Location for it, or say it on your iPhone, in the Heinzel app",
             )
-        return f"no device has told it in the last half hour. They press “Use where I am” in Settings > Places. {how}"
+        why = "no device has told it in the last half hour"
+        return f"{why}. They press {use}. {how}", f"{why}. Press {use}. {now_you}"
 
     @staticmethod
     def _meant(kept: Everything, name: str) -> NamedPlace | None:
@@ -531,7 +558,7 @@ class NamedPlaceService(NamedPlaces):
     def _new_name(kept: Everything, name: str, *, but: str = "") -> str:
         name = _clean(name)
         if plain_name(name) in _TAKEN_WORDS:
-            msg = f"“{name}” means something else in hz; your person calls the place something else"
+            msg = f"“{name}” means something else in hz, so the place needs another name"
             raise HeinzelError(msg)
         if any(plain_name(each.place.name) == plain_name(name) for each in kept.places if each.place.id != but):
             msg = f"There is a place “{name}” already"

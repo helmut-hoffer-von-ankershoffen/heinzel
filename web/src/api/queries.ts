@@ -428,8 +428,13 @@ export const askAgainForThePlace = (client: QueryClient) => {
     void client.invalidateQueries({ queryKey });
 };
 /** `hz system place show`: where this device is and where the workspace runs, with both clocks. */
-export const usePlaces = () =>
-  useQuery({ queryKey: keys.system.place, queryFn: () => unwrap(api.GET("/system/place/show")), staleTime: 0 });
+export const usePlaces = (enabled = true) =>
+  useQuery({
+    enabled,
+    queryKey: keys.system.place,
+    queryFn: () => unwrap(api.GET("/system/place/show")),
+    staleTime: 0,
+  });
 type PlaceChange =
   | { what: "switch"; know?: boolean; jobs?: boolean; device?: string }
   | { what: "forget"; device?: string }

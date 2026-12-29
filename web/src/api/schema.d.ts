@@ -8383,6 +8383,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/place/name-here": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Name the place where you are now; one that has this name already moves here.
+         * @description Name the place where you are now; one that has this name already moves here.
+         */
+        post: operations["system_place_name_here"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/place/named": {
         parameters: {
             query?: never;
@@ -43177,6 +43197,14 @@ export interface components {
         };
         /** system_place_look_up_Input */
         system_place_look_up_Input: Record<string, never>;
+        /** system_place_name_here_Input */
+        system_place_name_here_Input: {
+            /**
+             * Name
+             * @description What you call it: home, work or any other.
+             */
+            name: string;
+        };
         /** system_place_restore_named_Input */
         system_place_restore_named_Input: {
             /**
@@ -44354,6 +44382,7 @@ export type SchemaSystemPlaceChangeNamedInput = components['schemas']['system_pl
 export type SchemaSystemPlaceForgetInput = components['schemas']['system_place_forget_Input'];
 export type SchemaSystemPlaceForgetNamedInput = components['schemas']['system_place_forget_named_Input'];
 export type SchemaSystemPlaceLookUpInput = components['schemas']['system_place_look_up_Input'];
+export type SchemaSystemPlaceNameHereInput = components['schemas']['system_place_name_here_Input'];
 export type SchemaSystemPlaceRestoreNamedInput = components['schemas']['system_place_restore_named_Input'];
 export type SchemaSystemPlaceSwitchInput = components['schemas']['system_place_switch_Input'];
 export type SchemaSystemPlaceTellOthersInput = components['schemas']['system_place_tell_others_Input'];
@@ -56972,6 +57001,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlacesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_place_name_here: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_place_name_here_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamedPlacesView"];
                 };
             };
             /** @description Validation Error */
