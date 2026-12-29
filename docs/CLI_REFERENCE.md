@@ -3805,7 +3805,7 @@ $ hz heinzel session [OPTIONS] {session_id}
 * `--cursor <str>`: A page&#x27;s earlier_cursor or next_cursor; none: the newest.
 * `--limit <int>`: The most messages returned in this page.  [default: 50]
 * `--place <int>`: Open around the message of this number instead.
-* `--at <AwareDatetime>`: Open around the first message said from this moment on instead.
+* `--at ISO-8601`: Open around the first message said from this moment on instead.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
