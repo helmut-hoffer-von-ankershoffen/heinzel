@@ -29,8 +29,8 @@ const server = createServer((request, answer) => {
   const { pathname } = new URL(request.url, "http://localhost");
   if (pathname.startsWith("/api/")) return answer.writeHead(404).end("{}");
   try {
-    const body = readFileSync(join(outDir, normalize(pathname === "/" ? "/e2e/diagrams.html" : pathname)));
-    const type = TYPES[extname(pathname) || ".html"] ?? "application/octet-stream";
+    const body = readFileSync(join(outDir, normalize(pathname)));
+    const type = TYPES[extname(pathname)] ?? "application/octet-stream";
     answer.writeHead(200, { "Content-Type": type, "Content-Security-Policy": policy }).end(body);
   } catch {
     answer.writeHead(404).end();
@@ -254,7 +254,7 @@ try {
         });
         page.on("pageerror", (error) => broken.push(String(error)));
         page.on("console", (said) => /Content Security Policy|Refused/.test(said.text()) && broken.push(said.text()));
-        await page.goto(`${origin}/?mode=${mode}`);
+        await page.goto(`${origin}/e2e/diagrams.html?mode=${mode}`);
         await page.waitForFunction(() => typeof window.show === "function");
         await walk(page, { engine, size, mode, outside, broken });
         done.push(`${engine}-${size}-${mode}`);
