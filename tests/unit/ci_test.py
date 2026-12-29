@@ -3296,7 +3296,7 @@ def test_only_main_lane_setup_moves_to_hosted_arm(monkeypatch, event, lane, runn
     assert jobs["macos-main"]["runs-on"] == "ubuntu-24.04-arm"
 
 
-def test_main_shardsgate_every_platform_job():
+def test_main_lanes_gate_every_platform_job():
     jobs = _ci_jobs()
     for name in LINUX_ONLY_JOBS:
         condition = jobs[name]["if"].split(" # ")[0].removesuffix(" }}")
