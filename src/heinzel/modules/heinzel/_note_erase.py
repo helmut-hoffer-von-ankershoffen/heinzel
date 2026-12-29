@@ -136,6 +136,14 @@ def erase_rest(kernel: "Kernel") -> int:
     return len(rest)
 
 
+def has_a_file(book: NoteBook, note: str) -> bool:
+    """Whether a file with this id is in the folder or in the trash; also when nobody can tell that now."""
+    try:
+        return not _without_a_file(book, [note])
+    except HeinzelError:
+        return True
+
+
 def _without_a_file(book: NoteBook, notes: list[str]) -> list[str]:
     """Which of these notes have no file any more, neither in the folder nor in the trash.
 
@@ -290,4 +298,15 @@ def _keep(book: NoteBook, erased_: _Erased) -> None:
     private_write(book.own / "erased.json", erased_.model_dump_json())
 
 
-__all__ = ["DIARY", "drop", "erase", "erase_copies", "erase_heinzel", "erase_rest", "erased", "notes_of", "spare"]
+__all__ = [
+    "DIARY",
+    "drop",
+    "erase",
+    "erase_copies",
+    "erase_heinzel",
+    "erase_rest",
+    "erased",
+    "has_a_file",
+    "notes_of",
+    "spare",
+]

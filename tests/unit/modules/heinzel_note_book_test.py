@@ -14,6 +14,7 @@ from heinzel import CallIdentity, CurrentUser, HeinzelError, Principal, Settings
 from heinzel.modules.heinzel import _note_book, _note_index
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._note_book import Change, ChangedMeanwhileError, NoteBook, ThereAlreadyError
+from heinzel.modules.heinzel._note_erase import drop
 from heinzel.modules.heinzel._note_index import FolderGoneError
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_text import words_of
@@ -254,6 +255,24 @@ def test_after_thirty_days_it_is_gone_for_good(book):
     assert book.tidy(datetime.now(UTC) + timedelta(days=31)) == 1
     assert book.trash() == []
     assert book.versions.all(note) == []
+
+
+@pytest.mark.parametrize("goes", ["by a press", "after 30 days"])
+def test_a_copy_that_leaves_the_trash_takes_no_version_of_the_note_that_stays(book, kernel, goes):
+    note = book.make(HELMI, "Bike", "Red.").note
+    book.go_on(HELMI, note, text="Blue.")
+    file = book.folder.root / "larch" / "Bike.md"
+    raw = file.read_bytes()
+    book.delete(HELMI, note)
+    file.write_bytes(raw)  # the person puts back a copy they had made
+    if goes == "by a press":
+        drop(kernel, note)
+    else:
+        assert book.tidy(datetime.now(UTC) + timedelta(days=31)) == 1
+    assert book.trash() == []
+    assert [each.text for each in book.versions.all(note)] == ["Red.", "Blue."]
+    book.undo(ME, note)
+    assert text_of(book, note) == "Red."
 
 
 def test_what_the_person_put_into_the_trash_themselves_stays_there(book):

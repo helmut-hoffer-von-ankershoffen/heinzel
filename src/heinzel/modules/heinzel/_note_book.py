@@ -635,7 +635,9 @@ class NoteBook:
         return self._after(whose, did, "It is back from the trash", head.tags, head.mark)
 
     def drop(self, note: str) -> None:
-        """Delete one note of the trash for good, with all its versions; only a person does that.
+        """Delete one note of the trash for good, and its versions unless it still lies in the folder, too.
+
+        Only a person does that.
 
         Raises:
             HeinzelError: If it is not in the trash.
@@ -646,10 +648,17 @@ class NoteBook:
                 msg = "This note is not in the trash"
                 raise HeinzelError(msg)
             self.folder.take_away(path)
+            self._drop_versions(note)
+
+    def _drop_versions(self, note: str) -> None:
+        """Delete the versions of a note whose last file went; a copy made by hand has the same id and no others."""
+        from heinzel.modules.heinzel._note_erase import has_a_file  # noqa: PLC0415 - it needs the notes itself
+
+        if not has_a_file(self, note):
             self.versions.drop(note)
 
     def tidy(self, now: datetime | None = None) -> int:
-        """Delete for good what has been in the trash for 30 days, with all its versions; how many notes went.
+        """Delete for good what has been in the trash for 30 days, and its versions with its last file; how many went.
 
         So do the copies from other workspaces, which have no versions here. What hz did not put there has no such
         moment in its head: it is the person's, and stays.
@@ -659,7 +668,7 @@ class NoteBook:
             if each.head.away is not None and each.head.away < until:
                 self.folder.take_away(path)
                 if each.note.note:
-                    self.versions.drop(each.note.note)
+                    self._drop_versions(each.note.note)
                 gone += 1
         return gone + self.folder.tidy_copies(until)
 
