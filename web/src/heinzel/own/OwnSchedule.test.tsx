@@ -25,6 +25,7 @@ const washing = (more: Partial<OwnTime> = {}): OwnTime => ({
   after_reading: false,
   standing: false,
   with_sound: false,
+  runs_on: null,
   ...more,
 });
 

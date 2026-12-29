@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_undo",
     "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_kept",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_setup",
@@ -23,6 +24,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_undo",
     "heinzel.modules.heinzel._personal_profile",
+    "heinzel.modules.heinzel._profile_back",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -36,6 +38,7 @@ import contextlib
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from pydantic import ValidationError
@@ -55,6 +58,7 @@ from heinzel.modules.heinzel._change_models import (
 )
 from heinzel.modules.heinzel._job_fields import as_read
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
+from heinzel.modules.heinzel._job_kept import by_then
 from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED, Facts, apply
@@ -64,6 +68,7 @@ from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
 from heinzel.modules.heinzel._own_undo import words_of_entry, write_back
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
+from heinzel.modules.heinzel._profile_back import PROFILE, write_profile_back
 from heinzel.modules.heinzel._said_changes import paused_in_words
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
@@ -77,7 +82,6 @@ if TYPE_CHECKING:
 
     from heinzel.modules.heinzel._session_models import HeinzelAppearance
 
-PROFILE: Final = "profile.updated"
 TOGETHER: Final = timedelta(minutes=5)
 """The app saves while a person types: what they write within this time of the last word is one change."""
 _JOB_KINDS: Final = frozenset({SAVED, PAUSED, RESUMED, REMOVED})
@@ -394,6 +398,7 @@ class Changes:
             return {"role": ("", "")} if thing[0] == "role" else {}
         if (body := self._bodies.get(state.saved.seq)) is None:
             body = self._bodies[state.saved.seq] = self._crud.read_body(self._session, state.saved)
+        known = partial(by_then, self._crud, self._session, saved=state.saved.seq)
         match thing[0]:
             case "role":
                 return {"role": (body, str(body))}
@@ -401,7 +406,9 @@ class Changes:
                 who = PersonalProfile.model_validate(body, strict=False)
                 return {"name": (who.name, who.name), "look": (who.appearance, "")}
             case "entry" | "artifact" as kind:
-                return cast("Fields", words_of_entry(body, _TELLS) if kind == "entry" else words_of_artifact(body))
+                entry = kind == "entry"
+                had = words_of_entry(body, _TELLS, state.saved.data, known) if entry else words_of_artifact(body)
+                return cast("Fields", had)
             case "job":
                 job = HeinzelJob.model_validate(as_read(HeinzelJob, body, state.saved.data))
                 level = getattr(job, "thinking", None)  # an hz in memory may know none yet
@@ -413,7 +420,7 @@ class Changes:
                     "with_sound": (True, WITH) if getattr(job, "with_sound", False) is True else (None, WITHOUT),
                     "thinking": (level, _THINKS[level]),
                     "skill": (skill := getattr(job, "skill", None), skill or ""),
-                    "runs_on": (on := getattr(job, "runs_on", None), in_words(on)),
+                    "runs_on": (getattr(job, "runs_on", None), in_words(known(job))),
                     "setup": (setup := setup_of(job), "\n".join(setup_lines(setup))),
                     "today": (job.today, "yes" if job.today else "no"),
                     "state": (state.until or state.paused, paused_in_words(state.until) if state.paused else "on"),
@@ -720,7 +727,8 @@ class Changes:
             model, access = old["model"]
             writer.append(CHOSEN, turn=author.turn, data={**said(Wanted(model, old["effort"], access)), **marks})
         elif kind == "profile":
-            self._write_profile(writer, {what: old[what] for what in plan.differs}, marks, author.turn)
+            before: dict[What, Any] = {what: old[what] for what in plan.differs}
+            write_profile_back(self._crud, self._session, writer, before, marks, author.turn)
         else:
             if not today:
                 self._room()
@@ -742,19 +750,6 @@ class Changes:
         if len(self._journal.standing(self._session).jobs) >= MAX_JOBS:
             msg = f"A Heinzel can have {MAX_JOBS} jobs; remove one first"
             raise HeinzelError(msg)
-
-    def _write_profile(
-        self, writer: SessionWriter, old: "dict[What, Any]", marks: "dict[str, JsonValue]", turn: str | None
-    ) -> None:
-        events = self._crud.repository.control_read(self._session).events
-        saved = next(event for event in reversed(events) if event.kind == PROFILE)
-        profile = PersonalProfile.model_validate(self._crud.read_body(self._session, saved), strict=False)
-        names = {"look": "appearance", "name": "name"}
-        profile = profile.model_copy(update={names[what]: value for what, value in old.items()})
-        body = immutable_body(writer, "profile", profile.model_dump(mode="json"), control=True)
-        revision = cast("int", saved.data["revision"]) + 1
-        data: dict[str, JsonValue] = {"revision": revision, **body.model_dump(mode="json"), **marks}
-        writer.append(PROFILE, key=f"profile-undo-{revision}", turn=turn, data=data)
 
 
 _LOOK_AGAIN: Final = "This is not what you saw; look at the changes again before you undo one"

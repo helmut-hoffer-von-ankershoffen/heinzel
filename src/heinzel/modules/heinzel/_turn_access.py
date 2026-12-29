@@ -11,14 +11,14 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._key_limit",
-    "heinzel.modules.heinzel._model_names",
+    "heinzel.modules.heinzel._model_versions",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._turn_ahead",
 ]
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -26,11 +26,26 @@ from heinzel import Config, HeinzelError, ModelUnavailableError
 from heinzel.kernel import CapabilitySettings, RunnerSnapshot, RunnerSnapshotProvider
 from heinzel.kernel.ai._ai_models import PluginModelChoice, build_model, choose, list_offers
 from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, key_pays, no_chat_access, no_price, unpriced
-from heinzel.modules.heinzel._job_model import nearest_effort, on_this_way
+from heinzel.modules.heinzel._job_model import given, held_to, nearest_effort, on_this_way
 from heinzel.modules.heinzel._job_turn import intelligence_of
 from heinzel.modules.heinzel._key_limit import used_up
-from heinzel.modules.heinzel._levels import HeinzelIntelligence, Level, LevelChoice, declared_levels, resolve
-from heinzel.modules.heinzel._model_names import remember, seen
+from heinzel.modules.heinzel._levels import (
+    LEVEL_EFFORT,
+    HeinzelIntelligence,
+    Level,
+    LevelChoice,
+    declared_levels,
+    resolve,
+)
+from heinzel.modules.heinzel._model_names import seen
+from heinzel.modules.heinzel._model_versions import (
+    by_version,
+    claude_job_offers,
+    gone,
+    marked_for_jobs,
+    note_answer,
+    sure_offers,
+)
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._plugin_choice import PluginTurnChoice
 from heinzel.modules.heinzel._senses import look_around
@@ -82,8 +97,8 @@ class TurnAccess:
         """The model and effort chosen for the talk with this Heinzel, for its next answer (ADR 0227)."""
         return wanted_in(newest(self._crud.repository.control_read(session).events))
 
-    def access_of(self, session: str) -> str | None:
-        """The way to the AI this Heinzel is on: its own, or the one chosen in Settings.
+    def access_of(self, session: str | None) -> str | None:
+        """The way to the AI this Heinzel is on: its own, or the one chosen in Settings, as for one that is made now.
 
         Raises:
             HeinzelError: If Heinzels can't work through its own.
@@ -129,14 +144,13 @@ class TurnAccess:
         except Exception as exc:  # noqa: BLE001 - the first turn does all of it by itself, only later
             log_event(logger, "chat.rehearsal.failed", error=type(exc).__name__)
 
-    def hears(self, meter: "TurnMeter") -> "Callable[[ClaudeUse], None]":
-        """What each request of the bridge to Claude Code is told to: `meter`, and which model it was."""
+    def hears(self, meter: "TurnMeter", asked: str | None = None) -> "Callable[[ClaudeUse], None]":
+        """What each request of the bridge to Claude Code is told to: `meter`, and which model answered for `asked`."""
         folder = self.names_kept
 
         def hear(use: "ClaudeUse") -> None:
             meter.claude(use)
-            if folder is not None:
-                remember(folder, use.model)
+            note_answer(folder, CLAUDE_CODE, asked, use.model)
 
         return hear
 
@@ -202,9 +216,13 @@ class TurnAccess:
         wanted, level = wanted.on(access) if wanted is not None else Wanted(), None
         run = False
         if intelligence is not None:
-            marked = declared_levels(offers)
-            wanted, run = on_this_way(getattr(job, "runs_on", None), wanted, access, offers, marked)
+            marked, chosen = declared_levels(offers), getattr(job, "runs_on", None)
             own = None if getattr(job, "small", False) and marked else intelligence.model
+            if job is not None:
+                chosen = given(chosen, own, access)
+                offers = sure_offers(lambda: list_offers(source), self.names_kept, access, *held_to(chosen, access))
+                marked = marked_for_jobs(marked, offers)
+            wanted, run = on_this_way(chosen, wanted, access, offers, marked)
             exact = named(offers, wanted.model).id if wanted.model else own
             picked = resolve(access, intelligence.level, marked, offers, exact=exact)
             picked = with_effort(picked, wanted, {offer.id: offer for offer in offers}, run=run)
@@ -324,7 +342,9 @@ class TurnAccess:
         """The Claude Code model a turn of the Heinzel runs on, by Claude Code's own levels (ADR 0158).
 
         None without a Heinzel, or when the access isn't Claude Code. `wanted`: the model and effort of a talk or a
-        helper (ADR 0227); then the effort is said in every case, as the level has it where nobody chose one.
+        helper (ADR 0227). The effort is then said in every case, as the level has it where nobody chose one, and so
+        it is for a `job`, which names all it runs on (ADR 0256). Only a call with neither leaves it out; such a call
+        only looks which model it would be and starts no turn of a talk.
 
         Raises:
             HeinzelError: If the Heinzel has an exact model, which Claude Code's chat can't be held to.
@@ -338,16 +358,23 @@ class TurnAccess:
         provider = self._access(config, intelligence)
         if provider != CLAUDE_CODE:  # not Claude Code: its levels don't apply, and `selected` refuses the turn
             return None
-        chosen = getattr(job, "runs_on", None)
+        chosen, folder = getattr(job, "runs_on", None), self.names_kept
         own = None if getattr(job, "small", False) else intelligence.model
-        offers = claude_offers(self.names_kept) if wanted is not None or chosen is not None else []
+        if job is not None and by_version():
+            chosen = given(chosen, own, provider)
+        named_one = wanted is not None or chosen is not None
+        offers, marked = claude_offers(folder) if named_one else [], dict(LEVEL_MODELS)
+        if job is not None:
+            offers = claude_job_offers(folder, provider, held_to(chosen, provider)[0]) if by_version() else offers
+            marked = marked_for_jobs(marked, offers, None if named_one else gone(folder, provider))
         asked = wanted.on(provider) if wanted is not None else Wanted()
-        asked, run = on_this_way(chosen, asked, CLAUDE_CODE, offers, LEVEL_MODELS)
+        asked, run = on_this_way(chosen, asked, CLAUDE_CODE, offers, marked)
         if wanted is None and asked == Wanted():
-            return resolve(provider, intelligence.level, LEVEL_MODELS, [], exact=own)
+            usual = resolve(provider, intelligence.level, marked, [], exact=own)
+            return usual if job is None else replace(usual, effort=LEVEL_EFFORT[usual.record.ran])
         wanted = asked
         exact = named(offers, wanted.model).id if wanted.model else intelligence.model
-        picked = resolve(provider, intelligence.level, LEVEL_MODELS, offers, exact=exact)
+        picked = resolve(provider, intelligence.level, marked, offers, exact=exact)
         return with_effort(picked, wanted, {offer.id: offer for offer in offers}, run=run)
 
     def selected(self, session: str | None = None) -> tuple[HeinzelSettings, RunnerSnapshot]:

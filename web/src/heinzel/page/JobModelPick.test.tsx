@@ -138,16 +138,12 @@ it("takes a model and an effort by name", async () => {
   await expectAccessible(container);
 });
 
-it("the row says a chosen model before anybody opens it, and nothing where hz chooses", async () => {
-  show({ runs_on: { model: "opus", effort: "high", access: null, title: "Opus 5.6" } });
-  expect(await screen.findByText("Runs on Opus 5.6 · High")).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Look after the blog", expanded: false }));
-  expect(screen.queryByText("Runs on Opus 5.6 · High")).toBeNull();
-});
-
 it("says when the chosen model is gone, and what does it now", async () => {
   const gone = "Osprey 1 is not offered any more, so it runs on Sonnet 5.6, high.";
-  show({ runs_on: { model: "osprey", effort: "high", access: null, title: "Osprey 1" } }, { instead: gone });
+  show(
+    { runs_on: { model: "osprey", effort: "high", access: null, title: "Osprey 1", tier: null, why: "" } },
+    { instead: gone },
+  );
   await open();
   expect(await screen.findByText(gone)).toBeVisible();
 });
@@ -166,7 +162,10 @@ it("waits for the press when hz can't say what the job runs on", async () => {
 
 it("a model chosen for another AI can be chosen again for the one it has now", async () => {
   const instead = "Opus 5.6 was chosen for another AI than this Heinzel has now, so it runs on Haiku 5.5.";
-  const { saved } = show({ runs_on: { model: "opus", effort: null, access: "key", title: "Opus 5.6" } }, { instead });
+  const { saved } = show(
+    { runs_on: { model: "opus", effort: null, access: "key", title: "Opus 5.6", tier: null, why: "" } },
+    { instead },
+  );
   await open();
   expect(await screen.findByRole("radio", { name: /Haiku 5\.5/ })).toBeChecked();
   await userEvent.click(screen.getByRole("radio", { name: /Opus 5\.6/ }));
@@ -180,7 +179,7 @@ it("a card names both models and what a yes would cost", async () => {
     ask_id: "ask-1",
     session_id: pip,
     was: job(),
-    job: job({ runs_on: { model: "opus", effort: "high", access: null, title: "Opus 5.6" } }),
+    job: job({ runs_on: { model: "opus", effort: "high", access: null, title: "Opus 5.6", tier: null, why: "" } }),
   } as unknown as HeinzelAsk;
   renderPage(<JobAsk ask={ask} job={ask.job as HeinzelJob} name="Pip" look={{}} busy={false} onAnswer={() => {}} />);
   expect(await screen.findByText(DEAR)).toBeVisible();

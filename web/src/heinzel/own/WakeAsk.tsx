@@ -8,10 +8,17 @@ import { t } from "@/i18n";
 
 type Wake = NonNullable<HeinzelAsk["wake"]>;
 
-const PARTS: readonly { label: "own.ask.when" | "own.prompt" | "own.ask.tell"; words: (wake: Wake) => string }[] = [
+const PARTS: readonly {
+  label: "own.ask.when" | "own.prompt" | "own.ask.tell" | "own.ask.runsOn";
+  words: (wake: Wake) => string;
+}[] = [
   { label: "own.ask.when", words: ({ line }) => seen(line) },
   { label: "own.prompt", words: ({ prompt }) => lines(prompt) },
   { label: "own.ask.tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
+  {
+    label: "own.ask.runsOn",
+    words: ({ runs_on, why_model }) => [runs_on, why_model && seen(why_model)].filter(Boolean).join(": "),
+  },
 ];
 
 export function WakeAsk({ wake, ...question }: QuestionProps & { wake: Wake }) {
@@ -23,8 +30,14 @@ export function WakeAsk({ wake, ...question }: QuestionProps & { wake: Wake }) {
       yes={t(today ? "jobs.other.yes" : "jobs.day.yes")}
       no={t(today ? "jobs.other.no" : "own.ask.no")}
     >
-      {PARTS.filter(({ words }) => !today || words(today) !== words(wake)).map(({ label, words }) => (
-        <Part key={label} label={t(label)} now={words(wake)} before={today && words(today)} />
+      {PARTS.filter(({ words }) => words(wake) && (!today || words(today) !== words(wake))).map(({ label, words }) => (
+        <Part
+          key={label}
+          label={t(label)}
+          now={words(wake)}
+          before={today && words(today)}
+          chosen={label === "own.ask.runsOn"}
+        />
       ))}
       {/* What stays as it is belongs to it all the same. */}
       {today && today.line === wake.line && <p className="text-muted-foreground">{seen(wake.line)}</p>}

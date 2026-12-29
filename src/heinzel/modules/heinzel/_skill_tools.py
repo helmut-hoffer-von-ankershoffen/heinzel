@@ -63,14 +63,16 @@ from heinzel.services.core._logging import log_event
 from heinzel.spec._skill_declarations import Skills
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from heinzel import Kernel
     from heinzel.modules.heinzel._data_rights import TurnDataRights
     from heinzel.modules.heinzel._job_models import JobRun
+    from heinzel.modules.heinzel._long_turn import LongTurn
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._skill_models import SkillAsk, Went
     from heinzel.modules.heinzel._skill_shelf import Known
+    from heinzel.modules.heinzel._turn_pace import TurnPace
 
 logger = logging.getLogger(__name__)
 
@@ -465,6 +467,10 @@ class RunSkillTools(RunNoteTools):
         """`skill`: the one its job names. `run_id`: this run, for the record of what it used."""
         super().__init__(*args, **kwargs)
         self._skill, self._of, self._run_id = skill, str(kwargs.get("entry") or ""), run_id
+        self.again: Callable[[], str] = str
+        """Why this run ends here and another one takes its place at once, in hz's words; empty: it does not."""
+        self.anew = ""
+        """That, once the turn has ended so (ADR 0256)."""
 
     @cached_property
     def _skills(self) -> SkillKit | None:
@@ -521,6 +527,18 @@ class RunSkillTools(RunNoteTools):
         if self._skills is not None and name in _NAME_ONE:
             arguments = with_real_skills(self._skills, arguments)
         return super()._do(name, arguments)
+
+    @override
+    def ended(self, ended: "LongTurn", pace: "TurnPace") -> dict[str, Any]:
+        """How the turn ended; one whose model was gone leaves nothing to go on with, for another run does the job."""
+        said = super().ended(ended, pace)
+        self.anew = self.again() if ended.ending == "provider" else ""
+        return {"status": "completed"} if self.anew else said
+
+    @override
+    def with_changes(self, text: str) -> str:
+        """The turn's answer; of a run that begins again only why."""
+        return f"{self.anew}." if self.anew else super().with_changes(text)
 
     @override
     def notes_for(self, said: str) -> str:

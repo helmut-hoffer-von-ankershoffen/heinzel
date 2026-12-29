@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_wish",
     "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_tool_words",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._new_look",
@@ -14,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._with_sound",
 ]
 
+import contextlib
 import hashlib
 from typing import TYPE_CHECKING
 
@@ -21,7 +23,8 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._crew_wish import about_a_job
 from heinzel.modules.heinzel._crew_words import turned
 from heinzel.modules.heinzel._job_journal import MAX_JOBS
-from heinzel.modules.heinzel._job_models import HeinzelJob
+from heinzel.modules.heinzel._job_model import one_of_both
+from heinzel.modules.heinzel._job_models import HeinzelJob, NewHeinzel
 from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._job_tools import job_id_for
 from heinzel.modules.heinzel._new_look import HATS, SHIRTS
@@ -33,12 +36,14 @@ if TYPE_CHECKING:
 
     from pydantic import JsonValue
 
+    from heinzel import Kernel
     from heinzel.modules.heinzel._crew_words import Stand
+    from heinzel.modules.heinzel._job_model import JobModel
     from heinzel.modules.heinzel._session_models import HeinzelAppearance
 
 
-def new_job(now: "Stand", said: "Mapping[str, JsonValue]") -> HeinzelJob:
-    """One more job for one that is there.
+def new_job(now: "Stand", said: "Mapping[str, JsonValue]", runs_on: "JobModel | None" = None) -> HeinzelJob:
+    """One more job for one that is there, on the model that was judged right for it.
 
     Raises:
         HeinzelError: If it has this job, has as many as it can have, or no time was said.
@@ -52,6 +57,8 @@ def new_job(now: "Stand", said: "Mapping[str, JsonValue]") -> HeinzelJob:
         | ({} if "tell" in said else {"tell": "every-time"})
     )
     job = timeless(hearable(job))
+    if runs_on is not None:
+        job = job.model_copy(update=one_of_both({"runs_on": runs_on}))
     if job.job_id in now.jobs:
         msg = f"It has a job called “{job.title}” already: change that one, or give this one another title"
         raise HeinzelError(msg)
@@ -77,4 +84,17 @@ def own_look(name: str, said: "JsonValue", worn: "Callable[[], Sequence[HeinzelA
     return {"hat": hat, "shirt": shirt, **look}
 
 
-__all__ = ["new_job", "own_look"]
+def first_runs(kernel: "Kernel | None", session: str, new: NewHeinzel) -> None:
+    """Let each of its jobs run once, as after a press on a card; it runs at its times all the same."""
+    if kernel is None:
+        return
+    from heinzel.modules.heinzel._job_runs import JobRuns  # noqa: PLC0415 - a run needs these tools itself
+
+    with contextlib.suppress(HeinzelError):
+        runs = kernel.resolve(JobRuns)
+        for job in new.jobs:
+            with contextlib.suppress(HeinzelError):
+                runs.first(session, job.job_id)
+
+
+__all__ = ["first_runs", "new_job", "own_look"]

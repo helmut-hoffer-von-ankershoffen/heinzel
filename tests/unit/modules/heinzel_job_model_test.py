@@ -1,5 +1,6 @@
 """One job runs on a model and an effort of its own, said in the chat or chosen on its page (ADR 0227)."""
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -64,16 +65,16 @@ def saves(nele, **more):  # noqa: F811
 
 
 def test_what_the_person_names_counts_at_once_and_undo_takes_it_back(nele):  # noqa: F811
-    assert runs(nele) == ("haiku", None)
+    assert runs(nele) == ("haiku", "low")
     heard, line = said(nele, "Do this one with Opus, high effort.", **OPUS_HIGH)
     assert "counts at once" in heard
     assert "clearly more than now" in heard
-    assert line == "Helga runs on Opus, high now."
+    assert line == f"“{BRIEF.title}” runs on Opus (version not known yet), high now."
     assert (chosen(nele), runs(nele), nele("jobs").asks) == (("opus", "high"), ("opus", "high"), [])
     change = nele.changes()[0]
-    assert (change.line, change.by) == (f"“{BRIEF.title}”: runs on Opus, high", "heinzel")
+    assert (change.line, change.by) == (f"“{BRIEF.title}”: runs on Opus (version not known yet), high", "heinzel")
     nele.undo(change)
-    assert (chosen(nele), runs(nele)) == (None, ("haiku", None))
+    assert (chosen(nele), runs(nele)) == (None, ("haiku", "low"))
 
 
 @pytest.mark.parametrize("choice", [{"model": "opus"}, {"thinking": "thorough"}])
@@ -291,7 +292,7 @@ def test_more_effort_keeps_the_model_that_was_chosen(nele, message, given):  # n
     saves(nele, model="opus")
     _, line = said(nele, message, **given)
     assert (chosen(nele), runs(nele), nele("jobs").asks) == (("opus", "high"), ("opus", "high"), [])
-    assert "Opus, high" in line  # it names both, in the language of the message
+    assert re.search(r"Opus \([^)]+\), high", line)  # it names both, in the language of the message
 
 
 @pytest.mark.parametrize("given", [{"effort": "high"}, {"model": "fable", "effort": "high"}])
@@ -389,7 +390,7 @@ def test_the_job_of_another_heinzel(two, monkeypatch):  # noqa: F811
     monkeypatch.setattr(UserChatService, "plugin_selected", lambda _self, *_a, **_k: None)
     heard, line = said(helga, "Anton can do that with Sonnet.", name="Anton", model="sonnet")
     assert "counts at once" in heard
-    assert line == "Anton runs on Sonnet now."
+    assert line == f"“{two.of(two.anton).job().title}” runs on Sonnet (version not known yet), low now."
     assert (two.of(two.anton).job().runs_on.model, helga.job().runs_on) == ("sonnet", None)
 
 
@@ -510,25 +511,23 @@ MARKED = {"high": "claude-opus-6", "medium": "claude-sonnet-6"}
     ("was", "effort", "now"),
     [
         ("claude-opus-5-6", "max", ("claude-opus-6", "high")),  # its new number, and the most it takes
-        ("claude-haiku-5-5", "medium", ("claude-sonnet-6", "low")),  # the family beside it
+        ("claude-haiku-5-5", "medium", ("claude-sonnet-6", "low")),  # the family above it
         ("claude-osprey-1", None, ("claude-sonnet-6", None)),  # nobody knows it: the middle one
         ("claude-fable-6", "max", ("claude-fable-6", "max")),  # still there
     ],
 )
-def test_the_nearest_of_the_same_maker_does_it(was, effort, now):
+def test_what_takes_over_keeps_the_nearest_effort(was, effort, now):
     wanted = for_run(JobModel(model=was, effort=effort, access="key"), "key", OFFERS, MARKED)
     assert (wanted.model, wanted.effort) == now
 
 
-def test_hz_never_puts_the_dearest_in_the_place_of_another():
-    wanted = for_run(JobModel(model="claude-fable-5", access="key"), "key", OFFERS[1:], MARKED)
-    assert wanted.model == "claude-opus-6"
-    only = [OFFERS[0], OFFERS[2]]
-    assert for_run(JobModel(model="claude-opus-5", access="key"), "key", only, MARKED).model == "claude-sonnet-6"
-
-
-def test_where_only_the_dearest_is_left_the_heinzels_own_counts():
-    assert for_run(JobModel(model="claude-opus-5", access="key"), "key", OFFERS[:1], {}).model is None
+def test_the_dearest_comes_only_by_going_up():
+    """The owner ordered it: a version that is gone goes on the next higher one there is (ADR 0256)."""
+    gone, only = JobModel(model="claude-opus-5", access="key"), [OFFERS[0], OFFERS[2]]
+    assert for_run(gone, "key", OFFERS, MARKED).model == "claude-opus-6"
+    assert for_run(gone, "key", only, MARKED).model == "claude-fable-6"
+    dearest = JobModel(model="claude-fable-5", access="key")
+    assert for_run(dearest, "key", OFFERS[1:], MARKED).model == "claude-opus-6"  # none is higher, and that is said
 
 
 def test_a_helper_of_a_run_has_what_was_asked_for_it():
@@ -557,7 +556,7 @@ def test_a_little_more_is_said_as_well(nele):  # noqa: F811
 
 def test_a_choice_for_another_ai_carries_nothing_over(nele):  # noqa: F811
     job = nele.job().model_copy(update={"runs_on": JobModel(model="opus", access="somewhere-else", title="Opus")})
-    assert runs(nele, job) == ("haiku", None)
+    assert runs(nele, job) == ("haiku", "low")
 
 
 @pytest.mark.parametrize("again", [{"model": "opus", "effort": "high"}, {"model": "", "effort": "high"}])
@@ -565,9 +564,9 @@ def test_the_same_choice_again_counts_on_the_ai_it_has_now(nele, again):  # noqa
     other = JobModel(model=again["model"] or None, effort="high", access="somewhere-else", title="Opus")
     with nele.user.local("web-session"):
         JobJournal(nele.crud).save(nele.session, nele.job().model_copy(update={"runs_on": other}))
-    assert runs(nele) == ("haiku", None)
+    assert runs(nele) == ("haiku", "low")
     saves(nele)  # other words alone carry nothing over
-    assert runs(nele) == ("haiku", None)
+    assert runs(nele) == ("haiku", "low")
     saves(nele, **again)
     assert (nele.job().runs_on.access, runs(nele)) == ("claude-code", (again["model"] or "haiku", "high"))
 

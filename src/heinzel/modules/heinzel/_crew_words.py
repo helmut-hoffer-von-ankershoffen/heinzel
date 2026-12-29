@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._said_changes",
@@ -22,6 +23,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Final, get_args
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._job_model import runs_line
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._said_changes import SAID, job_line, quoted, role_line, soon, without_repeating
@@ -387,14 +389,17 @@ def undone_line(what: str, kind: str, language: str) -> str:
 
 
 def _job(language: str, line: str, who: str, job: "StandingJob") -> str:
-    """One line about a job that came or went, with its next time while it is on."""
+    """One line about a job that came or went; of one that came its next time while it is on, and what it runs on."""
     runs = times(language, by_whose_clock(when_in_words(job.job.when)))
     said, now = _say(language, line, who=who, title=quoted(job.job.title, language), runs=runs), datetime.now(UTC)
-    if rings(job.job) and not line.startswith("{who} does this no more"):
-        said = f"{said} {_say(language, '{who} makes a sound with its notifications now.', who=who)}"
-    if job.paused or line.startswith("{who} does this no more") or (due := next_time(job.job.when, now)) is None:
+    if line.startswith("{who} does this no more"):
         return said
-    return f"{said} {_say(language, 'Next: {soon}.', soon=times(language, soon(due, now)))}"
+    if rings(job.job):
+        said += f" {_say(language, '{who} makes a sound with its notifications now.', who=who)}"
+    if not job.paused and (due := next_time(job.job.when, now)) is not None:
+        said += f" {_say(language, 'Next: {soon}.', soon=times(language, soon(due, now)))}"
+    on = runs_line(getattr(job.job, "runs_on", None), language)  # an older hz in memory has no such field
+    return f"{said} {on}" if on else said
 
 
 def new_lines(name: str, now: Stand) -> list[str]:

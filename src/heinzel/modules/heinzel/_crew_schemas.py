@@ -25,7 +25,10 @@ if TYPE_CHECKING:
 
 WHEN: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "of_month", "not_after"})
 """What a wish says about the times of a job."""
-JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "with_sound", "thinking", "skill"}) | FIELDS
+JUDGED: Final = frozenset({"model", "version", "effort", "why_model"})
+"""What a new job runs on (`_job_judged`)."""
+_ITS_OWN: Final = frozenset({"title", "task", "tell", "today", "with_sound", "thinking", "skill"})
+JOB: Final = WHEN | _ITS_OWN | FIELDS | JUDGED
 """What a wish says about a job."""
 MOST: Final = 6
 """How many new ones one call, and one answer, can make."""
@@ -88,8 +91,11 @@ def properties(tool: "Mapping[str, JsonValue]") -> dict[str, JsonValue]:
     return dict(cast("dict[str, JsonValue]", schema["properties"]))
 
 
-def change_schema(job: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """The tool that changes one; `job`: what is said about a job of another one, as `_job_tools` has it."""
+def change_schema(job: dict[str, JsonValue], runs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """The tool that changes one; `job`: what is said about a job of another one, as `_job_tools` has it.
+
+    `runs`: what a new job runs on (`_job_judged`); empty where its AI names no models.
+    """
     state, name = job.pop("state"), job.pop("name")
     whom = cast("dict[str, JsonValue]", name) | {"description": "Whom: what the person calls it. Leave it out for you."}
     title, task = (cast("dict[str, JsonValue]", job[each]) for each in ("title", "task"))
@@ -101,6 +107,7 @@ def change_schema(job: dict[str, JsonValue]) -> dict[str, JsonValue]:
             "the task of today with heinzel_read first."
         },
     }
+    also = f", and always with {', '.join(runs)}, which are for a new one alone" if runs else ""
     return short(
         "heinzel_change",
         "Change one Heinzel that is there: you yourself, or another one by its name. Use it for every wish like “wear "
@@ -121,10 +128,12 @@ def change_schema(job: dict[str, JsonValue]) -> dict[str, JsonValue]:
                 "about this one answer, not for what is about one job, and not for a fact to remember.",
             },
             **job,
+            **runs,
             "job_is": {
                 "type": "string",
                 "enum": ["new", "gone"],
-                "description": "new: one more job for it, with title, task and times; gone: the job named in `job` "
+                "description": f"new: one more job for it, with title, task and times{also}; "
+                "gone: the job named in `job` "
                 "goes. Leave it out for a change of a job it has.",
             },
             "state": state,
@@ -154,13 +163,16 @@ def change_schema(job: dict[str, JsonValue]) -> dict[str, JsonValue]:
     )
 
 
-def make_schema(one: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """The tool that makes new ones; `one`: what is said about one, as `_job_tools` has it."""
+def make_schema(one: dict[str, JsonValue], runs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """The tool that makes new ones; `one`: what is said about one, as `_job_tools` has it; `runs` as above."""
+    if runs:
+        one.pop("thinking", None)
+        one |= runs
     one["look"] = look_schema(_NEW_LOOK_SAYS)
     each: JsonValue = {
         "type": "object",
         "properties": one,
-        "required": ["name", "role", "title", "task"],
+        "required": ["name", "role", "title", "task", *runs],
         "additionalProperties": False,
     }
     return short(

@@ -26,12 +26,12 @@ export function RunLine({
   seq: number;
   /** The place a search of the chat jumps to. */
   target?: Ref<HTMLDivElement>;
-  /** An answer stands below. When the run failed, it says why, in the Heinzel's words or in hz's. */
+  /** An answer stands below. When the run did not get done, it says why, in the Heinzel's words or in hz's. */
   answered?: boolean;
   children?: ReactNode;
 }) {
   const zone = useHeinzelJobs(sessionId).data?.zone;
-  const stopped = run.outcome === "skipped" || (run.outcome === "failed" && !answered);
+  const stopped = !answered && (run.outcome === "skipped" || run.outcome === "failed");
   const full = useJobRun(sessionId, run.run_id, stopped);
   const meant = run.meant_for;
   const late = meant && at && new Date(at).getTime() - new Date(meant).getTime() > LATE_MS;
