@@ -1,6 +1,7 @@
 // Everything about a Heinzel beside its look, changed elsewhere or in its chat, is new in every window without a press, a
 // reload or a change of focus: a real hz, all parts of its page in one browser and in one of a phone's size. And
-// a press in the look editor right after an answer counts; and a Heinzel deleted for good leaves them all.
+// a press in the look editor counts, right after an answer, while it is written and however slow hz is; and a Heinzel
+// deleted for good leaves them all.
 // Usage: node e2e/every-aspect.mjs LINK SESSION chromium|webkit; HZ_LOOK_PICTURES: a folder for pictures.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -15,6 +16,8 @@ const pictures = process.env.HZ_LOOK_PICTURES;
 if (pictures) mkdirSync(pictures, { recursive: true });
 /** The list is read again after twenty seconds at the earliest: what is there before came by the news. */
 const MOST_MS = 2_000;
+/** So long a slow press is on its way: longer than the Heinzel takes for its own change here. */
+const SLOW_MS = 1_500;
 
 const ask = async (path, body) => {
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
@@ -141,29 +144,78 @@ try {
   mine.on("response", (one) => {
     if (one.url().endsWith("/api/heinzel/profile") && !one.ok()) refused.push(one.status());
   });
+  /** Where the next press is held up: on its way to hz, or hz's answer on its way back. */
+  let slow = "";
+  await mine.route("**/api/heinzel/profile", async (route) => {
+    const held = slow;
+    if (held === "way") await pause(SLOW_MS);
+    const response = await route.fetch();
+    if (held === "answer") await pause(SLOW_MS);
+    await route.fulfill({ response });
+  });
   await main.mine.getByRole("button", { name: "Change the look", exact: true }).click();
   const composer = heinzelComposer(mine);
-  for (const [said, hat] of [
+  /** Press this colour, and wait until hz has answered this very press; what stands then is no matter of time. */
+  const presses = async (part, colour) => {
+    const wanted = colour.toLowerCase();
+    const answered = mine.waitForResponse((one) => {
+      if (!one.url().endsWith("/api/heinzel/profile")) return false;
+      const { parts, appearance: look } = one.request().postDataJSON();
+      return parts.includes(part) && look[part] === wanted;
+    });
+    await main.mine.getByRole("radio", { name: colour, exact: true }).first().click();
+    const answer = await answered;
+    assert.equal(answer.status(), 200, `hz takes the press on ${colour}`);
+    assert.equal((await answer.json()).appearance[part], wanted, `hz's answer to the press has ${colour}`);
+  };
+  /** Its look in hz, and on the page in every window. */
+  const wears = async (look, when) => {
+    const { appearance: has } = await now();
+    for (const [part, colour] of Object.entries(look)) assert.equal(has[part], colour, `${when}: the ${part} in hz`);
+    const drawn = Object.entries(look).map(([part, colour]) => `[data-${part}="${colour}"]`);
+    for (const where of customize)
+      await main[where]
+        .locator(`header svg${drawn.join("")}`)
+        .first()
+        .waitFor({ timeout: scaled(MOST_MS) })
+        .catch(() => assert.fail(`${where}: ${when}`));
+  };
+  for (const [said, hat, held = ""] of [
     ["blue", "Teal"],
     ["rust", "Green"],
     ["blue", "Ochre"],
     ["rust", "Purple"],
     ["blue", "Teal"],
+    ["rust", "Green", "way"],
+    ["blue", "Ochre", "answer"],
   ]) {
     const lines = chatLines(mine);
     const before = await lines.count();
+    slow = held;
     await composer.fill(`make it ${said}`);
     await composer.press("Enter");
     await lines.nth(before).waitFor();
-    await main.mine.getByRole("radio", { name: hat, exact: true }).first().click();
-    await pause(1_000);
-    assert.equal((await now()).appearance.hat, hat.toLowerCase(), `the press after “make it ${said}” counts`);
-    for (const where of customize)
-      await main[where]
-        .locator(`header svg[data-hat="${hat.toLowerCase()}"]`)
-        .first()
-        .waitFor({ timeout: scaled(MOST_MS) })
-        .catch(() => assert.fail(`${where}: the press after the answer`));
+    await presses("hat", hat);
+    const when = `the press after “make it ${said}”${held && `, slow: ${held}`}`;
+    await wears({ hat: hat.toLowerCase() }, when);
+    await pause(1_000); // the answer has ended, and what it made the windows read is there: nothing takes it back
+    await wears({ hat: hat.toLowerCase() }, `a second later, ${when}`);
+  }
+  // A shirt, pressed while the Heinzel has not changed its hat yet: both stay.
+  await main.mine.getByRole("radio", { name: "Shirt", exact: true }).click();
+  for (const [said, shirt, held] of [
+    ["rust", "Green", ""],
+    ["blue", "Rose", "way"],
+    ["rust", "Green", "answer"],
+  ]) {
+    const lines = chatLines(mine);
+    const before = await lines.count();
+    slow = held;
+    await composer.fill(`make it ${said}`);
+    await composer.press("Enter");
+    await presses("shirt", shirt);
+    await lines.nth(before).waitFor();
+    await wears({ hat: said, shirt: shirt.toLowerCase() }, `“make it ${said}” and a shirt${held && `, slow: ${held}`}`);
   }
   assert.deepEqual(refused, [], "no press is refused");
 

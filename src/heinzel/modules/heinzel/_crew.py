@@ -24,7 +24,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._look_now",
     "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._message_told",
-    "heinzel.modules.heinzel._new_self",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._own_view",
@@ -50,7 +49,7 @@ from pydantic import JsonValue, ValidationError
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld
-from heinzel.modules.heinzel._change_models import Author, ChangedElsewhere, HeinzelChange
+from heinzel.modules.heinzel._change_models import ChangedElsewhere, HeinzelChange
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_beside import NONE, UNREAD, lives_at, mood_of, note_did, tags_of, tags_said, written
 from heinzel.modules.heinzel._crew_words import Stand
@@ -65,7 +64,6 @@ from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._look_now import dress_of
 from heinzel.modules.heinzel._look_words import ON_NO_BABY, never_seen, new_in, whole_look
 from heinzel.modules.heinzel._message_told import heard_outside
-from heinzel.modules.heinzel._new_self import restyle
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._other_heinzels import Living, Others
 from heinzel.modules.heinzel._own_view import own_times
@@ -493,14 +491,6 @@ class Crew:
                 "heinzel_change; else choose another ordinary first name and call this again"
             )
             raise HeinzelError(msg)
-
-    def restyle(self, session: str, name: str | None, look: "HeinzelAppearance | None", author: Author) -> None:
-        """Give one another name or look; the rest of its profile stays.
-
-        Raises:
-            HeinzelError: If it is retired.
-        """
-        restyle(self._journal, session, name, look, author)
 
     def note(self, turn: str | None, session: str, did: Did) -> None:
         """Write down in this chat what its answer did with another one: Undo stands below that answer."""

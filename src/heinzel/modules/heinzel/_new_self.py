@@ -13,12 +13,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._look_now",
     "heinzel.modules.heinzel._look_words",
-    "heinzel.modules.heinzel._personal_profile",
-    "heinzel.modules.heinzel._profile_back",
-    "heinzel.modules.heinzel._session_bodies",
-    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._restyled",
 ]
 
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 from heinzel import HeinzelError
@@ -29,10 +27,7 @@ from heinzel.modules.heinzel._job_records import ANSWERED, REMOVED, facts_of
 from heinzel.modules.heinzel._look_now import last_dress
 from heinzel.modules.heinzel._look_words import look_words, wished
 from heinzel.modules.heinzel._other_models import NewSelf, OtherHeinzel
-from heinzel.modules.heinzel._personal_profile import PersonalProfile
-from heinzel.modules.heinzel._profile_back import PROFILE
-from heinzel.modules.heinzel._session_bodies import immutable_body
-from heinzel.modules.heinzel._session_crud import is_retired
+from heinzel.modules.heinzel._restyled import restyled
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
 
 if TYPE_CHECKING:
@@ -187,39 +182,6 @@ def stands(
     }
 
 
-def restyle(
-    journal: JobJournal, session: str, name: str | None, look: HeinzelAppearance | None, author: Author
-) -> None:
-    """Give one another name or look; the rest of its profile stays.
-
-    Raises:
-        HeinzelError: If it is retired.
-    """
-    crud = journal.crud
-    with crud.repository.control_writer(session) as writer:
-        events = crud.repository.control_read(session).events
-        if is_retired(events):
-            msg = "This Heinzel is retired; restore it first"
-            raise HeinzelError(msg)
-        saved = next(event for event in reversed(events) if event.kind == PROFILE)
-        before = PersonalProfile.model_validate(crud.read_body(session, saved), strict=False)
-        now = PersonalProfile(
-            name=before.name if name is None else name,
-            appearance=before.appearance if look is None else look,
-            intelligence=before.intelligence,
-        )
-        if now == before:
-            return
-        body = immutable_body(writer, "profile", now.model_dump(mode="json"), control=True)
-        revision = cast("int", saved.data["revision"]) + 1
-        data: dict[str, JsonValue] = {
-            "revision": revision,
-            **body.model_dump(mode="json"),
-            **journal.marks(writer, author),
-        }
-        writer.append(PROFILE, key=f"profile-said-{revision}", turn=author.turn, data=data)
-
-
 def do(journal: JobJournal, ask: "HeinzelAsk", other: OtherHeinzel) -> list[str]:
     """What the card says, after a yes; the changes it made."""
     session, author = other.session_id, Author(asked=True, after_reading=ask.after_reading)
@@ -227,7 +189,7 @@ def do(journal: JobJournal, ask: "HeinzelAsk", other: OtherHeinzel) -> list[str]
     if other.itself is not None:
         new = other.itself
         if new.name is not None or new.look is not None:
-            restyle(journal, session, new.name, new.look, author)
+            restyled(journal, session, new.name, partial(_worn, new=new), author)
         if new.role is not None:
             journal.set_role(session, new.role, author, saw=ask.was_role)
     elif other.job is not None:
@@ -245,7 +207,6 @@ __all__ = [
     "ask_itself",
     "ask_job",
     "do",
-    "restyle",
     "stands",
     "wished_by_now",
 ]

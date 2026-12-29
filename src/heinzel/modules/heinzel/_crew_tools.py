@@ -29,6 +29,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._not_done",
     "heinzel.modules.heinzel._own_look",
     "heinzel.modules.heinzel._plain_order",
+    "heinzel.modules.heinzel._restyled",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._senses",
@@ -99,6 +100,7 @@ from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NoteTools, or_none
 from heinzel.modules.heinzel._own_look import its_look_alone, look_of_a_new_one, worn_here
 from heinzel.modules.heinzel._plain_order import PlainOrder
+from heinzel.modules.heinzel._restyled import restyled
 from heinzel.modules.heinzel._said_changes import SAID, SAID_FOR_GOOD, one_press, would
 from heinzel.modules.heinzel._said_language import Called, language_of
 from heinzel.modules.heinzel._senses import sensed
@@ -504,8 +506,7 @@ class CrewTools(NoteTools):
         """
         here = (self._session, self._turn or "")
         author = Author("heinzel", wish.why, self._turn) if one is None else Author(why=wish.why, said_to=here)
-        wears = before.profile.appearance
-        look, unseen = self._crew.dressed(wears, wish.look), self._crew.left_out(wears, wish.look)
+        unseen = self._crew.left_out(before.profile.appearance, wish.look)
         if wish.new_name and plain(wish.new_name) != plain(before.profile.name):
             self._crew.refuse_taken(wish.new_name, but=session)
         new = new_job(before, about_job, self._runs_on) if wish.job_is == "new" else None
@@ -514,7 +515,7 @@ class CrewTools(NoteTools):
         changes = dict[str, tuple[dict[str, Any], bool | None]]()
         if one is not None and (about_job or wish.state) and wish.job_is is None:
             changes = job_changes(self._crew.others, one, wish, about_job)
-        self._crew.restyle(session, wish.new_name, look if look != wears else None, author)
+        restyled(self._journal, session, wish.new_name, partial(self._crew.dressed, look=wish.look), author)
         if one is not None and wish.role:
             self._journal.set_role(session, wish.role, author)
         if new is not None:
