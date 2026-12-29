@@ -8,7 +8,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._answer_said",
     "heinzel.modules.heinzel._artifact_told",
-    "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._budget_reservation",
     "heinzel.modules.heinzel._call_groups",
     "heinzel.modules.heinzel._came_through",
