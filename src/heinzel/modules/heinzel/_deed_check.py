@@ -134,6 +134,10 @@ class DeedCheck(AbstractCapability[TurnDeps]):
     _acted: bool = field(default=False, init=False)
     _asked: bool = field(default=False, init=False)
 
+    def has_asked(self) -> bool:
+        """Whether it has given an answer of this turn back."""
+        return self._asked
+
     async def after_tool_execute(
         self,
         ctx: "RunContext[TurnDeps]",
@@ -214,6 +218,8 @@ def checks_of(
     if job is not None:
         return own
     deeds = DeedCheck(partial(what_it_did, toolbox))
+    if (goes_after := getattr(order, "goes_after", None)) is not None:  # `YesOrder` may ask once more after this one
+        goes_after(deeds.has_asked)
     return [*own, WordsAreAnAnswer(), *([order] if order is not None else []), deeds]
 
 

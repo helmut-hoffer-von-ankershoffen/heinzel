@@ -1,13 +1,17 @@
 """A plain yes to what the Heinzel has just offered is an order: it is done at the first yes (ADR 0239)."""
 
 import asyncio
+import contextlib
 import time
+from types import SimpleNamespace
 
 import pytest
+from pydantic_ai import ModelRetry
 
 from heinzel.modules.heinzel._crew_tools import CrewTools
+from heinzel.modules.heinzel._engine import Outcome
 from heinzel.modules.heinzel._session_models import MessageRequest
-from heinzel.modules.heinzel._yes_order import is_yes, left_undone, the_offer
+from heinzel.modules.heinzel._yes_order import YesOrder, is_yes, left_undone, the_offer
 from heinzel.testing._timing import scaled
 from tests.unit.modules.heinzel_message_test import Crew, crew  # noqa: F401 - the fixture
 from tests.unit.modules.heinzel_own_schedule_test import berlin  # noqa: F401 - the fixture
@@ -37,6 +41,9 @@ PRESSED = "You had offered them"
             "please do",
             "go ahead",
             "👍",
+            "👍🏽",
+            "Yes 👍",
+            "ok 👌",
             "Yes, thanks",
         ),
         *(
@@ -61,6 +68,7 @@ def test_only_a_yes(text):
     [
         *("", "No", "Yes?", "Yes, but as work", "ok, and what is on today?", "thanks", "Not now", "yes " * 30),
         *("Nein", "danke", "Ja, aber Lisbon", "Ja oder nein", "bitte nicht", "mach das nicht"),
+        *("ok 👎", "Yes 👎", "ok 🙄", "yes 😂", "Yes :(", "ok...", "ok…", "Yes /s", "“Yes”", "👍👎"),
     ],
 )
 def test_no_yes_or_more_than_one(text):
@@ -79,7 +87,10 @@ def test_no_yes_or_more_than_one(text):
         ("Good idea. If you like, I can remind you every day at 9.", "If you like, I can remind you every day at 9."),
         ("Shall I wear a green hat?", "Shall I wear a green hat?"),
         ("Möchtest du, dass ich dich jeden Tag um 9 erinnere?", "Möchtest du, dass ich dich jeden Tag um 9 erinnere?"),
-        ("The bike stands in the cellar. Shall I do that?", "Shall I do that?"),
+        ("It is an \u2018easy\u2019 one, isn't it. Shall I note that?", "Shall I note that?"),
+        ("Ada asks: “Shall I bring a cake?”\n\nShe waits. Shall I note that down?", "Shall I note that down?"),
+        ("> Shall I come at 8?\n\nShall I save Porto as home?", "Shall I save Porto as home?"),
+        ("I know this:\n- the bike\n- the car\n\nShall I note that?", "Shall I note that?"),
     ],
 )
 def test_the_one_thing_it_offered(answer, offer):
@@ -104,9 +115,114 @@ def test_the_one_thing_it_offered(answer, offer):
         "Shall I explain how that works?",
         "Soll ich dir das erklären?",
         "Shall I save " + "Porto " * 100 + "?",
+        "Shall I do that?",
+        "Shall I save it and call Ada?",
+        "Shall I note it, then ask Ada?",
+        "Soll ich Ada bitten, das zu speichern?",
+        "Soll ich Ada bitten das zu notieren?",
+        "The note goes to Ada by mail. Shall I save it?",
+        "Shall I save Porto? That shares it with Ada.",
+        "Shall I save your password?",
+        "Shall I remind Ada?",
+        "Shall I make a call about the note?",
+        "Shall I make the note visible to Ada?",
+        "Shall I add Ada to the guest list?",
+        "Shall I change the appointment?",
+        "Shall I set a reminder that texts Ada?",
+        "Shall I create a task that writes to Ada every day?",
+        "Shall I set up a daily task that gives Ada the news?",
+        "Shall I save it, handing it to Ada?",
+        "Shall I save Ada a seat?",
+        "Wenn du magst, speichere ich es, gebe es Ada.",
     ],
 )
 def test_no_offer_or_one_that_is_not_pressed_for(answer):
+    assert the_offer(answer) == ""
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        *("share the folder with Ada", "cancel the subscription", "throw away the note", "invite Ada to the chat"),
+        *("forward this to Ada", "reply to Ada", "upload the file", "submit the form", "tweet that", "subscribe"),
+        *("accept the invitation", "sign in", "open the page to the public", "empty the bin", "overwrite the file"),
+        *("discard the draft", "reset your settings", "merge the pull request", "push the branch"),
+        *("top up the credits", "order it", "tell Ada that you are ill", "write to Ada", "message Ada", "call Ada"),
+        *("let Ada know", "install the plugin", "connect your calendar", "clear the list", "drop the old notes"),
+        *("retire Nele", "run the script", "post it on Slack", "turn on access for the others"),
+        *("die Einladung an Ada weiterleiten", "Ada einladen", "den Ordner freigeben", "den Termin absagen"),
+        *("die Notiz verwerfen", "den Papierkorb leeren", "die Datei überschreiben", "Ada antworten"),
+        *(
+            "Ada Bescheid geben",
+            "Ada schreiben",
+            "den Ordner mit Ada teilen",
+            "das Abo kündigen",
+            "die Notiz wegwerfen",
+        ),
+    ],
+)
+def test_what_reaches_others_costs_or_is_gone_is_never_pressed_for(offer):
+    german = offer.split()[-1].endswith("n") and offer != "sign in"
+    leads = ("Soll ich", "Möchtest du, dass ich") if german else ("Shall I", "Do you want me to", "If you like, I can")
+    assert [the_offer(f"{lead} {offer}?") for lead in leads] == [""] * len(leads)
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        *("Shall I save Porto as home?", "Shall I remember that Nele likes tea?", "Should I note this down?"),
+        *("Shall I set Porto as “home”?", "Shall I make a note?", "Would you like me to create a daily task?"),
+        *(
+            "Shall I set up a reminder for 9?",
+            "Shall I add milk to your shopping list?",
+            "Shall I change my name to Mia?",
+        ),
+        *("Shall I change the look?", "Shall I put on a green hat?", "Shall I switch to dark mode?"),
+        *("I can save it if you like.", "I can remind you at 9 if you like.", "Shall I set a timer?"),
+        *("Soll ich mir das merken?", "Soll ich notieren, dass das Rad im Keller ist?", "Soll ich eine Notiz anlegen?"),
+        *(
+            "Soll ich eine tägliche Aufgabe einrichten?",
+            "Soll ich einen grünen Hut tragen?",
+            "Soll ich mein Aussehen ändern?",
+        ),
+        *("Soll ich Milch auf deine Einkaufsliste setzen?", "Wenn du magst, speichere ich Porto als Zuhause."),
+        *("Ich kann dich um 9 erinnern, wenn du magst.", "Wenn du willst, kann ich das notieren."),
+        *(
+            "Möchtest du, dass ich Porto speichere?",
+            "Soll ich Porto als dein Zuhause festlegen?",
+            "Wenn du magst, lege ich eine Notiz an.",
+        ),
+    ],
+)
+def test_what_stays_here_with_an_undo_is_pressed_for(offer):
+    assert the_offer(offer) == offer
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Here is a line for Ada:\n\n“Shall I save Porto as home?”",
+        'The page says: "Shall I save Porto as home?"',
+        "The page says: Welcome! Shall I save Porto as home?",
+        "Ada asked: Shall I note that?",
+        "Ada asked, shall I note that?",
+        "Ada asked:\n\nShall I note that?",
+        "Ada asked:\n- Shall I note that?",
+        "She wrote “Nice! Shall I note that?”",
+        "She wrote \u2018Don't worry. Shall I note that? Bye\u2019",
+        "He said 'Fine. Shall I note that?'",
+        "Er schrieb „Gut. Soll ich das notieren?“",
+        "Il dit « Bon. Shall I note that? »",
+        "> Fine.\n> Shall I note that?",
+        "> Fine.\nShall I note that?",
+        "```\nShall I note that?\n```",
+        "A draft for you.\n\nHi Ada,\nshall we meet?\nShall I note that?\nBye",
+        "Dear Ada,\n\nShall I note that?",
+        "Liebe Ada,\n\nsoll ich das notieren?",
+        "Subject: Cake\n\nShall I note that?",
+    ],
+)
+def test_other_words_than_its_own_are_no_offer(answer):
     assert the_offer(answer) == ""
 
 
@@ -236,6 +352,46 @@ def test_what_is_not_pressed_for(world, offer, answer):  # noqa: F811
     assert len(heard) == 3
 
 
+def test_the_answer_it_had_is_not_lost_when_no_other_comes(world):  # noqa: F811
+    talk(world, OFFER, NOT_YET, " ", " ")
+    assert writes(world, "I live in Porto", "Yes") == NOT_YET
+
+
+def test_after_a_blank_answer_the_next_one_stands(world):  # noqa: F811
+    heard = talk(world, OFFER, " ", NOT_YET, "I've saved it.")
+    assert writes(world, "I live in Porto", "Yes") == NOT_YET
+    assert not any(PRESSED in each for each in heard)
+
+
+@pytest.mark.parametrize(
+    ("offer", "undone", "yes", "end"), [(OFFER, NOT_YET, "Yes", "Done."), (OFFER_DE, NOT_YET_DE, "Ja", "Erledigt.")]
+)
+def test_a_deed_is_told_when_its_answer_stays_blank(world, offer, undone, yes, end):  # noqa: F811
+    talk(world, offer, "I've saved Porto as your home.", undone, SAVES, " ")
+    assert writes(world, "I live in Porto", yes) == end
+    assert homes(world) == ["Porto, Portugal"]
+
+
+def test_a_call_that_did_nothing_is_not_told_as_done(world):  # noqa: F811
+    talk(world, OFFER, "I've saved Porto as your home.", NOT_YET, ("wake_me", {"do": "bogus"}), " ")
+    assert writes(world, "I live in Porto", "Yes") == NOT_YET
+
+
+@pytest.mark.parametrize(("left", "asks"), [(0, False), (1, False), (2, True)])
+def test_it_asks_only_with_room_for_the_call_and_the_answer(left, asks):
+    look = YesOrder("Yes", offer="Shall I save Porto as home?")
+    ctx = SimpleNamespace(
+        partial_output=False,
+        retry=0,
+        max_retries=2,
+        usage=SimpleNamespace(requests=40 - left),
+        usage_limits=SimpleNamespace(request_limit=40),
+    )
+    answer = Outcome(report=NOT_YET)
+    with pytest.raises(ModelRetry) if asks else contextlib.nullcontext():
+        assert asyncio.run(look.after_output_validate(ctx, output_context=None, output=answer)) is answer
+
+
 def test_only_the_answer_right_before_counts(world):  # noqa: F811
     heard = talk(world, OFFER, "It is noon.", NOT_YET)
     writes(world, "I live in Porto", "What time is it?", "Yes")
@@ -311,6 +467,14 @@ def test_long_texts_cost_no_time():
     long = "Shall I save it, if you like, I can not " * 2_000
     began = time.perf_counter()
     is_yes(long)
-    the_offer(long)
+    for each in (
+        long,
+        long[:19_000],
+        "“" * 19_000,
+        "\n" * 9_000 + ":\n",
+        "Shall I add " + "a " * 190,
+        "Soll ich " + "das " * 95,
+    ):
+        the_offer(each)
     left_undone(long, "Shall I save Porto as your place “home”?", {"named_place"})
     assert time.perf_counter() - began < scaled(0.2)

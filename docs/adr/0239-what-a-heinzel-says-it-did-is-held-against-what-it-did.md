@@ -49,9 +49,17 @@ asks, when a stranger's words are in the turn, or in a run.
 that is only a yes leaves that undone and called nothing, hz gives it back once, with the offer word for word as the
 order. The offer comes from hz's own record of the answer right before, never from what the model says it was. It has to
 be the one thing offered there; with a choice, another question or an answer still being written there is none, and all
-exceptions of a plain order hold. This look also asks when the one for deeds has asked first, since a small model then
-says “nothing is saved yet, shall I?”. Both together stay within the two repeats an answer has. Neither note lets the
-answer change its language or name a tool.
+exceptions of a plain order hold. A question in quotes, behind a “>”, in a draft or after “Ada asked:” is no offer.
+
+Here hz goes by what may be pressed for, not by what may not: a known verb for something inside hz that has an Undo
+(save, note, remember, remind you, make a task, change the look, in English and German), alone, and with no word beside it
+that sends, shares, opens, spends, cancels, overwrites or deletes. Any other offer is answered as before. A missing word
+costs a second yes; one too many would do what nobody agreed to. A yes with a sign like 👎 or “…” is no plain yes.
+
+This look also asks when the one for deeds has asked first, since a small model then says “nothing is saved yet, shall
+I?”; after any other repeat the answer stands. It asks only with room for the call and the answer after it. When the AI
+then gives no answer that can be read, the person gets the one that was given back, or “Done.” if the change was made.
+Neither note lets the answer change its language or name a tool.
 
 **An earlier answer comes with what was done for it.** The model reads its old answers without the calls behind them. A
 small one then takes a true “I asked all three” for something it made up, takes it back and does nothing more. So hz puts
