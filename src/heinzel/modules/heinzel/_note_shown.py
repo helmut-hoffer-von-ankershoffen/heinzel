@@ -4,6 +4,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._note_files",
+    "heinzel.modules.heinzel._note_folder",
     "heinzel.modules.heinzel._note_head",
     "heinzel.modules.heinzel._note_index",
     "heinzel.modules.heinzel._note_profile",
@@ -14,6 +16,8 @@ from collections import Counter
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._note_files import files_of
+from heinzel.modules.heinzel._note_folder import TRASH
 from heinzel.modules.heinzel._note_head import by_hand, facts_in, said_beside
 from heinzel.modules.heinzel._note_index import PERSON, Leads
 from heinzel.modules.heinzel._note_models import (
@@ -156,6 +160,13 @@ def _whole(book: "NoteBook", look: "Look", opened: "Open", number: int | None, *
         head=said_beside(opened.head),
         standing=_standing(look, opened),
         links_to=[_link(each).model_copy(update={"deleted": _deleted(each, gone)}) for each in to],
+        files=files_of(
+            book.kernel,
+            book.folder.root,
+            text,
+            note.folder.removeprefix(f"{TRASH}/"),
+            mine=note.workspace == book.folder.own,
+        ),
         linked_from=[_link(each) for each in back],
         versions=[each.seen() for each in reversed(kept)],
         sections=in_parts(text) if note.about not in {"", PERSON} else [],

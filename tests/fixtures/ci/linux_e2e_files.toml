@@ -87,6 +87,8 @@ timed_share = 0.8
 "tests/e2e/web_made_kit_test.py" = 84
 "tests/e2e/web_may_read_test.py" = 72
 "tests/e2e/web_my_profile_test.py" = 19
+# Skipped on Linux: hz opens pictures only on a Mac.
+"tests/e2e/web_note_files_test.py" = 0
 "tests/e2e/web_one_chat_test.py" = 20
 "tests/e2e/web_places_test.py" = 59
 "tests/e2e/web_reads_along_test.py" = 104

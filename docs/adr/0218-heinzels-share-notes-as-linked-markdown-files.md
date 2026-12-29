@@ -6,6 +6,7 @@ decision-makers: owner (behaviour), architect (shape)
 amends: 0193, 0198
 amends-0193: a note keeps what its writer had read or heard before, and marks the turn that reads it
 amends-0198: what shall be remembered goes into a note and no longer into what a Heinzel is there for
+amended-by: 0266
 related: 0053, 0177, 0180, 0203, 0214, 0219
 ---
 

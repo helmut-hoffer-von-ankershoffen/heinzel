@@ -5,6 +5,7 @@ import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { tellOtherWindows } from "@/heinzel/changed";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
+import { fileWords } from "@/notes/fileLinks";
 
 export type Part = { heading: string; text: string; by_hz: boolean };
 export type Mind = {
@@ -48,9 +49,12 @@ export function useSavePart(sessionId: string) {
 
 const FILE_LINK = /\]\((?!\w+:|\/\/|#)([^()\s]+)\.md\)/g;
 
-/** Its links lead from file to file, for every editor; here they open the note, or are words where there is none. */
+/**
+ * Its links lead from file to file, for every editor; here they open the note, or are words where there is none. A file
+ * or a picture is only its name here: it is seen on the page of a note.
+ */
 export function linkedText(text: string, links: Mind["links_to"]): string {
-  return text.replace(FILE_LINK, (whole, way: string) => {
+  return fileWords(text).replace(FILE_LINK, (whole, way: string) => {
     let title = way.split("/").at(-1) ?? "";
     try {
       title = decodeURIComponent(title);

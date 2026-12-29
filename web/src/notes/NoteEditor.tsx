@@ -1,10 +1,11 @@
 // Writing a note: its title, its tags and its text, with the links of other editors ([[Title]]) understood by hz.
 
-import { Check, X } from "lucide-react";
-import { useId, useState } from "react";
+import { Check, Paperclip, X } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
+import { PickFile, putIn } from "./PickFile";
 import { type Note, useSaveNote } from "./queries";
 
 const FIELD = "w-full rounded-lg border border-border bg-input px-3 text-ui";
@@ -27,6 +28,13 @@ export function NoteEditor({ note, onDone }: Readonly<{ note?: Note; onDone: (sa
   const [version] = useState(note?.version);
   const save = useSaveNote();
   const id = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [picking, setPicking] = useState(false);
+  // One writes on at the end of a note, and behind a file that was put in; a browser would begin at the very top.
+  const [caret, setCaret] = useState(note ? { at: note.text.length } : null);
+  useLayoutEffect(() => {
+    if (caret) field.current?.setSelectionRange(caret.at, caret.at);
+  }, [caret]);
   const store = () =>
     save.mutate(
       { title: title.trim(), tags: tagsOf(tags), text, ...(note && { note: note.row.note, version }) },
@@ -52,10 +60,16 @@ export function NoteEditor({ note, onDone }: Readonly<{ note?: Note; onDone: (sa
         onChange={(event) => setTitle(event.target.value)}
         className={`${FIELD} h-9 pointer-coarse:h-11`}
       />
-      <label htmlFor={`${id}-text`} className="text-sm font-medium">
-        {t("note.text")}
-      </label>
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <label htmlFor={`${id}-text`} className="text-sm font-medium">
+          {t("note.text")}
+        </label>
+        <PaneAction ghost icon={Paperclip} onClick={() => setPicking(true)}>
+          {t("note.putFile")}
+        </PaneAction>
+      </div>
       <textarea
+        ref={field}
         id={`${id}-text`}
         value={text}
         // biome-ignore lint/a11y/noAutofocus: as above
@@ -74,6 +88,20 @@ export function NoteEditor({ note, onDone }: Readonly<{ note?: Note; onDone: (sa
         onChange={(event) => setTags(event.target.value)}
         className={`${FIELD} h-9 pointer-coarse:h-11`}
       />
+      {picking && (
+        <PickFile
+          note={note?.row.note ?? ""}
+          opener={field}
+          onClose={() => setPicking(false)}
+          onPick={(file) => {
+            const { selectionStart: from, selectionEnd: to } = field.current ?? { selectionStart: 0, selectionEnd: 0 };
+            const now = putIn(text, from, to, file);
+            setText(now.text);
+            setCaret({ at: now.caret });
+            setPicking(false);
+          }}
+        />
+      )}
       {save.isError && (
         <p role="alert" className="text-sm">
           {t("notes.failed", { reason: reasonOf(save.error) })}

@@ -85,6 +85,8 @@ unmeasured = 90
 "tests/e2e/web_made_kit_test.py" = 0
 # No run here has had it yet: 13 s on a Mac of 18 cores, times 85 / 49 (see web_ui_test.py below).
 "tests/e2e/web_may_read_test.py" = 23
+# No run here has had it yet: 34 s on a Mac of 18 cores, times 85 / 49 (see web_ui_test.py below).
+"tests/e2e/web_note_files_test.py" = 59
 "tests/e2e/web_one_chat_test.py" = 20
 # Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
 "tests/e2e/web_places_test.py" = 0

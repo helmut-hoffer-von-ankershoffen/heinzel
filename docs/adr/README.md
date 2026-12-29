@@ -235,6 +235,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0259](0259-a-heinzel-says-what-it-did-from-hzs-record.md) A Heinzel says what it did from hz's record | proposed · 28 Dec<br>built |  |
 | [0264](0264-a-task-runs-on-a-schedule-or-on-a-trigger-that-hz-checks-without-ai.md) A task runs on a schedule or on a trigger that hz checks without any AI | proposed · 29 Dec<br>partial |  |
 | [0265](0265-a-heinzel-knows-the-connected-workspaces-their-status-and-version.md) A Heinzel knows the connected workspaces, their status and their version | proposed · 29 Dec<br>built |  |
+| [0266](0266-a-note-links-files-and-shows-pictures.md) A note links files and shows pictures by where they are, never by a copy | proposed · 29 Dec<br>built |  |
 
 </div>
 <!-- adr-index:end -->

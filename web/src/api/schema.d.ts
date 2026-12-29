@@ -3284,6 +3284,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/note-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show one page of a file that a note links, as a picture hz drew anew, or as text.
+         * @description Show one page of a file that a note links, as a picture hz drew anew, or as text.
+         */
+        get: operations["heinzel_note_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/note-file-whole": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Give a file that a note links whole, to save it on this device.
+         * @description Give a file that a note links whole, to save it on this device.
+         */
+        get: operations["heinzel_note_file_whole"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/note-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List shared files by name, each with the link that puts it into a note.
+         * @description List shared files by name, each with the link that puts it into a note.
+         */
+        get: operations["heinzel_note_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/note-graph": {
         parameters: {
             query?: never;
@@ -19841,6 +19901,37 @@ export interface components {
         /** @enum {string} */
         FileOf: "claude-code" | "codex";
         /**
+         * FileToLink
+         * @description A file that can go into a note.
+         */
+        FileToLink: {
+            /**
+             * Folder
+             * @description The folder it is in, from `Files` on; empty for `Files` itself.
+             */
+            folder: string;
+            /**
+             * Link
+             * @description What to write into the note.
+             */
+            link: string;
+            /**
+             * Name
+             * @description What it is called.
+             */
+            name: string;
+            /**
+             * Path
+             * @description Where it is, from `Files` on.
+             */
+            path: string;
+            /**
+             * Picture
+             * @description Whether a note shows it as a picture.
+             */
+            picture: boolean;
+        };
+        /**
          * FileView
          * @description One page of a file, for its person.
          */
@@ -19889,6 +19980,22 @@ export interface components {
              * @default 0
              */
             width: number;
+        };
+        /**
+         * FilesToLink
+         * @description Files that can go into a note.
+         */
+        FilesToLink: {
+            /**
+             * Files
+             * @description The best match first; without words the newest.
+             */
+            files: components["schemas"]["FileToLink"][];
+            /**
+             * More
+             * @description Whether hz still looks through the folders; ask again then.
+             */
+            more: boolean;
         };
         /**
          * Filters
@@ -26214,6 +26321,11 @@ export interface components {
              */
             can_undo: boolean;
             /**
+             * Files
+             * @description The files it links, each once, as they are now; nothing of what is in them.
+             */
+            files?: components["schemas"]["NoteFile"][];
+            /**
              * Head
              * @description What else stands in the head of its file, each as text.
              */
@@ -26330,6 +26442,61 @@ export interface components {
              * @description The `id` of the note it leads to.
              */
             target: string;
+        };
+        /**
+         * NoteFile
+         * @description A file that a note links, as it is now; nothing of what is in it.
+         */
+        NoteFile: {
+            /**
+             * Back
+             * @description With `deleted`: what `space-restore` takes.
+             */
+            back?: number | null;
+            /**
+             * Changed
+             * @description When it was changed last.
+             */
+            changed?: string | null;
+            /**
+             * How
+             * @description `here`; `cloud`: its content is only in iCloud; `several` have this name; `deleted`: it can be brought back; `gone`: no longer there, and hz can't bring it back; `missing`: hz knows of no such file; `elsewhere`: on the Mac the note is from.
+             * @enum {string}
+             */
+            how: "here" | "cloud" | "several" | "deleted" | "gone" | "missing" | "elsewhere";
+            /**
+             * Named
+             * @description What names it in the text, letter for letter.
+             */
+            named: string;
+            /**
+             * Others
+             * @description With `several`: some of them.
+             */
+            others?: string[];
+            /**
+             * Path
+             * @description Where it is, from `Files` on; as the note has it when it is not there.
+             */
+            path: string;
+            /**
+             * Picture
+             * @description Whether hz can show it as a picture.
+             * @default false
+             */
+            picture: boolean;
+            /**
+             * Renamed
+             * @description Whether it had the name in the note before; `path` is the new one.
+             * @default false
+             */
+            renamed: boolean;
+            /**
+             * Size
+             * @description How many bytes it has.
+             * @default 0
+             */
+            size: number;
         };
         /**
          * NoteGraph
@@ -43612,7 +43779,9 @@ export type SchemaExpertMode = components['schemas']['ExpertMode'];
 export type SchemaExtraChange = components['schemas']['ExtraChange'];
 export type SchemaFile = components['schemas']['File'];
 export type SchemaFileOf = components['schemas']['FileOf'];
+export type SchemaFileToLink = components['schemas']['FileToLink'];
 export type SchemaFileView = components['schemas']['FileView'];
+export type SchemaFilesToLink = components['schemas']['FilesToLink'];
 export type SchemaFilters = components['schemas']['Filters'];
 export type SchemaFirstAnswer = components['schemas']['FirstAnswer'];
 export type SchemaFirstRunNotice = components['schemas']['FirstRunNotice'];
@@ -43800,6 +43969,7 @@ export type SchemaNote = components['schemas']['Note'];
 export type SchemaNoteBy = components['schemas']['NoteBy'];
 export type SchemaNoteCheck = components['schemas']['NoteCheck'];
 export type SchemaNoteEdge = components['schemas']['NoteEdge'];
+export type SchemaNoteFile = components['schemas']['NoteFile'];
 export type SchemaNoteGraph = components['schemas']['NoteGraph'];
 export type SchemaNoteLink = components['schemas']['NoteLink'];
 export type SchemaNoteList = components['schemas']['NoteList'];
@@ -49366,6 +49536,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_note_file: {
+        parameters: {
+            query: {
+                /** @description The file, from `Files` on. */
+                path: string;
+                /** @description Which page. */
+                page?: number;
+                /** @description Large, to look at it alone; else as it stands in a note. */
+                large?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_note_file_whole: {
+        parameters: {
+            query: {
+                /** @description The file, from `Files` on. */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedFile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_note_files: {
+        parameters: {
+            query?: {
+                /** @description Words of the name; none for the newest. */
+                words?: string;
+                /** @description The note it is for; empty for a new one. */
+                note?: string;
+                /** @description How many at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesToLink"];
                 };
             };
             /** @description Validation Error */

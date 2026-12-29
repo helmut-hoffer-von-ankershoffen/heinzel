@@ -78,6 +78,7 @@ from heinzel.modules.heinzel._move_operations import register_move_operations
 from heinzel.modules.heinzel._native_operations import register_native_operations
 from heinzel.modules.heinzel._native_preview import register_native_preview
 from heinzel.modules.heinzel._news_operations import register_news_operations
+from heinzel.modules.heinzel._note_file_operations import register_note_file_operations
 from heinzel.modules.heinzel._note_operations import register_note_changes, register_note_operations
 from heinzel.modules.heinzel._okf_operations import register_bundle_operations
 from heinzel.modules.heinzel._outside_operations import register_outside_operations
@@ -265,6 +266,7 @@ register_inside_operations(module)
 register_chat_time_operations(module)
 register_note_operations(module)
 register_note_changes(module)
+register_note_file_operations(module)
 register_profile_operations(module)
 register_bundle_operations(module)
 register_skill_operations(module)
