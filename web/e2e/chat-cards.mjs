@@ -780,6 +780,20 @@ async function arrives(page, state) {
   await page.waitForTimeout(250);
 }
 
+/** How wide and high the place is in which a press lands on the button, measured by what lies under each point. */
+const reach = (button) =>
+  button.evaluate((one) => {
+    one.scrollIntoView({ block: "center" });
+    const box = one.getBoundingClientRect();
+    const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+    const far = (right, down) => {
+      let at = 0;
+      while (at < 60 && one.contains(document.elementFromPoint(x + right * at, y + down * at))) at += 0.5;
+      return at;
+    };
+    return { width: far(-1, 0) + far(1, 0), height: far(0, -1) + far(0, 1), reached: true };
+  });
+
 async function walk({ browser, engine, width, mode }, name, state) {
   const { page, context, press, errors } = await opened(browser, { width, mode, state });
   await arrives(page, state);
@@ -804,9 +818,11 @@ async function walk({ browser, engine, width, mode }, name, state) {
           const { width, height } = (one.closest("label") ?? one).getBoundingClientRect();
           return { width, height };
         });
-        if (box.height < 43.5)
+        // The small face takes a press around itself, too: what counts is how far a finger may miss it, on each side.
+        if (await button.evaluate((one) => one.matches("[data-face-press]"))) Object.assign(box, await reach(button));
+        if (box.height < 43.5 || (box.reached && box.width < 43.5))
           small.push(
-            `${(await button.getAttribute("aria-label")) ?? (await button.textContent())} ${Math.round(box.width)}x${Math.round(box.height)}`,
+            `${(await button.getAttribute("aria-label")) || (await button.textContent()) || (await button.getAttribute("title"))} ${Math.round(box.width)}x${Math.round(box.height)}`,
           );
       }
   await context.close();
@@ -834,6 +850,10 @@ const asked =
 
 /** Each button by its words, and what has to be true after its press. */
 const RULES = [
+  [
+    /^Customize Pip$/,
+    async ({ page }) => page.getByRole("tab", { name: "Customize", exact: true, selected: true }).waitFor(),
+  ],
   [
     /^Tell Pip whom$/,
     async ({ page }) => {
@@ -975,7 +995,7 @@ const RULES = [
 ];
 
 const FOOT =
-  /^(Copy this answer|Ask again|About this answer|Change and ask again|Copy this message|Rewind to before this message)$/;
+  /^(Customize Pip|Copy this answer|Ask again|About this answer|Change and ask again|Copy this message|Rewind to before this message)$/;
 
 /** What stands in the conversation: its answers and cards, not the head and not the field to write in. */
 const PRESSABLE = `:is(button, a[href], summary, input[type="checkbox"]):not(:disabled)`;
@@ -989,7 +1009,11 @@ const namesOf = (page) =>
       tag: one.tagName,
       seen: one.checkVisibility(),
       href: one.getAttribute("href") ?? "",
-      words: (one.getAttribute("aria-label") ?? one.closest("label")?.textContent ?? one.textContent).trim(),
+      // The small face has no name for a screen reader, which has the one in the head: its title says what it does.
+      words: (one.matches("[data-face-press]")
+        ? one.title
+        : (one.getAttribute("aria-label") ?? one.closest("label")?.textContent ?? one.textContent)
+      ).trim(),
     })),
   );
 
@@ -1017,7 +1041,7 @@ async function pressAll({ browser, width, mode }, name, state, pressed) {
     if (!seen) continue;
     const button = `${tag.toLowerCase()} "${words.slice(0, 60)}"`;
     const what = `${name}: ${button}`;
-    // The same foot stands under each answer: without pictures it is pressed under the first one only.
+    // The same foot stands under each answer, and the same face beside it: without pictures it is pressed under the first one only.
     if (!pictures && FOOT.test(words) && known().includes(button)) continue;
     if (tag === "A" && !href.startsWith("?") && !href.startsWith("/")) {
       assert.match(href, /^(https:|mailto:)/, what);
