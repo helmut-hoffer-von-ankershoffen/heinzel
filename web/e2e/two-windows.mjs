@@ -59,6 +59,10 @@ try {
       const where = `${name}, after ${first} and ${second} ${gap} ms apart`;
       await quiet(page);
       const last = panel(page).locator("[data-message-speaker]").last();
+      // The answer may come a moment after the working line is gone.
+      const until = Date.now() + scaled(10_000);
+      while ((await last.getAttribute("data-message-speaker")) !== "heinzel" && Date.now() < until)
+        await new Promise((done) => setTimeout(done, 50));
       assert.equal(await last.getAttribute("data-message-speaker"), "heinzel", `the last word is an answer: ${where}`);
       assert.ok(await heinzelComposer(page).isEditable(), `one can write on: ${where}`);
       assert.equal(await heinzelComposer(page).inputValue(), "", `what was sent left the field: ${where}`);

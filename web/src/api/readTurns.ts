@@ -18,7 +18,12 @@ const ALONE_MS = 30_000;
 const LOOKS_MS = 50;
 
 /** What the person looks at comes before what stands around it: the conversation, its cards and its Undo. */
-const FIRST = ["session", "sessions", "jobs", "changes", "news"].map((kind) => `/api/heinzel/${kind}`);
+const FIRST = [
+  ...["session", "sessions", "jobs", "changes", "news"].map((kind) => `/api/heinzel/${kind}`),
+  // The menu and the name in it: without them the whole window looks as if it had not opened.
+  ...["/api/system/ui/navigation", "/api/system/ui/views", "/api/system/config/show", "/api/system/expert"],
+  "/api/org/show",
+];
 const LATER = ["/api/org/", "/api/system/doctor", "/api/system/plugin", "/api/ui/", "/api/auto-update"];
 
 /** Whether hz is there at all: the start picture and the splash wait for nothing else. */

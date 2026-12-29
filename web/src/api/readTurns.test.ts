@@ -66,6 +66,25 @@ it("reads the conversation before what stands around it", async () => {
   await Promise.all(all);
 });
 
+it.each([
+  "/api/system/ui/navigation",
+  "/api/system/ui/views",
+  "/api/system/config/show",
+  "/api/org/show",
+  "/api/system/expert",
+])("reads the menu and the name in it before the rest: %s", async (menu) => {
+  const all = ["/api/a", "/api/b", "/api/c", "/api/heinzel/usage", "/api/org/calendar", menu].map((path) => read(path));
+  await soon();
+  going[0]?.answer();
+  await soon();
+  expect(going.at(-1)?.path).toBe(menu);
+  while (going.length) {
+    going[0]?.answer();
+    await soon();
+  }
+  await Promise.all(all);
+});
+
 it("never sends a read that was given up while it waited", async () => {
   const held = ["/api/a", "/api/b", "/api/c"].map((path) => read(path));
   const stop = new AbortController();
