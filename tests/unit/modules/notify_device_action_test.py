@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, Notifications
 from heinzel.heads.web._device_action import MAX_BODY, add_device_actions
 from heinzel.modules.system.client import Devices
 from heinzel.modules.system.notify import NotifyService, NotifySettings
@@ -497,8 +497,6 @@ def test_the_route_refuses_when_the_service_cannot_be_had(world):
 
 
 def test_without_system_notify_the_port_has_no_action():
-    from heinzel import Notifications
-
     assert Notifications().device_action("reply", {}, b"")[0] == 404
     assert Notifications().has_device_action("reply") is False
 
@@ -632,3 +630,15 @@ def test_only_the_web_heads_audience_names_a_parent(tmp_path):
 
     with user.using(CallIdentity(user.owner(), "web-device", "ab12cd34", "elsewhere")):
         assert paired_device(Kernel()) is None  # type: ignore[arg-type]
+
+
+def test_an_action_of_a_place_learns_the_pairing_behind_a_device_and_apps_are_woken_without_a_word(world, monkeypatch):
+    world.register(("attention",))
+    assert world.service.action_parent(world.stored().device) == world.parent.id
+    assert world.service.action_parent("ab" * 16) is None
+    woken = []
+    monkeypatch.setattr(world.service.pusher, "wake_phones", lambda now: woken.append(now) or 1)
+    assert world.service.wake_apps() == 1
+    monkeypatch.setattr(world.service.pusher, "wake_phones", lambda now: 1 / 0)
+    assert world.service.wake_apps() == 0
+    assert (Notifications().action_parent("x"), Notifications().wake_apps(), len(woken)) == (None, 0, 1)

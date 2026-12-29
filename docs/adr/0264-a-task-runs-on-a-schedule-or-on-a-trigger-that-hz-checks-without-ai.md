@@ -88,6 +88,28 @@ Chosen option: **an expression as data, that hz checks in its background service
 17. The weather of a place is asked by a point with one decimal (about 10 km) and never with its name, through
     `WeatherAt`, which a plugin gives. With an older plugin a far place is “not known” and says why.
 
+**Places a person names**
+
+18. A place is a name the person chose, a point and a distance. There is any number of them (at most 50), and none is
+    special: “home” and “work” are only the first two names. A rule keeps the id, so a new name changes nothing.
+19. It is set by saying so: “I'm at home now”, “my parents live in Porto”. “Here” is where the device is on which they
+    write, else their iPhone, if it told that within half an hour and good to 1 km. A town comes out of hz's own list,
+    is as wide as the town and is called rough. Undo stands below the answer. hz looks up no address.
+20. The exact middle stays on the person's devices. hz keeps a point with two decimals, and for each line around a place
+    on which side the person is, since when. An app hears circles by an id, never by a name, at most 100 of them, those
+    of the rules first. It tells each crossing with an id and its own time. hz keeps a crossing until every rule has
+    seen it, 7 days at most, and a former place for one day, for Undo. No log, notice or push holds any of it.
+21. An app speaks through one of two doors with one body: signed with the key of its device, or, for the Mac app and its
+    own hz, with that app's proof. The credential says which device it is, never the body.
+22. One place in Core decides which device counts (`_who_tells.py`). The iPhone leads while it reports; after 12 hours
+    of silence it is asked by a push without words, and a MacBook or iPad may take over; after 24 hours nothing is
+    known. A MacBook keeps its last word when it is closed. A Mac that stays where it is counts only while somebody sits
+    at it, so it never says that its person came home.
+23. Only a crossing is an arrival. What hz merely learns, as when a place is set anew or another device takes over, sets
+    the memory and wakes nobody. A place has a band of its own: in at 0.9 of its distance, out at the whole.
+24. Words of a page, a mail, a file, a helper or another program set no place: once such words are in a chat, the
+    person's own message has to name it. No agent from outside hears that there are places.
+
 ### Consequences
 
 - Good, because a Heinzel costs nothing until something became so.
@@ -104,4 +126,5 @@ places, weather, the state of the Mac and made-up files, need 9.7 ms for each lo
 0.03 % of one core (measured on 29 December 2026; the limit is 1 %). Real files and tools come on top.
 
 Built are the engine and the properties hz knows itself. Values out of files, tools and processes, the judgement of a
-local model, the places in the apps and the web page follow in their own changes.
+local model, the places in the apps and the web page follow in their own changes. The places are held by
+`system_named_places_test.py`, `heinzel_place_rules_test.py` and `heinzel_place_tool_test.py` with made-up devices.

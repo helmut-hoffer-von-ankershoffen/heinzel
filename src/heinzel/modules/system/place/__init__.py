@@ -11,17 +11,24 @@ from pydantic import Field
 from rich.console import RenderableType
 from rich.text import Text
 
-from heinzel import Module, Places
+from heinzel import Kernel, Module, Places
 from heinzel.modules.system.place._models import PlaceSettings, PlacesView, WorkspaceTown
+from heinzel.modules.system.place._named_models import NamedPlacesView
+from heinzel.modules.system.place._named_places import NamedPlaceService
 from heinzel.modules.system.place._service import PlaceService
+from heinzel.services.core import _jobs_changed
+from heinzel.spec._named_places import NamedPlaces
 
 module = Module("place", "Where you are and where this workspace runs, for the weather, the time and your Heinzels.")
 module.settings(PlaceSettings)
 module.service(PlaceService)
 module.service(Places, PlaceService)  # the Heinzels, the web head and a weather plugin ask it by this type
+module.service(NamedPlaceService)
+module.service(NamedPlaces, NamedPlaceService)  # the places the person named, for rules, Heinzels and the web head
 
 _HEADS: Final = frozenset({"cli", "web"})
 Device = Annotated[str | None, Field(description="Which device, as `show` lists it; this one when left out.")]
+Named = Annotated[str, Field(min_length=1, max_length=64, description="The place, by its name or its id.")]
 
 
 def render(result: PlacesView) -> RenderableType:
@@ -44,6 +51,20 @@ def render_town(result: WorkspaceTown) -> RenderableType:
     return Text(f"{', '.join(filter(None, (result.town, result.country))) or unnamed} ({result.clock})")
 
 
+def render_named(result: NamedPlacesView) -> RenderableType:
+    """The places the person named, and what tells when they come and go."""
+    if not result.on:
+        return Text("“Places you name” is switched off in Settings.")
+    lines = [
+        f"{each.name}: {each.where or 'no town near it'}, up to {each.km:g} km, "
+        + ("you are there" if each.near else "you are not there" if each.near is False else each.why)
+        for each in result.places
+    ]
+    told = [f"Your {result.tells.name.split()[-1]} tells when you come and go."] if result.tells is not None else []
+    empty = [] if lines else ["No place is named yet. Tell a Heinzel “I'm at home now”."]
+    return Text("\n".join([*lines, *empty, *told, *filter(None, [result.missing])]))
+
+
 @module.operation(render=render, private=True, heads=_HEADS, audience="everyday")
 def show(service: PlaceService) -> PlacesView:
     """Show where you are and where this workspace runs, with the clock of each."""
@@ -59,24 +80,30 @@ def town(service: PlaceService) -> WorkspaceTown:
 @module.operation(read_only=False, render=render, private=True, heads=_HEADS, audience="everyday", agents="never")
 def switch(
     service: PlaceService,
+    places: NamedPlaceService,
     *,
     know: Annotated[bool | None, Field(description="Whether hz may know where the device is; off forgets it.")] = None,
     jobs: Annotated[bool | None, Field(description="Whether jobs and alerts use its place.")] = None,
     device: Device = None,
 ) -> PlacesView:
     """Change whether hz knows where a device is, and whether your jobs and alerts use it."""
-    return service.switch(know=know, jobs=jobs, device=device)
+    view = service.switch(know=know, jobs=jobs, device=device)
+    places.tidy()
+    return view
 
 
 @module.operation(read_only=False, render=render, private=True, heads=_HEADS, audience="everyday", agents="never")
 def forget(
     service: PlaceService,
+    places: NamedPlaceService,
     device: Annotated[
         str | None, Field(description="Which device, or `workspace` for this Mac; this device when left out.")
     ] = None,
 ) -> PlacesView:
     """Forget the place of a device, or of the workspace, at once."""
-    return service.forget(device)
+    view = service.forget(device)
+    places.tidy()
+    return view
 
 
 @module.operation(
@@ -91,4 +118,63 @@ def tell_others(
     return service.tell_others(tell=tell)
 
 
-__all__ = ["PlaceService", "PlaceSettings", "PlacesView", "WorkspaceTown", "module"]
+@module.operation(render=render_named, private=True, heads=_HEADS, audience="everyday")
+def named(service: NamedPlaceService) -> NamedPlacesView:
+    """List the places you named, whether you are there, and which device tells it."""
+    return service.view()
+
+
+@module.operation(
+    name="change-named",
+    read_only=False,
+    render=render_named,
+    private=True,
+    heads=_HEADS,
+    audience="everyday",
+    agents="never",
+)
+def change_named(
+    service: NamedPlaceService,
+    kernel: Kernel,
+    place: Named,
+    *,
+    name: Annotated[str | None, Field(max_length=40, description="What you call it from now on.")] = None,
+    km: Annotated[float | None, Field(description="How near counts as being there, 0.2 to 100 kilometres.")] = None,
+) -> NamedPlacesView:
+    """Call a place you named something else, or change how near counts as being there."""
+    service.change(service.the_id(place), name=name, km=km)
+    _jobs_changed.tell(kernel.settings.state_dir)
+    return service.view()
+
+
+@module.operation(
+    name="forget-named",
+    read_only=False,
+    render=render_named,
+    private=True,
+    heads=_HEADS,
+    audience="everyday",
+    agents="never",
+)
+def forget_named(
+    service: NamedPlaceService,
+    kernel: Kernel,
+    place: Named,
+    *,
+    sure: Annotated[bool, Field(description="Also when tasks need it; that part is then not known.")] = False,
+) -> NamedPlacesView:
+    """Forget a place you named."""
+    service.forget_unless_needed(service.the_id(place), sure=sure)
+    _jobs_changed.tell(kernel.settings.state_dir)
+    return service.view()
+
+
+__all__ = [
+    "NamedPlaceService",
+    "NamedPlacesView",
+    "PlaceService",
+    "PlaceSettings",
+    "PlacesView",
+    "WorkspaceTown",
+    "module",
+]

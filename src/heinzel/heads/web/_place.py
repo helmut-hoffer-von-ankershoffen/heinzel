@@ -25,6 +25,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._writes_from import screen_of
 from heinzel.spec._model import BaseModel
+from heinzel.spec._named_places import NamedPlaces
 from heinzel.spec._place import Asker, Fix, Places, Word, asking, device_key, zone_of
 
 if TYPE_CHECKING:
@@ -87,7 +88,8 @@ def asker_from(request: Request) -> Asker | None:
     return Asker(device_key(credential, own) if _OWN_ID.fullmatch(own) else "", screen=screen, zone=zone)
 
 
-def _is_this_macs_app(request: Request, body: bytes, secret: str | None) -> bool:
+def is_this_macs_app(request: Request, body: bytes, secret: str | None) -> bool:
+    """Whether the Heinzel app on this very Mac says it: with its proof, straight to a loopback address."""
     here = request.headers.get("host", "").rsplit(":", 1)[0] in _kit.LOOPBACK
     proxied = any(header in request.headers for header in _kit.PROXY_HEADERS)
     shown = request.headers.get(PROOF, "")
@@ -164,7 +166,7 @@ def add_place(app: FastAPI, kernel: "HeadKernel", secret: Callable[[], str | Non
     @app.post(WORKSPACE, include_in_schema=False)
     async def workspace(request: Request) -> JSONResponse:
         body = await _body(request)
-        if body is None or not _is_this_macs_app(request, body, secret()):
+        if body is None or not is_this_macs_app(request, body, secret()):
             return _answer(403, error="Refused: only the Heinzel app on this Mac says where the workspace is.")
         if (service := _places(kernel)) is None:
             return _answer(404, error="Not found")
@@ -179,6 +181,8 @@ def add_place(app: FastAPI, kernel: "HeadKernel", secret: Callable[[], str | Non
 def forget_unpaired(kernel: "HeadKernel", device: str) -> None:
     """Forget where a device was whose pairing has ended; a failure keeps the device out all the same."""
     try:
+        if kernel.provides(NamedPlaces):
+            kernel.resolve(NamedPlaces).unpaired(f"device:{device}")
         if (service := _places(kernel)) is not None:
             service.unpaired(f"device:{device}")
     except Exception as exc:  # noqa: BLE001 - as above

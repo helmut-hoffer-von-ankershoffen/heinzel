@@ -74,6 +74,8 @@ class PartSeen(_Kept):
     why: str = ""
     outside: bool = False
     looked: AwareDatetime | None = None
+    anew: str = ""
+    """By what its source learned the value last; see `Value.anew`."""
     keep: dict[str, Any] = Field(default_factory=dict[str, Any])
     """What its source remembers."""
 

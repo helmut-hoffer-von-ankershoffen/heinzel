@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_journal",
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._place_rules",
     "heinzel.modules.heinzel._rule_memory",
     "heinzel.modules.heinzel._rule_words",
     "heinzel.modules.heinzel._rules",
@@ -39,6 +40,7 @@ from heinzel.modules.heinzel._own_journal import used_up
 from heinzel.modules.heinzel._own_records import own_facts
 from heinzel.modules.heinzel._own_runs import OwnRuns
 from heinzel.modules.heinzel._own_times import Due
+from heinzel.modules.heinzel._place_rules import Needed, needed, tell_needed
 from heinzel.modules.heinzel._rule_memory import Change
 from heinzel.modules.heinzel._rule_words import of_others
 from heinzel.modules.heinzel._rules import Known, Ruled, Rules, ruled
@@ -274,36 +276,43 @@ def watch(
     told: Path = kernel.settings.state_dir / "daemon" / _jobs_changed.FILE
     nobody = heinzel.NothingDue(result=JobInactive(reason="no task runs on a trigger"), unless=(told,))
     if not kernel.provides(CurrentUser) or not switched_on():
+        tell_needed(kernel, Needed(), None)
         return nobody
     kernel.resolve(CurrentUser).context()
     known, began, read, changed = Known(), clock(), None, None
     asked = dict[str, datetime]()
-    sessions, number = list[str](), 0
+    sessions, its, number = list[str](), Needed(), 0
     while looks is None or number < looks:
         number, now, word = number + 1, clock(), _jobs_changed.told(told.parent)
         if read is None or word != changed or not timedelta(0) <= now - read < _READ_ANEW:
             sessions, read, changed = with_rules(crud, now) if switched_on() else [], now, word
+            its = needed(kernel, crud, sessions, now)
         if not sessions:
+            tell_needed(kernel, its, now)
             return nobody
         if now - began >= _ONE_PROCESS:
             return None
+        whole = True
         for session in sessions:
-            if not _look_at(kernel, crud, session, known, now):
+            if (waits := _look_at(kernel, crud, session, known, now)) is None:
+                whole = False
+            if not waits:
                 asked.pop(session, None)
             elif session not in asked or not timedelta(0) <= now - asked[session] < _ASKED_AGAIN:
                 asked[session] = now
                 _start_now.ask(kernel.settings.state_dir, job_of(session), now)
+        tell_needed(kernel, its, now if whole else None)  # after the look: what every rule has seen is kept no longer
         sleep(EVERY.total_seconds())
     return None
 
 
-def _look_at(kernel: Kernel, crud: SessionCrud, session: str, known: Known, now: datetime) -> bool:
-    """One look at the rules of one Heinzel; whether one of its tasks waits for a run."""
+def _look_at(kernel: Kernel, crud: SessionCrud, session: str, known: Known, now: datetime) -> bool | None:
+    """One look at the rules of one Heinzel; whether one of its tasks waits for a run, None if the look broke."""
     try:
         return Rules(kernel, crud, session, known).look(now)
     except Exception as exc:  # noqa: BLE001 - the rules of one Heinzel stop those of no other
         log_event(logger, "heinzel.rules.broke", level=logging.ERROR, error=broke(exc))
-        return False
+        return None
 
 
 __all__ = ["EVERY", "SWITCH", "RuleRuns", "heard", "job_of", "switched_on", "watch", "with_rules"]

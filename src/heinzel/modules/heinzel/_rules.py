@@ -285,8 +285,13 @@ class _OneRule:
 
     def _ask(self, task: TaskSeen, at: int) -> None:
         part, each = task.parts[at], self._each[at]
-        self._set(part, each, found(self._look, each, part.keep), self._look.now)
+        value, before = found(self._look, each, part.keep), part.holds
+        self._set(part, each, value, self._look.now)
         part.looked = self._look.now
+        if value.anew != part.anew:
+            part.anew = value.anew
+            if before is not None and part.holds is not before:
+                part.since, self._quiet = None, self._quiet or "hz only learned how it is; nothing happened then"
 
     def _ask_last(self, task: TaskSeen, last: list[int]) -> None:
         """Ask the slow sources only when the rule hangs on them; else what is new for them is let go by."""

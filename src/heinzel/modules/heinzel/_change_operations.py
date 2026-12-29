@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew",
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._place_undo",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._undo_button",
 ]
@@ -25,6 +26,7 @@ from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew import done_elsewhere
 from heinzel.modules.heinzel._job_operations import HEADS, Identity, owner_only
 from heinzel.modules.heinzel._job_reader import is_the_owner
+from heinzel.modules.heinzel._place_undo import remember
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._undo_button import UndoButtons
 from heinzel.services.core import _jobs_changed
@@ -94,6 +96,7 @@ def register_change_operations(module: Module) -> None:
     ) -> HeinzelChanges:
         """Take one change back; the old words, times or look count again at once."""
         owner_only(current)
+        remember(kernel)
         now = Changes(service, session_id).undo(change_id, also or [], newest=newest)
         brought_back(kernel, service, session_id, pressed=True)
         _jobs_changed.tell(kernel.settings.state_dir)
@@ -110,6 +113,7 @@ def register_change_operations(module: Module) -> None:
     ) -> HeinzelChanges:
         """Press the Undo button under an answer; refused when it says something else by now."""
         origin = owner_only(current)
+        remember(kernel)
         UndoButtons(service, session_id).press(kernel, origin, turn_id, digest)
         _jobs_changed.tell(kernel.settings.state_dir)
         return _with_the_others(Changes(service, session_id).seen(), service, session_id)

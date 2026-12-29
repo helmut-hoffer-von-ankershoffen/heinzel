@@ -24,6 +24,7 @@ from heinzel.heads.web._browser_bridge import BridgeSlots  # noqa: TC001 - get_t
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._from_elsewhere import checked_headers, goes_on, opens_a_heinzel
+from heinzel.heads.web._named_places import add_named_places
 from heinzel.heads.web._packed import PackedFiles
 from heinzel.heads.web._pictures import Pictures
 from heinzel.heads.web._place import add_place
@@ -350,6 +351,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     given = bridge_token.cookies if isinstance(bridge_token, _browser_bridge.BridgeSlots) else None
     # The secret the Mac app gave its attach also shows that it is the app that says where this Mac is (ADR 0251).
     add_place(endpoints, kernel, given.current if given is not None else lambda: None)
+    add_named_places(endpoints, kernel, given.current if given is not None else lambda: None)
     endpoints.state.chatgpt_sign_in.add_callback(app)
     agents = mcp_tokens or web.tokens_for_user()
     web.add_widget(app, endpoints, paired, kernel, sessions, agents)
