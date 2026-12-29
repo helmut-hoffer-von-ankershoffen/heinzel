@@ -13,13 +13,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel import Config, Delivery, Event, JobInactive, NothingDue, Notifications
+from heinzel import Config, Delivery, Event, JobInactive, NothingDue, NoticeKind, Notifications
 from heinzel.heads.web._attention import countdown
 from heinzel.modules import org
 from heinzel.modules.org import _countdown_shown, _reminder_reads, _reminder_worker
 from heinzel.modules.org._attention_service import countdown_enabled
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._service import _calendar_keys
+from heinzel.services.core._calendar_reminders import _names_all
 from tests.integration.web_attention_test import ACT, BOUNDARY, READ, TOKEN, World, _meeting
 
 pytestmark = pytest.mark.integration
@@ -128,6 +129,21 @@ def test_one_switch_turns_it_off_and_the_reminder_comes_as_before(day, monkeypat
     assert countdown(day.kernel) is None
     day.events = [_meeting("next", 0, 30)]
     assert day.told(-10, 0) == [(-5, START)]
+
+
+@pytest.mark.parametrize("kind", [NoticeKind.DRAFT, NoticeKind.PLUGIN])
+def test_a_notice_with_a_key_of_another_form_holds_no_reminder_up(day, kind: NoticeKind) -> None:
+    day.now = BOUNDARY - timedelta(minutes=30)
+    assert day.notices.emit_once(kind, "Ready", "Look at it.", route="/", command="hz", key="0f3a")
+    assert day.notices.deliver([notice.id for notice in day.notices.due()], Delivery.WEB)
+    day.events = [_meeting("next", 0, 30)]
+    assert day.told(-8, 0) == [(-5, START)]
+
+
+@pytest.mark.parametrize("key", ["", "0f3a", "calendar:0f3a", "ready:0f3a:b1"])
+def test_a_key_of_another_form_names_no_meeting(key: str) -> None:
+    assert not _names_all(key, "calendar:0f3a:b1")
+    assert _names_all("calendar:0f3a:a2:b1", "calendar:0f3a:b1")
 
 
 def test_a_project_cannot_switch_it_off(day, monkeypatch, tmp_path) -> None:

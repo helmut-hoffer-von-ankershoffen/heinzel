@@ -135,9 +135,9 @@ def _naming(event: Event, ids: Iterable[str], provider: str) -> str:
 
 
 def _names_all(key: str, wanted: str) -> bool:
-    """Whether the notice `key` names each meeting that `wanted`, a key of `_naming`, does."""
-    (_, start, *those), (_, its_start, *these) = key.split(":"), wanted.split(":")
-    return start == its_start and set(these) <= set(those)
+    """Whether the notice `key` names each meeting that `wanted`, a key of `_naming`, does; one of another form none."""
+    those, these = key.split(":"), wanted.split(":")
+    return those[:2] == these[:2] and set(these[2:]) <= set(those[2:])
 
 
 def _at_once(event: Event, around: Around) -> set[str]:
@@ -172,8 +172,9 @@ def _unseen(notice: Notice) -> bool:
 
 
 def _told(notifications: "Notifications", now: datetime) -> list[Notice]:
-    """The notices recorded so far, without those of a clock that was ahead and those taken back unseen."""
-    return [n for n in notifications.recent(200) if remembered(n.at, now) is not None and not _unseen(n)]
+    """The calendar's notices so far, without those of a clock that was ahead and those taken back unseen."""
+    recorded = [notice for notice in notifications.recent(200) if notice.kind is NoticeKind.CALENDAR]
+    return [notice for notice in recorded if remembered(notice.at, now) is not None and not _unseen(notice)]
 
 
 def _as_told(item: Reminder, told: list[Notice]) -> Reminder:
