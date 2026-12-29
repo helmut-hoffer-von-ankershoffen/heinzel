@@ -455,7 +455,7 @@ def test_the_rule_is_kept_in_one_form_and_shown_with_question_and_words(mac):
     kept = mac.entry().when.rule
     assert kept.when["is"] == ["angry", "neutral"]
     assert kept.said.de == (
-        "wenn ein neuer Text in “feedback.csv” für das kleine Modell auf deinem Mac „angry“ oder „neutral“ ist "
+        "wenn ein neuer Text in „feedback.csv“ für das kleine Modell auf deinem Mac „angry“ oder „neutral“ ist "
         "(gefragt: „How does the customer feel?“)"
     )
     line = (

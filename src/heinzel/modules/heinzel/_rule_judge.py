@@ -285,7 +285,10 @@ class JudgeSource(Source):
 
     @override
     def subject(self, each: Comparison, place: str, language: Language) -> str:
-        return source_of(text := _Judge.of(each).text)[1].subject(text, "", language)
+        judge = _Judge.of(each)
+        if judge.each == "new" and "file" in judge.text.spec:  # its rows are meant, not one value in it
+            return {"en": "“{}”", "de": "„{}“"}[language].format(judge.text.spec["file"])
+        return source_of(judge.text)[1].subject(judge.text, "", language)
 
     @override
     def clause(self, each: Comparison, place: str, language: Language) -> str:
