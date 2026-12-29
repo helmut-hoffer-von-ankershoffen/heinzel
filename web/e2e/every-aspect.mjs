@@ -1,5 +1,5 @@
 // Everything about a Heinzel beside its look, changed elsewhere or in its chat, is new in every window without a press, a
-// reload or a change of focus: a real hz, the page twice in one browser and once in a second one of a phone's size. And
+// reload or a change of focus: a real hz, all parts of its page in one browser and in one of a phone's size. And
 // a press in the look editor right after an answer counts; and a Heinzel deleted for good leaves them all.
 // Usage: node e2e/every-aspect.mjs LINK SESSION chromium|webkit; HZ_LOOK_PICTURES: a folder for pictures.
 import assert from "node:assert/strict";
@@ -79,14 +79,22 @@ try {
   const page = `/heinzel/${session}`;
   shown = {
     mine: await open(desk, `${page}?chat=${session}`),
-    crew: await open(desk, `${page}?inside=crew`),
+    second: await open(desk, page),
     phone: await open(small, page),
+    now: await open(desk, `${page}?inside=now`),
+    phoneNow: await open(small, `${page}?inside=now`),
+    crew: await open(desk, `${page}?inside=crew`),
   };
   const { mine } = shown;
   const main = Object.fromEntries(Object.entries(shown).map(([where, one]) => [where, one.getByRole("main")]));
   /** The same words on these pages. */
   const words = (text, ...where) => Object.fromEntries(where.map((one) => [one, main[one].getByText(text)]));
   const everywhere = Object.keys(shown);
+  /** Who it is and what it does stands in "Customize"; what it does now and its mood in "Now". */
+  const [customize, today] = [
+    ["mine", "second", "phone"],
+    ["now", "phoneNow"],
+  ];
 
   const { profile_revision: expected_revision, appearance } = await now();
   await seen("name", () => once("profile", { expected_revision, appearance, name: "Fritz" }), {
@@ -95,26 +103,26 @@ try {
   await seen(
     "role",
     () => own("set-role", { role: "Looks after the garden." }),
-    words("Looks after the garden", ...everywhere),
+    words("Looks after the garden", ...customize),
   );
   await seen(
     "job",
     () => own("save-job", { task: "Water the fern.", title: "Fern", at: ["08:00"] }),
-    words("Fern", ...everywhere),
+    words("Fern", ...customize),
   );
   await seen(
     "checklist",
     () => own("todo-change", { do: "add", what: "Trim the hedge" }),
-    words("Trim the hedge", "mine", "phone"),
+    words("Trim the hedge", ...today),
   );
   await seen("topic", () => own("topic-follow", { topic: "tulips" }), words("#tulips", "crew"));
-  await seen("tags", () => does("heinzel_change", { tags: ["hedgehog"] }), words("hedgehog", ...everywhere));
+  await seen("tags", () => does("heinzel_change", { tags: ["hedgehog"] }), words("hedgehog", ...customize));
   const mood = { says: "The rain is back, a little pity.", step: "down", why: "Rain" };
-  await seen("mood", () => does("mood_set", mood), words(mood.says, ...everywhere));
+  await seen("mood", () => does("mood_set", mood), words(mood.says, ...today));
   // Each says how it thinks behind the line about its AI.
-  for (const one of ["mine", "phone"]) await main[one].getByRole("button", { name: /thinks with/i }).click();
+  for (const one of customize) await main[one].getByRole("button", { name: /thinks with/i }).click();
   const hard = "For hard things. Takes longer, and costs more.";
-  await seen("level", () => once("set-level", { level: "high" }), words(hard, "mine", "phone"));
+  await seen("level", () => once("set-level", { level: "high" }), words(hard, ...customize));
   const { changes } = await ask(`changes?session_id=${session}`);
   assert.ok(changes.length > 3, "each of them stands in the list of changes");
 
@@ -150,8 +158,8 @@ try {
     await main.mine.getByRole("radio", { name: hat, exact: true }).first().click();
     await pause(1_000);
     assert.equal((await now()).appearance.hat, hat.toLowerCase(), `the press after “make it ${said}” counts`);
-    for (const [where, one] of Object.entries(main).slice(0, 3))
-      await one
+    for (const where of customize)
+      await main[where]
         .locator(`header svg[data-hat="${hat.toLowerCase()}"]`)
         .first()
         .waitFor({ timeout: scaled(MOST_MS) })
