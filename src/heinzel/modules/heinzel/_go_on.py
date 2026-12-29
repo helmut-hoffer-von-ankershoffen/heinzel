@@ -12,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._engine",
     "heinzel.modules.heinzel._left_turns",
@@ -29,6 +30,7 @@ from typing import TYPE_CHECKING, Final, cast
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
+from heinzel.modules.heinzel._beside import as_said
 from heinzel.modules.heinzel._data_journal import READ, STRANGER, place_in
 from heinzel.modules.heinzel._engine import WITHOUT_PICTURE, EngineCheckpoint
 from heinzel.modules.heinzel._left_turns import tools_called
@@ -57,6 +59,11 @@ _AGAIN: Final = (
 )
 GOES_ON: Final = line({"role": "system", "text": _AGAIN})
 """What a turn hears first when it is taken up."""
+
+
+def said_again(*heard: str | None) -> str:
+    """All that such a turn hears first: that it goes on, and each of these lines that the copy does not keep."""
+    return "\n".join([GOES_ON, *map(line, as_said([text for text in heard if text]))])
 
 
 @dataclass(frozen=True, slots=True)
