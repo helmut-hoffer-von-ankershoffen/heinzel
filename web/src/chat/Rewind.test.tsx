@@ -236,3 +236,20 @@ it("says under the message why hz did not go back", async () => {
   expect(await (await chat()).findByText(`${refused}.`)).toHaveAttribute("role", "alert");
   expect((await chat()).getByText("Answer 1")).toBeVisible();
 });
+
+it("shows a message that has no id yet", async () => {
+  mockApi({
+    ...base,
+    "/api/heinzel/sessions": {
+      sessions: [{ session_id: helmi, name: "Helmi", state: "awake", last_seq: 1, updated_at: day(1) }],
+    },
+    "/api/heinzel/session": {
+      session_id: helmi,
+      heinzel_id: helmi,
+      name: "Helmi",
+      messages: [{ seq: 1, role: "assistant", text: "Good morning", at: day(1) }],
+    },
+  });
+  renderAt("/doctor");
+  expect(await (await chat()).findByText("Good morning")).toBeVisible();
+});

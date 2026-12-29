@@ -448,7 +448,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
               <MessageState kind="queued" />
             ) : null;
             const asks = rewind.asks?.id === message.id ? rewind.asks : null;
-            const said = rewind.said?.id === message.id ? rewind.said.text : null;
+            const said = rewind.said && rewind.said.id === message.id ? rewind.said.text : null;
             const shared = own && sharedItem(message) !== null;
             const changes =
               message.id === asked?.id &&
