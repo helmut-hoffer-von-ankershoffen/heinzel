@@ -2,12 +2,14 @@
 
 Each connected workspace tells its facts when it is asked who is there, on the round that exists. It tells of itself
 alone: no answer has a word about a third one. Of this list a Heinzel hears lines among what it senses, and it has one
-tool that reads all of it. Only a turn that its own person began hears it, or one that it woke for itself.
+tool that reads all of it. Only a turn that its own person began here hears it, a run of a job, or one that it woke for
+itself.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._this_workspace",
     "heinzel.modules.heinzel._turn_talk",
 ]
@@ -21,6 +23,7 @@ from pydantic import JsonValue
 
 from heinzel import __version__
 from heinzel.modules.heinzel._between_store import Connection, Store
+from heinzel.modules.heinzel._came_through import came_through
 from heinzel.modules.heinzel._this_workspace import same_name
 from heinzel.modules.heinzel._turn_talk import moment_said
 from heinzel.modules.heinzel._workspace_facts import (
@@ -113,7 +116,7 @@ class KnownFacts:
                     there=each.joined and each.there and fresh,
                     heard=None if each.heard is None else datetime.fromtimestamp(each.heard, UTC),
                     unheard=kept.unheard if kept is not None and each.joined and fresh else "",
-                    facts=self.of(each),
+                    facts=self.of(each) if each.joined else WorkspaceFacts(at=None, tells=False),
                 )
             )
         return found
@@ -146,11 +149,12 @@ def _known(kernel: "Kernel | None") -> KnownFacts | None:
 def facts_now(kernel: "Kernel", name: str) -> WorkspaceNow | None:
     """How the workspace `name` is now, for a rule that compares it; None when no such workspace is known.
 
-    Of one that is not there, or not connected yet, only that is known: every fact is empty, for an old one is not now.
+    Of one that is not there, not connected yet or not asked anew, only that is known: every fact is empty, for an old
+    one is not now.
     """
     known = _known(kernel)
     one = known.one(name) if known is not None else None
-    if one is None or one.here or (one.there and one.state == "joined"):
+    if one is None or one.here or (one.there and one.state == "joined" and not one.is_old):
         return one
     return one.model_copy(update={"facts": WorkspaceFacts(at=None, tells=False)})
 
@@ -178,10 +182,12 @@ def all_told(kernel: "Kernel | None") -> dict[str, JsonValue]:
     entries = list[JsonValue]()
     for each in everyone[:_MOST]:
         facts = each.facts.model_dump(mode="json", exclude_none=True, exclude={"at", "tells"})
-        if not each.there:  # whoever sleeps is not busy, and nobody works there
+        is_past = not each.there or each.is_old
+        if is_past:  # whoever sleeps is not busy, and nobody works there
             facts.pop("at_work", None)
-            facts["troubles"] = [trouble for trouble in facts.pop("troubles", []) if trouble != "busy"]
-        when = {"as_it_was": moment_said(each.facts.at)} if each.facts.at and not each.here and not each.there else {}
+            if "troubles" in facts:  # left out they are not known; empty would say that all is fine
+                facts["troubles"] = [trouble for trouble in facts["troubles"] if trouble != "busy"]
+        when = {"as_it_was": moment_said(each.facts.at)} if each.facts.at and is_past else {}
         heard = {"last_heard": moment_said(each.heard)} if each.heard else {}
         entries.append({"name": each.name, "in_short": line_of(each), **heard, **when, **facts})
     left = {"left_out": len(everyone) - _MOST} if len(everyone) > _MOST else {}
@@ -202,11 +208,14 @@ def tool(kernel: "Kernel | None", *, hears: bool = True) -> list[dict[str, JsonV
 
 
 def is_its_persons(events: "Iterable[SessionEvent]", message: str) -> bool:
-    """Whether the message with this key was written by the person here: no agent, and nobody in a chat elsewhere."""
+    """Whether the message with this key was written by the person here: the one place that says who hears of them.
+
+    No agent wrote it, and it did not come through a connection: that workspace would learn of the third ones.
+    """
     from heinzel.modules.heinzel._crew_tools import own_words  # noqa: PLC0415 - it needs this file
 
     accepted = [each for each in events if each.kind == "message.accepted" and each.key == message]
-    return bool(accepted and own_words(accepted[-1], "theirs"))
+    return bool(accepted and own_words(accepted[-1], "theirs") and not came_through(accepted[-1]))
 
 
 def news_of(told: Mapping[str, Any], known: Mapping[str, Any]) -> dict[str, Any]:

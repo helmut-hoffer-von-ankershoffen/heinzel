@@ -189,7 +189,7 @@ function Joined({
           ? t("workspaces.has", { heinzels: one.heinzels, notes: one.notes })
           : t("workspaces.hasOnly")}
       </p>
-      {one.facts && <HowItIs facts={one.facts} there={one.there} />}
+      {one.facts && <HowItIs facts={one.facts} there={one.there} heard={one.heard} />}
       {one.waiting > 0 && (
         <p>{one.waiting === 1 ? t("workspaces.waitsOne") : t("workspaces.waits", { count: one.waiting })}</p>
       )}

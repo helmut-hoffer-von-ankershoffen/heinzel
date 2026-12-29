@@ -20,7 +20,7 @@ not answer? A Heinzel knew the names of the Heinzels elsewhere
 - What a Heinzel says is true: not there is not broken, and what isn't known is said to be unknown.
 - No new way between the Macs, no more traffic, and nothing that says who or where somebody is.
 - What another computer sends is never an instruction.
-- A person with one workspace pays nothing for it.
+- A person with one workspace pays one sentence for it, no tool and no line.
 
 ## Considered Options
 
@@ -39,22 +39,29 @@ Chosen option: **typed facts on the existing round**, because each workspace alr
 2. **The way.** They stand in the answer to `who`, signed as before, once both sides said yes. A workspace tells of
    itself alone, so nobody learns of a third one. One that gets only what is handed over hears no number of Heinzels.
 3. **Data, not words.** Each fact is a number, a version or a word of a closed list, checked alone; anything else is
-   dropped, and the connection goes on. Names reach a Heinzel as letters and digits, four words and 40 characters at
-   most.
+   dropped, and the connection goes on. A trouble this hz does not know is not called "fine". Names reach a Heinzel as
+   letters, digits, apostrophes, hyphens and underscores, four words and 40 characters at most; what stands between
+   hyphens or underscores counts as a word.
 4. **There or not.** A workspace is there if it was heard in the last three minutes. Otherwise it is "not there now,
    so asleep, off or out of reach", with the time it was last heard and what it said then. An hz from before
-   0.9.99rc94 "says no more"; the connection works with it both ways.
+   0.9.99rc94 "says no more"; the connection works with it both ways. One that has not been asked yet, such as every
+   connection right after the update, is not called older: its version is not known. One that woke and spoke before it
+   was asked is there, and its facts are told with the time they are from. Once it cut the connection, no fact is told.
 5. **Versions** are compared as versions: rc92 before rc93, both before the final one. Whether a newer hz is out comes
    only from the look for updates that hz makes anyway.
 6. **A Heinzel hears** one line for each workspace among what it senses, again only when it changes. With more than
    five others the lines sum up and name at most five that differ. The tool `workspace_list` tells the rest. Both are
-   there only while a workspace is connected.
+   there only while a workspace is connected. A run of a job has the tool too, without the lines, so that "tell me each
+   morning whether my Macs are up to date" works.
 7. **Only the person's own Heinzels, for the person.** The lines and the tool are left out of a turn that an agent, a
-   message of another Heinzel or a passed-on text began, and of tasks from outside and helpers. A Heinzel that woke
-   itself by its own schedule has them.
-8. **Not connected is not known.** The Heinzel says so, and where to connect: Settings, Workspaces. The paired apps
-   ([0243](0243-a-chat-with-a-heinzel-on-another-own-computer-is-carried-through-the-connection.md)) are not used as a
-   list: they name devices, not workspaces, and can't vouch for one. hz has no iCloud list of workspaces, and this
+   message of another Heinzel or a passed-on text began, and of tasks from outside and helpers. So they are of a message
+   that came through a connection
+   ([0243](0243-a-chat-with-a-heinzel-on-another-own-computer-is-carried-through-the-connection.md)): that workspace
+   would learn of third ones. One function, `is_its_persons`, decides it for the lines, `workspace_list` and
+   `heinzel_read`. A Heinzel that woke itself by its own schedule has both.
+8. **Not connected is not known.** The Heinzel says so, and where to connect: Settings, Workspaces. One sentence in what
+   every chat hears says it, so that a person with a single workspace gets this answer too. The paired apps are not
+   used as a list: they name devices, not workspaces, and can't vouch for one. hz has no iCloud list of workspaces, and this
    makes none.
 9. **Rules** ask `facts_now(kernel, name)`: the facts as they are now, or that they are not known. Old facts never
    count as now.
@@ -71,6 +78,7 @@ The page Settings, Workspaces shows the same facts from the same function.
 ### Confirmation
 
 `tests/unit/modules/heinzel_all_workspaces_test.py` (versions both ways, an older hz, one asleep, rubbish, a name with
-an order in it, three that learn nothing of each other, one workspace alone, who hears it, rules),
+an order in it, one never asked, one that woke, three that learn nothing of each other, also through a chat that is
+open elsewhere, one workspace alone, a run of a job, who hears it, rules),
 `tests/integration/web_between_test.py` (two real servers) and `web/src/workspaces/WorkspacesSettings.test.tsx` (the
 page).

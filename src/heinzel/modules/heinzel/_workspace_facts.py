@@ -49,7 +49,8 @@ _IN_WORDS: Final[dict[str, str]] = {
     "battery-low": "on battery and low",
     "service-off": "background service not running",
 }
-_NAME_WORDS: Final = 4
+_NAME_WORDS: Final = re.compile(r"(?:[\W_]*[^\W_]+(?:['\u2019][^\W_]{1,2})?){1,4}")
+"""Four words at most. What stands between hyphens or underscores is a word too, else a sentence fits into one."""
 _NAME: Final = 40
 
 
@@ -102,7 +103,8 @@ def read_facts(said: JsonValue) -> Facts | None:
     for name in Facts.model_fields:
         value = said.get(name)
         if name == "troubles" and isinstance(value, list):
-            value = [each for each in _TROUBLES if each in value[:20]]
+            known: list[JsonValue] = [each for each in _TROUBLES if each in value[:20]]
+            value = known if known or not value else None  # a trouble of a later hz is not "all is fine"
         with suppress(ValidationError):
             if value is not None:
                 found[name] = getattr(Facts.model_validate({name: value}), name)
@@ -144,6 +146,14 @@ class WorkspaceNow(BaseModel):
     unheard: Unheard = ""
     facts: WorkspaceFacts
 
+    @property
+    def is_old(self) -> bool:
+        """Whether it is there, but told its facts well before it was heard last: it woke and was not asked yet."""
+        told, heard = self.facts.at, self.heard
+        if not self.there or told is None or heard is None:
+            return False
+        return (heard - told).total_seconds() > FRESH
+
 
 def beside(theirs: str, ours: str) -> tuple[Compared | None, int | None]:
     """A version beside another one: rc92 is before rc93, and both before the final one."""
@@ -175,8 +185,9 @@ def only_names(names: Iterable[str]) -> list[str]:
     """Each as a name alone, four words at most, and no two the same: there is no room for an order in it."""
     said = list[str]()
     for each in names:
-        words = re.sub(r"[^\w' \u2019()-]", " ", each).split()[:_NAME_WORDS]
-        name = again = " ".join(words)[:_NAME].strip() or "a workspace"
+        plain = " ".join(re.sub(r"[^\w' \u2019-]", " ", each).split())
+        words = _NAME_WORDS.match(plain)
+        name = again = (words[0] if words else "")[:_NAME].strip(" -_") or "a workspace"
         number = 2
         while again.casefold() in {one.casefold() for one in said}:
             again, number = f"{name} {number}", number + 1
@@ -186,7 +197,8 @@ def only_names(names: Iterable[str]) -> list[str]:
 
 def _version_words(facts: WorkspaceFacts) -> str:
     if facts.runs is None:
-        return "version not known" if facts.tells else f"older than {FIRST}, says no more"
+        silent = facts.at is not None and not facts.tells  # one that was never asked is not older for it
+        return f"older than {FIRST}, says no more" if silent else "version not known"
     if facts.compared in {None, "same"}:
         return f"{facts.runs}, the same as this one" if facts.compared else facts.runs
     count = "" if facts.steps is None else "one " if facts.steps == 1 else f"{facts.steps} "
@@ -228,10 +240,14 @@ def line_of(one: WorkspaceNow) -> str:
         why = "refuses to say more" if one.unheard == "refuses" else "it can't be read here, one needs an update"
         return f"{one.name}: answers, but {why}"
     more = [each for each in (_says_no_more(facts),) if each]
-    if one.there:
+    if one.there and not one.is_old:
         return f"{one.name}: there, " + ", ".join([_version_words(facts), *more, *fine, *does])
+    was = [each for each in does if each != "busy"]  # nobody knows whether it still is
+    if one.there:
+        before = ", ".join([_version_words(facts), *more, *fine, *was])
+        asked = moment_said(facts.at) if facts.at else ""
+        return f"{one.name}: there, not asked anew yet; as of {asked}: {before}"
     heard = f"last heard {moment_said(one.heard)}" if one.heard else "never heard yet"
-    was = [each for each in does if each != "busy"]  # whoever sleeps is not
     then = f"then {', '.join([_version_words(facts), *was])}" if facts.at else "nothing more is known"
     return f"{one.name}: not there now, so asleep, off or out of reach; {heard}, {then}"
 
@@ -253,7 +269,12 @@ def lines_of(known: Sequence[WorkspaceNow]) -> list[str]:
 
 
 def _is_well(one: WorkspaceNow) -> bool:
-    return one.there and one.facts.compared == "same" and not [each for each in _does(one.facts) if each != "busy"]
+    return (
+        one.there
+        and not one.is_old
+        and one.facts.compared == "same"
+        and not [each for each in _does(one.facts) if each != "busy"]
+    )
 
 
 def differ(now: Sequence[str], before: object) -> bool:

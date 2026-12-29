@@ -244,6 +244,22 @@ it("says what is not well, and how old it is when the other one is not there", a
   expect(birch.getByText(/^As it was/)).toBeInTheDocument();
 });
 
+it("calls one that was never asked not older, and says nothing of it", async () => {
+  const never: WorkspaceFacts = { at: null, tells: false };
+  open({ ...larch, connections: [{ ...other, there: false, facts: never }] });
+  const birch = within(await screen.findByRole("article", { name: "birch" }));
+  expect(birch.queryByText("Version")).not.toBeInTheDocument();
+  expect(birch.queryByText(/Older than/)).not.toBeInTheDocument();
+});
+
+it("says how old the facts are of one that is back and was not asked yet", async () => {
+  const before: WorkspaceFacts = { ...facts, at: "2026-12-26T05:00:00Z", troubles: ["disk-low", "busy"] };
+  open({ ...larch, connections: [{ ...other, facts: before }] });
+  const birch = within(await screen.findByRole("article", { name: "birch" }));
+  expect(birch.getByText(/^As it was/)).toBeInTheDocument();
+  expect(row(birch, "How it does")).toHaveTextContent(/^Low on disk$/);
+});
+
 it.each<[Partial<WorkspaceFacts>, string]>([
   [{ compared: "same", steps: null }, "0.9.99rc94, the same as here"],
   [{ compared: "behind", steps: 3 }, "0.9.99rc94, 3 behind the one here"],

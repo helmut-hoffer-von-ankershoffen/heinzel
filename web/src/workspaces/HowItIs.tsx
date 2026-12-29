@@ -14,7 +14,8 @@ const TROUBLE = {
 
 function version(facts: WorkspaceFacts, isHere: boolean) {
   const { runs, compared, steps } = facts;
-  if (!runs) return facts.tells ? null : t("workspaces.older");
+  // One that was never asked is not older for it: nothing is known yet.
+  if (!runs) return facts.tells || !facts.at ? null : t("workspaces.older");
   if (isHere || !compared) return runs;
   if (compared === "same") return t("workspaces.versionSame", { version: runs });
   if (!steps) return t(compared === "behind" ? "workspaces.behind" : "workspaces.ahead", { version: runs });
@@ -30,17 +31,23 @@ function update(facts: WorkspaceFacts) {
   return null;
 }
 
-/** `there`: whether it is there now; else the facts are as old as they say. */
+/** Longer than this after its facts it was heard again, but not asked yet (`FRESH` in `_workspace_facts.py`). */
+const FRESH = 180_000;
+
+/** `there`: whether it is there now, `heard`: when it last was; the facts may be older, and then say so. */
 export function HowItIs({
   facts,
   isHere = false,
   there = true,
-}: Readonly<{ facts: WorkspaceFacts; isHere?: boolean; there?: boolean }>) {
+  heard = null,
+}: Readonly<{ facts: WorkspaceFacts; isHere?: boolean; there?: boolean; heard?: string | null }>) {
+  const isOld = Boolean(facts.at && heard && Date.parse(heard) - Date.parse(facts.at) > FRESH);
+  const isNow = there && !isOld;
   const memory = facts.memory_gb ? t("workspaces.memory", { count: facts.memory_gb }) : null;
   const system = facts.system ? [facts.system, facts.system_version].filter(Boolean).join(" ") : null;
-  // Whoever sleeps is not busy.
+  // Whoever sleeps is not busy, and of old facts nobody knows.
   const does = facts.troubles
-    ?.filter((each) => there || each !== "busy")
+    ?.filter((each) => isNow || each !== "busy")
     .map((each) => t(TROUBLE[each]))
     .join(", ");
   const rows: [string, string | null | undefined][] = [
@@ -61,7 +68,7 @@ export function HowItIs({
           </div>
         ))}
       </dl>
-      {!there && facts.at && (
+      {!isNow && facts.at && (
         <p className="text-muted-foreground">{t("workspaces.asOf", { when: format.dateTime(facts.at) })}</p>
       )}
     </>

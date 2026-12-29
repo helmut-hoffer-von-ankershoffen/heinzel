@@ -266,7 +266,7 @@ class Things:
         every later turn, so that the talk before a question is always the same.
         """
         beside = as_said(self._beside(entries))
-        entries = apart(entries if self._is_theirs else without_them(entries, BESIDE, SENSED))
+        entries = apart(entries if self.is_theirs else without_them(entries, BESIDE, SENSED))
         talk = [*entries, current | {"things": self._ids} if self._ids else current]
         with_files = [number for number, each in enumerate(talk) if each.get("things")]
         if not self.here and not with_files:
@@ -286,8 +286,8 @@ class Things:
         return talk_for(model, [*front, *before], [*said[-1], *beside], at, notes)
 
     @property
-    def _is_theirs(self) -> bool:
-        """Whether the person wrote this message themselves: nobody else hears of their other workspaces."""
+    def is_theirs(self) -> bool:
+        """Whether the person wrote this message here themselves: nobody else hears of their other workspaces."""
         return is_its_persons(self._events, self._message)
 
     def _beside(self, entries: Sequence[dict[str, Any]]) -> list[str]:

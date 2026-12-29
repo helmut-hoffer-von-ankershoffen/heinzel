@@ -11,7 +11,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_tools",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_tools",
-    "heinzel.modules.heinzel._workspace_known",
 ]
 
 import json
@@ -28,9 +27,6 @@ from heinzel.modules.heinzel._note_tools import NOT_IN_A_RUN, or_none
 from heinzel.modules.heinzel._skill_tools import RunSkillTools
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
-from heinzel.modules.heinzel._workspace_known import TOOL as WORKSPACES
-from heinzel.modules.heinzel._workspace_known import all_told, is_connected
-from heinzel.modules.heinzel._workspace_known import tool as workspace_tool
 
 _LOOKS: Final = frozenset({"heinzel_list", "heinzel_read"})
 
@@ -63,21 +59,18 @@ class OwnRunTools(RunSkillTools):
     @override
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
-        more = {WORKSPACES} if is_connected(self._kernel) else frozenset[str]()
-        return super().names | _LOOKS | more | ({TODO} if self._todo is not None else frozenset[str]())
+        return super().names | _LOOKS | ({TODO} if self._todo is not None else frozenset[str]())
 
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
         todo = [self._todo.schema()] if self._todo is not None else []
-        return [*super().schemas(), *looking(), *todo, *workspace_tool(self._kernel)]
+        return [*super().schemas(), *looking(), *todo]
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
         if name == TODO and self._todo is not None:
             return self._todo.do(arguments)
-        if name == WORKSPACES:
-            return json.dumps(all_told(self._kernel), ensure_ascii=False)
         if name not in _LOOKS:
             return super()._do(name, arguments)
         crew = Crew(self._journal, self._session, hears_all=False)

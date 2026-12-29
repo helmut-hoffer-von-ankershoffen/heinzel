@@ -234,7 +234,7 @@ class CrewTools(NoteTools):
 
     def _workspaces(self) -> list[dict[str, JsonValue]]:
         """The tool that tells of all workspaces: only for the person themselves, and once there are others."""
-        return workspace_tool(self._kernel, hears=bool(self._message.strip()))
+        return workspace_tool(self._kernel, hears=self._things.is_theirs)
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
@@ -305,7 +305,7 @@ class CrewTools(NoteTools):
             more.pop(known, None)
         senses = sensed(self._journal.crud, self._session, one.events)
         senses.pop(WORKSPACES_SENSED, None)
-        places = {"workspaces": all_told(self._kernel)} if self._message.strip() else {}
+        places = {"workspaces": all_told(self._kernel)} if self._things.is_theirs else {}
         return json.dumps(heard.said | more | {"what_you_sense": senses} | places, ensure_ascii=False)
 
     def _marked(self, heard: Heard) -> str:

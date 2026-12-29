@@ -17,8 +17,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_shelf",
+    "heinzel.modules.heinzel._workspace_known",
 ]
 
+import json
 import logging
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, override
@@ -36,6 +38,9 @@ from heinzel.modules.heinzel._said_language import language_of
 from heinzel.modules.heinzel._skill_ask import ask_for_skill
 from heinzel.modules.heinzel._skill_kit import OPEN, RETIRE, WRITE, SkillKit, Turn, schemas, wants
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
+from heinzel.modules.heinzel._workspace_known import TOOL as WORKSPACES
+from heinzel.modules.heinzel._workspace_known import all_told
+from heinzel.modules.heinzel._workspace_known import tool as workspace_tool
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 from heinzel.spec._skill_declarations import Skills
@@ -321,16 +326,20 @@ class RunSkillTools(RunNoteTools):
     @property
     @override
     def names(self) -> frozenset[str]:
-        """The tools this run has."""
-        return super().names | (_IN_A_RUN if self._skills is not None else frozenset[str]())
+        """The tools this run has; its person set the job up, so it may tell them of their workspaces (ADR 0265)."""
+        more = {str(each["name"]) for each in workspace_tool(self._kernel)}
+        return super().names | more | (_IN_A_RUN if self._skills is not None else frozenset[str]())
 
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
-        return [*super().schemas(), *(schemas(run=True) if self._skills is not None else [])]
+        skills = schemas(run=True) if self._skills is not None else []
+        return [*super().schemas(), *skills, *workspace_tool(self._kernel)]
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
+        if name == WORKSPACES:
+            return json.dumps(all_told(self._kernel), ensure_ascii=False)
         if self._skills is not None and name in _IN_A_RUN:
             return self._skills.do(name, arguments)
         if self._skills is not None and name in _NAME_ONE:
