@@ -75,17 +75,13 @@ const asked = (letter, rest = {}) => ({
   problem: null,
   ...rest,
 });
-const runsOn = (model, title, effort = null) => ({
-  model,
-  title,
-  effort,
-  effort_title: effort && effort[0].toUpperCase() + effort.slice(1),
-});
-const offered = (model, title, line) => ({
+const EFFORTS = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+const runsOn = (model, title, effort = null) => ({ model, title, effort, effort_title: effort && EFFORTS[effort] });
+const offered = (model, title, line, efforts = Object.keys(EFFORTS)) => ({
   model,
   title,
   line,
-  efforts: ["low", "medium", "high"].map((effort) => ({ effort, title: runsOn(model, title, effort).effort_title })),
+  efforts: efforts.map((effort) => ({ effort, title: EFFORTS[effort] })),
   usual_effort: "medium",
   usable: true,
   why_not: "",
@@ -98,7 +94,11 @@ function jobModel(query) {
     models: [
       offered("opus", "Opus 5.6", "For hard work that needs care."),
       offered("sonnet", "Sonnet 5.6", "For everyday work: a good answer in good time."),
-      offered("haiku", "Haiku 5.5", "Fast, and costs the least. Good for short questions and reminders."),
+      offered("haiku", "Haiku 5.5", "Fast, and costs the least. Good for short questions and reminders.", [
+        "low",
+        "medium",
+        "high",
+      ]),
     ],
     simple: [
       { thinking: null, runs_on: now },
@@ -846,6 +846,16 @@ async function ranOn(options) {
     await card.getByText(words).waitFor();
   }
   await sound("open");
+  await press(card.getByText("Short name, and what it runs on"));
+  await card.getByRole("combobox", { name: "What it runs on" }).selectOption("named");
+  await press(card.getByRole("radio", { name: /^Sonnet 5\.6/ }));
+  const efforts = card.getByRole("radiogroup", { name: "Effort" });
+  await efforts.getByRole("radio", { name: "Extra high" }).waitFor();
+  const cut = await efforts
+    .locator("button > span")
+    .evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent));
+  assert.deepEqual(cut, [], `every effort is there to read at ${options.width}`);
+  await sound("efforts", efforts);
   assert.deepEqual(errors, []);
   await context.close();
   await chosenBefore(options);
