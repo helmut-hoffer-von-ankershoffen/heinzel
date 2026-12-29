@@ -2,14 +2,14 @@
 // cases it is made for: a private life, a team at work, and a watch over a project. The real page with local API fakes,
 // in Chromium and WebKit on a phone (with taps) and a desk, light and dark, with axe on every state. HZ_JOBS_PICTURES: a
 // folder for pictures; HZ_JOBS_ONLY: one engine and width, such as `chromium-390`; HZ_JOBS_WALK: one walk, such as
-// `created`.
+// `created`. Where it stands goes to stderr, with the seconds since the start: a walk that is cut off says so itself.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
+import { builtPage } from "./built-page.mjs";
 import { pageRests } from "./page-rests.mjs";
 import { scaled } from "./timing.mjs";
-import { journeyServer } from "./vite-server.mjs";
 
 const require = createRequire(import.meta.url);
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
@@ -17,6 +17,8 @@ const pictures = process.env.HZ_JOBS_PICTURES;
 const only = process.env.HZ_JOBS_ONLY;
 const walked = process.env.HZ_JOBS_WALK;
 if (pictures) mkdirSync(pictures, { recursive: true });
+const began = Date.now();
+const note = (step) => console.error(`${((Date.now() - began) / 1000).toFixed(1).padStart(6)} s  ${step}`);
 const pip = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const digest = (letter) => letter.repeat(64);
 
@@ -566,6 +568,8 @@ const pressed = (part) => part.getByRole("button").or(part.locator("select"));
 
 async function opened(browser, { width, mode, engine, view, name = view, hz }) {
   const phone = width < 700;
+  const where = `${engine} ${width} ${mode} ${name}`;
+  note(`${where}: opens`);
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
     timezoneId: "America/New_York", // the person reads elsewhere: the job's times stay the workspace's
@@ -590,21 +594,24 @@ async function opened(browser, { width, mode, engine, view, name = view, hz }) {
   );
   await page.goto(`${base}/e2e/heinzel-jobs.html?mode=${mode}&view=${view}&heinzel=${pip}`);
   await pageRests(page);
+  note(`${where}: stands`);
   const press = (target) => (phone ? target.tap() : target.click());
   let shot = 0;
   /** Every state is checked as it stands: names, contrast, nothing wider than the screen, targets for a finger. */
   const sound = async (state, part) => {
     const target = part ?? page.locator("body");
+    note(`${where}: ${state}`);
     await target.scrollIntoViewIfNeeded();
     // What turns while something runs never ends, so only what does end is waited for.
-    await page.evaluate(() =>
-      Promise.all(
-        document
-          .getAnimations()
-          .filter((one) => one.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY)
-          .map((one) => one.finished.catch(() => null)),
-      ),
+    // Asked again and again, within the limit of every wait: the promise of one that stands still never answers.
+    const ends = await page.evaluateHandle(() =>
+      document.getAnimations().filter((one) => one.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY),
     );
+    await page.waitForFunction(
+      (all) => all.every((one) => !one.pending && ["finished", "idle"].includes(one.playState)),
+      ends,
+    );
+    await ends.dispose();
     shot += 1;
     if (pictures) {
       const file = `${String(shot).padStart(2, "0")}-${name}-${state}-${engine}-${width}-${mode}.png`;
@@ -1826,64 +1833,69 @@ async function undo(options) {
 const modes = (engine, width) =>
   pictures || only ? ["light", "dark"] : [(engine === "chromium") === (width === 390) ? "light" : "dark"];
 
-const server = await journeyServer("heinzel-jobs");
-await server.listen();
-const address = server.httpServer.address();
-assert(address && typeof address !== "string");
-const base = `http://127.0.0.1:${address.port}`;
-const outcomes = [];
-try {
-  for (const [engine, launcher] of [
-    ["chromium", chromium],
-    ["webkit", webkit],
-  ]) {
-    const widths = [390, 1280].filter((width) => !only || only === `${engine}-${width}`);
-    if (widths.length === 0) continue;
-    const browser = await launcher.launch();
-    try {
-      for (const width of widths)
-        for (const mode of modes(engine, width)) {
-          const options = { browser, engine, width, mode };
-          try {
-            for (const walk of [
-              first,
-              created,
-              otherAi,
-              report,
-              reports,
-              day,
-              held,
-              watch,
-              folder,
-              ranOn,
-              place,
-              today,
-              change,
-              fixed,
-              other,
-              role,
-              undo,
-              chat,
-              meet,
-            ])
-              if (!walked || walk.name === walked) await walk(options);
-          } catch (error) {
-            // What stood on the screen says more than the line that waited.
-            const page = browser.contexts().at(-1)?.pages().at(-1);
-            const stood = await page?.evaluate(
-              () => (document.querySelector("dialog[open]") ?? document.body).textContent,
-            );
-            console.error(`${engine} ${width} ${mode} stood at: ${stood}`);
-            if (pictures) await page?.screenshot({ path: `${pictures}/failed-${engine}-${width}-${mode}.png` });
-            throw error;
-          }
-          outcomes.push({ browser: engine, width, mode });
+const WALKS = [
+  first,
+  created,
+  otherAi,
+  report,
+  reports,
+  day,
+  held,
+  watch,
+  folder,
+  ranOn,
+  place,
+  today,
+  change,
+  fixed,
+  other,
+  role,
+  undo,
+  chat,
+  meet,
+];
+
+/** Every width and mode of one engine; the first fault ends it. */
+async function inEngine(engine, launcher) {
+  const outcomes = [];
+  const widths = [390, 1280].filter((width) => !only || only === `${engine}-${width}`);
+  if (widths.length === 0) return outcomes;
+  const browser = await launcher.launch();
+  try {
+    for (const width of widths)
+      for (const mode of modes(engine, width)) {
+        const options = { browser, engine, width, mode };
+        try {
+          for (const walk of WALKS) if (!walked || walk.name === walked) await walk(options);
+        } catch (error) {
+          // Told first, for a page that hangs does not answer what stands on it.
+          note(`${engine} ${width} ${mode} failed: ${error.stack}`);
+          // What stood on the screen says more than the line that waited.
+          const page = browser.contexts().at(-1)?.pages().at(-1);
+          const stood = await page?.evaluate(
+            () => (document.querySelector("dialog[open]") ?? document.body).textContent,
+          );
+          console.error(`${engine} ${width} ${mode} stood at: ${stood}`);
+          if (pictures) await page?.screenshot({ path: `${pictures}/failed-${engine}-${width}-${mode}.png` });
+          throw error;
         }
-    } finally {
-      await browser.close();
-    }
+        outcomes.push({ browser: engine, width, mode });
+      }
+  } finally {
+    note(`${engine}: closes`);
+    await browser.close();
   }
-  console.log(JSON.stringify(outcomes));
+  return outcomes;
+}
+
+const { base, close } = await builtPage("heinzel-jobs");
+note("the page is built");
+try {
+  // Side by side: a walk mostly waits for its page, and each engine has a browser, pages and answers of its own.
+  const ended = await Promise.allSettled([inEngine("chromium", chromium), inEngine("webkit", webkit)]);
+  const fault = ended.find((one) => one.status === "rejected");
+  if (fault) throw fault.reason;
+  console.log(JSON.stringify(ended.flatMap((one) => one.value)));
 } finally {
-  await server.close();
+  await close();
 }
