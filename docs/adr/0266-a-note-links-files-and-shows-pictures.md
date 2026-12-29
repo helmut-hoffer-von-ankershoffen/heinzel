@@ -49,7 +49,7 @@ Chosen option: **a link**, because there is one file and one place that says who
    second way for files into the folder.
 7. In lists, the net, the page of a Heinzel and what was noted, a file is only its name.
 8. **What is not there says how it is**: renamed (the new name is followed if the content is the same), deleted (with
-   “Bring back”), gone for good, never there, several of that name, only in iCloud, or on another Mac. hz looks for a
+   “Bring back”), no longer there and not to be brought back by hz, never there, several of that name, only in iCloud, or on another Mac. hz looks for a
    file as it is at that moment. It looks for 200 files of a note at most. The list of changes of
    [0224](0224-a-heinzel-runs-commands-behind-a-fence.md) knows what became of a file; a link to a file that is
    not in it yet makes hz look once, when a Heinzel writes the note or its page is shown.

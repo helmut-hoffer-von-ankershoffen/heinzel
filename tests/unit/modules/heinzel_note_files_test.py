@@ -11,7 +11,7 @@ import pytest
 from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel import _thing_folder
+from heinzel.modules.heinzel import _space_record, _thing_folder
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_file_links import as_typed, file_links, way_to_file, without_files
@@ -217,6 +217,30 @@ def test_a_file_of_a_renamed_folder_is_followed_however_many_are_in_it(through, 
     assert [(each.how, each.path) for each in seen] == [("here", "Porto/Offer.txt"), ("here", "Porto/299.txt")]
 
 
+def test_many_files_of_the_same_size_are_each_read_once_for_a_note(through, book, files, record, monkeypatch):
+    for at in range(20):
+        (files / f"Trip/{at}.txt").write_text(f"{at:9}")
+    record.look()
+    note = book.make(HELMI, "Bo", " ".join(f"[[Trip/{at}.txt]]" for at in range(20))).note
+    (files / "Trip").rename(files / "Porto")
+    opened, kept = [], SpaceRecord._kept
+    monkeypatch.setattr(SpaceRecord, "_kept", lambda own, copy: opened.append(copy) or kept(own, copy))
+    assert [each.path for each in through("note", note=note).files] == [f"Porto/{at}.txt" for at in range(20)]
+    copies = [copy for copy in opened if copy]
+    assert len(copies) == len(set(copies)) == 40
+
+
+def test_a_renamed_file_too_large_for_a_copy_is_not_called_deleted(through, book, files, monkeypatch):
+    monkeypatch.setattr(_space_record, "LARGE", 10)
+    note = book.make(HELMI, "Bo", "[[Trip/Offer.txt]]").note
+    assert one(through, note).how == "here"
+    (files / "Trip/Offer.txt").rename(files / "Offer of May.txt")
+    seen = one(through, note)
+    assert (seen.how, seen.path, seen.back) == ("gone", "Trip/Offer.txt", None)
+    said = type(seen).model_fields["how"].description
+    assert "`gone`: no longer there, and hz can't bring it back" in said
+
+
 @pytest.mark.parametrize("by", ["page", "heinzel"])
 @pytest.mark.parametrize("before", ["never looked", "looked before it came"])
 def test_a_link_is_enough_for_hz_to_know_a_file_somebody_put_there(through, book, files, by, before):
@@ -256,6 +280,18 @@ def test_a_deleted_file_can_come_back_until_its_copy_is_gone(through, book, file
     with record._list() as db:
         db.execute("UPDATE changes SET copy = NULL")
     assert (one(through, note).how, one(through, note).back) == ("gone", None)
+
+
+def test_the_only_file_there_was_can_come_back_however_often_one_looks(through, book, files):
+    (files / "Photo.jpg").unlink()
+    note = book.make(HELMI, "Bo", "[[Trip/Offer.txt]]").note
+    assert one(through, note).how == "here"
+    (files / "Trip/Offer.txt").unlink()
+    first, second = one(through, note), one(through, note)
+    assert (first.how, second.how) == ("deleted", "deleted")
+    assert first.back == second.back is not None
+    through("space-restore", number=second.back)
+    assert one(through, note).how == "here"
 
 
 def test_a_file_nobody_ever_put_there_is_missing(through, book, files):

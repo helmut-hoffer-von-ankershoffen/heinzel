@@ -128,6 +128,16 @@ async function walk({ name, ...options }, last) {
   await button("Save").click();
   await picture.waitFor();
   await sound("saved");
+  await button("Edit").click();
+  await button("Put a file in").click();
+  await dialog.getByRole("button", { name: /Packing list\.txt/ }).click();
+  assert.match(
+    await text.inputValue(),
+    /^What we saw:[\s\S]*Nice\.\[\[[^\]]*Packing list\.txt\]\]$/,
+    "it is at the end",
+  );
+  await button("Cancel").click();
+  await picture.waitFor();
   assert.deepEqual(errors, []);
   assert.deepEqual(outside, [], "nothing is loaded from the web address in a note");
   await context.close();

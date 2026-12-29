@@ -30,10 +30,10 @@ export function NoteEditor({ note, onDone }: Readonly<{ note?: Note; onDone: (sa
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const [picking, setPicking] = useState(false);
-  const [caret, setCaret] = useState<number | null>(null);
-  // After a file was put in, the person writes on behind it.
+  // One writes on at the end of a note, and behind a file that was put in; a browser would begin at the very top.
+  const [caret, setCaret] = useState(note ? { at: note.text.length } : null);
   useLayoutEffect(() => {
-    if (caret !== null) field.current?.setSelectionRange(caret, caret);
+    if (caret) field.current?.setSelectionRange(caret.at, caret.at);
   }, [caret]);
   const store = () =>
     save.mutate(
@@ -97,7 +97,7 @@ export function NoteEditor({ note, onDone }: Readonly<{ note?: Note; onDone: (sa
             const { selectionStart: from, selectionEnd: to } = field.current ?? { selectionStart: 0, selectionEnd: 0 };
             const now = putIn(text, from, to, file);
             setText(now.text);
-            setCaret(now.caret);
+            setCaret({ at: now.caret });
             setPicking(false);
           }}
         />

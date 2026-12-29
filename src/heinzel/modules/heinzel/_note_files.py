@@ -17,6 +17,7 @@ __lazy_modules__ = [
 ]
 
 import contextlib
+import hashlib
 import os
 import stat
 from collections import defaultdict
@@ -210,6 +211,8 @@ class _Past:
 
     def __init__(self, kernel: "Kernel") -> None:
         self._kernel = kernel
+        self._came = dict[int, bytes | None]()
+        """The digests of the files that came, by their changes: many links may ask for the same ones."""
 
     def _list(self) -> "SpaceRecord | None":
         """The list of changes; None for somebody who is only signed in here."""
@@ -221,9 +224,8 @@ class _Past:
         """The list of changes, with what is different by now; None where hz keeps none."""
         record = self._list()
         try:
-            if record is None or not record.looked():
-                return None
-            record.look()
+            if record is not None:
+                record.look()
         except HeinzelError:
             return None  # the list can't be used now, and a note is shown all the same
         return record
@@ -248,16 +250,23 @@ class _Past:
             return None
         return _Went(path, back=newest.number if newest.before else None)
 
-    @staticmethod
-    def _new_name(record: "SpaceRecord", gone: "Change") -> str:
+    def _new_name(self, record: "SpaceRecord", gone: "Change") -> str:
         """The file with the same content that came in the very look that missed this one."""
         if not (raw := record.states(gone.number)[1].raw):
             return ""
         name = gone.path.rpartition("/")[2]
         made = record.made_with(gone, len(raw))
         made.sort(key=lambda each: each.path.rpartition("/")[2] != name)  # first what only changed its folder
-        same = [each.path for each in made[:_AT_ONCE] if record.states(each.number)[2].raw == raw]
+        digest = hashlib.sha256(raw).digest()
+        same = [each.path for each in made[:_AT_ONCE] if self._digest(record, each.number) == digest]
         return same[0] if len(same) == 1 else ""
+
+    def _digest(self, record: "SpaceRecord", number: int) -> bytes | None:
+        """Of what a file was after this change; None when hz has no copy. Each copy is read once."""
+        if number not in self._came:
+            raw = record.states(number)[2].raw
+            self._came[number] = None if raw is None else hashlib.sha256(raw).digest()
+        return self._came[number]
 
 
 # For a Heinzel --------------------------------------------------------------------------------------------------------

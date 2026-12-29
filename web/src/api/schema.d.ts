@@ -26460,7 +26460,7 @@ export interface components {
             changed?: string | null;
             /**
              * How
-             * @description `here`; `cloud`: its content is only in iCloud; `several` have this name; `deleted`: it can be brought back; `gone` for good; `missing`: hz knows of no such file; `elsewhere`: on the Mac the note is from.
+             * @description `here`; `cloud`: its content is only in iCloud; `several` have this name; `deleted`: it can be brought back; `gone`: no longer there, and hz can't bring it back; `missing`: hz knows of no such file; `elsewhere`: on the Mac the note is from.
              * @enum {string}
              */
             how: "here" | "cloud" | "several" | "deleted" | "gone" | "missing" | "elsewhere";

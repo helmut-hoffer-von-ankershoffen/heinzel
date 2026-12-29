@@ -89,7 +89,7 @@ export const notes = {
   "note.file.several": "Several files have this name: {paths}. Write it with its folder.",
   "note.file.cloud": "It is only in iCloud. Open it once in the Finder, then it is here.",
   "note.file.deleted": "It was deleted.",
-  "note.file.gone": "It was deleted and can't be brought back.",
+  "note.file.gone": "It is no longer here, and hz can't bring it back.",
   "note.file.missing": "There is no such file in Files.",
   "note.file.elsewhere": "It is on {place}.",
   "note.file.bringBack": "Bring back",

@@ -54,7 +54,8 @@ class NoteFile(BaseModel):
     path: str = Field(description="Where it is, from `Files` on; as the note has it when it is not there.")
     how: How = Field(
         description="`here`; `cloud`: its content is only in iCloud; `several` have this name; `deleted`: it can be "
-        "brought back; `gone` for good; `missing`: hz knows of no such file; `elsewhere`: on the Mac the note is from."
+        "brought back; `gone`: no longer there, and hz can't bring it back; `missing`: hz knows of no such file; "
+        "`elsewhere`: on the Mac the note is from."
     )
     picture: bool = Field(default=False, description="Whether hz can show it as a picture.")
     size: int = Field(default=0, ge=0, description="How many bytes it has.")

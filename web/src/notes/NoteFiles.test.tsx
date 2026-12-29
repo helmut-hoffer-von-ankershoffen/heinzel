@@ -6,8 +6,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/api/client";
 import { Prose } from "@/components/Prose";
 import { withFiles } from "./fileLinks";
+import { NoteEditor } from "./NoteEditor";
 import { FILE_PARTS, NoteFiles } from "./NoteFiles";
-import type { NoteFile } from "./queries";
+import type { Note, NoteFile } from "./queries";
 
 const file = (more: Partial<NoteFile>) =>
   ({
@@ -56,7 +57,7 @@ it.each<[Partial<NoteFile>, string]>([
   [{ how: "several", others: ["x/a.png", "y/a.png"] }, "Several files have this name: x/a.png, y/a.png."],
   [{ how: "cloud" }, "It is only in iCloud."],
   [{ how: "deleted", back: 4 }, "It was deleted."],
-  [{ how: "gone" }, "It was deleted and can't be brought back."],
+  [{ how: "gone" }, "It is no longer here, and hz can't bring it back."],
   [{ how: "missing" }, "There is no such file in Files."],
   [{ how: "elsewhere" }, "It is on birch."],
 ])("says how a file is that can't be opened, and never asks for it: %o", (how, words) => {
@@ -71,6 +72,27 @@ it.each<[Partial<NoteFile>, string]>([
 it("says that a file has another name now", () => {
   show("[[Offer.pdf]]", [file({ named: "Offer.pdf", path: "May.pdf", renamed: true, picture: false })]);
   expect(screen.getByText(/is called May\.pdf now/)).toBeVisible();
+});
+
+it.each<[string, number | null, string]>([
+  ["at the end when nobody has clicked in the text", null, "One.\nTwo.[[Offer.pdf]]"],
+  ["where the person put the caret", 4, "One.[[Offer.pdf]]\nTwo."],
+  ["at the very top when the person went there", 0, "[[Offer.pdf]]One.\nTwo."],
+])("puts a file into a note %s", async (_, caret, text) => {
+  const offer = { path: "Offer.pdf", name: "Offer.pdf", folder: "", link: "[[Offer.pdf]]", picture: false };
+  vi.spyOn(api, "GET").mockResolvedValue(answer({ files: [offer], more: false }));
+  const note = { row: { note: "n-1", title: "Bo", tags: [] }, text: "One.\nTwo.", version: "v" } as unknown as Note;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <NoteEditor note={note} onDone={() => {}} />
+    </QueryClientProvider>,
+  );
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Text" });
+  if (caret !== null) field.setSelectionRange(caret, caret);
+  await userEvent.click(screen.getByRole("button", { name: "Put a file in" }));
+  await userEvent.click(await screen.findByRole("button", { name: /Offer\.pdf/ }));
+  expect(field).toHaveValue(text);
+  expect(field.selectionStart).toBe(text.indexOf("]]") + 2);
 });
 
 it.each([false, true])("never loads a picture from the web (%s)", (marked) => {
