@@ -1427,7 +1427,11 @@ jobs:
       - name: Pack the app, keeping its executable bit and signature
         id: notifier-pack
         if: ${{ !cancelled() && steps.notifier-test.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
-        run: tar -czf notifier.tar.gz -C src heinzel/modules/system/notify/macos/HeinzelNotifier.app $(uv run --quiet --script scripts/mac_helpers.py packed)
+        run: |
+          packed="$(uv run --quiet --script scripts/mac_helpers.py packed)"
+          programs=()
+          while read -r each; do programs+=("$each"); done <<< "$packed"
+          tar -czf notifier.tar.gz -C src heinzel/modules/system/notify/macos/HeinzelNotifier.app "${programs[@]}"
       - name: Upload Heinzel Notifier
         id: notifier-upload
         if: ${{ !cancelled() && steps.notifier-pack.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
@@ -1510,7 +1514,11 @@ jobs:
       - name: The CLI starts, and the tests that only exercise macOS behaviour pass (serially)
         run: make test-macos-smoke
       - name: Pack Heinzel Notifier for the wheel
-        run: tar -czf notifier.tar.gz -C src heinzel/modules/system/notify/macos/HeinzelNotifier.app $(uv run --quiet --script scripts/mac_helpers.py packed)
+        run: |
+          packed="$(uv run --quiet --script scripts/mac_helpers.py packed)"
+          programs=()
+          while read -r each; do programs+=("$each"); done <<< "$packed"
+          tar -czf notifier.tar.gz -C src heinzel/modules/system/notify/macos/HeinzelNotifier.app "${programs[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notifier
