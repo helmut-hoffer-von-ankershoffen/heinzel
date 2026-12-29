@@ -470,6 +470,9 @@ def asleep(monkeypatch):
     monkeypatch.undo()
     monkeypatch.setattr(_this_mac, "_moment", kept.get)
     monkeypatch.setattr(_this_mac, "started", lambda: NOW - 2 * 86400 - 3 * 3600)
+    # What a test before this one read from the real Mac, or is still reading, is not said here.
+    monkeypatch.setattr(_this_mac, "_slow", None)
+    monkeypatch.setattr(_this_mac, "warmth", lambda: None)
     return kept
 
 
