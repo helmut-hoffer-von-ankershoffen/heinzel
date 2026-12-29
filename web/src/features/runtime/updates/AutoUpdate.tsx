@@ -10,7 +10,7 @@ import { type AutoUpdateStatus, call, KEY, useAutoUpdateStatus } from "./autoUpd
 import { updateDesktopApp, updateTransport } from "./controller";
 import { claimFrontendReload, frontendSkew } from "./frontendSkew";
 import { updateLine, useAskOnReturn, useUpdateLine } from "./updateLine";
-import { reloadHeld, saveOpenWork } from "./work";
+import { reloadHeld, saveOpenWork, wordsHoldReload } from "./work";
 
 export type { AutoUpdateStatus } from "./autoUpdateApi";
 
@@ -73,6 +73,7 @@ export function AutoUpdate() {
   const [skewBuild, setSkewBuild] = useState<{ version: string; identity: string } | null>(null);
   // A new version is running, but unsent text or a running turn holds the reload until the composer is idle.
   const [reloadWaiting, setReloadWaiting] = useState(false);
+  const [forWords, setForWords] = useState(false);
   useEffect(() => {
     if (status?.phase !== "countdown") return;
     const tick = window.setInterval(() => setNow(Date.now()), 250);
@@ -121,6 +122,7 @@ export function AutoUpdate() {
       inFlight = false,
       finished = false;
     const reload = () => {
+      if (!cancelled) setForWords(wordsHoldReload()); // looked at each time: the answer can end before the text does
       if (cancelled || inFlight || finished || reloadHeld()) return;
       inFlight = true;
       void updateTransport
@@ -180,7 +182,7 @@ export function AutoUpdate() {
   if ((reloadWaiting || skewBuild?.version === statusVersion) && reloadHeld())
     return (
       <output className={`block ${PLACE}`}>
-        <p>{t("autoUpdate.reloadLater")}</p>
+        <p>{t(forWords ? "autoUpdate.reloadAfterWords" : "autoUpdate.reloadLater")}</p>
       </output>
     );
   const left = secondsLeft(status, query.dataUpdatedAt, now);

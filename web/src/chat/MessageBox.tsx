@@ -71,7 +71,7 @@ export function MessageBox({
     if (opened) input.current?.focus();
   }, [opened]);
   // Words nobody has sent yet hold off the reload an automatic update needs.
-  useEffect(() => registerReloadHold(() => text.trim() !== ""), [text]);
+  useEffect(() => registerReloadHold(() => text.trim() !== "" && "words"), [text]);
 
   /** With the first letter its conversation is read, so that the words need not wait for that once they are sent. */
   const type = (now: string) => {
