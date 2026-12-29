@@ -119,6 +119,28 @@ _GERMAN: Final = {
     "Something has ended": "Etwas ist fertig",
     "This has ended and does not come again: {what}.": "Das ist zu Ende und kommt nicht wieder: {what}.",
     "You said: {words}.": "Du hattest gesagt: {words}.",
+    # What it did in its person's calendar and files (ADR 0248).
+    "In your calendar: “{title}”, {when}.": "In deinem Kalender: „{title}“, {when}.",
+    "Moved: “{title}” is {when} now. Before: {old}.": "Verschoben: „{title}“ ist jetzt {when}. Vorher: {old}.",
+    "Changed: “{title}”, {when}.": "Geändert: „{title}“, {when}.",
+    "Cancelled: “{title}”, {when}.": "Abgesagt: „{title}“, {when}.",
+    "Suggested in your calendar: “{title}”, {when}.": "Vorschlag in deinem Kalender: „{title}“, {when}.",
+    "Made: {file}.": "Angelegt: {file}.",
+    "Changed: {file}.": "Geändert: {file}.",
+    "Renamed: “{old}” is {file} now.": "Umbenannt: „{old}“ heißt jetzt {file}.",
+    "Moved to another folder: {file}.": "In einen anderen Ordner verschoben: {file}.",
+    "In the trash: “{title}”.": "Im Papierkorb: „{title}“.",
+    "Taken back: {what}": "Zurückgenommen: {what}",
+    "Its guests get a mail about that, so press Undo below that answer: {what}": (
+        "Die Gäste bekommen eine Mail darüber, also drücke Rückgängig unter dieser Antwort: {what}"
+    ),
+    "It repeats.": "Der Termin wiederholt sich.",
+    "Every one of the series.": "Das gilt für die ganze Serie.",
+    "One more entry is at that time.": "Zur selben Zeit steht noch ein Termin.",
+    "{n} more entries are at that time.": "Zur selben Zeit stehen noch {n} Termine.",
+    "Not every calendar could be read, so something else may be at that time.": (
+        "Nicht jeder Kalender ließ sich lesen, also kann zur selben Zeit noch etwas stehen."
+    ),
 }
 """hz's lines in German, by the English ones. A Heinzel is never he or she, so no line needs to know."""
 _TIMES: Final = {

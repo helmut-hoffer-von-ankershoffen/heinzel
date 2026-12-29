@@ -123,6 +123,7 @@
         "rooms": [
           "Havel"
         ],
+        "series": null,
         "start": "2026-12-07T15:05:00Z",
         "status": "confirmed",
         "timezone": null,

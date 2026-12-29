@@ -260,6 +260,10 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
                 setBusy(false);
                 void client.invalidateQueries({ queryKey: heinzelActionsKey(sessionId) });
                 void client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // how many wait
+                // What the press did in the calendar or the files stands below the answer, with its Undo.
+                void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
+                void client.invalidateQueries({ queryKey: keys.heinzel.hands(sessionId) });
+                void client.invalidateQueries({ queryKey: keys.org.everyWeek });
               }
             })();
           };

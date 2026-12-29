@@ -79,7 +79,6 @@ from heinzel.modules.org._attention_service import (
     serve_read,
 )
 from heinzel.modules.org._calendar_answered import CalendarAnswered
-from heinzel.modules.org._coming import register as register_coming
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
     contract_status,
@@ -90,6 +89,7 @@ from heinzel.modules.org._countdown_shown import countdown_shown, note_reader, t
 from heinzel.modules.org._extend_followup import Extension, LateNotice, in_background, sender
 from heinzel.modules.org._extend_run import Ways, follow
 from heinzel.modules.org._extend_settings import meeting_settings
+from heinzel.modules.org._free_time import register_reads
 from heinzel.modules.org._invitation_service import AHEAD as INVITED_AHEAD
 from heinzel.modules.org._invitation_service import (
     Around,
@@ -161,7 +161,7 @@ module.service(SyncService)
 module.service(MeetingsCache)
 module.service(LastGood)
 module.service(InvitationReads)
-register_coming(module)
+register_reads(module)
 
 # 100 full-length IDs of 12 bytes a character (ASCII-escaped), the adapter's name and JSON framing fit in 2 MiB.
 CALENDAR_BODY_LIMIT = 2 * 1024 * 1024

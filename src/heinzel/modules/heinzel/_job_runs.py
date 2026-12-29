@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._at_work",
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._file_tools",
     "heinzel.modules.heinzel._folder_runs",
     "heinzel.modules.heinzel._folder_tools",
     "heinzel.modules.heinzel._job_answers",
@@ -37,6 +38,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._skill_tools",
     "heinzel.modules.heinzel._taken_up",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_stop",
@@ -66,6 +68,7 @@ from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, Ker
 from heinzel.kernel import Progress
 from heinzel.modules.heinzel._at_work import at_work
 from heinzel.modules.heinzel._data_journal import WORDS
+from heinzel.modules.heinzel._file_tools import RunFileTools
 from heinzel.modules.heinzel._folder_runs import FolderRuns
 from heinzel.modules.heinzel._folder_tools import FolderTools
 from heinzel.modules.heinzel._job_answers import answers_mail, how_the_mails_stand
@@ -77,7 +80,7 @@ from heinzel.modules.heinzel._job_folder import folder_of
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_known import Reports, note_only_the_web, with_last_look
 from heinzel.modules.heinzel._job_left import RunFile, left_runs
-from heinzel.modules.heinzel._job_limit import limit_of, tell_if_held, used_by
+from heinzel.modules.heinzel._job_limit import limit_of, tell_if_held, used_by, worth
 from heinzel.modules.heinzel._job_looked import looked_at_by
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayFolder
 from heinzel.modules.heinzel._job_notice import RunNotice
@@ -158,12 +161,6 @@ class _At:
     may: "MayFolder"
     ends: Callable[[], bool]
     """Whether its process is about to end."""
-
-
-def _worth(meters: "list[TurnMeter]") -> float | None:
-    """What a run was worth, all its turns together: one that met its person's message began anew."""
-    known = [usd for meter in meters if (usd := meter.known_usd) is not None]
-    return round(sum(known), 6) if known else None
 
 
 def in_time(job: HeinzelJob, run: JobRun) -> None:
@@ -393,7 +390,7 @@ class JobRuns:
                     "read": read,
                     "left": left,
                     "seconds": round(time.monotonic() - began, 1),
-                    "cost_usd": _worth(meters),
+                    "cost_usd": worth(meters),
                     "limit": limit,
                     **looked_at_by(tools),  # also of a run that failed or was stopped
                 }
@@ -467,7 +464,7 @@ class JobRuns:
     ) -> RunSkillTools:
         """What the turn of this run can do beside reading; `at`: the folder it works in instead."""
         turn, about = interactive_turn_id(run.run_id), f"{job.title} {job.task}"
-        made = RunSkillTools if at is None else partial(FolderTools, works=at.works, leaving=at.ends)
+        made = RunFileTools if at is None else partial(FolderTools, works=at.works, leaving=at.ends)
         tools = made(
             self._crud,
             session,

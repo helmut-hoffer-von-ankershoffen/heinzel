@@ -958,6 +958,8 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `associate-artifact`: Associate a Google file locally; no...
 * `bundle-check`: Check whether a folder follows the Open...
 * `calendar-heinzel-choose`: (expert) Choose which personal Heinzel...
+* `calendar-suggestion-answer`: Take a suggestion into your calendar, or...
+* `calendar-suggestions`: Show the entries your Heinzels suggest for...
 * `change-artifact`: Move, resize, rename or hide something a...
 * `changes`: Show what changed about a Heinzel and its...
 * `chat`: Durably queue a message for this Heinzel;...
@@ -994,6 +996,8 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `end-alert-right`: Take back that a Heinzel may alert you to...
 * `go-on`: Let jobs that have used up their day go on...
 * `graph`: (expert) Show the workflow your contracts...
+* `hand-undo`: Take back one thing a Heinzel did in your...
+* `hands`: Show what a Heinzel did in your calendar...
 * `input-snapshot-history`: Show recent private exact-result...
 * `job-model`: Show what a job runs on, what else it...
 * `job-places`: List the places whose tools a Heinzel can...
@@ -1469,6 +1473,44 @@ $ hz heinzel calendar-heinzel-choose [OPTIONS]
 **Options**:
 
 * `--session-id <str>`: The personal Heinzel that keeps your calendar; none returns to the first one created.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel calendar-suggestion-answer`
+
+Take a suggestion into your calendar, or say no to it.
+
+**Usage**:
+
+```console
+$ hz heinzel calendar-suggestion-answer [OPTIONS] {session_id} {hand_id} {take}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `hand_id <str>`: The record, as the list names it.  [required]
+* `take <bool>`: Yes puts it into your calendar; no takes the suggestion away.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel calendar-suggestions`
+
+Show the entries your Heinzels suggest for your calendar.
+
+**Usage**:
+
+```console
+$ hz heinzel calendar-suggestions [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2209,6 +2251,47 @@ $ hz heinzel graph [OPTIONS]
 **Options**:
 
 * `--mermaid / --no-mermaid`: Print only the Mermaid flowchart, to paste into a document or a pull request.  [default: no-mermaid]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel hand-undo`
+
+Take back one thing a Heinzel did in your calendar or your files.
+
+**Usage**:
+
+```console
+$ hz heinzel hand-undo [OPTIONS] {session_id} {hand_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `hand_id <str>`: The record, as the list names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel hands`
+
+Show what a Heinzel did in your calendar and your files, and what of it you took back.
+
+**Usage**:
+
+```console
+$ hz heinzel hands [OPTIONS] {session_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -4968,6 +5051,7 @@ $ hz org [OPTIONS] COMMAND [ARGS]...
 * `calendar-reminders-uninstall`: (expert) Stop and remove the supervised...
 * `calendars`: (expert) List the calendars hz reads for...
 * `coming`: (expert) Show all of today and the next...
+* `free`: (expert) Work out when you are free, from...
 * `show`: Show your profile: who you are, your role,...
 * `sync`: Show what your team recommends beside what...
 
@@ -5116,6 +5200,31 @@ $ hz org coming [OPTIONS]
 **Options**:
 
 * `--days <int>`: How many days, today included; at least two are read.  [default: 2]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz org free`
+
+(expert) Work out when you are free, from every calendar you show, your working hours and the way to places.
+
+**Usage**:
+
+```console
+$ hz org free [OPTIONS] {ISO-8601} {ISO-8601}
+```
+
+**Arguments**:
+
+* `ISO-8601 <str>`: The first day, as 2027-01-04.  [required]
+* `ISO-8601 <str>`: The last day, itself included.  [required]
+
+**Options**:
+
+* `--minutes <int>`: How long it has to be, in minutes.  [default: 60]
+* `--between <str>`: Clock times such as `18:00-21:00`; none: the working hours of your profile.
+* `--weekends / --no-weekends`: Whether Saturday and Sunday count too.  [default: no-weekends]
+* `--away / --no-away`: Whether it is at a place you have to go to.  [default: no-away]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

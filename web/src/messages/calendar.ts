@@ -1,5 +1,20 @@
 // Messages of the calendar area; assembled in ../i18n.ts (ADR 0039).
 export const calendar = {
+  "calendar.suggestion.new": "{name} suggests this. It is not in your calendar yet.",
+  "calendar.suggestion.move": "{name} suggests moving it here. Nothing has moved yet.",
+  "calendar.suggestion.list": "Suggestions for this day",
+  "calendar.suggestion.elsewhere": "Suggested for {date}: {title}",
+  "calendar.suggestion.mails": "Guests who get a mail when you take it: {count}",
+  "calendar.suggestion.take": "Take it",
+  "calendar.suggestion.taking": "Putting it in…",
+  "calendar.suggestion.takeLabel": "Take it: {title}",
+  "calendar.suggestion.unsure":
+    "You took this, but your calendar did not answer in time. Look there whether it is in it. It is not put in a second time.",
+  "calendar.suggestion.remove": "Remove",
+  "calendar.suggestion.removeLabel": "Remove this suggestion: {title}",
+  "calendar.suggestion.no": "No",
+  "calendar.suggestion.noLabel": "No: {title}",
+  "calendar.suggestion.failed": "That did not work: {reason}",
   "calendar.writeTitle": "Calendar write permissions",
   "calendar.writeAction": "Calendar permissions",
   "calendar.writeProvider": "Calendar provider: {provider}.",

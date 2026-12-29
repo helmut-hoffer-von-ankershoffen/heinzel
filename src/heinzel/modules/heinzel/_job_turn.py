@@ -205,9 +205,14 @@ class JobTurn:
 
     def rights(self, *turn: Any) -> "JobRights | None":  # noqa: ANN401 - the turn as `TurnDataRights` takes it
         """What this run may read; None when it reads nothing and looks nowhere."""
+        from heinzel.modules.heinzel._calendar_tools import RunCalendarTools  # noqa: PLC0415 - only a run needs it
+
         if not self.reads and not self.places:
             return None
-        return JobRights(*turn, kinds=self.reads, unread=self.tools.unread)
+        rights = JobRights(*turn, kinds=self.reads, unread=self.tools.unread)
+        if isinstance(self.tools, RunCalendarTools):  # a night has no tools, and a message wakes with others
+            self.tools.calendar_rights = rights
+        return rights
 
     def toolbox(self, kernel: Kernel | None, session: str, owner: str, rights: TurnDataRights | None) -> Any:  # noqa: ANN401 - a TurnToolbox, whose file only a turn loads
         """The operations it may read with and the tools for its places, and no other tool of hz."""

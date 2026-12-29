@@ -29,7 +29,7 @@ from heinzel.modules.heinzel._rewind_models import RewoundTalk
 from heinzel.modules.heinzel._skill_draft_files import check_draft_files
 from heinzel.modules.heinzel._thing_models import Added, MadeFile
 from heinzel.modules.heinzel._turn_use import TurnUse
-from heinzel.modules.heinzel._turn_words import TurnEnding
+from heinzel.modules.heinzel._turn_words import ReachedOut, TurnEnding
 from heinzel.spec._model import BaseModel
 
 SessionId = Annotated[str, Field(pattern=r"^hz-[0-9A-HJKMNP-TV-Z]{26}$")]
@@ -361,6 +361,7 @@ class SessionMessage(BaseModel):
         "texts; `goes-by` says which of them still wait for a yes. Absent when there are none.",
         exclude_if=lambda value: not value,
     )
+    reached_out: ReachedOut = None
 
 
 class RecipientPreview(BaseModel):

@@ -75,6 +75,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_dream_life.py", "days_told"): TOLD_ANEW,
     ("modules/heinzel/_dream_life.py", "life_told"): ONLY_READ,
     ("modules/heinzel/_dream_life.py", "made_by"): ONLY_READ,
+    ("modules/heinzel/_hands_journal.py", "HandsJournal.of"): ONLY_READ,
     ("modules/heinzel/_made_files.py", "MadeThings.made"): "no list: the line says that no copy is kept",
     ("modules/heinzel/_skill_states.py", "read_lines"): "a damaged list counts every skill as new: both texts stay",
     ("modules/heinzel/_model_names.py", "seen"): "the next answer of a family writes it again",

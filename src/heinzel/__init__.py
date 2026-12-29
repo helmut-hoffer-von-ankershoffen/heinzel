@@ -307,6 +307,7 @@ from heinzel.kernel.look._contributions import (
     WidgetView,
     WidgetViews,
 )
+from heinzel.spec._files import FileChange, FileChanged, FileContent, FileDraft, FileKind, Files, StoredFile
 from heinzel.spec._local_model import LocalModel, LocalModelAnswer, LocalModelNow
 from heinzel.spec._place import BothPlaces, Place, Places
 from heinzel.spec._web_search import SearchService, WebResult, WebSearch, WebSearchError
@@ -413,6 +414,12 @@ __all__ = [
     "EventChange",
     "EventDraft",
     "EventKind",
+    "FileChange",
+    "FileChanged",
+    "FileContent",
+    "FileDraft",
+    "FileKind",
+    "Files",
     "FreeBusy",
     "Gathered",
     "Grant",
@@ -559,6 +566,7 @@ __all__ = [
     "StatusItem",
     "StatusLet",
     "StatusMeter",
+    "StoredFile",
     "TeamGraph",
     "TeamPromise",
     "TeamPromises",

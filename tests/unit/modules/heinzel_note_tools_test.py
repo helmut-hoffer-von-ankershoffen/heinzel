@@ -68,8 +68,15 @@ class Chats:
 
     def say(self, session: str, text: str, *steps: tuple[str, dict]) -> str:
         """One message and its answer."""
-        self.steps, self.heard, self.back, self.count = list(steps), [], [], self.count + 1
-        request = f"request-{self.count}"
+        self.count += 1
+        request = MessageRequest(request_id=f"request-{self.count}", text=text)
+        with self.user.local("web-session"):
+            self.crud.accept(session, request)
+        return self.answer(session, request.request_id, *steps)
+
+    def answer(self, session: str, request: str, *steps: tuple[str, dict]) -> str:
+        """The answer to a message that is in the conversation already, as a press on a card leaves one."""
+        self.steps, self.heard, self.back = list(steps), [], []
         chat = UserChatService(
             self.crud,
             self.user,
@@ -80,7 +87,6 @@ class Chats:
             tools_kernel=self.kernel,
         )
         with self.user.local("web-session"), calling(Caller("person", "web-session", attended=True)):
-            self.crud.accept(session, MessageRequest(request_id=request, text=text))
             asyncio.run(chat.answer(session, request))
             return self.crud.snapshot(session).messages[-1].text
 

@@ -80,6 +80,7 @@ does not inherit it.
 | `meetings` | `HZ_CAPABILITIES__MEETINGS` | `None` | The connector for meeting summaries, such as Zoom. Never read from a project's hz.toml. |
 | `tracker` | `HZ_CAPABILITIES__TRACKER` | `None` | The connector for issues, such as GitHub or Jira. Never read from a project's hz.toml. |
 | `team_graph` | `HZ_CAPABILITIES__TEAM_GRAPH` | `'hz-graph'` | What draws your team's graph: the built-in graph of your team's contracts and telemetry (the default), or one a plugin brings. Never read from a project's hz.toml. |
+| `files` | `HZ_CAPABILITIES__FILES` | `None` | Where a Heinzel finds, makes and changes your files, such as Google Drive. Never read from a project's hz.toml. |
 | `web_search` | `HZ_CAPABILITIES__WEB_SEARCH` | `None` | Who searches the web for your Heinzels, such as Brave Search. Without a service, or without its key, the search of their own AI does it. Never read from a project's hz.toml. |
 | `local_model` | `HZ_CAPABILITIES__LOCAL_MODEL` | `None` | The open model that runs on this computer, such as the one of the plugin On this Mac. Without one, or until it is downloaded, Apple's model or simple rules do its work. Never read from a project's hz.toml. |
 
@@ -152,6 +153,7 @@ does not inherit it.
 | `role` | `HZ_ORG__ROLE` | `None` | What you do on your team, shown in your profile. Choices: engineer, engineering-manager, product-manager, program-manager. Never read from a project's hz.toml. |
 | `timezone` | `HZ_ORG__TIMEZONE` | `None` | Your time zone. The agenda and your default working hours use it. Example: "Europe/Berlin". Never read from a project's hz.toml. |
 | `working_hours` | `HZ_ORG__WORKING_HOURS` | `(9, 18)` | When your working day starts and ends. In the environment, write them as 09-18. Example: "09-18". Never read from a project's hz.toml. |
+| `travel_minutes` | `HZ_ORG__TRAVEL_MINUTES` | `30` | How many minutes hz keeps free before and after an entry with a place when it looks for a free time. A call has no way. 0 keeps none. Never read from a project's hz.toml. |
 | `github` | `HZ_ORG__GITHUB` | `None` | Your GitHub login, needed to approve and own contracts in a team. Example: "mira". Never read from a project's hz.toml. |
 | `coding_agent` | `HZ_ORG__CODING_AGENT` | `None` | The coding agent you write drafts with. Choices: claude-code, command, none. Never read from a project's hz.toml. |
 | `name` | `HZ_ORG__NAME` | `None` | Your name, from your Google or GitHub sign-in. hz keeps it on this computer, never in a repository. The jobs of your Heinzels tell it to your AI, so that it knows you in what it reads. Never read from a project's hz.toml. |

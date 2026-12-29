@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
 
     from heinzel.modules.heinzel._session_crud import SessionCrud
+    from heinzel.modules.heinzel._turn_use import TurnMeter
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,12 @@ def keep_use(crud: "SessionCrud", session: str, job: str, run: str, usd: float |
             writer.append(USED, data={"job_id": job, "run_id": run, "usd": usd})
     except Exception as exc:  # noqa: BLE001 - the report is worth more than its line in the sum
         log_event(logger, "heinzel.limit.uncounted", level=logging.WARNING, error=broke(exc))
+
+
+def worth(meters: "list[TurnMeter]") -> float | None:
+    """What a run was worth, all its turns together: one that met its person's message began anew."""
+    known = [usd for meter in meters if (usd := meter.known_usd) is not None]
+    return round(sum(known), 6) if known else None
 
 
 def used_by(events: Iterable[SessionEvent], run: str) -> float | None:

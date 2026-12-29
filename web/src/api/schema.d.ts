@@ -978,6 +978,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/calendar-suggestion-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a suggestion into your calendar, or say no to it.
+         * @description Take a suggestion into your calendar, or say no to it.
+         */
+        post: operations["heinzel_calendar_suggestion_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/calendar-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the entries your Heinzels suggest for your calendar.
+         * @description Show the entries your Heinzels suggest for your calendar.
+         */
+        get: operations["heinzel_calendar_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/change-artifact": {
         parameters: {
             query?: never;
@@ -2206,6 +2246,46 @@ export interface paths {
          * @description Show the workflow your contracts make: what each maintains and reads, cycles, unmaintained inputs.
          */
         get: operations["heinzel_graph"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/hand-undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back one thing a Heinzel did in your calendar or your files.
+         * @description Take back one thing a Heinzel did in your calendar or your files.
+         */
+        post: operations["heinzel_hand_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/hands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what a Heinzel did in your calendar and your files, and what of it you took back.
+         * @description Show what a Heinzel did in your calendar and your files, and what of it you took back.
+         */
+        get: operations["heinzel_hands"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6329,6 +6409,29 @@ export interface paths {
          * @description Show all of today and the next days in your calendars; never call a time empty that was not read.
          */
         get: operations["org_coming"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/org/free": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Work out when you are free, from every calendar you show, your working hours and the way to places.
+         * @description Work out when you are free, from every calendar you show, your working hours and the way to places.
+         *
+         *     Raises:
+         *         HeinzelError: If the days or the clock times are in the wrong order, or too many.
+         */
+        get: operations["org_free"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12378,6 +12481,96 @@ export interface components {
             session: string;
         };
         /**
+         * CalendarSuggestion
+         * @description An entry a Heinzel suggests; nothing of it is in the calendar yet.
+         */
+        CalendarSuggestion: {
+            /**
+             * All Day
+             * @description Whether it would last all day.
+             * @default false
+             */
+            all_day: boolean;
+            /**
+             * By
+             * @description The Heinzel's name.
+             */
+            by: string;
+            /**
+             * End
+             * Format: date-time
+             * @description When it would end.
+             */
+            end: string;
+            /**
+             * Guests Told
+             * @description How many guests get a mail when it is taken.
+             * @default 0
+             */
+            guests_told: number;
+            /**
+             * Hand Id
+             * @description The suggestion.
+             */
+            hand_id: string;
+            /**
+             * Moves
+             * @description The entry it would move; none for a new one.
+             */
+            moves?: string | null;
+            /**
+             * Notes
+             * @description Its notes.
+             * @default
+             */
+            notes: string;
+            /**
+             * Place
+             * @description Where it would be.
+             * @default
+             */
+            place: string;
+            /**
+             * Session Id
+             * @description The Heinzel that suggests it.
+             */
+            session_id: string;
+            /**
+             * Start
+             * Format: date-time
+             * @description When it would start.
+             */
+            start: string;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Unsure
+             * @description Whether it was taken and nobody knows if the calendar has it; it can't be taken again.
+             * @default false
+             */
+            unsure: boolean;
+            /**
+             * Why
+             * @description Why it suggests it.
+             * @default
+             */
+            why: string;
+        };
+        /**
+         * CalendarSuggestions
+         * @description All suggestions that wait for an answer.
+         */
+        CalendarSuggestions: {
+            /**
+             * Suggestions
+             * @description The suggestions, in the order they would begin.
+             */
+            suggestions: components["schemas"]["CalendarSuggestion"][];
+        };
+        /**
          * CalendarWeb
          * @description Where the calendar's own web app shows the days of a week, for "Open in <Calendar>".
          */
@@ -12587,6 +12780,11 @@ export interface components {
              * @description Booked rooms and other resources, by display name; none if there are none or the vendor doesn't say (contract 2).
              */
             rooms?: string[];
+            /**
+             * Series
+             * @description For an occurrence of a recurring entry, the id of the whole series in the adapter's words; none for a single entry, or when the vendor doesn't say.
+             */
+            series?: string | null;
             /**
              * Start
              * Format: date-time
@@ -18932,6 +19130,11 @@ export interface components {
              */
             rooms?: string[];
             /**
+             * Series
+             * @description For an occurrence of a recurring entry, the id of the whole series in the adapter's words; none for a single entry, or when the vendor doesn't say.
+             */
+            series?: string | null;
+            /**
              * Start
              * Format: date-time
              * @description When it starts; midnight in the calendar's zone for an all-day event.
@@ -19579,6 +19782,95 @@ export interface components {
             source: "code-user" | "code-project" | "code-plugin";
         };
         /**
+         * FreeStretch
+         * @description A time with nothing in it.
+         */
+        FreeStretch: {
+            /**
+             * End
+             * Format: date-time
+             * @description When it ends.
+             */
+            end: string;
+            /**
+             * Says
+             * @description The same in words.
+             */
+            says: string;
+            /**
+             * Start
+             * Format: date-time
+             * @description When it begins, in your time zone.
+             */
+            start: string;
+        };
+        /**
+         * FreeTimes
+         * @description When you are free, and what was looked at to know it.
+         */
+        FreeTimes: {
+            /**
+             * Calendars
+             * @description The calendars that were asked.
+             */
+            calendars?: string[];
+            /**
+             * Hours
+             * @description Between which clock times it looked.
+             * @default
+             */
+            hours: string;
+            /**
+             * More
+             * @description How many later ones are not shown.
+             * @default 0
+             */
+            more: number;
+            /**
+             * Problem
+             * @description What could not be read; none when all of it was.
+             */
+            problem?: string | null;
+            /**
+             * Says
+             * @description The answer in words.
+             */
+            says: string;
+            /**
+             * Sure
+             * @description Whether every calendar you show was read.
+             * @default false
+             */
+            sure: boolean;
+            /**
+             * Switched Off
+             * @description How many calendars you have switched off; they were not asked.
+             * @default 0
+             */
+            switched_off: number;
+            /**
+             * Times
+             * @description The free times, the first first.
+             */
+            times?: components["schemas"]["FreeStretch"][];
+            /**
+             * Timezone
+             * @description The time zone of all of it.
+             */
+            timezone?: string | null;
+            /**
+             * Travel Minutes
+             * @description Minutes kept free on each side of an entry with a place.
+             * @default 0
+             */
+            travel_minutes: number;
+            /**
+             * Unless There
+             * @description Free as far as was read; what could not be read may stand there.
+             */
+            unless_there?: components["schemas"]["FreeStretch"][];
+        };
+        /**
          * GivenLine
          * @description A line of values the Heinzel says; each new one goes on at its end.
          */
@@ -20176,8 +20468,75 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HandShown
+         * @description One thing a Heinzel did outside hz, as its person sees it.
+         */
+        HandShown: {
+            /**
+             * At
+             * Format: date-time
+             * @description When.
+             */
+            at: string;
+            /**
+             * Hand Id
+             * @description Its name, for taking it back.
+             */
+            hand_id: string;
+            /**
+             * Line
+             * @description What was done, in hz's words.
+             */
+            line: string;
+            /**
+             * Said
+             * @description Whether the answer of that turn says it already.
+             * @default false
+             */
+            said: boolean;
+            /**
+             * State
+             * @description Done or taken back; a suggestion waits, was taken or was refused, or was taken and nobody knows whether the calendar has it.
+             * @enum {string}
+             */
+            state: "done" | "undone" | "waits" | "taken" | "refused" | "unsure";
+            /**
+             * Turn
+             * @description The turn it was done in.
+             */
+            turn: string;
+            /**
+             * Undo
+             * @description What Undo does to others, such as its guests; empty when nothing.
+             * @default
+             */
+            undo: string;
+            /**
+             * Url
+             * @description Where the file is that it made or changed; empty for an entry.
+             * @default
+             */
+            url: string;
+        };
         /** @enum {string} */
         Handed: "note" | "heinzel";
+        /**
+         * Hands
+         * @description What a Heinzel did outside hz, the newest first.
+         */
+        Hands: {
+            /**
+             * Hands
+             * @description Each thing it did or suggested.
+             */
+            hands: components["schemas"]["HandShown"][];
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+        };
         /**
          * HeadRefresh
          * @description What one installed head runs after an update; only `verified` is evidence of the target version.
@@ -31214,6 +31573,11 @@ export interface components {
             /** @description The model and effort this reply ran on; absent for other messages and where none was recorded. */
             ran_on?: components["schemas"]["RanOn"] | null;
             /**
+             * Reached Out
+             * @description Whether it did something in its person's calendar or files in that turn; `hands` says what.
+             */
+            reached_out?: boolean | null;
+            /**
              * Role
              * @description Who produced this visible message.
              * @enum {string}
@@ -38447,6 +38811,24 @@ export interface components {
              */
             session_id?: string | null;
         };
+        /** heinzel_calendar_suggestion_answer_Input */
+        heinzel_calendar_suggestion_answer_Input: {
+            /**
+             * Hand Id
+             * @description The record, as the list names it.
+             */
+            hand_id: string;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Take
+             * @description Yes puts it into your calendar; no takes the suggestion away.
+             */
+            take: boolean;
+        };
         /** heinzel_change_artifact_Input */
         heinzel_change_artifact_Input: {
             /**
@@ -38752,6 +39134,19 @@ export interface components {
             /**
              * Session Id
              * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
+        /** heinzel_hand_undo_Input */
+        heinzel_hand_undo_Input: {
+            /**
+             * Hand Id
+             * @description The record, as the list names it.
+             */
+            hand_id: string;
+            /**
+             * Session Id
+             * @description The Heinzel.
              */
             session_id: string;
         };
@@ -41423,6 +41818,8 @@ export type SchemaCalendarChosen = components['schemas']['CalendarChosen'];
 export type SchemaCalendarReminderStatus = components['schemas']['CalendarReminderStatus'];
 export type SchemaCalendarSource = components['schemas']['CalendarSource'];
 export type SchemaCalendarSpeaker = components['schemas']['CalendarSpeaker'];
+export type SchemaCalendarSuggestion = components['schemas']['CalendarSuggestion'];
+export type SchemaCalendarSuggestions = components['schemas']['CalendarSuggestions'];
 export type SchemaCalendarWeb = components['schemas']['CalendarWeb'];
 export type SchemaCalendarWeek = components['schemas']['CalendarWeek'];
 export type SchemaCalendarWeekEvent = components['schemas']['CalendarWeekEvent'];
@@ -41617,6 +42014,8 @@ export type SchemaFoundFile = components['schemas']['FoundFile'];
 export type SchemaFoundFiles = components['schemas']['FoundFiles'];
 export type SchemaFoundServer = components['schemas']['FoundServer'];
 export type SchemaFoundSkill = components['schemas']['FoundSkill'];
+export type SchemaFreeStretch = components['schemas']['FreeStretch'];
+export type SchemaFreeTimes = components['schemas']['FreeTimes'];
 export type SchemaGivenLine = components['schemas']['GivenLine'];
 export type SchemaGivenList = components['schemas']['GivenList'];
 export type SchemaGivenValue = components['schemas']['GivenValue'];
@@ -41633,7 +42032,9 @@ export type SchemaGraphicRow = components['schemas']['GraphicRow'];
 export type SchemaGraphicWidget = components['schemas']['GraphicWidget'];
 export type SchemaGuestGroups = components['schemas']['GuestGroups'];
 export type SchemaHttpValidationError = components['schemas']['HTTPValidationError'];
+export type SchemaHandShown = components['schemas']['HandShown'];
 export type SchemaHanded = components['schemas']['Handed'];
+export type SchemaHands = components['schemas']['Hands'];
 export type SchemaHeadRefresh = components['schemas']['HeadRefresh'];
 export type SchemaHeadShare = components['schemas']['HeadShare'];
 export type SchemaHeadline = components['schemas']['Headline'];
@@ -42149,6 +42550,7 @@ export type SchemaHeinzelApproveModelGrantInput = components['schemas']['heinzel
 export type SchemaHeinzelAskAccessInput = components['schemas']['heinzel_ask_access_Input'];
 export type SchemaHeinzelAssociateArtifactInput = components['schemas']['heinzel_associate_artifact_Input'];
 export type SchemaHeinzelCalendarHeinzelChooseInput = components['schemas']['heinzel_calendar_heinzel_choose_Input'];
+export type SchemaHeinzelCalendarSuggestionAnswerInput = components['schemas']['heinzel_calendar_suggestion_answer_Input'];
 export type SchemaHeinzelChangeArtifactInput = components['schemas']['heinzel_change_artifact_Input'];
 export type SchemaHeinzelChatInput = components['schemas']['heinzel_chat_Input'];
 export type SchemaHeinzelChatFindInput = components['schemas']['heinzel_chat_find_Input'];
@@ -42165,6 +42567,7 @@ export type SchemaHeinzelFileDropInput = components['schemas']['heinzel_file_dro
 export type SchemaHeinzelFolderAddInput = components['schemas']['heinzel_folder_add_Input'];
 export type SchemaHeinzelGiveFolderInput = components['schemas']['heinzel_give_folder_Input'];
 export type SchemaHeinzelGoOnInput = components['schemas']['heinzel_go_on_Input'];
+export type SchemaHeinzelHandUndoInput = components['schemas']['heinzel_hand_undo_Input'];
 export type SchemaHeinzelHeinzelMoveAllowInput = components['schemas']['heinzel_heinzel_move_allow_Input'];
 export type SchemaHeinzelHeinzelMoveStartInput = components['schemas']['heinzel_heinzel_move_start_Input'];
 export type SchemaHeinzelHeinzelMoveStopInput = components['schemas']['heinzel_heinzel_move_stop_Input'];
@@ -43738,6 +44141,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_calendar_suggestion_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_calendar_suggestion_answer_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarSuggestions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_calendar_suggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarSuggestions"];
                 };
             };
         };
@@ -45698,6 +46154,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContractGraph"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_hand_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_hand_undo_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Hands"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_hands: {
+        parameters: {
+            query: {
+                session_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Hands"];
                 };
             };
             /** @description Validation Error */
@@ -52094,6 +52614,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["heinzel__modules__org___coming__Coming"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_free: {
+        parameters: {
+            query: {
+                /** @description The first day, as 2027-01-04. */
+                since: string;
+                /** @description The last day, itself included. */
+                until: string;
+                /** @description How long it has to be, in minutes. */
+                minutes?: number;
+                /** @description Clock times such as `18:00-21:00`; none: the working hours of your profile. */
+                between?: string | null;
+                /** @description Whether Saturday and Sunday count too. */
+                weekends?: boolean;
+                /** @description Whether it is at a place you have to go to. */
+                away?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreeTimes"];
                 };
             };
             /** @description Validation Error */

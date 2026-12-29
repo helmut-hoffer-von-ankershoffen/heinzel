@@ -71,6 +71,9 @@ export const keys = {
     artifactValue: (artifact: string, version: string) => ["heinzel", "artifacts", artifact, version] as const,
     devicePreview: (artifact: string, version: string) =>
       ["heinzel", "artifacts", artifact, version, "devices"] as const,
+    /** What it did in its person's calendar and files. */
+    hands: (session: string) => ["heinzel", "hands", session] as const,
+    calendarSuggestions: ["heinzel", "calendar-suggestions"],
     nights: (session: string) => ["heinzel", "nights", session] as const,
     outsideAgents: ["heinzel", "outside-agents"],
     /** The scheduled tasks of Claude that a Heinzel takes over. */

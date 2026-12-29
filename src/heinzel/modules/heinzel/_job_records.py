@@ -232,15 +232,21 @@ def with_runs(
     """
     found = list(events)
     runs, changed = _message_runs(found, now), {e.turn for e in found if _by_the_heinzel(e)} - {None}
+    reached = {e.turn for e in found if e.kind == HAND_DID} - {None}
     return [
         message.model_copy(
             update={
                 "job_run": runs.get(message.id) or runs.get(message.turn_id or ""),
                 "changed": message.role == "assistant" and message.turn_id in changed,
+                "reached_out": (message.role == "assistant" and message.turn_id in reached) or None,
             }
         )
         for message in messages
     ]
+
+
+HAND_DID: Final = "hand.did"
+"""What it did in its person's calendar or files (`_hands_journal`, which this list need not load)."""
 
 
 def _by_the_heinzel(event: SessionEvent) -> bool:

@@ -11,7 +11,9 @@ __lazy_modules__ = [
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
+
+from pydantic import Field
 
 from heinzel import SessionEvent
 from heinzel.modules.heinzel._turn_done import UNNAMED, in_words, quoted
@@ -21,6 +23,14 @@ if TYPE_CHECKING:
 
 TurnEnding = Literal["requests", "calls", "time", "tokens", "loop", "provider", "stopped", "restart"]
 """Why a turn ended before its work was finished."""
+ReachedOut = Annotated[
+    bool | None,
+    Field(
+        description="Whether it did something in its person's calendar or files in that turn; `hands` says what.",
+        exclude_if=lambda value: value is None,
+    ),
+]
+"""What a reply keeps of the hands (ADR 0248)."""
 STATUS: dict[TurnEnding, Literal["budget", "timeout", "failed", "interrupted"]] = {
     "requests": "budget",
     "calls": "budget",
@@ -54,6 +64,17 @@ _SAID: Mapping[str, tuple[str, str]] = {
     "code:copy": ("Made its own copy of your code", "Make its own copy of your code"),
     "code:send": ("Asked to send its commits", "Ask to send its commits"),
     "day:limit": ("Saw to what its jobs may use in a day", "See to what its jobs may use in a day"),
+    "bundle:look": ("Looked through a folder of notes", "Look through a folder of notes"),
+    "bundle:write": ("Wrote into a folder of notes", "Write into a folder of notes"),
+    "calendar:cancel": ("Saw to taking something out of your calendar", "See to taking something out of your calendar"),
+    "calendar:change": ("Saw to a change in your calendar", "See to a change in your calendar"),
+    "calendar:free": ("Looked when you are free", "Look when you are free"),
+    "calendar:put": ("Saw to something for your calendar", "See to something for your calendar"),
+    "drive:change": ("Saw to a change in one of your files", "See to a change in one of your files"),
+    "drive:find": ("Looked for one of your files", "Look for one of your files"),
+    "drive:make": ("Saw to a new file for you", "See to a new file for you"),
+    "drive:read": ("Read one of your files", "Read one of your files"),
+    "take:back": ("Saw to taking something back", "See to taking something back"),
     "file:make": ("Made or changed a file", "Make or change a file"),
     "file:work": ("Got a file ready to be changed", "Get a file ready to be changed"),
     "skill:open": ("Opened a skill", "Open a skill"),

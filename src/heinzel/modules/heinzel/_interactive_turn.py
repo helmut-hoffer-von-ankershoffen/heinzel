@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._deed_check",
     "heinzel.modules.heinzel._few_tools",
+    "heinzel.modules.heinzel._file_tools",
     "heinzel.modules.heinzel._first_word",
     "heinzel.modules.heinzel._go_on",
     "heinzel.modules.heinzel._instruction_kept",
@@ -28,7 +29,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._long_turn",
     "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._note_tools",
-    "heinzel.modules.heinzel._own_deeds",
     "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._plain_order",
     "heinzel.modules.heinzel._priced_model",
@@ -92,6 +92,7 @@ from heinzel.modules.heinzel._deed_check import checks_of
 from heinzel.modules.heinzel._direct_tools import ENDING, TurnToolbox, before_it_answers, what_it_did
 from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._few_tools import as_wanted
+from heinzel.modules.heinzel._file_tools import FileTools
 from heinzel.modules.heinzel._first_word import first_word_after
 from heinzel.modules.heinzel._go_on import GOES_ON, WENT_ON, begins, kept, know_again, waits_for_hz
 from heinzel.modules.heinzel._host_tools import HostToolCatalog
@@ -104,7 +105,6 @@ from heinzel.modules.heinzel._model_admission import ConnectedModelFactory, conn
 from heinzel.modules.heinzel._model_grants import ModelGrant, ModelGrants
 from heinzel.modules.heinzel._never_answered import refuse_too_long, said_before
 from heinzel.modules.heinzel._note_tools import ThingsAndNotes, tell_of_strangers
-from heinzel.modules.heinzel._own_deeds import DeedTools
 from heinzel.modules.heinzel._own_files import require_own_files
 from heinzel.modules.heinzel._person_profile import profile_line
 from heinzel.modules.heinzel._plain_order import ASKED_AGAIN
@@ -448,7 +448,7 @@ class InteractiveTurn(TurnRecords):
             job_tools = (
                 job.tools
                 if job is not None
-                else DeedTools(
+                else FileTools(
                     things,
                     self._crud,
                     session_id,
@@ -473,7 +473,7 @@ class InteractiveTurn(TurnRecords):
             tell_of_strangers(things, job_tools, heard_from, repo, turn)
             if passed_on(accepted):
                 heard_from("")
-            if job is None and isinstance(job_tools, DeedTools) and came_through(accepted):
+            if job is None and isinstance(job_tools, FileTools) and came_through(accepted):
                 job_tools.written_elsewhere()
 
             deps = TurnDeps(

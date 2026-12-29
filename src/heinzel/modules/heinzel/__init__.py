@@ -50,6 +50,7 @@ from heinzel.modules.heinzel._artifact_operations import register_artifact_opera
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._between_operations import register_between_operations
 from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
+from heinzel.modules.heinzel._calendar_operations import register_calendar_operations
 from heinzel.modules.heinzel._change_operations import register_change_operations
 from heinzel.modules.heinzel._chat_time_operations import register_chat_time_operations
 from heinzel.modules.heinzel._code_send import register_code_operations
@@ -59,7 +60,9 @@ from heinzel.modules.heinzel._crew_net_operations import register_crew_net_opera
 from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._done_operations import register_done_operations
 from heinzel.modules.heinzel._dream_operations import register_dream_operations, register_dreaming
+from heinzel.modules.heinzel._file_operations import register_file_operations
 from heinzel.modules.heinzel._goes_by_operations import register_goes_by_operations
+from heinzel.modules.heinzel._hands_together import register_together_operation
 from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion, register_deletion
 from heinzel.modules.heinzel._inside_operations import register_inside_operations
 from heinzel.modules.heinzel._job_model_operations import register_job_model_operations
@@ -229,6 +232,9 @@ register_session_operations(module)
 register_data_operations(module)
 register_job_operations(module)
 register_change_operations(module)
+register_calendar_operations(module)
+register_file_operations(module)
+register_together_operation(module)
 register_own_operations(module)
 register_coming_operations(module)
 register_alert_operations(module)

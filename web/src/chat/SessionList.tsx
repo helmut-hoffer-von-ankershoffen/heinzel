@@ -46,6 +46,7 @@ import { useCrew } from "@/crew/useCrew";
 import { Noticed } from "@/heinzel/goes-by/Noticed";
 import { RunLine } from "@/heinzel/jobs/RunLine";
 import { TurnChanges } from "@/heinzel/jobs/TurnChanges";
+import { TurnHands } from "@/heinzel/jobs/TurnHands";
 import { MadeInTurn } from "@/heinzel/made/MadeInTurn";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -566,6 +567,9 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                       turnId={message.turn_id}
                       newest={message.id === lastMessage?.id}
                     />
+                  )}
+                  {message.reached_out && message.turn_id && (
+                    <TurnHands sessionId={sessionId} turnId={message.turn_id} />
                   )}
                   {message.role === "user" && message.origin === "self-chat" && <AnsweredInChat />}
                   {message.role === "user" && message.origin === "daemon" && !(isHead && headWaits) && !isLeft && (
