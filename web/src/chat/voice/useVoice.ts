@@ -281,6 +281,8 @@ export function useVoice({
     setLanded(true);
     land(state.words);
   }, [state, listen, discard, land]);
+  /** hz has said that it is getting it: an answer without the download then means hz started anew. */
+  const under = mac?.getting?.language === getting && !mac?.getting?.over;
   useEffect(() => {
     if (!getting) return;
     let here = true;
@@ -290,11 +292,12 @@ export function useVoice({
           if (!here) return;
           setMac(answer);
           const now = answer.getting;
-          if (!now || now.language !== getting) return;
-          if (!now.over) return setState({ at: "getting", language: getting, part: now.part });
+          const lost = !now && under && answer.ready;
+          if (!lost && (!now || now.language !== getting)) return;
+          if (now && !now.over) return setState({ at: "getting", language: getting, part: now.part });
           here = false;
-          if (now.problem === "stopped") without(getting);
-          else if (now.problem) noGet(getting);
+          if (now?.problem === "stopped") without(getting);
+          else if (now ? now.problem : !answer.languages.includes(getting)) noGet(getting);
           else if (kept.current !== null) hearKept();
           else setState({ at: "got", language: getting });
         },
@@ -305,7 +308,7 @@ export function useVoice({
       here = false;
       clearInterval(timer);
     };
-  }, [getting, hearKept, without, noGet]);
+  }, [getting, under, hearKept, without, noGet]);
 
   // Two minutes at most: what was said until then becomes words.
   const since = state.at === "listening" ? state.since : null;

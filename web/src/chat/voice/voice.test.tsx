@@ -383,3 +383,34 @@ it("a get that fails late leaves the recording begun since then alone", async ()
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("button", { name: "Done speaking" })).toBeVisible();
 });
+
+it.each([
+  ["is not there", english, "German could not be fetched"],
+  ["is there after all", both, "German is here"],
+])("stops waiting when hz no longer knows of the download and German %s", async (_how, after, says) => {
+  reads.mockReturnValue(["de"]);
+  hearing.mockResolvedValueOnce(english).mockResolvedValue(after); // hz started anew: no `getting`
+  get.mockResolvedValue(getting(0));
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  expect(await screen.findByText(new RegExp(says), {}, { timeout: 3000 })).toBeVisible();
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
+it("goes on waiting while hz has not yet taken up the download", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    reads.mockReturnValue(["de"]);
+    hearing.mockResolvedValue(english);
+    get.mockReturnValue(new Promise(() => {}));
+    show();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    fireEvent.click(screen.getByRole("button", { name: "Speak" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get German" }));
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(screen.getByRole("progressbar")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
