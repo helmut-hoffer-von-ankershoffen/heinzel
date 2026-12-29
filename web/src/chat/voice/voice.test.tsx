@@ -365,3 +365,21 @@ it.each([
   expect(screen.queryByRole("button", { name: "Speak" })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("a get that fails late leaves the recording begun since then alone", async () => {
+  reads.mockReturnValue(["de"]);
+  hearing.mockResolvedValue(english);
+  let fail = (_why: Error) => {};
+  get.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+  stopGetting.mockResolvedValue(english);
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speak English" }));
+  await screen.findByRole("button", { name: "Done speaking" });
+  await act(async () => fail(new TypeError("Failed to fetch")));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "Done speaking" })).toBeVisible();
+});

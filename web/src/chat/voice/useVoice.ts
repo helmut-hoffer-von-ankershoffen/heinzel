@@ -98,11 +98,14 @@ export function useVoice({
   const kept = useRef<string | null>(null);
   /** The words that came of it in the other language, while the person's own is on its way. */
   const uncertain = useRef<string | undefined>(undefined);
+  /** Counts what makes the answer to "Get" old news: Stop, or a recording. */
+  const moved = useRef(0);
   const write = useRef(onValue);
   write.current = onValue;
   const active = state.at === "asking" || state.at === "listening" || state.at === "working";
 
   const discard = useCallback(() => {
+    moved.current += 1;
     running.current?.abort();
     running.current = null;
     recording.current?.discard();
@@ -236,7 +239,11 @@ export function useVoice({
   const get = useCallback(
     (language: Language) => {
       setState({ at: "getting", language, part: 0 });
-      getLanguage(language).then(setMac, () => noGet(language));
+      const mine = moved.current;
+      getLanguage(language).then(
+        (answer) => mine === moved.current && setMac(answer),
+        () => mine === moved.current && noGet(language),
+      );
     },
     [noGet],
   );
@@ -250,6 +257,7 @@ export function useVoice({
   );
   const stopGet = useCallback(() => {
     if (!getting) return;
+    moved.current += 1;
     without(getting);
     // What hz said before is of a download that is over now.
     setMac((now) => now && { ...now, getting: null });
