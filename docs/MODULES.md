@@ -357,6 +357,10 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take a file, photo or folder away: hz deletes what it kept, and your Heinzel can't open it any more. | — | — | — | `POST /api/heinzel/file-drop` | yes |  |
 | List the files, photos and folders of this chat, the newest first. | — | — | — | `GET /api/heinzel/files` |  |  |
 | Show one page of a file of this chat, as a picture hz drew anew, or as text. | — | — | — | `GET /api/heinzel/file-view` |  |  |
+| Say whether you can speak instead of typing here, and for how long at once. | — | — | — | `GET /api/heinzel/hearing` |  |  |
+| Have macOS get a language for speech from Apple; `hearing` says how far it is. | — | — | — | `POST /api/heinzel/hearing-get` | yes |  |
+| Stop getting a language from Apple. | — | — | — | `POST /api/heinzel/hearing-stop` | yes |  |
+| Turn what you said into words on this Mac; hz keeps neither the recording nor the words. | — | — | — | `POST /api/heinzel/hear` | yes |  |
 | Find where words stand in one chat or in all of them. | — | — | — | `POST /api/heinzel/chat-find` | yes |  |
 | Move what your Heinzels noted about you into your profile, so that all of them know it. | — | — | — | `POST /api/heinzel/person-profile-move` | yes |  |
 | Read one of these files for the field of your profile; nothing is saved. | — | — | — | `POST /api/heinzel/person-profile-take` | yes |  |

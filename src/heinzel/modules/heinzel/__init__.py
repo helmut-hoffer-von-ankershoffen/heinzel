@@ -63,6 +63,7 @@ from heinzel.modules.heinzel._dream_operations import register_dream_operations,
 from heinzel.modules.heinzel._file_operations import register_file_operations
 from heinzel.modules.heinzel._goes_by_operations import register_goes_by_operations
 from heinzel.modules.heinzel._hands_together import register_together_operation
+from heinzel.modules.heinzel._hearing_operations import register_hearing_operations
 from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion, register_deletion
 from heinzel.modules.heinzel._inside_operations import register_inside_operations
 from heinzel.modules.heinzel._job_model_operations import register_job_model_operations
@@ -245,6 +246,7 @@ register_todo_operations(module)
 register_talk_operations(module)
 register_job_model_operations(module)
 register_thing_operations(module)
+register_hearing_operations(module)
 register_message_operations(module)
 register_outside_operations(module)
 register_takeover_operations(module)

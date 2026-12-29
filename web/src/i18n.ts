@@ -39,6 +39,7 @@ import { skills } from "./messages/skills";
 import { takeover } from "./messages/takeover";
 import { todo } from "./messages/todo";
 import { topics } from "./messages/topics";
+import { voice } from "./messages/voice";
 import { workspaces } from "./messages/workspaces";
 
 const en = {
@@ -81,6 +82,7 @@ const en = {
   ...shell,
   ...skills,
   ...takeover,
+  ...voice,
   ...workspaces,
 } as const;
 

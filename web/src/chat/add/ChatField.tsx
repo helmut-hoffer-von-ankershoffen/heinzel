@@ -1,7 +1,7 @@
 // The field of a chat: a plus at its left for a photo, a file, a folder or a connector, and at its right one round
 // button, an arrow that sends or, while an answer comes, a square that stops it. One line high until one writes more. What the plus opens, and
 // what a paste or a drop needs, loads with its first use: the chat's first paint and the typing never wait for it.
-import { ArrowUp, Blocks, LoaderCircle, Plus, RotateCw, Square, X } from "lucide-react";
+import { ArrowUp, Blocks, Check, LoaderCircle, Mic, Plus, RotateCw, Square, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -25,8 +25,11 @@ import { t } from "@/i18n";
 import { isIOS } from "@/lib/browser";
 import { cn } from "@/lib/utils";
 import { usePasteLimit } from "../usePasteLimit";
+import { useVoice } from "../voice/useVoice";
+import { VoiceLine } from "../voice/VoiceLine";
 import { AddedRow, useToldOnce } from "./AddedRow";
 import { filesAlone, type ShotWay, screenshotBy } from "./device";
+import { isNarrow, useJustMoved } from "./stepAside";
 import { hasUnsent, setFirst, type Things, tilesOf } from "./things";
 
 const loadMenu = () => import("./AddMenu");
@@ -141,6 +144,13 @@ export function ChatField({
   const { told, tell } = useToldOnce(goesTo);
   const { tiles, any, first } = things;
   const at = useAt(sessionId, input, value, signs, onSigns);
+  const voice = useVoice({ sessionId, input, onValue });
+  // A narrow field has one place at its end: the microphone's while there is nothing to send, and as long as it listens.
+  const hasPlace = voice.active || !(stop || value.trim() || any);
+  const speaks = voice.offered && hasPlace;
+  // A second tap on Send must not start to listen, and one on the hook must not send words nobody has read.
+  const tooEarlyToSpeak = useJustMoved(frame, hasPlace);
+  const tooEarlyToSend = useJustMoved(frame, !voice.active);
 
   useEffect(() => {
     if (hasUnsent(sessionId)) void import("./carry").then(({ bringBack }) => bringBack(sessionId)).catch(() => {});
@@ -288,6 +298,7 @@ export function ChatField({
             onFiles={add}
             onPick={({ place, name: called }, isNew) => setFirst(sessionId, { place, name: called, isNew })}
             onDone={toField}
+            onSpeak={voice.offered && !speaks && !disabled && isNarrow(frame.current) ? voice.start : undefined}
           />
         </Suspense>
       )}
@@ -299,7 +310,7 @@ export function ChatField({
       <div
         ref={frame}
         data-chat-field=""
-        className="flex min-h-0 min-w-0 flex-col rounded-3xl border border-border bg-input transition-colors has-[textarea:focus-visible]:border-foreground"
+        className="@container flex min-h-0 min-w-0 flex-col rounded-3xl border border-border bg-input transition-colors has-[textarea:focus-visible]:border-foreground"
       >
         <AddedRow sessionId={sessionId} tiles={tiles} note={note} onUnderstood={tell} onEmptied={toField} />
         {first && (
@@ -331,6 +342,7 @@ export function ChatField({
             )}
           </div>
         )}
+        {voice.offered && <VoiceLine voice={voice} />}
         <div className={cn("flex shrink-0 items-end", wordsOnly && "pl-4")}>
           {!wordsOnly && (
             <Button
@@ -388,6 +400,23 @@ export function ChatField({
             {signs.length > 0 && <SignLayer field={input} text={value} signs={signs} />}
           </div>
           {sign}
+          {voice.offered && (
+            <Round
+              type="button"
+              quiet={voice.state.at !== "listening"}
+              label={t(voice.state.at === "listening" ? "voice.done" : "voice.speak")}
+              disabled={voice.active ? voice.state.at !== "listening" : disabled}
+              className={cn(!speaks && "@max-[33rem]:hidden")}
+              onClickCapture={tooEarlyToSpeak}
+              onClick={voice.state.at === "listening" ? voice.finish : voice.start}
+            >
+              {voice.state.at === "listening" ? (
+                <Check aria-hidden="true" className="size-5" />
+              ) : (
+                <Mic aria-hidden="true" className="size-5" />
+              )}
+            </Round>
+          )}
           {stop ? (
             <Round
               type="button"
@@ -406,6 +435,8 @@ export function ChatField({
               label={send.label}
               title={things.ready ? send.label : t("add.wait")}
               disabled={send.disabled}
+              onClickCapture={tooEarlyToSend}
+              className={cn(speaks && "@max-[33rem]:hidden")}
             >
               <Sign aria-hidden="true" className={cn("size-5", send.look === "busy" && "animate-spin")} />
             </Round>
@@ -435,6 +466,8 @@ export function ChatField({
 function Round({
   label,
   title = label,
+  quiet = false,
+  className,
   children,
   ...props
 }: {
@@ -442,7 +475,11 @@ function Round({
   label: string;
   title?: string;
   disabled?: boolean;
+  /** Without a disc of its own: it is not what one presses to send. */
+  quiet?: boolean;
+  className?: string;
   onClick?: (event: React.MouseEvent) => void;
+  onClickCapture?: (event: React.MouseEvent) => void;
   children: React.ReactNode;
 }) {
   return (
@@ -452,14 +489,16 @@ function Round({
       size="icon"
       aria-label={label}
       title={title}
-      className="group size-11 shrink-0 rounded-full hover:bg-transparent disabled:opacity-100"
+      className={cn("group size-11 shrink-0 rounded-full hover:bg-transparent disabled:opacity-100", className)}
     >
       <span
         className={cn(
           "grid size-9 place-items-center rounded-full transition-colors",
-          props.disabled
-            ? "bg-muted text-muted-foreground"
-            : "bg-foreground text-background group-hover:inset-ring group-hover:inset-ring-background/40",
+          quiet
+            ? "text-icon group-hover:bg-accent"
+            : props.disabled
+              ? "bg-muted text-muted-foreground"
+              : "bg-foreground text-background group-hover:inset-ring group-hover:inset-ring-background/40",
         )}
       >
         {children}

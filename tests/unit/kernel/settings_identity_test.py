@@ -34,6 +34,7 @@ USER_ONLY = {
     "heinzel_hands_network": ("false", False, "true"),
     "heinzel_profile": ("false", False, "true"),
     "heinzel_things": ("false", False, "true"),
+    "heinzel_voice": ("false", False, "true"),
     "log_dir": ("'/mine/log'", Path("/mine/log"), "'/theirs/log'"),
     "mcp_http": ("false", False, "true"),
     "plugins_enabled": ("false", False, "true"),

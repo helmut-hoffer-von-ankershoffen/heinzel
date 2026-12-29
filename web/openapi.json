@@ -16532,6 +16532,40 @@
         "title": "FreeTimes",
         "type": "object"
       },
+      "Getting": {
+        "description": "A language on its way from Apple to this Mac.",
+        "properties": {
+          "language": {
+            "$ref": "#/components/schemas/Language",
+            "description": "Which language."
+          },
+          "over": {
+            "description": "Whether it has ended, well or not.",
+            "title": "Over",
+            "type": "boolean"
+          },
+          "part": {
+            "description": "How much of it is here.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Part",
+            "type": "number"
+          },
+          "problem": {
+            "description": "Empty, `stopped` or `failed`.",
+            "title": "Problem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "part",
+          "over",
+          "problem"
+        ],
+        "title": "Getting",
+        "type": "object"
+      },
       "GivenLine": {
         "additionalProperties": false,
         "description": "A line of values the Heinzel says; each new one goes on at its end.",
@@ -17982,6 +18016,57 @@
           "lines"
         ],
         "title": "HeardLines",
+        "type": "object"
+      },
+      "Hearing": {
+        "description": "Whether a person can speak instead of typing here.",
+        "properties": {
+          "getting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Getting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The language on its way, or how the last one ended."
+          },
+          "languages": {
+            "description": "What it understands.",
+            "items": {
+              "$ref": "#/components/schemas/Language"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "missing": {
+            "description": "What Apple offers and this Mac has not got.",
+            "items": {
+              "$ref": "#/components/schemas/Language"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "most_seconds": {
+            "description": "How long one recording may be.",
+            "minimum": 1.0,
+            "title": "Most Seconds",
+            "type": "integer"
+          },
+          "ready": {
+            "description": "Whether this Mac can turn speech into words now.",
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready",
+          "most_seconds",
+          "languages",
+          "missing"
+        ],
+        "title": "Hearing",
         "type": "object"
       },
       "HearsAsk": {
@@ -22178,6 +22263,13 @@
         ],
         "title": "KnownLines",
         "type": "object"
+      },
+      "Language": {
+        "enum": [
+          "de",
+          "en"
+        ],
+        "type": "string"
       },
       "LastTest": {
         "description": "The last live check of an option, as `hz ai access test` kept it.",
@@ -46483,6 +46575,32 @@
         "title": "WidgetView",
         "type": "object"
       },
+      "Words": {
+        "description": "What was said.",
+        "properties": {
+          "perhaps": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Language"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The language it was perhaps said in, which this Mac has not got."
+          },
+          "text": {
+            "description": "The words; empty when none was heard.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Words",
+        "type": "object"
+      },
       "WorkItem": {
         "description": "A work item as it stands in your tracker.",
         "properties": {
@@ -49566,6 +49684,42 @@
           "hand_id"
         ],
         "title": "heinzel_hand_undo_Input",
+        "type": "object"
+      },
+      "heinzel_hear_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "sound": {
+            "description": "16 kHz, 16-bit sound with one channel, in base64.",
+            "maxLength": 5162668,
+            "title": "Sound",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sound"
+        ],
+        "title": "heinzel_hear_Input",
+        "type": "object"
+      },
+      "heinzel_hearing_get_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "$ref": "#/components/schemas/Language",
+            "description": "Which language."
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "title": "heinzel_hearing_get_Input",
+        "type": "object"
+      },
+      "heinzel_hearing_stop_Input": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "heinzel_hearing_stop_Input",
         "type": "object"
       },
       "heinzel_heinzel_move_allow_Input": {
@@ -59888,6 +60042,48 @@
         ]
       }
     },
+    "/heinzel/hear": {
+      "post": {
+        "description": "Turn what you said into words on this Mac; hz keeps neither the recording nor the words.\n\nRaises:\n    HeinzelError: If the recording did not arrive whole.",
+        "operationId": "heinzel_hear",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_hear_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Words"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn what you said into words on this Mac; hz keeps neither the recording nor the words.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/heard": {
       "get": {
         "description": "Show what a Heinzel heard of its surroundings with your messages, and what it senses now.",
@@ -59938,6 +60134,112 @@
           }
         },
         "summary": "Show what a Heinzel heard of its surroundings with your messages, and what it senses now.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/hearing": {
+      "get": {
+        "description": "Say whether you can speak instead of typing here, and for how long at once.",
+        "operationId": "heinzel_hearing",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hearing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Say whether you can speak instead of typing here, and for how long at once.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/hearing-get": {
+      "post": {
+        "description": "Have macOS get a language for speech from Apple; `hearing` says how far it is.",
+        "operationId": "heinzel_hearing_get",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_hearing_get_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hearing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Have macOS get a language for speech from Apple; `hearing` says how far it is.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/hearing-stop": {
+      "post": {
+        "description": "Stop getting a language from Apple.",
+        "operationId": "heinzel_hearing_stop",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_hearing_stop_Input",
+                "default": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hearing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop getting a language from Apple.",
         "tags": [
           "heinzel"
         ]

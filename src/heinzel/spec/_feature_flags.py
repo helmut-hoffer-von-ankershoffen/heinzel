@@ -45,6 +45,7 @@ SWITCHES: frozenset[str] = frozenset(
         "heinzel_hands_network",
         "heinzel_profile",
         "heinzel_things",
+        "heinzel_voice",
         "native_widgets",
         "point_at_it",
         "work_sessions",

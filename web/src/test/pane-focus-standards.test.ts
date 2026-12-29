@@ -18,6 +18,7 @@ const OWN: Record<string, string> = {
   "../chat/time/Contents.tsx": "a field: the heading as it was",
   "../chat/time/FindBar.tsx": "leaves the search form, whose field has the focus",
   "../chat/time/Rail.tsx": "cancels a drag",
+  "../chat/voice/useVoice.ts": "throws a recording away, wherever the focus is",
   "../layout/Combobox.tsx": "a field with a list: the field has the focus",
   "../layout/SchemaValue.tsx": "a field: its value as it was",
   "../layout/SettingControls.tsx": "a field: its value as it was",

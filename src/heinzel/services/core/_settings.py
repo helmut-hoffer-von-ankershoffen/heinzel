@@ -214,6 +214,13 @@ class Settings(ModuleSettings):
         "nothing counts down and the meeting cards have no such buttons. Calendar reminders have their own setting.",
         json_schema_extra={"x-live": True},
     )
+    heinzel_voice: bool = Field(
+        default=True,
+        title="Speak instead of typing",
+        description="A microphone beside Send in the chat with a Heinzel. This Mac turns what you say into words; no "
+        "recording is kept or goes to a company. Off, there is no microphone. Needs a Mac with macOS 26.",
+        json_schema_extra={"x-live": True},
+    )
     heinzel_things: bool = Field(
         default=True,
         title="Files and photos in a chat",

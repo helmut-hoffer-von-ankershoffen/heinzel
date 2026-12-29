@@ -215,6 +215,7 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
       ["heinzel_things", "Files and photos in a chat"],
       ["heinzel_hands", "Commands on this Mac"],
       ["heinzel_hands_network", "Web access for commands"],
+      ["heinzel_voice", "Speak instead of typing"],
       ["native_widgets", "Widgets from your Heinzels"],
       ["work_sessions", "Work sessions"],
       ["heinzel_profile", "Heinzels go by my profile"],
@@ -236,7 +237,7 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
     expect(new URL(calls.filter((call) => call.url.includes("/config/set")).at(-1)?.url ?? "").search).toContain(
       "hz.heinzel_hands",
     );
-    for (const word of ["screenshot", "photos", "shell", "commands"]) {
+    for (const word of ["screenshot", "photos", "shell", "commands", "microphone", "voice", "speak"]) {
       const search = screen.getByRole("searchbox");
       await user.clear(search);
       await user.type(search, word);

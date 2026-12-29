@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Folder,
   type LucideIcon,
+  Mic,
   Paperclip,
   SquareDashedMousePointer,
 } from "lucide-react";
@@ -102,6 +103,7 @@ export default function AddMenu({
   onFiles,
   onPick,
   onDone,
+  onSpeak,
 }: {
   sessionId: string;
   name: string;
@@ -118,6 +120,8 @@ export default function AddMenu({
   onPick: (place: ToolPlace, isNew?: boolean) => void;
   /** Something was picked, or nothing after all: writing goes on. */
   onDone: () => void;
+  /** Where the field has no room for the microphone, it is here (ADR 0230). */
+  onSpeak?: (() => void) | undefined;
 }) {
   const [known, setKnown] = useState<{ takes: Adding | null; camera: boolean } | null>(null);
   const [view, setView] = useState<"camera" | "folder" | null>(null);
@@ -293,6 +297,17 @@ export default function AddMenu({
                   }}
                 >
                   {t("add.camera")}
+                </Line>
+              )}
+              {onSpeak && (
+                <Line
+                  sign={Mic}
+                  onClick={() => {
+                    onClose();
+                    onSpeak();
+                  }}
+                >
+                  {t("voice.speak")}
                 </Line>
               )}
               {!places.isError && (

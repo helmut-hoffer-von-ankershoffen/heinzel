@@ -1,5 +1,6 @@
 // One query per operation the screens read; TanStack Query caches them, so screens share what they fetched.
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { forgetHearing } from "@/chat/voice/server";
 import { isLocalServer } from "@/lib/browser";
 import { type Phase, parsePhase } from "@/lib/operationRun";
 import { tellTheApp } from "@/place/device";
@@ -287,6 +288,8 @@ export const useSetSetting = () => {
       askDoctorAgain(client);
       // Another model, or more of the talk that goes along: the next question has another room and another price.
       if (/^(heinzel|ai)\./.test(variables.key)) void client.invalidateQueries({ queryKey: keys.heinzel.roomAll });
+      // The microphone goes from the open chats, or comes back.
+      if (variables.key === "hz.heinzel_voice") forgetHearing();
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.system.config.show }),
         ...(variables.key.startsWith("org.") ? [client.invalidateQueries({ queryKey: keys.org.show })] : []),
