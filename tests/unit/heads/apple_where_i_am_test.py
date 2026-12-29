@@ -77,6 +77,7 @@ def test_a_line_the_system_gave_up_is_tried_again_and_told() -> None:
     watch = (APP / "PlaceWatch.swift").read_text(encoding="utf-8")
     assert "record?.lastEvent.state != .unmonitored" in watch
     assert "case .unmonitored: onGivenUp(event.identifier)" in watch
+    assert "if let event = await monitor.record(for: key)?.lastEvent { heard(event) }" in watch, "events get lost"
 
 
 def test_the_time_by_car_needs_its_own_yes() -> None:

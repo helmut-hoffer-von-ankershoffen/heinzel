@@ -85,18 +85,25 @@ import UIKit
                 center: CLLocationCoordinate2D(latitude: circle.latitude, longitude: circle.longitude), radius: circle.radius)
             await monitor.add(condition, identifier: circle.key)
         }
+        // For a line added again right after it was taken away the event may never come; the record has it.
+        try? await Task.sleep(for: .seconds(1))
+        for key in await monitor.identifiers {
+            if let event = await monitor.record(for: key)?.lastEvent { heard(event) }
+        }
+    }
+
+    private func heard(_ event: CLMonitor.Event) {
+        switch event.state {
+        case .satisfied: onSide(event.identifier, true, event.date)
+        case .unsatisfied: onSide(event.identifier, false, event.date)
+        case .unmonitored: onGivenUp(event.identifier)
+        default: break
+        }
     }
 
     private func listen(to monitor: CLMonitor) async {
         do {
-            for try await event in await monitor.events {
-                switch event.state {
-                case .satisfied: onSide(event.identifier, true, event.date)
-                case .unsatisfied: onSide(event.identifier, false, event.date)
-                case .unmonitored: onGivenUp(event.identifier)
-                default: break
-                }
-            }
+            for try await event in await monitor.events { heard(event) }
         } catch {}
         self.monitor = nil
     }
