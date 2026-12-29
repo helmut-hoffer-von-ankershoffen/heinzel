@@ -1392,6 +1392,8 @@ struct ConnectionView: View {
         let cloudSignInRejected: Bool
         let menuRevision: Int
         var startsLocal = false
+        /// The person gave a sign-in link: another machine may answer at its address now.
+        var pastedLink = false
     }
 
     @State private var pendingSwitch: PendingSwitch?
@@ -1922,6 +1924,7 @@ struct ConnectionView: View {
         if connectFlow?.address == item.address { connectFlow = nil }
         let others = recentWorkspaces.compactMap { URL(string: $0.address)?.host() }
         if let removed = Endpoint(item.address), let host = removed.origin.host() {
+            withdrawSystemAudio(from: removed.origin)
             PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: removed), removed: true)
             let earlier = siteDataRemoval
             siteDataRemoval = Task {
@@ -2922,6 +2925,7 @@ struct ConnectionView: View {
             }
             if message.blocksSession { confirmedOrigin = nil }
             if message.revokesAccess && endpoint.origin.scheme == "https" {
+                withdrawSystemAudio(from: endpoint.origin)
                 PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: endpoint))
             }
             if message == .signIn && endpoint.origin.scheme == "https" {
@@ -3954,7 +3958,7 @@ struct ConnectionView: View {
         let value = link
         let storedSource = recentWorkspaces.first { $0.address == target.origin.absoluteString }?.source
         editingLink = false
-        Task { await connect(value, source: storedSource ?? .pasted) }
+        Task { await connect(value, source: storedSource ?? .pasted, pastedLink: true) }
     }
 
     private func refreshSyncedWorkspaces() {
@@ -4015,7 +4019,7 @@ struct ConnectionView: View {
 
     private func connect(_ input: String, remember: Bool = true, checkHost: Bool = true,
                          fallBackToWorkspace: Bool = false, source: RecentWorkspace.Source? = nil,
-                         initialStartup: Bool = false) async {
+                         initialStartup: Bool = false, pastedLink: Bool = false) async {
         // A removal still clearing storage must not erase the sign-in this attempt is about to store.
         await siteDataRemoval?.value
         guard !connecting else { return }
@@ -4076,6 +4080,7 @@ struct ConnectionView: View {
             var cloudSignInRejected = false
             do { try await target.verify() }
             catch ConnectionError.authentication where fallBackToWorkspace {
+                withdrawSystemAudio(from: target.origin)
                 guard let addressOnly = Endpoint(target.origin.absoluteString) else { throw ConnectionError.authentication }
                 target = addressOnly
                 cloudSignInRejected = source == .iCloud
@@ -4089,7 +4094,7 @@ struct ConnectionView: View {
             let selection = PendingSwitch(page: page(target),
                                           previousEndpoint: previousEndpoint, previousRevision: previousRevision,
                                           remember: remember, source: source, cloudSignInRejected: cloudSignInRejected,
-                                          menuRevision: menuRevision)
+                                          menuRevision: menuRevision, pastedLink: pastedLink)
             if staged {
                 _ = await stageWorkspace(selection)
                 return
@@ -4097,11 +4102,13 @@ struct ConnectionView: View {
             installWorkspace(selection, staged: false)
         } catch ConnectionError.authentication {
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
+            withdrawSystemAudio(from: target.origin)
             needsSignIn.insert(target.origin)
             if workspaceEntry == nil { workspaceEntry = .signIn(target.origin) }
             error = "This sign-in link expired or was rejected. Ask the host for a new one."
         } catch {
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
+            if (error as? ConnectionError)?.refuses == true { withdrawSystemAudio(from: target.origin) }
             self.error = (error as? ConnectionError)?.errorDescription ?? "The server could not be reached."
             if workspaceEntry == nil && endpoint != nil && loadFailure != .signIn && !choosingWorkspace { showConnection = true }
         }
@@ -4109,6 +4116,7 @@ struct ConnectionView: View {
 
     private func installWorkspace(_ selection: PendingSwitch, staged: Bool) {
         let target = selection.page.endpoint
+        if selection.pastedLink { withdrawSystemAudio(from: target.origin) }
         monitorGeneration &+= 1
         remoteRecovery = nil
         #if os(macOS)
@@ -4205,6 +4213,7 @@ struct ConnectionView: View {
             return
         }
         if let issue {
+            if issue.revokesAccess { withdrawSystemAudio(from: candidate.page.endpoint.origin) }
             endConnectionAttempt()
             if !showConnection && !choosingWorkspace { chooseAnotherWorkspace() }
             let name = workspaceName(candidate.page.endpoint.origin)
@@ -4256,8 +4265,18 @@ struct ConnectionView: View {
         return recentWorkspaces.first { $0.address == address }?.name ?? RecentWorkspace.displayName(for: address)
     }
 
+    /// Every way a workspace refuses this device, is signed out or is removed takes the yes to system audio with it:
+    /// another machine may answer at the same address later. This Mac's own service keeps its yes.
+    private func withdrawSystemAudio(from origin: URL) {
+        #if os(macOS)
+        guard origin.scheme == "https" else { return }
+        SystemAudioConsent(origin: origin).withdraw()
+        #endif
+    }
+
     private func disconnect() {
         if let endpoint, endpoint.origin.scheme == "https" {
+            withdrawSystemAudio(from: endpoint.origin)
             PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: endpoint))
             #if os(iOS)
             remember(left: endpoint.origin, .signedOut)
@@ -4397,6 +4416,7 @@ struct ConnectionView: View {
                 if lost.issue.blocksSession {
                     confirmedOrigin = nil
                     if lost.issue.revokesAccess {
+                        withdrawSystemAudio(from: target.origin)
                         PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: target))
                     }
                     if lost.issue == .signIn { needsSignIn.insert(watch.origin) }
@@ -5061,6 +5081,14 @@ private struct ConnectionHelp: View {
     @Environment(\.openURL) private var openURL
     @State private var run = 1
     @State private var audioRun = 0
+    #if os(macOS)
+    @State private var audioYes = ConnectionHelp.systemAudioYes()
+
+    private static func systemAudioYes() -> [URL] {
+        ([URL(string: "http://127.0.0.1")].compactMap { $0 } + SystemAudioConsent.others().compactMap { URL(string: $0) })
+            .filter { SystemAudioConsent(origin: $0).allowed }
+    }
+    #endif
     @State private var checking = true
     @State private var testingAudio = false
     @State private var askingPermission = false
@@ -5136,12 +5164,8 @@ private struct ConnectionHelp: View {
     }
 
     private var canTestSystemAudio: Bool {
-        Self.canTestSystemAudio(for: activeWorkspace)
-    }
-
-    fileprivate static func canTestSystemAudio(for workspace: Endpoint?) -> Bool {
         #if os(macOS)
-        SystemAudio.available && (workspace == nil || workspace?.origin.scheme == "http")
+        SystemAudio.available
         #elseif canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
         if #available(iOS 27, *) { SystemAudio.available } else { false }
         #else
@@ -5182,7 +5206,7 @@ private struct ConnectionHelp: View {
             #endif
         }
         #if os(macOS)
-        return Result(.optional, "Open a local Mac workspace to test sharing")
+        return Result(.unavailable, "System audio capture is unavailable on this Mac")
         #elseif targetEnvironment(simulator)
         return Result(.unavailable, "Requires a physical device running \(systemName) 27 or later")
         #else
@@ -5408,6 +5432,16 @@ private struct ConnectionHelp: View {
             if canTestSystemAudio {
                 Button("Test System Audio") { audioRun += 1 }.buttonStyle(.bordered)
             }
+            #if os(macOS)
+            // Every yes can be taken back here, also that of a workspace that is not open.
+            ForEach(audioYes, id: \.self) { origin in
+                let consent = SystemAudioConsent(origin: origin)
+                Button("Stop Sharing with " + (consent.onThisMac ? "This Mac" : origin.host(percentEncoded: false) ?? origin.absoluteString)) {
+                    consent.withdraw()
+                    audioYes = Self.systemAudioYes()
+                }.buttonStyle(.bordered)
+            }
+            #endif
         case .notifications:
             if results[.notifications]?.status == .optional {
                 Button("Enable Notifications") { Task { await requestNotifications() } }.buttonStyle(.bordered)
@@ -5491,9 +5525,6 @@ private struct ConnectionHelp: View {
 
     fileprivate static func audioAvailability(for workspace: Endpoint?) -> Result {
         #if os(macOS)
-        if let workspace, workspace.origin.scheme != "http" {
-            return Result(.optional, "System audio is available in the local Mac workspace")
-        }
         return SystemAudio.available ? Result(.optional, "System audio is available to test with your permission")
                                      : Result(.unavailable, "System audio capture is unavailable on this Mac")
         #elseif canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
@@ -5568,13 +5599,19 @@ private struct ConnectionHelp: View {
                 return Result(.off, "System audio sharing is off. Try again.")
             }
             let confirmed = await withTaskCancellationHandler {
-                await capture.confirm(in: window)
+                await capture.confirm(SystemAudio.testQuestion, in: window)
             } onCancel: {
                 Task { @MainActor in capture.stop() }
             }
             guard confirmed else { return Result(.off, "System audio sharing is off. Try again.") }
             #endif
-            guard !Task.isCancelled, await capture.start() else {
+            guard !Task.isCancelled else { return Result(.off, "System audio sharing didn’t start. Try again.") }
+            #if os(macOS)
+            let started = await capture.start(.levels)
+            #else
+            let started = await capture.start()
+            #endif
+            guard started else {
                 return Result(.off, "System audio sharing didn’t start. Try again.")
             }
             for _ in 0..<20 {

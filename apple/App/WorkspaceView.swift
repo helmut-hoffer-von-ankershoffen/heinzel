@@ -123,11 +123,17 @@ struct WorkspaceView: WebRepresentable {
         #endif
         var audioMember = ""
         #if os(macOS) || canImport(ScreenCaptureKit)
-        if #available(iOS 27, *), offersSystemAudio {
+        if #available(iOS 27, *) {
             configuration.userContentController.addScriptMessageHandler(
                 context.coordinator, contentWorld: .page, name: "heinzelAudio"
             )
+            #if os(macOS)
+            // A page from another computer finds only the levels: one from before them offers no system audio.
+            audioMember = SystemAudioConsent(origin: endpoint.origin).handover == .samples
+                ? "systemAudio: () => audio('available'), nativeAudio: audio," : "systemLevels: audio,"
+            #else
             audioMember = "systemAudio: () => audio('available'), nativeAudio: audio,"
+            #endif
         }
         #endif
         #if os(macOS)
@@ -281,15 +287,6 @@ struct WorkspaceView: WebRepresentable {
         """
         #else
         return ""
-        #endif
-    }
-
-    private var offersSystemAudio: Bool {
-        #if os(macOS)
-        // The Mac's system tap is only for the locally launched workspace.
-        endpoint.origin.scheme == "http"
-        #else
-        true
         #endif
     }
 

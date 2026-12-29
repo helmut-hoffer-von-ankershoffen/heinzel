@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AwaitingClick, captureAudio, captureMicrophone, systemAudioAvailable } from "./capture";
+import { AwaitingClick, captureAudio, captureMicrophone, hearsLevelsOnly, systemAudioAvailable } from "./capture";
 
 function track(kind: "audio" | "video") {
   return { kind, label: `${kind} source`, readyState: "live", stop: vi.fn() };
@@ -341,6 +341,42 @@ describe("desktop system audio", () => {
     // A browser cannot restore system audio without a click at all.
     vi.stubGlobal("heinzelDesktop", {});
     await expect(captureAudio(new AbortController().signal, true, true)).rejects.toBeInstanceOf(AwaitingClick);
+  });
+
+  it("follows an hz on another computer by levels alone, without any audio of its own", async () => {
+    const picture = [20, 28, 15, 12, 9, 7, 5, 3, 1, 0];
+    let read: unknown = picture;
+    const systemLevels = vi.fn((action: string) => Promise.resolve(action === "read" ? read : true));
+    vi.stubGlobal("heinzelDesktop", { systemLevels });
+    expect(hearsLevelsOnly()).toBe(true);
+    expect(await systemAudioAvailable()).toBe(true);
+    const captured = await captureAudio(new AbortController().signal, true);
+    expect(construct).not.toHaveBeenCalled();
+    expect(captured.label).toBe("System audio");
+    const bins = new Uint8Array(captured.analyser.frequencyBinCount);
+    await vi.waitFor(() => {
+      captured.analyser.getByteFrequencyData(bins);
+      expect(bins[2]).toBeGreaterThan(200);
+    });
+    // The app ended it (the window closed, the yes was taken back): the page learns it from the next read.
+    const [track] = captured.stream.getAudioTracks();
+    const ended = vi.fn();
+    track?.addEventListener("ended", ended);
+    expect(track?.readyState).toBe("live");
+    read = null;
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
+    expect(track?.readyState).toBe("ended");
+    captured.stop();
+    expect(systemLevels.mock.calls.filter(([action]) => action === "stop")).toHaveLength(1);
+  });
+
+  it("starts levels only with the app's yes", async () => {
+    const answers = { start: false, resume: "click" } as Record<string, unknown>;
+    const systemLevels = vi.fn((action: string) => Promise.resolve(answers[action]));
+    vi.stubGlobal("heinzelDesktop", { systemLevels });
+    await expect(captureAudio(new AbortController().signal, true)).rejects.toMatchObject({ name: "NotAllowedError" });
+    await expect(captureAudio(new AbortController().signal, true, true)).rejects.toBeInstanceOf(AwaitingClick);
+    expect(systemLevels.mock.calls).toEqual([["start"], ["stop"], ["resume"], ["stop"]]);
   });
 
   it("arms the chosen source before the one display request", async () => {

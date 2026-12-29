@@ -1,7 +1,12 @@
 // Explicit, ephemeral browser capture. Audio never leaves the page and is never connected to speakers.
+import { isPicture, LevelsAnalyser, type Listenable } from "./levels";
+
+/** What the visualizer needs of a track: that it runs, and when it ended. */
+type Running = EventTarget & Pick<MediaStreamTrack, "readyState" | "stop">;
+
 export type CapturedAudio = {
-  analyser: AnalyserNode;
-  stream: MediaStream;
+  analyser: Listenable;
+  stream: { getTracks(): Running[]; getAudioTracks(): Running[] };
   label: string;
   stop: () => void;
 };
@@ -11,19 +16,27 @@ type DesktopAudio = {
   /** "resume" restores system audio chosen before, without a click; the app answers "click" when it needs one. */
   nativeAudio?: (action: "start" | "resume" | "read" | "stop") => Promise<unknown>;
   systemAudio?: () => Promise<unknown>;
+  /** The Mac app on an hz of another computer: the same actions, but "read" brings levels, never samples (./levels). */
+  systemLevels?: (action: "available" | "start" | "resume" | "read" | "stop") => Promise<unknown>;
   audioSource?: (source: "workspace" | "system") => Promise<unknown>;
 };
 const desktopAudio = () => (globalThis as { heinzelDesktop?: DesktopAudio }).heinzelDesktop;
 
 /** Whether this page runs in a desktop app that can answer `systemAudioAvailable` (the answer itself is async). */
 export function hasDesktopAudio(): boolean {
-  return typeof desktopAudio()?.systemAudio === "function";
+  return typeof desktopAudio()?.systemAudio === "function" || typeof desktopAudio()?.systemLevels === "function";
+}
+
+/** Whether the app hands this page only levels, because its hz runs on another computer. */
+export function hearsLevelsOnly(): boolean {
+  return typeof desktopAudio()?.systemLevels === "function";
 }
 
 /** Whether the desktop app offers system audio here; false in every browser and wherever Electron cannot loop back. */
 export async function systemAudioAvailable(): Promise<boolean> {
   try {
-    return (await desktopAudio()?.systemAudio?.()) === true;
+    const desktop = desktopAudio();
+    return (await (desktop?.systemLevels ? desktop.systemLevels("available") : desktop?.systemAudio?.())) === true;
   } catch {
     return false;
   }
@@ -56,6 +69,52 @@ export class AwaitingClick extends Error {
     super("System audio starts after you choose it.");
     this.name = "AwaitingClick";
   }
+}
+
+const refused = () => new DOMException("System audio sharing was cancelled or unavailable.", "NotAllowedError");
+
+/** Follow the app's levels at about the pace it makes them. There is no sound here, so no AudioContext either. */
+async function captureLevels(
+  signal: AbortSignal,
+  levels: NonNullable<DesktopAudio["systemLevels"]>,
+  resume: boolean,
+): Promise<CapturedAudio> {
+  const analyser = new LevelsAnalyser();
+  let state: MediaStreamTrackState = "live";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    if (state === "ended") return;
+    state = "ended";
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+    void levels("stop").catch(() => undefined);
+  };
+  const track: Running = Object.defineProperties(new EventTarget(), {
+    readyState: { get: () => state },
+    stop: { value: stop },
+  }) as Running;
+  const poll = async () => {
+    const picture = await levels("read").catch(() => null);
+    if (state === "ended") return;
+    if (!isPicture(picture)) {
+      stop();
+      track.dispatchEvent(new Event("ended"));
+      return;
+    }
+    analyser.accept(picture);
+    timer = setTimeout(() => void poll(), 50);
+  };
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    const started = await untilAborted(signal, levels(resume ? "resume" : "start"));
+    if (started === "click") throw new AwaitingClick();
+    if (started !== true) throw refused();
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  void poll();
+  return { analyser, stream: { getTracks: () => [track], getAudioTracks: () => [track] }, label: "System audio", stop };
 }
 
 /** Read native PCM locally and feed the same analyser used by browser capture. */
@@ -132,7 +191,7 @@ async function captureNativeAudio(
       (started !== true &&
         (typeof started !== "number" || started < 8_000 || started > 192_000 || !Number.isFinite(started)))
     )
-      throw new DOMException("System audio sharing was cancelled or unavailable.", "NotAllowedError");
+      throw refused();
     if (typeof started === "number") sampleRate = started;
     if (!(await untilAborted(signal, resumed)) || closed) throw new Error("Audio could not start. Try again.");
     void poll();
@@ -149,6 +208,8 @@ async function captureNativeAudio(
  */
 export async function captureAudio(signal: AbortSignal, system = false, resume = false): Promise<CapturedAudio> {
   if (signal.aborted) throw new DOMException("Capture cancelled", "AbortError");
+  const levels = system ? desktopAudio()?.systemLevels : undefined;
+  if (levels) return captureLevels(signal, levels, resume);
   const native = system ? desktopAudio()?.nativeAudio : undefined;
   if (native && globalThis.AudioContext) return captureNativeAudio(signal, native, resume);
   // Only the native app can restore system audio without a click.
