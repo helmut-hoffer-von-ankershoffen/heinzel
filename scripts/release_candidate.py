@@ -77,8 +77,8 @@ MAC_SUPERVISED = "macOS supervised and web end-to-end"
 MAC_UNITS = "macOS unit and integration tests"
 MAC_UNITS_SECOND = "macOS unit tests"
 MAC_JOBS = ("macOS tests", MAC_UNITS, MAC_UNITS_SECOND, "macOS web end-to-end", MAC_SUPERVISED, MAC_APPS)
-"""The six self-hosted Mac jobs: integration sessions 1, 3 and 5 and the macOS-only tests; a quarter of the unit tests
-and integration sessions 2 and 4; the other three quarters; web E2E 1, 3, 5, 6 and 8;
+"""The six self-hosted Mac jobs: integration sessions 1, 3, 5 and 7 and the macOS-only tests; a quarter of the unit
+tests and integration sessions 2, 4 and 6; the other three quarters; web E2E 1, 3, 5, 6 and 8;
 supervised and web E2E 2, 4, 7 and 9;
 CLI E2E and the app builds. They run side by side, one VM each."""
 CONSUMERS_PLUGINS_REF = "53ea45a0e105b113039ee1f421acb0bf6dd7672c"

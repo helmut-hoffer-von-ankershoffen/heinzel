@@ -14,17 +14,34 @@ margin = 1.25
 hang = 2.0
 slack = 60
 
+# An integration session on the slowest Mac: its files' cost / `workers` + `overhead`, at most `share` of its 420 s.
+workers = 3
+overhead = 20
+share = 0.8
+
 [job."macOS tests"]
 workflow_job = "macos-tests"
 before = 222
-# macOS-only: p95 from 150 runs (13 hit the old 420 s budget).
-# Integration: five sessions instead of four since 29 December 2026. The third of the four was cut off after 420 s with
-# 1,415 of its 1,577 tests run, all green (job 162584777550), so it needed 470 to 490 s. The slowest time seen of each of
-# the four (299, 300, 490, 309 s), shared out over the five by the cost of each file, makes 241 to 296 s. An estimate.
+# The launches of the built Notifier (MACOS_ONLY=e2e), all that is left after a whole suite: the slowest of five runs.
+# Integration: seven sessions since 29 December 2026. That day the slowest Mac (3 workers) cut off the fifth of five after
+# 420 s with 1,405 of its 1,571 tests run, all green (job 162673489003), beside 327 and 372 s for the first and third.
+# The macOS costs in tests/integration/lane_costs.toml are set to that machine: 72 files timed anew on faster Macs, the
+# others from the old table, all scaled until those three sessions add up to what they took. For the two sessions it never
+# ran that is an estimate. Together about 5,600 worker-seconds. A seventh of them on 3 workers is 265 s, and each session
+# needs 12 to 33 s more to start, collect and end.
 sessions = [
     { name = "integration-1", target = "test-parallel", levels = "integration", p95 = 300 },
     { name = "integration-3", target = "test-parallel", levels = "integration", p95 = 300 },
     { name = "integration-5", target = "test-parallel", levels = "integration", p95 = 300 },
+    { name = "integration-7", target = "test-parallel", levels = "integration", p95 = 300 },
+    { name = "macos", target = "test-macos-specific", given = "MACOS_ONLY=e2e", p95 = 115 },
+]
+
+# What the same job runs when the whole suite does not: every macOS-only test, p95 from 150 runs (13 hit the old 420 s).
+[alone."macOS tests"]
+workflow_job = "macos-tests"
+before = 222
+sessions = [
     { name = "macos", target = "test-macos-specific", p95 = 436 },
 ]
 
@@ -39,8 +56,9 @@ workflow_job = "macos-units"
 before = 222
 sessions = [
     { name = "unit-1", target = "test-parallel", levels = "unit-1", p95 = 520 },
-    { name = "integration-2", target = "test-parallel", levels = "integration", p95 = 300 },
-    { name = "integration-4", target = "test-parallel", levels = "integration", p95 = 300 },
+    { name = "integration-2", target = "test-parallel", levels = "integration", p95 = 286 },
+    { name = "integration-4", target = "test-parallel", levels = "integration", p95 = 286 },
+    { name = "integration-6", target = "test-parallel", levels = "integration", p95 = 286 },
 ]
 
 [job."macOS unit tests"]

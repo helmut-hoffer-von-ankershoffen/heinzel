@@ -383,7 +383,7 @@ SERIAL = OVER_TIME.replace("xdist.dsession.Interrupted: ", "").replace("660", "5
 PASSED = "2026-12-25T10:33:00.0000000Z ✓ macos 63.1s\n"
 RED_TEST = "2026-12-25T10:33:00.0000000Z ##[error]Process completed with exit code 2.\n"
 UNITS = ("Unit tests, first quarter", "failure")
-INTEGRATION = ("Integration tests, sessions 2 and 4", "failure")
+INTEGRATION = ("Integration tests, sessions 2, 4 and 6", "failure")
 
 
 def _slow(rerun, log, *steps, job=(), **changes):

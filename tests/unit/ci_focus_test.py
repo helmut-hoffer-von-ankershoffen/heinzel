@@ -241,7 +241,7 @@ def test_the_mac_suite_is_narrowed_only_on_the_literal_true():
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
     assert jobs["changes"]["outputs"]["mac_affected"] == "${{ steps.affected.outputs.mac_affected }}"
     steps = {s.get("name"): s for s in jobs["macos-tests"]["steps"]}
-    whole = steps["Integration tests, sessions 1, 3 and 5 (4 workers, stop at the first failure)"]
+    whole = steps["Integration tests, sessions 1, 3, 5 and 7 (4 workers, stop at the first failure)"]
     assert whole["if"].endswith("needs.changes.outputs.mac_affected != 'true' }}")
     for name in ("macos-units", "macos-units-second"):  # the unit tests, 2 and 4
         assert "&& needs.changes.outputs.mac_affected != 'true')" in jobs[name]["if"]

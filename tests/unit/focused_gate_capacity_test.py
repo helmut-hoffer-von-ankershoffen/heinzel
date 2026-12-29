@@ -248,8 +248,8 @@ def test_a_recovered_mac_test_job_must_have_run_every_level(fg):
     names = ("macOS tests", "macOS unit and integration tests", "macOS unit tests")
     tests, units, second = (fg._RECOVERY_STEPS[name] for name in names)
     for steps, starts in (
-        (tests, ("Integration tests, sessions 1, 3 and 5", "Tests that only exercise macOS behaviour")),
-        (units, ("Unit tests, first quarter", "Integration tests, sessions 2 and 4")),
+        (tests, ("Integration tests, sessions 1, 3, 5 and 7", "Tests that only exercise macOS behaviour")),
+        (units, ("Unit tests, first quarter", "Integration tests, sessions 2, 4 and 6")),
         (second, tuple(f"Unit tests, {part} quarter" for part in ("second", "third", "fourth"))),
     ):
         assert all(any(step.startswith(start) for step in steps) for start in starts), starts

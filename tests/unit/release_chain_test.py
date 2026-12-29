@@ -354,7 +354,7 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
         ],
         *[
             (9, job, f"Integration tests, sessions {pair} (4 workers, stop at the first failure)")
-            for job, pair in (("macOS tests", "1, 3 and 5"), ("macOS unit and integration tests", "2 and 4"))
+            for job, pair in (("macOS tests", "1, 3, 5 and 7"), ("macOS unit and integration tests", "2, 4 and 6"))
         ],
         (7, "make setup (ubuntu-24.04)", "Run make setup"),
         (7, "make setup (ubuntu-24.04-arm)", "Run make doctor"),

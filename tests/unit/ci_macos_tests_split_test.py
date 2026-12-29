@@ -103,9 +103,9 @@ def test_the_sessions_cover_every_macos_only_test_that_is_no_launch():
 
 
 def test_the_longest_and_the_macos_only_session_are_in_different_jobs():
-    assert _sessions(NEW) == [_quarter(1), _lane(2), _lane(4)]
+    assert _sessions(NEW) == [_quarter(1), _lane(2), _lane(4), _lane(6)]
     assert _sessions(SECOND) == [_quarter(2), _quarter(3), _quarter(4)]
-    assert _sessions(OLD) == [_lane(1), _lane(3), _lane(5)]
+    assert _sessions(OLD) == [_lane(1), _lane(3), _lane(5), _lane(7)]
 
 
 def test_the_measured_sessions_are_the_ones_each_job_runs():
@@ -113,9 +113,9 @@ def test_the_measured_sessions_are_the_ones_each_job_runs():
 
     measured = tomllib.loads((REPO / "tests/fixtures/ci/macos_sessions.toml").read_text(encoding="utf-8"))["job"]
     names = {job["workflow_job"]: [session["name"] for session in job["sessions"]] for job in measured.values()}
-    assert names[NEW] == ["unit-1", "integration-2", "integration-4"]
+    assert names[NEW] == ["unit-1", "integration-2", "integration-4", "integration-6"]
     assert names[SECOND] == ["unit-2", "unit-3", "unit-4"]
-    assert names[OLD] == ["integration-1", "integration-3", "integration-5", "macos"]
+    assert names[OLD] == ["integration-1", "integration-3", "integration-5", "integration-7", "macos"]
     assert {JOBS[job["workflow_job"]]["name"] for job in measured.values()} == set(measured)
 
 

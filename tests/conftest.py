@@ -474,16 +474,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--integration-half",
         type=int,
-        choices=range(integration_lanes.INTEGRATION_LANES + 1),
+        choices=range(integration_lanes.MAC_INTEGRATION_LANES + 1),
         default=0,
-        help="Run one session of the integration level (CI's integration-1 to integration-6); 0 runs all.",
+        help="Run one session of the integration level (CI's integration-1 to -6, on the Mac to -7); 0 runs all.",
     )
     parser.addoption(
         "--integration-shards",
         type=int,
         choices=(2, integration_lanes.MAC_INTEGRATION_LANES, integration_lanes.INTEGRATION_LANES),
         default=2,
-        help="Into how many sessions --integration-half cuts the level: 6 lanes (CI's Linux Test jobs), 5 (CI's Mac "
+        help="Into how many sessions --integration-half cuts the level: 6 lanes (CI's Linux Test jobs), 7 (CI's Mac "
         "jobs), or 2 parts of two of four lanes each (CI's Coverage tests).",
     )
     parser.addoption(
