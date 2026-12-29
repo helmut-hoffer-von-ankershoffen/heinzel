@@ -1,7 +1,8 @@
 """Stands in for hz's side of the places a person named, to try the app in a simulator (apple/README.md).
 
-`python3 apple/tests/places_stand_in.py PORT`. It names two made-up places, Lisbon and Porto. `POST /here/lisbon`
-is the person saying “I'm here”; `POST /watch/off` lets no line be watched; `GET /` shows what the app told.
+`python3 apple/tests/places_stand_in.py PORT [FILE]`. It names places in Lisbon and Porto. `POST /here/lisbon` is the
+person saying “I'm here”, `POST /forget/lisbon` that they want it gone; `POST /watch/off` lets no line be watched;
+`GET /` shows what the app told. With a FILE it knows all that again after it was stopped, as hz does.
 """
 
 import json
@@ -9,10 +10,12 @@ import sys
 import uuid
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from typing import Any
 
-MIDDLES = {"lisbon": (38.72, -9.14), "porto": (41.15, -8.61)}
+MIDDLES = {"lisbon": (38.72, -9.14), "belem": (38.70, -9.21), "porto": (41.15, -8.61)}
 state: dict[str, Any] = {"revision": 1, "watch": True, "places": {}, "told": [], "taken": [], "last": None}
+kept = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 
 
 def answer(said: dict[str, Any]) -> dict[str, Any]:
@@ -42,6 +45,8 @@ class StandIn(BaseHTTPRequestHandler):
     """The door for the app, and one for whoever tries it."""
 
     def _say(self, content: object) -> None:
+        if kept:
+            kept.write_text(json.dumps(state))
         body = json.dumps(content, indent=1).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -69,6 +74,8 @@ class StandIn(BaseHTTPRequestHandler):
                 "longitude": longitude,
                 "asked": datetime.now(UTC).isoformat(),
             }
+        elif way[0] == "forget":
+            state["places"].pop(way[-1], None)
         elif way[0] == "watch":
             state["watch"] = way[-1] == "on"
         state["revision"] += 1
@@ -79,4 +86,6 @@ class StandIn(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if kept and kept.exists():
+        state.update(json.loads(kept.read_text()))
     HTTPServer(("127.0.0.1", int(sys.argv[1])), StandIn).serve_forever()
