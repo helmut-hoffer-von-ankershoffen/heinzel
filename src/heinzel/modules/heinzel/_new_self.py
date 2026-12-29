@@ -182,6 +182,13 @@ def stands(
     }
 
 
+def restyle(
+    journal: JobJournal, session: str, name: str | None, look: HeinzelAppearance | None, author: Author
+) -> None:
+    """`restyled` with a whole look: an hz of before 0.9.99rc94 asks for it, updated during a turn (ADR 0180)."""
+    restyled(journal, session, name, None if look is None else lambda _before: look, author)
+
+
 def do(journal: JobJournal, ask: "HeinzelAsk", other: OtherHeinzel) -> list[str]:
     """What the card says, after a yes; the changes it made."""
     session, author = other.session_id, Author(asked=True, after_reading=ask.after_reading)
@@ -207,6 +214,7 @@ __all__ = [
     "ask_itself",
     "ask_job",
     "do",
+    "restyle",
     "stands",
     "wished_by_now",
 ]

@@ -5,7 +5,9 @@ from uuid import uuid4
 import pytest
 
 from heinzel.modules.heinzel import _new_self
+from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._crew import Crew as Hands
+from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
 from tests.unit.modules.heinzel_change_test import Person, helga  # noqa: F401
 from tests.unit.modules.heinzel_crew_test import crew  # noqa: F401
@@ -80,3 +82,16 @@ def test_a_press_stays_when_a_card_changes_another_part(crew, monkeypatch):  # n
     monkeypatch.setattr(_new_self, "do", do)
     crew.press()
     assert (look_of(anton).hat, look_of(anton).shirt) == ("blue", "teal")
+
+
+def test_a_turn_of_an_older_hz_that_was_updated_meanwhile_still_changes_the_look(crew):  # noqa: F811
+    presses(crew.helga, hat="green", shirt="rose")
+    whole = look_of(crew.helga).model_copy(update={"hat": "blue"})  # 0.9.99rc93 loads this name late, with a whole look
+    journal = JobJournal(crew.helga.crud)
+    with crew.helga.user.local("cli"):
+        _new_self.restyle(journal, crew.helga.session, None, whole, Author(asked=True))
+    assert (look_of(crew.helga).hat, look_of(crew.helga).shirt) == ("blue", "rose")
+    with crew.helga.user.local("cli"):
+        _new_self.restyle(journal, crew.helga.session, "Hilde", None, Author(asked=True))
+        assert crew.helga.crud.snapshot(crew.helga.session).name == "Hilde"
+    assert look_of(crew.helga).hat == "blue"
