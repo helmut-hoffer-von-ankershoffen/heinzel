@@ -23,11 +23,12 @@ def ask_own_words(evidence, _world):
 
 
 def ask_at_once(evidence, _world):
-    """A turn by what the person wrote in it, whose words it holds and what it has read."""
+    """A turn by what the person wrote in it, whose words it holds, what it has read and what the change would cost."""
     rights = SimpleNamespace(heard_a_stranger=lambda: give(evidence["heard"]), has_read=lambda: give(evidence["read"]))
     tools = object.__new__(CrewTools)
     tools._message, tools._stranger, tools._rights = evidence["message"], evidence["stranger"], rights
     tools.unread = SimpleNamespace(read=lambda: give(evidence["unread"]))
+    tools._dear = evidence["dear"]
     return tools._at_once()
 
 
@@ -106,9 +107,10 @@ GATES = [
     Gate(
         function=CrewTools._at_once,
         ask=ask_at_once,
-        good=lambda: Case(message="Make Pia.", stranger=False, heard=False, read=False, unread=[]),
+        good=lambda: Case(message="Make Pia.", stranger=False, heard=False, read=False, unread=[], dear=False),
         parts=[],
         also={
+            "a model that costs clearly more": (("dear",), True),
             "nothing the person wrote": (("message",), ""),
             "only white space": (("message",), " \n"),
             "a stranger in what it hears": (("stranger",), True),
