@@ -150,6 +150,37 @@ describe("IntelligenceSection", () => {
     expect(within(levels()).getByRole("radio", { name: "Normally" })).toHaveAttribute("aria-checked", "true");
   });
 
+  it("goes over a save whose answer was lost: hz counts the same request once, and the newest wins", async () => {
+    let stored = view("medium");
+    const counted = new Map<unknown, number>();
+    const sent: Saved[] = [];
+    mockApi({
+      "/api/heinzel/level": () => stored,
+      "/api/ai/access/list": access,
+      "/api/heinzel/set-level": async (request: Request) => {
+        const body = (await request.json()) as Saved;
+        sent.push(body);
+        if (!counted.has(body.request_id)) {
+          if (body.expected_revision !== stored.profile_revision) return { status: 409, body: { error: "changed" } };
+          const level = body.level as SchemaLevelView["level"];
+          stored = { ...stored, level, profile_revision: stored.profile_revision + 1 };
+          counted.set(body.request_id, stored.profile_revision);
+        }
+        if (sent.length === 1) throw new TypeError("Load failed"); // hz has saved it; its answer never arrives
+        return stored;
+      },
+    });
+    show();
+    await screen.findByRole("radiogroup", { name: "How hard it thinks" });
+    const press = (name: string) => fireEvent.click(within(levels()).getByRole("radio", { name }));
+    press("Quickly");
+    press("Thoroughly");
+    expect(await screen.findByText("From now on: Thoroughly.")).toBeInTheDocument();
+    expect(stored).toMatchObject({ level: "high", profile_revision: 5 });
+    expect(sent[1]).toEqual(sent[0]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("moves and saves with the arrow keys", async () => {
     const server = serve(view("medium"));
     show();

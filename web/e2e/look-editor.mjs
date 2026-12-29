@@ -1,7 +1,8 @@
 // The look editor on the page of a Heinzel that shows a mood, against a real hz: at least one value of every part, quick
 // presses, and "Surprise me", on a desk and on a phone. Each is saved, and seen on the page, in the chat's head and after
 // a reload. A made-up hz takes any body: with one, no press counted for days and no walk saw it.
-// argv: the app's URL, the Heinzel's id, the engine. HZ_LOOK_PICTURES: a folder for pictures.
+// Without a Heinzel yet, the first start: its figure changes under a scrolled page on a phone.
+// argv: the app's URL, the Heinzel's id or "-" for the first start, the engine. HZ_LOOK_PICTURES: a folder for pictures.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, webkit } from "playwright-core";
@@ -229,10 +230,83 @@ async function walk(browser, width) {
   }
 }
 
+/** Meet your first Heinzel (step 7 of the setup) on a phone, scrolled so that the figure is half in view: a new look of
+ * another height moves nothing under the finger. Chromium would anchor its scroll to the figure and move the pane. */
+async function meet(browser) {
+  const context = await browser.newContext({
+    serviceWorkers: "block",
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(scaled(15_000));
+  const press = (target) => target.tap();
+  const picture = async (what) => {
+    if (pictures) await page.screenshot({ path: `${pictures}/${what}-${engine}-390.png` });
+  };
+  try {
+    const to = new URL(address);
+    await openAppWithSetupClosed(page, to);
+    to.searchParams.set("onboarding", "");
+    await page.evaluate(() =>
+      localStorage.setItem("hz.onboarding", JSON.stringify({ step: "you", visited: [], closed: true })),
+    );
+    await page.goto("about:blank");
+    await page.goto(to.href);
+    const setup = page.getByRole("dialog", { name: "Set up hz" });
+    await setup.waitFor();
+    for (let step = 1; step < 7; step += 1) {
+      await setup.getByText(`Step ${step} of 7`).waitFor();
+      await press(setup.getByRole("button", { name: /^(Next|Skip)/ }).last());
+    }
+    await setup.getByText("Step 7 of 7").waitFor();
+    // The same new looks in every run, young and old, so high and low figures.
+    await page.evaluate(() => {
+      let seed = 1;
+      Math.random = () => {
+        seed = (seed * 48_271) % 2_147_483_647;
+        return seed / 2_147_483_647;
+      };
+    });
+    const surprise = setup.getByRole("button", { name: "Surprise me" });
+    const figure = setup.locator('svg[data-view="full"]').first();
+    for (const top of [240, 270]) {
+      await surprise.evaluate((button, top) => {
+        let pane = button.parentElement;
+        while (pane.scrollHeight <= pane.clientHeight || !/auto|scroll/.test(getComputedStyle(pane).overflowY))
+          pane = pane.parentElement;
+        pane.scrollTop += button.getBoundingClientRect().top - top;
+      }, top);
+      await page.waitForTimeout(300);
+      const box = await surprise.boundingBox();
+      assert.ok(Math.abs(box.y - top) < 2, `the page is scrolled: ${box.y}`);
+      const spot = [box.x + box.width / 2, box.y + box.height / 2];
+      const heights = [];
+      // Until the figure's height has changed a few times: without that the presses say nothing.
+      for (let count = 1; count <= 30; count += 1) {
+        await page.touchscreen.tap(...spot);
+        await page.waitForTimeout(150);
+        assert.deepEqual(await surprise.boundingBox(), box, `"Surprise me" at ${top} stays after ${count} presses`);
+        heights.push(Math.round((await figure.boundingBox()).height));
+      }
+      assert.ok(new Set(heights).size > 1, "the figure was higher and lower");
+    }
+    await picture("meet-scrolled");
+    return 390;
+  } catch (error) {
+    await picture("meet-failed");
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
 const browser = await (engine === "webkit" ? webkit : chromium).launch({ headless: true });
 try {
   const widths = [];
-  for (const width of [1280, 390]) widths.push(await walk(browser, width));
+  if (session === "-") widths.push(await meet(browser));
+  else for (const width of [1280, 390]) widths.push(await walk(browser, width));
   console.log(JSON.stringify({ engine, widths }));
 } catch (error) {
   process.stderr.write(
