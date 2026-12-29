@@ -142,21 +142,24 @@ enum AttentionStanding {
     /// `find`: the sign-ins this phone has, the best first. Refused, they are looked for once more, since a renewed one
     /// may have arrived. `gone`: none is left on this phone, for sure.
     @MainActor static func read(limit: TimeInterval? = nil, gone: () -> Bool, find: () async -> [AttentionLink]) async -> Self {
-        var tried: Set<String> = [], refused = false
+        var tried: Set<String> = [], refused: Set<String> = []
         for _ in 0..<2 {
-            for link in await find() where tried.insert(link.token).inserted {
+            for link in await find() {
+                // Its renewal has begun since hz refused it: that refusal says nothing, either.
+                if link.renewing { refused.remove(link.token) }
+                guard tried.insert(link.token).inserted else { continue }
                 switch await link.client.read(token: link.token, workspaceID: link.workspaceID, limit: limit) {
                 case .received(let response): return .served(response, link)
                 case .off: return .served(nil, link)
                 case .unavailable: return .unknown
                 case .rejected where link.renewing: break
                 case .rejected:
-                    refused = true
+                    refused.insert(link.token)
                     link.refused()
                 }
             }
         }
-        return refused || gone() ? .ended : .unknown
+        return !refused.isEmpty || gone() ? .ended : .unknown
     }
 
     /// Whether no sign-in is left, for sure. A paired phone never knows that by itself: a credential that is missing may be

@@ -41,8 +41,8 @@ from typing import TYPE_CHECKING, Final, cast
 from pydantic import ValidationError
 
 from heinzel import CatchUp, CurrentUser, HeinzelError, JobInactive, JobLet, NoticeKind, Notifications
-from heinzel.modules.heinzel._alert_models import MAX_TITLE
-from heinzel.modules.heinzel._alerts import ALERT_ENDED, Alerts, right_id
+from heinzel.modules.heinzel._alert_models import MAX_TITLE, AlertRight
+from heinzel.modules.heinzel._alerts import ALERT_ALLOWED, ALERT_ENDED, Alerts, right_id
 from heinzel.modules.heinzel._artifact_journal import ARTIFACT_SAVED, ArtifactJournal, Kept, standing_records
 from heinzel.modules.heinzel._artifact_memory import Memory, Remembered, failed, forget, recall, remember
 from heinzel.modules.heinzel._artifact_models import Artifact, Page, PageValue, Read, Rule
@@ -415,11 +415,13 @@ def keep_page(  # noqa: PLR0913, PLR0917 - whose page, what was read for it, and
     author: Author | None = None,
     *,
     with_sound: bool | None = None,
+    elsewhere: bool = False,
 ) -> list[str]:
     """After a page was made, changed or taken away: keep its first values, wake the service, and set who may alert.
 
     A right to alert is made only for a rule in `told`, those the person asked for or said yes to just now, and ends
-    with the rule. `with_sound`: whether they want a sound with it; None: as it is. A no counts for each alert of it.
+    with the rule. `with_sound`: whether they want a sound with it; None: as it is. A no counts for each alert of it,
+    and so does a yes when no alert is told of with it, unless it may be meant `elsewhere`, for another alert or a time.
 
     Returns:
         What its Heinzel has to say of the sound of its alerts; empty when nothing was said of an alert or a sound.
@@ -448,12 +450,14 @@ def keep_page(  # noqa: PLR0913, PLR0917 - whose page, what was read for it, and
         what = in_words(wanted[key])
         mine = {"watched": True, "stranger": False, "asks_now": not by.asked}
         alerts.allow(session, key, what, **mine, with_sound=with_sound, author=by)
-    if not stands or not (begun or with_sound is False):
+    if with_sound and elsewhere and not begun:
+        with_sound = None
+    if not stands or not (begun or with_sound is not None):
         return []
     theirs = [each for each in alerts.rights(session).rights if each.key in wanted]
-    for each in theirs if with_sound is False else ():
-        alerts.sound(session, each.right_id, on=False, author=by)
-    loud = {with_sound is not False and each.with_sound for each in theirs if not begun or each.key in begun}
+    for each in theirs if with_sound is False or (with_sound and not begun) else ():
+        alerts.sound(session, each.right_id, on=with_sound is True, author=by)
+    loud = {each.with_sound if with_sound is None else with_sound for each in theirs if not begun or each.key in begun}
     return [f"The alert comes {WITH if each else WITHOUT}: say so." for each in sorted(loud)]
 
 
@@ -476,8 +480,10 @@ def brought_back(kernel: "Kernel", crud: SessionCrud, session: str, *, pressed: 
                 and not _was_taken_back(crud, session, kept, key)
             ):
                 lost.append(rule)
-        if lost and pressed:
-            keep_page(kernel, crud, session, kept.artifact, told=lost, author=Author(asked=True))
+        if pressed:
+            for rule in lost:
+                loud = _had_a_sound(crud, session, rule_key(kept.artifact, rule))
+                keep_page(kernel, crud, session, kept.artifact, told=[rule], author=Author(asked=True), with_sound=loud)
         elif lost:
             journal.change(session, kept.artifact.artifact_id, partial(_asking, lost))
 
@@ -487,6 +493,17 @@ def _asking(lost: list[Rule], now: Artifact) -> Artifact:
         return now
     rules = [rule.model_copy(update={"asks": True}) if rule in lost else rule for rule in page.rules]
     return now.model_copy(update={"shows": page.model_copy(update={"rules": rules})})
+
+
+def _had_a_sound(crud: SessionCrud, session: str, key: str) -> bool | None:
+    """Whether the right for `key` had a sound when it ended; None, which leaves it as it is, when it had none."""
+    ours = right_id(key)
+    for event in reversed(crud.repository.control_read(session).events):
+        if event.kind == ALERT_ALLOWED and event.data.get("right_id") == ours:
+            with contextlib.suppress(HeinzelError, OSError, ValidationError):
+                return AlertRight.model_validate(crud.read_body(session, event)).with_sound or None
+            return None
+    return None
 
 
 def _was_taken_back(crud: SessionCrud, session: str, kept: Kept, key: str) -> bool:

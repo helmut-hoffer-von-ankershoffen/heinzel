@@ -345,8 +345,11 @@ def test_the_service_gets_one_time_for_the_page(live):
     assert let.scheduled_only
 
 
-def test_taken_off_it_ends_all_of_it_and_undo_brings_all_of_it_back(live):
+@pytest.mark.parametrize("loud", [True, False])
+def test_taken_off_it_ends_all_of_it_and_undo_brings_all_of_it_back(live, loud):
     live.whole_talk()
+    if loud:
+        live.say(f"{SAY[3]} With a sound.", stranger=True, do="change", rules=[EQUALS_0])
     said = live.say("Take it off again.", stranger=True, do="remove")
     assert "With it ended: Every hour by itself. Notice below 2" in said
     assert live_alerts(live) == []
@@ -357,6 +360,7 @@ def test_taken_off_it_ends_all_of_it_and_undo_brings_all_of_it_back(live):
         changes.undo(changes.seen().changes[0].change_id, [], by=THE_PERSON)
         brought_back(live.kernel, live.crud, live.session, pressed=True)
     assert len(live.page().artifact.shows.rules) == 2
+    assert [each.with_sound for each in live_alerts(live)] == [loud]
     assert len(live.hour(0)[1]) == 1
 
 
@@ -385,6 +389,29 @@ def test_an_alert_of_a_page_makes_a_sound_only_when_the_person_typed_it(live):
     [right] = live_alerts(live)
     assert not right.with_sound
     assert len(live.hour(0)[1]) == 1
+
+
+@pytest.mark.parametrize("wish", [{"size": "wide"}, {"rules": [EQUALS_0]}])
+def test_a_sound_asked_for_later_counts_for_the_alert_that_stands(live, wish):
+    live.whole_talk()
+    said = live.say("Now with a sound, please.", stranger=True, do="change", **wish)
+    assert "The alert comes with a sound" in said
+    assert [each.with_sound for each in live_alerts(live)] == [True]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Make it wide. And alert me on #mood with a sound.",
+        "Make it wide, and wake me at seven with a sound.",
+        "Mach es breit, und erinnere mich um 7 Uhr mit Ton.",
+        "Make it wide, and tell me the weather at 07:00 with a sound.",
+    ],
+)
+def test_a_sound_asked_for_something_else_leaves_the_alert_of_the_page_as_it_is(live, said):
+    live.whole_talk()
+    assert "sound" not in live.say(said, stranger=True, do="change", size="wide")
+    assert [each.with_sound for each in live_alerts(live)] == [False]
 
 
 @pytest.mark.parametrize(

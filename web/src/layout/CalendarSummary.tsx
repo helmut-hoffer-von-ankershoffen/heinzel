@@ -68,6 +68,29 @@ export function selectionText(week: CalendarWeek | undefined): string | null {
   return t("calendar.chooser.some", { read, total: all.length });
 }
 
+/** The one that is asked about and every other open one until the next meeting, the first in front. */
+function openUntil(
+  next: SummaryEvent | null,
+  asked: SummaryEvent | null,
+  active: SummaryEvent | null,
+  week: SummaryEvent[],
+  now: number,
+): SummaryEvent[] {
+  const first = asked && Date.parse(asked.end) > now ? [asked] : [];
+  if (!next) return first;
+  const named = new Set([asked?.id, active?.id, next.id]);
+  const others = week.filter(
+    (event) =>
+      !event.all_day &&
+      ["asked", "maybe"].includes(lookOf(event)) &&
+      Date.parse(event.end) > now &&
+      Date.parse(event.start) <= Date.parse(next.start) &&
+      event.id !== undefined &&
+      !named.has(event.id),
+  );
+  return [...first, ...others].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+}
+
 /** A few lines after the next meeting, none I declined; reads the week the sidebar calendar reads (shared cache key). */
 function Then({
   after,
@@ -76,8 +99,8 @@ function Then({
   zone,
 }: {
   after: SummaryEvent;
-  /** Has its own line above. */
-  asked: SummaryEvent | null;
+  /** They have their own lines above. */
+  asked: SummaryEvent[];
   now: number;
   zone?: string | null;
 }) {
@@ -91,7 +114,7 @@ function Then({
         lookOf(event) !== "declined" &&
         Date.parse(event.start) > from &&
         Date.parse(event.start) < now + 24 * 3_600_000 &&
-        (event.id === undefined || (event.id !== after.id && event.id !== asked?.id)),
+        (event.id === undefined || (event.id !== after.id && asked.every(({ id }) => id !== event.id))),
     )
     .slice(0, 12);
   if (later.length === 0) return null;
@@ -171,11 +194,12 @@ export function CalendarSummary({
 }) {
   const level = model.kind === "meeting" || model.kind === "free" ? model.level : "calm";
   const startsIn = upcoming ? Math.max(1, Math.ceil((Date.parse(upcoming.start) - now) / 60_000)) : null;
-  const chosen = selectionText(useCalendarWeek().data);
-  const open = asked && Date.parse(asked.end) > now ? asked : null;
-  // The number is said when it tells more than the line does.
-  const waiting = unanswered > (open && lookOf(open) === "asked" ? 1 : 0) ? unanswered : 0;
-  const after = upcoming ?? open;
+  const week = useCalendarWeek().data;
+  const chosen = selectionText(week);
+  const open = openUntil(upcoming, asked, active, week?.events ?? [], now);
+  // The number is said when it tells more than the lines do.
+  const waiting = unanswered > open.filter((event) => lookOf(event) === "asked").length ? unanswered : 0;
+  const after = upcoming ?? open[0];
   return (
     <div className="space-y-3.5 p-3 text-[14px] leading-snug">
       {heading && <p className="text-[17px] font-semibold">Calendar</p>}
@@ -209,21 +233,21 @@ export function CalendarSummary({
           </>
         )}
       </section>
-      {(open || waiting > 0) && (
+      {(open.length > 0 || waiting > 0) && (
         <section aria-label={t("calendar.answer.legend")} className="space-y-1">
           <p className="text-[13px] font-medium tracking-wide text-muted-foreground uppercase">
             {t("calendar.answer.legend")}
           </p>
-          {open && (
-            <p className="flex gap-2 text-[13px]">
+          {open.map((event) => (
+            <p key={`${event.id ?? event.title}:${event.start}`} className="flex gap-2 text-[13px]">
               <span className="shrink-0 tabular-nums text-muted-foreground">
-                {clock(open.start)}–{clock(open.end)}
+                {clock(event.start)}–{clock(event.end)}
               </span>
               <span className="min-w-0 break-words">
-                {open.title || t("calendar.noTitle")} <AnswerMark look={lookOf(open)} />
+                {event.title || t("calendar.noTitle")} <AnswerMark look={lookOf(event)} />
               </span>
             </p>
-          )}
+          ))}
           {waiting > 0 && <p className="text-[13px]">{t("calendar.answer.waiting", { count: waiting })}</p>}
         </section>
       )}

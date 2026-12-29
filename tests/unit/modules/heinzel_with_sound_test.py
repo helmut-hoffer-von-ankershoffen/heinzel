@@ -11,7 +11,7 @@ import pytest
 from heinzel import CallIdentity, HeinzelError
 from heinzel.modules.heinzel._alert_models import AlertRight
 from heinzel.modules.heinzel._alert_operations import register_alert_operations
-from heinzel.modules.heinzel._alert_word import asks_sound, sound_said
+from heinzel.modules.heinzel._alert_word import asks_elsewhere, asks_sound, sound_said
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_fields import as_read, as_stored
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
@@ -106,6 +106,13 @@ def test_nothing_else_does(said):
         ("Ohne Ton bitte.", False),
         ("Schalte den Ton aus.", False),
         ("Mach keinen Ton mehr.", False),
+        ("Alert me on #mood, but not with a sound.", False),
+        ("Alert me on #mood, never with a sound.", False),
+        ("Alarmiere mich bei #mood, aber nicht mit Ton.", False),
+        ("Nicht mehr mit einem Ton, bitte.", False),
+        ("Alert me on #mood with a banner instead of with a sound.", False),
+        ("Why not with a sound?", None),
+        ("Nele says not with a sound.", None),
         ("Alert me on #mood.", None),
         ("Alert me on #mood with less sound.", None),
         ("Don't forget to alert me with a sound.", None),
@@ -117,6 +124,26 @@ def test_nothing_else_does(said):
 )
 def test_a_clear_no_is_a_no_and_everything_else_leaves_it_as_it_is(said, wish):
     assert sound_said(said) is wish
+
+
+@pytest.mark.parametrize(
+    ("said", "other"),
+    [
+        ("Now with a sound, please.", False),
+        ("Make it wide, and alert me with a sound.", False),
+        ("With a sound every time, please.", False),
+        ("Alert me with a sound from now on.", False),
+        ("Alarmiere mich jetzt mit Ton.", False),
+        ("Alert me on #mood with a sound.", True),
+        ("Wake me at seven with a sound.", True),
+        ("Alert me with a sound when it rains.", True),
+        ("Play a chime at 07:00.", True),
+        ("Play a chime in 5 minutes.", True),
+        ("Spiel jeden Morgen einen Ton.", True),
+    ],
+)
+def test_a_message_may_ask_for_another_alert_or_a_time(said, other):
+    assert asks_elsewhere(said) is other
 
 
 # What is kept ---------------------------------------------------------------------------------------------------------

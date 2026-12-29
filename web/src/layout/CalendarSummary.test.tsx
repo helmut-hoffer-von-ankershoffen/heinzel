@@ -155,6 +155,27 @@ describe("my answer in the summary", () => {
     expect(await lines()).toEqual(["Later Not answered"]);
   });
 
+  it.each(["tentative", "pending"] as const)("names every open meeting before the next one (%s)", async (answer) => {
+    const [first, second] = [meeting("First", 10, "pending"), meeting("Second", 20, answer)];
+    const next = meeting("Planning", 60, "accepted");
+    const { lines } = await summary(
+      [
+        meeting("Over", -40, "pending"),
+        first,
+        meeting("No thanks", 15, "declined"),
+        second,
+        next,
+        meeting("Later", 120, "pending"),
+      ],
+      { upcoming: next, asked: first, unanswered: answer === "pending" ? 2 : 1 },
+    );
+    expect(await lines()).toEqual(["Later Not answered"]);
+    const open = within(screen.getByRole("region", { name: "Your answer" }));
+    expect(open.getByText(/First/)).toHaveTextContent("Not answered");
+    expect(open.getByText(/Second/)).toHaveTextContent(answer === "pending" ? "Not answered" : "Maybe");
+    expect(open.queryByText(/Over|No thanks|Later|2 not/)).toBeNull();
+  });
+
   it("says no number that the one line already tells, and nothing once the meeting is over", async () => {
     await summary([], { asked: meeting("Supplier review", 5, "pending"), unanswered: 1 });
     expect(screen.getByRole("region", { name: "Your answer" })).not.toHaveTextContent("1 not answered");

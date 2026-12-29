@@ -77,8 +77,8 @@ def led_from_outside(crud: "SessionCrud", session: str, turn: str) -> bool:
     if chain is not None and chain.outside:
         return True
     events = crud.repository.control_read(session).events
-    runs = (e.data.get("job_id") for e in events if e.kind == STARTED and interactive_turn_id(e.key or "") == turn)
-    if any(set_from_outside(crud, session, str(job)) for job in runs):
+    runs = [e for e in events if e.kind == STARTED and interactive_turn_id(e.key or "") == turn]
+    if any(set_from_outside(crud, session, str(run.data.get("job_id")), began=run.seq) for run in runs):
         return True
     asked = {str(e.data.get("message_id")) for e in events if e.kind == "interactive.started" and e.key == turn}
     return any(
@@ -88,19 +88,30 @@ def led_from_outside(crud: "SessionCrud", session: str, turn: str) -> bool:
     )
 
 
-def set_from_outside(crud: "SessionCrud", session: str, job_id: str) -> bool:
+def set_from_outside(crud: "SessionCrud", session: str, job_id: str, *, began: int | None = None) -> bool:
     """Whether a job, or a time of a Heinzel's own, was set or changed for an agent that is no Heinzel.
 
-    It stays so, whatever is changed later: the words that agent wanted may stand there still.
+    It stays so, whatever is changed later: the words that agent wanted may stand there still. Only one that was removed
+    and made anew has none of them, unless an Undo wrote old words back. `began`: the record a run of it began with;
+    what was made anew after that is another one.
     """
+    from heinzel.modules.heinzel._job_records import REMOVED, SAVED  # noqa: PLC0415 - as above
+    from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED  # noqa: PLC0415 - as above
+
     try:
         events = crud.repository.control_read(session).events
     except HeinzelError:
         return True  # nobody can tell now, and the run says itself what is wrong
-    return any(
-        event.data.get("outside") is True and job_id in (event.data.get("job_id"), event.data.get("entry_id"))
-        for event in events
-    )
+    of_it = [event for event in events if job_id in (event.data.get("job_id"), event.data.get("entry_id"))]
+    first, gone = 0, False
+    for at, event in enumerate(of_it):
+        if event.kind in {REMOVED, OWN_DROPPED}:
+            gone = True
+        elif gone and event.kind in {SAVED, OWN_SAVED} and (began is None or event.seq < began):
+            first, gone = at, False
+    if any(event.data.get("undoes") for event in of_it[first:]):
+        first = 0
+    return any(event.data.get("outside") is True for event in of_it[first:])
 
 
 def person_zone() -> tzinfo | None:
