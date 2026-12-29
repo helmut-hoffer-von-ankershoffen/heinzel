@@ -45,6 +45,8 @@ from heinzel.modules.heinzel._space_changes import (
     Whose,
     change_of,
     fitting,
+    listed,
+    made_at,
     older,
     to_replace,
     whose_of,
@@ -457,22 +459,12 @@ class SpaceRecord:
     def page(self, wanted: Page) -> list[Change]:
         """A part of what was changed in here, the newest first."""
         with self._list() as db:
-            rows = db.execute(
-                f"SELECT number, at, what, path, size, copy, {SINCE}, whose FROM changes AS it "  # noqa: S608 - no word of it comes from outside
-                f"WHERE {FITS} AND {OLDER}",
-                (*fitting(db, wanted), *older(wanted)),
-            ).fetchall()
-        return [change_of(row) for row in rows]
+            return listed(db, wanted)
 
     def made_with(self, gone: Change, size: int) -> list[Change]:
         """The files of this size that came in the very look that missed `gone`: one may be that file, moved."""
         with self._list() as db:
-            rows = db.execute(
-                f"SELECT number, at, what, path, size, copy, {SINCE}, whose FROM changes AS it "  # noqa: S608 - as above
-                "WHERE at = ? AND what = 'made' AND size = ? ORDER BY number",
-                (gone.at, size),
-            ).fetchall()
-        return [change_of(row) for row in rows]
+            return made_at(db, gone.at, size)
 
     def looked(self) -> bool:
         """Whether hz ever looked at the files in here, as it does before the first command."""

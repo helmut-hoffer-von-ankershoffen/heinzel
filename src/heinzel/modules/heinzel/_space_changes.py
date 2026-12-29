@@ -116,6 +116,9 @@ FITS: Final = (
 OLDER: Final = "(at < ? OR (at = ? AND number < ?)) ORDER BY at DESC, number DESC LIMIT ?"
 
 
+_LINES: Final = f"SELECT number, at, what, path, size, copy, {SINCE}, whose FROM changes AS it"  # noqa: S608 - no word of it comes from outside
+
+
 def fitting(db: sqlite3.Connection, wanted: Page) -> tuple[str, ...]:
     """What `FITS` asks for."""
     holds = wanted.holds
@@ -136,6 +139,18 @@ def older(wanted: Page) -> tuple[float, float, int, int]:
 
 def change_of(row: tuple[Any, ...]) -> Change:
     return Change(row[0], row[1], row[2], row[3], row[4], row[5] is not None, int(row[6]), whose_of(row[7]))
+
+
+def listed(db: sqlite3.Connection, wanted: Page) -> list[Change]:
+    """A part of the list, the newest first."""
+    rows = db.execute(f"{_LINES} WHERE {FITS} AND {OLDER}", (*fitting(db, wanted), *older(wanted)))
+    return [change_of(row) for row in rows]
+
+
+def made_at(db: sqlite3.Connection, at: float, size: int) -> list[Change]:
+    """The files of this size that the look at this time found new."""
+    rows = db.execute(f"{_LINES} WHERE at = ? AND what = 'made' AND size = ? ORDER BY number", (at, size))
+    return [change_of(row) for row in rows]
 
 
 def whose_of(said: str) -> tuple[Whose, ...]:
@@ -182,6 +197,8 @@ __all__ = [
     "Whose",
     "change_of",
     "fitting",
+    "listed",
+    "made_at",
     "older",
     "to_replace",
     "whose_of",
