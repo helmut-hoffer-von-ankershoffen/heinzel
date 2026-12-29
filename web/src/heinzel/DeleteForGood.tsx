@@ -137,6 +137,8 @@ export function DeleteForGood({
   const leave = () => {
     void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     onGone();
+    ends.current?.(); // the chat this question stands in waits for it before it makes room for another one
+    ends.current = null;
   };
   const act = async (what: "delete" | "retire") => {
     if (busy) return;
