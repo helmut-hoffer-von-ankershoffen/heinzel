@@ -185,6 +185,11 @@ class Source:
         del each
         return ""
 
+    def by_own_work(self, each: Comparison) -> bool:
+        """`own_work`, for a source that has to look at the comparison to say it."""
+        del each
+        return self.own_work
+
     def clause(self, each: Comparison, place: str, language: Language) -> str:
         """The whole comparison as part of a sentence; empty: hz makes it from `subject` (`_rule_words`)."""
         del each, place, language
