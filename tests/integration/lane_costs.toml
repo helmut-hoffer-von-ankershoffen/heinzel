@@ -266,6 +266,7 @@
 "integration/web_origin_policy_test.py" = 24.2
 "integration/web_origin_test.py" = 28.4
 "integration/web_packaging_test.py" = 1.7
+"integration/web_place_scope_test.py" = 4.0
 "integration/web_plugin_refresh_test.py" = 4.8
 "integration/web_plugin_unpin_test.py" = 3.2
 "integration/web_pwa_test.py" = 3.9
@@ -553,6 +554,7 @@
 "integration/web_origin_policy_test.py" = 6.5
 "integration/web_origin_test.py" = 9.7
 "integration/web_packaging_test.py" = 1.1
+"integration/web_place_scope_test.py" = 2.3
 "integration/web_plugin_refresh_test.py" = 1.5
 "integration/web_plugin_unpin_test.py" = 1.2
 "integration/web_pwa_test.py" = 0.3

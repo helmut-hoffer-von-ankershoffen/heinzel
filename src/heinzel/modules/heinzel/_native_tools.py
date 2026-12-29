@@ -493,7 +493,8 @@ class NativeTools:
             self._put = artifact if ON not in before else self._put
             said = [_PUT] if ON not in before else ["Their devices show it at their next look, mostly in minutes."]
             if self._nobody():
-                said = [_UNPAIRED, *([_THIS_MAC] if sys.platform == "darwin" else [])]
+                mac: list[str] = [_THIS_MAC] if sys.platform == "darwin" else []
+                said = [_UNPAIRED, *mac]
             return [*said, _TAP] if _counts_what_waits(artifact) else said
         return [_OFFERED] if artifact.native is not None and place == ON else []
 
