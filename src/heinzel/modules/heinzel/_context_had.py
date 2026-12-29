@@ -127,6 +127,35 @@ class Heard:
     """The message it answers."""
 
 
+def without_unkept(body: JsonValue) -> JsonValue:
+    """A copy of a turn without the line with both places and without the person's profile (ADR 0251, 0242).
+
+    The copy stays in the chat's record and moves with its Heinzel. A turn that is taken up again hears both anew.
+    """
+    whole = cast("dict[str, Any]", body)
+    for message in whole["conversation"]["messages"]:
+        for part in message.get("parts", []):
+            if part.get("part_kind") != "user-prompt":
+                continue
+            said = part["content"]
+            if isinstance(said, str):
+                part["content"] = _kept_lines(said)
+            else:
+                part["content"] = [_kept_lines(each) if isinstance(each, str) else each for each in said]
+    return whole
+
+
+def _kept_lines(text: str) -> str:
+    return "\n".join(raw for raw in text.split("\n") if not _unkept(raw))
+
+
+def _unkept(raw: str) -> bool:
+    said = _json(raw)
+    if not said:
+        return raw.startswith(NOW)  # as raw text where a turn is taken up again
+    return said.get("role") == "system" and str(said.get("text")).startswith((NOW, BEGINS))
+
+
 def note_heard(session: str, told: "Told", accepted: SessionEvent) -> None:
     """Tell whoever keeps this turn's record which messages its talk is made of."""
     if (answering := ANSWERING.get(session)) is not None:
@@ -321,4 +350,5 @@ __all__ = [
     "had_by",
     "keep_had",
     "note_heard",
+    "without_unkept",
 ]

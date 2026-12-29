@@ -130,7 +130,8 @@ over the message field goes; and that a tab "Customize" takes the place of the H
     (`interactive.had`): for each message its place there, its length and a fingerprint. hz's own words and the tools are
     kept once under their fingerprint (`interactive.had-words`), and the answers that had them name them. There is no
     second copy of the talk, of a file or of a note. Of the line with both places
-    ([0251](0251-two-places-and-two-clocks-the-persons-and-the-workspaces.md)) not even a fingerprint stays.
+    ([0251](0251-two-places-and-two-clocks-the-persons-and-the-workspaces.md)) not even a fingerprint stays. The copy of an
+    answer's steps holds neither that line nor the profile.
 20. **Nothing is passed off as what the AI got that isn't.** When somebody reads an old message, hz writes it again as it
     does for the AI and compares the fingerprints. The view says when these are only the words, when it is as it is
     today (a note, or a connector that was never fetched), when it is gone and when hz has not kept it. A run of a job

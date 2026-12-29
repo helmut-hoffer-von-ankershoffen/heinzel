@@ -71,7 +71,6 @@ from heinzel import ConfiguredApiAccess, CurrentUser, HeinzelError, Kernel, __ve
 from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._answer_said import answer_of
 from heinzel.modules.heinzel._artifact_told import pages_here
-from heinzel.modules.heinzel._beside import as_said
 from heinzel.modules.heinzel._budget_reservation import initialize_budget
 from heinzel.modules.heinzel._call_groups import group_of
 from heinzel.modules.heinzel._came_through import came_through
@@ -80,7 +79,7 @@ from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptio
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_heard import note_connected, passed_on
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
-from heinzel.modules.heinzel._context_had import note_heard
+from heinzel.modules.heinzel._context_had import note_heard, without_unkept
 from heinzel.modules.heinzel._crew_tools import CREW_SAYS, CrewTools, own_words
 from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger, turns_that_read
 from heinzel.modules.heinzel._data_rights import TurnDataRights
@@ -89,7 +88,7 @@ from heinzel.modules.heinzel._direct_tools import ENDING, TurnToolbox, before_it
 from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._few_tools import as_wanted
 from heinzel.modules.heinzel._first_word import first_word_after
-from heinzel.modules.heinzel._go_on import GOES_ON, WENT_ON, begins, kept, know_again, waits_for_hz
+from heinzel.modules.heinzel._go_on import WENT_ON, begins, kept, know_again, said_again, waits_for_hz
 from heinzel.modules.heinzel._host_tools import HostToolCatalog
 from heinzel.modules.heinzel._job_turn import JobTurn
 from heinzel.modules.heinzel._long_turn import answer_text, run_long_turn
@@ -132,7 +131,7 @@ from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_records import TurnRecords
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
-from heinzel.modules.heinzel._turn_talk import Prompt, in_front, line
+from heinzel.modules.heinzel._turn_talk import Prompt, in_front
 from heinzel.modules.heinzel._turn_tracked import begins_on
 from heinzel.modules.heinzel._turn_use import TurnMeter, paid_by, price_of
 from heinzel.modules.heinzel._turn_words import steps_of
@@ -376,9 +375,10 @@ class InteractiveTurn(TurnRecords):
             summary = kept_summary(self._crud, session_id, events) if pace is not None and not untold else None
             itself = about_itself(self._crud, session_id, room, hears_all=hears_all) if wakes else None
             skills = skills_line(playbook_kernel, session_id) if wakes else None
+            profile = profile_line(playbook_kernel) if wakes else None
             front = in_front(
                 rights.why_untold() if rights is not None and untold else None,
-                profile_line(playbook_kernel) if wakes else None,
+                profile,
                 itself,
                 skills,
             )
@@ -391,7 +391,10 @@ class InteractiveTurn(TurnRecords):
                     else []
                 ),
             ]
-            if where := places_line(playbook_kernel, job=job is not None) if wakes or job is not None else "":
+            # A run in a folder hears the clocks and no town: what is said there can go anywhere.
+            towns = job is None or job.works is None
+            where = places_line(playbook_kernel, towns=towns, job=job is not None) if wakes or job is not None else ""
+            if where:
                 # Sent once and kept nowhere. The language again behind it: names of zones made an AI answer in German.
                 notes += [{"role": "system", "text": text} for text in (where, things.language()) if text]
             room -= len(json.dumps([*front, *notes], ensure_ascii=True))
@@ -512,7 +515,7 @@ class InteractiveTurn(TurnRecords):
                 if job is not None or self._searched() or (toolbox is not None and toolbox.holds_a_text()):
                     return
                 with repo.control_writer(session_id) as writer:
-                    body = immutable_body(writer, "turn-checkpoint", item.body(), control=True)
+                    body = immutable_body(writer, "turn-checkpoint", without_unkept(item.body()), control=True)
                     data = body.model_dump(mode="json")
                     writer.append("interactive.checkpoint", turn=turn, key=f"{turn}-{item.step}", data=data)
 
@@ -599,9 +602,7 @@ class InteractiveTurn(TurnRecords):
                     ended = await run_long_turn(
                         model,
                         deps,
-                        prompt_with(summed.told)
-                        if taken_up is None
-                        else with_line(where, "\n".join([GOES_ON, *map(line, as_said([here] if here else []))])),
+                        prompt_with(summed.told) if taken_up is None else with_line(where, said_again(profile, here)),
                         instructions=instructions,
                         pace=pace,
                         work=work,

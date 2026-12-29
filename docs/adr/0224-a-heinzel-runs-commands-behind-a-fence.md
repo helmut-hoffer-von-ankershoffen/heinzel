@@ -99,6 +99,7 @@ folder differ. There is one fence and one record of what ran and changed.
    | A run may take | | 5 minutes, 12 requests | 60 minutes, 60 requests, 3 million tokens where they are paid |
    | Other tools of hz | All | Those for its data and places | One notice; no notes, no messages, no web tools |
    | Hears what the person wants of every Heinzel (ADR 0218) | Yes | Yes | No |
+   | Hears the town and device of its person and the town of its Mac (ADR 0251) | Yes | Yes | No, only the clocks |
    | The command asked before a run (ADR 0194) | | In `Files` | In the folder, also without network; its person hears of the folder before |
    | Who gives the orders | The person | The person, and the Heinzel with an undo | The person, by the job as it stands at the yes and what they change later |
 

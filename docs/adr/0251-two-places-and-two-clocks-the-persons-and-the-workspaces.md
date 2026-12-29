@@ -65,7 +65,10 @@ Chosen option: **both places, each from its own device, the person's bound to th
    be written. Which device said the forgotten place of the workspace stands with the switches, so that one press brings
    it back also after the cache was cleaned.
 8. A message keeps the device's random name and the minutes of its clock from UTC, and no place. What the AI hears of
-   both places goes out with one question and stays in no talk (`_two_places`).
+   both places goes out with one question and stays in no talk (`_two_places`). The copy hz keeps of an answer's steps
+   is written without it and without the profile (ADR 0218), and a turn that is taken up again hears both anew. A run in
+   a folder (ADR 0224) hears the two clocks and no town, as a helper does: what is said there can go anywhere. No
+   published hz has written such a copy with either line, so there is none to clean up.
 
 **Ways in**
 

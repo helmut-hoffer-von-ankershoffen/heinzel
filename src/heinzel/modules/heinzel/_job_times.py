@@ -160,11 +160,11 @@ def too_late(when: JobWhen, slot: datetime | None, now: datetime) -> str:
     latest = latest_start(when, slot) if slot is not None else None
     if slot is None or latest is None or now < latest + timedelta(minutes=1):  # that minute itself still counts
         return ""
-    meant, today = slot.astimezone(), now.astimezone()
+    meant, today = theirs(slot), theirs(now)
     day = "" if meant.date() == today.date() else f" on {meant:%A}, {meant.day} {meant:%B}"
     return (
-        f"It was left out: it was meant for {meant:%H:%M}{day} and could begin only at {today:%H:%M}, but not after "
-        f"{latest.astimezone():%H:%M}, as its times say."
+        f"It was left out: it was meant for {clock_of(slot)}{day} and could begin only at {clock_of(now)}, but not "
+        f"after {clock_of(latest)}, as its times say."
     )
 
 
