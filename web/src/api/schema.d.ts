@@ -8222,7 +8222,7 @@ export interface paths {
          * @description Register this device for pushes, or give it a new APNs token; the same device keeps its route.
          *
          *     Without `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device
-         *     gets an action key for the countdown, never a push, and nothing goes to the relay.
+         *     gets an action key for the countdown and your places, never a push, and nothing goes to the relay.
          *
          *     Raises:
          *         HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay
@@ -43108,6 +43108,11 @@ export interface components {
              * @description What the device is called, such as `iPhone`.
              */
             name: string;
+            /**
+             * Places
+             * @description Whether the action key shall tell when you come to a place you named or leave it (ADR 0264); left out by an app from before this question.
+             */
+            places?: boolean | null;
             /**
              * Platform
              * @description `ios` (iPhone and iPad) or `macos`.

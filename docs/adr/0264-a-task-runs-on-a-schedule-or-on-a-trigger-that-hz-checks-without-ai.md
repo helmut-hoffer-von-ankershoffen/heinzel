@@ -156,8 +156,9 @@ Chosen option: **an expression as data, that hz checks in its background service
     seen of it: their changes, times and values begin anew, also after Undo. The crossings of a device go when its place
     is forgotten, its system says no or its pairing ends. The background service does the first at its next look, within
     half a minute while it runs.
-31. An app speaks through one of two doors with one body: signed with the key of its device, or, for the Mac app and its
-    own hz, with that app's proof. The credential says which device it is, never the body.
+31. An app speaks through one of two doors with one body: signed with the key of its device, which has a scope of its own
+    for places (ADR 0181) and needs neither the countdown nor push, or, for the Mac app and its own hz, with that app's
+    proof. The credential says which device it is, never the body.
 32. One place in Core decides which device counts (`_who_tells.py`). The iPhone leads while it reports; after 12 hours
     of silence it is asked by a push without words, and a MacBook or iPad may take over; after 24 hours nothing is
     known. A MacBook keeps its last word when it is closed. A Mac that stays where it is counts only while somebody sits

@@ -9,8 +9,9 @@ import { tellTheApp } from "./device";
 /** A phone tells hz when it comes and goes; the open page looks as often as hz does. */
 const LOOKS_MS = 30_000;
 
-export const useNamedPlaces = () =>
+export const useNamedPlaces = (enabled = true) =>
   useQuery({
+    enabled,
     queryKey: keys.system.namedPlaces,
     queryFn: () => unwrap(api.GET("/system/place/named")),
     staleTime: 0,

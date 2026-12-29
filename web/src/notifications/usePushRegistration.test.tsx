@@ -1,5 +1,6 @@
 import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { keys } from "@/api/keys";
 import { Providers, queryClient } from "@/app/providers";
 import { mockApi } from "@/test/render";
 import { usePushRegistration } from "./usePushRegistration";
@@ -125,6 +126,74 @@ describe("usePushRegistration", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "key" }));
       expect(registers(calls)).toHaveLength(0);
+    });
+
+    const HOME = { on: true, places: [{ id: "p-home", name: "Home" }] };
+    const mountPlaces = (said: { may?: unknown; named: object; register?: (request: Request) => unknown }) => {
+      localStorage.setItem("hz.device", "hzd_paired");
+      const place = {
+        id: "from-the-app-0001",
+        changed: vi.fn(async () => true),
+        ...("may" in said ? { may: vi.fn(async () => said.may) } : {}),
+      };
+      const push = vi.fn(async ({ action }: { action: string }) => (action === "key" ? KEY : null));
+      Object.assign(window, { heinzelDesktop: { push, place } });
+      const { calls } = mockApi({
+        "/api/system/notify/push-register": said.register ?? (() => ({ devices: [] })),
+        "/api/system/place/named": () => said.named,
+      });
+      const client = queryClient();
+      render(
+        <Providers client={client}>
+          <Probe />
+        </Providers>,
+      );
+      return { calls, client, place };
+    };
+    const bodies = (calls: Request[]) => Promise.all(registers(calls).map((request) => request.clone().json()));
+
+    it("asks that the key may tell of places where the workspace is the person's own", async () => {
+      const { calls, place } = mountPlaces({ may: "always", named: HOME });
+      await waitFor(() => expect(place.changed).toHaveBeenCalledTimes(1));
+      expect(await bodies(calls)).toEqual([{ ...KEY, places: true }]);
+    });
+
+    it("asks for no places in another person's workspace, until they say that it is theirs", async () => {
+      const { calls, place } = mountPlaces({ may: null, named: HOME });
+      await waitFor(() => expect(registers(calls)).toHaveLength(1));
+      expect(await bodies(calls)).toEqual([{ ...KEY, places: false }]);
+      expect(place.changed).not.toHaveBeenCalled();
+      place.may?.mockResolvedValue("open");
+      window.dispatchEvent(new Event("hz:place-told"));
+      await waitFor(() => expect(registers(calls)).toHaveLength(2));
+      expect((await bodies(calls))[1]).toEqual({ ...KEY, places: true });
+    });
+
+    it("says nothing of places in an app that tells of none", async () => {
+      const { calls } = mountPlaces({ named: HOME });
+      await waitFor(() => expect(registers(calls)).toHaveLength(1));
+      expect(await bodies(calls)).toEqual([KEY]);
+    });
+
+    it("registers again with the first place, after the last one and when the switch changes", async () => {
+      const { calls, client } = mountPlaces({ may: "always", named: { on: true, places: [] } });
+      await waitFor(() => expect(client.getQueryData(keys.system.namedPlaces)).toBeDefined());
+      await waitFor(() => expect(registers(calls)).toHaveLength(1));
+      const now = [HOME, { on: false, places: HOME.places }, HOME, { on: true, places: [] }];
+      for (const [at, view] of now.entries()) {
+        client.setQueryData(keys.system.namedPlaces, view);
+        await waitFor(() => expect(registers(calls)).toHaveLength(at + 2));
+      }
+    });
+
+    it("keeps the countdown and the push at an hz that doesn't know the word yet", async () => {
+      const register = async (request: Request) =>
+        "places" in (await request.clone().json())
+          ? { status: 422, body: { error: "Extra inputs are not permitted" } }
+          : { devices: [] };
+      const { calls } = mountPlaces({ may: "always", named: HOME, register });
+      await waitFor(() => expect(registers(calls)).toHaveLength(2));
+      expect(await bodies(calls)).toEqual([{ ...KEY, places: true }, KEY]);
     });
 
     it("registers nothing when the app has no key to give", async () => {

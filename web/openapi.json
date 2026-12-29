@@ -56281,6 +56281,18 @@
             "title": "Name",
             "type": "string"
           },
+          "places": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the action key shall tell when you come to a place you named or leave it (ADR 0264); left out by an app from before this question.",
+            "title": "Places"
+          },
           "platform": {
             "description": "`ios` (iPhone and iPad) or `macos`.",
             "enum": [
@@ -74946,7 +74958,7 @@
     },
     "/system/notify/push-register": {
       "post": {
-        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nWithout `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device\ngets an action key for the countdown, never a push, and nothing goes to the relay.\n\nRaises:\n    HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay\n        refused the device.",
+        "description": "Register this device for pushes, or give it a new APNs token; the same device keeps its route.\n\nWithout `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device\ngets an action key for the countdown and your places, never a push, and nothing goes to the relay.\n\nRaises:\n    HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay\n        refused the device.",
         "operationId": "system_notify_push_register",
         "requestBody": {
           "content": {

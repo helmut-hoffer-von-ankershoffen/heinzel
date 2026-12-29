@@ -658,7 +658,12 @@ class NotifyService(Waiting, Places, DeviceActionPort):
         return self.actions.status(self.push_feature(), settings)
 
     def push_register(
-        self, *, action_key: str | None = None, action_scopes: Sequence[str] = (), **values: str
+        self,
+        *,
+        action_key: str | None = None,
+        action_scopes: Sequence[str] = (),
+        places: bool | None = None,
+        **values: str,
     ) -> _push.PushStatus:
         """Register a device for pushes, or rotate its token; with an action key only from a paired device (ADR 0181).
 
@@ -667,12 +672,7 @@ class NotifyService(Waiting, Places, DeviceActionPort):
         Raises:
             HeinzelError: If the feature is off, or the registration is malformed or refused.
         """
-        self.actions.register(values, action_key, action_scopes)
-        return self.push_status()
-
-    def push_unregister(self, device: str, *, own: bool = False) -> _push.PushStatus:
-        """Forget a device here and at the relay; unless it switched itself off, refuse it until allowed again."""
-        self.pusher.unregister(device, own=own)
+        self.actions.register(values, action_key, action_scopes, places)
         return self.push_status()
 
     def _end_leftover_instances(self, *, install: bool = True) -> None:

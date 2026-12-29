@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from heinzel.kernel._head_view import HeadKernel
 
 ACTION: Final = "place"
-SCOPE: Final = "attention"
+SCOPE: Final = "place"
 PATH: Final = "/_web/place/named"
 MAX_BODY: Final = 16 * 1024
 _SWITCH: Final = "home_and_work"

@@ -182,7 +182,8 @@ minutes after the last app stopped asking, the reminders come as set.
   the app for the key alone (bridge action `key`) and registers it with its paired device token: no push build,
   `push_notices`, notification permission, APNs token or **Push to this device** is needed, and nothing goes to the
   push relay. The key carries only the countdown scope (`attention`, and `share.send` while sharing is on), never a
-  notice scope. It ends with the paired device, after 30 days unused, or when the countdown is switched off. It
+  notice scope. The page adds that it may tell of the places the person named (`places`), which hz gives while **Places
+  you name** is on and one is named, also with the countdown off. It ends with the paired device, after 30 days unused, or when the countdown is switched off. It
   needs the build's push keychain group; a build without it shows the countdown but cannot answer it. The Mac window
   works out before any click whether it can answer. While the page has not registered the key yet it says
   "Getting ready to answer…"; if the key is still missing after a few seconds, or hz refuses it (401 or 403), one

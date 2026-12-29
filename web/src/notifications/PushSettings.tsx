@@ -3,13 +3,14 @@
 // `[system.notify] push` and `push_<kind>`; this device registers through the app's own bridge, never the browser.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { api, type SchemaPushStatus, unwrap } from "@/api/client";
+import { ApiError, api, type SchemaPushStatus, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useSetSetting } from "@/api/queries";
 import { deviceToken } from "@/api/token";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
+import { appPlace } from "@/place/device";
 import {
   answersFromNotifications,
   chosenScopes,
@@ -58,11 +59,25 @@ export const askPush = (bridge: PushBridge, action: "enable" | "status") =>
 export const tellShares = (bridge: PushBridge, share: boolean) => bridge({ action: "status", share });
 
 /**
+ * Whether this device's key shall tell hz of the places its person named (ADR 0181): yes where they said that this
+ * workspace is their own, and hz gives it only while “Places you name” is on and one is named. Undefined in an app that
+ * tells of no places. It asks the person nothing.
+ */
+export async function wantsPlaces(): Promise<boolean | undefined> {
+  const may = appPlace()?.may;
+  if (!may) return;
+  return may().then(
+    (said) => typeof said === "string",
+    () => undefined,
+  );
+}
+
+/**
  * Register this device with this browser's paired device token whenever it has one, also while this tab was opened
  * with `hz ui`'s link: the registration belongs to that paired device, so unpairing it ends its pushes (ADR 0176), and
  * hz takes an action key only from a paired device (ADR 0181).
  */
-export function registerPush(body: Registration | KeyRegistration) {
+export async function registerPush(body: Registration | KeyRegistration) {
   const device = deviceToken();
   const asPaired = {
     onRequest({ request }: { request: Request }) {
@@ -70,9 +85,18 @@ export function registerPush(body: Registration | KeyRegistration) {
       return request;
     },
   };
-  return unwrap(
-    api.POST("/system/notify/push-register", { body: chosenScopes(body), ...(device && { middleware: [asPaired] }) }),
-  );
+  const register = (chosen: ReturnType<typeof chosenScopes<typeof body>> & { places?: boolean }) =>
+    unwrap(api.POST("/system/notify/push-register", { body: chosen, ...(device && { middleware: [asPaired] }) }));
+  const chosen = chosenScopes(body);
+  const places = body.action_key ? await wantsPlaces() : undefined;
+  if (places === undefined) return register(chosen);
+  try {
+    return await register({ ...chosen, places });
+  } catch (error) {
+    // An hz that was updated and not yet started anew serves this page, but doesn't know the word.
+    if (error instanceof ApiError && error.status === 422) return register(chosen);
+    throw error;
+  }
 }
 
 /** Whether the app answered with what this device registers (and not a problem, or null while it is off). */

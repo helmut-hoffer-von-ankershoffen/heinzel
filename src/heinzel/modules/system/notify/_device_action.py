@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import JsonValue, TypeAdapter
 
@@ -43,6 +43,7 @@ from heinzel.modules.system.notify._push import (
     status,
     unb64,
 )
+from heinzel.spec._named_places import NamedPlaces
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -50,6 +51,11 @@ if TYPE_CHECKING:
     from heinzel.modules.system.notify._models import NotifySettings
 
 type Signer = ed25519.Ed25519PrivateKey
+
+PLACE: Final = "place"
+"""The scope of named places (ADR 0264), and its one action. A device's record keeps it beside the other scopes
+(`PushDevice.places`), because an hz from before it would drop a device with a scope that it doesn't know."""
+type Scope = ActionScope | Literal["place"]
 
 _EVENTS = get_logger("system.notify")
 
@@ -248,15 +254,18 @@ class DeviceActionCheck:
     """Everything one check reads: the push devices, whether a parent is still paired, the nonces and the clock.
 
     `paired(device, since)`: whether the paired device is paired, was paired by `since`, and is not expired.
+    `countdown()`: whether the meeting countdown is on; while it is, its scope opens the places too for a key that was
+    registered before places had a scope of their own.
     """
 
     pusher: Pusher
     paired: Callable[[str, datetime], bool]
     nonces: NonceStore
     clock: Callable[[], datetime]
+    countdown: Callable[[], bool] = lambda: False
 
     def verify(
-        self, *, method: str, path: str, headers: Mapping[str, str], body: bytes, scope: ActionScope | None
+        self, *, method: str, path: str, headers: Mapping[str, str], body: bytes, scope: Scope | None
     ) -> PushDevice:
         """The device that signed this request for `scope`, or a refusal; never accepts on an error.
 
@@ -279,7 +288,7 @@ class DeviceActionCheck:
             ) from None
 
     def _verify(
-        self, method: str, path: str, headers: Mapping[str, str], body: bytes, scope: ActionScope | None
+        self, method: str, path: str, headers: Mapping[str, str], body: bytes, scope: Scope | None
     ) -> PushDevice:
         if not path.startswith(PREFIX) or not ACTION_NAME.fullmatch(path.removeprefix(PREFIX)):
             raise DeviceActionRefusedError(HTTPStatus.NOT_FOUND, "path", "Not found")
@@ -304,13 +313,20 @@ class DeviceActionCheck:
             self.pusher.update_action(device, None)
             raise DeviceActionRefusedError(HTTPStatus.UNAUTHORIZED, "unpaired")
         self.nonces.claim(name, nonce, stamp, now)
-        if scope is not None and scope not in device.action_scopes:
-            raise DeviceActionRefusedError(
-                HTTPStatus.FORBIDDEN, "scope", "This device's action key isn't allowed to do this"
-            )
+        self._check_scope(device, scope)
         if now - last > TOUCH_EVERY:
             self.pusher.update_action(device, now)
         return device
+
+    def _check_scope(self, device: PushDevice, scope: Scope | None) -> None:
+        if scope == PLACE:
+            borrowed = device.places is None and "attention" in device.action_scopes and self.countdown()
+            if not (device.places or borrowed):  # 404, as switched off: the app then watches nothing
+                raise DeviceActionRefusedError(HTTPStatus.NOT_FOUND, "places", "Not found")
+        elif scope is not None and scope not in device.action_scopes:
+            raise DeviceActionRefusedError(
+                HTTPStatus.FORBIDDEN, "scope", "This device's action key isn't allowed to do this"
+            )
 
 
 Answer = tuple[int, dict[str, JsonValue]]
@@ -320,7 +336,7 @@ Answer = tuple[int, dict[str, JsonValue]]
 class DeviceAction:
     """One background action: the one scope it needs and what it does for the verified device with the body."""
 
-    scope: ActionScope | None
+    scope: Scope | None
     """None: every key may ask it, since it only takes away what its own device has."""
     run: Callable[[PushDevice, bytes], Answer]
     enabled: Callable[[], bool] | None = None
@@ -340,9 +356,6 @@ def signed_out(pusher: Pusher) -> DeviceAction:
 
     return DeviceAction(None, run, lambda: True)
 
-
-BORROWED = frozenset({"place"})
-"""Actions that ask for the scope of another one: their own switch opens them, but never gives a key that scope."""
 
 ACTIONS: dict[str, DeviceAction] = {}
 """None by default: the notify service passes its `reply` and `decide`, which check their grants (`_notice_actions`)."""
@@ -380,10 +393,13 @@ class DeviceActions:
         """The paired device the current call came from, the parent of a key it registers."""
         self.paired: Callable[[str, datetime], bool] | None = None
         """Whether a paired device still stands, from the web head (`trust_paired`); None until it says."""
+        self.named: Callable[[], bool] = lambda: False
+        """Whether the person has named any place."""
 
     def bind(self, kernel: Kernel) -> None:
-        """Know the caller through `kernel`."""
+        """Know the caller and whether places are named through `kernel`."""
         self.parent = lambda: paired_device(kernel)
+        self.named = lambda: kernel.provides(NamedPlaces) and bool(kernel.resolve(NamedPlaces).all())
 
     def replaceable(self, device: PushDevice) -> bool:
         """Whether a registration from another caller may replace `device`'s action key: its parent no longer stands.
@@ -410,15 +426,8 @@ class DeviceActions:
         return stands.model_copy(update={"share": self.has("share")})
 
     def without_push(self, scopes: Sequence[str]) -> list[str]:
-        """The asked scopes that work with `push_notices` off: each has an action that is on by itself.
-
-        Named places don't count: with the countdown switched off, no key may get the countdown's scope through them.
-        """
-        own = {
-            action.scope
-            for name, action in self.added.items()
-            if name not in BORROWED and action.enabled is not None and action.enabled()
-        }
+        """The asked scopes that work with `push_notices` off: each has an action that is on by itself."""
+        own = {action.scope for action in self.added.values() if action.enabled is not None and action.enabled()}
         return [scope for scope in scopes if scope in own]
 
     def has(self, name: str) -> bool:
@@ -427,14 +436,41 @@ class DeviceActions:
 
     def add(self, name: str, scope: str, run: Callable[[str, bytes], Answer], enabled: Callable[[], bool]) -> None:
         """Connect the action `name` to this instance: `run` gets the verified device's id and the signed body."""
-        checked = TypeAdapter(ActionScope).validate_python(scope)
+        checked: Scope = TypeAdapter(Scope).validate_python(scope)
         self.added[name] = DeviceAction(checked, lambda device, body: run(device.device, body), enabled)
 
-    def register(self, values: dict[str, str], action_key: str | None, action_scopes: Sequence[str]) -> None:
+    def _give_places(self, held: PushDevice | None) -> bool:
+        """Whether a key that asks for it may tell of places: their switch is on and one is named.
+
+        A device that could until now can once more after the last one is forgotten: so its app hears that (`run`).
+        """
+        if not self.has(PLACE):
+            return False
+        try:
+            return self.named() or (held is not None and held.places is True)
+        except (HeinzelError, OSError):
+            return held is not None and held.places is True
+
+    def _end_places(self, device: PushDevice) -> None:
+        """`device`'s key tells of no places from now on; its other scopes stay."""
+        with self.pusher.ledger.locked() as state:
+            held = next((d for d in self.pusher.devices_in(state) if d.device == device.device), None)
+            if held is not None and held.places and held.action_key == device.action_key:
+                state["devices"][held.device] = held.model_copy(update={"places": False}).model_dump_json()
+
+    def register(
+        self,
+        values: dict[str, str],
+        action_key: str | None,
+        action_scopes: Sequence[str],
+        places: bool | None = None,
+    ) -> None:
         """Register a device for pushes; with push off, only a key, with just the asked scopes that work without it.
 
         A registration without a token is key-only (ADR 0181): the same rule, push on or off, and nothing goes to the
         relay. Its scopes are only those whose own feature is on, never `notice.reply` or `notice.decide`.
+
+        `places`: whether the key shall tell of named places; None when the app or its page doesn't know the question.
 
         Raises:
             HeinzelError: If the feature is off and no asked scope works without it, or the registration is
@@ -442,12 +478,16 @@ class DeviceActions:
         """
         push = self.feature()
         key_only = "token" not in values
+        held = self.pusher.action_device(values["device"]) if places is not None else None
+        places = self._give_places(held) if places else places
         if not push or key_only:
             action_scopes = self.without_push(action_scopes)
-            if action_key is None or not action_scopes:
+            if action_key is None or not (action_scopes or places):
+                if held is not None and held.parent == self.parent():
+                    self._end_places(held)
                 raise HeinzelError(NEEDS_FEATURE if not key_only else KEY_NEEDS_FEATURE)
         self.pusher.register(
-            values, self.clock(), action_key, action_scopes, self.parent(), self.replaceable, relay=push
+            values, self.clock(), action_key, action_scopes, self.parent(), self.replaceable, relay=push, places=places
         )
 
     def run(self, name: str, headers: Mapping[str, str], body: bytes) -> Answer:
@@ -457,9 +497,15 @@ class DeviceActions:
             return HTTPStatus.NOT_FOUND, {"error": "Not found"}
         if self.paired is None:
             return HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Device actions are unavailable right now"}
-        check = DeviceActionCheck(self.pusher, self.paired, NonceStore(self.pusher.directory), self.clock)
+        nonces = NonceStore(self.pusher.directory)
+        check = DeviceActionCheck(self.pusher, self.paired, nonces, self.clock, lambda: self.has("attention"))
         try:
             device = check.verify(method="POST", path=PREFIX + name, headers=headers, body=body, scope=action.scope)
         except DeviceActionRefusedError as refused:
             return refused.status, {"error": refused.message}
-        return action.run(device, body)
+        answer = action.run(device, body)
+        if action.scope == PLACE and device.places and answer[0] == HTTPStatus.OK and not answer[1].get("places"):
+            with contextlib.suppress(HeinzelError, OSError):
+                if not self.named():  # the last one was forgotten, and now the app has heard that
+                    self._end_places(device)
+        return answer
