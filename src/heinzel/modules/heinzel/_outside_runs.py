@@ -51,7 +51,7 @@ from heinzel import CurrentUser, HeinzelError, NothingDue, Notifications, clean_
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._data_journal import note_read, note_stranger
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_left import RunFile, folder_of
+from heinzel.modules.heinzel._job_left import RunFile, folder_of, left_runs
 from heinzel.modules.heinzel._job_limit import day_limit, limit_of, tell_if_held
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_reads import reads_by_name
@@ -494,10 +494,14 @@ class OutsideTasks(JobRuns):
         return thread
 
     def forget_before(self) -> None:
-        """Take away the files of the runs this process had begun before an update replaced it in place.
+        """Take away the files of the runs that are over, for the background service, which else does it, may not run.
 
-        Its number and the moment it was born stay the same then, so nobody else can tell that these runs are over.
+        Those whose process is gone are, and those this process had begun before an update replaced it in place: its
+        number and the moment it was born stay the same then, so nobody else can tell.
         """
+        for left in left_runs(self._kernel.settings.state_dir):
+            if left.run_id.startswith(_RUN):
+                left.path.unlink(missing_ok=True)
         this = (os.getpid(), born(os.getpid()))
         for path in folder_of(self._kernel.settings.state_dir).glob(f"{_RUN}*.json"):
             if path.stem in _mine:

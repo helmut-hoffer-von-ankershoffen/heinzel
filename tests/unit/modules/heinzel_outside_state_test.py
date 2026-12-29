@@ -100,7 +100,8 @@ def test_a_call_over_the_line_is_held_as_the_start_of_hz_said(outside, monkeypat
     assert held == ["begins", "ends"]
 
 
-def test_an_update_in_place_ends_the_task_it_cut_off(outside, monkeypatch):  # noqa: F811
+def cut_off_in_the_middle(outside, monkeypatch):  # noqa: F811
+    """A task whose run began and never ended, with the file that says who runs it; its id."""
     run = "run-out-gone"
     with monkeypatch.context() as closed:
         closed.setattr(outside.tasks, "look", lambda _: [])
@@ -111,10 +112,28 @@ def test_an_update_in_place_ends_the_task_it_cut_off(outside, monkeypatch):  # n
         outside.crew.crud.accept(birch, MessageRequest(request_id=run, text="From Ada's agent"))
         with outside.crew.crud.repository.control_writer(birch) as writer:
             writer.append("interactive.started", key=turn, turn=turn, data={"message_id": run})
-    # The new hz has the number and the birth of the old one, which left this file: it looks like a run of its own.
-    state = outside.crew.kernel.settings.state_dir
-    RunFile(state, birch, run)._write()
+    RunFile(outside.crew.kernel.settings.state_dir, birch, run)._write()
     monkeypatch.setattr(_outside_runs, "LEFT", timedelta(0))
+    return task
+
+
+def test_a_start_ends_the_task_of_a_killed_hz_without_the_background_service(outside, monkeypatch):  # noqa: F811
+    with monkeypatch.context() as killed:
+        killed.setattr("heinzel.modules.heinzel._job_left.born", lambda _: "long before this process")
+        task = cut_off_in_the_middle(outside, monkeypatch)
+    others = folder_of(outside.crew.kernel.settings.state_dir) / "run-of-a-job.json"
+    others.write_text('{"session": "s", "run": "run-of-a-job", "pid": 1, "born": "long ago"}', encoding="utf-8")
+    others.chmod(0o600)
+    outside.tasks.after_the_start().join(scaled(20))
+    [now] = outside("task_look", task=task)["tasks"]
+    assert (now["state"], now["why"]) == ("failed", CUT_OFF)
+    assert list(others.parent.glob("*.json")) == [others], "a job's own run is told by the background service"
+
+
+def test_an_update_in_place_ends_the_task_it_cut_off(outside, monkeypatch):  # noqa: F811
+    # The new hz has the number and the birth of the old one, which left this file: it looks like a run of its own.
+    task = cut_off_in_the_middle(outside, monkeypatch)
+    state = outside.crew.kernel.settings.state_dir
     outside.left()
     assert outside("task_look", task=task)["tasks"][0]["state"] == "working", "nobody else can tell"
     outside.tasks.after_the_start().join(scaled(20))
