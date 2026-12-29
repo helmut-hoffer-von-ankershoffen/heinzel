@@ -86,6 +86,14 @@ def source(main: Path) -> str:
     )
 
 
+def activities(folder: Path) -> Path:
+    """`LiveActivities.swift` without its ActivityKit types on Catalyst, whose SDK before 27.3 refuses them."""
+    text = (ROOT / "apple/Shared/LiveActivities.swift").read_text(encoding="utf-8")
+    copy = folder / "LiveActivities.swift"
+    copy.write_text(text.replace("#if os(iOS)\n", "#if os(iOS) && !targetEnvironment(macCatalyst)\n"), encoding="utf-8")
+    return copy
+
+
 def build(folder: Path, main: Path = GALLERY / "main.swift", *, mac: bool = False, seconds: float = 400) -> Path:
     """Compile the gallery; returns the program."""
     file, program = folder / "WidgetGallery.swift", folder / "widget-gallery"
@@ -115,7 +123,8 @@ def build(folder: Path, main: Path = GALLERY / "main.swift", *, mac: bool = Fals
         "-swift-version",
         "6",
     ]
-    shared = [str(ROOT / "apple/Shared" / f"{name}.swift") for name in SHARED]
+    shared = [str(ROOT / "apple/Shared" / f"{name}.swift") for name in SHARED if name != "LiveActivities"]
+    shared.append(str(activities(folder)))
     shared += [str(ROOT / "apple/Widgets" / f"{name}.swift") for name in CARD_WIDGET]
     command += ["-target", target, *([] if mac else catalyst), *shared, str(file), "-o", str(program)]
     subprocess.run(command, check=True, timeout=seconds)
