@@ -22,14 +22,22 @@ _MORE: Final = (
     "excluding|in|for|per|year|month|week|betrag|kosten|ausgaben|einnahmen|umsatz|preis|netto|brutto|mwst|ust|steuern?|"
     "inkl|inklusive|exkl|jahr|monat|woche|summe|sum|total"
 )
+_COUNTED: Final = (
+    "hours?|hrs?|h|minutes?|mins?|days?|km|kilomet(?:er|re)s?|miles?|kg|items?|pieces?|pcs|"
+    "stunden?|std|minuten?|tag(?:en|e)?|stück|posten|artikel"
+)
+_MONTHS: Final = (
+    "jan(?:uary|uar)?|feb(?:ruary|ruar)?|mar(?:ch)?|märz?|apr(?:il)?|may|mai|jun[ei]?|jul[yi]?|aug(?:ust)?|"
+    "sept?(?:ember)?|o[ck]t(?:ober)?|nov(?:ember)?|de[cz](?:ember)?"
+)
 """Words behind “Total” with which it still is one; with any other, as in “Total Wine”, it is a name like the others."""
 _TOTAL: Final = re.compile(
     r"(?:(?:grand[ -]|sub[ -]?|net[ -]|gross[ -])?totals?|sums?|overall|insgesamt|"
-    r"(?:end|gesamt|zwischen|teil|netto|brutto)?summen?|gesamt(?:betrag|kosten|ausgaben|einnahmen|umsatz|preis)?)"
+    r"(?:end|gesamt|zwischen|teil|netto|brutto)?summen?|gesamt(?:betrag|kosten|ausgaben|einnahmen|umsatz|preis)?|rechnungs(?:betrag|summe))"
     r"(?!\w)",  # “Summer” is no sum
     re.IGNORECASE,
 )
-_BEHIND: Final = re.compile(rf"(?:{_CURRENCY}|{_MORE}|(?:19|20)\d\d|q[1-4])", re.IGNORECASE)
+_BEHIND: Final = re.compile(rf"(?:{_CURRENCY}|{_MORE}|{_COUNTED}|{_MONTHS}|\d+|q[1-4])", re.IGNORECASE)
 _APART: Final = re.compile(r"[\s:;.,()\[\]/*=€$£¥–-]+")  # noqa: RUF001 - a dash between a name and its year
 
 

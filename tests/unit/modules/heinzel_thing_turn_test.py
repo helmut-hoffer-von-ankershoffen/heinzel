@@ -210,6 +210,7 @@ def test_a_total_of_the_file_is_never_denied_and_never_added_in(chat):
     [
         *["Total", "Grand total:", "Summe", "GESAMT", "Total EUR", "Total (EUR)", "Total €", "TOTAL 2026"],
         *["Total cost", "Summe EUR", "Gesamt netto", "Endsumme", "Overall", "Subtotal", "Zwischensumme:"],
+        *["Total hours", "Total km", "Total (3 items)", "Total December", "Summe März", "Rechnungsbetrag"],
     ],
 )
 def test_the_files_own_total_is_not_added_up_with_the_rows(name):
@@ -222,7 +223,7 @@ def test_the_files_own_total_is_not_added_up_with_the_rows(name):
     assert "all 3 of these rows, also those not shown here: euro 11 " in sums(middle, middle.rows)
 
 
-@pytest.mark.parametrize("name", ["Total Wine", "Summer", "Totally Thai", "Gesamtschule"])
+@pytest.mark.parametrize("name", ["Total Wine", "Summer", "Totally Thai", "Gesamtschule", "Total Marcel"])
 def test_a_row_that_only_begins_like_a_total_is_a_row(name):
     table = as_table(f"shop,euro\nAldi,4\n{name},5\n")
     assert "all 2 of these rows" in sums(table, table.rows)
