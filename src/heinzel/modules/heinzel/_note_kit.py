@@ -10,6 +10,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._note_asked",
+    "heinzel.modules.heinzel._note_files",
+    "heinzel.modules.heinzel._note_head",
     "heinzel.modules.heinzel._note_holds",
     "heinzel.modules.heinzel._note_index",
     "heinzel.modules.heinzel._note_said",
@@ -40,6 +42,8 @@ from heinzel.modules.heinzel._note_asked import (
     AskedSearch,
     AskedWrite,
 )
+from heinzel.modules.heinzel._note_files import not_found, told_of_files
+from heinzel.modules.heinzel._note_head import taken_off
 from heinzel.modules.heinzel._note_holds import holds
 from heinzel.modules.heinzel._note_index import PERSON
 from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TITLE, PAGE, NoteMark, TagJoin, Whose, Written
@@ -123,22 +127,25 @@ def schemas(*, writes: bool) -> list[dict[str, JsonValue]]:
     text: JsonValue = {
         "type": "string",
         "description": "The whole text in Markdown, without its title. Link every person, place or thing that has or "
-        "should have a note of its own as [[Title]], also one that is not written yet. Write dates in full: Saturday, "
-        "2 January 2027.",
+        "should have a note of its own as [[Title]], also one that is not written yet. ![[Photo.jpg]] shows a picture "
+        "that is in `Files`, [[Offer.pdf]] links any file there; one in a folder is [[Trip/Offer.pdf]]. Write dates in "
+        "full: Saturday, 2 January 2027.",
     }
     return [
         _tool(
             "note_write",
             "Write down what shall be remembered, for you and all other Heinzels of your person. Do it at once and "
             "without asking back when they say “remember” or “note that”, and when they correct something that is "
-            "noted: facts about them, their people and things belong here and never into what you are there for, which "
-            "no other Heinzel reads. Don't note what they did not ask you to keep. One note for each person, place, "
-            "thing or event, named after it: what is true of Nele goes into “Nele”, her visit into “Nele's visit in "
-            "January 2027”, and the two link to each other. Search first; if there is a note about it, go on with that "
-            "one (`note` with `add` or `changes`) instead of writing another. Write what your person said, not your "
-            "guesses, in their language. How your person wants things from everybody (taste, tone, length, what to "
-            "leave out) is no note: it goes into their profile, which every Heinzel goes by, with `note` “profile”, "
-            "one short line for each wish, and `your_person_said`. What is about you alone is what you are there for.",
+            "noted: facts about them, their people and things belong here and never into what you are there for, "
+            "which no other Heinzel reads. “Put the picture in the note”, “link the file there” is a line of a note "
+            "like any other: write the link as `text` says; what is only in the chat first goes into `Files`. Don't "
+            "note what they did not ask you to keep. One note for each person, place, thing or event, named after "
+            "it: what is true of Nele goes into “Nele”, her visit into “Nele's visit in January 2027”, and the two "
+            "link to each other. Search first; if there is a note about it, go on with that one (`note` with `add` "
+            "or `changes`) instead of writing another. Write what your person said, not your guesses, in their "
+            "language. How your person wants things from everybody (taste, tone, length, what to leave out) is no "
+            "note: it goes into their profile, which every Heinzel goes by, with `note` “profile”, one short line "
+            "for each wish, and `your_person_said`. What is about you alone is what you are there for.",
             {
                 "note": {
                     "type": "string",
@@ -510,6 +517,8 @@ class NoteKit:
             said["links_to"] = to
         if back:
             said["linked_from"] = back
+        mine = note.workspace == self.book.folder.own
+        said |= told_of_files(self.book.folder.root, opened.text, note.folder, mine=mine)
         said["names"] = NAME_IT
         return said
 
@@ -669,6 +678,8 @@ class NoteKit:
         said: dict[str, JsonValue] = {"note": did.note, "title": did.title, "hz_says": line}
         if did.did != "away":
             said["link"] = f"{PAGE}{did.note}"
+            text = taken_off(self.book.folder.read(did.file))[1]
+            said |= not_found(self.book.folder.root, text, did.file.rpartition("/")[0])
         said["done"] = SAID_FOR_GOOD
         if did.missing and not self.turn.only_one:
             said["not_written_yet"] = list[JsonValue](did.missing)

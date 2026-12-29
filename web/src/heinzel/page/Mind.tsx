@@ -15,6 +15,7 @@ import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
+import { fileWords } from "@/notes/fileLinks";
 import { keepFocus } from "./keepFocus";
 import { Line } from "./Line";
 
@@ -31,7 +32,7 @@ const wordsOf = (heading: string) => (heading in OWN ? OWN[heading as keyof type
 /** The beginning in one line, without the signs of Markdown. */
 const beginning = (text: string) =>
   seen(
-    text
+    fileWords(text)
       .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
       .replace(/^[\s>#*+-]+/gm, "")
       .replace(/[*_`]/g, "")

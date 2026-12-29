@@ -263,6 +263,11 @@ hz heinzel person-profile          # the text, its file and who changed it last
 hz heinzel person-profile-undo     # take the last change back
 ```
 
+A note can show a picture and link a file. Say "put the picture in the note" or "link the offer there", or write it
+yourself: `![[Photo.jpg]]` shows a picture from the shared `Files` folder, `[[Offer.pdf]]` links any file in it, and the
+paper clip in the note's editor picks one for you. The Heinzels' AI hears only the name
+([why](adr/0266-a-note-links-files-and-shows-pictures.md)).
+
 It knows in every turn which model, version and effort it runs on, and can look up how its turns went on each
 (`hz heinzel turns-compare` shows you the same). It also senses where it lives: when it was born, its Mac, how busy and
 how warm that is, how fast its fan turns, and since when it runs and is awake, how many others live there, your name,

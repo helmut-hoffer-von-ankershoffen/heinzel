@@ -367,6 +367,9 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Turn what you said into words on this Mac; hz keeps neither the recording nor the words. | — | — | — | `POST /api/heinzel/hear` | yes |  |
 | Show a picture from the web that a Heinzel put into its answer, and where it is from. | — | — | — | `GET /api/heinzel/web-picture` |  |  |
 | Find where words stand in one chat or in all of them. | — | — | — | `POST /api/heinzel/chat-find` | yes |  |
+| Show one page of a file that a note links, as a picture hz drew anew, or as text. | — | — | — | `GET /api/heinzel/note-file` |  |  |
+| Give a file that a note links whole, to save it on this device. | — | — | — | `GET /api/heinzel/note-file-whole` |  |  |
+| List shared files by name, each with the link that puts it into a note. | — | — | — | `GET /api/heinzel/note-files` |  |  |
 | Move what your Heinzels noted about you into your profile, so that all of them know it. | — | — | — | `POST /api/heinzel/person-profile-move` | yes |  |
 | Read one of these files for the field of your profile; nothing is saved. | — | — | — | `POST /api/heinzel/person-profile-take` | yes |  |
 | Say what would go with a Heinzel, for the question before it is deleted for good. | — | — | — | `GET /api/heinzel/deletion-preview` |  |  |

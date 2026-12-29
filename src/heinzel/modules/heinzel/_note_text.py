@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._note_file_links",
     "heinzel.modules.heinzel._note_models",
 ]
 
@@ -20,6 +21,7 @@ from typing import Final, cast
 from urllib.parse import quote, unquote
 
 from heinzel import HeinzelError, clean_text
+from heinzel.modules.heinzel._note_file_links import is_typed_file, is_way_to_file
 from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TITLE
 from heinzel.spec._unseen import without_unseen
 
@@ -138,6 +140,8 @@ def _found(text: str, here: str) -> Iterator[tuple[re.Match[str], Link]]:
         if match["code"] is not None:
             continue
         way = match["path"] or match["blanks"]
+        if is_way_to_file(way, here) if way else is_typed_file(match["title"]):
+            continue  # a file, and no note (ADR 0266)
         raw = match["title"] if way is None else unquote(way)
         folder, _, title = raw.strip().replace("\\", "/").rpartition("/")
         title = title.removesuffix(".md").strip()
