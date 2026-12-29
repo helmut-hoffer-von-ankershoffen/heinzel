@@ -22,7 +22,7 @@ __lazy_modules__ = [
 import contextlib
 import re
 import urllib.parse
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
@@ -36,6 +36,7 @@ from heinzel.kernel import (
     CorePin,
     Installation,
     Kernel,
+    PluginNews,
     PluginRelease,
     PluginReleases,
     ReleaseSource,
@@ -79,11 +80,11 @@ _UNREACHED = "Its repository couldn't be reached just now."
 
 
 class UnreachedError(OSError):
-    """A look that ended because nobody answered; `unread` says so for each plugin whose repository it was to read."""
+    """A look that ended early: `unread` says why for each plugin not read, `bare` which repositories tag none."""
 
-    def __init__(self, why: OSError, plugins: Iterable[str]) -> None:
+    def __init__(self, why: Exception, unread: Mapping[str, str], bare: Iterable[str] = ()) -> None:
         super().__init__(str(why) or type(why).__name__)
-        self.unread = dict.fromkeys(plugins, _UNREACHED)
+        self.unread, self.bare = dict(unread), list(bare)
 
 
 @dataclass(frozen=True)
@@ -200,7 +201,25 @@ class PyPIPluginReleases(PluginChoice):
             newer = self._indexed(indexed, installed, timeout)
             return newer, self._scan_tagged(tagged, installed, newer)
         except OSError as exc:
-            raise UnreachedError(exc, tagged) from exc
+            raise self._ended(exc) from exc
+
+    def _ended(self, why: Exception) -> UnreachedError:
+        """The error of a look that ended early, with what it had read of the repositories until then."""
+        left = [name for name in self._repositories if name not in self._bare]
+        return UnreachedError(why, {name: self._unread_why.get(name, _UNREACHED) for name in left}, self._bare)
+
+    def announceable(self, timeout: float, old_enough: OldEnough) -> PluginNews:
+        """As `PluginChoice.announceable`; a failure while it asks for older releases says what was read before.
+
+        Raises:
+            UnreachedError: If the look ended early.
+        """
+        try:
+            return super().announceable(timeout, old_enough)
+        except UnreachedError:
+            raise
+        except (OSError, ValueError) as exc:
+            raise self._ended(exc) from exc
 
     def _scan_tagged(
         self, tagged: dict[str, tuple[str, str]], installed: dict[str, str], newer: dict[str, PluginRelease]

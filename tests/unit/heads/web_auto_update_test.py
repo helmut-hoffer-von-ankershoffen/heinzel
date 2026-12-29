@@ -1082,10 +1082,13 @@ def test_only_a_repository_that_was_read_says_a_commit_has_nothing_to_update(mak
             super().__init__()
             self.unread: dict[str, str] = {}
             self.away = True
+            self.fails: Exception | None = None
 
         def announceable(self, timeout, old_enough):
+            if self.fails is not None:
+                raise self.fails
             if self.away:
-                raise UnreachedError(OSError("timed out"), ["heinzel-anthropic"])
+                raise UnreachedError(OSError("timed out"), {"heinzel-anthropic": "Its repository couldn't be reached."})
             return PluginNews({}, bare=[] if self.unread else ["heinzel-anthropic"], unread=self.unread)
 
     found = Read()
@@ -1116,6 +1119,16 @@ def test_only_a_repository_that_was_read_says_a_commit_has_nothing_to_update(mak
     hold = made.status().holds[0]
     assert (hold.how, hold.reason) == ("unread", "Its repository can't be read.")
     assert made.status().by_hand == ["heinzel-anthropic", "heinzel-here"]
+    for fails in (OSError("HTTP Error 403: rate limit exceeded"), ValueError("no JSON")):
+        found.fails = fails  # it says nothing of any repository, so what was read before stays
+        clock.now += timedelta(minutes=31)
+        made.check(clock.now)
+        assert made.status().plugins_checked is False
+        assert made.status().holds[0] == hold
+    found.fails = UnreachedError(OSError("rate limit exceeded"), {}, ["heinzel-anthropic"])
+    clock.now += timedelta(minutes=31)
+    made.check(clock.now)
+    assert made.status().holds[0].how == "commit"  # read by a look that ended early
 
 
 def test_the_status_says_whether_hz_and_the_plugins_each_answered_at_the_last_look(make_kernel, tmp_path):
