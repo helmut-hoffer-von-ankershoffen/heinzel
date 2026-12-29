@@ -34,7 +34,7 @@ from pydantic import Field, JsonValue, ValidationError
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._beside import BESIDE, beside_key, lines_of
 from heinzel.modules.heinzel._context_kept import ANSWERING, Measured, Place
-from heinzel.modules.heinzel._person_profile import BEGINS
+from heinzel.modules.heinzel._person_profile import BEGINS as PROFILE
 from heinzel.modules.heinzel._rewind import still_told
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._summed_ahead import in_use
@@ -209,14 +209,14 @@ class _Lines:
             line.whose = "summary" if line.seq is not None else "unknown"
         elif (at := self._is_message(role, text, waiting)) is not None:
             line.whose, line.seq = "message", at
+        elif role == "system" and isinstance(text, str) and text.startswith(PROFILE):
+            line.whose = "profile"  # the person's own words are in their profile and its versions, and not here
         elif role == "system" and isinstance(text, str) and beside.get(text):
             line.whose, line.seq = "beside", beside[text].popleft()
         elif role in _NOTES:
             fit = cast("list[dict[str, Any]]", said.get("fit", []))
             line.whose, line.id = "notes", str(role)
             line.names = [str(note.get("note", "")) for note in fit]
-        elif role == "system" and str(text).startswith(BEGINS):
-            line.whose = "profile"  # a file of its person's, too, who may empty it
         elif role == "system":
             line.whose = "said"
             self.words[line.sum] = raw

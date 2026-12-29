@@ -17,7 +17,8 @@ __lazy_modules__ = [
 
 import json
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, cast
 
 from pydantic import BeforeValidator, ConfigDict, Field, JsonValue, PrivateAttr, ValidationError
@@ -172,6 +173,20 @@ class MakeTools:
             return self._picture(self._places, _Picture.model_validate(arguments))
         except ValidationError as exc:
             raise HeinzelError(_wrong(exc)) from None
+
+    def places_of(self, arguments: dict[str, JsonValue]) -> Iterator[Path]:
+        """Where in given folders the file of a call lies, and where its result goes.
+
+        Yields:
+            Each such place.
+
+        Raises:
+            HeinzelError: If two folders have such a name.
+        """
+        ways = [(arguments.get("file"), arguments.get("path")), (arguments.get("folder"), arguments.get("name"))]
+        for folder, way in ways if self._places is not None else ():
+            if isinstance(folder, str) and self._places is not None and (at := self._places.given(folder)) is not None:
+                yield Path(*at, way.strip("/") if isinstance(way, str) else "")
 
     def take(self) -> list[tuple[str, bytes]]:
         """The pictures that go with the last answer."""

@@ -398,6 +398,10 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Say that a Heinzel does not live in the other workspace, after the connection was cut half way. | — | — | — | `POST /api/heinzel/heinzel-move-take-back` | yes |  |
 | Give a Heinzel that moved here again what it was allowed where it lived before. | — | — | — | `POST /api/heinzel/heinzel-move-allow` | yes |  |
 | Show what each of these Heinzels said last and what it asks, one line each. | — | — | — | `GET /api/heinzel/last-words` |  | expert |
+| List all a Heinzel goes by, in the order it counts, down to the files in its folders. | — | — | — | `GET /api/heinzel/goes-by` |  |  |
+| Show what an instruction file said when it was taken last, and what it says now. | — | — | — | `GET /api/heinzel/instructions-changes` |  |  |
+| Let a Heinzel go by one instruction file, or not; the file itself stays as it is. | — | — | — | `POST /api/heinzel/instructions-switch` | yes |  |
+| Let the changed text of an instruction file count for a Heinzel: exactly the one you saw. | — | — | — | `POST /api/heinzel/instructions-yes` | yes |  |
 
 Settings: [`[heinzel]`](CONFIGURATION.md#heinzel).
 

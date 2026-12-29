@@ -120,7 +120,9 @@ export function useRoomActions(
     act: ({ can, id }: RoomItem) => {
       if (can === "remove" && id) return change.mutate({ file: id });
       if (can === "open-job" || can === "change-role") return customize(id ?? "");
+      if (can === "see-instructions") return customize("goes-by");
       leave();
+      if (can === "change-profile") return void navigate("/profile");
       void navigate(can === "plugin-settings" ? plugins : connectors);
     },
     switchOff: ({ what, id, name }) => {

@@ -1,6 +1,7 @@
 """A person reads word for word what an AI has before it, now and for an answer of long ago (ADR 0242)."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -8,13 +9,19 @@ from pydantic_ai.tools import ToolDefinition
 
 from heinzel import HeinzelError, __version__
 from heinzel.modules.heinzel import _context_text, _interactive_turn
+from heinzel.modules.heinzel._chat_room import ChatRoom
 from heinzel.modules.heinzel._chat_rules import Rules
 from heinzel.modules.heinzel._context_had import HAD, WORDS, _Lines, had_by, note_heard, sum_of, tools_text
 from heinzel.modules.heinzel._context_kept import ANSWERING
 from heinzel.modules.heinzel._context_operations import person_only
 from heinzel.modules.heinzel._context_text import ContextReader
 from heinzel.modules.heinzel._first_word import first_word_after, hears_first_word
-from heinzel.modules.heinzel._person_profile import BEGINS
+from heinzel.modules.heinzel._goes_by import GoesByReader
+from heinzel.modules.heinzel._instruction_kept import InstructionBook, Stands
+from heinzel.modules.heinzel._instructions import Instructs
+from heinzel.modules.heinzel._note_book import NoteBook
+from heinzel.modules.heinzel._note_models import NoteBy
+from heinzel.modules.heinzel._person_profile import BEGINS, person_profile, write_profile
 from heinzel.modules.heinzel._rewind_operations import Rewinds
 from heinzel.modules.heinzel._tool_words import ToolWords
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
@@ -93,7 +100,7 @@ def test_the_profile_of_the_person_is_not_copied_into_the_chat(chat, monkeypatch
     assert any("Nele likes" in each for each in chat.sent_lines()), "the AI had it"
     kept = [json.dumps(chat.crud.read_body(chat.session, each)) for each in chat.events(WORDS) + chat.events(HAD)]
     assert not any("Nele likes" in each for each in kept)
-    assert None in [item.ref for item in part(chat.reader("turn-1").of_answer(), "itself").items]
+    assert "profile" in [item.ref for item in part(chat.reader("turn-1").of_answer(), "itself").items]
 
 
 def test_where_anybody_was_is_not_copied_into_the_chat(chat, monkeypatch):
@@ -417,3 +424,107 @@ def test_an_answer_says_which_hz_wrote_it_and_no_time_nobody_saw(chat):
     answer = chat.turn(1)
     assert answer.hz_version == __version__
     assert answer.first_word_seconds is None
+
+
+@pytest.fixture
+def known(chat):
+    """The same talk in the hz of its person, who can leave a profile there."""
+    kernel = chat.chat._playbook_kernel = chat.chat._tools_kernel
+    chat.room = ChatRoom(chat.chat, chat.crud, chat.current)
+    chat.reader = lambda turn=None: ContextReader(
+        kernel, chat.crud, chat.current, chat.room, chat.session, interactive_turn_id(turn) if turn else None
+    )
+
+    def wants(text):
+        write_profile(NoteBook(kernel), NoteBy(), text, person_profile(kernel).version)
+
+    def asks(request):
+        chat.ask(request, "Hello")
+        return chat.reader(request)
+
+    chat.wants, chat.asks = wants, asks
+    return chat
+
+
+def test_the_profile_stands_by_itself_and_hz_keeps_no_second_copy_of_it(known):
+    known.wants('Short answers, and never {"your_name": 1}.')
+    listed = part(known.context(), "itself").items
+    assert [(item.ref, item.can) for item in listed if item.what == "profile"] == [("profile", "change-profile")]
+    assert "Short answers" not in known.reader().text("front").model_dump_json()
+    had = known.asks("turn-1")
+    [profile] = [item for item in part(had.of_answer(), "itself").items if item.what == "profile"]
+    shown = had.text(profile.ref)
+    assert (shown.text, shown.kept) == ('Short answers, and never {"your_name": 1}.', "exact")
+    assert shown.raw in known.sent_lines()
+    kept = [
+        json.dumps(known.crud.read_body(known.session, each)) for each in (*known.events(HAD), *known.events(WORDS))
+    ]
+    assert not any("Short answers" in each for each in kept)
+
+
+def test_a_key_in_the_profile_is_shown_neither_in_its_words_nor_as_the_ai_got_it(known):
+    key = "sk-ant-api03-" + "Ab3dE5fG7h" * 4
+    known.wants(f"Short answers.\n{key}")
+    shown = known.reader().text("profile")
+    assert "Ab3dE5fG7h" not in shown.model_dump_json()
+    assert (shown.kept, shown.hidden, "Short answers." in shown.raw) == ("exact", True, True)
+
+
+def test_an_old_answer_shows_the_profile_it_had_and_else_says_that_it_is_the_one_of_today(known, monkeypatch):
+    known.wants("Short answers.")
+    known.asks("turn-1")
+    known.wants("Long answers.")
+    old = known.reader("turn-1").text("profile")
+    assert (old.text, old.kept, old.can) == ("Short answers.", "exact", None)
+    now = known.reader().text("profile")
+    assert (now.text, now.kept, now.can) == ("Long answers.", "exact", "change-profile")
+    versions = _context_text.kept_profile_lines
+    monkeypatch.setattr(_context_text, "kept_profile_lines", lambda kernel: list(versions(kernel))[:1])
+    old = known.reader("turn-1").text("profile")
+    assert (old.text, old.kept, old.raw) == ("Long answers.", "today", "")
+
+
+def test_without_a_profile_there_is_none_to_read(known):
+    known.asks("turn-1")
+    known.wants("Short answers.")
+    with pytest.raises(HeinzelError, match="not in what"):
+        known.reader("turn-1").text("profile")
+
+
+def test_the_list_of_what_it_goes_by_says_what_the_last_answer_had(known):
+    def rows():
+        found = GoesByReader(known.chat._playbook_kernel, known.crud, known.session).all()
+        return found.recorded, {each.kind: (each.last, each.changed) for each in found.rows}
+
+    assert rows() == (False, dict.fromkeys(("profile", "rules", "role", "learned", "skills"), ("unknown", False)))
+    known.wants("Short answers.")
+    known.asks("turn-1")
+    recorded, found = rows()
+    assert recorded
+    assert found["profile"] == found["rules"] == ("yes", False)
+    assert found["role"] == found["learned"] == ("no", False)
+    assert found["skills"][1] is False
+    known.wants("Long answers.")
+    assert rows()[1]["profile"] == ("yes", True)
+
+
+def test_an_instruction_file_is_listed_by_its_name_and_reads_as_the_answer_had_it(chat):
+    chat.respond = lambda messages, info: look(1) if len(messages) == 1 else say(info, "Done looking.")
+    chat.ask("looks", "Look once")
+    before = next(each for each in chat.reader("looks").of_answer().parts if each.kind == "work")
+    book, file = (
+        InstructionBook(chat.crud, chat.session),
+        Stands(Instructs("AGENTS.md", "Use tabs."), "on", "Use tabs."),
+    )
+    book.gives(Path("/home/ada/shop"), [(file, True)], interactive_turn_id("looks"))
+    work = next(each for each in chat.reader("looks").of_answer().parts if each.kind == "work")
+    assert abs(work.tokens - before.tokens) <= 1
+    [listed] = [item for item in work.items if item.what == "instructions"]
+    assert (listed.name, listed.ref) == ("shop/AGENTS.md", f"instructions:{file.digest}")
+    shown = chat.read(listed.ref, "looks")
+    assert (shown.name, shown.place, shown.text, shown.kept) == ("AGENTS.md", "shop", "Use tabs.", "exact")
+    chat.turn(2)
+    with pytest.raises(HeinzelError, match="not in what"):
+        chat.read(listed.ref, "turn-2")
+    book.gives(Path("/home/ada/shop"), [(file, False)], interactive_turn_id("turn-2"))
+    assert chat.read(listed.ref, "turn-2").kept == "words"

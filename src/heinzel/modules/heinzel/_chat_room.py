@@ -48,6 +48,7 @@ from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 
 if TYPE_CHECKING:
+    from heinzel import Kernel
     from heinzel.modules.heinzel._plugin_choice import PluginTurnChoice
     from heinzel.modules.heinzel._turn_history import Told
 
@@ -113,6 +114,7 @@ class ChatRoom:
 
     def __init__(self, chat: UserChatService, crud: SessionCrud, current: CurrentUser) -> None:
         self._chat, self._crud, self._current = chat, crud, current
+        self._kernel: Kernel | None = getattr(chat, "_playbook_kernel", None)  # an updated hz has an older `chat`
 
     def _events(self, session: str) -> list[SessionEvent]:
         """What its journal holds, without the messages that nobody will ever answer: those hold up no summary."""
@@ -130,12 +132,20 @@ class ChatRoom:
     def context(self, session: str, *, every: bool = False) -> ChatContext:
         """How full it is; it says so also where the chosen AI can't be used right now."""
         choice, known = self._choice(session)
-        return context_of(self._crud, session, self._room(session, choice), choice, known=known, every=every)
+        return context_of(
+            self._crud,
+            session,
+            self._room(session, choice),
+            choice,
+            known=known,
+            every=every,
+            kernel=self._kernel,
+        )
 
     def talk(self, session: str) -> Talk:
         """The talk and what hz says before it, as the next question takes them along."""
         room = self._room(session, self._choice(session)[0])
-        return talk_of(self._crud, session, self._events(session), room)
+        return talk_of(self._crud, session, self._events(session), room, self._kernel)
 
     def sum_up_at(self, session: str, kb: int | None) -> ChatContext:
         """Choose how long this talk may get before its older part is summed up; None leaves it to hz.
@@ -156,7 +166,8 @@ class ChatRoom:
         self._chat.person()
         with at_work(self._crud, session), _once(session, _Press()) as work:
             events = self._events(session)
-            talk = talk_of(self._crud, session, events, self._room(session, self._choice(session)[0]))
+            room = self._room(session, self._choice(session)[0])
+            talk = talk_of(self._crud, session, events, room, self._kernel)
             if problem := self._why_not(session, events, talk):
                 raise HeinzelError(problem)
             told = await self._asked(session, events, talk, work)
@@ -193,7 +204,8 @@ class ChatRoom:
 
     async def _prepare(self, session: str) -> bool:
         events = self._events(session)
-        talk = talk_of(self._crud, session, events, self._room(session, self._choice(session)[0]))
+        room = self._room(session, self._choice(session)[0])
+        talk = talk_of(self._crud, session, events, room, self._kernel)
         asked = sum(event.kind == "message.accepted" for event in events)
         if (
             (talk.length < talk.room * 3 // 4 and not talk.told.left_out)

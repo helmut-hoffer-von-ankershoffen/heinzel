@@ -7,6 +7,7 @@ import pytest
 
 from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger
+from heinzel.modules.heinzel._instruction_turn import BEGINS
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_kit import NoteKit
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
@@ -79,6 +80,23 @@ def write(pip, **asked):
 def events(pip):
     with pip.user.local("web-session"):
         return pip.crud.repository.control_read(pip.session).events
+
+
+RULES = "Write every bed in English."
+
+
+def test_a_bundle_is_written_only_after_the_instructions_of_its_folder_were_read(pip, garden):  # noqa: F811
+    pip.give(laid(garden))
+    (garden / "AGENTS.md").write_text(RULES)
+    (garden / "beds/AGENTS.md").write_text("Name the soil.")
+    told = write(pip, folder="Garden", concepts=[{"path": "beds/west.md", "type": "Bed", "text": "New."}])
+    assert told.startswith(BEGINS)
+    assert RULES in told
+    assert "Name the soil." in told
+    assert not (garden / "beds/west.md").exists()
+    looked = look(pip)  # it comes with them and does not wait
+    assert RULES in looked
+    assert "North bed" in looked
 
 
 # Look -----------------------------------------------------------------------------------------------------------------

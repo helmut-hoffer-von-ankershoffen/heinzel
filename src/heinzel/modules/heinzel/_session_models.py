@@ -355,6 +355,12 @@ class SessionMessage(BaseModel):
         default=False,
         description="Whether the Heinzel changed itself or its jobs in the turn of this answer; `changes` says what.",
     )
+    noticed: list[str] = Field(
+        default_factory=list[str],
+        description="The changed instruction files this answer was the first to meet, by the fingerprints of their "
+        "texts; `goes-by` says which of them still wait for a yes. Absent when there are none.",
+        exclude_if=lambda value: not value,
+    )
 
 
 class RecipientPreview(BaseModel):

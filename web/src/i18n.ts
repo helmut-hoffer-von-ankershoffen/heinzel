@@ -11,6 +11,7 @@ import { chat } from "./messages/chat";
 import { crew } from "./messages/crew";
 import { diagram } from "./messages/diagram";
 import { folders } from "./messages/folders";
+import { goesBy } from "./messages/goesBy";
 import { gone } from "./messages/gone";
 import { heinzel } from "./messages/heinzel";
 import { inside } from "./messages/inside";
@@ -59,6 +60,7 @@ const en = {
   ...letters,
   ...folders,
   ...gone,
+  ...goesBy,
   ...inside,
   ...insideDone,
   ...reading,

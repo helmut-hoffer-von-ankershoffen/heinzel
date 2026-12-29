@@ -27,8 +27,9 @@ __lazy_modules__ = [
 import contextlib
 import json
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from functools import cached_property
+from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
 from pydantic import Field, JsonValue, ValidationError
@@ -124,6 +125,24 @@ class BundleTools:
                 if any(root or name != FILES for root, _ in roots_in(folder)):
                     found.append(name)
         return found
+
+    def places_of(self, arguments: dict[str, JsonValue]) -> Iterator[Path]:
+        """Where in a given folder a call looks or writes; none for a bundle in `Files`.
+
+        Yields:
+            The bundle, or each concept that is named.
+
+        Raises:
+            HeinzelError: If the folder was not given.
+        """
+        if self._places is None:
+            return
+        top, below, _ = self._places.folder(str(arguments.get("folder") or ""))
+        concepts = arguments.get("concepts")
+        ways = [each.get("path") for each in concepts if isinstance(each, dict)] if isinstance(concepts, list) else []
+        for way in [arguments.get("path"), *ways] if top else ():
+            named = way.strip("/") if isinstance(way, str) else ""
+            yield Path(top, below, "" if ".." in named.split("/") else named)
 
     @property
     def names(self) -> frozenset[str]:

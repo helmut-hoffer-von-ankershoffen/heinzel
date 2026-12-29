@@ -131,8 +131,9 @@ STAYS: Final = {
         source-set-suggestion.proposed source-suggestion.proposed""",
     "what was read for it with such a yes": """
         connected-set-input.observed connected-set-input.started input-item.observed input-snapshot.observed""",
-    "about this computer: its AI and what that cost, its documents, its Heinzels, the place a chat was held in": """
-        ai.asked ai.billed artifact.associated chat.place-switched crew.undo-asked crew.undo-offered
+    "about this computer: its AI and what that cost, its documents, its Heinzels, the place a chat was held in, "
+    "which text of the files in a folder given here counts": """
+        ai.asked ai.billed artifact.associated chat.place-switched crew.undo-asked crew.undo-offered instructions.*
         interactive.had interactive.had-words job.instead job.run-handed message.place-first
         model.ledger-initialized model.reserved skill.undo-asked
         subscription.slot""",

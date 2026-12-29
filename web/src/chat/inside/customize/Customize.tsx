@@ -7,6 +7,7 @@ import { useLocation } from "react-router";
 import { useChatModel } from "@/chat/model/useChatModel";
 import { Button } from "@/components/ui/button";
 import { LifecycleSection } from "@/features/runtime/LifecycleSection";
+import { GoesBy } from "@/heinzel/goes-by/GoesBy";
 import { useHeinzelJobs } from "@/heinzel/jobs/queries";
 import { Head } from "@/heinzel/page/Head";
 import { Lines } from "@/heinzel/page/Lines";
@@ -51,7 +52,7 @@ function OnlyHere({ snapshot }: Pick<TabProps, "snapshot">) {
   );
 }
 
-export default function Customize({ snapshot, summary, known, chatSeen, row, ...part }: Readonly<TabProps>) {
+export default function Customize({ snapshot, summary, known, chatSeen, row, openRow, ...part }: Readonly<TabProps>) {
   const { sessionId, name, newest, leave } = part;
   const read = useHeinzelJobs(sessionId);
   const { why, jobs } = useWhyStopped(snapshot);
@@ -89,6 +90,7 @@ export default function Customize({ snapshot, summary, known, chatSeen, row, ...
         )}
         <CheckIn snapshot={snapshot} onAsk={lookIn} />
       </div>
+      <GoesBy sessionId={sessionId} name={name} newest={newest} opened={row === "goes-by"} {...{ leave, openRow }} />
       <WorksWith name={name} heading={works}>
         <Lines
           snapshot={snapshot}

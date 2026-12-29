@@ -34,16 +34,19 @@ export function sourceOf({ what, place, ref }: ContextText, heinzel: string): st
     return t("reading.from.tool", { place: displayName(place ?? "") });
   }
   if (ref.startsWith("call:")) return t("reading.from.call");
-  return t(`reading.from.${what}`, { name: heinzel });
+  return t(`reading.from.${what}`, { name: heinzel, place: place ?? "" });
 }
 
 /** What a reader must know about how true to the letter it is; nothing where it is exactly what the AI got. */
-export function keptWords({ kept, on_demand, what }: ContextText, turnId: string | null): string[] {
+export function keptWords({ kept, on_demand, what }: ContextText, turnId: string | null, heinzel: string): string[] {
   const says: MessageKey[] = [];
   if (on_demand) says.push("reading.onDemand");
-  if (kept === "words") says.push(what === "file" ? "reading.kept.file" : "reading.kept.words");
+  if (kept === "words")
+    says.push(
+      what === "file" ? "reading.kept.file" : what === "instructions" ? "reading.kept.part" : "reading.kept.words",
+    );
   else if (kept === "today") says.push(turnId ? "reading.kept.today" : "reading.kept.now");
   else if (kept === "expired") says.push("reading.kept.expired");
   else if (kept === "no") says.push(what === "file" ? "reading.kept.noWords" : "reading.kept.no");
-  return says.map((key) => t(key));
+  return says.map((key) => t(key, { name: heinzel }));
 }

@@ -15,13 +15,14 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._instruction_place",
     "heinzel.modules.heinzel._space_record",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, override
 
@@ -47,6 +48,7 @@ from heinzel.modules.heinzel._commands import Commands, Known, Running, Turn
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._data_journal import READ, note_read, note_stranger
 from heinzel.modules.heinzel._data_journal import STRANGER as OUTSIDE
+from heinzel.modules.heinzel._instruction_place import Place
 from heinzel.modules.heinzel._message_tools import TalkTools
 from heinzel.modules.heinzel._space_record import GIVEN, STRANGER
 from heinzel.modules.heinzel._turn_stop import StopWatch
@@ -140,6 +142,19 @@ class HandTools(TalkTools):
         return self._look(self._hands, _Processes.model_validate(arguments))
 
     # run --------------------------------------------------------------------------------------------------------------
+
+    def _begins_in(self, arguments: "dict[str, JsonValue]") -> Iterator[Place]:
+        """Where in folders of its person the commands of this call begin.
+
+        Yields:
+            Each such place; one where a command may not begin the call itself refuses.
+        """
+        if self._hands is None or self._as_it_stands().watched is not True:
+            return  # a folder of the person's is closed to it
+        for each in _Run.model_validate(arguments).commands:
+            with contextlib.suppress(HeinzelError):
+                if (place := self._hands.places.begins_at(each.folder)) is not None:
+                    yield place
 
     def _start(self, hands: Commands, asked: list[Asked]) -> str:
         self.changed = []

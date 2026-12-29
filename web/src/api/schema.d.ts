@@ -2174,6 +2174,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/goes-by": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List all a Heinzel goes by, in the order it counts, down to the files in its folders.
+         * @description List all a Heinzel goes by, in the order it counts, down to the files in its folders.
+         */
+        get: operations["heinzel_goes_by"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/graph": {
         parameters: {
             query?: never;
@@ -2383,6 +2403,66 @@ export interface paths {
         get: operations["heinzel_input_snapshot_history"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/instructions-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what an instruction file said when it was taken last, and what it says now.
+         * @description Show what an instruction file said when it was taken last, and what it says now.
+         */
+        get: operations["heinzel_instructions_changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/instructions-switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a Heinzel go by one instruction file, or not; the file itself stays as it is.
+         * @description Let a Heinzel go by one instruction file, or not; the file itself stays as it is.
+         */
+        post: operations["heinzel_instructions_switch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/instructions-yes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let the changed text of an instruction file count for a Heinzel: exactly the one you saw.
+         * @description Let the changed text of an instruction file count for a Heinzel: exactly the one you saw.
+         */
+        post: operations["heinzel_instructions_yes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15918,7 +15998,7 @@ export interface components {
              * Can
              * @description What the person can do with it; null is nothing.
              */
-            can?: ("see-notes" | "change-role" | "open-job" | "plugin-settings" | "connection-settings" | "remove") | null;
+            can?: ("see-notes" | "change-role" | "open-job" | "plugin-settings" | "connection-settings" | "remove" | "change-profile" | "see-instructions") | null;
             /**
              * Id
              * @description Of the message, job, file, plugin or server, where it has one.
@@ -15926,7 +16006,7 @@ export interface components {
             id?: string | null;
             /**
              * Name
-             * @description Its own name: of a file, a job, a plugin or an MCP server.
+             * @description Its own name: of a file, a job, a plugin or an MCP server; an instruction file with its folder.
              */
             name?: string | null;
             /**
@@ -15965,7 +16045,7 @@ export interface components {
              * @description What it is; the app has the words.
              * @enum {string}
              */
-            what: "yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around" | "answer-form" | "notes";
+            what: "yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around" | "answer-form" | "notes" | "profile" | "instructions";
         };
         /**
          * ContextPart
@@ -16010,7 +16090,7 @@ export interface components {
              * Can
              * @description What the person can do with it; null is nothing.
              */
-            can?: ("see-notes" | "change-role" | "open-job" | "plugin-settings" | "connection-settings" | "remove") | null;
+            can?: ("see-notes" | "change-role" | "open-job" | "plugin-settings" | "connection-settings" | "remove" | "change-profile" | "see-instructions") | null;
             /**
              * Entries
              * @description What is in it, each to read by itself.
@@ -16065,7 +16145,7 @@ export interface components {
             on_demand: boolean;
             /**
              * Place
-             * @description Of a tool the place it belongs to, of a file its kind.
+             * @description Of a tool the place it belongs to, of a file its kind, of instructions their folder.
              */
             place?: string | null;
             /**
@@ -16098,7 +16178,7 @@ export interface components {
              * What
              * @description What it is; the app has the words.
              */
-            what: ("yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around" | "answer-form" | "notes") | "tool";
+            what: ("yours" | "its" | "run" | "summary" | "tool-answers" | "file" | "hz-tools" | "plugin" | "mcp-server" | "role" | "job" | "other-heinzels" | "rules" | "note" | "around" | "answer-form" | "notes" | "profile" | "instructions") | "tool";
             /**
              * Whole
              * @description Whether that is all of it.
@@ -19536,6 +19616,187 @@ export interface components {
             value: string;
         };
         /**
+         * GoesBy
+         * @description What a Heinzel goes by, in the order in which it counts.
+         */
+        GoesBy: {
+            /**
+             * Closed
+             * @description The folders that can't be used now.
+             * @default []
+             */
+            closed: components["schemas"]["GoesByClosed"][];
+            /**
+             * Folders
+             * @description How many folders you gave it.
+             */
+            folders: number;
+            /**
+             * Recorded
+             * @description Whether hz kept what that answer had.
+             */
+            recorded: boolean;
+            /**
+             * Rows
+             * @description The things, those that count most first; the files last, by folder.
+             */
+            rows: components["schemas"]["GoesByRow"][];
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Turn Id
+             * @description The turn of its last answer; null when there is none.
+             */
+            turn_id: string | null;
+            /**
+             * Whole
+             * @description Whether hz looked through all of them; a very large one it does not.
+             * @default true
+             */
+            whole: boolean;
+        };
+        /**
+         * GoesByClosed
+         * @description A folder that can't be used now.
+         */
+        GoesByClosed: {
+            /**
+             * Name
+             * @description What it is called.
+             */
+            name: string;
+            /**
+             * Why
+             * @description Why, in a sentence.
+             */
+            why: string;
+        };
+        /**
+         * GoesByRow
+         * @description One thing it goes by.
+         */
+        GoesByRow: {
+            /**
+             * At
+             * @description When it was changed last.
+             */
+            at?: string | null;
+            /**
+             * @description Who changed it last; `unknown`: you or another program, as far as hz can tell.
+             * @default unknown
+             */
+            by: components["schemas"]["Whom"];
+            /**
+             * By Name
+             * @description The name of that Heinzel; empty when it is gone.
+             * @default
+             */
+            by_name: string;
+            /**
+             * Changed
+             * @description Whether hz knows that the last answer had another text of it.
+             * @default false
+             */
+            changed: boolean;
+            /**
+             * Digest
+             * @description The fingerprint of the text; a yes names it.
+             * @default
+             */
+            digest: string;
+            /**
+             * Folder
+             * @description Of a file: the folder you gave, with its whole path.
+             * @default
+             */
+            folder: string;
+            /**
+             * Folder Name
+             * @description What that folder is called.
+             * @default
+             */
+            folder_name: string;
+            /**
+             * Goes On
+             * @description While it waits: whether its text from before goes on counting.
+             * @default false
+             */
+            goes_on: boolean;
+            /**
+             * Kind
+             * @description What it is.
+             * @enum {string}
+             */
+            kind: "profile" | "rules" | "role" | "learned" | "skills" | "file";
+            /**
+             * Last
+             * @description Whether the last answer had it; `unknown`: hz has not kept that.
+             * @default unknown
+             * @enum {string}
+             */
+            last: "yes" | "part" | "no" | "unknown";
+            /**
+             * Letters
+             * @description How long the text is.
+             * @default 0
+             */
+            letters: number;
+            /**
+             * Name
+             * @description The name of a file; the app has the words for everything else.
+             * @default
+             */
+            name: string;
+            /**
+             * Named In
+             * @description The instruction file that names this one, where hz did not open it.
+             * @default
+             */
+            named_in: string;
+            /**
+             * Number
+             * @description How many skills, or lessons.
+             */
+            number?: number | null;
+            /**
+             * Outside
+             * @description While it waits and `by` is no Heinzel: whether it came from the web. If not, hz can't tell who made it.
+             * @default false
+             */
+            outside: boolean;
+            /**
+             * Path
+             * @description Of a file: its place from that folder on.
+             * @default
+             */
+            path: string;
+            /**
+             * Ref
+             * @description What `context-text` takes to show it word for word.
+             */
+            ref?: string | null;
+            /**
+             * Same As
+             * @description The file with the same text, which counts instead.
+             * @default
+             */
+            same_as: string;
+            /**
+             * State
+             * @description `waits`: somebody else than you may have changed it, and that counts once you say yes. `none`: none there.
+             * @enum {string}
+             */
+            state: "on" | "off" | "waits" | "not-taken" | "none";
+            /**
+             * @description Why a file is not taken.
+             * @default
+             */
+            why: components["schemas"]["Why"];
+        };
+        /**
          * Grant
          * @description Something a connector's sign-in can be allowed to do, in plain words, with the vendor scopes it takes.
          *
@@ -21541,6 +21802,47 @@ export interface components {
              * @description Directory the skill was copied to or removed from.
              */
             target: string;
+        };
+        /**
+         * InstructionChanges
+         * @description The text of an instruction file that counts for a Heinzel, and what the file says now.
+         */
+        InstructionChanges: {
+            /**
+             * After
+             * @description What the file says now, without what looks like a key.
+             */
+            after: string;
+            /**
+             * Before
+             * @description What was taken last; empty when nothing was.
+             */
+            before: string;
+            /**
+             * Digest
+             * @description The fingerprint of `after`: a yes takes exactly this.
+             */
+            digest: string;
+            /**
+             * Folder
+             * @description The folder you gave.
+             */
+            folder: string;
+            /**
+             * Path
+             * @description The file, from that folder on.
+             */
+            path: string;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+            /**
+             * Waits
+             * @description Whether it waits for your yes.
+             */
+            waits: boolean;
         };
         /**
          * Invitation
@@ -30848,6 +31150,11 @@ export interface components {
              */
             made?: components["schemas"]["MadeFile"][];
             /**
+             * Noticed
+             * @description The changed instruction files this answer was the first to meet, by the fingerprints of their texts; `goes-by` says which of them still wait for a yes. Absent when there are none.
+             */
+            noticed?: string[];
+            /**
              * Origin
              * @description Authenticated acceptance channel if recorded; not proof of human authorship or permission.
              * @default unknown
@@ -36497,6 +36804,8 @@ export interface components {
              */
             unknown: number;
         };
+        /** @enum {string} */
+        Whom: "you" | "heinzel" | "hz" | "unknown";
         /**
          * WhomToAnswer
          * @description Whom an answer to one mail goes to.
@@ -36536,6 +36845,8 @@ export interface components {
              */
             to: string[];
         };
+        /** @enum {string} */
+        Why: "" | "link-out" | "hidden" | "not-here" | "no-text" | "too-large" | "same-as" | "too-deep" | "closed";
         /**
          * WidgetAction
          * @description A button of a widget.
@@ -38456,6 +38767,52 @@ export interface components {
         /** heinzel_indexed_conversation_search_Input */
         heinzel_indexed_conversation_search_Input: {
             request: components["schemas"]["HistorySearchRequest"];
+        };
+        /** heinzel_instructions_switch_Input */
+        heinzel_instructions_switch_Input: {
+            /**
+             * Folder
+             * @description The folder, as `goes-by` names it.
+             */
+            folder: string;
+            /**
+             * On
+             * @description Whether it goes by this file.
+             */
+            on: boolean;
+            /**
+             * Path
+             * @description The file, from that folder on.
+             */
+            path: string;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+        };
+        /** heinzel_instructions_yes_Input */
+        heinzel_instructions_yes_Input: {
+            /**
+             * Digest
+             * @description The text you saw, by its fingerprint.
+             */
+            digest: string;
+            /**
+             * Folder
+             * @description The folder, as `goes-by` names it.
+             */
+            folder: string;
+            /**
+             * Path
+             * @description The file, from that folder on.
+             */
+            path: string;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
         };
         /** heinzel_kept_message_drop_Input */
         heinzel_kept_message_drop_Input: {
@@ -41222,6 +41579,9 @@ export type SchemaFoundSkill = components['schemas']['FoundSkill'];
 export type SchemaGivenLine = components['schemas']['GivenLine'];
 export type SchemaGivenList = components['schemas']['GivenList'];
 export type SchemaGivenValue = components['schemas']['GivenValue'];
+export type SchemaGoesBy = components['schemas']['GoesBy'];
+export type SchemaGoesByClosed = components['schemas']['GoesByClosed'];
+export type SchemaGoesByRow = components['schemas']['GoesByRow'];
 export type SchemaGrant = components['schemas']['Grant'];
 export type SchemaGrantStatus = components['schemas']['GrantStatus'];
 export type SchemaGraph = components['schemas']['Graph'];
@@ -41278,6 +41638,7 @@ export type SchemaInputSnapshotView = components['schemas']['InputSnapshotView']
 export type SchemaInstalled = components['schemas']['Installed'];
 export type SchemaInstalledPlugin = components['schemas']['InstalledPlugin'];
 export type SchemaInstalledSkill = components['schemas']['InstalledSkill'];
+export type SchemaInstructionChanges = components['schemas']['InstructionChanges'];
 export type SchemaInvitation = components['schemas']['Invitation'];
 export type SchemaInvitee = components['schemas']['Invitee'];
 export type SchemaItemNotificationPolicy = components['schemas']['ItemNotificationPolicy'];
@@ -41692,7 +42053,9 @@ export type SchemaWatching = components['schemas']['Watching'];
 export type SchemaWay = components['schemas']['Way'];
 export type SchemaWeek = components['schemas']['Week'];
 export type SchemaWeekLine = components['schemas']['WeekLine'];
+export type SchemaWhom = components['schemas']['Whom'];
 export type SchemaWhomToAnswer = components['schemas']['WhomToAnswer'];
+export type SchemaWhy = components['schemas']['Why'];
 export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
 export type SchemaWidgetHeinzel = components['schemas']['WidgetHeinzel'];
@@ -41765,6 +42128,8 @@ export type SchemaHeinzelHeinzelMoveStartInput = components['schemas']['heinzel_
 export type SchemaHeinzelHeinzelMoveStopInput = components['schemas']['heinzel_heinzel_move_stop_Input'];
 export type SchemaHeinzelHeinzelMoveTakeBackInput = components['schemas']['heinzel_heinzel_move_take_back_Input'];
 export type SchemaHeinzelIndexedConversationSearchInput = components['schemas']['heinzel_indexed_conversation_search_Input'];
+export type SchemaHeinzelInstructionsSwitchInput = components['schemas']['heinzel_instructions_switch_Input'];
+export type SchemaHeinzelInstructionsYesInput = components['schemas']['heinzel_instructions_yes_Input'];
 export type SchemaHeinzelKeptMessageDropInput = components['schemas']['heinzel_kept_message_drop_Input'];
 export type SchemaHeinzelLetAgentInInput = components['schemas']['heinzel_let_agent_in_Input'];
 export type SchemaHeinzelLimitJobsInput = components['schemas']['heinzel_limit_jobs_Input'];
@@ -45240,6 +45605,37 @@ export interface operations {
             };
         };
     };
+    heinzel_goes_by: {
+        parameters: {
+            query: {
+                session_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoesBy"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_graph: {
         parameters: {
             query?: {
@@ -45552,6 +45948,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InputSnapshotPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_instructions_changes: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description The folder, as `goes-by` names it. */
+                folder: string;
+                /** @description The file, from that folder on. */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstructionChanges"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_instructions_switch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_instructions_switch_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoesBy"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_instructions_yes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_instructions_yes_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoesBy"];
                 };
             };
             /** @description Validation Error */

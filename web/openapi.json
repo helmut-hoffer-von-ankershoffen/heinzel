@@ -10279,7 +10279,9 @@
                   "open-job",
                   "plugin-settings",
                   "connection-settings",
-                  "remove"
+                  "remove",
+                  "change-profile",
+                  "see-instructions"
                 ],
                 "type": "string"
               },
@@ -10311,7 +10313,7 @@
                 "type": "null"
               }
             ],
-            "description": "Its own name: of a file, a job, a plugin or an MCP server.",
+            "description": "Its own name: of a file, a job, a plugin or an MCP server; an instruction file with its folder.",
             "title": "Name"
           },
           "on_demand": {
@@ -10395,7 +10397,9 @@
               "note",
               "around",
               "answer-form",
-              "notes"
+              "notes",
+              "profile",
+              "instructions"
             ],
             "title": "What",
             "type": "string"
@@ -10484,7 +10488,9 @@
                   "open-job",
                   "plugin-settings",
                   "connection-settings",
-                  "remove"
+                  "remove",
+                  "change-profile",
+                  "see-instructions"
                 ],
                 "type": "string"
               },
@@ -10586,7 +10592,7 @@
                 "type": "null"
               }
             ],
-            "description": "Of a tool the place it belongs to, of a file its kind.",
+            "description": "Of a tool the place it belongs to, of a file its kind, of instructions their folder.",
             "title": "Place"
           },
           "raw": {
@@ -10650,7 +10656,9 @@
                   "note",
                   "around",
                   "answer-form",
-                  "notes"
+                  "notes",
+                  "profile",
+                  "instructions"
                 ],
                 "type": "string"
               },
@@ -16335,6 +16343,262 @@
         "title": "GivenValue",
         "type": "object"
       },
+      "GoesBy": {
+        "description": "What a Heinzel goes by, in the order in which it counts.",
+        "properties": {
+          "closed": {
+            "default": [],
+            "description": "The folders that can't be used now.",
+            "items": {
+              "$ref": "#/components/schemas/GoesByClosed"
+            },
+            "title": "Closed",
+            "type": "array"
+          },
+          "folders": {
+            "description": "How many folders you gave it.",
+            "minimum": 0.0,
+            "title": "Folders",
+            "type": "integer"
+          },
+          "recorded": {
+            "description": "Whether hz kept what that answer had.",
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "rows": {
+            "description": "The things, those that count most first; the files last, by folder.",
+            "items": {
+              "$ref": "#/components/schemas/GoesByRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The turn of its last answer; null when there is none.",
+            "title": "Turn Id"
+          },
+          "whole": {
+            "default": true,
+            "description": "Whether hz looked through all of them; a very large one it does not.",
+            "title": "Whole",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "turn_id",
+          "recorded",
+          "folders",
+          "rows"
+        ],
+        "title": "GoesBy",
+        "type": "object"
+      },
+      "GoesByClosed": {
+        "description": "A folder that can't be used now.",
+        "properties": {
+          "name": {
+            "description": "What it is called.",
+            "title": "Name",
+            "type": "string"
+          },
+          "why": {
+            "description": "Why, in a sentence.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "why"
+        ],
+        "title": "GoesByClosed",
+        "type": "object"
+      },
+      "GoesByRow": {
+        "description": "One thing it goes by.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was changed last.",
+            "title": "At"
+          },
+          "by": {
+            "$ref": "#/components/schemas/Whom",
+            "default": "unknown",
+            "description": "Who changed it last; `unknown`: you or another program, as far as hz can tell."
+          },
+          "by_name": {
+            "default": "",
+            "description": "The name of that Heinzel; empty when it is gone.",
+            "title": "By Name",
+            "type": "string"
+          },
+          "changed": {
+            "default": false,
+            "description": "Whether hz knows that the last answer had another text of it.",
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "digest": {
+            "default": "",
+            "description": "The fingerprint of the text; a yes names it.",
+            "title": "Digest",
+            "type": "string"
+          },
+          "folder": {
+            "default": "",
+            "description": "Of a file: the folder you gave, with its whole path.",
+            "title": "Folder",
+            "type": "string"
+          },
+          "folder_name": {
+            "default": "",
+            "description": "What that folder is called.",
+            "title": "Folder Name",
+            "type": "string"
+          },
+          "goes_on": {
+            "default": false,
+            "description": "While it waits: whether its text from before goes on counting.",
+            "title": "Goes On",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "What it is.",
+            "enum": [
+              "profile",
+              "rules",
+              "role",
+              "learned",
+              "skills",
+              "file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last": {
+            "default": "unknown",
+            "description": "Whether the last answer had it; `unknown`: hz has not kept that.",
+            "enum": [
+              "yes",
+              "part",
+              "no",
+              "unknown"
+            ],
+            "title": "Last",
+            "type": "string"
+          },
+          "letters": {
+            "default": 0,
+            "description": "How long the text is.",
+            "minimum": 0.0,
+            "title": "Letters",
+            "type": "integer"
+          },
+          "name": {
+            "default": "",
+            "description": "The name of a file; the app has the words for everything else.",
+            "title": "Name",
+            "type": "string"
+          },
+          "named_in": {
+            "default": "",
+            "description": "The instruction file that names this one, where hz did not open it.",
+            "title": "Named In",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many skills, or lessons.",
+            "title": "Number"
+          },
+          "outside": {
+            "default": false,
+            "description": "While it waits and `by` is no Heinzel: whether it came from the web. If not, hz can't tell who made it.",
+            "title": "Outside",
+            "type": "boolean"
+          },
+          "path": {
+            "default": "",
+            "description": "Of a file: its place from that folder on.",
+            "title": "Path",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `context-text` takes to show it word for word.",
+            "title": "Ref"
+          },
+          "same_as": {
+            "default": "",
+            "description": "The file with the same text, which counts instead.",
+            "title": "Same As",
+            "type": "string"
+          },
+          "state": {
+            "description": "`waits`: somebody else than you may have changed it, and that counts once you say yes. `none`: none there.",
+            "enum": [
+              "on",
+              "off",
+              "waits",
+              "not-taken",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/Why",
+            "default": "",
+            "description": "Why a file is not taken."
+          }
+        },
+        "required": [
+          "kind",
+          "state"
+        ],
+        "title": "GoesByRow",
+        "type": "object"
+      },
       "Grant": {
         "description": "Something a connector's sign-in can be allowed to do, in plain words, with the vendor scopes it takes.\n\nA connector asks for its `default` grants on a first sign-in and for any other only when the person allows it,\nusually when a feature that needs it is first used: the minimum, and nothing silently (ADR 0136).",
         "properties": {
@@ -20138,6 +20402,58 @@
           "target"
         ],
         "title": "InstalledSkill",
+        "type": "object"
+      },
+      "InstructionChanges": {
+        "description": "The text of an instruction file that counts for a Heinzel, and what the file says now.",
+        "properties": {
+          "after": {
+            "description": "What the file says now, without what looks like a key.",
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "description": "What was taken last; empty when nothing was.",
+            "title": "Before",
+            "type": "string"
+          },
+          "digest": {
+            "description": "The fingerprint of `after`: a yes takes exactly this.",
+            "title": "Digest",
+            "type": "string"
+          },
+          "folder": {
+            "description": "The folder you gave.",
+            "title": "Folder",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file, from that folder on.",
+            "title": "Path",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "waits": {
+            "description": "Whether it waits for your yes.",
+            "title": "Waits",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "folder",
+          "path",
+          "before",
+          "after",
+          "digest",
+          "waits"
+        ],
+        "title": "InstructionChanges",
         "type": "object"
       },
       "Invitation": {
@@ -35744,6 +36060,14 @@
             "title": "Made",
             "type": "array"
           },
+          "noticed": {
+            "description": "The changed instruction files this answer was the first to meet, by the fingerprints of their texts; `goes-by` says which of them still wait for a yes. Absent when there are none.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Noticed",
+            "type": "array"
+          },
           "origin": {
             "default": "unknown",
             "description": "Authenticated acceptance channel if recorded; not proof of human authorship or permission.",
@@ -45243,6 +45567,15 @@
         "title": "WeekLine",
         "type": "object"
       },
+      "Whom": {
+        "enum": [
+          "you",
+          "heinzel",
+          "hz",
+          "unknown"
+        ],
+        "type": "string"
+      },
       "WhomToAnswer": {
         "description": "Whom an answer to one mail goes to.",
         "properties": {
@@ -45290,6 +45623,20 @@
         ],
         "title": "WhomToAnswer",
         "type": "object"
+      },
+      "Why": {
+        "enum": [
+          "",
+          "link-out",
+          "hidden",
+          "not-here",
+          "no-text",
+          "too-large",
+          "same-as",
+          "too-deep",
+          "closed"
+        ],
+        "type": "string"
       },
       "WidgetAction": {
         "additionalProperties": false,
@@ -48809,6 +49156,83 @@
           "request"
         ],
         "title": "heinzel_indexed_conversation_search_Input",
+        "type": "object"
+      },
+      "heinzel_instructions_switch_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "description": "The folder, as `goes-by` names it.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Folder",
+            "type": "string"
+          },
+          "on": {
+            "description": "Whether it goes by this file.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The file, from that folder on.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "folder",
+          "path",
+          "on"
+        ],
+        "title": "heinzel_instructions_switch_Input",
+        "type": "object"
+      },
+      "heinzel_instructions_yes_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "description": "The text you saw, by its fingerprint.",
+            "pattern": "^[0-9a-f]{24}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "folder": {
+            "description": "The folder, as `goes-by` names it.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Folder",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file, from that folder on.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "folder",
+          "path",
+          "digest"
+        ],
+        "title": "heinzel_instructions_yes_Input",
         "type": "object"
       },
       "heinzel_kept_message_drop_Input": {
@@ -58701,6 +59125,49 @@
         ]
       }
     },
+    "/heinzel/goes-by": {
+      "get": {
+        "description": "List all a Heinzel goes by, in the order it counts, down to the files in its folders.",
+        "operationId": "heinzel_goes_by",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoesBy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List all a Heinzel goes by, in the order it counts, down to the files in its folders.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/graph": {
       "get": {
         "description": "Show the workflow your contracts make: what each maintains and reads, cycles, unmaintained inputs.",
@@ -59148,6 +59615,155 @@
           }
         },
         "summary": "Show recent private exact-result comparisons from approved reads, without source contents.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/instructions-changes": {
+      "get": {
+        "description": "Show what an instruction file said when it was taken last, and what it says now.",
+        "operationId": "heinzel_instructions_changes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The folder, as `goes-by` names it.",
+            "in": "query",
+            "name": "folder",
+            "required": true,
+            "schema": {
+              "description": "The folder, as `goes-by` names it.",
+              "title": "Folder",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file, from that folder on.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The file, from that folder on.",
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstructionChanges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what an instruction file said when it was taken last, and what it says now.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/instructions-switch": {
+      "post": {
+        "description": "Let a Heinzel go by one instruction file, or not; the file itself stays as it is.",
+        "operationId": "heinzel_instructions_switch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_instructions_switch_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoesBy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a Heinzel go by one instruction file, or not; the file itself stays as it is.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/instructions-yes": {
+      "post": {
+        "description": "Let the changed text of an instruction file count for a Heinzel: exactly the one you saw.",
+        "operationId": "heinzel_instructions_yes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_instructions_yes_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoesBy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let the changed text of an instruction file count for a Heinzel: exactly the one you saw.",
         "tags": [
           "heinzel"
         ]

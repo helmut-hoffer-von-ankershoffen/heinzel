@@ -76,6 +76,7 @@ describe("the Heinzel's page", () => {
       "Helmi",
       "What Helmi does by itself",
       "Helmi's check-in",
+      "What Helmi goes by",
       "What Helmi works with",
       "Retire",
     ]);

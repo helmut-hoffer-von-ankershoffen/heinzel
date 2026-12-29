@@ -33,8 +33,19 @@ What = Literal[
     "around",
     "answer-form",
     "notes",
+    "profile",
+    "instructions",
 ]
-Can = Literal["see-notes", "change-role", "open-job", "plugin-settings", "connection-settings", "remove"]
+Can = Literal[
+    "see-notes",
+    "change-role",
+    "open-job",
+    "plugin-settings",
+    "connection-settings",
+    "remove",
+    "change-profile",
+    "see-instructions",
+]
 
 
 class ContextItem(BaseModel):
@@ -42,7 +53,10 @@ class ContextItem(BaseModel):
 
     what: What = Field(description="What it is; the app has the words.")
     id: str | None = Field(default=None, description="Of the message, job, file, plugin or server, where it has one.")
-    name: str | None = Field(default=None, description="Its own name: of a file, a job, a plugin or an MCP server.")
+    name: str | None = Field(
+        default=None,
+        description="Its own name: of a file, a job, a plugin or an MCP server; an instruction file with its folder.",
+    )
     seq: int | None = Field(default=None, description="Where the message stands in the chat, as its `seq` there.")
     tokens: int = Field(ge=0, description="About how many tokens it takes.")
     tools: int | None = Field(default=None, ge=0, description="How many tools this place has.")

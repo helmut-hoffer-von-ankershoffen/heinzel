@@ -47,6 +47,8 @@ const WORDS = {
   "plugin-settings": "room.can.settings",
   "connection-settings": "room.can.settings",
   remove: "room.can.takeOut",
+  "change-profile": "room.can.change",
+  "see-instructions": "room.can.open",
 } as const satisfies Record<RoomCan, string>;
 
 export type RoomActions = {

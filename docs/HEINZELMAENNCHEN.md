@@ -362,6 +362,17 @@ Undo for each part. It waits while your Mac runs on battery or you work, and has
 your AI: 60,000 tokens a night, and 5 cents where hz knows the price. With a dear model that is less of a long day.
 "Dreaming at night" in Settings, under Heinzels, switches it off for all; "Pause" in its own schedule for one.
 
+**A folder you give it can say how work is done there.** Give a folder with the plus beside your message, and put an
+`AGENTS.md` into it: how to build, how to test, how things are named. A `CLAUDE.md` counts as well, and a `GEMINI.md` where
+there is neither. A file further down counts for what lies below it, and a line `@docs/style.md` takes in another file of
+the folder. The Heinzel gets the text as soon as it works in the folder, before it changes anything. What you say in the
+chat counts more, and such a file never gives a right.
+
+What you change in it counts at once. If a Heinzel changed it, or it came from the web, the text from before goes on
+counting until you say yes to the new one. Under Customize, "What Helmi goes by" lists your profile, hz's rules, its task,
+what it learned, its skills, and each of these files: a press shows the text word for word, and a switch turns a file
+off. Only you see this and decide it, in the app.
+
 **Answers to your mail** it can write, too, and send none by itself:
 
 > Draft an answer to every enquiry in my mail, and send only what I approve.

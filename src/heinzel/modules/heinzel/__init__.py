@@ -59,6 +59,7 @@ from heinzel.modules.heinzel._crew_net_operations import register_crew_net_opera
 from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._done_operations import register_done_operations
 from heinzel.modules.heinzel._dream_operations import register_dream_operations, register_dreaming
+from heinzel.modules.heinzel._goes_by_operations import register_goes_by_operations
 from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion, register_deletion
 from heinzel.modules.heinzel._inside_operations import register_inside_operations
 from heinzel.modules.heinzel._job_model_operations import register_job_model_operations
@@ -266,6 +267,7 @@ register_dream_operations(module)
 register_dreaming()
 register_turns_operations(module)
 register_last_words(module)
+register_goes_by_operations(module)
 
 
 @module.operation(name="calendar-heinzel-choose", private=True, read_only=False, heads={"cli", "web"}, agents="never")

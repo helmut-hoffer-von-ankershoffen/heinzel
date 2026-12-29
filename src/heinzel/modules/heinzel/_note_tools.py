@@ -19,11 +19,12 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._typed_words",
 ]
 
+import contextlib
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from functools import cached_property, partial
-from typing import TYPE_CHECKING, Any, Final, cast, override
+from typing import TYPE_CHECKING, Any, ClassVar, Final, cast, override
 
 from pydantic import JsonValue
 
@@ -31,6 +32,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._command_tools import HandTools
 from heinzel.modules.heinzel._data_journal import READ, note_read
 from heinzel.modules.heinzel._dream_heard import learned
+from heinzel.modules.heinzel._instruction_place import Place
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._message_names import YOU
 from heinzel.modules.heinzel._note_book import NoteBook
@@ -44,7 +46,7 @@ from heinzel.modules.heinzel._profile_ask import ask_for_profile
 from heinzel.modules.heinzel._profile_talk import NEWEST, ProfileTalk
 from heinzel.modules.heinzel._said_changes import without_repeating
 from heinzel.modules.heinzel._said_language import language_of
-from heinzel.modules.heinzel._thing_tools import Things, ThingTools
+from heinzel.modules.heinzel._thing_tools import IN_A_CHAT, Things, ThingTools
 from heinzel.modules.heinzel._turn_pace import FILES
 from heinzel.modules.heinzel._turn_talk import Prompt
 from heinzel.modules.heinzel._typed_words import typed_here
@@ -144,6 +146,8 @@ def hear(kit: NoteKit) -> dict[str, JsonValue] | None:
 
 class NoteTools(ThingTools):
     """The tools of a chat, with the ones for notes."""
+
+    ONLY_LOOK: ClassVar[frozenset[str]] = IN_A_CHAT | {"bundle_look"}
 
     def __init__(self, things: ThingsAndNotes, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - what `ThingTools` takes
         """`things`: what goes along with the message; from now on also the notes that fit it."""
@@ -264,9 +268,26 @@ class NoteTools(ThingTools):
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
         if self._kit is not None and name in READING | WRITING:
             return self._kit.do(name, arguments)
+        return super()._do(name, arguments)
+
+    @override
+    def _does(self, name: str, arguments: dict[str, JsonValue]) -> str:
         if name in self._bundles.names:
             return self._things.said.keep(self._bundles.dispatch(name, arguments), arguments)
-        return super()._do(name, arguments)
+        return super()._does(name, arguments)
+
+    @override
+    def _places_of(self, name: str, arguments: dict[str, JsonValue]) -> Iterator[Place]:
+        """Also where a bundle lies, for a folder with one can have instruction files as any other.
+
+        Yields:
+            Each such place.
+        """
+        if name not in self._bundles.names:
+            yield from super()._places_of(name, arguments)
+            return
+        with contextlib.suppress(HeinzelError):
+            yield from map(Place, self._bundles.places_of(arguments))
 
     @override
     def with_changes(self, text: str) -> str:

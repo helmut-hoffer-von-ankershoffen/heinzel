@@ -13,11 +13,13 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._answer_language",
     "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._code_tools",
+    "heinzel.modules.heinzel._command_tools",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._context_kept",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._folder_words",
+    "heinzel.modules.heinzel._instruction_turn",
     "heinzel.modules.heinzel._make_tools",
     "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._own_sums",
@@ -48,20 +50,22 @@ from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, cast, override
+from typing import TYPE_CHECKING, Any, ClassVar, Final, cast, override
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel import _thing_text as reading
 from heinzel.modules.heinzel._answer_language import answer_in
 from heinzel.modules.heinzel._beside import apart, as_said, keep_beside, told_before, with_time
 from heinzel.modules.heinzel._code_tools import CodeTools
+from heinzel.modules.heinzel._command_tools import RUN
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._context_kept import files_again, goes_along_for
 from heinzel.modules.heinzel._data_journal import note_read
 from heinzel.modules.heinzel._folder_words import in_folder, newest
+from heinzel.modules.heinzel._instruction_turn import Place, TurnInstructions
 from heinzel.modules.heinzel._make_tools import MakeTools
 from heinzel.modules.heinzel._mood_journal import MOOD, mood_changed
 from heinzel.modules.heinzel._mood_tools import MoodTools
@@ -431,6 +435,15 @@ class Things:
         self._journal.get(file)  # its person may have taken it away while the Heinzel thinks
         return thing
 
+    def lies_at(self, file: str, path: str = "") -> Path | None:
+        """Where a file of a given folder lies, or the folder itself; None for any other file.
+
+        Raises:
+            HeinzelError: If there is none, or two have this name.
+        """
+        thing = self._thing(file)
+        return Path(thing.path, path.strip("/")) if thing.kind == "folder" else None
+
     def _open(self, file: str, path: str) -> Opened:
         """The file, or the one at `path` in the folder.
 
@@ -588,6 +601,9 @@ def _rows(opened: Opened, words: Sequence[str], first: int, room: int) -> str:
 class ThingTools(MoodTools, WebTools):
     """The tools of a chat: for its mood and the web, for what was said and, as soon as it has any, for its files."""
 
+    ONLY_LOOK: ClassVar[frozenset[str]] = IN_A_CHAT
+    """The tools that only look: what they find comes with the instruction files, and does not wait for them."""
+
     def __init__(self, things: Things, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - what `HandTools` takes
         """`things`: the files of this chat; everything else is for the tools a chat always has."""
         self._things = things
@@ -625,6 +641,9 @@ class ThingTools(MoodTools, WebTools):
             heard=self.hears_a_stranger,
         )
         self._turns = TurnsTool(self._journal.crud, self._session, self._turn)
+        self.instructions = TurnInstructions(
+            self._kernel, self._journal.crud, self._session, self._turn, sees=self._sees
+        )
 
     @override
     def written_elsewhere(self) -> None:
@@ -718,6 +737,38 @@ class ThingTools(MoodTools, WebTools):
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
+        """Do it; the first call that has to do with a given folder hears its instruction files before anything else."""
+        looks = name in self.ONLY_LOOK
+        told = self.instructions.before(self._places_of(name, arguments), changes=True) if not looks else None
+        if told is not None and told.wait:
+            recorded: dict[str, str] | None = getattr(self, "recorded", None)
+            if recorded is not None:  # the record says what was done, and that is reading a file
+                recorded |= dict.fromkeys((name, name.replace("_", ":", 1)), "file:read")
+            return told.text
+        said = self._does(name, arguments)
+        if looks:
+            told = self.instructions.before(self._places_of(name, arguments), changes=False)
+        return f"{told.text}\n\n{said}" if told is not None else said
+
+    def _places_of(self, name: str, arguments: dict[str, JsonValue]) -> Iterator[Place]:
+        """The places in given folders that a call has to do with.
+
+        Yields:
+            Each such place; what is wrong with a call its tool says itself.
+        """
+        with contextlib.suppress(HeinzelError, ValidationError, OSError):
+            if name in {"file_find", "file_read", FILE_WORK}:
+                way = arguments.get("below" if name == "file_find" else "path") or ""
+                if (at := self._things.lies_at(str(arguments.get("file")), str(way))) is not None:
+                    yield Place(at)
+            elif self._code.knows(name):
+                yield from self._code.places_of(name, arguments)
+            elif self._make.knows(name):
+                yield from map(Place, self._make.places_of(arguments))
+            elif name == RUN:
+                yield from self._begins_in(arguments)
+
+    def _does(self, name: str, arguments: dict[str, JsonValue]) -> str:
         if self._work.knows(name):
             return self._work.dispatch(arguments)
         for tools in (self._code, self._make):

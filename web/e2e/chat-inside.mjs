@@ -322,6 +322,10 @@ function textOf(ref) {
     ];
     return words(ref, "tool", text, { ...{ name, place: "hz", fields }, raw: JSON.stringify({ name, text }, null, 2) });
   }
+  if (kind === "instructions") {
+    const [path] = Object.entries(DIGESTS).find(([, letter]) => ref.endsWith(letter.repeat(24)));
+    return words(ref, kind, path === "web/CLAUDE.md" ? AFTER : INSTRUCTIONS, { name: path, place: "bakery-shop" });
+  }
   if (kind === "message")
     return words(ref, "its", "The plum cake needs **plums, yeast and flour**.", {
       ...{ at: at(60), id: `m${ref.slice(8)}`, seq: Number(ref.slice(8)) },
@@ -339,6 +343,65 @@ function textOf(ref) {
     });
   return words(ref, ref === "rules" ? "rules" : "role", ref === "rules" ? RULES : "You bake with Ada.");
 }
+/** What it goes by: the folder of a bakery with four instruction files, one of them changed by Kuno. */
+const SHOP = "/Users/ada/Projects/bakery-shop";
+const BEFORE = `# The bakery's shop
+
+- Prices are in cents, never in euros with a point.
+- Every page is written in German first.
+- Run \`make test\` before you say that you are done.
+- Names of cakes stay as the baker writes them.`;
+const AFTER = BEFORE.replace("Run `make test` before", "Run `make test` and `make shots` before");
+const INSTRUCTIONS = `# How work is done here
+
+This is the shop of a small bakery. People order cakes for a day and fetch them.
+
+- Use tabs in the templates, four spaces in Python.
+- Small steps: one change, one test, then the next.
+- Never write to the real list of orders. \`orders/demo.json\` is there to try things.
+
+## Before you are done
+
+1. Run \`make test\`.
+2. Look at the page on a phone.`;
+const DIGESTS = { "AGENTS.md": "a", "web/CLAUDE.md": "b", "orders/AGENTS.md": "c" };
+const goesByRow = (kind, more = {}) => ({
+  ...{ kind, name: "", folder: "", folder_name: "", path: "", named_in: "", letters: 0, number: null, at: null },
+  ...{ by: "unknown", by_name: "", state: "on", outside: false, why: "", same_as: "" },
+  ...{ goes_on: false, last: "unknown", changed: false },
+  ...{ ref: null, digest: "" },
+  ...more,
+});
+const goesByFile = (path, more = {}) => {
+  const digest = DIGESTS[path]?.repeat(24) ?? "";
+  const place = { name: path.split("/").at(-1), folder: SHOP, folder_name: "bakery-shop", path };
+  return goesByRow("file", { ...place, digest, ref: digest ? `instructions:${digest}` : null, ...more });
+};
+const goesBy = (now, empty) => ({
+  ...{ session_id: helmi, turn_id: "t6", recorded: true, folders: empty ? 0 : 1, whole: true, closed: [] },
+  rows: [
+    goesByRow("profile", empty ? { state: "none" } : { letters: 310, at: at(3000), by: "you", ref: "profile" }),
+    goesByRow("rules", { by: "hz", ref: "rules" }),
+    goesByRow("role", empty ? { state: "none" } : { letters: 60, at: at(9000), by: "you", ref: "role" }),
+    goesByRow(
+      "learned",
+      empty ? { state: "none", number: 0 } : { number: 4, letters: 400, at: at(700), by: "hz", ref: "note:learned" },
+    ),
+    goesByRow("skills", { number: 0, state: "none" }),
+    ...(empty
+      ? []
+      : [
+          goesByFile("AGENTS.md", { letters: 1900, at: at(4000), last: "yes", state: now.agentsOff ? "off" : "on" }),
+          goesByFile("CLAUDE.md", { state: "not-taken", why: "same-as", same_as: "AGENTS.md" }),
+          goesByFile("orders/AGENTS.md", { letters: 700, at: at(9000), last: "no" }),
+          goesByFile("web/CLAUDE.md", {
+            ...{ letters: 1400, at: at(90), by: "heinzel", by_name: "Kuno", last: "yes" },
+            ...(now.said ? { changed: true } : { state: "waits", goes_on: true }),
+          }),
+          goesByFile("~/notes.md", { state: "not-taken", why: "link-out", named_in: "web/CLAUDE.md" }),
+        ]),
+  ],
+});
 const file = (id, kind, name, bytes, more = {}) => ({
   id,
   kind,
@@ -438,7 +501,7 @@ const FLOW = {
   started_at: at(0),
 };
 
-/** What hz answers in one state: `full`, `empty`, `failing` or `running`. */
+/** What hz answers in one state: `full`, `changed`, `empty`, `failing` or `running`. */
 function workspace(state) {
   const empty = state === "empty";
   const now = {
@@ -455,6 +518,8 @@ function workspace(state) {
     chose: [],
   };
   const messages = empty ? [] : talk.map(message);
+  // The last answer was the first to meet the file that Kuno changed.
+  if (state === "changed") messages.push({ ...messages.pop(), noticed: ["b".repeat(24)] });
   const head =
     state === "running"
       ? { ...message(["user", "What is in my calendar on Friday?"], 6, talk), at: at(0), status: "pending" }
@@ -574,6 +639,21 @@ function workspace(state) {
       ...(now.until && { cached_until: now.until }),
     }),
     "/api/heinzel/context-text": (_, query) => textOf(query.get("ref")),
+    "/api/heinzel/goes-by": () => goesBy(now, empty),
+    "/api/heinzel/instructions-changes": (_, query) => ({
+      ...{ session_id: helmi, folder: SHOP, path: query.get("path") },
+      ...(query.get("path") === "web/CLAUDE.md"
+        ? { before: now.said ? AFTER : BEFORE, after: AFTER, digest: "b".repeat(24), waits: !now.said }
+        : { before: INSTRUCTIONS, after: INSTRUCTIONS, digest: "a".repeat(24), waits: false }),
+    }),
+    "/api/heinzel/instructions-switch": ({ on }) => {
+      now.agentsOff = !on;
+      return goesBy(now, empty);
+    },
+    "/api/heinzel/instructions-yes": ({ digest }) => {
+      now.said = digest;
+      return goesBy(now, empty);
+    },
     "/api/heinzel/sum-up-at": ({ kb }) => {
       now.length = kb;
       return { ...room(now.percent), sums_up_at: kb };
@@ -951,7 +1031,7 @@ async function full(browser, options) {
   await tab(page, "Customize").click();
   await page.getByRole("heading", { name: "What Helmi does by itself" }).waitFor();
   assert.deepEqual(await panel(page).getByRole("heading", { level: 2 }).allTextContents(), [
-    ...["Inside Helmi", "Helmi", "What Helmi does by itself", "What Helmi works with", "Retire"],
+    ...["Inside Helmi", "Helmi", "What Helmi does by itself", "What Helmi goes by", "What Helmi works with", "Retire"],
   ]);
   await picture("3-customize");
   await sound("the tab Customize", PANEL);
@@ -1437,6 +1517,58 @@ async function crew(browser, options) {
   await context.close();
 }
 
+/** All that it goes by: a file is read word for word, one that Kuno changed gets a yes, and one is switched off. */
+async function goes(browser, options) {
+  const { page, context, hz, errors, picture, sound } = await opened(browser, options, "changed");
+  // One quiet line below the answer that met it, and no card.
+  const line = page.locator("[data-noticed]");
+  await line.getByText("Kuno changed web/CLAUDE.md in bakery-shop. It counts once you say yes.").waitFor();
+  assert.equal(await line.count(), 1);
+  await line.scrollIntoViewIfNeeded();
+  await picture("goes-0-line");
+  await sound("the line below the answer", "[data-noticed]");
+  await button(page).click();
+  await tab(page, "Customize").click();
+  const part = page.getByRole("region", { name: "What Helmi goes by", exact: true });
+  await part.getByText("What you say in the chat comes before all of this.").waitFor();
+  /** Only the list moves, not the page around it. */
+  const show = (at) =>
+    at.evaluate((node) => {
+      let box = node.parentElement;
+      while (box.scrollHeight <= box.clientHeight || !/auto|scroll/.test(getComputedStyle(box).overflowY))
+        box = box.parentElement;
+      box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+    });
+  await show(part);
+  await picture("goes-1-first");
+  await show(part.getByRole("heading", { name: "In the folder bakery-shop" }));
+  await picture("goes-2-files");
+  await sound("what it goes by", PANEL);
+  await part.getByRole("button", { name: /^AGENTS\.md/ }).click();
+  const text = part.locator("[data-reading]");
+  await text.getByText("How work is done here", { exact: true }).waitFor();
+  assert.equal(await text.getByText("Never write to the real list of orders.").isVisible(), true);
+  await show(text);
+  await picture("goes-3-read");
+  await sound("an instruction file", PANEL);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.dataset.ref?.startsWith("instructions:a"));
+  await part.getByRole("button", { name: "See what changed" }).click();
+  await text.locator("ins").waitFor();
+  await picture("goes-4-changes");
+  await sound("what changed in it", PANEL);
+  await text.getByRole("button", { name: "Yes, web/CLAUDE.md counts" }).click();
+  await part.getByText(/^Kuno changed/).waitFor({ state: "detached" });
+  await line.waitFor({ state: "detached" });
+  assert.equal(hz.now.said, "b".repeat(24), "a yes names the very text that was read");
+  await part.getByRole("switch", { name: "AGENTS.md Helmi goes by this", exact: true, checked: true }).click();
+  await part.getByRole("switch", { name: "AGENTS.md Helmi goes by this", exact: true, checked: false }).waitFor();
+  assert.equal(hz.now.agentsOff, true);
+  await picture("goes-5-off");
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 async function empty(browser, options) {
   const { page, context, errors, picture, sound } = await opened(browser, options, "empty");
   await button(page).click();
@@ -1460,6 +1592,7 @@ async function empty(browser, options) {
   await tab(page, "Customize").click();
   await page.getByText(/^Nothing yet\. Helmi only answers when you write\. Try one/).waitFor();
   await page.getByRole("button", { name: "Every morning at 7: what is on today" }).waitFor();
+  await page.getByText(/^Helmi has no folder\. Give it one with the plus/).waitFor();
   await picture("7-empty-customize");
   await sound("the empty tab Customize", PANEL);
   assert.deepEqual(errors, []);
@@ -1531,7 +1664,7 @@ try {
       for (const width of widths)
         for (const mode of ["light", "dark"]) {
           const options = { width, mode, engine };
-          for (const walk of [full, model, filled, large, connectors, done, crew, empty, failing, running].filter(
+          for (const walk of [full, model, filled, large, connectors, done, crew, goes, empty, failing, running].filter(
             (walk) => !onlyWalk || onlyWalk === walk.name,
           )) {
             try {

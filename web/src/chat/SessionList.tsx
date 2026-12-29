@@ -43,6 +43,7 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
 import { useCrew } from "@/crew/useCrew";
+import { Noticed } from "@/heinzel/goes-by/Noticed";
 import { RunLine } from "@/heinzel/jobs/RunLine";
 import { TurnChanges } from "@/heinzel/jobs/TurnChanges";
 import { MadeInTurn } from "@/heinzel/made/MadeInTurn";
@@ -547,6 +548,9 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                   )}
                   {message.role === "assistant" && message.turn_id && (
                     <TurnSearched sessionId={sessionId} turnId={message.turn_id} newest={newestKey} />
+                  )}
+                  {message.noticed && query.data?.state !== "retired" && (
+                    <Noticed sessionId={sessionId} noticed={message.noticed} newest={newestKey} />
                   )}
                   <TurnClosedQuestions closed={closed} name={heinzelName} />
                   {message.changed && message.turn_id && (

@@ -115,7 +115,7 @@ function Text({ text, source, path, can }: Pick<Props, "source" | "path" | "can"
   const whole = raw ? text.raw : asShown(text);
   const empty = !text.text && !text.fields?.length && !text.entries?.length;
   const notes = [
-    ...keptWords(text, source.turnId),
+    ...keptWords(text, source.turnId, source.name),
     ...(text.hidden ? [t("reading.hidden")] : []),
     ...(text.whole === false ? [t("reading.cut")] : []),
   ];

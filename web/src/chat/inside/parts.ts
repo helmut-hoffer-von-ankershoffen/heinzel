@@ -29,7 +29,7 @@ export const PARAM = "inside";
 /** The name of what is opened in "Customize": a job, an entry of its own schedule, or one of the lines there. */
 export const OPEN = "open";
 /** The lines of "Customize" that an address can open. */
-export const LINES = ["ai", "use", "cost", "skills", "alerts"] as const;
+export const LINES = ["ai", "use", "cost", "skills", "alerts", "goes-by"] as const;
 export type LineName = (typeof LINES)[number];
 
 /** Review links that lead to the older records at the end of "Done". */

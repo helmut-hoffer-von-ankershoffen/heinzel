@@ -2734,6 +2734,33 @@ it("offers no composer for a retired Heinzel, only the press that brings it back
   expect(router.state.location.pathname).toBe("/doctor");
 });
 
+it.each([
+  ["awake", 1],
+  ["retired", 0],
+])("asks for a yes to a changed instruction file below the answer of one that is %s", async (state, lines) => {
+  const digest = "b".repeat(24);
+  const file = { kind: "file", state: "waits", digest, path: "AGENTS.md", folder: "/shop", folder_name: "shop" };
+  const answer = { id: "m2", seq: 2, role: "assistant", text: "It is done.", status: "completed", noticed: [digest] };
+  const rows = [{ ...file, by: "heinzel", by_name: "Kuno", goes_on: true }];
+  mockApi({
+    ...shell,
+    "/api/heinzel/session": { ...snapshot, state, messages: [answer] },
+    "/api/heinzel/goes-by": { session_id: sessionId, turn_id: null, recorded: true, folders: 1, closed: [], rows },
+  });
+  sessionStorage.setItem("hz.token", "test-token");
+  const router = createMemoryRouter(routes, { initialEntries: [`/doctor?chat=${sessionId}`] });
+  const client = queryClient();
+  render(
+    <Providers client={client}>
+      <RouterProvider router={router} />
+    </Providers>,
+  );
+  expect(await screen.findByText("It is done.")).toBeInTheDocument();
+  if (lines) expect(await screen.findByText(/^Kuno changed AGENTS\.md in shop\./)).toBeInTheDocument();
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(screen.queryAllByRole("button", { name: "Yes, AGENTS.md counts" })).toHaveLength(lines);
+});
+
 it("discards previous authority diagnostics and ignores late stream measurements", async () => {
   let channel: ReadableStreamDefaultController<Uint8Array> | undefined;
   const encoder = new TextEncoder();
