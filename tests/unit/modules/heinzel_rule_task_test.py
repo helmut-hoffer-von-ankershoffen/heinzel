@@ -297,6 +297,27 @@ def test_a_run_that_fails_hears_of_the_change_once_more(world, monkeypatch):
     assert world.shows().changes[0].woken
 
 
+def test_a_run_cut_off_by_the_end_of_hz_loses_no_change(world, monkeypatch):
+    Dial.values_now["todo.md"] = 0
+    world.trigger(FILE)
+    world.look()
+    model = world.model
+
+    def cut_off(messages, info):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(world, "model", cut_off)
+    Dial.values_now["todo.md"] = 12
+    with pytest.raises(KeyboardInterrupt):
+        world.look()
+    monkeypatch.setattr(world, "model", model)
+    world.restart()
+    world.own.tidy()
+    heard = len(world.prompts)
+    assert sum(world.look(5) for _ in range(12)) == 1
+    assert "It became true at" in world.prompts[heard]
+
+
 def test_one_rule_wakes_twelve_times_a_day_and_then_waits_for_tomorrow(world):
     Dial.values_now["todo.md"] = 0
     world.trigger(FILE)
