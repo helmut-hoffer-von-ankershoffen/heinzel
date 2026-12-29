@@ -182,6 +182,15 @@ try {
   took.elsewhere = middle(elsewhere);
   took.reads = [...reading.elsewhere];
   assert.ok(took.reads.length <= 3, `reads after a change elsewhere: ${took.reads}`);
+  // No card is open here: then neither answer draws the look, and reading them in every window only keeps hz busy.
+  const needless = ["/api/heinzel/jobs", "/api/heinzel/latest-profile-proposal"];
+  const none = (paths, when) =>
+    assert.deepEqual(
+      paths.filter((path) => needless.includes(path)),
+      [],
+      when,
+    );
+  none(took.reads, "read for a look alone");
   if (pictures) {
     await mine.screenshot({ path: `${pictures}/elsewhere-computer-${engine}.png` });
     await phone.screenshot({ path: `${pictures}/elsewhere-phone-${engine}.png` });
@@ -218,17 +227,29 @@ try {
     );
     return last;
   };
+  // Counted from the moment the window got the click (`timeStamp`: also what it then waits for the page to be free), as
+  // look-times.mjs counts. What the browser driver does before it clicks is no wait of a person: it is told beside it.
+  await mine.evaluate(() =>
+    document.addEventListener("click", (event) => (window.hzClicked = performance.timeOrigin + event.timeStamp), true),
+  );
   const pressed = [];
+  const before = [];
   for (let each = 0; each < 3; each += 1) {
     const [ms, [paths]] = await asked(all(), async () => {
-      const began = performance.now();
-      return everywhere(all(), await presses(1), "a press", 5_000, began);
+      const [asking, called] = [performance.now(), Date.now()];
+      const last = await presses(1);
+      const clicked = await mine.evaluate(() => window.hzClicked);
+      assert.ok(clicked >= called - 5 && clicked <= Date.now(), `the click of this press: ${clicked - called} ms`);
+      before.push(Math.round(clicked - called));
+      return everywhere(all(), last, "a press", 5_000, asking + clicked - called);
     });
     pressed.push(ms);
     reading.pressed.push(paths);
   }
   took.press = middle(pressed);
+  took["before the click"] = before;
   took["reads after a press"] = common(reading.pressed);
+  none(took["reads after a press"], "read for a press on the look");
   assert.ok(took["reads after a press"].length <= 6, `reads after a press: ${JSON.stringify(reading.pressed)}`);
 
   // Pressed faster than hz answers: what was pressed last stays.

@@ -598,7 +598,7 @@ class Changes:
             )
         elif kind == "profile":
             before: dict[What, Any] = {what: old[what] for what in plan.differs}
-            write_profile_back(self._crud, self._session, writer, before, marks, author.turn)
+            write_profile_back(self._crud, self._session, writer, before, marks, author.turn, self._kernel)
         else:
             if not today:
                 self._room()

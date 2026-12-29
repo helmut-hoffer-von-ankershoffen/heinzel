@@ -484,6 +484,14 @@ def test_a_press_is_told_with_all_it_changes(hands, name):
     assert heard <= set(PARTS)
 
 
+def test_an_undo_of_a_look_is_told_with_the_jobs_which_say_what_came_of_it(hands):
+    """A window doesn't read the jobs for another look alone (`newsParts.ts`), and an Undo button has a result there."""
+    hands.once("profile", expected_revision=hands.revision, appearance=LOOK)
+    assert not {part for word in hands.heard for part in word.parts} & {"jobs", "asks"}
+    hands.of("undo-change", change_id=hands.of("changes").changes[0].change_id)
+    assert "jobs" in {part for word in hands.heard for part in word.parts}
+
+
 def test_every_press_there_is_stands_in_one_of_the_tables(make_kernel):
     """A new operation that changes something fails here until somebody says what the windows hear of it."""
     changing = {let.name for let in presses_of(make_kernel(builtins=True)) if not let.read_only}

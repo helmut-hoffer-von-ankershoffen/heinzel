@@ -52,7 +52,8 @@ const SHOWS: readonly (readonly [QueryKey, ...NewsPart[]])[] = [
   [keys.heinzel.chatModel(""), "talk", "level"],
   [keys.heinzel.inside.all(""), "talk"],
   [keys.heinzel.room.all(""), "talk", "level"],
-  [keys.heinzel.profileProposal(""), "chat", "changes"],
+  // What it suggested stays as it was said; whether it still fits is seen from the Heinzel as it is now.
+  [keys.heinzel.profileProposal(""), "chat"],
   [keys.heinzel.webSearches.all(""), "chat"],
   [keys.heinzel.givenFolders(""), "folders"],
   [keys.heinzel.things.all(""), "folders"],
@@ -94,6 +95,19 @@ export function othersIn(data: unknown): string[] {
 }
 
 const kindOf = (key: QueryKey) => String(key[1]);
+
+/** These parts are told with a new look or name, too, when nothing else changed. */
+const WITH_A_LOOK: ReadonlySet<string> = new Set<NewsPart>(["self", "changes", "level"]);
+export const isOnlyLook = (parts: readonly string[]): boolean => parts.every((part) => WITH_A_LOOK.has(part));
+
+const JOBS = kindOf(keys.heinzel.jobs(""));
+const isEmpty = (all: unknown): boolean => Array.isArray(all) && all.length === 0;
+/** Whether this answer shows how a Heinzel looks: its jobs draw one only on a card, or on what came of a card. */
+export function drawsLooks(kind: string, data: unknown): boolean {
+  if (kind !== JOBS || typeof data !== "object" || data === null) return true;
+  const { asks, done } = data as Record<string, unknown>;
+  return !(isEmpty(asks) && isEmpty(done));
+}
 export const LIST = kindOf(keys.heinzel.sessions);
 
 /** All that can be old: the list too, when nobody can say what was missed. */

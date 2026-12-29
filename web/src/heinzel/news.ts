@@ -15,7 +15,7 @@ import type { SchemaSessionSnapshot } from "@/api/client";
 import { keys } from "@/api/keys";
 import { answers, forgetNumbers, isAsNewAs, numberOf } from "@/api/numbers";
 import type { components } from "@/api/schema";
-import { isTold, kindsAbout, LIST, type NewsPart, othersIn } from "./newsParts";
+import { drawsLooks, isOnlyLook, isTold, kindsAbout, LIST, type NewsPart, othersIn } from "./newsParts";
 
 export { numbered } from "@/api/numbers";
 
@@ -335,7 +335,10 @@ function needs({ queryKey, state: { data } }: Query): number {
   const about = typeof id === "string" && id.startsWith("hz-") ? new Set([id, "", ...othersIn(data)]) : [null];
   let need = floor;
   for (const whose of about)
-    for (const [part, number] of told.get(whose) ?? []) if (number > need && kindsAbout(part).has(kind)) need = number;
+    for (const [part, number] of told.get(whose) ?? []) {
+      if (number <= need || !kindsAbout(part).has(kind)) continue;
+      if (part !== "looks" || drawsLooks(kind, data)) need = number;
+    }
   // A name can stand anywhere in it, also of one it has no id of: “said to Pip”.
   const renamed = kindsAbout("names").has(kind) ? (told.get(null)?.get("names") ?? 0) : 0;
   return Math.max(need, renamed);
@@ -480,7 +483,10 @@ export function takeNews(client: QueryClient, news: HeinzelNews, since = newsNum
     layOver(client, id);
     const sameAi = onlyRevision(client, one);
     if (!sameAi && layAi(client, one)) tellPart(id, "level", one.number);
-    for (const part of one.parts) if (part !== "level" || !sameAi) tellPart(id, part, one.number);
+    // Only another look: every window has it by now, and reads what else draws it, not all that a change can be about.
+    const onlyLook = sameAi && isOnlyLook(one.parts);
+    for (const part of one.parts)
+      if (part !== "level" || !sameAi) tellPart(id, onlyLook && part === "changes" ? "looks" : part, one.number);
     if (before && !sameLook(before, { ...one.now, name: before.name, state: before.state }))
       tellPart(id, "looks", one.number);
     if (before && (before.name !== one.now.name || before.state !== one.now.state)) {
