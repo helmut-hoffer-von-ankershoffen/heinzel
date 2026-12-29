@@ -230,6 +230,36 @@ describe("what is read anew for what was told", () => {
     expect(client.getQueryData(key)).toMatchObject({ level: "high", profile_revision: 3 });
   });
 
+  it("reads what another AI runs on, also when its row came before the word of it", async () => {
+    const hz = changingHeinzel();
+    const client = queryClient();
+    takeNews(client, { number: 1000, all: false, heinzels: [], shared: [] }, 0);
+    const key = keys.heinzel.level(sessionId);
+    let set = false;
+    const level = watched(client, key, () => {
+      const answer = {
+        ...{ level: set ? "high" : "auto", provider: null, model: null, profile_revision: set ? 2 : 1 },
+        problem: set ? null : "It can't start",
+      };
+      isAsNewAs(answer, set ? 1002 : 1000);
+      return answer;
+    });
+    await waitFor(() => expect(level.reads).toBe(1));
+    await soon();
+    const told = (number: number, parts: string[]) => {
+      const one = news(hz, number, parts);
+      const intelligence = { level: "high", provider: null, model: null };
+      const heinzels = one.heinzels?.map((each) => ({ ...each, profile_revision: 2, intelligence }));
+      return { ...one, heinzels } as typeof one;
+    };
+    set = true;
+    hz.tell("chat");
+    takeNews(client, told(1000, ["self", "chat"]), 1000); // the row is newer than the word: it has the new AI already
+    hz.tell("level");
+    takeNews(client, told(1001, ["self", "changes", "level"]), 1001);
+    await waitFor(() => expect(client.getQueryData(key)).toMatchObject({ level: "high", problem: null }));
+  });
+
   it("reads all once more when hz can't say what was missed", async () => {
     const client = queryClient();
     const all = [keys.heinzel.sessions, keys.heinzel.jobs(OTHER), keys.heinzel.skills.all].map((key) =>

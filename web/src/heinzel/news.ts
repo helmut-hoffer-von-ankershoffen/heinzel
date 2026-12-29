@@ -403,15 +403,17 @@ function onlyRevision(client: QueryClient, one: HeinzelNow): boolean {
   return true;
 }
 
-/** Another AI came with the news: it stands there at once, and what it runs on now follows when that is read. */
-function layAi(client: QueryClient, one: HeinzelNow): void {
+/**
+ * Another AI came with the news: it stands there at once. True when it was laid: what it runs on is to be read then,
+ * also when these news don't name the AI, for the row can be newer than the parts told with it.
+ */
+function layAi(client: QueryClient, one: HeinzelNow): boolean {
   const { level, provider = null, model = null } = one.intelligence;
   const queryKey = keys.heinzel.level(one.now.session_id);
-  put(client.getQueryCache().find<Level>({ queryKey, exact: true }), (view) =>
-    one.profile_revision > view.profile_revision
-      ? { ...view, level, provider, model, profile_revision: one.profile_revision }
-      : view,
-  );
+  const query = client.getQueryCache().find<Level>({ queryKey, exact: true });
+  if (!query?.state.data || one.profile_revision <= query.state.data.profile_revision) return false;
+  put(query, (view) => ({ ...view, level, provider, model, profile_revision: one.profile_revision }));
+  return true;
 }
 
 /** Its own answers go; a page or a chat that still shows it asks hz once more, and hears that nobody is there. */
@@ -479,7 +481,7 @@ export function takeNews(client: QueryClient, news: HeinzelNews, since = newsNum
     });
     layOver(client, id);
     const sameAi = onlyRevision(client, one);
-    if (!sameAi) layAi(client, one);
+    if (!sameAi && layAi(client, one)) tellPart(id, "level", one.number);
     for (const part of one.parts) if (part !== "level" || !sameAi) tellPart(id, part, one.number);
     if (before && !sameLook(before, { ...one.now, name: before.name, state: before.state }))
       tellPart(id, "looks", one.number);
