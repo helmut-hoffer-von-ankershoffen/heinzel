@@ -1440,6 +1440,83 @@ def _start(case, name, command):
     return {"session": session, "port_verified": True}
 
 
+# What an old release needs held back to install the way its users have it. Its metadata can't be changed any more:
+# Typer 0.31.0 (2026-12-29) stops the first start of a fresh copy, and a story that begins with an old release is about
+# the update of a copy that works. The limit covers that first install alone; the update resolves without it. Never for
+# the release under test: what stops a fresh copy of that one is a finding.
+STARTS_WITH_NEW_TYPER = "0.9.99rc94"
+TYPER_BEFORE = "typer<0.31"
+
+
+def held_back(version):
+    """The limit a fresh install of the old release `version` needs, None when it starts without one."""
+    return TYPER_BEFORE if release_key(version) < release_key(STARTS_WITH_NEW_TYPER) else None
+
+
+def hold_back(case, version):
+    """Limit what uv resolves for the first install of `version`; nothing for a release that needs no limit."""
+    limit = held_back(version)
+    if limit is None:
+        return None
+    path = case.root / "installed-before.txt"
+    path.write_text(limit + "\n")
+    case.env["UV_CONSTRAINT"] = str(path)
+    return {"held_back": limit}
+
+
+RECORD_AGAIN = """
+from heinzel import Progress
+from heinzel.kernel import Installation
+installation = Installation(Progress())
+installation.record_startup_state(expected=installation.startup_fingerprint())
+print(installation.startup_state_matches() and not installation.tool_constraints())
+"""
+"""The installed release records its tool folder, with its own code, as its installer did a moment before."""
+
+
+def let_go(case, version):
+    """Take the limit out of uv's receipt too: a user's copy has none, so no later change may meet one.
+
+    The release's startup checkpoint covers the receipt's bytes, and only a checkpoint that matches lets a plugin
+    change keep the app profile's wheels. A receipt changed behind it isn't a user's copy any more: the next
+    `hz system plugin add` refuses. So the checkpoint has to match before, and is recorded again after.
+    """
+    python = str(case.prefix / "bin/python")
+
+    def says_true(code, label):
+        _, out, _ = case.run([python, "-I", "-c", code], label, SHORT_DEADLINE)
+        check(out.strip().splitlines()[-1:] == ["True"], f"{label}: the installed release does not confirm it")
+
+    says_true(CHECKPOINT, "checkpoint-with-the-limit")
+    receipt = case.prefix / UV_RECEIPT
+    name, bound = re.fullmatch(r"([a-z0-9-]+)(<.+)", held_back(version)).groups()
+    text = receipt.read_text()
+    line = f'constraints = [{{ name = "{name}", specifier = "{bound}" }}]\n'
+    check(text.count(line) == 1, "uv's receipt does not name exactly the first install's limit")
+    kept = text.replace(line, "")
+    want = tomllib.loads(text)
+    del want["tool"]["constraints"]
+    check(tomllib.loads(kept) == want, "More than the limit would leave uv's receipt")
+    receipt.write_text(kept)
+    says_true(RECORD_AGAIN, "checkpoint-without-the-limit")
+    return {"receipt_names_the_limit": False, "startup_checkpoint": True}
+
+
+def install_published(case, old, command):
+    """Install the published release `old`, where a story begins, with its own app profile, as its users have it."""
+    version = old["version"]
+    case.env["HZ_APP_PROFILE"] = old["url"]
+    try:
+        if held_back(version):
+            case.step("what the published release needs held back", lambda: hold_back(case, version))
+        app_cycle(case, f"published {version} install", command)
+    finally:
+        case.env.pop("HZ_APP_PROFILE", None)
+        case.env.pop("UV_CONSTRAINT", None)
+    if held_back(version):
+        case.step("the limit taken back, as if it never was", lambda: let_go(case, version))
+
+
 def shell_literal(command):
     return ["/bin/sh", "-c", command]
 
@@ -2207,11 +2284,7 @@ def case_update(case):
         raise Skipped("No release newer than the starting app is published and no --candidate-wheel was given")
     case.ctx.update(profile=old["profile"], accepted=old["accepted"])
     case.expect_version, case.core_wheel_override = old["version"], None
-    case.env["HZ_APP_PROFILE"] = old["url"]
-    try:
-        app_cycle(case, f"published {old['version']} install", ["uvx", f"heinzel@{old['version']}"])
-    finally:
-        case.env.pop("HZ_APP_PROFILE", None)
+    install_published(case, old, ["uvx", f"heinzel@{old['version']}"])
 
     def prepare():
         hz(case, "system", "plugin", "add", UPDATE_FIXTURE_PLUGIN, "--confirm", label="user-plugin-add")

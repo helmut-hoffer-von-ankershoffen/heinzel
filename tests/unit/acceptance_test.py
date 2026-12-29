@@ -1008,7 +1008,7 @@ def test_update_case_runs_one_update_and_stops_when_it_misses_the_target(monkeyp
         step=lambda _name, action: action(),
         run=cli,
     )
-    monkeypatch.setattr(harness, "app_cycle", lambda *_args: None)
+    monkeypatch.setattr(harness, "install_published", lambda *_args: None)
     user_commands = []
     monkeypatch.setattr(harness, "hz", lambda _case, *args, **_kwargs: user_commands.append(args))
     monkeypatch.setattr(
@@ -1052,7 +1052,7 @@ def test_update_fixture_checks_the_installed_pin_before_updating(monkeypatch, in
         raise StopIteration
 
     case.step = stop_after_prepare
-    monkeypatch.setattr(harness, "app_cycle", lambda *_args: None)
+    monkeypatch.setattr(harness, "install_published", lambda *_args: None)
     monkeypatch.setattr(harness, "hz", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(harness, "plugin_map", lambda *_args: {"heinzel-example": {"version": installed}})
     monkeypatch.setattr(harness, "installed_interpreter", lambda _case: "/managed/bin/python3.15")
@@ -1107,6 +1107,69 @@ def test_update_keeps_the_private_managed_interpreter(tmp_path, actual, version,
         assert harness.verify_update_interpreter(case, supported=supported) == str(interpreter.resolve())
 
 
+@pytest.mark.parametrize(
+    ("version", "limit"),
+    [
+        ("0.9.66", "typer<0.31"),
+        ("0.9.98", "typer<0.31"),
+        ("0.9.99rc93", "typer<0.31"),
+        ("0.9.99rc94", None),
+        ("0.9.99", None),
+    ],
+)
+def test_only_a_release_from_before_the_new_typer_is_held_back(tmp_path, version, limit):
+    case = SimpleNamespace(root=tmp_path, env={})
+    assert harness.held_back(version) == limit
+    assert harness.hold_back(case, version) == (limit and {"held_back": limit})
+    assert ("UV_CONSTRAINT" in case.env) is bool(limit)
+
+
+@pytest.mark.parametrize("installs", [True, False])
+@pytest.mark.parametrize(("version", "held"), [("0.9.66", True), ("0.9.99rc94", False)])
+def test_the_update_case_holds_typer_back_for_its_first_install_alone(tmp_path, monkeypatch, version, held, installs):
+    """The old app installs under the limit; what follows, the update included, neither has it nor finds it."""
+    seen, taken_back = {}, []
+    old = {"version": version, "profile": {}, "accepted": {}, "url": "https://example.test/standard.json"}
+    case = SimpleNamespace(
+        ctx={"from_app": old, "update_target": {"mode": "published", "version": "1.0.0"}},
+        env={"KEPT": "1"},
+        root=tmp_path,
+        provide_uv=lambda: None,
+        step=lambda _name, action: action(),
+    )
+
+    def app_cycle(_case, _name, command):
+        seen["install"] = (command, "UV_CONSTRAINT" in case.env, case.env["HZ_APP_PROFILE"])
+        harness.check(installs, "no install")
+
+    def plugin_add(_case, *_args, **_kwargs):
+        seen["later"] = (list(taken_back), dict(case.env))
+        raise StopIteration
+
+    monkeypatch.setattr(harness, "app_cycle", app_cycle)
+    monkeypatch.setattr(harness, "let_go", lambda _case, limited: taken_back.append(limited))
+    monkeypatch.setattr(harness, "hz", plugin_add)
+    with pytest.raises(StopIteration if installs else harness.StepFailed):
+        harness.case_update(case)
+    assert seen["install"] == (["uvx", f"heinzel@{version}"], held, old["url"])
+    assert case.env == {"KEPT": "1"}
+    assert seen.get("later") == (([version] if held else [], {"KEPT": "1"}) if installs else None)
+
+
+def test_every_old_release_is_installed_by_the_one_function_that_holds_typer_back():
+    """The release under test is never held back: only a story's old start is, and by one implementation."""
+    users = {
+        (path.name, node.name)
+        for path in HARNESS.glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.FunctionDef)
+        for call in ast.walk(node)
+        if isinstance(call, ast.Call)
+        and (getattr(call.func, "id", None) or getattr(call.func, "attr", None)) == "install_published"
+    }
+    assert users == {("run_acceptance.py", "case_update"), ("scenario.py", "run_scenario"), ("channels.py", "run")}
+
+
 def test_update_case_requires_managed_python_315_after_the_update():
     source = (Path(harness.__file__).read_text()).split("def case_update(case):")[1].split("\ndef ")[0]
     assert 'verify_update_interpreter(case, supported="3.15")' in source
@@ -1123,7 +1186,7 @@ def test_the_update_starts_from_the_oldest_supported_app_and_no_older_command_is
         assert removed not in source
 
 
-VERSION_TABLES = {"FOREGROUND_UI"}
+VERSION_TABLES = {"FOREGROUND_UI", "STARTS_WITH_NEW_TYPER"}  # Core versions, never a plugin's
 ALLOWED_VERSIONS = {"0.9.2", "heinzel-clock==0.9.2", "0.9.66"}  # the deliberate older clock pin; the default old app
 
 
@@ -1728,7 +1791,7 @@ def test_release_quota_precedes_only_the_published_update_and_does_not_mask_its_
         step=step,
     )
     quota = []
-    monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
+    monkeypatch.setattr(harness, "install_published", lambda *args: None)
     monkeypatch.setattr(harness, "wait_for_release_lookup", lambda _case, version: quota.append(version))
     with pytest.raises(harness.StepFailed, match="the update"):
         harness.case_update(case)
@@ -2097,7 +2160,7 @@ def test_update_serves_and_runs_offline_before_reconciliation_and_strict_noop(mo
         provide_uv=lambda: None,
         step=step,
     )
-    monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
+    monkeypatch.setattr(harness, "install_published", lambda *args: None)
     harness.case_update(case)
     expected = [
         "state before the update verified",
@@ -2226,7 +2289,7 @@ def test_the_update_step_checks_the_pin_contract_of_its_mode(monkeypatch, tmp_pa
     called = []
     plain = "the candidate's first plain update moves the user plugin's pin"
     case, names = _update_case(tmp_path, mode, {"the update the user runs", plain})
-    monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
+    monkeypatch.setattr(harness, "install_published", lambda *args: None)
     monkeypatch.setattr(harness, "wait_for_release_lookup", lambda *args: None)
     monkeypatch.setattr(harness, "plugin_map", lambda *args: {})
     monkeypatch.setattr(harness, "run_update", lambda *args, **kwargs: {"before": "0.9.66", "after": "0.9.99rc1"})
@@ -2248,7 +2311,7 @@ def test_after_the_update_every_mode_compares_the_user_plugin_wheel(monkeypatch,
     case, _names = _update_case(
         tmp_path, mode, {"installed Core bytes, interpreter, configuration and inventory after the update"}
     )
-    monkeypatch.setattr(harness, "app_cycle", lambda *args: None)
+    monkeypatch.setattr(harness, "install_published", lambda *args: None)
     monkeypatch.setattr(harness, "wait_for_release_lookup", lambda *args: None)
     monkeypatch.setattr(harness, "verify_files", lambda *args, **kwargs: {"wheel_files_identical": {}})
     monkeypatch.setattr(harness, "file_sha256", lambda *args: "0" * 64)

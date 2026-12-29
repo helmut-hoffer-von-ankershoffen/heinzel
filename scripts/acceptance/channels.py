@@ -269,11 +269,7 @@ def run(args, parent, result, ctx_base):
     try:
         case.provide_uv()
         case.step("the user's default state folder, in the private home", lambda: SCENARIO.default_state_folder(case))
-        case.env["HZ_APP_PROFILE"] = old["url"]
-        try:
-            HARNESS.app_cycle(case, f"published {old['version']} install", first_command(old))
-        finally:
-            case.env.pop("HZ_APP_PROFILE", None)
+        HARNESS.install_published(case, old, first_command(old))
         SCENARIO.record(result, "B1", "PASS", case)
         story(case, result, (old, new), servers, at, args.deadline)
         at(None)

@@ -51,6 +51,11 @@ plain number it reads the entry from the candidate's stamp, once the release sou
 unknown versions fail before foreground startup. The harness still checks the
 installed bytes and running app.
 
+A story that begins with an old release (case 6, `scenario.py`, `channels.py`) installs it with `install_published`.
+Releases before 0.9.99rc94 can't make a fresh start with Typer 0.31, so that first install alone gets `typer<0.31`, as a
+user's working copy has. The limit is then taken out of uv's receipt again: the update and every later step resolve
+without it. The release under test is never held back.
+
 Core release preparation verifies the current CLI command tree and adds the exact version to `FOREGROUND_UI` in the
 release PR or the candidate's stamp. Publication requires that exact entry. Candidate CI checks the declared version against the CLI command tree. Check an entry without running
 acceptance with `python3 -I scripts/acceptance/run_acceptance.py --check-foreground-ui VERSION`.
