@@ -456,3 +456,32 @@ it("keeps the two minutes of a running recording when hz could not look on focus
   expect(screen.getByRole("button", { name: "Done speaking" })).toBeVisible();
   expect(finish).not.toHaveBeenCalled();
 });
+
+const unsure: server.Hearing = { ...both, ready: false, languages: [], unsure: true };
+
+it("goes on getting a language when hz could not look in between", async () => {
+  reads.mockReturnValue(["de"]);
+  hearing.mockResolvedValueOnce(english).mockResolvedValue(unsure);
+  get.mockResolvedValue(getting(0));
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  await waitFor(() => expect(hearing).toHaveBeenCalledTimes(3), { timeout: 4000 });
+  expect(screen.getByRole("progressbar")).toBeVisible();
+  hearing.mockResolvedValue(both);
+  expect(await screen.findByText(/German is here/, {}, { timeout: 3000 })).toBeVisible();
+});
+
+it("keeps the microphone when hz could not look as the download was stopped", async () => {
+  reads.mockReturnValue(["de"]);
+  hearing.mockResolvedValue(english);
+  get.mockResolvedValue(getting(0));
+  stopGetting.mockResolvedValue(unsure);
+  show();
+  await userEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  await userEvent.click(screen.getByRole("button", { name: "Get German" }));
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await act(async () => {});
+  expect(stopGetting).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Speak" })).toBeVisible();
+});
