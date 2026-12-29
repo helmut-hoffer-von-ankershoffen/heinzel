@@ -14,6 +14,8 @@ pytestmark = pytest.mark.unit
 
 CONTAINED = {
     "graph graph",
+    "heinzel calendar-beside",
+    "heinzel calendar-named",
     "heinzel drafts",
     "heinzel list",
     "heinzel show",
