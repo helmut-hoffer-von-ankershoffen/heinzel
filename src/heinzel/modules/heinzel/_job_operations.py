@@ -79,7 +79,7 @@ from heinzel.modules.heinzel._other_models import MAX_ROLE
 from heinzel.modules.heinzel._outside_ask import answer_outside, open_outside_asks, wanted_by
 from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
 from heinzel.modules.heinzel._own_reach import service_runs
-from heinzel.modules.heinzel._rule_sides import with_rule_beside
+from heinzel.modules.heinzel._rule_sides import with_rule_beside, without_rules
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._skill_ask import answer_skill, open_skill_asks
@@ -246,9 +246,10 @@ def register_job_operations(module: Module) -> None:
 
 def _register_jobs(module: Module) -> None:
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_jobs"))
-    def jobs(service: SessionCrud, kernel: Kernel, session_id: Identity) -> HeinzelJobs:
+    def jobs(service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity) -> HeinzelJobs:
         """Show a Heinzel's jobs with their times, what it may use, and what it asks you now."""
-        return jobs_view(service, kernel, session_id)
+        shown = jobs_view(service, kernel, session_id)
+        return shown if is_the_owner(current) else without_rules(shown)
 
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")

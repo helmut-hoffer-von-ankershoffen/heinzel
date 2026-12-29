@@ -19,7 +19,7 @@ import contextlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import pairwise, product
+from itertools import combinations, pairwise, product
 from math import prod
 from typing import TYPE_CHECKING, Any, Final
 
@@ -40,7 +40,7 @@ from heinzel.modules.heinzel._rule_models import (
     with_these,
     written,
 )
-from heinzel.modules.heinzel._rule_places import places_of
+from heinzel.modules.heinzel._rule_places import places_of, touch
 from heinzel.modules.heinzel._rule_sources import Look, Value, found, source_of
 from heinzel.modules.heinzel._rule_words import clause, compared, in_words, notation, of_others
 from heinzel.modules.heinzel._rules import in_plain, names_of
@@ -122,7 +122,7 @@ def try_rule(kernel: "Kernel", crud: "SessionCrud", session: str, said: Mapping[
     kept = kept.model_copy(update={"said": in_words(kept, names)})
     after = [False if one.within is not None and so else so for one, so in zip(each, held, strict=True)]
     outcome = truth(tree, after)
-    notes = [*_odd(tree, kernel, names), *_already(kept, outcome)]
+    notes = [*_odd(tree, kernel, names), *_touching(kept, kernel), *_already(kept, outcome)]
     if unknown := sum(value.value is None for value in values):
         notes.append(
             f"{'One part is' if unknown == 1 else f'{unknown} parts are'} not known now. What is not known wakes "
@@ -147,6 +147,19 @@ def _agreed(look: Look, each: Comparison) -> Comparison:
     kept = source.agreed(look, each)
     source.fits(look, kept)
     return kept
+
+
+def _touching(rule: Rule, kernel: "Kernel") -> list[str]:
+    """A word for each two places of a rule whose circles meet: on the way from the one to the other nothing turns."""
+    places = places_of(kernel)
+    asked_for = {one.at for one in rule.comparisons if one.of == "near"}
+    near = [each for each in places.all() if each.id in asked_for] if places is not None and len(asked_for) > 1 else []
+    return [
+        f"Careful: the circles of “{one.name}” and “{other.name}” touch, so your person can be at both, and going from "
+        "the one to the other may turn nothing. Tell them; a smaller distance for one of them can mend it."
+        for one, other in combinations(near, 2)
+        if touch(one, other)
+    ]
 
 
 def _already(rule: Rule, outcome: bool | None) -> list[str]:

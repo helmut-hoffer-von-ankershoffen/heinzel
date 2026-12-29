@@ -75,6 +75,8 @@ class Switches(BaseModel):
     jobs: dict[str, bool] = Field(default_factory=dict[str, bool])
     forgotten: dict[str, bool] = Field(default_factory=dict[str, bool])
     """What the person had forgotten: it stays away until they press “Use where I am” again."""
+    guests: set[str] = Field(default_factory=set[str])
+    """The devices whose person said that this workspace is another one's, also once the cache is cleaned."""
     workspace_from: str = ""
     """The device whose app said where the workspace is when that was forgotten: a press there brings it back."""
     tell_others: bool = True

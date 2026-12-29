@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._place_rules",
     "heinzel.modules.heinzel._place_undo",
+    "heinzel.modules.heinzel._rule_places",
     "heinzel.modules.heinzel._rule_runs",
 ]
 
@@ -27,12 +28,13 @@ from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._place_rules import needed
 from heinzel.modules.heinzel._place_undo import remember, town_of, write_change
+from heinzel.modules.heinzel._rule_places import touch
 from heinzel.modules.heinzel._rule_runs import with_rules
 from heinzel.services.core import _jobs_changed
 from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._model import BaseModel
 from heinzel.spec._named_places import MOST_NAME, NamedPlace, NamedPlaces, plain_name, same_words
-from heinzel.spec._place import kilometres, who_asks
+from heinzel.spec._place import who_asks
 
 if TYPE_CHECKING:
     from heinzel import Kernel
@@ -198,7 +200,7 @@ class PlaceTool:
             said.append("Name the whole town, so that they see it is the right one. When they are there, they say so.")
         elif (asker := who_asks()) is None or asker.screen not in _APPS:
             said.append("Said once more in the Heinzel app on their iPhone when they are there, it is exact.")
-        if touching := [each for each in places.all() if each.id != now.id and _touch(each, now)]:
+        if touching := [each for each in places.all() if each.id != now.id and touch(each, now)]:
             named = " and ".join(_name(each) for each in touching)
             said.append(f"Its circle touches that of {named}, so they can be at both; say so.")
         if missing := _missing(places):
@@ -282,10 +284,6 @@ def _standing(places: NamedPlaces, place: NamedPlace) -> str:
 
 def _name(place: NamedPlace) -> str:
     return f"“{place.name}”"
-
-
-def _touch(one: NamedPlace, other: NamedPlace) -> bool:
-    return kilometres((one.latitude, one.longitude), (other.latitude, other.longitude)) < one.km + other.km
 
 
 def _says(text: str, name: str) -> bool:

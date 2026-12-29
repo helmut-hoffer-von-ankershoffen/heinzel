@@ -145,6 +145,7 @@ def take(kept: Everything, key: str, said: Said, now: datetime) -> list[str]:
     its, circles = kept.tellers[key], {each.id: each for each in circles_of(kept, None)}
     its.sides = {circle: side for circle, side in its.sides.items() if circle in circles}
     if said.may not in {"always", "open"}:
+        kept.drop_crossings_of({key})
         return [each.id for each in said.crossings]
     points = {each.place.id: each.place for each in kept.places}
     for crossing in sorted(said.crossings, key=lambda one: one.at):
@@ -175,12 +176,13 @@ def _crossing(  # noqa: PLR0913, PLR0917 - one crossing, and what it is about
     came = _at_the_place(its, place, at, now, crossed=True)
     if key != kept.leads or not circle.needed:
         return
-    kept.crossings.append(_heard(place, said, circle.km, at, now, "line", inside=said.inside))
+    kept.crossings.append(_heard(key, place, said, circle.km, at, now, "line", inside=said.inside))
     if came is not None and pair_of(place)[0] in {round(km * 1000) for km in kept.lines.get(place.id, [])}:
-        kept.crossings.append(_heard(place, said, place.km, at, now, "place", inside=came))
+        kept.crossings.append(_heard(key, place, said, place.km, at, now, "place", inside=came))
 
 
 def _heard(  # noqa: PLR0913, PLR0917 - as above
+    key: str,
     place: NamedPlace,
     said: SaidCrossing,
     km: float,
@@ -191,7 +193,7 @@ def _heard(  # noqa: PLR0913, PLR0917 - as above
     inside: bool,
 ) -> Heard:
     crossed = Crossed(id=f"{said.id} {of}", km=km, inside=inside, at=at, late=said.late, of=of)
-    return Heard(place=place.id, crossed=crossed, heard=now)
+    return Heard(place=place.id, crossed=crossed, heard=now, device=key)
 
 
 def _at_the_place(its: Teller, place: NamedPlace, at: datetime, now: datetime, *, crossed: bool) -> bool | None:

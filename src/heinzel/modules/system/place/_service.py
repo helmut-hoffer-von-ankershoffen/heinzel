@@ -1,5 +1,6 @@
 """Service of the place module: which place and which clock count for whoever asks now (ADR 0251)."""
 
+import contextlib
 import hashlib
 import os
 import re
@@ -157,6 +158,7 @@ class PlaceService(Places):
         """
         if pressed:
             self._bring_back(asker.device)
+        self._note_guest(asker.device, guest=guest)
         with self._files.change(self.clock()) as known:
             # Looked at under the lock: what is switched off meanwhile must not be written down after all.
             if not (wanted := self._files.switches().wants(asker.device)):
@@ -166,6 +168,13 @@ class PlaceService(Places):
             if word != "unknown":  # it couldn't measure: the last place stays, with its time
                 device.fix = self._now_at_most(fix, device.zone) if word == "given" else None
         return wanted
+
+    def _note_guest(self, device: str, *, guest: bool) -> None:
+        """Keep whether a device is a guest's beside the switches: the places lie in a cache that may be cleaned."""
+        if (device in self._files.switches().guests) is guest:
+            return
+        with contextlib.suppress(HeinzelError), self._files.switch() as switches:  # the cache holds it as well
+            (switches.guests.add if guest else switches.guests.discard)(device)
 
     def wants_workspace(self) -> bool:
         """Whether the app that asks may measure where this Mac is; it asks each time before it does."""

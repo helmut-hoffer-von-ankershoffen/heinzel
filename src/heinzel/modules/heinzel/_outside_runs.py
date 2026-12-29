@@ -23,6 +23,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_switch",
     "heinzel.modules.heinzel._outside_turn",
     "heinzel.modules.heinzel._own_ask",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._taken_up",
     "heinzel.modules.heinzel._turn_activity",
@@ -74,6 +75,7 @@ from heinzel.modules.heinzel._outside_turn import (
     said_to,
 )
 from heinzel.modules.heinzel._own_ask import own_asked
+from heinzel.modules.heinzel._rule_sides import for_others
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionMessage
 from heinzel.modules.heinzel._taken_up import TakenUp
@@ -513,7 +515,7 @@ def crew_heard(crud: "SessionCrud", session: str) -> str:
                 "you": each.session == session,
                 "role": role_outside(journal, each),
                 "jobs": [
-                    {"job_id": one.job.job_id, "title": one.job.title, "when": when_in_words(one.job.when)}
+                    {"job_id": one.job.job_id, "title": one.job.title, "when": for_others(one.job.when, when_in_words)}
                     for one in others.told(each)
                 ],
             }

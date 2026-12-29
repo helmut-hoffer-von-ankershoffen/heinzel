@@ -1,6 +1,7 @@
 """What a person sees and changes of a task's trigger: the expression, the one toggle, and a run right now (ADR 0264).
 
-No agent changes any of it, and one that looks hears no place, file or value: they are the person's own. A Heinzel
+No agent changes any of it, and one that looks hears only that there is a trigger: how it stands tells whether somebody
+is at home. A Heinzel
 shows the rule in a chat with its person through its own tools, from the same answer.
 
 A file of its own, which no published hz has loaded (ADR 0180).
@@ -47,7 +48,7 @@ from heinzel.spec._model import BaseModel
 
 HEADS: Final = frozenset({"cli", "web", "api-private"})
 READS: Final = HEADS | {"mcp-stdio"}
-"""An agent may look, too; it hears how the rule is built and how it stands, and no place, file or value."""
+"""An agent may look, too; it hears that there is a trigger, and nothing of what it asks or how it stands."""
 TaskId = Annotated[RequestId, Field(description="The task: a job as `jobs` names it, or an entry of `own-schedule`.")]
 _OWN: Final = "own-"
 

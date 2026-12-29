@@ -42,6 +42,12 @@ _TIMES: Final = frozenset(
 """What says times, and so can't stand beside a rule."""
 
 
+_NO_FILES: Final = (
+    "A run of a job has only what its card names, so none that writes text files. A task that keeps a file, like a "
+    "list of when your person comes and goes, is an entry of your own schedule: wake_me."
+)
+
+
 def by_rule(
     rule: Mapping[str, Any] | None, before: OwnWhen | None, named: set[str], ends: Mapping[str, Any]
 ) -> tuple[OwnWhen | None, OwnWhen | None]:
@@ -124,7 +130,7 @@ class TriesRules:
         if name == "wake_me" or not isinstance(rule := arguments.get("rule"), dict):
             return call(name, arguments)  # that one tries it itself
         kept = self._try(self._kernel, self._crud, self._session, cast("dict[str, Any]", rule))
-        return f"{call(name, {**arguments, **kept})}\n{self._as_tried().rstrip()}"
+        return f"{call(name, {**arguments, **kept})}\n{self._as_tried().rstrip()}\n{_NO_FILES}"
 
 
 def as_listed(

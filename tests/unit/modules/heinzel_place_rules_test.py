@@ -1,12 +1,21 @@
 """Tasks on a trigger at the places a person named, with a made-up phone and the real list of places (ADR 0264)."""
 
+import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
-from heinzel import WeatherAt
+from heinzel import CallIdentity, WeatherAt
+from heinzel.modules.heinzel import _job_operations
+from heinzel.modules.heinzel._coming import coming_days
+from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
+from heinzel.modules.heinzel._job_operations import jobs_view
+from heinzel.modules.heinzel._rule_memory import Memory
 from heinzel.modules.heinzel._rule_runs import watch
+from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._named_places import NamedPlaces
+from tests.unit.modules.heinzel_job_runs_test import ALL
 from tests.unit.modules.heinzel_own_schedule_test import berlin
 from tests.unit.modules.heinzel_rule_world import World
 from tests.unit.modules.made_up_devices import CASCAIS, LISBON, PORTO, App, places_in
@@ -300,3 +309,106 @@ def test_a_night_over_midnight_without_a_word_is_still_at_home(world):
     assert world.look() == 1
     assert world.services[WeatherAt] is world.sky
     assert world.now - world.phone.places._file.read(world.now).tellers[world.phone.key].heard > timedelta(hours=11)
+
+
+# What stays, and who hears it -----------------------------------------------------------------------------------------
+
+
+def kept_of(world) -> str:
+    folder = world.kernel.settings.state_dir / "own-rules"
+    return "".join(each.read_text() for each in folder.glob("*.json"))
+
+
+@pytest.mark.parametrize("rests", [False, True])
+def test_forgetting_a_place_takes_away_when_they_came_and_went(world, rests):
+    world.set("Garden", CASCAIS)
+    world.trigger(near("Garden"), wake="both")
+    world.begins()
+    assert world.moves(LISBON) == 1
+    assert world.moves(CASCAIS) == 1
+    assert "Garden" in kept_of(world)
+    before, made = world.now, world.places.one("Garden")
+    if rests:
+        world.says({"do": "pause"})
+    world.wait(hours=1)
+    world.places.forget(made.id)
+    assert world.shows().changes == []  # also before hz has looked again
+    assert world.look() == 0
+    kept = kept_of(world)
+    assert "Garden" not in kept
+    assert all(each.began > before and not each.changes for each in seen_in(world))
+    if not rests:
+        world.places.bring_back(made.id, name="Garden", km=1, point=made.point)
+        world.phone.syncs()
+        assert world.look() == 0
+        assert world.shows().changes == []
+        assert world.moves(LISBON) == 1
+
+
+def seen_in(world):
+    return Memory(world.kernel, world.session).read().tasks.values()
+
+
+def test_a_removed_task_leaves_nothing_of_what_it_saw(world):
+    world.set("home")
+    world.trigger(near("home"), wake="both")
+    world.begins()
+    assert world.moves(CASCAIS) == 1
+    world.says({"do": "drop"})
+    world.look()
+    assert kept_of(world) == ""
+
+
+@pytest.mark.parametrize("end", ["the place of the device is forgotten", "the system says no", "the pairing ended"])
+def test_a_crossing_goes_with_the_device_that_told_it(world, end):
+    world.set("home")
+    world.trigger(near("home"), wake="both")
+    world.begins()
+    world.wait(minutes=30)
+    world.phone.goes(CASCAIS)
+    assert len(world.places._file.read(world.now).crossings) == 3
+    if end == "the system says no":
+        world.phone.may = "no"
+        world.phone.says()
+    elif end == "the pairing ended":
+        world.places.unpaired(world.phone.credential)
+    else:
+        with world.places._devices.switch() as switches:
+            switches.forgotten[world.phone.key] = True
+        world.places.tidy()
+    assert json.loads(world.places._file._path.read_text())["crossings"] == []
+    assert world.look() == 0
+
+
+def test_a_forgotten_place_leaves_the_disk_after_a_day_though_no_rule_and_no_app_asks(world):
+    world.set("home")
+    world.places.forget(world.places.one("home").id)
+    assert "38.72" in world.places._file._path.read_text()
+    world.phone.at = PORTO
+    world.look(25 * 60)
+    assert json.loads(world.places._file._path.read_text())["before"] == []
+
+
+def test_no_answer_to_an_agent_names_a_place_of_a_job_or_of_an_own_entry(world):
+    world.set("Garden", CASCAIS)
+    world.trigger(near("Garden"), what="waters the Garden")
+    tried = world.entry().when.rule
+    world.job(title="Water the Garden", task="In the Garden.", when=JobWhen(rule=tried))
+    another = HeinzelJob(job_id="blog", title="x", task="y", when=JobWhen(rule=tried))
+    world.journal.ask(world.session, another, by="heinzel")
+    world.services[UserChatService] = world.chat
+    whole = jobs_view(world.crud, world.kernel, world.session)
+    assert "Garden" in whole.model_dump_json()
+    operations = {}
+    declares = SimpleNamespace(operation=lambda **_: lambda each: operations.setdefault(each.__name__, each))
+    _job_operations._register_jobs(declares)
+    with world.user.using(CallIdentity(world.user.owner(), "mcp-stdio", "x", "hz", ALL)):
+        told = operations["jobs"](world.crud, world.kernel, world.user, world.session)
+    coming = coming_days(world.crud, 7, hears_all=False)
+    assert [each.when for each in coming.watching] == ["on a trigger", "on a trigger"]
+    assert [each.job.job_id for each in told.jobs] == ["blog"]
+    assert told.asks == []
+    for said in (told, coming):
+        assert "Garden" not in said.model_dump_json()
+        assert world.places.one("garden").id not in said.model_dump_json()
+    assert "Garden" in coming_days(world.crud, 7).model_dump_json()

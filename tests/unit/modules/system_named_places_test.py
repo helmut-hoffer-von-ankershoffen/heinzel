@@ -5,7 +5,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from heinzel import HeinzelError
+from heinzel import Config, HeinzelError, Settings
+from heinzel.modules.system.place import PlaceService
 from heinzel.modules.system.place._kept import Device
 from heinzel.modules.system.place._who_tells import Candidate, leading
 from heinzel.spec._place import Asker, Fix, asking
@@ -488,3 +489,16 @@ def test_the_view_names_the_tasks_and_the_device(places, phone) -> None:
         places.forget_unless_needed(places.the_id("Home"), sure=False)
     places.forget_unless_needed(made.id, sure=True)
     assert places.all() == []
+
+
+def test_a_guest_stays_one_after_the_cache_was_cleaned(places, phone, tmp_path) -> None:
+    home(places, phone)
+    friend = App(places, "friend")
+    said = PlaceService(Config.empty(), Settings(cache_dir=tmp_path / "cache", state_dir=tmp_path / "state"))
+    said.clock = places.clock
+    asker = Asker(friend.key, screen="iphone-app", zone="Europe/Lisbon")
+    said.tell(asker, friend.credential, "given", None, guest=True)
+    (tmp_path / "cache" / "place" / "now.json").unlink()
+    assert friend.says()["places"] == []
+    said.tell(asker, friend.credential, "given", None)
+    assert len(friend.says()["places"]) == 1

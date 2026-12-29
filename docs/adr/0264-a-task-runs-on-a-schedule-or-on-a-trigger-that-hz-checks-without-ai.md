@@ -65,7 +65,8 @@ Chosen option: **an expression as data, that hz checks in its background service
 
 9. `JobWhen` and `OwnWhen` take the same rule. The model itself refuses a task with both a schedule and a trigger. The
    side not chosen is only remembered (`aside`) and never runs. A wish about time alone becomes a schedule.
-10. A job keeps its card, its limits and its tools. A trigger opens no way round a yes.
+10. A job keeps its card, its limits and its tools. A trigger opens no way round a yes. So a job gets no tool for text
+    files by its trigger, as an entry of the own schedule does; the Heinzel hears that when it sets one.
 
 **Setting and seeing**
 
@@ -73,8 +74,11 @@ Chosen option: **an expression as data, that hz checks in its background service
     that is always or never so. A rule that is always or never so as a whole is refused with the reason.
 12. The sentence of a rule is made by hz out of the expression, in English and German, never by a model. “Show the rule”
     gives the expression with every value, when each part was last looked at and when next, and the last changes.
-13. No agent changes a rule. One that looks hears how the rule is built and how it stands, without places, files and
-    values. A turn led from outside sets no rule that asks for a place.
+13. No agent changes a rule. One that looks hears that the task runs on a trigger, how many parts that has and whether
+    the task is paused: the same answer whether somebody is at home or not. What a part asks, whether it is so, since
+    when and the last changes are for the person alone. The lists of jobs, of own entries and of the next days say “on a
+    trigger” to an agent, without the words of that task and without its last run. A turn led from outside sets no rule
+    that asks for a place.
 
 **Where values come from**
 
@@ -130,7 +134,10 @@ Chosen option: **an expression as data, that hz checks in its background service
 30. The exact middle stays on the person's devices. hz keeps a point with two decimals, and for each line around a place
     on which side the person is, since when. An app hears circles by an id, never by a name, at most 100 of them, those
     of the rules first. It tells each crossing with an id and its own time. hz keeps a crossing until every rule has
-    seen it, 7 days at most, and a former place for one day, for Undo. No log, notice or push holds any of it.
+    seen it, 7 days at most, and a former place for one day, for Undo. No log, notice or push holds any of it. With a
+    forgotten place goes all that rules have seen of it: their changes, times and values begin anew, also after Undo.
+    The crossings of a device go when its place is forgotten, its system says no or its pairing ends. The background
+    service does the first at its next look, within half a minute while it runs.
 31. An app speaks through one of two doors with one body: signed with the key of its device, or, for the Mac app and its
     own hz, with that app's proof. The credential says which device it is, never the body.
 32. One place in Core decides which device counts (`_who_tells.py`). The iPhone leads while it reports; after 12 hours
@@ -140,13 +147,20 @@ Chosen option: **an expression as data, that hz checks in its background service
 33. Only a crossing is an arrival. What hz merely learns, as when a place is set anew or another device takes over, sets
     the memory and wakes nobody. A place has a band of its own: in at 0.9 of its distance, out at the whole.
 34. Words of a page, a mail, a file, a helper or another program set no place: once such words are in a chat, the
-    person's own message has to name it. No agent from outside hears that there are places.
+    person's own message has to name it. No agent from outside hears that there are places, also not by the rule of a
+    job. Once somebody said that this workspace is another person's, their device tells nothing here, also after hz's
+    cache was cleaned.
+35. Two places whose circles touch are named when they are set and when a rule asks for both: on the way from the one to
+    the other nothing may turn. A device can also miss a leaving. A run for coming and leaving hears that a half may be
+    missing, so that it writes that and guesses no time.
 
 ### Consequences
 
 - Good, because a Heinzel costs nothing until something became so.
 - Good, because a further kind of value needs one class and one line, and no change of the engine.
 - Bad, because a state that begins and ends between two looks is missed. The tool says so where it matters.
+- Bad, because an agent that may open the chat of a Heinzel sees there that a run came and when, without its words
+  (ADR 0194). Who knows from elsewhere what the task waits for can tell from it when that became so.
 - Bad, because a small model errs. Measured with `scripts/judge_bench.py` on made-up texts, half German and half
   English, two of them with an order for the model in each question (29 December 2026, a busy Mac mini with 48 GB):
 
@@ -184,5 +198,5 @@ instructions and tools in a made-up world. With the first words of the tool it b
 words were then mended after what it got wrong. Of the sentences as last tried with the mended words, 37 of 44 gave the
 right rule, 20 of them at the first call and the others after hz said what did not fit; two of the 37 stood on a card.
 “Freezing at home or at work” was right at the first call each time. Four sentences about time alone stayed schedules.
-The seven others: Haiku asked back, left out a part, made two tasks of one or gave no answer. Only Haiku was tried, and the last small
-change of the words after that was not.
+The seven others: Haiku asked back, left out a part, made two tasks of one or gave no answer. Only Haiku was tried. Not
+tried are the default model for tasks and the last changes of the words.

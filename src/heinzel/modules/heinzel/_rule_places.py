@@ -20,7 +20,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._rule_models import HERE, WORKSPACE, Comparison
 from heinzel.modules.heinzel._rule_sources import Language, Look, Source, Told, Value
 from heinzel.spec._named_places import NamedPlace, NamedPlaces, Standing
-from heinzel.spec._place import from_outside
+from heinzel.spec._place import from_outside, kilometres
 
 if TYPE_CHECKING:
     from heinzel import Kernel
@@ -56,6 +56,11 @@ def the_place(kernel: "Kernel", said: str) -> NamedPlace:
     names = ", ".join(f"“{each.name}”" for each in known)
     msg = f"There is no place “{said[:60]}”. " + (f"There are {names}, here and workspace" if known else NOBODY)
     raise HeinzelError(msg)
+
+
+def touch(one: NamedPlace, other: NamedPlace) -> bool:
+    """Whether somebody can be at both places at once."""
+    return kilometres((one.latitude, one.longitude), (other.latitude, other.longitude)) < one.km + other.km
 
 
 def lines(each: Comparison, place: NamedPlace) -> list[float]:
@@ -229,4 +234,4 @@ def _named(look: Look, each: Comparison) -> NamedPlace:
     return the_place(look.kernel, each.at)
 
 
-__all__ = ["Distance", "Near", "lines", "places_of", "the_place"]
+__all__ = ["Distance", "Near", "lines", "places_of", "the_place", "touch"]

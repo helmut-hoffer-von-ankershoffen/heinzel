@@ -26,7 +26,7 @@ from heinzel.modules.heinzel._rule_models import Rule, RuleWords, Wake
 from heinzel.modules.heinzel._rule_properties import runs_low
 from heinzel.modules.heinzel._rule_sources import rhythm, source_of
 from heinzel.modules.heinzel._rule_words import WAKES, in_words, notation, of_others
-from heinzel.modules.heinzel._rules import Ruled, in_plain, names_of, ruled
+from heinzel.modules.heinzel._rules import Ruled, in_plain, names_of, ruled, seen_of
 from heinzel.modules.heinzel._two_places import clock_of, theirs
 from heinzel.spec._model import BaseModel
 
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 NO_RULE: Final = "This task has no rule: it runs on a schedule, or only when asked"
 _HIDDEN: Final = "left out here"
+_NOT_YOURS: Final = "What it asks, whether it is so and when it turned is for its person alone."
 
 
 class RulePart(BaseModel):
@@ -91,7 +92,7 @@ class TaskRule(BaseModel):
 
 
 def task_rule(kernel: "Kernel", crud: "SessionCrud", session: str, task: str, *, private: bool = False) -> TaskRule:
-    """The rule of a task. `private`: whoever asks is not its person, and hears no place, file or value.
+    """The rule of a task. `private`: whoever asks is not its person, and hears only that there is one.
 
     Raises:
         HeinzelError: If there is no such task here, or it has no rule.
@@ -101,40 +102,50 @@ def task_rule(kernel: "Kernel", crud: "SessionCrud", session: str, task: str, *,
     if each is None:
         raise HeinzelError(NO_RULE)
     shown = _view(kernel, session, each, now)
-    return _bare(shown, each.rule, now) if private else shown
+    return _bare(shown, each, now) if private else shown
 
 
-def _bare(shown: TaskRule, rule: Rule, now: datetime) -> TaskRule:
-    """How the rule is built and how it stands, without what is its person's own."""
-    kinds = [next(iter(each.spec), each.of).replace("_", " ") for each in rule.comparisons]
-    lines, number = list[RuleLine](), 0
-    for line in shown.lines:
-        if line.part is None:
-            lines.append(line)
-            continue
-        front = "".join(
-            word for word in ("AND ", "OR ", "NOT ") if line.text.startswith((word, f"AND {word}", f"OR {word}"))
-        )
-        part = RulePart(known=line.part.known, looked_at=line.part.looked_at, next_look=line.part.next_look)
-        if line.part.known:
-            part = part.model_copy(update={"value": _HIDDEN, "holds": line.part.holds})
-        else:
-            part = part.model_copy(update={"why": _HIDDEN})
-        lines.append(RuleLine(depth=line.depth, text=f"{front}{kinds[number]}: {_HIDDEN}", part=part))
-        number += 1
-    changes = [each.model_copy(update={"because": []}) for each in shown.changes]
-    words = RuleWords(en=_HIDDEN, de="hier ausgelassen")
-    bare = shown.model_copy(update={"title": _HIDDEN, "sentence": words, "lines": lines, "changes": changes})
-    return bare.model_copy(update={"text": _text(bare, now)})
+def _bare(shown: TaskRule, each: Ruled, now: datetime) -> TaskRule:
+    """That the task runs on a trigger, and no more: how the rule stands says whether somebody is at home.
+
+    The answer is the same whatever the world does, also once the rule has woken the Heinzel as often as it may.
+    """
+    part = RulePart(known=False, why=_HIDDEN)
+    lines = [
+        line if line.part is None else RuleLine(depth=line.depth, text=f"{_front(line.text)}a part", part=part)
+        for line in shown.lines
+    ]
+    over = each.own is not None and each.own.over(now) and not each.own.entry.rests(now)
+    text = [f"Runs on a trigger: {_HIDDEN}.", *(f"  {'  ' * line.depth}{line.text}" for line in lines), _NOT_YOURS]
+    return TaskRule(
+        session_id=shown.session_id,
+        task_id=shown.task_id,
+        title=_HIDDEN,
+        runs_on=shown.runs_on,
+        active=shown.active or over,
+        switched_off=shown.switched_off,
+        sentence=RuleWords(en=_HIDDEN, de="hier ausgelassen"),
+        wake=shown.wake,
+        lines=lines,
+        text="\n".join(text),
+    )
+
+
+def _front(line: str) -> str:
+    """The words of the bracket in front of a comparison: AND, OR and NOT."""
+    words = list[str]()
+    for word in line.split(" "):
+        if word not in {"AND", "OR", "NOT"}:
+            break
+        words.append(f"{word} ")
+    return "".join(words)
 
 
 def _view(kernel: "Kernel", session: str, each: Ruled, now: datetime) -> TaskRule:
     from heinzel.modules.heinzel._rule_runs import switched_on  # noqa: PLC0415 - it loads the runs, which show this
 
     names, memory = names_of(kernel), Memory(kernel, session).read()
-    seen = memory.tasks.get(each.task)
-    if seen is not None and seen.of != each.rule.digest:
-        seen = None
+    seen = seen_of(kernel, memory, each.task, each.rule)
     parts = seen.parts if seen is not None else []
     low, compare = runs_low(), each.rule.comparisons
     lines = [

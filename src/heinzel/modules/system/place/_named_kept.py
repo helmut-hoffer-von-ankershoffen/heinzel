@@ -10,7 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 import contextlib
 import os
 import secrets
-from collections.abc import Generator
+from collections.abc import Collection, Generator
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final, Literal
@@ -102,6 +102,8 @@ class Heard(_Kept):
     place: str
     crossed: Crossed
     heard: AwareDatetime
+    device: str = ""
+    """Which device told it, by its key: it goes with what else that told."""
 
 
 class Everything(_Kept):
@@ -127,6 +129,10 @@ class Everything(_Kept):
     def one(self, place: str) -> KeptPlace | None:
         """The place with this id."""
         return next((each for each in self.places if each.place.id == place), None)
+
+    def drop_crossings_of(self, devices: Collection[str]) -> None:
+        """Forget which lines these devices crossed."""
+        self.crossings = [each for each in self.crossings if each.device not in devices]
 
     def without_old(self, now: datetime) -> "Everything":
         """The same without what is too old to keep."""

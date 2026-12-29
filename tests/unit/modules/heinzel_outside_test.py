@@ -13,10 +13,11 @@ import pytest
 from heinzel import HeinzelError, NothingDue, Settings
 from heinzel.modules.heinzel import _job_runs, _outside_desk, _outside_runs, _two_places
 from heinzel.modules.heinzel._data_journal import note_read
-from heinzel.modules.heinzel._job_models import Access, MayRead
+from heinzel.modules.heinzel._job_models import Access, JobWhen, MayRead
 from heinzel.modules.heinzel._outside_desk import OutsideDesk
 from heinzel.modules.heinzel._outside_operations import Crew as OutsideAgents
 from heinzel.modules.heinzel._outside_runs import OutsideTasks
+from heinzel.modules.heinzel._rule_models import Rule, RuleWords
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.system.place import PlaceService
@@ -361,3 +362,18 @@ def test_wrong_arguments_are_told_in_words(outside):
         outside("task_give", to="Birch")
     with pytest.raises(HeinzelError, match="no such tool"):
         outside("crew_retire")
+
+
+def test_an_outside_agent_and_the_heinzel_that_works_for_it_hear_no_rule_of_a_job(outside):
+    rule = Rule.model_validate({"when": {"of": "near", "at": "p-allotment", "is": True}, "wake": "true"})
+    rule = rule.model_copy(update={"said": RuleWords(en="when you are at “Allotment”", de="wenn")})
+    with outside.at_home():
+        name, session = next(iter(outside.crew.ids.items()))
+        outside.crew.journal.save(session, job("Waters", "Waters the plants.", when=JobWhen(rule=rule)))
+        heard = _outside_runs.crew_heard(outside.crew.crud, session)
+    found = outside("crew_find")
+    assert name in str(found)
+    for said in (str(found), heard):
+        assert "Waters" in said
+        assert "on a trigger" in said
+        assert "Allotment" not in said

@@ -85,6 +85,8 @@ class TaskSeen(_Kept):
 
     of: str
     """The rule this belongs to; another one begins anew."""
+    places: list[str] = Field(default_factory=list[str])
+    """Which places of its rule there were, by their ids: with one forgotten or brought back it begins anew."""
     stands: str = ""
     """Since when the task stands as it does; the end of a pause is another one."""
     began: AwareDatetime
@@ -145,6 +147,11 @@ class Memory:
         """Nothing is read yet. `there`: whether this Heinzel is not being deleted for good."""
         self._folder: Path = kernel.settings.state_dir / _FOLDER
         self._path, self._there = self._folder / f"{session}.json", there
+
+    @staticmethod
+    def sessions(kernel: "Kernel") -> list[str]:
+        """The Heinzels that have such a file."""
+        return sorted(path.stem for path in (kernel.settings.state_dir / _FOLDER).glob("*.json"))
 
     def read(self) -> SessionSeen:
         """What stands there. Of a damaged file hz keeps a copy; every rule then begins anew and wakes nobody at first.

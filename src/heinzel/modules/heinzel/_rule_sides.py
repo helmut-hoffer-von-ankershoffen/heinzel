@@ -11,13 +11,13 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_bodies",
 ]
 
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_fields import as_read, beside, on_a_trigger
-from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
-from heinzel.modules.heinzel._rule_models import Aside, Rule
+from heinzel.modules.heinzel._job_models import HeinzelJob, HeinzelJobs, JobView, JobWhen
+from heinzel.modules.heinzel._rule_models import Aside, Rule, rule_in
 from heinzel.modules.heinzel._session_bodies import immutable_body
 
 if TYPE_CHECKING:
@@ -74,6 +74,42 @@ def with_rule_beside[W: JobWhen | None](before: JobWhen | None, now: W) -> W:
     return now.model_copy(update={"aside": Aside(rule=rule)})
 
 
+_ON_A_TRIGGER: Final = "on a trigger"
+_LEFT_OUT: Final = "Left out here: it runs on a trigger, which is its person's own."
+
+
+def for_others[W: JobWhen](when: W, words: Callable[[W], str]) -> str:
+    """When a task runs, for whoever is not its person: a rule names their places. `words`: of its times."""
+    return _ON_A_TRIGGER if rule_in(when) is not None else words(when)
+
+
+def without_rules(jobs: HeinzelJobs) -> HeinzelJobs:
+    """The jobs for whoever is not their person: no rule, no words and no run of one, and no question about one.
+
+    When a job on a trigger ran says when its person came or left.
+    """
+
+    def bare(each: JobView) -> JobView:
+        when = each.job.when
+        if rule_in(when) is None:
+            job = each.job.model_copy(update={"when": when.model_copy(update={"aside": None})})
+            return each.model_copy(update={"job": job})
+        job = each.job.model_copy(update={"when": JobWhen(), "title": "Left out here", "task": _LEFT_OUT})
+        return each.model_copy(update={"job": job, "last_run": None})
+
+    asks = [each for each in jobs.asks if not _names_a_rule(each.model_dump())]
+    return jobs.model_copy(update={"jobs": [bare(each) for each in jobs.jobs], "asks": asks})
+
+
+def _names_a_rule(said: object) -> bool:
+    if isinstance(said, dict):
+        return any(
+            (name == "rule" and each is not None) or _names_a_rule(each)
+            for name, each in cast("dict[str, object]", said).items()
+        )
+    return isinstance(said, list) and any(map(_names_a_rule, cast("list[object]", said)))
+
+
 def all_beside(writer: "SessionWriter", job: HeinzelJob) -> "dict[str, JsonValue]":
     """What stands beside the words of a job in their record, and its rule in a private body of its own."""
     if (rule := on_a_trigger(job)) is None:
@@ -90,4 +126,14 @@ def job_in(job: "type[BaseModel]", crud: "SessionCrud", session: str, event: "Se
     return as_read(job, stored, event.data, trigger if isinstance(trigger, dict) else None)
 
 
-__all__ = ["all_beside", "job_in", "on_schedule", "on_trigger", "rule_of", "times_of", "with_rule_beside"]
+__all__ = [
+    "all_beside",
+    "for_others",
+    "job_in",
+    "on_schedule",
+    "on_trigger",
+    "rule_of",
+    "times_of",
+    "with_rule_beside",
+    "without_rules",
+]

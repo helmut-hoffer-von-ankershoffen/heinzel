@@ -14,7 +14,7 @@ from heinzel.modules.heinzel._rule_runs import watch
 from heinzel.modules.heinzel._run_files import RunFiles
 from tests.unit.modules.heinzel_job_runs_test import ALL
 from tests.unit.modules.heinzel_own_schedule_test import berlin
-from tests.unit.modules.heinzel_rule_world import LISBON, PORTO, Dial, World
+from tests.unit.modules.heinzel_rule_world import HOME, LISBON, PORTO, WORK, Dial, World
 
 __all__ = ["berlin"]
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -85,17 +85,45 @@ def test_a_card_has_the_same_expression_before_there_is_a_value(world, call):
     assert _in_words(world.entry())["rule"].said == said
 
 
-def test_an_agent_that_looks_hears_no_place_file_or_value(world, call):
+def test_an_agent_that_looks_hears_the_same_whether_anybody_is_at_home(world, call):
+    world.trigger({"any": [NEAR["all"][0], {"not": FILE}]}, wake="both", times=2)
+    task, heard = world.entry().entry_id, []
     Dial.values_now["todo.md"] = 12
-    world.trigger(NEAR)
+    for spot in (LISBON, (40.0, -9.0), LISBON, (40.0, -9.0), None):
+        world.map.person = spot
+        world.look()
+        heard.append(call("show_rule", who="mcp-stdio", task_id=task).model_dump_json())
+    assert len(world.prompts) == 2  # it has woken as often as it may
+    assert len(set(heard)) == 1
+    for word in ("Home", "home", "near", "todo", "12", "does it", "2026-12"):
+        assert word not in heard[0].replace(task, "").replace(world.session, "")
+    assert '"outcome":null' in heard[0]
+    assert "OR NOT a part" in heard[0]
+    assert "near at Home" in call("show_rule", task_id=task).text
+
+
+def test_a_place_that_is_gone_has_no_value_in_the_expression(world, call):
+    world.trigger(NEAR["all"][0])
     world.look()
-    Dial.values_now["todo.md"] = 2
+    world.map.places = [WORK]
     world.look()
-    told = call("show_rule", who="mcp-stdio", task_id=world.entry().entry_id)
-    for word in ("Home", "home", "todo", "12", "does it"):
-        assert word not in told.model_dump_json(exclude={"session_id", "task_id"}).replace("2026-12", "")
-    assert told.outcome is True
-    assert "near: " in told.text
+    shown = call("show_rule", task_id=world.entry().entry_id)
+    assert "near at a place that is gone    [not known" in shown.text
+
+
+def test_circles_that_touch_are_named_when_the_rule_is_set(world):
+    either = {"any": [{"of": "near", "at": at, "is": True} for at in ("home", "work")]}
+    assert "touch" not in world.trigger(either)
+    world.map.places = [HOME, WORK.model_copy(update={"latitude": LISBON[0] + 0.01, "longitude": LISBON[1]})]
+    assert "the circles of “Home” and “work” touch" in world.trigger(either, what="does more")
+
+
+def test_a_run_for_coming_and_leaving_hears_that_a_half_can_be_missing(world):
+    world.trigger(NEAR["all"][0], wake="both")
+    world.look()
+    world.map.person = PORTO
+    assert world.look() == 1
+    assert "A device can miss a coming or a leaving" in world.prompts[-1]
 
 
 def test_the_toggle_keeps_the_other_side_and_never_has_both(world, call):

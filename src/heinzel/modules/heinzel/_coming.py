@@ -21,6 +21,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._rule_models",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._user_chat",
 ]
 
@@ -44,6 +45,7 @@ from heinzel.modules.heinzel._own_reach import service_runs
 from heinzel.modules.heinzel._own_standing import standing_entry
 from heinzel.modules.heinzel._own_times import Kept, next_own, when_of
 from heinzel.modules.heinzel._rule_models import rule_in
+from heinzel.modules.heinzel._rule_sides import for_others
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -124,7 +126,7 @@ def _own_slots(each: Kept, now: datetime, until: datetime) -> _Slots:
 
 def _what(kept: Kept, *, hears_all: bool) -> str:
     """What an entry does, for whoever may hear it."""
-    hidden = kept.entry.after_reading and not hears_all
+    hidden = (kept.entry.after_reading or rule_in(kept.entry.when) is not None) and not hears_all
     return "Left out here: it may repeat private data." if hidden else kept.entry.what
 
 
@@ -135,8 +137,8 @@ def _watching(crud: SessionCrud, one: Living, now: datetime, *, hears_all: bool)
             name=one.name,
             kind="job",
             id=job.job.job_id,
-            title=job.job.title,
-            when=when_in_words(job.job.when),
+            title=job.job.title if hears_all else "Left out here: it runs on a trigger.",
+            when=when_in_words(job.job.when) if hears_all else for_others(job.job.when, when_in_words),
             paused=job.paused,
         )
         for job in one.jobs
@@ -152,7 +154,9 @@ def _watching(crud: SessionCrud, one: Living, now: datetime, *, hears_all: bool)
                 name=one.name,
                 id=kept.entry.entry_id,
                 title=title[:1].upper() + title[1:],
-                when=when_of(kept.entry.when, now),
+                when=when_of(kept.entry.when, now)
+                if hears_all
+                else for_others(kept.entry.when, lambda when: when_of(when, now)),
                 paused=kept.entry.rests(now),
             )
         )

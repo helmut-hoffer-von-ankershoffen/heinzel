@@ -105,10 +105,49 @@ def ruled(crud: "SessionCrud", session: str, now: datetime, events: "list[Sessio
 
 def names_of(kernel: "Kernel") -> dict[str, str]:
     """What the person calls each of their places, by its id; empty where this hz has none."""
+    return _named_now(kernel) or {}
+
+
+def _named_now(kernel: "Kernel") -> dict[str, str] | None:
+    """The same, but None where nobody can tell now: then nothing is taken for forgotten."""
     with contextlib.suppress(HeinzelError, OSError, NotImplementedError):
         places = places_of(kernel)
-        return {each.id: each.name for each in places.all()} if places is not None else {}
-    return {}
+        return {each.id: each.name for each in places.all()} if places is not None else None
+    return None
+
+
+def _places_in(rule: Rule, named: Collection[str]) -> list[str]:
+    return sorted({str(each.at) for each in rule.comparisons if each.at in named})
+
+
+def seen_of(kernel: "Kernel", seen: SessionSeen, task: str, rule: Rule) -> TaskSeen | None:
+    """What was seen for this very rule with the places there are now; None when it has to begin anew.
+
+    What came of a place that is forgotten says when the person came and went, so it goes with that place.
+    """
+    its = seen.tasks.get(task)
+    if its is None or its.of != rule.digest:
+        return None
+    named = _named_now(kernel)
+    return its if named is None or its.places == _places_in(rule, named) else None
+
+
+def forget_gone(kernel: "Kernel", crud: "SessionCrud", now: datetime) -> None:
+    """Take away what tasks have seen of a place that is forgotten by now, also those that rest or are gone."""
+    if (named := _named_now(kernel)) is None:
+        return
+
+    def stay(tasks: Mapping[str, TaskSeen]) -> dict[str, TaskSeen]:
+        return {task: each for task, each in tasks.items() if task in there and named.keys() >= {*each.places}}
+
+    for session in Memory.sessions(kernel):
+        with contextlib.suppress(HeinzelError, OSError):  # that file is damaged or in use: the next time does it
+            there, memory = {each.task for each in ruled(crud, session, now)}, Memory(kernel, session)
+            if not there:
+                memory.forget()
+            elif len(stay(tasks := memory.read().tasks)) < len(tasks):
+                with memory.held() as seen:
+                    seen.tasks = stay(seen.tasks)
 
 
 class Rules:
@@ -137,10 +176,16 @@ class Rules:
             self.memory.forget()
             return False
         with self.memory.held() as seen, answering(self._kernel, {}, now):
-            seen.tasks = {each.task: seen.tasks[each.task] for each in tasks if each.task in seen.tasks}
+            named, before = _named_now(self._kernel), seen.tasks
+            seen.tasks = {
+                each.task: its
+                for each in tasks
+                if (its := before.get(each.task)) is not None
+                and (named is None or its.of != each.rule.digest or its.places == _places_in(each.rule, named))
+            }
             self._settle(seen, events, now)
             ran, goes_on = _runs_of(events)
-            low, names = runs_low(), names_of(self._kernel)
+            low, names = runs_low(), named or {}
             for each in tasks:
                 if each.rests:
                     continue
@@ -204,7 +249,8 @@ class Rules:
     def begun(self, task: str, run: str, now: datetime) -> list[Change]:
         """A run hears of all that waits for this task; what comes meanwhile waits for the next one."""
         with self.memory.held() as seen:
-            its = seen.tasks[task]
+            if (its := seen.tasks.get(task)) is None or not its.waits:
+                return []  # a place in its rule was forgotten this very moment
             its.given, its.waits, its.run = its.waits, [], run
             its.woken = [*(each for each in its.woken if now - each < timedelta(days=2)), now]
             return its.given
@@ -218,8 +264,8 @@ class Rules:
     def taken(self, each: Ruled) -> None:
         """Tell the sources that a run hears of it: what was new is not new any more."""
         with self.memory.held() as seen:
-            task = seen.tasks[each.task]
-            for part, comparison in zip(task.parts, each.rule.comparisons, strict=False):
+            task = seen.tasks.get(each.task)
+            for part, comparison in zip(task.parts if task is not None else [], each.rule.comparisons, strict=False):
                 with contextlib.suppress(HeinzelError):
                     source_of(comparison)[1].taken(comparison, part.keep)
 
@@ -249,6 +295,7 @@ class _OneRule:
             return TaskSeen(
                 of=self._rule.digest,
                 stands=self._stands,
+                places=_places_in(self._rule, self._names),
                 began=self._look.now,
                 parts=[PartSeen() for _ in self._each],
             )
@@ -415,4 +462,4 @@ def _source(each: Comparison) -> Source | None:
         return None
 
 
-__all__ = ["A_RULE_A_DAY", "Known", "Ruled", "Rules", "in_plain", "names_of", "ruled"]
+__all__ = ["A_RULE_A_DAY", "Known", "Ruled", "Rules", "forget_gone", "in_plain", "names_of", "ruled", "seen_of"]

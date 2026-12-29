@@ -45,7 +45,7 @@ from heinzel.modules.heinzel._place_rules import Needed, needed, tell_needed
 from heinzel.modules.heinzel._rule_memory import Change
 from heinzel.modules.heinzel._rule_sources import source_of
 from heinzel.modules.heinzel._rule_words import of_others
-from heinzel.modules.heinzel._rules import Known, Ruled, Rules, ruled
+from heinzel.modules.heinzel._rules import Known, Ruled, Rules, forget_gone, ruled
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._two_places import clock_of, theirs
@@ -164,7 +164,8 @@ class RuleRuns(OwnRuns):
         return None
 
     def _begin_by_rule(self, session: str, rules: Rules, each: Ruled, run: JobRun, now: datetime) -> JsonValue | None:
-        changes = rules.begun(each.task, run.run_id, now)
+        if not (changes := rules.begun(each.task, run.run_id, now)):
+            return None
         job: HeinzelJob | None = None
         with contextlib.suppress(HeinzelError):  # paused, changed or gone this very moment: the next look knows
             job = self._start(session, each, run, now)
@@ -218,6 +219,10 @@ class RuleRuns(OwnRuns):
         return f"{_ASKED}\n{said}" if job.when.rule is not None else said
 
 
+_A_HALF: Final = (
+    "A device can miss a coming or a leaving. If you note both and the half before this one is missing, write that it "
+    "is missing and guess no time."
+)
 _ASKED: Final = "Your person asked for this run right now: the trigger of this task did not wake you."
 
 
@@ -228,6 +233,8 @@ def heard(each: Ruled, changes: list[Change], now: datetime) -> str:
     if len(changes) > 1:
         lines.append(f"It turned {len(changes)} times since you last heard of it, in this order; this run is for all:")
     lines += [_line(change, now) for change in changes]
+    if each.rule.wake == "both" and any(one.of in {"near", "distance"} for one in each.rule.comparisons):
+        lines.append(_A_HALF)
     if changes and now - changes[-1].at >= _LATE:
         lines.append(_OLD_NEWS)
     return "\n".join(lines)
@@ -279,8 +286,7 @@ def watch(
     """
     told: Path = kernel.settings.state_dir / "daemon" / _jobs_changed.FILE
     nobody = heinzel.NothingDue(result=JobInactive(reason="no task runs on a trigger"), unless=(told,))
-    if not kernel.provides(CurrentUser) or not switched_on():
-        tell_needed(kernel, Needed(), None)
+    if not kernel.provides(CurrentUser):
         return nobody
     kernel.resolve(CurrentUser).context()
     known, began, read, changed = Known(), clock(), None, None
@@ -291,6 +297,7 @@ def watch(
         if read is None or word != changed or not timedelta(0) <= now - read < _READ_ANEW:
             sessions, read, changed = with_rules(crud, now) if switched_on() else [], now, word
             its = needed(kernel, crud, sessions, now)
+            forget_gone(kernel, crud, now)  # also for tasks that rest, at which nobody looks
         if not sessions:
             tell_needed(kernel, its, now)
             return nobody

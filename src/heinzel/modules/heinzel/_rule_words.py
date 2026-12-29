@@ -168,7 +168,9 @@ def _literal(value: object) -> str:
 
 
 def compared(each: Comparison, names: Mapping[str, str]) -> str:
-    """One comparison as the expression shows it: “degrees at home less 0, back 2”."""
+    """One comparison as the expression shows it, “degrees at home less 0, back 2”; without its place no value."""
+    if each.at is not None and each.at not in {HERE, WORKSPACE, *names}:
+        return asked(each, names)
     value = " or ".join(each.value) if isinstance(each.value, tuple) else _literal(each.value)
     beside = [
         f" {each.unit}" if each.unit else "",

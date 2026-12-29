@@ -318,7 +318,9 @@ class NamedPlaceService(NamedPlaces):
         if not self._file.is_there() or not any(whom(*each) for each in self._file.read(now).tellers.items()):
             return
         with self._file.held(now) as kept:
-            kept.tellers = {key: each for key, each in kept.tellers.items() if not whom(key, each)}
+            gone = {key for key, each in kept.tellers.items() if whom(key, each)}
+            kept.tellers = {key: each for key, each in kept.tellers.items() if key not in gone}
+            kept.drop_crossings_of(gone)
             self._lead(kept, now)
 
     def the_id(self, said: str) -> str:
@@ -422,7 +424,7 @@ class NamedPlaceService(NamedPlaces):
     def _wants(self, key: str, known: Known) -> bool:
         """Whether this device's word counts: its person switched nothing of it off, and hz is their own."""
         device, switches = known.devices.get(key), self._devices.switches()
-        guest = device is not None and device.guest
+        guest = key in switches.guests or (device is not None and device.guest)
         return switches.wants(key) and switches.works(key, at_first=not guest)
 
     def _lead(self, kept: Everything, now: datetime) -> None:

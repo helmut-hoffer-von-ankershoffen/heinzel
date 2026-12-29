@@ -18,6 +18,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_runs",
     "heinzel.modules.heinzel._outside_turn",
     "heinzel.modules.heinzel._own_reach",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_progress",
 ]
@@ -44,6 +45,7 @@ from heinzel.modules.heinzel._outside_journal import LONG_AGO, Known, OutsideJou
 from heinzel.modules.heinzel._outside_runs import OutsideTasks, open_cards, pressed, pressed_words, role_outside
 from heinzel.modules.heinzel._outside_turn import NOT_SUGGESTED, SUGGESTED, question_of, step_words
 from heinzel.modules.heinzel._own_reach import service_runs
+from heinzel.modules.heinzel._rule_sides import for_others
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_progress import turn_steps
 from heinzel.services.session._outside_tasks import (
@@ -150,7 +152,9 @@ class OutsideDesk:
             on="here",
             role=role_outside(journal, one),
             can=["looks things up in the web", *reads, *places],
-            jobs=[Job(title=each.job.title, when=when_in_words(each.job.when)) for each in others.told(one)],
+            jobs=[
+                Job(title=each.job.title, when=for_others(each.job.when, when_in_words)) for each in others.told(one)
+            ],
             busy=self._tasks.is_busy(one.session),
             waiting=sum(each.heinzel == one.session and _is_open(each) for each in known.values()),
         )
