@@ -401,6 +401,7 @@ extend-glob = [
   "heinzel_nothing_to_do_test.py",
   "heinzel_own_end_test.py",
   "heinzel_plain_order_test.py",
+  "heinzel_said_language_test.py",
   "heinzel_search_words_test.py",
   "heinzel_skill_tools_test.py",
   "heinzel_tool_search_test.py",
