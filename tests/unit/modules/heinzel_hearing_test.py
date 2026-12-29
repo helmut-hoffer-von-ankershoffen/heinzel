@@ -292,3 +292,18 @@ def test_stop_pressed_during_the_look_at_the_languages_holds(english, through):
     now = _hearing.fetching()
     assert (now.over, now.problem) == (True, "stopped")
     assert all(call[0][1] != "fetch" for call in english["calls"])
+
+
+def test_a_look_that_breaks_leaves_no_download_that_never_runs(english, monkeypatch):
+    def broken():
+        raise OSError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_hearing, "here", broken)
+        with pytest.raises(OSError):  # noqa: PT011 - any will do
+            _hearing.fetch("de")
+    assert _hearing.fetching() is None
+    english["fetch"] = ProcessOutcome(0, '{"part": 1}', "")
+    _hearing.fetch("de")
+    _over()
+    assert any(call[0][1] == "fetch" for call in english["calls"])

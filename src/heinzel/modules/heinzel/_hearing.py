@@ -190,8 +190,13 @@ def fetch(language: Language) -> Fetch:
             return now
         # Said before the look, which may take a while: Stop pressed meanwhile finds it.
         begun = _mac.fetch = Fetch(language)
-        if (kind := here().missing.get(language)) is None:
-            _mac.fetch = now
+        kind = None
+        try:
+            kind = here().missing.get(language)
+        finally:
+            if kind is None:  # also when the look itself broke: nothing runs, so nothing may seem to
+                _mac.fetch = now
+        if kind is None:
             msg = "There is nothing to get: this Mac has that language, or Apple doesn't offer it for this Mac"
             raise HeinzelError(msg)
         if begun.over:
