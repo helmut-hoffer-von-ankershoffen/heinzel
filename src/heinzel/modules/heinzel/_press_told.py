@@ -41,6 +41,7 @@ _THE_WEB: Final = {
     "search": "you may search the web now for exactly the words in their message",
     "page": "you may open exactly the address in their message now",
     "pages": "you may search again now for exactly the words in their message and open the pages you need",
+    "pictures": "you may look for exactly the pictures in their message now: call web_pictures with the same list",
 }
 _OF_THE_WEB: Final = "you may do now what their message names"
 

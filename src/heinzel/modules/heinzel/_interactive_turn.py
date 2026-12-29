@@ -539,7 +539,7 @@ class InteractiveTurn(TurnRecords):
 
             def dispatch_watched(name: str, arguments: dict[str, JsonValue]) -> str:
                 # the others only take a moment, but a site may take its time
-                writes = name not in {"connected_read", "connected_read_set"} and (
+                writes = name not in {"connected_read", "connected_read_set", "web_pictures"} and (
                     name != "web_fetch" or bool(arguments.get("save_as"))
                 )
                 with work.step(own_step(name, arguments), writes=writes) as wanted:

@@ -4,9 +4,11 @@ import type { Components } from "react-markdown";
 import { useThere } from "@/api/there";
 import { prefillDurableDraft } from "@/chat/durableDraft";
 import { Mend } from "@/components/diagram/Diagram";
-import { answerComponents, Prose, type ProseState, WrittenHere } from "@/components/Prose";
+import { answerComponents, PlainImage, Prose, type ProseState, WrittenHere } from "@/components/Prose";
 import { cn } from "@/lib/utils";
+import { Picture } from "./Picture";
 import { AnswerPlace } from "./place";
+import { referenceOf } from "./reference";
 import { useTick } from "./ticks";
 import { FENCES } from "./Widgets";
 
@@ -65,7 +67,16 @@ const Item: Components["li"] = ({ node, children, className }) => {
   );
 };
 
-const DRAWN = answerComponents(FENCES, Item);
+/** Only a picture hz keeps is drawn; any other address in an answer is a link, for the browser asks no strange site. */
+const imageIn =
+  (state: ProseState): Components["img"] =>
+  ({ src, alt = "", title }) => {
+    const reference = referenceOf(src);
+    if (reference) return <Picture reference={reference} alt={alt} source={title} writing={state === "writing"} />;
+    return state === "writing" ? <span>{alt}</span> : <PlainImage src={src} alt={alt} />;
+  };
+
+const DRAWN = answerComponents(FENCES, Item, imageIn);
 
 export function Answer({
   sessionId,

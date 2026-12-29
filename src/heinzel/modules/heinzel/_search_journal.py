@@ -51,11 +51,13 @@ _YES: Final = {
     "search": "Yes, search the web for “{words}”.",
     "page": "Yes, open {words}.",
     "pages": "Yes, search again for “{words}” and open the pages you need.",
+    "pictures": "Yes, show me these pictures:\n{words}",
 }
 _NO: Final = {
     "search": "No, please don't search the web for that.",
     "page": "No, please don't open that page.",
     "pages": "No, please don't open those pages.",
+    "pictures": "No, please don't look for those pictures.",
 }
 BY_PRESS: Final = "message-search-answer-"
 """How the key of a message begins that hz wrote for such a press: its words are the Heinzel's, never the person's."""

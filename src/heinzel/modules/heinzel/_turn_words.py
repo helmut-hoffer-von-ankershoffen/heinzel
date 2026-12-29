@@ -110,6 +110,7 @@ _SAID: Mapping[str, tuple[str, str]] = {
     "hz:web-fetch": ("Read a page in the web", "Read a page in the web"),
     "hz:web-read": ("Opened a page it found", "Open a page it found"),
     "hz:web-search": ("Searched the web", "Search the web"),
+    "web:pictures": ("Got pictures from the web", "Get pictures from the web"),
     "web:fetch": ("Read a page in the web", "Read a page in the web"),
     "widget": ("Made or changed a widget", "Make or change a widget"),
     "deeds:list": ("Looked up what it did", "Look up what it did"),

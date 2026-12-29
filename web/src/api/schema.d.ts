@@ -5984,6 +5984,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/web-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a picture from the web that a Heinzel put into its answer, and where it is from.
+         * @description Show a picture from the web that a Heinzel put into its answer, and where it is from.
+         *
+         *     Raises:
+         *         HeinzelError: If it was taken away, or somebody else asks.
+         */
+        get: operations["heinzel_web_picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/web-search-standing": {
         parameters: {
             query?: never;
@@ -27850,6 +27873,61 @@ export interface components {
             session_id: string;
         };
         /**
+         * PictureView
+         * @description A picture of an answer, for its person.
+         */
+        PictureView: {
+            /**
+             * By
+             * @description Who made it, if its site says so.
+             * @default
+             */
+            by: string;
+            /**
+             * Bytes
+             * @description How large it is.
+             */
+            bytes: number;
+            /**
+             * File
+             * @description Its short id.
+             */
+            file: string;
+            /**
+             * Height
+             * @description Its height in pixels.
+             */
+            height: number;
+            /**
+             * Licence
+             * @description Its licence, if its site says so.
+             * @default
+             */
+            licence: string;
+            /**
+             * Picture
+             * @description The picture as a JPEG in base64, as hz drew it.
+             * @default
+             */
+            picture: string;
+            /**
+             * Source
+             * @description The page it is from.
+             */
+            source: string;
+            /**
+             * Width
+             * @description Its width in pixels.
+             */
+            width: number;
+            /**
+             * Words
+             * @description What its site says it shows.
+             * @default
+             */
+            words: string;
+        };
+        /**
          * Piece
          * @description What somebody wrote that came up before under the same key, and nobody has answered yet.
          */
@@ -32037,14 +32115,14 @@ export interface components {
             id: string;
             /**
              * Kind
-             * @description What the press allows: `search` a search for these words, `pages` the same and to open what it finds, `page` to open this address.
+             * @description What the press allows: `search` a search for these words, `pages` the same and to open what it finds, `page` to open this address, `pictures` to look for a picture of each line and show it.
              * @default search
              * @enum {string}
              */
-            kind: "search" | "page" | "pages";
+            kind: "search" | "page" | "pages" | "pictures";
             /**
              * Words
-             * @description Exactly what it would search for, or the address it would open.
+             * @description Exactly what it would search for, or the address it would open; of pictures one on each line.
              */
             words: string;
         };
@@ -43540,6 +43618,7 @@ export type SchemaParameterDoc = components['schemas']['ParameterDoc'];
 export type SchemaParticipant = components['schemas']['Participant'];
 export type SchemaPersonalArtifact = components['schemas']['PersonalArtifact'];
 export type SchemaPersonalArtifacts = components['schemas']['PersonalArtifacts'];
+export type SchemaPictureView = components['schemas']['PictureView'];
 export type SchemaPiece = components['schemas']['Piece'];
 export type SchemaPlace = components['schemas']['Place'];
 export type SchemaPlaceDevice = components['schemas']['PlaceDevice'];
@@ -53354,6 +53433,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ToolPlaces"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_web_picture: {
+        parameters: {
+            query: {
+                session_id: string;
+                /** @description The file, as `files` names it. */
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PictureView"];
                 };
             };
             /** @description Validation Error */

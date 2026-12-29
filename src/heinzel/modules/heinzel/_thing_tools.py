@@ -71,6 +71,7 @@ from heinzel.modules.heinzel._make_tools import MakeTools
 from heinzel.modules.heinzel._mood_journal import MOOD, mood_changed
 from heinzel.modules.heinzel._mood_tools import MoodTools
 from heinzel.modules.heinzel._own_sums import OWN_SUMS
+from heinzel.modules.heinzel._picture_tools import PictureTools
 from heinzel.modules.heinzel._press_told import press_told
 from heinzel.modules.heinzel._read_before import read_before
 from heinzel.modules.heinzel._rewind import REWOUND
@@ -90,7 +91,6 @@ from heinzel.modules.heinzel._turn_pace import FILES
 from heinzel.modules.heinzel._turn_talk import CONTENT_OF, Prompt, Spoken, line, talk_for
 from heinzel.modules.heinzel._turns_compared import TurnsTool
 from heinzel.modules.heinzel._two_places import theirs
-from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import began_in
 from heinzel.modules.heinzel._work_tool import FILE_WORK, WorkTool
 from heinzel.modules.heinzel._workspace_known import is_its_persons, without_them
@@ -605,7 +605,7 @@ def _rows(opened: Opened, words: Sequence[str], first: int, room: int) -> str:
     return "\n".join(filter(None, [added_up, whose, covers, cut, *lines, more]))
 
 
-class ThingTools(MoodTools, WebTools):
+class ThingTools(MoodTools, PictureTools):
     """The tools of a chat: for its mood and the web, for what was said and, as soon as it has any, for its files."""
 
     ONLY_LOOK: ClassVar[frozenset[str]] = IN_A_CHAT

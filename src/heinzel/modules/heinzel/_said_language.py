@@ -217,6 +217,7 @@ _STEPS: Final = {
     "Make or change a widget": "Ein Widget anlegen oder ändern",
     "Open a page it found": "Eine gefundene Seite öffnen",
     "Search the web": "Im Web suchen",
+    "Get pictures from the web": "Bilder aus dem Web holen",
     "Ask for a tool that is not there": "Nach einem Werkzeug fragen, das es nicht gibt",
     "Use a tool hz does not know": "Ein Werkzeug benutzen, das hz nicht kennt",
     "Read one of its skills": "Einen eigenen Skill lesen",

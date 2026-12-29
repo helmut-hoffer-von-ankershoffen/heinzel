@@ -583,6 +583,17 @@ class HeinzelSettings(ModuleSettings):
         json_schema_extra={"x-live": True},  # read again before every search
     )
 
+    pictures_max_mb: int = Field(
+        default=200,
+        ge=0,
+        le=10_000,
+        title="Most pictures from the web in one chat",
+        description="A Heinzel shows pictures from the web in its answers, and hz keeps them with the chat. This is "
+        "how much they may take in one chat, in megabytes: 200 are about 1,000 pictures. After that it answers with "
+        "links. 0 switches pictures from the web off.",
+        json_schema_extra={"x-live": True},  # read again with every chat turn
+    )
+
     subscription_budget_mode: Literal["usd-cap", "plan-unknown"] = Field(
         default="plan-unknown",
         title="Subscription chat budget",
@@ -677,6 +688,7 @@ class HeinzelSettings(ModuleSettings):
             "learn_skills",
             "searches_month_max",
             "searches_ask_first",
+            "pictures_max_mb",
             "subscription_budget_mode",
             "chat_requests",
             "chat_minutes",

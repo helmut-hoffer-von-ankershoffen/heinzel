@@ -29,7 +29,7 @@ from heinzel import CurrentUser, HeinzelError, Module
 from heinzel.modules.heinzel._answer_done import register_answer_done
 from heinzel.modules.heinzel._chat_room import ChatRoom
 from heinzel.modules.heinzel._context_operations import register_context_operations
-from heinzel.modules.heinzel._job_reader import for_who_waited, is_the_person
+from heinzel.modules.heinzel._job_reader import as_seen, for_who_waited, is_the_person
 from heinzel.modules.heinzel._next_in_line import hand_on
 from heinzel.modules.heinzel._rewind_operations import register_rewind_operations
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -64,7 +64,8 @@ def register_turn_operations(module: Module) -> None:
             answer = run_answer(service.answer(session_id, request_id))
         hand_on(service, crud, answer)
         room.ahead(session_id)
-        return answer.model_copy(update={"message": for_who_waited(crud, session_id, answer.message)})
+        seen = as_seen(crud, [answer.message])[0]
+        return answer.model_copy(update={"message": for_who_waited(crud, session_id, seen)})
 
     @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
     def chat_turn_state(

@@ -319,6 +319,28 @@ const LIST = `For the five dinners you need:
 - [x] Rice
 - [ ] Peas, frozen
 - [ ] Parmesan`;
+const photo = (what, file, size) =>
+  `![${what}](picture:${file}/${size} "https://commons.wikimedia.org/wiki/File:${what}.jpg")`;
+const PHOTOS = `Three birds that come in winter:
+
+1. **Robin**, all year
+   ${photo("Robin", "f-aaaaaa", "1280x853")}
+2. **Wren**, seldom
+   ${photo("Wren", "f-bbbbbb", "853x1280")}
+
+| Bird | Photo |
+|---|---|
+| Blackbird | ${photo("Blackbird", "f-cccccc", "1280x853")} |
+
+Two more of the robin:
+
+${photo("Robin", "f-dddddd", "1280x853")} ${photo("Robin", "f-eeeeee", "1280x600")}
+
+And the feeder:
+
+${photo("Feeder", "f-ffffff", "1280x853")}
+
+Oats and nuts bring them all.`;
 /** Another AI is signed in, on a plan. */
 const OTHER = { name: "acme", title: "Acme", core_engine: false, plugin: null, models: [], status: "signed in" };
 
@@ -333,6 +355,7 @@ const states = {
   "answer-chart": { messages: [you(1, "How did I sleep?"), pips(2, CURVE)] },
   "answer-bars": { messages: [you(1, "Where did the money go?"), pips(2, BARS)] },
   "answer-list": { messages: [you(1, "What do I have to buy?"), pips(2, LIST)] },
+  "answer-photos": { messages: [you(1, "Which birds come in winter, with photos?"), pips(2, PHOTOS)] },
   "answer-steps-open": {
     messages: [
       you(1, "What do we have on tomorrow?"),
@@ -431,6 +454,16 @@ const states = {
       pips(2, "Two things for you to look at."),
     ],
     actions: [DENTIST, LETTER],
+  },
+  "question-pictures": {
+    messages: [you(1, "Show me the birds of that mail"), pips(2, "I need your answer below for that.")],
+    search: {
+      kind: "pictures",
+      id: "s2",
+      words: "Robin\nWren\nhttps://larch.example/birds/blackbird",
+      goes_to: "Wikipedia and larch.example",
+      asked_at: at(-1),
+    },
   },
   "question-data": {
     messages: [you(1, "What do we have on tomorrow?"), pips(2, "For that I have to look into your calendar.")],
@@ -677,6 +710,17 @@ function answersOf(state) {
         now.questions = [];
         return { session_id: pip, ai: "Claude Code", allowed: [], questions: [], missed: [], kept_in: null };
       },
+      "/api/heinzel/web-picture": (_, query) => ({
+        file: query.get("file"),
+        width: 1280,
+        height: 853,
+        source: "https://commons.wikimedia.org/wiki/File:Bird.jpg",
+        words: "A bird in Porto",
+        by: "Ada Larch",
+        licence: "CC BY 4.0",
+        picture: "R0lGODlhAQABAIABAEqMdAAAACwAAAAAAQABAAACAkQBADs=",
+        bytes: 43,
+      }),
       "/api/heinzel/web-searches": () => ({ session_id: pip, question: now.search, turns: [] }),
       "/api/heinzel/answer-web-search": (body) => {
         presses.push(["search", body.answer]);
@@ -896,6 +940,8 @@ const RULES = [
   [/^Look in Sent$/, did("look", UNSURE.id)],
   [/^Send again anyway$/, did("done", UNSURE.id)],
   [/^Search for this$/, did("search", "yes")],
+  [/^Show these pictures$/, did("search", "yes")],
+  [/^Look at the picture “/, async ({ page }) => page.getByRole("dialog").getByText("A bird in Porto").waitFor()],
   [/^Always$/, did("data", "always")],
   [/^For an hour$/, did("data", "hour")],
   [/^No$/, (all) => did(all.state.search ? "search" : "data", "no")(all)],
@@ -1276,7 +1322,9 @@ try {
         console.error(`${engine}: pressed ${pressed.length}\n${process.env.HZ_CARDS_LIST ? pressed.join("\n") : ""}`);
         if (!looks) continue;
         const desk = { browser, engine, width: 1280, mode: "dark" };
-        for (const [name, text] of Object.entries({ WEEK, RICH, DRAFT, CURVE, BARS, LIST, CODE }).filter(chosen))
+        for (const [name, text] of Object.entries({ WEEK, RICH, DRAFT, CURVE, BARS, LIST, CODE, PHOTOS }).filter(
+          chosen,
+        ))
           for (const where of [phone, desk])
             await grows(where, text).catch((error) => found.push(`GROWS ${name} ${error.message}`));
         if (chosen(["question-stays"]))

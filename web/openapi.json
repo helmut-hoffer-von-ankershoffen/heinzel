@@ -29940,6 +29940,73 @@
         "title": "PersonalArtifacts",
         "type": "object"
       },
+      "PictureView": {
+        "description": "A picture of an answer, for its person.",
+        "properties": {
+          "by": {
+            "default": "",
+            "description": "Who made it, if its site says so.",
+            "title": "By",
+            "type": "string"
+          },
+          "bytes": {
+            "description": "How large it is.",
+            "minimum": 0.0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "file": {
+            "description": "Its short id.",
+            "pattern": "^f-[abcdefghjkmnpqrstvwxyz23456789]{6}$",
+            "title": "File",
+            "type": "string"
+          },
+          "height": {
+            "description": "Its height in pixels.",
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "licence": {
+            "default": "",
+            "description": "Its licence, if its site says so.",
+            "title": "Licence",
+            "type": "string"
+          },
+          "picture": {
+            "default": "",
+            "description": "The picture as a JPEG in base64, as hz drew it.",
+            "title": "Picture",
+            "type": "string"
+          },
+          "source": {
+            "description": "The page it is from.",
+            "title": "Source",
+            "type": "string"
+          },
+          "width": {
+            "description": "Its width in pixels.",
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          },
+          "words": {
+            "default": "",
+            "description": "What its site says it shows.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "width",
+          "height",
+          "source",
+          "bytes"
+        ],
+        "title": "PictureView",
+        "type": "object"
+      },
       "Piece": {
         "description": "What somebody wrote that came up before under the same key, and nobody has answered yet.",
         "properties": {
@@ -36771,17 +36838,18 @@
           },
           "kind": {
             "default": "search",
-            "description": "What the press allows: `search` a search for these words, `pages` the same and to open what it finds, `page` to open this address.",
+            "description": "What the press allows: `search` a search for these words, `pages` the same and to open what it finds, `page` to open this address, `pictures` to look for a picture of each line and show it.",
             "enum": [
               "search",
               "page",
-              "pages"
+              "pages",
+              "pictures"
             ],
             "title": "Kind",
             "type": "string"
           },
           "words": {
-            "description": "Exactly what it would search for, or the address it would open.",
+            "description": "Exactly what it would search for, or the address it would open; of pictures one on each line.",
             "maxLength": 2000,
             "minLength": 1,
             "title": "Words",
@@ -69998,6 +70066,60 @@
           }
         },
         "summary": "Switch on every connector that works in your Claude account; each can be switched off again.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/web-picture": {
+      "get": {
+        "description": "Show a picture from the web that a Heinzel put into its answer, and where it is from.\n\nRaises:\n    HeinzelError: If it was taken away, or somebody else asks.",
+        "operationId": "heinzel_web_picture",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file, as `files` names it.",
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "The file, as `files` names it.",
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show a picture from the web that a Heinzel put into its answer, and where it is from.",
         "tags": [
           "heinzel"
         ]

@@ -72,6 +72,18 @@ describe("the card of a search", () => {
     await expectAccessible(container);
   });
 
+  it("asks one time for all pictures of an answer, each on its own line", async () => {
+    const words = "Robin\nhttps://larch.org/a?who=ada";
+    const { container } = show({
+      question: { ...question, kind: "pictures", words, goes_to: "Wikipedia and larch.org" },
+    });
+    const card = await screen.findByRole("region", { name: "Helga wants to show you pictures from the web." });
+    expect(card).toHaveAccessibleDescription(/exactly these names and addresses go to Wikipedia and larch\.org:/);
+    expect(card.querySelector("blockquote")?.textContent).toBe(words);
+    expect(within(card).getByRole("button", { name: "Show these pictures" })).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
   it("has no answer chosen, focused or pressed by a key elsewhere", async () => {
     const { calls } = show({ question });
     const buttons = within(await screen.findByRole("region", { name: /wants to search/ })).getAllByRole("button");

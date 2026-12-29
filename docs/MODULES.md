@@ -364,6 +364,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Have macOS get a language for speech from Apple; `hearing` says how far it is. | — | — | — | `POST /api/heinzel/hearing-get` | yes |  |
 | Stop getting a language from Apple. | — | — | — | `POST /api/heinzel/hearing-stop` | yes |  |
 | Turn what you said into words on this Mac; hz keeps neither the recording nor the words. | — | — | — | `POST /api/heinzel/hear` | yes |  |
+| Show a picture from the web that a Heinzel put into its answer, and where it is from. | — | — | — | `GET /api/heinzel/web-picture` |  |  |
 | Find where words stand in one chat or in all of them. | — | — | — | `POST /api/heinzel/chat-find` | yes |  |
 | Move what your Heinzels noted about you into your profile, so that all of them know it. | — | — | — | `POST /api/heinzel/person-profile-move` | yes |  |
 | Read one of these files for the field of your profile; nothing is saved. | — | — | — | `POST /api/heinzel/person-profile-take` | yes |  |
