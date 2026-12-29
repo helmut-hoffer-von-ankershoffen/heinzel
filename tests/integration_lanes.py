@@ -1,8 +1,8 @@
 """The integration level's CI lanes: which pytest session runs which file, cut by each file's measured cost.
 
 CI runs the integration level in sessions, each under its own 420 s cap: on Linux INTEGRATION_LANES (integration-1 to
-integration-6), one job each, side by side; on the Mac MAC_INTEGRATION_LANES in two jobs (1, 3 and 5
-beside the macOS-only tests, 2 and 4 after a quarter of the unit tests). The Coverage tests job runs it as two parts,
+integration-6), one job each, side by side; on the Mac MAC_INTEGRATION_LANES in two jobs (1, 3, 5 and 7
+beside the macOS-only tests, 2, 4 and 6 after a quarter of the unit tests). The Coverage tests job runs it as two parts,
 lanes 1+2 and lanes 3+4 of a cut into COVERAGE_LANES.
 tests/integration/lane_costs.toml holds every file's measured worker-seconds per platform (scripts/lane_costs.py writes
 it from JUnit reports), and the files go heaviest first to the cheapest lane (longest processing time first), so every
@@ -26,7 +26,7 @@ COSTS = ROOT / "tests" / "integration" / "lane_costs.toml"
 UNIT_COSTS = ROOT / "tests" / "unit" / "lane_costs.toml"
 PLATFORMS = ("linux", "macos")
 INTEGRATION_LANES = 6
-MAC_INTEGRATION_LANES = 5
+MAC_INTEGRATION_LANES = 7
 COVERAGE_LANES = 4
 UNIT_LANES = 6
 MAC_UNIT_LANES = 4

@@ -27,8 +27,8 @@ browser, the native Mac app, release acceptance) and its limits.
 - Jobs with signing or publishing secrets (`publish.yml`, `release-ios.yml`) run there only for a push or an owner
   dispatch on `main` or a `v*` tag of this repository, never for a pull request. The secrets stay in protected
   environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
-- A run uses at most six Mac jobs: `macOS tests` (integration sessions 1, 3 and 5, `macos_specific`; a pull request's
-  selected tests), `macOS unit and integration tests` (a quarter of the unit tests, integration sessions 2 and 4) and `macOS
+- A run uses at most six Mac jobs: `macOS tests` (integration sessions 1, 3, 5 and 7, `macos_specific`; a pull request's
+  selected tests), `macOS unit and integration tests` (a quarter of the unit tests, integration sessions 2, 4 and 6) and `macOS
   unit tests` (the other three quarters), both only when the whole Mac suite runs, `macOS web end-to-end` (`web-1`, `web-3`,
   `web-5`, `web-6`, `web-8`), `macOS supervised and web end-to-end` (`supervised`, `web-2`, `web-4`, `web-7`, `web-9`) and `macOS apps and CLI end-to-end`
   (`cli`, Notifier, Apple build). A job's `if` is the union of its parts, each step tests its own part, and a failed

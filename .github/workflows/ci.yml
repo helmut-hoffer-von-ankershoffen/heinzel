@@ -1011,14 +1011,14 @@ jobs:
     permissions:
       actions: read # whether a Linux test of this run already failed
       contents: read
-    # Beside macos-units, which takes the unit tests and the other two integration sessions: in one job they were the tail
+    # Beside macos-units, which takes the unit tests and the other three integration sessions: in one job they were the tail
     # of every merge and every release candidate (23 minutes). CI OK and the release chain require each session in the
     # job that runs it.
     name: macOS tests
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 30 # setup, then three integration sessions and the macOS-only tests (tests/fixtures/ci/macos_sessions.toml)
+    timeout-minutes: 30 # setup, then four integration sessions and the macOS-only tests (tests/fixtures/ci/macos_sessions.toml)
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
       MAC_PYTHON: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') }}
@@ -1053,17 +1053,17 @@ jobs:
           UV_NO_SYNC: "1"
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           # Built only when one of these sessions uses it. Without the whole suite, every macOS-only test runs here.
-          INTEGRATION_SESSIONS: ${{ env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' && '1 3 5' || '1 2 3 4 5' }}
+          INTEGRATION_SESSIONS: ${{ env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' && '1 3 5 7' || '1 2 3 4 5 6 7' }}
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
-      - name: Integration tests, sessions 1, 3 and 5 (4 workers, stop at the first failure)
+      - name: Integration tests, sessions 1, 3, 5 and 7 (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' }}
         env:
           # The fixture reuses the prepared Debug app only after verifying it.
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           UV_NO_SYNC: "1"
           TEST_LEVELS: integration
-          INTEGRATION_SESSIONS: "1 3 5"
-          INTEGRATION_SHARDS: "5"
+          INTEGRATION_SESSIONS: "1 3 5 7"
+          INTEGRATION_SHARDS: "7"
           VERBOSE: "1"
         run: make test-parallel
       # A pull request runs the tests of only its Mac-relevant paths (scripts/ci_focus.py mac_relevant), even when Linux
@@ -1104,7 +1104,7 @@ jobs:
     # A focused pull request run is macos-tests alone: its selected tests run once, and this job takes no Mac.
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') && needs.changes.outputs.mac_affected != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 30 # setup, then a quarter of the unit tests and two integration sessions (tests/fixtures/ci/macos_sessions.toml)
+    timeout-minutes: 30 # setup, then a quarter of the unit tests and three integration sessions (tests/fixtures/ci/macos_sessions.toml)
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
     steps:
@@ -1135,7 +1135,7 @@ jobs:
         env:
           UV_NO_SYNC: "1"
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
-          INTEGRATION_SESSIONS: "2 4" # built only when one of them uses it
+          INTEGRATION_SESSIONS: "2 4 6" # built only when one of them uses it
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
       - name: Unit tests, first quarter (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
@@ -1151,15 +1151,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
-      - name: Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)
+      - name: Integration tests, sessions 2, 4 and 6 (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.meanwhile.outcome != 'failure' }}
         env:
           # The fixture reuses the prepared Debug app only after verifying it.
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           UV_NO_SYNC: "1"
           TEST_LEVELS: integration
-          INTEGRATION_SESSIONS: "2 4"
-          INTEGRATION_SHARDS: "5"
+          INTEGRATION_SESSIONS: "2 4 6"
+          INTEGRATION_SHARDS: "7"
           VERBOSE: "1"
         run: make test-parallel
 

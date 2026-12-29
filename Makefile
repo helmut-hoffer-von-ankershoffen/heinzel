@@ -312,14 +312,14 @@ PARALLEL_STEPS := @STEP_TIMEOUT=420 $(patsubst @%,%,$(STEPS))
 endif
 # The integration level is some pytest sessions (--integration-half) of lanes cut by each file's measured cost
 # (tests/integration/lane_costs.toml), each under its own cap: six on Linux, one per job (TEST_LEVELS=integration-1 to
-# integration-6), five on the Mac, three in one job and two in another. INTEGRATION_SESSIONS picks some of them.
+# integration-6), seven on the Mac, four in one job and three in another. INTEGRATION_SESSIONS picks some of them.
 # The unit level is one session, or lanes cut the same way (tests/unit/lane_costs.toml): six on Linux
-# (TEST_LEVELS=unit-1 to unit-6), four on the Mac (unit-1 to unit-4 with UNIT_SHARDS=4): one beside two integration sessions, three one after another in a job of their own.
+# (TEST_LEVELS=unit-1 to unit-6), four on the Mac (unit-1 to unit-4 with UNIT_SHARDS=4): one beside three integration sessions, three one after another in a job of their own.
 UNIT_LANE := $(filter 1 2 3 4 5 6,$(patsubst unit-%,%,$(TEST_LEVELS)))
 UNIT_SHARDS ?= 6
-INTEGRATION_LANE := $(filter 1 2 3 4 5 6,$(patsubst integration-%,%,$(TEST_LEVELS)))
-INTEGRATION_SHARDS ?= $(if $(filter Linux,$(PARALLEL_HOST_OS)),6,5)
-INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),$(wordlist 1,$(INTEGRATION_SHARDS),1 2 3 4 5 6))
+INTEGRATION_LANE := $(filter 1 2 3 4 5 6 7,$(patsubst integration-%,%,$(TEST_LEVELS)))
+INTEGRATION_SHARDS ?= $(if $(filter Linux,$(PARALLEL_HOST_OS)),6,7)
+INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),$(wordlist 1,$(INTEGRATION_SHARDS),1 2 3 4 5 6 7))
 # At most this many tests at a time go to a worker. Left alone, pytest-xdist hands out up to an eighth of a lane at once:
 # the 44 slow tests of one file ran on one worker for two minutes while the other three had nothing left to do.
 INTEGRATION_BATCH := 8
@@ -351,7 +351,7 @@ test-plugins-browser: ## Browser tests of the standard app's plugins against a c
 
 test-macos-specific: ## Tests that exercise only macOS behaviour (make notifier first); MACOS_ONLY=e2e: only its real launches, after a run of every unit and integration session
 	$(STEPS) $(if $(filter e2e,$(MACOS_ONLY)),,"macos-tests=uv run pytest -m 'macos_specific and not e2e' -n $(PARALLEL_WORKERS) -q -p no:cacheprovider --durations=10 --session-timeout=570") \
-		"macos=uv run pytest -m 'macos_specific and e2e' -q -p no:cacheprovider --durations=10 --session-timeout=570"
+		"macos=uv run pytest -m 'macos_specific and e2e' -q -p no:cacheprovider --durations=10 --session-timeout=$(if $(filter e2e,$(MACOS_ONLY)),210,570)"
 
 test-apple-ci: ## Verify iOS widget source configuration and required Apple fixtures
 	uv run --frozen --no-sync python apple/scripts/widget_configuration.py source
