@@ -62,7 +62,7 @@ _DRAWN: Final = (
     "person asked for photos, say so in a few words beside them:"
 )
 _GUESSED: Final = (
-    "hz chose these only because their file has the name in it, so they may show a person, an event or a chart. Read "
+    "These were taken only because their file has the name in it, so they may show a person, an event or a chart. Read "
     "their words; where that is not what your person means, leave the line out and call this once more with a "
     "well-known place or building there by its own name, such as Lisbon for Portugal:"
 )
