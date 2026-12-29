@@ -472,7 +472,9 @@ def test_a_run_tells_the_time_of_the_device_used_last_whatever_its_switch_for_jo
 def test_a_heinzel_hears_of_its_day_on_the_persons_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fact = MoodFact(kind="failed", at=datetime(2026, 12, 28, 7, tzinfo=UTC), title="Morning mail", times=1)
     mood = HeinzelMood(mood="calm", by_facts="calm", facts=[fact])
-    monkeypatch.setattr(_mood_journal, "mood_in", lambda *_said, **_more: mood)
+    monkeypatch.setattr(
+        _mood_journal, "_moods_in", lambda _crud, _session, _now, before, **_more: [mood for _ in before]
+    )
     crud = SimpleNamespace(clock=lambda: NOW)
     with answering(desk(Known(LISBON, MADRID)), {}, NOW):
         for said in (mood_told(crud, "s1"), mood_changed(crud, "s1", []), mood_words(crud, "s1")):

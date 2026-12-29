@@ -28,6 +28,19 @@
       "saved": 2,
       "state": "on",
       "paused_until": null,
+      "runs_on": {
+        "now": {
+          "model": "dummy-42",
+          "title": "Dummy (42)",
+          "effort": null,
+          "effort_title": null
+        },
+        "words": "Dummy (42), no effort to choose",
+        "chosen": "",
+        "why": "",
+        "instead": "",
+        "problem": null
+      },
       "next_run": "2026-03-04T12:00:00Z",
       "last_run": null
     }

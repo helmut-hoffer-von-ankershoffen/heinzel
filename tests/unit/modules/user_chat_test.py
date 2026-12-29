@@ -243,7 +243,7 @@ def test_queue_head_survives_paging_and_advances_without_replaying(tmp_path):
         assert not (tmp_path / "model-calls").exists()
         service.abandon(session, "hello")
         assert crud.snapshot(session).queue_head.id == "second"
-        asyncio.run(assert_answer_rejected(service, session, "third", match="earlier accepted"))
+        asyncio.run(assert_answer_rejected(service, session, "third", match="An earlier message has no answer yet"))
         asyncio.run(service.answer(session, "second"))
         assert crud.snapshot(session).queue_head.id == "third"
         asyncio.run(service.answer(session, "third"))

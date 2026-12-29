@@ -14,6 +14,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._session_protocol",
     "heinzel.modules.heinzel._stop_now",
     "heinzel.modules.heinzel._turn_activity",
@@ -32,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._job_records import STARTED
+from heinzel.modules.heinzel._never_answered import ANY_LENGTH
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._stop_now import asked_for, message_in
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
@@ -204,7 +206,8 @@ class ItsTurn:
             if turn in ended or never_answered(event):
                 continue
             asks_from = event.ts if free is None else max(event.ts, free)
-            sent_now = datetime.now(UTC) - asks_from < ASKS_WITHIN and event.data.get("origin") != "daemon"
+            by_a_window = event.data.get("origin") != "daemon" and ANY_LENGTH in event.data  # not from an older hz
+            sent_now = by_a_window and datetime.now(UTC) - asks_from < ASKS_WITHIN
             if sent_now or asked_for(self._session, turn):
                 return True
         return False

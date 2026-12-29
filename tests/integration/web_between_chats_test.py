@@ -148,11 +148,12 @@ def test_what_would_stay_is_not_allowed_from_here(two):
 
 
 def test_a_wish_written_here_makes_nothing_there_without_a_press(two):
-    job = {"title": "Look at the sky", "task": "Say how it looks.", "every_minutes": 120}
+    on = {"model": "Dummy (42)", "version": "42", "effort": "none", "why_model": "It is the only one."}
+    job = {"title": "Look at the sky", "task": "Say how it looks.", "every_minutes": 120, **on}
     two.script.does = [
         ("heinzel_make", {"heinzels": [{"name": "Pia", "role": "Watches the sky.", **job}]}),
         ("skill_write", {"name": "water-the-plants", "description": "Water the plants.", "text": "Look first."}),
-        ("wake_me", {"do": "add", "what": "say good morning", "prompt": "Say good morning.", "at": ["07:00"]}),
+        ("wake_me", {"do": "add", "what": "say good morning", "prompt": "Say good morning.", "at": ["07:00"], **on}),
     ]
     before = two.birch.get("sessions")["sessions"]
     two.say("one", "Make a Heinzel for the sky and wake every day. Make a skill of the plants.")

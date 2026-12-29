@@ -38,7 +38,9 @@ def test_no_summary_is_told_or_made_that_may_repeat_what_was_read(talk):  # noqa
         left_out = [at for at, entry in enumerate(told) if "Your answer here is left out" in entry["text"]]
         assert left_out or number > 6
         for at in left_out:  # the person's words stay where they stood
-            words, itself, language = told[at - 3 : at]  # and behind them hz's own lines: what it runs on, the language
+            words, _look, itself, language = told[
+                at - 4 : at
+            ]  # and behind them hz's own lines: its look, its AI, the language
             assert (words["role"], itself["role"], language["role"]) == ("user", "system", "system")
             assert BEGINS in itself["text"]
             assert words["text"].startswith("message 5 ")

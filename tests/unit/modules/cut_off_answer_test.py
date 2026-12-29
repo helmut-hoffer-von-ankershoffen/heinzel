@@ -8,6 +8,7 @@ import pytest
 from pydantic_ai.messages import ModelMessage, UserPromptPart
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel import _behind_a_run
 from heinzel.modules.heinzel._newer_message import set_aside
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
@@ -60,7 +61,7 @@ def test_nothing_of_the_cut_off_one_is_done_again_and_the_ai_hears_that_nobody_k
     cut_off.ask("weather", "Will it rain?")
     assert len(cut_off.asked) == 1, "only the new message went to the AI"
     [sent] = cut_off.sent
-    _times, asked, note, *_rest, newest, _what_it_runs_on, language = conversation(sent)
+    _times, asked, note, *_rest, newest, _its_look, _what_it_runs_on, language = conversation(sent)
     assert (asked["role"], asked["text"]) == ("user", "Send the invoice")
     assert note["role"] == "system"
     for word in ("got no answer", "uncertain outcome", "not retried", "mail:send", "unless the person asks"):
@@ -119,7 +120,10 @@ def test_a_message_whose_answer_may_begin_any_moment_is_not_passed(cut_off):
     assert cut_off.crud.snapshot(cut_off.session).set_aside == ["invoice"]
 
 
-def test_an_answer_that_still_runs_is_never_passed(cut_off):
+def test_an_answer_that_still_runs_is_never_passed(cut_off, monkeypatch):
+    """The message waits for its end, here only for a moment, and then says so."""
+    monkeypatch.setattr(_behind_a_run, "AT_MOST", 0.2)
+    monkeypatch.setattr(_behind_a_run, "LETS_GO", 0.2)
     with (
         cut_off.crud.repository.main_writer(cut_off.session),
         pytest.raises(HeinzelError),
@@ -141,9 +145,13 @@ def test_only_the_persons_own_message_goes_past(cut_off):
     assert cut_off.events("interactive.abandoned") == []
 
 
-def test_a_message_that_was_never_begun_still_waits_for_the_person_when_nothing_was_cut_off(desk):  # noqa: F811
+def test_a_message_that_was_never_begun_still_waits_for_the_person_when_nothing_was_cut_off(
+    desk,  # noqa: F811
+    monkeypatch,
+):
+    monkeypatch.setattr(_behind_a_run, "ASKS_WITHIN", timedelta(0))
     desk.respond = lambda _messages, info: say(info, "Here it is.")
     accept(desk, "first", "Good morning")
-    with pytest.raises(HeinzelError, match="earlier accepted message"):
+    with pytest.raises(HeinzelError, match="An earlier message has no answer yet"):
         desk.ask("weather", "Will it rain?")
     assert desk.events("interactive.abandoned") == []
