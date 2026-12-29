@@ -80,7 +80,9 @@ def write_tags(  # noqa: PLR0913 - whose tags, which, who says so and what they 
     page = pages.of(session)
     before = page.tags if page is not None else []
     if instead_of is not None and before != instead_of:
-        now = f"The tags are {', '.join(before)} by now" if before else "There are no tags any more"
+        marked = page is not None and page.marked  # they may be a stranger's words
+        there = "others" if marked else ", ".join(before)
+        now = f"The tags are {there} by now" if before else "There are no tags any more"
         msg = f"{now}, so nothing was undone"
         raise HeinzelError(msg)
     after = pages.own(session, tags=tags, by=by or NoteBy(), instead_of=before).tags

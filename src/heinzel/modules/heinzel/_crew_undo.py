@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._tag_undo",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._undo_names",
+    "heinzel.modules.heinzel._when_parts",
 ]
 
 import contextlib
@@ -40,7 +41,8 @@ from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._tag_undo import stood_after_reading
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
-from heinzel.modules.heinzel._undo_names import fits, naming, same, spoken
+from heinzel.modules.heinzel._undo_names import Fit, fits, named_parts, naming, phrases, same, spoken, telling
+from heinzel.modules.heinzel._when_parts import WHEN, comes_line
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -49,13 +51,16 @@ if TYPE_CHECKING:
     from heinzel.kernel import Kernel
     from heinzel.modules.heinzel._change_models import Author, HeinzelChange
     from heinzel.modules.heinzel._session_crud import SessionCrud
-    from heinzel.modules.heinzel._undo_names import Part
+    from heinzel.modules.heinzel._undo_names import Part, Phrase
 
 LATELY: Final = timedelta(days=1)
 """How old the last change may be for an "undo" that names none: nobody means the Heinzel they made in spring."""
 _LOOKED_AT: Final = 50
 _OF_IT: Final = ":"
 """Between a change and the parts of it that are meant."""
+ALL_OF_IT: Final = "all"
+"""Behind a change for all its parts, where hz has asked which of them."""
+_CALLED: Final = {"when.clock": "time", "when.days": "days", "when": "times"}
 _NAME_LEFT_OUT: Final = "a Heinzel whose name is left out here"
 UNDO_ASKED: Final = "crew.undo-asked"
 """The model was told to ask whether older changes shall go too: which ones, in which turn."""
@@ -97,7 +102,7 @@ class Last:
     @property
     def line(self) -> str:
         """What it was, in one line."""
-        parts = ", ".join(sorted(each.removeprefix("look.").replace("_", " ") for each in self.parts))
+        parts = ", ".join(sorted(part_name(each) for each in self.parts))
         line = self.change.line if self.change is not None else self.did
         return f"{line} (of that only: {parts})" if parts else line
 
@@ -113,13 +118,83 @@ class Last:
             if part.what == "tags":
                 return tags_back_line(self.name if named and not self.back_from_a_read else "", part.now, language)
         name = (self.change.title if self.change is not None else "") or self.line
+        if named and (runs := next((part.now for part in result if part.what == WHEN and part.now != part.was), "")):
+            return comes_line(name, runs, language)
         return undone_line(name if named else "", self.change.kind if self.change is not None else "changed", language)
 
 
-def _fits(last: Last, words: set[str]) -> int:
-    """How well `words` name it."""
+def part_name(fine: str) -> str:
+    """One part of a change in a word or two: `look.hat_kind` is the hat kind."""
+    return _CALLED.get(fine, fine.rpartition(".")[2]).replace("_", " ")
+
+
+def _fits(last: Last, said: "Iterable[Phrase]") -> Fit:
+    """How well what is `said` means it."""
     title = last.change.title if last.change is not None else last.did
-    return fits(last.named, f"{last.name} {title}", words)
+    return fits(last.named, f"{last.name} {title}", said)
+
+
+def _best(newest: "Sequence[Last]", said: "Sequence[Phrase]") -> list[Last]:
+    """The newest of those that are meant best, and beside it each that is about something else and fits as well."""
+    fit = [(_fits(each, said), each) for each in newest]
+    most = max((one.score for one, _ in fit), default=0)
+    best = [(one.parts, each) for one, each in fit if most and one.score == most]
+    told = [(parts, each) for parts, each in best if parts]
+    if not told:
+        return [each for _, each in best[:1]]
+    found = list[tuple[frozenset[str], Last]]()
+    for parts, each in told:
+        if not any(_of_one(each, other) and parts & its for its, other in found):
+            found.append((parts, each))
+    return [each for _, each in found]
+
+
+def _of_one(one: Last, other: Last) -> bool:
+    """Whether two changes are of the same Heinzel, and of the same job."""
+
+    def about(last: Last) -> tuple[object, ...]:
+        change = last.change
+        return (last.session, change.job_id, change.entry_id) if change is not None else (last.session,)
+
+    return about(one) == about(other)
+
+
+def as_well(found: "Iterable[Last]", words: str) -> list[Last]:
+    """Two or more changes that `words` mean equally well, each with its parts that are meant; else nothing."""
+    said = phrases(words)
+    best = _best(sorted(found, key=lambda each: each.at, reverse=True), said)
+    return [replace(each, parts=named_parts(each.named, said)) for each in best] if len(best) > 1 else []
+
+
+def _keyed(newest: "Sequence[Last]", words: str) -> Last | None:
+    """The change whose key it is, with the parts that stand behind it."""
+    key, _, behind = words.strip().partition(_OF_IT)
+    last = next((each for each in newest if each.key == key), None)
+    if last is None or not behind or behind == ALL_OF_IT:
+        return last
+    parts = frozenset(behind.split("+"))
+    return replace(last, parts=parts) if parts <= _all_of(last) else None
+
+
+def _each_named(newest: "Sequence[Last]", said: "Sequence[Phrase]") -> list[Last]:
+    """One change for each phrase, such as the hat and the glasses that came one after the other; nothing if one lacks.
+
+    Of a change that two of them mean, both parts go.
+    """
+    found = dict[tuple[str, str], Last]()
+    for phrase in said:
+        best = _best(newest, [phrase])
+        if len(best) != 1:
+            return []
+        [last] = best
+        parts = named_parts(last.named, [phrase]) or _all_of(last)
+        before = found.get(key := (last.session, last.key))
+        found[key] = replace(last, parts=parts | (before.parts if before is not None else frozenset()))
+    return [replace(each, parts=frozenset()) if each.parts == _all_of(each) else each for each in found.values()]
+
+
+def _all_of(last: Last) -> frozenset[str]:
+    return frozenset(each.fine for each in last.named)
 
 
 def meant(
@@ -134,23 +209,34 @@ def meant(
     if only_last:
         newest = [each for each in newest if not each.by_undo]
         return [each for each in newest[:1] if now - each.at <= LATELY] if not naming(words) else []
-    if (exact := next((each for each in newest if each.key == words.strip()), None)) is not None:
+    if (exact := _keyed(newest, words)) is not None:
         return [exact]
-    named = naming(words)
-    if not named:
+    if not naming(words):
         newest = [each for each in newest if whom or not each.by_undo]
         last = next((each for each in newest[:1] if now - each.at <= LATELY), None)
         together = last.said_with if last is not None else ""
         return [each for each in newest if each is last or (together and each.said_with == together)]
-    best = max(newest, key=lambda each: _fits(each, named), default=None)  # of two that fit as well, the newer one
-    return [best] if best is not None and _fits(best, named) else []
+    said = phrases(words)
+    best = _best(newest, said)
+    if len(said) > 1 and not best:
+        return _each_named(newest, said)
+    return best if len(best) == 1 else []  # of two that fit as well its person says which
 
 
-def which_one(found: "Iterable[Last]", heard: "Callable[[Last], str]", name: "Callable[[Last], str]") -> str:
+def which_one(
+    found: "Iterable[Last]", heard: "Callable[[Last], str]", name: "Callable[[Last], str]", words: str = ""
+) -> str:
     """What the model hears when hz can't tell which change is meant.
 
-    `heard` and `name`: a change, and the name of its Heinzel, as this chat may hear them.
+    `heard` and `name`: a change, and the name of its Heinzel, as this chat may hear them. `words`: that name it.
     """
+    found = [*found]
+    if either := as_well(found, words):
+        lines = "; ".join(f"{each.key} ({name(each)}: {heard(each)})" for each in either[:5])
+        return (
+            f"Nothing was taken back: these words fit more than one change. {lines}. Ask your person in one short "
+            "sentence which of them, and call this again with its first word in `undo` when they have said it"
+        )
     latest = sorted((each for each in found if not each.by_undo), key=lambda each: each.at, reverse=True)[:5]
     if not latest:
         return "Nothing was changed here that can be taken back. Say so"
@@ -172,16 +258,22 @@ def unasked(last: "Sequence[Last]", words: str, message: str, lasts: "Lasts") ->
         return False
     theirs = spoken(message)
     known = {name for each in last for part in each.named for name in part.names}  # “hat” is short and names one
-    long = {each for each in naming(words) if len(each) >= _SHORTEST or each in known}
-    said = {each for each in long if any(same(each, w) for w in theirs)}
+    short = {each for each in naming(words) if len(each) < _SHORTEST and each not in known}
+    long = naming(words) - (short - telling(short))
+    unsaid = {each for each in long if not any(same(each, w) for w in theirs)} | (short - telling(short))
     # Whose change it is names no change: "Helga, undo that" is said to Helga. That one was made is named by its name.
     named = all(
         spoken(each.name) & theirs
         if each.by_undo
-        else _fits(each, said - (spoken(each.name) if each.change else set()))
+        else _fits(each, _less(phrases(words), unsaid | (spoken(each.name) if each.change else set()))).score
         for each in last
     )
     return not named and not {(each.session, each.key) for each in last} <= lasts.asked_about
+
+
+def _less(said: "Iterable[Phrase]", words: set[str]) -> "list[Phrase]":
+    """What is `said` without these words, and without a phrase that has no other."""
+    return [each.without(words) for each in said if each.words - words]
 
 
 def refused(read: str, *, already: str) -> str:
@@ -359,4 +451,4 @@ def take_back(  # noqa: PLR0913, PLR0917 - whose change, which one, what goes wi
         brought_back(kernel, crud, session, pressed=False)
 
 
-__all__ = ["LATELY", "TAKEN", "Last", "Lasts", "meant", "refused", "take_back", "unasked", "which_one"]
+__all__ = ["LATELY", "TAKEN", "Last", "Lasts", "meant", "part_name", "refused", "take_back", "unasked", "which_one"]

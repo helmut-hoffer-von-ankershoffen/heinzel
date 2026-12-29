@@ -7,14 +7,17 @@ two fixed words, never what the call was about.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._crew_words"]
+
 from typing import TYPE_CHECKING, Final, Literal
 
+from heinzel import HeinzelError
+from heinzel.modules.heinzel._crew_words import once_said
+
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
     from pydantic import JsonValue
-
-    from heinzel import HeinzelError
 
 type Ending = Literal["completed", "failed", "denied", "unchanged", "impossible"]
 
@@ -43,4 +46,21 @@ def ending(data: "Mapping[str, JsonValue]") -> Ending | None:
             return None
 
 
-__all__ = ["Ending", "ending", "reason"]
+def each_done(steps: "Iterable[Callable[[], str]]") -> str:
+    """What several steps of one call say, for the model: one that is refused hides nothing of what the others did.
+
+    Raises:
+        HeinzelError: If none of them did anything.
+    """
+    said, wrong = list[str](), list[HeinzelError]()
+    for step in steps:
+        try:
+            said.append(step())
+        except HeinzelError as exc:
+            wrong.append(exc)
+    if not said:
+        raise wrong[0] if len(wrong) == 1 else HeinzelError(". ".join(str(each) for each in wrong))
+    return once_said([*said, *(f"But not done: {each}." for each in wrong)])
+
+
+__all__ = ["Ending", "each_done", "ending", "reason"]

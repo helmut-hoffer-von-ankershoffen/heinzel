@@ -83,6 +83,7 @@ from heinzel.modules.heinzel._job_records import PRESSES, REMOVED
 from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._job_tools import job_id_for
 from heinzel.modules.heinzel._new_self import SO_ALREADY, SoAlreadyError, ask_itself, ask_job
+from heinzel.modules.heinzel._not_done import each_done
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_tools import NoteTools, or_none
 from heinzel.modules.heinzel._own_look import its_look_alone, look_of_a_new_one
@@ -94,7 +95,7 @@ from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
 from heinzel.modules.heinzel._undo_button import UndoButtons
-from heinzel.modules.heinzel._undo_here import AskFirstError, Settles, of_another, take_that_back
+from heinzel.modules.heinzel._undo_here import AskFirstError, Settles, of_another, take_that_back, which_parts
 from heinzel.modules.heinzel._undo_names import naming
 from heinzel.modules.heinzel._what_holds import what_holds
 from heinzel.spec._model import BaseModel
@@ -165,7 +166,7 @@ class CrewTools(NoteTools):
         """Why this message takes back nothing more: one message takes back one thing."""
         self._back = list["Callable[[str], str]"]()
         """hz's line for each thing taken back that a `Stand` does not show, such as a part of its schedule."""
-        self._offered = False
+        self._offered = self._unplaced = False  # a button stands; hz could not place the words of an "undo"
         self._named_here = set[str]()
         """The changes hz has named to the model in this turn."""
         self._made = list[str]()
@@ -320,8 +321,8 @@ class CrewTools(NoteTools):
 
     # A change ---------------------------------------------------------------------------------------------------------
 
-    def _change_one(self, said: dict[str, JsonValue], *, all_of_it: bool = True) -> str:
-        """Do what a wish says about one Heinzel, or put it on a card. `all_of_it`: the call said nothing else.
+    def _change_one(self, said: dict[str, JsonValue]) -> str:
+        """Do what a wish says about one Heinzel, or put it on a card.
 
         Raises:
             HeinzelError: If it says nothing, or can't be done; the text is for the model.
@@ -335,10 +336,9 @@ class CrewTools(NoteTools):
             return self._take_back(wish.name, wish.undo)
         if wish.tags is not None:
             rest = {name: value for name, value in said.items() if name != "tags"}
-            alone = set(rest) <= {"name", "job", "why"}
-            heard = "" if alone else self._change_one(rest, all_of_it=False)
-            return once_said([*filter(None, [heard]), self._tag(wish.name, wish.tags)])
-        if all_of_it and its_look_alone(self._message, said, self._is_itself):
+            others = [] if set(rest) <= {"name", "job", "why"} else [partial(self._change_one, rest)]
+            return each_done([*others, partial(self._tag, wish.name, wish.tags)])
+        if its_look_alone(self._message, said, self._is_itself):
             return self._wear(wish)
         wish = fitting(wish, about_job, self._message)
         if self._is_itself(wish.name):
@@ -641,8 +641,11 @@ class CrewTools(NoteTools):
         except AskFirstError as exc:
             self._taken = str(exc)
             raise
+        if self._unplaced and (parts := which_parts(wanted, words, self._heard_line)):
+            raise HeinzelError(parts)
         if not wanted:
-            raise HeinzelError(which_one(found, self._heard_line, who))
+            self._unplaced = bool(naming(words))
+            raise HeinzelError(which_one(found, self._heard_line, who, words))
         said = list[str]()
         for each in wanted:
             try:

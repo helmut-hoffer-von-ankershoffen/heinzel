@@ -45,20 +45,19 @@ from heinzel.modules.heinzel._artifact_undo import words_of_artifact, write_arti
 from heinzel.modules.heinzel._change_models import (
     THE_PERSON,
     Author,
-    ChangePart,
     ChangeRef,
     HeinzelChange,
     HeinzelChanges,
     UndoOffer,
     What,
 )
-from heinzel.modules.heinzel._change_words import HAS, NOTHING, SHOWN, TELLS, THINKS, bit, joined, looks_of
+from heinzel.modules.heinzel._change_words import HAS, NOTHING, SHOWN, TELLS, THINKS, bit, joined
 from heinzel.modules.heinzel._job_fields import as_read
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED, Facts, apply
 from heinzel.modules.heinzel._job_times import when_in_words
-from heinzel.modules.heinzel._look_parts import everything, finely, only, part_of, whole
+from heinzel.modules.heinzel._look_parts import everything, finely, finest, only, part_of, parts_between, whole
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
 from heinzel.modules.heinzel._own_undo import words_of_entry, write_back
@@ -68,7 +67,7 @@ from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._tag_undo import TAGGED, stood_after_reading, words_of_tags, write_tags
 from heinzel.modules.heinzel._talk_model import CHOSEN, Wanted, said, wanted_in, words_of
-from heinzel.modules.heinzel._undo_names import Part, came, part
+from heinzel.modules.heinzel._undo_names import Part, came, parts_of
 from heinzel.modules.heinzel._unmarked import nothing_was_read_before
 from heinzel.modules.heinzel._word_traces import LOST, still_there, word_set
 
@@ -279,6 +278,11 @@ class _Read:
     def touches(self) -> set[str]:
         """The same, and of a look which parts; without its words nobody can tell, and it may be any of them."""
         return everything(SHOWN) if self.damaged else finely(self.differs, self.before, self.after)
+
+    @property
+    def finest(self) -> set[str]:
+        """The same, and of its times which side of them."""
+        return self.touches | finest(self.touches, self.before, self.after)
 
 
 def _line(read: _Read) -> str:
@@ -497,7 +501,7 @@ class Changes:
             entry_id=step.thing[1] if step.thing[0] == "entry" else None,
             title=_title(read),
             line=_line(read),
-            parts=_parts(read.before, read.after, read.differs),
+            parts=parts_between(read.before, read.after, read.differs),
             undoes=step.undoes,
             undo=plan.offer if isinstance(plan, _Plan) else None,
             no_undo=plan if isinstance(plan, str) else "",
@@ -612,7 +616,7 @@ class Changes:
         old, last = dict(today), dict[str, _Step]()
         for what in touched if today else SHOWN:
             made = (self._read(each) for each in reversed(left))
-            source = next((read for read in made if read.damaged or what in {*read.differs, *read.touches}), None)
+            source = next((read for read in made if read.damaged or what in {*read.differs, *read.finest}), None)
             if (words := source or self._read(first)).damaged:
                 return _GONE
             # Made without a skill or a level, a job has none again; what stood before it was made is nothing at all.
@@ -633,13 +637,18 @@ class Changes:
         steps, _ = _steps(self._crud.repository.control_read(self._session).events)
         return {step.change_id: self._named(self._read(step)) for step in steps[-_LOOKED_AT:]}
 
+    def after_reading(self) -> frozenset[str]:
+        """The changes that were written after the Heinzel had read something."""
+        steps, _ = _steps(self._crud.repository.control_read(self._session).events)
+        return frozenset(step.change_id for step in steps if step.marked("after_reading"))
+
     @staticmethod
     def _named(read: _Read) -> tuple[Part, ...]:
         if read.damaged:
             return ()
         if read.step.kind != "changed":
             return (came(_title(read), back=read.step.kind == "removed"),)
-        return tuple(part(fine, read.before, read.after) for fine in sorted(read.touches))
+        return parts_of(finest(read.touches, read.before, read.after), read.before, read.after)
 
     def _plan_part(
         self, steps: Sequence[_Step], now: Callable[[Thing], _State], change_id: str, parts: frozenset[str]
@@ -655,7 +664,7 @@ class Changes:
             raise HeinzelError(_NOT_LISTED)
         same = [each for each in steps if each.thing == step.thing]
         own = [each for each in same if not each.undoes and each.change_id not in undone]
-        also = [read for each in own if _later(each, change_id) and parts & (read := self._read(each)).touches]
+        also = [read for each in own if _later(each, change_id) and parts & (read := self._read(each)).finest]
         today, before = self._now(step.thing, now), [each for each in own if _later(step, each.change_id)]
         if not today or any(read.step.kind != "changed" for read in also):
             raise HeinzelError(_GONE)
@@ -777,7 +786,8 @@ class _Plan:
     @property
     def offer(self) -> UndoOffer:
         also = [ChangeRef(change_id=r.step.change_id, line=_line(r)) for r in reversed(self.also)]
-        return UndoOffer(also=also, result=_parts(self.today, self.old or {}, self.differs if self.today else []))
+        differs = self.differs if self.today else []
+        return UndoOffer(also=also, result=parts_between(self.today, self.old or {}, differs))
 
 
 def _later(step: _Step, change_id: str) -> bool:
@@ -787,14 +797,3 @@ def _later(step: _Step, change_id: str) -> bool:
 def _number(change_id: str) -> int:
     digits = change_id.removeprefix("change-")
     return int(digits) if digits.isdecimal() else 0
-
-
-def _parts(before: Fields, after: Fields, whats: "Iterable[What]") -> list[ChangePart]:
-    return [_part(before, after, what) for what in SHOWN if what in whats]
-
-
-def _part(before: Fields, after: Fields, what: What) -> ChangePart:
-    was, now = (each.get(what, NOTHING) for each in (before, after))
-    if what == "look":
-        return ChangePart(what=what, was=looks_of(was[0], now[0]), now=looks_of(now[0], was[0]))
-    return ChangePart(what=what, was=was[1], now=now[1])

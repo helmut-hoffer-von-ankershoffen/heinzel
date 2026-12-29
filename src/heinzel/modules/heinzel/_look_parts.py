@@ -10,9 +10,13 @@ A file of its own, which no published hz has loaded (ADR 0180).
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
+from heinzel.modules.heinzel._change_models import ChangePart
+from heinzel.modules.heinzel._change_words import NOTHING, SHOWN, looks_of
 from heinzel.modules.heinzel._look_words import ACCESSORIES, PARTS
+from heinzel.modules.heinzel._when_parts import CLOCK, DAYS, WHEN, parts_of_when, when_with
 
 if TYPE_CHECKING:
+    from heinzel.modules.heinzel._change_models import What
     from heinzel.modules.heinzel._session_models import HeinzelAppearance
 
 type Said = Mapping[Any, tuple[Any, str]]
@@ -39,6 +43,14 @@ def finely(differs: Iterable[str], before: Said, after: Said) -> set[str]:
     return found
 
 
+def finest(touches: Iterable[str], before: Said, after: Said) -> set[str]:
+    """The same with the time of the day and the days apart, for an Undo that names one of them."""
+    found = {*touches}
+    if WHEN in found and WHEN in before and WHEN in after:
+        found = (found - {WHEN}) | parts_of_when(before[WHEN][0], after[WHEN][0])
+    return found
+
+
 def everything(shown: Iterable[str]) -> set[str]:
     """All that can be different, where nobody can tell what was."""
     return {*shown, *_EVERY}
@@ -46,11 +58,13 @@ def everything(shown: Iterable[str]) -> set[str]:
 
 def whole(fine: str) -> str:
     """The thing that this is, or is a part of."""
-    return LOOK if fine.startswith(_PART) else fine
+    return LOOK if fine.startswith(_PART) else WHEN if fine in {CLOCK, DAYS} else fine
 
 
 def part_of(said: Said, fine: str, today: Said) -> tuple[Any, str] | None:
     """This thing as `said` has it; for a part of the look the look of `today` with only that part of it."""
+    if fine in {CLOCK, DAYS} and WHEN in said and WHEN in today:
+        return when_with(said[WHEN], fine, today[WHEN])
     look, now = _look(said), _look(today)
     if whole(fine) != LOOK or look is None or now is None or fine == LOOK:
         return said.get(whole(fine))
@@ -73,4 +87,16 @@ def only(before: Said, after: Said, parts: Iterable[str]) -> dict[Any, tuple[Any
     return shown
 
 
-__all__ = ["LOOK", "everything", "finely", "only", "part_of", "whole"]
+def parts_between(before: Said, after: Said, whats: Iterable[str]) -> list[ChangePart]:
+    """How each of these things was and is, in words."""
+    return [_part(before, after, what) for what in SHOWN if what in whats]
+
+
+def _part(before: Said, after: Said, what: "What") -> ChangePart:
+    was, now = (each.get(what, NOTHING) for each in (before, after))
+    if what == LOOK:
+        return ChangePart(what=what, was=looks_of(was[0], now[0]), now=looks_of(now[0], was[0]))
+    return ChangePart(what=what, was=was[1], now=now[1])
+
+
+__all__ = ["LOOK", "everything", "finely", "finest", "only", "part_of", "parts_between", "whole"]

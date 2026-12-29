@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._artifact_refresh",
     "heinzel.modules.heinzel._changes",
     "heinzel.modules.heinzel._crew_named",
@@ -23,13 +24,14 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._about_itself import LEFT_OUT
 from heinzel.modules.heinzel._artifact_refresh import brought_back
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_named import plain
-from heinzel.modules.heinzel._crew_undo import UNDO_ASKED, meant, take_back, unasked
+from heinzel.modules.heinzel._crew_undo import ALL_OF_IT, UNDO_ASKED, meant, part_name, take_back, unasked
 from heinzel.modules.heinzel._job_limit import LIMIT, USUAL, day_limit, dollars
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, TAKEN
-from heinzel.modules.heinzel._undo_names import named_parts, naming, same
+from heinzel.modules.heinzel._undo_names import named_parts, naming, phrases, same
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -39,7 +41,7 @@ if TYPE_CHECKING:
 
     from heinzel import SessionEvent
     from heinzel.kernel import Kernel
-    from heinzel.modules.heinzel._change_models import Author, ChangeRef
+    from heinzel.modules.heinzel._change_models import Author
     from heinzel.modules.heinzel._crew_undo import Last, Lasts
     from heinzel.modules.heinzel._other_heinzels import Others
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -58,6 +60,10 @@ _NO_UNDO: Final[dict[str, tuple[str, str, str]]] = {
     "message:send": ("you wrote to another Heinzel", "what is sent can't be taken back", "message nachricht"),
 }
 """The tools whose work stands in no list of changes: what each did, how it is taken back, and how people call it."""
+_ON_THE_PAGE: Final = (
+    "Nothing was taken back: a later change of the same thing would go too, and it was written after private data was "
+    "read. Your person can look at it and take it back on the Heinzel's page in the app; say so"
+)
 _BY_ITSELF: Final = frozenset({"mood:set", "todo"})
 """What a Heinzel does beside an answer, so nobody means it with "undo that" when that answer did something else."""
 
@@ -144,15 +150,17 @@ class Settles:
         """
         named = naming(words)
         if asked and not named:  # it is the answer to what the Heinzel asked, whatever came last
+            asked = [self._as_meant(each) for each in asked]
+            self._with_it(asked)  # their words may be a stranger's still
             return asked
-        last = self._named_alone(last, words)
+        last = [self._as_meant(each) for each in self._named_alone(last, words)]
         if not last:
             self._nothing_here(named)
             return []
         newest = max(each.at for each in last)
         since = next((each for each in self._beside if each.at > newest and not _goes_with(each, last)), None)
         since = None if named else since
-        with_it = [ref.line for each in last for ref in self._goes_too(each)] if named else []
+        with_it = self._with_it(last) if named else []
         known = {(each.session, each.key) for each in last} <= lasts.asked_about
         if known or not (unasked(last, words, message, lasts) or with_it or since):
             return last
@@ -167,9 +175,16 @@ class Settles:
     @staticmethod
     def _named_alone(last: "Sequence[Last]", words: str) -> "list[Last]":
         """What is meant, and of a change with several parts only those that are named."""
-        if len(last) != 1 or last[0].key == words.strip():
+        if len(last) != 1 or last[0].parts or words.strip().removesuffix(f":{ALL_OF_IT}") == last[0].key:
             return [*last]
-        return [replace(last[0], parts=named_parts(last[0].named, naming(words)))]
+        return [replace(last[0], parts=named_parts(last[0].named, phrases(words)))]
+
+    def _as_meant(self, last: "Last") -> "Last":
+        """Where only parts of a change are meant, its Undo is that of these parts: what goes too, and what is then."""
+        if not last.parts or last.change is None or last.change.undo is None:
+            return last
+        offer = Changes(self._crud, last.session).offer_part(last.change.change_id, last.parts)
+        return replace(last, change=last.change.model_copy(update={"undo": offer}))
 
     def _nothing_here(self, named: set[str]) -> None:
         """Where no change is meant it may be something that has no Undo in words.
@@ -182,13 +197,24 @@ class Settles:
             msg = f"Nothing was taken back: it was done here that {one.line}. Do that if they mean it, else say it"
             raise HeinzelError(msg)
 
-    def _goes_too(self, last: "Last") -> "list[ChangeRef]":
-        """The later changes that go with it."""
-        if last.change is None or last.change.undo is None:
-            return []
-        if last.parts:
-            return Changes(self._crud, last.session).offer_part(last.change.change_id, last.parts).also
-        return last.change.undo.also
+    def _with_it(self, last: "Sequence[Last]") -> list[str]:
+        """The later changes that go too, in words this chat may hear; the turn is marked before a stranger's are told.
+
+        Raises:
+            HeinzelError: If this chat may not hear one of them, so that its person can't be asked about it here.
+        """
+        lines = list[str]()
+        for each in last:
+            if each.change is None or each.change.undo is None or not each.change.undo.also:
+                continue
+            strange = Changes(self._crud, each.session).after_reading()
+            for ref in each.change.undo.also:
+                later = {"line": ref.line, "after_reading": ref.change_id in strange}
+                line = self._heard(replace(each, change=each.change.model_copy(update=later), parts=frozenset()))
+                if line == LEFT_OUT:
+                    raise HeinzelError(_ON_THE_PAGE)
+                lines.append(line)
+        return lines
 
     def _ask(self, last: "Sequence[Last]", why: str) -> str:
         """What the model hears where its person has to be asked; hz writes down that it was to ask, and about what."""
@@ -200,11 +226,11 @@ class Settles:
                 key = f"{self._turn}-undo-asked-{len(before)}"  # a turn that runs again may have to ask something else
                 with self._crud.repository.control_writer(self._session) as writer:
                     writer.append(UNDO_ASKED, key=key, turn=self._turn, data={"changes": about})
-        lines = "; ".join(f"{self._name(each)}: {self._heard(each)}" for each in last)
+        lines = "; ".join(f"{self._name(each)}: {self._heard(each)}" for each in last).rstrip(".")
         return (
-            f"Nothing was taken back now: {why}. Done before it was: {lines}. Ask your person in one short sentence "
-            "that names all of it whether that shall go too, and say what was done or undone last. Only when their "
-            "next message wants it, call this again with `last` and no `name`"
+            f"Nothing was taken back now: {why.rstrip('.')}. Done before it was: {lines}. Ask your person in one "
+            "short sentence that names all of it whether that shall go too, and say what was done or undone last. Only "
+            "when their next message wants it, call this again with `last` and no `name`"
         )
 
     def left_there(self, last: "Iterable[Last]") -> str:
@@ -212,6 +238,28 @@ class Settles:
         turns = {each.said_with for each in last} - {""}
         lines = [each.line for each in self._beside if each.turn in turns and each.tool not in _BY_ITSELF]
         return f" Not taken back, so say it: {'; '.join(dict.fromkeys(lines))}." if lines else ""
+
+
+def which_parts(last: "Sequence[Last]", words: str, heard: "Callable[[Last], str]") -> str:
+    """The parts of the one change whose key the model said where hz could not place its person's words.
+
+    Else the model takes back all of a change of which only the dots were meant. Empty where there is nothing to choose.
+    """
+    if len(last) != 1 or last[0].parts or last[0].key != words.strip() or len(last[0].named) < _SEVERAL:
+        return ""
+    [one] = last
+    hidden = heard(one) == LEFT_OUT
+    says = {part.fine: f": {part.says}" if part.says and not hidden else "" for part in one.named}
+    said = "; ".join(f"{one.key}:{fine} ({part_name(fine)}{words})" for fine, words in says.items())
+    return (
+        "Nothing was taken back yet, for that change did several things and hz can't tell which of them is meant. Call "
+        f"this again with the first word of the one they named: {said}. Several are joined like "
+        f"{one.key}:{'+'.join(part.fine for part in one.named[:2])}, and {one.key}:{ALL_OF_IT} is all of it. Can't you "
+        "tell either, then ask your person which"
+    )
+
+
+_SEVERAL: Final = 2
 
 
 def of_another(

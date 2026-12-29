@@ -47,6 +47,8 @@ SMALL: Final = {
     ),
 }
 """The small words of the languages hz's own words are tried in."""
+_IN_BOTH: Final = frozenset({"look", "show", "do", "on"})
+"""Those of the English ones that a German wish may hold: “Ändere deinen Look” and “die Show”."""
 _WISHED: Final = {
     "English": re.compile(
         r"\b(?:i|you|your|yours|yourself|hello|hi|yes|thanks|put|take|wear|get|give|make|dye|"
@@ -196,7 +198,10 @@ class Called(str):
 
 def named(text: str) -> str:
     """The language of `text` by its English name; empty when its small words don't tell."""
-    return _most({name: len(words.findall(text.lower())) for name, words in SMALL.items()})
+    found = {name: words.findall(text.lower()) for name, words in SMALL.items()}
+    if len(found["English"]) == 1 and found["English"][0] in _IN_BOTH and not found["German"]:
+        return ""  # “Neuer Look”: one such word alone may stand in either
+    return _most({name: len(words) for name, words in found.items()})
 
 
 def _most(found: dict[str, int]) -> str:

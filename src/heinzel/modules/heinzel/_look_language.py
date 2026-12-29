@@ -22,7 +22,7 @@ _COMPOUND: Final = re.compile(r"\w(?:haarig\w*|bart|mütze|hemd|stiefel|brille|l
 """One long word for what another language says in two, such as "rothaarig" or "Vollbart"."""
 _MORE: Final = (
     (
-        "be become look looks turn bald thin fat chubby skinny tall small older younger adult striped stripes dotted "
+        "be become turn bald thin fat chubby skinny tall small older younger adult striped stripes dotted "
         "dots checked checks chequered plain moustache bearded orange before previous back again undo"
     ),
     (

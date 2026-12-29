@@ -161,7 +161,20 @@ def test_a_wish_that_no_list_has_goes_by_the_answer(crew, wish, answer):  # noqa
         ("Name: Rosa Zwei", "Ich heiße jetzt Rosa Zwei.", {"new_name": "Rosa Zwei"}, "heißt jetzt Rosa Zwei"),
         ("Tag garden", "Done.", {"tags": ["garden"]}, "goes by these tags now: garden"),
         ("Stichworte: Garten", "Erledigt.", {"tags": ["garten"]}, "hat jetzt diese Stichworte: garten"),
-        ("Sprich in Reimen", "Mache ich.", {"role": "Speaks in rhymes."}, "Helga "),
+        (
+            "Sprich in Reimen",
+            "Das mach ich gern, ich reime von nah und fern.",
+            {"role": "Reimt."},
+            "ist jetzt für anderes da",
+        ),
+        (
+            "Garten!",
+            "Ich kümmere mich ab jetzt um den Garten.",
+            {"role": "Pflegt den Garten."},
+            "ist jetzt für anderes da",
+        ),
+        ("Tierfreund", "Alles klar.", {"role": "Liebt Tiere."}, "ist jetzt für anderes da"),
+        ("Rhyme time", "From now on I rhyme.", {"role": "Speaks in rhymes."}, "is there for something else now"),
     ],
 )
 def test_every_line_of_hz_goes_by_the_answer(crew, wish, answer, arguments, line):  # noqa: F811
@@ -170,6 +183,33 @@ def test_every_line_of_hz_goes_by_the_answer(crew, wish, answer, arguments, line
     said = tools.answers(answer)
     assert line in said
     assert said.count(line) == 1
+
+
+LOOKS_OF_BOTH = ["Ändere deinen Look", "Neuer Look", "Look ändern", "Cooler Look!", "Baby Look", "Oma-Look"]
+
+
+@pytest.mark.usefixtures("first_words")
+@pytest.mark.parametrize("wish", LOOKS_OF_BOTH)
+def test_the_word_look_is_german_as_well(crew, wish):  # noqa: F811
+    tools = crew.tools(wish)
+    tools("heinzel_change", look={"hat": "blue"})
+    assert tools.answers("Erledigt.").startswith("Helga sieht jetzt anders aus: ")
+
+
+@pytest.mark.parametrize("wish", LOOKS_OF_BOTH)
+def test_also_after_a_german_message(crew, wish):  # noqa: F811
+    wrote(crew, "Setz bitte eine blaue Mütze auf.")
+    tools = wrote(crew, wish)
+    tools("heinzel_change", look={"hat": "red"})
+    assert tools.answers("Erledigt.").startswith("Helga sieht jetzt anders aus: ")
+
+
+@pytest.mark.usefixtures("first_words")
+def test_the_line_of_a_job_goes_by_the_answer_too(crew):  # noqa: F811
+    tools = crew.tools("Garten!")
+    tools("heinzel_change", task="Gieß die Blumen.")
+    said = tools.answers("Ich kümmere mich ab jetzt um den Garten.")
+    assert said.startswith("Helga macht jetzt etwas anderes: „Gieß die Blumen.“")
 
 
 @pytest.mark.usefixtures("first_words")

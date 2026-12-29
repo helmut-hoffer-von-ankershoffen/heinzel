@@ -89,6 +89,7 @@ from heinzel.modules.heinzel._job_uses import (
     with_more,
 )
 from heinzel.modules.heinzel._new_look import LOOK, look_for
+from heinzel.modules.heinzel._new_self import SO_ALREADY
 from heinzel.modules.heinzel._older_in_memory import refuse_until_restarted
 from heinzel.modules.heinzel._one_day import ONE_DAY
 from heinzel.modules.heinzel._other_heinzels import Others
@@ -102,7 +103,7 @@ from heinzel.modules.heinzel._said_changes import (
     without_repeating,
     would,
 )
-from heinzel.modules.heinzel._said_language import called
+from heinzel.modules.heinzel._said_language import called, spoken_as
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._turn_mark import repeated
@@ -459,8 +460,7 @@ class JobTools:
 
             return called
 
-        # Every word here is hz's own. A tool a plugin or a server describes itself never stands here as it is: what
-        # others say goes into the conversation, marked as theirs, and not among the instructions.
+        # Every word here is hz's own; what a plugin or a server says of its tools goes into the talk, marked as theirs.
         # The list changes nothing, so it may be read beside other looks; every other one runs alone.
         return [
             Tool.from_schema(
@@ -555,14 +555,14 @@ class JobTools:
             before, now = self._journal.update(
                 self._session, wanted, fields, author, paused=change.paused, until=change.until, saw=saw
             )
-        self._saw[wanted] = now.job
+        self._saw[wanted], same = now.job, now == before
         before = without_words(before, self._hidden)
         now = without_words(now, self._hidden - {(wanted, f) for f in fields})
         self._changed()
         self._changes[wanted] = (self._changes.get(wanted, (before, before))[0], now)
         if line := job_line(self._called, *self._changes[wanted], only=self._alone):
             return f"Done, and it counts at once. {line} {SAID}"
-        return f"Done: “{now.job.title}” is again as it was before this answer. Say so in one line."
+        return SO_ALREADY if same else f"Done: “{now.job.title}” is again as it was before this answer. Say so."
 
     @contextlib.contextmanager
     def _refused_in_words_it_may_hear(self, job: str) -> Generator[None]:
@@ -629,8 +629,7 @@ class JobTools:
         if self._heard_a_stranger():
             self._journal.ask(self._session, HeinzelRole(words=change.role), by="heinzel", after_reading=True)
             return self._waits("What you are there for is")
-        author = Author("heinzel", change.why, self._turn)
-        self._called = self._name()
+        author, self._called = Author("heinzel", change.why, self._turn), self._name()
         with self._refused_in_words_it_may_hear(""):
             now = self._saw_role = self._journal.set_role(self._session, change.role, author, saw=self._saw_role)
         self._roles = (self._roles or (before, before))[0], now
@@ -695,8 +694,9 @@ class JobTools:
         """
         self.still()
         self.report = text = self.cut or text
-        role = role_line(self._called, *self._roles) if self._roles is not None else ""
-        jobs = (job_line(self._called, *change, only=self._alone) for change in self._changes.values())
+        who = spoken_as(self._called, self._message)  # by now the answer may tell the language
+        role = role_line(who, *self._roles) if self._roles is not None else ""
+        jobs = (job_line(who, *change, only=self._alone) for change in self._changes.values())
         said = [*filter(None, [role, *jobs, self._day.said(self._message)])]
         text = without_repeating(text) if said else text
         self.begins = self._own.carried_out(self.begins, text)

@@ -241,12 +241,12 @@ def test_one_message_takes_back_one_thing(crew):  # noqa: F811
     assert crew.helga("jobs").role == "Be warm."
 
 
-def says(crew: Crew, text: str):  # noqa: F811
+def says(crew: Crew, text: str, **more):  # noqa: F811
     """The tools of the turn that answers this message, which stands in the journal like any of the person's."""
     request = MessageRequest(request_id=f"said-{crew.turn + 1}", text=text)
     with crew.helga.user.local("web-session"):
         crew.helga.crud.accept(crew.helga.session, request)
-    return crew.tools(text, turn=interactive_turn_id(request.request_id))
+    return crew.tools(text, turn=interactive_turn_id(request.request_id), **more)
 
 
 def _wakes(crew: Crew) -> list[str]:  # noqa: F811
@@ -275,7 +275,7 @@ def test_undo_says_whether_a_part_of_its_schedule_went_or_is_there_again(crew): 
     with crew.helga.user.local("cli"):
         [entry] = [one for one in own_times(crew.helga.crud, crew.helga.session).entries if not one.standing]
     crew.tools("At nine.")("wake_me", do="change", entry=entry.entry_id, at=["09:00"])
-    assert "Undone: “says hello” is as it was before." in crew.tools("undo")("heinzel_change", undo="last")
+    assert "Undone: “says hello” comes every day at 08:00 now." in crew.tools("undo")("heinzel_change", undo="last")
     crew.tools("undo that")("wake_me", do="drop", entry=entry.entry_id)
     assert "Undone: “says hello” is there again." in crew.tools("undo that")("heinzel_change", undo="last")
     assert _wakes(crew) == ["Says hello, every day at 08:00"]

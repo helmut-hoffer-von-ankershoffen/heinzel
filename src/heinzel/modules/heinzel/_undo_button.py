@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._crew_undo",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._undo_names",
     "heinzel.modules.heinzel._undo_words",
 ]
 
@@ -31,6 +32,7 @@ from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._crew_undo import Lasts, meant, which_one
 from heinzel.modules.heinzel._job_records import OFFERED, RETIRED
+from heinzel.modules.heinzel._undo_names import naming
 from heinzel.modules.heinzel._undo_words import WORDS, says
 
 if TYPE_CHECKING:
@@ -97,6 +99,12 @@ def gives_no_more(last: "Last") -> bool:
 def _no_more(part: "ChangePart") -> bool:
     """Whether one thing put back is no more than now; `part`: as it is, and as it will be."""
     return part.what in WORDS or (part.what == "state" and part.was == "on" and part.now != "on")
+
+
+def _is_look(last: "Last") -> bool:
+    """Whether it changed a look and nothing else: only then does it tell nobody anything that its words fit."""
+    undo = last.change.undo if last.change is not None else None
+    return undo is not None and bool(undo.result) and all(part.what.startswith("look") for part in undo.result)
 
 
 class UndoButtons:
@@ -185,6 +193,11 @@ class UndoButtons:
         named_ones = [each for each in found if each.key == words.strip() and _key(each) in given]
         last = next(iter(named_ones or meant(found, words, datetime.now(UTC), only_last=True)), None)
         if last is None:
+            its = next(iter(meant(found, words, datetime.now(UTC)) if naming(words) else []), None)
+            if (
+                its is not None and _is_look(its) and not self._may_stand(its)
+            ):  # known which one, and no button may stand
+                raise HeinzelError(self._where(its))
             fine = [each for each in found if self._may_stand(each)]
             given.update(_key(each) for each in fine)
             if fine:

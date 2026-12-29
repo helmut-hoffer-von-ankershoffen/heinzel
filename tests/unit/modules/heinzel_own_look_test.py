@@ -193,11 +193,18 @@ def test_a_look_beside_a_change_of_its_job_waits_with_it(crew, more):  # noqa: F
     assert [each for each in crew.helga.changes() if each.by == "heinzel"] == []
 
 
-def test_tags_beside_a_look_do_not_make_it_a_look_alone(crew):  # noqa: F811
-    """The tool does the tags apart from the rest, and the rest alone looked like a look alone."""
-    before = crew.look(crew.helga)
+def test_tags_beside_a_look_are_refused_and_the_look_the_person_wished_for_counts(crew):  # noqa: F811
+    """Each is judged by itself: the look by the words of the person, and tags never count after a read."""
+    heard = crew.tools("make it blue", stranger=True)("heinzel_change", **BLUE, tags=["eve"])
+    assert "Tags change only" in heard
+    assert crew.look(crew.helga).hat == "blue"
     with pytest.raises(HeinzelError, match="Tags change only"):
-        crew.tools("make it blue", stranger=True)("heinzel_change", **BLUE, tags=["eve"])
+        crew.tools("what does the page say?", stranger=True)("heinzel_change", tags=["eve"])
+
+
+def test_tags_beside_a_look_nobody_wished_for_let_nothing_through(crew):  # noqa: F811
+    before = crew.look(crew.helga)
+    crew.tools("", stranger=True)("heinzel_change", **BLUE, tags=["eve"])
     assert crew.look(crew.helga) == before
 
 
