@@ -1,6 +1,6 @@
 """No answer to an agent says that a task on a trigger ran, for that says when somebody came or left (ADR 0264)."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -8,12 +8,15 @@ import pytest
 from heinzel import CallIdentity, Config, Notifications, Settings
 from heinzel.modules.ai import usage
 from heinzel.modules.ai._usage import AiSettings, UsageLedger
+from heinzel.modules.heinzel import _job_limit, _outside_runs
 from heinzel.modules.heinzel._job_models import JobWhen
 from heinzel.modules.heinzel._own_operations import register_own_operations
 from heinzel.modules.system import daemon
 from heinzel.modules.system.daemon._models import JobInfo, LogLine, TaskInfo
+from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.notify import NotifyService, NotifySettings, list_
 from heinzel.modules.system.notify._native import Native
+from heinzel.testing.transports import RestHarness
 from tests.unit.modules.heinzel_job_runs_test import ALL
 from tests.unit.modules.heinzel_own_schedule_test import berlin
 from tests.unit.modules.heinzel_place_rules_test import SINTRA, Lisbon, near
@@ -164,6 +167,57 @@ def test_the_service_tells_an_agent_not_when_a_heinzel_was_woken(world):
         assert other == jobs[1]
         assert [each.job for each in daemon.logs(service, world.user, 5)] == ["org:meetings"]
         assert [each.id for each in daemon.status(service, world.user).tasks] == ["org:meetings"]
+
+
+def test_the_open_rest_server_tells_nobody_when_a_heinzel_was_woken(make_kernel, monkeypatch):
+    """At `hz system serve api` nobody signs in, so whoever asks there hears what an agent hears."""
+    came = datetime.fromisoformat("2026-12-29T11:06:00Z")
+    more = {"summary": "", "schedule": "", "scope": "personal", "timeout_seconds": 1, "retries": 0}
+    ran = [
+        JobInfo(
+            job="heinzel:own-abc", catch_up="latest", next_run=came, last_as_of=at, last_disposition="rendered", **more
+        )
+        for at in (came - timedelta(hours=1), came)
+    ]
+    now = [ran[0]]
+    monkeypatch.setattr(DaemonService, "jobs", lambda *_, **__: list(now))
+    monkeypatch.setattr(
+        DaemonService, "logs", lambda *_: [LogLine(at=now[0].last_as_of, level="INFO", message="done", job=now[0].job)]
+    )
+    status = DaemonService.status
+
+    def with_the_task(service, **said):
+        its = TaskInfo(id=now[0].job, trigger="every", last=now[0].last_as_of)
+        return status(service, **said).model_copy(update={"tasks": [its], "overdue": [now[0].job]})
+
+    monkeypatch.setattr(DaemonService, "status", with_the_task)
+
+    def heard(client) -> list[str]:
+        return [client.get(f"/system/daemon/{each}").text for each in ("jobs", "logs", "status")]
+
+    with RestHarness(make_kernel(builtins=True)).client() as client:
+        before = heard(client)
+        now[:] = [ran[1]]
+        assert heard(client) == before
+    assert "own-abc" in before[0]
+    assert "2026-12-29" not in "".join(before)
+
+
+def test_that_the_day_is_used_up_and_that_it_is_busy_is_no_word_for_an_agent(world):
+    world.trigger(near("Garden"), wake="both")
+    world.begins()
+    before, busy = world.answers()["notices"], []
+    tasks = _outside_runs.OutsideTasks(world.kernel, world.crud, world.chat)
+    own = world.model
+    world.model = lambda *said: (
+        busy.append((tasks._answers_now(world.session), tasks.is_busy(world.session))) or own(*said)
+    )
+    assert world.moves(CASCAIS) == 1
+    _job_limit.keep_use(world.crud, world.session, "own-1", "run-1", 5.0)
+    _job_limit.tell_if_held(world.crud, world.session, lambda: world.real)
+    assert any(each.title.endswith("pauses until tomorrow") for each in list_(world.real, world.user).notices)
+    assert world.answers()["notices"] == before
+    assert set(busy) == {(True, False)}
 
 
 def test_the_rounded_point_of_a_device_goes_after_a_day_and_soon_without_any_place(world):

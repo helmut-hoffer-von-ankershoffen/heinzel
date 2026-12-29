@@ -80,12 +80,18 @@ def with_rule_beside[W: JobWhen | None](before: JobWhen | None, now: W) -> W:
 
 
 _ON_A_TRIGGER: Final = "on a trigger"
-_LEFT_OUT: Final = "Left out here: it runs on a trigger, which is its person's own."
+LEFT_OUT: Final = "Left out here"
+_LEFT_OUT: Final = f"{LEFT_OUT}: it runs on a trigger, which is its person's own."
 
 
 def for_others[W: JobWhen](when: W, words: Callable[[W], str]) -> str:
     """When a task runs, for whoever is not its person: a rule names their places. `words`: of its times."""
     return _ON_A_TRIGGER if rule_in(when) is not None else words(when)
+
+
+def title_for_others(job: HeinzelJob) -> str:
+    """What a job is called, for whoever is not its person: the title of one on a trigger may name a place of theirs."""
+    return LEFT_OUT if rule_in(job.when) is not None else job.title
 
 
 def without_rules(jobs: HeinzelJobs) -> HeinzelJobs:
@@ -99,7 +105,7 @@ def without_rules(jobs: HeinzelJobs) -> HeinzelJobs:
         if rule_in(when) is None:
             job = each.job.model_copy(update={"when": when.model_copy(update={"aside": None})})
             return each.model_copy(update={"job": job})
-        job = each.job.model_copy(update={"when": JobWhen(), "title": "Left out here", "task": _LEFT_OUT})
+        job = each.job.model_copy(update={"when": JobWhen(), "title": LEFT_OUT, "task": _LEFT_OUT})
         return each.model_copy(update={"job": job, "last_run": None})
 
     asks = [each for each in jobs.asks if not _names_a_rule(each.model_dump())]
@@ -132,6 +138,7 @@ def job_in(job: "type[BaseModel]", crud: "SessionCrud", session: str, event: "Se
 
 
 __all__ = [
+    "LEFT_OUT",
     "all_beside",
     "for_others",
     "job_in",
@@ -140,6 +147,7 @@ __all__ = [
     "on_trigger",
     "rule_of",
     "times_of",
+    "title_for_others",
     "with_rule_beside",
     "without_rules",
 ]

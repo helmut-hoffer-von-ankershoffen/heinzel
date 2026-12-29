@@ -78,12 +78,14 @@ Chosen option: **an expression as data, that hz checks in its background service
 13. No agent changes a rule. One that looks hears that the task runs on a trigger, how many parts that has and whether
     the task is paused: the same answer whether somebody is at home or not. What a part asks, whether it is so, since
     when and the last changes are for the person alone. The lists of jobs, of own entries and of the next days say “on a
-    trigger” to an agent, without the words of that task. A turn led from outside sets no rule that asks for a place.
+    trigger” to an agent, without the title and the words of that task, which may name a place. A turn led from outside sets no rule that asks for a place.
     When such a task ran tells as much as the rule. So each of its runs is marked when it begins, and stays marked when
     the task is changed or dropped. For an agent these runs never were: neither they and their messages, nor what they
     changed in the records of their Heinzel, stand in its chat, the list of Heinzels or its own schedule. Their notices
     are missing in the list of notices, their costs in what AI costs. Of the jobs that wake a Heinzel the background
-    service tells an agent only that they are there, not when they ran.
+    service tells an agent only that they are there, not when they ran. That a Heinzel is busy with such a run, or
+    pauses for the day, no agent hears either. Whoever asks at `hz system serve api`, where nobody signs in, hears what
+    an agent hears.
 
 **Where values come from**
 

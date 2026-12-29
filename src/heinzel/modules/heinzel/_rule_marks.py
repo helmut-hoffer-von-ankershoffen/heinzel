@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError, SessionEvent
-from heinzel.modules.heinzel._job_records import STARTED
+from heinzel.modules.heinzel._job_records import ENDED, STARTED
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
 if TYPE_CHECKING:
@@ -39,6 +39,14 @@ def is_ruled(crud: "SessionCrud", session: str, run_id: str) -> bool:
         return True
 
 
+def runs_by_rule_now(crud: "SessionCrud", session: str) -> bool:
+    """Whether the run that began last is one of these and goes on."""
+    events = crud.repository.control_read(session).events
+    last = next((event.key for event in reversed(events) if event.kind == STARTED and event.key), None)
+    over = any(event.kind == ENDED and event.key == last for event in reversed(events))
+    return last is not None and not over and last in ruled_runs(events)
+
+
 def without_ruled(events: list[SessionEvent]) -> list[SessionEvent]:
     """The records without all that such runs wrote, but the Heinzel's profile: that is what it is called now."""
     if not (runs := ruled_runs(events)):
@@ -57,4 +65,4 @@ def _text(event: SessionEvent, name: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
-__all__ = ["BY_RULE", "is_ruled", "ruled_runs", "without_ruled"]
+__all__ = ["BY_RULE", "is_ruled", "ruled_runs", "runs_by_rule_now", "without_ruled"]

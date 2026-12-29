@@ -364,16 +364,19 @@ def test_wrong_arguments_are_told_in_words(outside):
         outside("crew_retire")
 
 
-def test_an_outside_agent_and_the_heinzel_that_works_for_it_hear_no_rule_of_a_job(outside):
+def test_an_outside_agent_and_the_heinzel_that_works_for_it_hear_no_rule_and_no_title_of_a_job(outside):
     rule = Rule.model_validate({"when": {"of": "near", "at": "p-allotment", "is": True}, "wake": "true"})
     rule = rule.model_copy(update={"said": RuleWords(en="when you are at “Allotment”", de="wenn")})
     with outside.at_home():
         name, session = next(iter(outside.crew.ids.items()))
-        outside.crew.journal.save(session, job("Waters", "Waters the plants.", when=JobWhen(rule=rule)))
+        outside.crew.journal.save(session, job("Notes at the Allotment", "Waters the plants.", when=JobWhen(rule=rule)))
         heard = _outside_runs.crew_heard(outside.crew.crud, session)
     found = outside("crew_find")
     assert name in str(found)
     for said in (str(found), heard):
-        assert "Waters" in said
+        assert "Left out here" in said
         assert "on a trigger" in said
         assert "Allotment" not in said
+    order = [each["heinzel"] for each in found["heinzels"]]
+    for words in ("notes at the Allotment", "left out here"):  # who is found first would tell it, too
+        assert [each["heinzel"] for each in outside("crew_find", words=words)["heinzels"]] == order

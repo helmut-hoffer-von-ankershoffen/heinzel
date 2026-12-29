@@ -10,13 +10,13 @@ from heinzel.spec._errors import HeinzelError
 
 
 def an_agent_reads(current: CurrentUser) -> bool:
-    """Whether the answer goes to an agent: one over MCP, one with a token, or a Heinzel in its turn."""
+    """Whether the answer goes to an agent: one over MCP, one with a token, a Heinzel in its turn, or nobody known."""
     if (caller := caller_or_none()) is not None and caller.agent:
         return True
     try:
         return current.context().authentication not in HUMAN_AUTHENTICATIONS | {"daemon"}
-    except HeinzelError:
-        return False  # a head without a caller: these answers are not on the open one
+    except HeinzelError:  # nobody signed in, as at `hz system serve api`: any program on this Mac can ask there
+        return True
 
 
 __all__ = ["an_agent_reads"]

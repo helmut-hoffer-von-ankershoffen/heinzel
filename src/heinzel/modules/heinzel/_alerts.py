@@ -44,7 +44,7 @@ from heinzel.modules.heinzel._alert_models import (
 )
 from heinzel.modules.heinzel._change_models import THE_PERSON, Author
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_notice import _emitter  # pyright: ignore[reportPrivateUsage] - one rule for an older hz
+from heinzel.modules.heinzel._job_notice import emitter
 from heinzel.modules.heinzel._notice_identity import notice_helper
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
@@ -329,7 +329,7 @@ class Alerts:
     def _tell(self, alert: Alert, key: str, *, order: str | None, outside: bool = False) -> Notice | None:
         """The notice beside the screen, for the phone and for when no page is open: hz's own words only."""
         notices = self._kernel.resolve(Notifications)
-        _emitter(notices, order=order, with_sound=self._rings(alert))(
+        emitter(notices, order=order, with_sound=self._rings(alert))(
             NoticeKind.HEINZEL,
             alert.title if outside else alert.name,
             alert.line if outside else f"{alert.name} has something for you.",
