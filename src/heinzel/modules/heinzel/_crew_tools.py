@@ -23,6 +23,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_tool_words",
     "heinzel.modules.heinzel._job_tools",
     "heinzel.modules.heinzel._new_self",
+    "heinzel.modules.heinzel._not_done",
     "heinzel.modules.heinzel._own_look",
     "heinzel.modules.heinzel._plain_order",
     "heinzel.modules.heinzel._said_changes",

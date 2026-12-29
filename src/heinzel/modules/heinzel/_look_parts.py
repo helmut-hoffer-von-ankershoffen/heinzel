@@ -7,6 +7,11 @@ only where they touch the same part, as two changes of a job do.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._change_words",
+    "heinzel.modules.heinzel._when_parts",
+]
+
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 

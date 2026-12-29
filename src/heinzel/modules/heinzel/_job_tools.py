@@ -26,6 +26,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._job_uses",
     "heinzel.modules.heinzel._new_look",
+    "heinzel.modules.heinzel._new_self",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._other_models",
@@ -556,10 +557,9 @@ class JobTools:
                 self._session, wanted, fields, author, paused=change.paused, until=change.until, saw=saw
             )
         self._saw[wanted], same = now.job, now == before
-        before = without_words(before, self._hidden)
         now = without_words(now, self._hidden - {(wanted, f) for f in fields})
         self._changed()
-        self._changes[wanted] = (self._changes.get(wanted, (before, before))[0], now)
+        self._changes[wanted] = (self._changes.get(wanted, (without_words(before, self._hidden),))[0], now)
         if line := job_line(self._called, *self._changes[wanted], only=self._alone):
             return f"Done, and it counts at once. {line} {SAID}"
         return SO_ALREADY if same else f"Done: “{now.job.title}” is again as it was before this answer. Say so."
