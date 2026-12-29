@@ -48,6 +48,11 @@ def _short(text: str) -> str:
     return text if len(text) <= _SHORT else f"{text[: _SHORT - 1].rstrip()}…"
 
 
+def joined(said: "list[str]") -> str:
+    """Several of these lines in one: only the first begins like a sentence."""
+    return "; ".join([*said[:1], *(each[:1].lower() + each[1:] for each in said[1:])])
+
+
 def looks_of(look: "HeinzelAppearance", other: "HeinzelAppearance") -> str:
     """What somebody who sees both finds different about `look`."""
     return look_words(look, other, dress=last_dress())
@@ -83,4 +88,4 @@ def bit(what: What, now: tuple[Any, str], was: tuple[Any, str]) -> str:
     return said[what]
 
 
-__all__ = ["HAS", "NOTHING", "SHOWN", "TELLS", "THINKS", "bit", "looks_of"]
+__all__ = ["HAS", "NOTHING", "SHOWN", "TELLS", "THINKS", "bit", "joined", "looks_of"]

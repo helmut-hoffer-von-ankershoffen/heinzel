@@ -8,9 +8,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._access_words",
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._changes",
     "heinzel.modules.heinzel._crew_undo",
+    "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._personal_profile",
@@ -28,11 +30,13 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
+from heinzel.modules.heinzel._access_words import may_words
 from heinzel.modules.heinzel._card_models import CardDone
 from heinzel.modules.heinzel._change_models import UndoOffer
 from heinzel.modules.heinzel._changes import PROFILE, Changes
 from heinzel.modules.heinzel._crew_undo import Last
 from heinzel.modules.heinzel._job_limit import LIMIT, LIMIT_ASKED, dollars
+from heinzel.modules.heinzel._job_models import Access, HeinzelAsk
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, ENDED, JOB_ASKED, OFFERED, STARTED, facts_of
 from heinzel.modules.heinzel._look_words import ACCESSORIES, PARTS
 from heinzel.modules.heinzel._older_in_memory import profile_of
@@ -116,13 +120,20 @@ class _Who:
 
     def __init__(self, crud: "SessionCrud", session: str, name: str = "") -> None:
         self._crud, self.session, self.name, self.look = crud, session, name or "This Heinzel", None
-        self._changes, self._looked, self.retired = list["HeinzelChange"](), 0, False
+        self._changes, self._looked, self.retired, self.deleted = list["HeinzelChange"](), 0, False, False
         self.events = list[SessionEvent]()
+        with contextlib.suppress(*_LOST):
+            self.deleted = crud.repository.deletion_state(session) != "live"
         with contextlib.suppress(*_LOST):
             self.events = crud.repository.control_read(session).events
             self.retired = is_retired(self.events)
             profile = profile_of(crud, session, self.events)
             self.name, self.look = profile.name, profile.appearance
+
+    @property
+    def away(self) -> str:
+        """Why nothing about it counts any more, as `CardDone.stands` says it; empty while it is there."""
+        return "deleted" if self.deleted else "gone" if self.retired else ""
 
     def changes(self, wanted: "Iterable[str] | None" = None) -> "list[HeinzelChange]":
         """The latest changes, the newest first; those that are `wanted`, if it says which."""
@@ -164,8 +175,8 @@ class _Who:
         """Whether these changes still count, and what is to be said of them: `CardDone.stands` and `.says`."""
         left = [each for each in changes if not each.undone]
         says = "; ".join(_said(each) for each in left or changes)
-        if self.retired:
-            return {"stands": "gone", "says": says}
+        if self.away:
+            return {"stands": self.away, "says": says}
         if left:
             return {"stands": "so" if all(map(self.holds, left)) else "changed", "says": says}
         back = [self.undoing(each) for each in changes]
@@ -228,11 +239,16 @@ class _Results:
     def _yes(self, asked: _Asked, answer: SessionEvent) -> tuple[_Who, dict[str, Any]]:
         if isinstance(made := answer.data.get("made"), str):
             who = self._who(made)
-            return who, {"did": "made", "stands": "gone" if who.retired else "so"}
+            if who.deleted and (new := self._question(asked).heinzel) is not None:
+                who.name = new.name  # its own record is empty; the question in this chat still has it
+            return who, {"did": "made", "stands": who.away or "so"}
         if isinstance(other := answer.data.get("changed"), dict):
             who = self._who(str(other.get("session_id")), str(other.get("name") or ""))
             if other.get("retired") is True:
-                return who, {"did": "retired", "stands": "so" if who.retired else "undone"}
+                return who, {
+                    "did": "retired",
+                    "stands": "deleted" if who.deleted else "so" if who.retired else "undone",
+                }
             named = [str(each) for each in cast("list[object]", other.get("changes") or [])]
             return who, self._changed(who, who.changes(named), lost=len(named))
         own = self._who(self._session)
@@ -243,7 +259,8 @@ class _Results:
     @staticmethod
     def _changed(who: _Who, changes: "list[HeinzelChange]", *, lost: int = 0) -> dict[str, Any]:
         if not changes:  # it was so already; or the change is too old to be listed, and then nobody can say
-            return {"did": "changed" if lost else "nothing", "stands": "changed" if lost else "so"}
+            stands = "changed" if lost else "so"
+            return {"did": "changed" if lost else "nothing", "stands": "deleted" if who.deleted else stands}
         return {"did": "changed", "changes": changes, **who.stands(changes)}
 
     @staticmethod
@@ -264,6 +281,10 @@ class _Results:
 
         return [each for each in own.changes() if is_it(each)][:1]
 
+    def _question(self, asked: _Asked) -> HeinzelAsk:
+        """The question as it was written."""
+        return HeinzelAsk.model_validate(self._crud.read_body(self._session, asked.event))
+
     def _beside(self, own: _Who, asked: _Asked, answer: SessionEvent) -> dict[str, str]:
         """What has no change in the list: the day of its jobs, what it may use, a skill, an outside agent."""
         event, stands = asked.event, True
@@ -276,14 +297,16 @@ class _Results:
                 says = "; ".join(filter(None, [limit, on]))
                 stands = not limit or not any(e.kind == LIMIT and e.seq > answer.seq for e in self._events)
             case "access":
-                says = "it may use this in its jobs"
+                says = may_words(self._question(asked).access or Access())
                 newest = facts_of(self._events).access
                 stands = newest is not None and newest.key == event.key
             case "skill":
                 says = f"the skill “{event.data.get('skill')}”"
-            case _:
+            case "hears":
                 says = "it may hear this"
-        return {"says": says, "stands": "gone" if own.retired else "so" if stands else "changed"}
+            case _:  # a kind that came later: rather nothing than something untrue
+                says = ""
+        return {"says": says, "stands": own.away or ("so" if stands else "changed")}
 
     # The Undo button --------------------------------------------------------------------------------------------------
 

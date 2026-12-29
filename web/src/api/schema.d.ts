@@ -11658,10 +11658,10 @@ export interface components {
             session_id: string;
             /**
              * Stands
-             * @description so: it still counts; undone: it was taken back; changed: the same thing was changed again since; gone: that Heinzel was retired since.
+             * @description so: it still counts; undone: it was taken back; changed: the same thing was changed again since; gone: that Heinzel was retired since; deleted: it was deleted for good since.
              * @enum {string}
              */
-            stands: "so" | "undone" | "changed" | "gone";
+            stands: "so" | "undone" | "changed" | "gone" | "deleted";
             /**
              * Turn Id
              * @description The answer it stands under; null for a question you wrote on the Heinzel's page.

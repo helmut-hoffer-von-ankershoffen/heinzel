@@ -6,8 +6,12 @@ Everything in here is made up.
 import pytest
 
 from heinzel.modules.heinzel import _card_done
+from heinzel.modules.heinzel._access_words import may_words
+from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
 from heinzel.modules.heinzel._job_day import DayAsk
 from heinzel.modules.heinzel._job_limit import ask_day
+from heinzel.modules.heinzel._job_models import Access, MayFolder, MayRead
+from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._model_names import RanOn
 from heinzel.modules.heinzel._own_ask import ask_for_wake
 from heinzel.modules.heinzel._own_models import OwnEntry, OwnWhen
@@ -116,6 +120,43 @@ def test_who_was_renamed_or_retired_since_is_said_as_it_is_today(crew):  # noqa:
     assert done(crew).stands == "gone"
 
 
+def deletes(crew, session):  # noqa: F811
+    with crew.helga.user.local("web-session"):
+        crew.helga.kernel.resolve(HeinzelDeletion).delete(session)
+
+
+def test_one_that_was_deleted_for_good_is_said_to_be_so(crew):  # noqa: F811
+    crew.tools("", stranger=True)("heinzel_change", name="Anton", look={"hat": "teal"})
+    press(crew)
+    deletes(crew, crew.anton)
+    one = done(crew)
+    assert (one.name, one.did, one.stands) == ("Anton", "changed", "deleted")
+
+
+def test_one_that_was_sent_away_and_then_deleted_is_not_back(crew):  # noqa: F811
+    crew.tools("", stranger=True)("heinzel_change", name="Anton", state="retire")
+    press(crew)
+    deletes(crew, crew.anton)
+    one = done(crew)
+    assert (one.name, one.did, one.stands) == ("Anton", "retired", "deleted")
+
+
+def test_a_new_one_that_was_deleted_keeps_the_name_it_was_asked_with(crew):  # noqa: F811
+    crew.tools(stranger=True)("heinzel_make", heinzels=[WATER])
+    press(crew)
+    deletes(crew, crew.named("Pia").session)
+    one = done(crew)
+    assert (one.name, one.did, one.stands) == ("Pia", "made", "deleted")
+
+
+def test_an_open_question_about_a_deleted_one_says_that_it_was_deleted(crew):  # noqa: F811
+    crew.tools("", stranger=True)("heinzel_change", name="Anton", look={"hat": "teal"})
+    crew.tools("", stranger=True)("heinzel_change", name="Anton", state="pause")
+    deletes(crew, crew.anton)
+    problems = {ask.problem for ask in crew.helga("jobs").asks}
+    assert problems == {"Anton was deleted, so nothing would change."}
+
+
 # Every other card -----------------------------------------------------------------------------------------------------
 
 
@@ -153,6 +194,44 @@ def test_its_own_job_role_and_what_it_may_use(crew):  # noqa: F811
     assert (done(crew).about, done(crew).turn_id, done(crew).stands) == ("access", None, "so")
     helga("take-access")
     assert done(crew).stands == "changed"
+
+
+GIT = MayTools(place="plugin:git", name="Git", looks=["commits"])
+
+
+@pytest.mark.parametrize(
+    ("may", "says"),
+    [
+        ([MayRead(data="calendar")], "in its jobs it may read your calendars"),
+        ([MayRead(data="mail")], "in its jobs it may read your mail"),
+        (
+            [MayRead(data="mail", answers=True)],
+            "in its jobs it may read your mail and write answers that wait for your yes",
+        ),
+        ([MayRead(data="work-items")], "in its jobs it may read your issues"),
+        ([MayRead(data="documents")], "in its jobs it may read your documents"),
+        ([MayRead(data="messages")], "in its jobs it may read your chat messages"),
+        ([MayFolder(folder="/work/peas")], "in its jobs it may work in /work/peas with your rights"),
+        ([GIT], "in its jobs it may look things up in Git"),
+        (
+            [GIT.model_copy(update={"changes": True})],
+            "in its jobs it may look things up in Git and prepare changes there that wait for your yes",
+        ),
+        (
+            [MayRead(data="mail"), MayRead(data="calendar"), GIT],
+            "in its jobs it may read your mail, read your calendars and look things up in Git",
+        ),
+        ([], "in its jobs it uses nothing of yours"),
+    ],
+)
+def test_each_kind_of_access_has_its_words(may, says):
+    assert may_words(Access(may=may)) == says
+
+
+def test_a_yes_to_more_access_says_what_was_allowed(crew):  # noqa: F811
+    crew.helga("ask-access", access=CALENDAR)
+    press(crew)
+    assert told(crew) == ("changed", "in its jobs it may read your calendars", "so")
 
 
 # Where it stands ------------------------------------------------------------------------------------------------------

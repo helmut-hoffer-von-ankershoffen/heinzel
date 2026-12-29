@@ -38,11 +38,15 @@ function useFace({ session_id: id, name, look }: CardDone): { name: string; look
   return { name: seen(now.name ?? name), look: now === then && !look ? null : appearanceLook(now.look) };
 }
 
+/** Retired or deleted since: what the press did counts no more. */
+const isAway = (stands: CardDone["stands"]) => stands === "gone" || stands === "deleted";
+
 /** In one line what it did and whether that still counts. */
 export function saidOf({ kind, did, stands, yes, says, changes }: CardDone): string {
   const what = seen(says);
-  if (!yes || (did === "nothing" && stands !== "gone")) return t("jobs.done.no");
+  if (!yes || (did === "nothing" && !isAway(stands))) return t("jobs.done.no");
   if (stands === "gone") return t("card.gone");
+  if (stands === "deleted") return t("card.deleted");
   if (kind === "undo") return stands === "so" ? what || t("changes.undone") : t("card.undoneThen");
   if (!what)
     return stands === "changed" ? t("card.changed") : `${t(stands === "so" ? "jobs.save.saved" : "changes.undone")}.`;
@@ -104,15 +108,15 @@ const InWords = (props: Props) => (
 );
 
 function Changed({ chat, of, onUndone }: Props) {
-  const { session_id: id, did } = of;
+  const { session_id: id, did, stands } = of;
   const title = useId();
   const navigate = useNavigate();
   const back = useBringBack(id, chat);
   const { name, look } = useFace(of);
-  const away = did === "retired" && of.stands === "so" && !back.isSuccess;
+  const away = did === "retired" && stands === "so" && !back.isSuccess;
   let head = name;
   let says: ReactNode = <Says of={of} />;
-  if (did === "retired") {
+  if (did === "retired" && stands !== "deleted") {
     head = t(away ? "other.retired" : "other.back", { name });
     says = away ? null : <p role="status">{t("other.back.jobs")}</p>;
   }
@@ -135,10 +139,12 @@ function Changed({ chat, of, onUndone }: Props) {
           </Button>
         )}
         <Undos chat={chat} of={of} onUndone={onUndone} />
-        <Button type="button" data-pane-action onClick={() => void navigate(`/heinzel/${id}`)}>
-          <ArrowRight aria-hidden />
-          {t("jobs.new.page", { name })}
-        </Button>
+        {stands !== "deleted" && (
+          <Button type="button" data-pane-action onClick={() => void navigate(`/heinzel/${id}`)}>
+            <ArrowRight aria-hidden />
+            {t("jobs.new.page", { name })}
+          </Button>
+        )}
       </div>
       {back.isError && <p role="alert">{t("changes.failed", { reason: reasonOf(back.error) })}</p>}
     </section>
@@ -148,7 +154,7 @@ function Changed({ chat, of, onUndone }: Props) {
 /** A new Heinzel, read from itself, so the sentence follows its first run. */
 function Made({ of }: Props) {
   const { session_id: id, stands } = of;
-  const there = stands !== "gone";
+  const there = !isAway(stands);
   const jobs = useHeinzelJobs(id, there).data;
   const { name, look } = useFace(of);
   return (
@@ -166,9 +172,11 @@ function Made({ of }: Props) {
             {t("jobs.new.seeToday")}
           </PaneAction>
         )}
-        <PaneAction icon={ArrowRight} to={`/heinzel/${id}`}>
-          {t("jobs.new.page", { name })}
-        </PaneAction>
+        {stands !== "deleted" && (
+          <PaneAction icon={ArrowRight} to={`/heinzel/${id}`}>
+            {t("jobs.new.page", { name })}
+          </PaneAction>
+        )}
       </PaneActions>
     </div>
   );

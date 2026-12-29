@@ -4894,12 +4894,13 @@
             "type": "string"
           },
           "stands": {
-            "description": "so: it still counts; undone: it was taken back; changed: the same thing was changed again since; gone: that Heinzel was retired since.",
+            "description": "so: it still counts; undone: it was taken back; changed: the same thing was changed again since; gone: that Heinzel was retired since; deleted: it was deleted for good since.",
             "enum": [
               "so",
               "undone",
               "changed",
-              "gone"
+              "gone",
+              "deleted"
             ],
             "title": "Stands",
             "type": "string"

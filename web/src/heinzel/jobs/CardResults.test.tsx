@@ -32,6 +32,8 @@ it.each<[string, Partial<CardDone>]>([
   ["Undone: a purple hat again.", { stands: "undone", says: "a purple hat" }],
   ["It was a blue hat. Changed again since.", { stands: "changed" }],
   ["Retired since.", { stands: "gone" }],
+  ["Deleted since.", { stands: "deleted" }],
+  ["Deleted since.", { did: "made", says: "", changes: [], stands: "deleted" }],
   ["Nothing was changed.", { yes: false, did: "nothing", says: "", changes: [] }],
   ["Nothing was changed.", { did: "nothing", says: "", changes: [] }],
   ["Undone: its name is Anton again.", { stands: "undone", says: "its name is Anton", changes: renamed }],
@@ -195,6 +197,21 @@ it("draws nobody where nobody knows how it looks", async () => {
   // Nor on the question about it: the face of the one that asks would be the wrong one (`look: null`).
   const card = await screen.findByRole("region", { name: "Change Anton?" });
   expect(within(card).getByRole("heading", { level: 3 }).parentElement?.querySelector("svg")).toBeNull();
+});
+
+it.each<[string, Partial<CardDone>]>([
+  ["changed", {}],
+  ["sent away", { did: "retired", says: "", changes: [] }],
+  ["made", { about: "heinzel", did: "made", says: "", changes: [] }],
+])("leads nowhere once the one it %s was deleted for good", async (_, more) => {
+  const nobody = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAZ";
+  hz(heinzelJobs({ done: [hat({ session_id: nobody, name: "Odo", look: null, stands: "deleted", ...more })] }));
+  const { answer } = openWindow();
+  expect(await answer().findByText("Deleted since.")).toBeVisible();
+  expect(answer().getByText("Odo")).toBeVisible();
+  expect(answer().queryByRole("button")).toBeNull();
+  expect(answer().queryByRole("link")).toBeNull();
+  expect(answer().queryByText(/is back|Created/)).toBeNull();
 });
 
 it("says after a reload that the press did not reach hz, until it is pressed again", async () => {

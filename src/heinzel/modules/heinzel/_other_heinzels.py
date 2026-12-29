@@ -281,6 +281,11 @@ class Others:
             return profile_of(self._crud, other.session_id).name
         return other.name
 
+    def _deleted(self, other: OtherHeinzel | None) -> bool:
+        with contextlib.suppress(HeinzelError, OSError):
+            return other is not None and self._crud.repository.deletion_state(other.session_id) != "live"
+        return False
+
     def _look_of(self, session: str) -> HeinzelAppearance | None:
         """How one looks that may be retired: the card would else show the face of the one that asks."""
         with contextlib.suppress(HeinzelError, OSError, ValidationError):
@@ -299,7 +304,10 @@ class Others:
         found = self._touched(other) if other is not None else None
         if other is None or found is None:
             named = other.model_copy(update={"name": self._called(other)}) if other is not None else None
-            gone = f"{named.name if named is not None else 'It'} is retired or has no such job any more"
+            called = named.name if named is not None else "It"
+            gone = (
+                f"{called} was deleted" if self._deleted(other) else f"{called} is retired or has no such job any more"
+            )
             return {
                 "other": named,
                 "look": self._look_of(other.session_id) if other is not None else None,

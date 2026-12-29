@@ -36,9 +36,9 @@ class CardDone(BaseModel):
         description="What it did, in hz's own words: of a card without a full stop, of the Undo button a sentence. "
         "Of one that was undone since, what is so again.",
     )
-    stands: Literal["so", "undone", "changed", "gone"] = Field(
+    stands: Literal["so", "undone", "changed", "gone", "deleted"] = Field(
         description="so: it still counts; undone: it was taken back; changed: the same thing was changed again since; "
-        "gone: that Heinzel was retired since."
+        "gone: that Heinzel was retired since; deleted: it was deleted for good since."
     )
     changes: list[HeinzelChange] = Field(
         default_factory=list[HeinzelChange],

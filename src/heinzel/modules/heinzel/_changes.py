@@ -55,7 +55,7 @@ from heinzel.modules.heinzel._change_models import (
     UndoOffer,
     What,
 )
-from heinzel.modules.heinzel._change_words import HAS, NOTHING, SHOWN, TELLS, THINKS, bit, looks_of
+from heinzel.modules.heinzel._change_words import HAS, NOTHING, SHOWN, TELLS, THINKS, bit, joined, looks_of
 from heinzel.modules.heinzel._job_fields import as_read
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob
@@ -303,7 +303,7 @@ def _line(read: _Read) -> str:
 
 def _changed(read: _Read, differs: "Iterable[What]", title: str) -> str:
     said = [bit(what, read.after.get(what, NOTHING), read.before.get(what, NOTHING)) for what in differs]
-    return f"“{title}”: {', '.join(said)}" if read.step.thing[0] in _COMES_AND_GOES else "; ".join(said)
+    return f"“{title}”: {', '.join(said)}" if read.step.thing[0] in _COMES_AND_GOES else joined(said)
 
 
 def _title(read: _Read) -> str:

@@ -248,7 +248,7 @@ def test_a_pause_a_role_a_name_and_a_look_come_back_too(helga):
     helga("profile", request_id="r-1", expected_revision=1, name="Olga", appearance=look)
     who, role, pause = helga.changes()
     assert [part.what for part in who.parts] == ["name", "look"]
-    assert who.line == f"Its name is Olga; A {look.hat} hat"
+    assert who.line == f"Its name is Olga; a {look.hat} hat"
     assert (role.line, role.parts[0].was) == ("There for: Keeps my day in order.", "Writes a brief.")
     assert pause.line == "“Morning brief”: paused"
     for change in (who, role, pause):

@@ -170,6 +170,7 @@ export const jobs = {
   "card.wasSaved": "It was saved: {says}. Changed again since.",
   "card.changed": "Changed again since.",
   "card.gone": "Retired since.",
+  "card.deleted": "Deleted since.",
   "card.undoneThen": "Undone then. Changed again since.",
   "card.lost": "Your press did not reach hz. Nothing was changed yet.",
   "jobs.may.title": "What it may look at",
