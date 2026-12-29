@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
+import { forgetTurns } from "@/api/readTurns";
 import { forgetInside } from "@/chat/inside/place";
 import { forgetNews } from "@/heinzel/news";
 import { pendingSettings } from "@/layout/pendingSettings";
@@ -29,6 +30,7 @@ afterEach(() => {
   noteSignIn(true); // the page signed out in one test is not signed out in the next
   resetOperationRun();
   forgetNews(); // what this page has heard of the Heinzels, and how new its answers are
+  forgetTurns(); // a read that no test answered keeps its turn no longer
   forgetInside(); // an open side panel of a chat stays from one chat to the next
   resetSignedIn(); // "Signed in to ..." stays for half a minute
   pendingSettings.reset(); // the settings that wait for a restart, kept across the Settings dialog

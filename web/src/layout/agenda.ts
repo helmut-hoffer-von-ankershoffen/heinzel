@@ -1,8 +1,10 @@
 // The bound calendar's agenda (`hz org agenda`), shared by the status bar and every screen that tells time in the
 // calendar's zone. One query key, so the status bar and a conversation read it once and refresh it together.
+
 import { useQuery } from "@tanstack/react-query";
 import { afresh } from "@/api/afresh";
 import { readDeadline } from "@/api/deadline";
+import { readInTurn } from "@/api/readTurns";
 import { ReadError } from "@/api/standing";
 import { token } from "@/api/token";
 import type { AgendaData } from "./calendarModel";
@@ -18,7 +20,7 @@ export function useAgenda(enabled = true) {
         cache: "no-store",
         headers: { Authorization: `Bearer ${token() ?? ""}`, ...afresh() },
       });
-      const response = await fetch(request);
+      const response = await readInTurn(request);
       if (!response.ok) throw new ReadError(response.status, "Calendar unavailable");
       return (await response.json()) as AgendaData;
     },

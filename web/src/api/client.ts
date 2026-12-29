@@ -4,6 +4,7 @@ import { afresh } from "./afresh";
 import { readDeadline } from "./deadline";
 import { dropRefusedDevice } from "./device";
 import { numbered } from "./numbers";
+import { readInTurn } from "./readTurns";
 import type { paths } from "./schema";
 import { screen } from "./screen";
 import { authorityEpoch, deviceToken, sessionToken, token } from "./token";
@@ -53,8 +54,9 @@ export async function fetchWorkspace(request: Request): Promise<Response> {
   const sent = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? null;
   const paired = ordinaryRead && sent && sent === sessionToken() ? deviceToken() : null;
   try {
-    const deadline = ordinaryRead ? { signal: readDeadline(request.signal) } : undefined;
-    let response = await globalThis.fetch(request, deadline);
+    let response = await readInTurn(request, () =>
+      globalThis.fetch(request, ordinaryRead ? { signal: readDeadline(request.signal) } : undefined),
+    );
     if (response.status === 401) {
       await dropRefusedDevice(401, sent);
       if (paired && !sessionToken() && token() === paired && !request.signal.aborted) {

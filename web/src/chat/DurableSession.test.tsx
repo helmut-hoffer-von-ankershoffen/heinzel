@@ -1245,7 +1245,8 @@ describe("personal conversation links", () => {
     mockApi({ ...shell, "/api/heinzel/session": snapshot });
     renderAt(`/heinzel?chat=${sessionId}`);
     expect(await screen.findByLabelText(/^Message /)).toHaveValue("Keep this unsent request");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
+    const chat = within(screen.getByRole("complementary", { name: "Chat" })); // the crew's page has a Send as well
+    await waitFor(() => expect(chat.getByRole("button", { name: "Send" })).toBeEnabled());
   });
 
   it("blocks new work when saved composer state is unreadable until the person resolves it", async () => {
