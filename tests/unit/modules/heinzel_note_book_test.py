@@ -275,6 +275,26 @@ def test_a_copy_that_leaves_the_trash_takes_no_version_of_the_note_that_stays(bo
     assert text_of(book, note) == "Red."
 
 
+@pytest.mark.parametrize("why", ["a file can't be read", "the folder is not there"])
+def test_versions_go_with_the_file_in_the_trash_also_when_nobody_could_tell_at_first(book, why):
+    gone = book.make(HELMI, "Bike", "Red.").note
+    book.make(HELMI, "Other", "Green.")
+    book.delete(HELMI, gone)
+    own, late = book.folder.root / "larch", datetime.now(UTC) + timedelta(days=31)
+    if why == "a file can't be read":
+        (own / "Other.md").chmod(0)
+        assert book.tidy(late) == 0
+        (own / "Other.md").chmod(0o600)
+    else:
+        own.rename(own.with_name("elsewhere"))
+        assert book.tidy(late) == 0
+        own.with_name("elsewhere").rename(own)
+    assert [each.note.note for _, each in book.trash()] == [gone]  # it waits, and its versions with it
+    assert [each.text for each in book.versions.all(gone)] == ["Red."]
+    assert book.tidy(late) == 1
+    assert (book.trash(), book.versions.all(gone)) == ([], [])
+
+
 def test_what_the_person_put_into_the_trash_themselves_stays_there(book):
     trash = book.folder.root / ".trash" / book.folder.own
     trash.mkdir(parents=True)

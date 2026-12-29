@@ -647,29 +647,34 @@ class NoteBook:
             if path is None:
                 msg = "This note is not in the trash"
                 raise HeinzelError(msg)
-            self.folder.take_away(path)
-            self._drop_versions(note)
+            self._drop_file(path, note)
 
-    def _drop_versions(self, note: str) -> None:
-        """Delete the versions of a note whose last file went; a copy made by hand has the same id and no others."""
-        from heinzel.modules.heinzel._note_erase import has_a_file  # noqa: PLC0415 - it needs the notes itself
+    def _drop_file(self, path: str, note: str) -> None:
+        """Delete a file of the trash, and the versions of its note unless another file has the same id.
 
-        if not has_a_file(self, note):
+        Raises:
+            HeinzelError: If nobody can tell that now; then both stay, so that they go together later.
+        """
+        from heinzel.modules.heinzel._note_erase import has_another_file  # noqa: PLC0415 - it needs the notes itself
+
+        last = bool(note) and not has_another_file(self, note, path)
+        self.folder.take_away(path)
+        if last:
             self.versions.drop(note)
 
     def tidy(self, now: datetime | None = None) -> int:
         """Delete for good what has been in the trash for 30 days, and its versions with its last file; how many went.
 
         So do the copies from other workspaces, which have no versions here. What hz did not put there has no such
-        moment in its head: it is the person's, and stays.
+        moment in its head: it is the person's, and stays. So does, until a later call, one of which nobody can tell now
+        whether its note has another file.
         """
         gone, until = 0, (now or datetime.now(UTC)) - IN_TRASH
         for path, each in self.trash():
             if each.head.away is not None and each.head.away < until:
-                self.folder.take_away(path)
-                if each.note.note:
-                    self._drop_versions(each.note.note)
-                gone += 1
+                with contextlib.suppress(HeinzelError):
+                    self._drop_file(path, each.note.note)
+                    gone += 1
         return gone + self.folder.tidy_copies(until)
 
 

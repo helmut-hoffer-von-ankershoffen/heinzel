@@ -136,12 +136,17 @@ def erase_rest(kernel: "Kernel") -> int:
     return len(rest)
 
 
-def has_a_file(book: NoteBook, note: str) -> bool:
-    """Whether a file with this id is in the folder or in the trash; also when nobody can tell that now."""
-    try:
-        return not _without_a_file(book, [note])
-    except HeinzelError:
-        return True
+def has_another_file(book: NoteBook, note: str, path: str) -> bool:
+    """Whether a file other than `path` has this id, in the folder or in the trash.
+
+    Raises:
+        HeinzelError: If nobody can tell now: something can't be read, or the folder is not there.
+    """
+    there = _ids(book, but=path)
+    if there is None:
+        msg = "The folder of the notes is not there now"
+        raise HeinzelError(msg)
+    return note in there
 
 
 def _without_a_file(book: NoteBook, notes: list[str]) -> list[str]:
@@ -152,14 +157,24 @@ def _without_a_file(book: NoteBook, notes: list[str]) -> list[str]:
     Raises:
         HeinzelError: If a file or a folder can't be read now.
     """
-    if not notes:
-        return []
+    there = _ids(book) if notes else None
+    return [] if there is None else [each for each in notes if each not in there]
+
+
+def _ids(book: NoteBook, but: str = "") -> set[str] | None:
+    """The ids of all files in the folder and in the trash, without the file `but`.
+
+    None while the folder is not there or is a link: nobody can tell then.
+
+    Raises:
+        HeinzelError: If a file or a folder can't be read now.
+    """
     own, trash = (inside / book.folder.own for inside in (book.folder.root, book.folder.root / TRASH))
-    files = _files(own) + _files(trash)
-    there = {_id_in(book, file.relative_to(book.folder.root).as_posix()) for file in files}
+    files = [file.relative_to(book.folder.root).as_posix() for file in _files(own) + _files(trash)]
+    there = {_id_in(book, file) for file in files if file != but}
     if not book.folder.is_there() or own.is_symlink() or trash.is_symlink():  # after the look: a disk can go during it
-        return []
-    return [each for each in notes if each not in there]
+        return None
+    return there
 
 
 def _end(book: NoteBook, kept: _Erased, notes: list[str]) -> None:
@@ -306,7 +321,7 @@ __all__ = [
     "erase_heinzel",
     "erase_rest",
     "erased",
-    "has_a_file",
+    "has_another_file",
     "notes_of",
     "spare",
 ]
