@@ -409,8 +409,7 @@ function onlyRevision(client: QueryClient, one: HeinzelNow): boolean {
  */
 function layAi(client: QueryClient, one: HeinzelNow): boolean {
   const { level, provider = null, model = null } = one.intelligence;
-  const queryKey = keys.heinzel.level(one.now.session_id);
-  const query = client.getQueryCache().find<Level>({ queryKey, exact: true });
+  const query = client.getQueryCache().find<Level>({ queryKey: keys.heinzel.level(one.now.session_id), exact: true });
   if (!query?.state.data || one.profile_revision <= query.state.data.profile_revision) return false;
   put(query, (view) => ({ ...view, level, provider, model, profile_revision: one.profile_revision }));
   return true;
