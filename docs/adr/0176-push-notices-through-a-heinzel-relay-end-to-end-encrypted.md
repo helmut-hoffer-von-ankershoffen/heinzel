@@ -251,9 +251,18 @@ new secret `HEINZEL_IOS_NOTIFICATIONS_PROFILE_B64` (and the refreshed app profil
 the relay with its secrets, and switch `push_notices` on. The app declares no non-exempt encryption today; whether
 HPKE through CryptoKit changes that answer is the owner's export-compliance call.
 
-The meeting countdown (feature `attention_countdown`) also uses this path, for iPhones and iPads only: the reminders
+The meeting countdown (setting `attention_countdown`) also uses this path, for iPhones and iPads only: the reminders
 task pushes the step that is due, sealed like a notice and never stored as one, once per object, step and time, at
 most 20 an hour, under one opaque collapse id per countdown. It follows the same switches plus `push_calendar` and
 quiet mode. A collapse id cannot replace the phone's own scheduled notification without naming the step to the relay,
 and would ring again if it did. Instead the app and the notification extension claim each step in the shared Keychain
 (an atomic add); a push whose step is claimed, or that cannot tell, is shown silently.
+
+A device's widgets may have a second route, of the topic `team.heinzel.apple.push-type.widgets` (iOS and iPadOS 26).
+The relay can ask that route to look again. This push is no notice and carries no ciphertext: its body is the same for
+everybody, so Apple and the relay learn when something on a device's widgets changed, and nothing else. It has limits
+of its own, below those of the notices.
+
+The relay takes it (`WIDGET_PUSHES = "1"`) and hz sends it while widgets are switched on and notices are pushed. Two
+things are still missing before a device gets one: the APNs key must serve that topic, and no app registers such a route
+yet, since the widget needs the push entitlement, which the release check refuses today.

@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_reads",
     "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 from collections.abc import Callable
@@ -40,6 +41,7 @@ from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.heinzel._job_unread import Unread
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, Level
 from heinzel.modules.heinzel._turn_pace import TurnPace
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._private_data import DataKind, DataRead
 
 if TYPE_CHECKING:
@@ -154,6 +156,11 @@ class JobTurn:
     def tokens(self) -> int | None:
         """What it may move with an AI that is paid by use; None: as much as an answer in the chat."""
         return TOKENS if self.works is not None else None
+
+    @property
+    def outside(self) -> bool:
+        """Whether what woke it came from outside; who set the job is known around the run (`set_from_outside`)."""
+        return False
 
     def level(self, own: Level) -> Level:
         """The level this run thinks at: what the person said for the job, then for the Heinzel (`own`).
@@ -293,8 +300,8 @@ def places_of(access: Access) -> tuple[MayTools, ...]:
 
 
 def clock_words(moment: datetime) -> str:
-    """HH:MM on the clock of the workspace."""
-    return f"{moment.astimezone():%H:%M}"
+    """HH:MM on the clock of the person, who reads it in the chat and in the notice."""
+    return f"{theirs(moment):%H:%M}"
 
 
 def line_of(job: HeinzelJob, run: JobRun) -> str:

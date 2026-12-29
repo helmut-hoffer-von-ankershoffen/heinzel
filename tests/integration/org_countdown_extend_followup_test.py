@@ -36,7 +36,6 @@ from heinzel import (
 )
 from heinzel.modules import org
 from heinzel.modules.org import _extend_run
-from heinzel.modules.org._attention_service import FEATURE
 from heinzel.testing import scaled
 from heinzel.testing.transports import WebHarness
 
@@ -212,7 +211,7 @@ def client(make_kernel, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, started
     monkeypatch.setattr(Talk, "sent", [])
     monkeypatch.setattr(Talk, "unknown", set())
     monkeypatch.setattr(Post, "sent", [])
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     monkeypatch.setenv("HZ_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
     kernel = make_kernel(

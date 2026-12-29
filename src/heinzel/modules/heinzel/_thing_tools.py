@@ -33,6 +33,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._thing_mark",
     "heinzel.modules.heinzel._transcript_tools",
     "heinzel.modules.heinzel._turns_compared",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._who_it_is",
     "heinzel.modules.heinzel._work_tool",
 ]
@@ -79,6 +80,7 @@ from heinzel.modules.heinzel._transcript_tools import TranscriptTools
 from heinzel.modules.heinzel._turn_pace import FILES
 from heinzel.modules.heinzel._turn_talk import CONTENT_OF, Prompt, Spoken, line, talk_for
 from heinzel.modules.heinzel._turns_compared import TurnsTool
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import began_in
 from heinzel.modules.heinzel._work_tool import FILE_WORK, WorkTool
@@ -287,6 +289,10 @@ class Things:
         before = (part for each in said[:-1] for part in each)
         return talk_for(model, [*front, *before], [*said[-1], *beside], at, notes)
 
+    def language(self) -> str:
+        """In which language to answer this message, when that needs a word."""
+        return answer_in(self._crud, self._journal.session, self._events, self._message, self._text) or ""
+
     def _beside(self, entries: Sequence[dict[str, Any]]) -> list[str]:
         """What hz says with this message, kept for later turns: how it is, what it senses, a press, its model."""
         session = self._journal.session
@@ -391,7 +397,7 @@ class Things:
     def do(self, name: str, arguments: dict[str, JsonValue]) -> str:
         """What one of its tools answers; a picture waits for `take`."""
         if name == "date_count":
-            return answered(Term.model_validate(arguments), datetime.now().astimezone().date())
+            return answered(Term.model_validate(arguments), theirs(datetime.now(UTC)).date())
         self.heard()
         return self._read(Read.model_validate(arguments)) if name == "file_read" else self._find(arguments)
 
@@ -697,7 +703,7 @@ class ThingTools(MoodTools, WebTools):
             return self._make.dispatch(name, arguments)
         if name == "date_count":
             answer, day = self._things.do(name, arguments), str(arguments.get("day"))
-            known = day == datetime.now().astimezone().date().isoformat() or not self._things.said.lacks("day", day)
+            known = day == theirs(datetime.now(UTC)).date().isoformat() or not self._things.said.lacks("day", day)
             return self._things.said.keep(answer) if known else answer  # counted from a day it made up
         if name in IN_A_CHAT:
             return self._things.said.keep(self._things.do(name, arguments), arguments)

@@ -4,6 +4,7 @@
 /** Whatever follows these words is an argument of the command. */
 export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz ai access key",
+  "hz ai access key-place",
   "hz ai access list",
   "hz ai models",
   "hz ai on-this-mac",
@@ -124,6 +125,8 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz system notify chat",
   "hz system notify list",
   "hz system notify push",
+  "hz system place show",
+  "hz system place town",
   "hz system plugin checklist",
   "hz system plugin docs show",
   "hz system plugin history",

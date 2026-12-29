@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, JsonValue, StringConstraints, model_validator
 
+from heinzel.spec._errors import HeinzelError
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -202,6 +203,12 @@ class Notice(BaseModel):
         "decides.",
         exclude_if=lambda value: value is None,
     )
+    with_sound: bool = Field(
+        default=False,
+        description="Whether its person asked for a sound with it: then it makes one also where the switch for all "
+        "notices is off, never in quiet mode, and only when it pops up.",
+        exclude_if=lambda value: value is False,
+    )
     at: AwareDatetime = Field(description="When it was recorded.")
     due: AwareDatetime = Field(description="When it may pop up: `at`, or the next start of your working hours.")
     expires: AwareDatetime | None = Field(default=None, description="Exclusive deadline for showing this notice.")
@@ -284,11 +291,13 @@ class Notifications:
         expires: datetime | None = None,
         order: str | None = None,
         where: NoticePlace | None = None,
+        with_sound: bool = False,
     ) -> bool:
         """Atomically persist one notice and its durable key, or recognize the previously recorded key.
 
         With `order` its person ordered it for this time, such as the time every hour, and the order names for what:
-        only quiet mode holds it, and it takes the place of the one before.
+        only quiet mode holds it, and it takes the place of the one before. `with_sound`: its person asked for a sound
+        with it, which changes nothing about whether and when it comes.
         """
         raise NotImplementedError
 
@@ -380,6 +389,30 @@ class Notifications:
         tell. Until then no action key is accepted or replaced.
         """
         del paired
+
+    def register_widgets(self, device: str, token: str, environment: str, topic: str) -> None:
+        """Keep the token by which the widgets of a paired device are asked to look again (ADR 0249).
+
+        Raises:
+            HeinzelError: If it can't be kept; without `system.notify`, always.
+        """
+        del device, token, environment, topic
+        msg = "Pushes to widgets are off"
+        raise HeinzelError(msg)
+
+    def forget_widgets(self, device: str) -> bool:
+        """Drop that token of a paired device; whether it had one."""
+        del device
+        return False
+
+    def widgets_look(self, cards: "Callable[[], tuple[str, str]]") -> int:
+        """Ask the devices whose cards changed to look again, as far as it is their turn; how many. Never raises.
+
+        `cards` gives a digest of the cards anybody may know of and one of the private ones; it is asked only when a
+        device is there to tell.
+        """
+        del cards
+        return 0
 
     def add_device_action(
         self,

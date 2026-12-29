@@ -1,11 +1,12 @@
-"""Suggest a change (ADR 0141) in a real `hz ui` with a made-up tracker plugin: point, write, send, and hear when it is
-done, in Chromium and WebKit, on a wide window and a phone, dark and light."""
+"""Suggest a change (ADR 0141) in a real `hz ui` with a made-up tracker plugin: say once who gets it, point, write,
+send, and hear when it is done, in Chromium and WebKit, on a wide window and a phone, dark and light."""
 
 import json
 import os
 import re
 import subprocess
 import sys
+import tomllib
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,15 +22,24 @@ WEB = [sys.executable, str(REPO / "scripts" / "web_build.py")]
 # script takes the others by hand.
 SENT = [("chromium", "desktop", "dark"), ("webkit", "phone", "light")]
 DONE = ("webkit", "phone", "light")
+OFFICE = """from heinzel import Module
+from heinzel_acme_tracker import AcmeTracker
+
+module = Module("office-tracker", "The tracker the person's work is in.")
+module.provides("tracker", modes={"read", "write"}, hosts=["work.invalid"])(type("OfficeTracker", (AcmeTracker,), {}))
+"""
 
 
 @pytest.fixture
 def env(tmp_path: Path) -> dict[str, str]:
-    """Made-up configuration in temporary directories, with the tracker plugin and the preview on."""
+    """Made-up configuration in temporary directories: a tracker nobody chose yet, and one the work is in."""
     metadata = tmp_path / "plugins/heinzel_acme_tracker-1.0.0.dist-info"
     metadata.mkdir(parents=True)
     (metadata / "METADATA").write_text("Metadata-Version: 2.1\nName: heinzel-acme-tracker\nVersion: 1.0.0\n")
-    (metadata / "entry_points.txt").write_text("[heinzel.modules]\nacme-tracker = heinzel_acme_tracker\n")
+    (metadata / "entry_points.txt").write_text(
+        "[heinzel.modules]\nacme-tracker = heinzel_acme_tracker\noffice-tracker = office_tracker\n"
+    )
+    (metadata.parent / "office_tracker.py").write_text(OFFICE)
     fixtures = [str(REPO / "tests/fixtures" / name) for name in ("tracker", "github_offline")]
     (tmp_path / "tracker").mkdir()
     return {name: value for name, value in os.environ.items() if not name.startswith("HZ_")} | {
@@ -46,8 +56,7 @@ def env(tmp_path: Path) -> dict[str, str]:
         "HZ_ORG__TIMEZONE": "Europe/Berlin",
         "HZ_ORG__NAME": "Mira Example",
         "HZ_ORG__EMAIL": "mira@example.com",
-        "HZ_FEATURES": "point_at_it",
-        "HZ_SUGGEST__TRACKER": "acme-tracker",
+        "HZ_CAPABILITIES__TRACKER": "office-tracker",
         "ACME_TRACKER_DIR": str(tmp_path / "tracker"),
     }
 
@@ -99,8 +108,10 @@ def test_a_person_points_at_a_card_sends_a_wish_and_hears_when_it_is_done(tmp_pa
         )
         assert driven.returncode == 0, driven.stderr
 
-    for run in SENT:
-        walk("send", *run)
+    for phase, run in zip(("first", "send"), SENT, strict=True):  # asked once, whoever points next
+        walk(phase, *run)
+    chosen = tomllib.loads((tmp_path / "config/config.toml").read_text(encoding="utf-8"))
+    assert chosen["suggest"] == {"tracker": "acme-tracker"}
 
     tracker = Path(env["ACME_TRACKER_DIR"])
     issues = json.loads((tracker / "issues.json").read_text(encoding="utf-8"))

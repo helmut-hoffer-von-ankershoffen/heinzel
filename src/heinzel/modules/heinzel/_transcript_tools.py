@@ -16,12 +16,13 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._transcript",
     "heinzel.modules.heinzel._transcript_messages",
     "heinzel.modules.heinzel._turn_talk",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Annotated, Final, Literal
 
 from pydantic import BeforeValidator, ConfigDict, Field, JsonValue, ValidationError
@@ -35,6 +36,7 @@ from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._transcript import Line, Term, Transcript
 from heinzel.modules.heinzel._transcript_messages import messages_of
 from heinzel.modules.heinzel._turn_talk import moment_said
+from heinzel.modules.heinzel._two_places import on_the_clock, person_zone, theirs
 from heinzel.services.session._data_heard import note_stranger as tell_rights
 from heinzel.spec._model import BaseModel
 
@@ -280,7 +282,7 @@ class TranscriptTools:
         Raises:
             HeinzelError: If `from` is after `to`, or hz can't read them.
         """
-        now = datetime.now().astimezone()
+        now = theirs(datetime.now(UTC))
         first, last = _moment(asked.first, now, end=False), _moment(asked.last, now, end=True)
         if first is not None and last is not None and first > last:
             msg = f"`from` ({moment_said(first)}) is after `to` ({moment_said(last)})"
@@ -307,7 +309,7 @@ class TranscriptTools:
     # Looking for words ------------------------------------------------------------------------------------------------
 
     def _search(self, asked: _Search) -> str:
-        now = datetime.now().astimezone()
+        now = theirs(datetime.now(UTC))
         first, last = _moment(asked.first, now, end=False), _moment(asked.last, now, end=True)
         if first is not None and last is not None and first > last:
             msg = f"`from` ({moment_said(first)}) is after `to` ({moment_said(last)})"
@@ -491,7 +493,7 @@ def _more(rest: int, last: datetime, *, oldest_first: bool) -> str:
     """How to go on behind the last one that was told; at worst that one comes once more."""
     if rest <= 0:
         return ""
-    local = last.astimezone().replace(microsecond=0)
+    local = theirs(last).replace(microsecond=0)
     if oldest_first:
         return f"\n\n{rest} more, later ones: ask again with from “{local:%Y-%m-%d %H:%M:%S}”."
     return f"\n\n{rest} more, older ones: ask again with to “{local + timedelta(seconds=1):%Y-%m-%d %H:%M:%S}”."
@@ -552,11 +554,12 @@ def _moment(said: str, now: datetime, *, end: bool) -> datetime | None:
         day = _day(word)
     if day is None:
         try:
-            return datetime.fromisoformat(said.strip()).astimezone()
+            at = datetime.fromisoformat(said.strip())
+            return at if at.tzinfo is not None else on_the_clock(at, person_zone())
         except ValueError:
             msg = f"hz does not understand the time “{said}”; write 2026-12-22 or 2026-12-22 18:00"
             raise HeinzelError(msg) from None
-    return datetime.combine(day, time.max if end else time.min).astimezone()
+    return on_the_clock(datetime.combine(day, time.max if end else time.min), person_zone())
 
 
 def _day(word: str) -> date | None:

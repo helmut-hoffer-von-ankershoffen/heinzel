@@ -4119,7 +4119,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and the command that may bring a version that can; none when it lists them.",
+            "description": "Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and an update may bring a version that can; none when it lists them.",
             "title": "Sources Note"
           },
           "timezone": {
@@ -4528,6 +4528,18 @@
             },
             "title": "Read",
             "type": "array"
+          },
+          "sources_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That only the main calendar is read, because the connector can't list them, and that an update may help; none when it lists them.",
+            "title": "Sources Note"
           },
           "switched_off": {
             "description": "The calendars you have switched off; they are not read.",
@@ -5392,6 +5404,7 @@
               "task",
               "when",
               "tell",
+              "with_sound",
               "thinking",
               "skill",
               "runs_on",
@@ -9709,6 +9722,45 @@
         "title": "Connector",
         "type": "object"
       },
+      "ConnectorAccount": {
+        "description": "One of the accounts a connector reads at once, such as Private and Family.",
+        "properties": {
+          "account": {
+            "default": "",
+            "description": "Who it is, as the vendor names them; empty if unsaid.",
+            "title": "Account",
+            "type": "string"
+          },
+          "first": {
+            "default": false,
+            "description": "Whether it is the connector's own, which can't be removed.",
+            "title": "First",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What you call it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "signed_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether there is a sign-in; none if nothing says.",
+            "title": "Signed In"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ConnectorAccount",
+        "type": "object"
+      },
       "ConnectorCapability": {
         "description": "A capability one of the connector's adapters provides, and whether that adapter serves it.",
         "properties": {
@@ -9779,6 +9831,63 @@
           "how"
         ],
         "title": "ConnectorCapability",
+        "type": "object"
+      },
+      "ConnectorField": {
+        "description": "One thing you give to sign a connector in that its vendor's page does not ask for.",
+        "properties": {
+          "file": {
+            "default": false,
+            "description": "Whether it is a small text file to choose, given as what it says.",
+            "title": "File",
+            "type": "boolean"
+          },
+          "hint": {
+            "default": "",
+            "description": "What to type, or where to get it; empty if plain.",
+            "title": "Hint",
+            "type": "string"
+          },
+          "id": {
+            "description": "What `enter` takes it as.",
+            "title": "Id",
+            "type": "string"
+          },
+          "optional": {
+            "default": false,
+            "description": "Whether it may stay empty.",
+            "title": "Optional",
+            "type": "boolean"
+          },
+          "secret": {
+            "default": false,
+            "description": "Whether it is hidden and never shown again.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "What it is, e.g. `App password`.",
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "description": "The vendor's page where it is made; empty if there is none.",
+            "title": "Url",
+            "type": "string"
+          },
+          "value": {
+            "default": "",
+            "description": "What is kept now; always empty for a secret.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "ConnectorField",
         "type": "object"
       },
       "ConnectorReport": {
@@ -11678,6 +11787,17 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where a yes lets it read, as far as hz knows now: every account, and what is wrong."
           }
         },
         "required": [
@@ -17758,7 +17878,7 @@
                 "type": "null"
               }
             ],
-            "description": "The town whose weather hz knows, never an address.",
+            "description": "The town of that Mac, never an address and never where you are.",
             "title": "Town"
           }
         },
@@ -17869,6 +17989,12 @@
           "when": {
             "$ref": "#/components/schemas/JobWhen",
             "description": "When it runs."
+          },
+          "with_sound": {
+            "default": false,
+            "description": "Whether its notifications come with a sound, as the person asked for it.",
+            "title": "With Sound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -20456,6 +20582,22 @@
       "JobSource": {
         "description": "Where one kind of data comes from, as far as hz knows without asking the service.",
         "properties": {
+          "accounts": {
+            "description": "Every account it is read from, by the person's names, when a connector reads several; else empty.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "beside": {
+            "description": "The connectors it is read from too, when several serve it at once; empty for one.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Beside",
+            "type": "array"
+          },
           "data": {
             "description": "The kind of data.",
             "enum": [
@@ -20476,9 +20618,15 @@
             "title": "Others",
             "type": "array"
           },
+          "partly": {
+            "default": "",
+            "description": "Which of several connectors or accounts can't be read now, and what to do; empty while all can.",
+            "title": "Partly",
+            "type": "string"
+          },
           "problem": {
             "default": "",
-            "description": "Why it can't be read now and what to do, in one line; empty when nothing is missing.",
+            "description": "Why none of it can be read now and what to do, in one line; empty while some of it can.",
             "title": "Problem",
             "type": "string"
           },
@@ -22365,6 +22513,18 @@
       "MailLine": {
         "description": "One mail.",
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which of your mailboxes it came to, by the name you gave it; none with only one.",
+            "title": "Account"
+          },
           "beginning": {
             "anyOf": [
               {
@@ -25670,6 +25830,12 @@
               }
             ],
             "description": "Where its person wants it: on the phone, here in hz and on this computer, or both; none: hz decides."
+          },
+          "with_sound": {
+            "default": false,
+            "description": "Whether its person asked for a sound with it: then it makes one also where the switch for all notices is off, never in quiet mode, and only when it pops up.",
+            "title": "With Sound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -27150,6 +27316,18 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "with_sound": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether its notification comes with a sound; null when it sends none.",
+            "title": "With Sound"
           }
         },
         "required": [
@@ -27699,6 +27877,137 @@
         "title": "Piece",
         "type": "object"
       },
+      "Place": {
+        "description": "A place as hz tells it: the town, and its middle for the weather.",
+        "properties": {
+          "age": {
+            "default": "now",
+            "description": "Whether it is so now, was so earlier, or is only the last one known.",
+            "enum": [
+              "now",
+              "earlier",
+              "last"
+            ],
+            "title": "Age",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was measured; none for one set by hand.",
+            "title": "At"
+          },
+          "country": {
+            "default": "",
+            "description": "The country, in words.",
+            "title": "Country",
+            "type": "string"
+          },
+          "latitude": {
+            "description": "Of the middle of the town; else rounded to one decimal.",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "description": "Of the middle of the town; else rounded to one decimal.",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude",
+            "type": "number"
+          },
+          "near": {
+            "default": false,
+            "description": "Whether it is only near that town.",
+            "title": "Near",
+            "type": "boolean"
+          },
+          "on": {
+            "default": "",
+            "description": "The kind of device it is from, such as “an iPhone”.",
+            "title": "On",
+            "type": "string"
+          },
+          "region": {
+            "default": "",
+            "description": "The state or region.",
+            "title": "Region",
+            "type": "string"
+          },
+          "town": {
+            "default": "",
+            "description": "The town; empty where hz can't name it.",
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "Place",
+        "type": "object"
+      },
+      "PlaceDevice": {
+        "description": "A device hz has heard of; never where another one than this is.",
+        "properties": {
+          "id": {
+            "description": "What `forget` takes.",
+            "title": "Id",
+            "type": "string"
+          },
+          "jobs": {
+            "description": "Whether jobs and alerts use its place.",
+            "title": "Jobs",
+            "type": "boolean"
+          },
+          "know": {
+            "description": "Whether hz may know where it is.",
+            "title": "Know",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What kind of device it is.",
+            "title": "Name",
+            "type": "string"
+          },
+          "this": {
+            "description": "Whether it is the one you are on.",
+            "title": "This",
+            "type": "boolean"
+          },
+          "used": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When you last used it.",
+            "title": "Used"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "this",
+          "know",
+          "jobs"
+        ],
+        "title": "PlaceDevice",
+        "type": "object"
+      },
       "PlaceFault": {
         "description": "What went wrong at a place the last time.",
         "properties": {
@@ -27787,6 +28096,103 @@
           "said"
         ],
         "title": "PlaceRefreshed",
+        "type": "object"
+      },
+      "PlaceSaid": {
+        "description": "One of the two places, in words.",
+        "properties": {
+          "clock": {
+            "description": "Its time zone.",
+            "title": "Clock",
+            "type": "string"
+          },
+          "known": {
+            "description": "Whether hz knows it now.",
+            "title": "Known",
+            "type": "boolean"
+          },
+          "note": {
+            "description": "How it stands, in one sentence.",
+            "title": "Note",
+            "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Place"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The place, or the last one known."
+          },
+          "time": {
+            "description": "What its clock shows now.",
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "known",
+          "clock",
+          "time",
+          "note"
+        ],
+        "title": "PlaceSaid",
+        "type": "object"
+      },
+      "PlacesView": {
+        "description": "Where you are and where the workspace is.",
+        "properties": {
+          "devices": {
+            "description": "The devices hz has heard of, the last used first.",
+            "items": {
+              "$ref": "#/components/schemas/PlaceDevice"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "same_time": {
+            "description": "Whether both clocks show the same now.",
+            "title": "Same Time",
+            "type": "boolean"
+          },
+          "tell_others": {
+            "description": "Whether other programs may hear the workspace's town.",
+            "title": "Tell Others",
+            "type": "boolean"
+          },
+          "together": {
+            "description": "Whether both are one place.",
+            "title": "Together",
+            "type": "boolean"
+          },
+          "towns": {
+            "description": "Whether hz has its list of towns, so that it can name one.",
+            "title": "Towns",
+            "type": "boolean"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/PlaceSaid",
+            "description": "Where the Mac is on which this workspace runs."
+          },
+          "you": {
+            "$ref": "#/components/schemas/PlaceSaid",
+            "description": "Where you are, by the device you are on."
+          }
+        },
+        "required": [
+          "you",
+          "workspace",
+          "together",
+          "same_time",
+          "devices",
+          "tell_others",
+          "towns"
+        ],
+        "title": "PlacesView",
         "type": "object"
       },
       "PlainNotes": {
@@ -31706,6 +32112,14 @@
             "description": "The same by its name in `suggest.tracker`, for Send to say where the page said it goes.",
             "title": "Adapter"
           },
+          "choices": {
+            "description": "While it is not ready: the trackers to choose from, none of them chosen.",
+            "items": {
+              "$ref": "#/components/schemas/TrackerChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
           "project": {
             "anyOf": [
               {
@@ -31719,7 +32133,7 @@
             "title": "Project"
           },
           "ready": {
-            "description": "The preview is on and the tracker you chose takes new issues.",
+            "description": "It is switched on and the tracker you chose takes new issues.",
             "title": "Ready",
             "type": "boolean"
           },
@@ -31744,7 +32158,7 @@
                 "type": "null"
               }
             ],
-            "description": "The page of Settings that puts it right, e.g. `suggest`; none if no page does.",
+            "description": "The page of Settings that puts it right, e.g. `suggest`; none if no page does or it is switched off. With one, the app offers Suggest a change all the same and asks who gets it.",
             "title": "Settings"
           },
           "tracker": {
@@ -31758,6 +32172,18 @@
             ],
             "description": "Who takes it, by the name people see, e.g. `Issues`.",
             "title": "Tracker"
+          },
+          "unusable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the tracker chosen before can't take it, in one sentence; none if none was.",
+            "title": "Unusable"
           }
         },
         "required": [
@@ -35522,6 +35948,12 @@
             "title": "Account",
             "type": "string"
           },
+          "account_name": {
+            "default": "",
+            "description": "Which of its accounts, by the name you gave it; empty for the connector's own.",
+            "title": "Account Name",
+            "type": "string"
+          },
           "connector": {
             "description": "Qualified name of the connector signing in.",
             "title": "Connector",
@@ -37962,6 +38394,12 @@
             "minLength": 1,
             "title": "What",
             "type": "string"
+          },
+          "with_sound": {
+            "default": false,
+            "description": "Whether it makes a sound, as the person asked for it.",
+            "title": "With Sound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -42152,6 +42590,27 @@
         "title": "TopicsOf",
         "type": "object"
       },
+      "TrackerChoice": {
+        "description": "A tracker that can take suggestions, for the person to choose.",
+        "properties": {
+          "label": {
+            "description": "The name people see; it says so when the person's work is in it.",
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name in `suggest.tracker`, e.g. `issues`.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "TrackerChoice",
+        "type": "object"
+      },
       "TurnLevel": {
         "additionalProperties": false,
         "description": "What a turn recorded about its level: asked, ran as, by which rule, and how the model was chosen.",
@@ -45056,6 +45515,39 @@
         "title": "WorkspaceMachine",
         "type": "object"
       },
+      "WorkspaceTown": {
+        "description": "What another program hears: the workspace's town, and nothing of the person.",
+        "properties": {
+          "clock": {
+            "description": "The time zone of the workspace.",
+            "title": "Clock",
+            "type": "string"
+          },
+          "country": {
+            "default": "",
+            "description": "The country.",
+            "title": "Country",
+            "type": "string"
+          },
+          "known": {
+            "description": "Whether it is known and told to other programs.",
+            "title": "Known",
+            "type": "boolean"
+          },
+          "town": {
+            "description": "The town; empty when it is not known, or has no name here.",
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "known",
+          "town",
+          "clock"
+        ],
+        "title": "WorkspaceTown",
+        "type": "object"
+      },
       "WorkspaceVersion": {
         "description": "Version facts read on this request, with missing evidence represented as null.",
         "properties": {
@@ -46075,6 +46567,14 @@
       "heinzel__modules__system__connector___models__Access": {
         "description": "A connector's sign-in as its own provider sees it: account, grants, and what can be done (ADR 0136).",
         "properties": {
+          "accounts": {
+            "description": "The accounts it reads at once, its own first; empty when it can have only one.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
           "asks": {
             "description": "The grants a sign-in asks for when nothing else is chosen: what holds or is needed, and what the person allowed last time.",
             "items": {
@@ -46088,6 +46588,14 @@
             "description": "What the computer hz runs on is called: the sign-in finishes there; empty if unknown.",
             "title": "Computer",
             "type": "string"
+          },
+          "fields": {
+            "description": "What you give to sign it in; when all of it is optional, the vendor's own page follows.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorField"
+            },
+            "title": "Fields",
+            "type": "array"
           },
           "flow": {
             "anyOf": [
@@ -49507,6 +50015,18 @@
             "description": "Whether its latest report stands on Today.",
             "title": "Today",
             "type": "boolean"
+          },
+          "with_sound": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether its notifications come with a sound. Left out: as before.",
+            "title": "With Sound"
           }
         },
         "required": [
@@ -49713,6 +50233,18 @@
             ],
             "description": "Where it comes: phone, here or both; empty: as before, else hz decides.",
             "title": "Where"
+          },
+          "with_sound": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it comes with a sound; empty: as before, else without.",
+            "title": "With Sound"
           }
         },
         "required": [
@@ -50386,6 +50918,64 @@
           "name"
         ],
         "title": "heinzel_skill_undo_Input",
+        "type": "object"
+      },
+      "heinzel_sound_alert_right_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "default": true,
+            "description": "Whether it makes a sound.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "right_id": {
+            "description": "The right, as `alert-rights` names it.",
+            "maxLength": 60,
+            "title": "Right Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "right_id"
+        ],
+        "title": "heinzel_sound_alert_right_Input",
+        "type": "object"
+      },
+      "heinzel_sound_own_entry_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "description": "The entry, as `own-schedule` names it.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "on": {
+            "default": true,
+            "description": "Whether its notification comes with a sound.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "entry_id"
+        ],
+        "title": "heinzel_sound_own_entry_Input",
         "type": "object"
       },
       "heinzel_space_restore_Input": {
@@ -51533,6 +52123,20 @@
       "system_connector_connect_Input": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For another account beside its own: what you call it, such as Family; a new name adds one.",
+            "title": "Account"
+          },
           "allow": {
             "anyOf": [
               {
@@ -51575,6 +52179,20 @@
       "system_connector_disconnect_Input": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of its accounts, by the name you gave it, when it reads several; its own without.",
+            "title": "Account"
+          },
           "name": {
             "description": "The connector, as `hz system connector list` names it, e.g. `github`.",
             "title": "Name",
@@ -51585,6 +52203,48 @@
           "name"
         ],
         "title": "system_connector_disconnect_Input",
+        "type": "object"
+      },
+      "system_connector_enter_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of its accounts, by the name you gave it, when it reads several; its own without.",
+            "title": "Account"
+          },
+          "name": {
+            "description": "The connector, as `hz system connector list` names it, e.g. `github`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "format": "password",
+              "maxLength": 16384,
+              "type": "string",
+              "writeOnly": true
+            },
+            "description": "What you typed or chose, by the field's id.",
+            "maxProperties": 10,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ],
+        "title": "system_connector_enter_Input",
         "type": "object"
       },
       "system_connector_open_Input": {
@@ -51600,6 +52260,36 @@
           "flow"
         ],
         "title": "system_connector_open_Input",
+        "type": "object"
+      },
+      "system_connector_rename_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "One of its accounts, by the name you gave it.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Account",
+            "type": "string"
+          },
+          "name": {
+            "description": "The connector, as `hz system connector list` names it, e.g. `github`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "to": {
+            "description": "What to call it from now on.",
+            "maxLength": 100,
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "account",
+          "to"
+        ],
+        "title": "system_connector_rename_Input",
         "type": "object"
       },
       "system_connector_store_secret_Input": {
@@ -51755,6 +52445,83 @@
           "platform"
         ],
         "title": "system_notify_push_register_Input",
+        "type": "object"
+      },
+      "system_place_forget_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which device, or `workspace` for this Mac; this device when left out.",
+            "title": "Device"
+          }
+        },
+        "title": "system_place_forget_Input",
+        "type": "object"
+      },
+      "system_place_switch_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which device, as `show` lists it; this one when left out.",
+            "title": "Device"
+          },
+          "jobs": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether jobs and alerts use its place.",
+            "title": "Jobs"
+          },
+          "know": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether hz may know where the device is; off forgets it.",
+            "title": "Know"
+          }
+        },
+        "title": "system_place_switch_Input",
+        "type": "object"
+      },
+      "system_place_tell_others_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "tell": {
+            "description": "Whether other programs may hear the workspace's town.",
+            "title": "Tell",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tell"
+        ],
+        "title": "system_place_tell_others_Input",
         "type": "object"
       },
       "system_runner_chat_propose_release_draft_share_Input": {
@@ -63214,6 +63981,90 @@
         ]
       }
     },
+    "/heinzel/sound-alert-right": {
+      "post": {
+        "description": "Let what a Heinzel alerts you to make a sound, or none again.",
+        "operationId": "heinzel_sound_alert_right",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_sound_alert_right_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRights"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let what a Heinzel alerts you to make a sound, or none again.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/sound-own-entry": {
+      "post": {
+        "description": "Let one entry of a Heinzel's own schedule tell you with a sound, or without one again.\n\nRaises:\n    HeinzelError: If hz set it for every Heinzel, or it sends no notification.",
+        "operationId": "heinzel_sound_own_entry",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_sound_own_entry_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnTimes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let one entry of a Heinzel's own schedule tell you with a sound, or without one again.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/space-changes": {
       "get": {
         "description": "List which files in the shared folder were changed, when and by which Heinzel, since the first day.",
@@ -65782,7 +66633,7 @@
     },
     "/suggest/send": {
       "post": {
-        "description": "File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.\n\nRaises:\n    HeinzelError: If the preview is off, no tracker is chosen, it would go elsewhere than the page said, the text\n        or the picture can't be used, or the tracker refused the issue.",
+        "description": "File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.\n\nRaises:\n    HeinzelError: If it is switched off, no tracker is chosen, it would go elsewhere than the page said, the text\n        or the picture can't be used, or the tracker refused the issue.",
         "operationId": "suggest_send",
         "requestBody": {
           "content": {
@@ -67387,6 +68238,24 @@
               "title": "Live",
               "type": "boolean"
             }
+          },
+          {
+            "description": "One of its accounts, by the name you gave it, when it reads several; its own without.",
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One of its accounts, by the name you gave it, when it reads several; its own without.",
+              "title": "Account"
+            }
           }
         ],
         "responses": {
@@ -67503,7 +68372,7 @@
     },
     "/system/connector/disconnect": {
       "post": {
-        "description": "Sign a connector's tool out through its own command; reading and writing through it stop.",
+        "description": "Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop.",
         "operationId": "system_connector_disconnect",
         "requestBody": {
           "content": {
@@ -67537,7 +68406,49 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Sign a connector's tool out through its own command; reading and writing through it stop.",
+        "summary": "Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/connector/enter": {
+      "post": {
+        "description": "Sign a connector in with what you typed or chose, such as an app password; it is never shown again.",
+        "operationId": "system_connector_enter",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_connector_enter_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/heinzel__modules__system__connector___models__Access"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign a connector in with what you typed or chose, such as an app password; it is never shown again.",
         "tags": [
           "system"
         ]
@@ -67647,6 +68558,48 @@
           }
         },
         "summary": "Open a sign-in's consent page in the browser of the machine hz runs on, where the vendor returns to.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/connector/rename": {
+      "post": {
+        "description": "Give one of a connector's accounts another name, such as Family.",
+        "operationId": "system_connector_rename",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_connector_rename_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/heinzel__modules__system__connector___models__Access"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give one of a connector's accounts another name, such as Family.",
         "tags": [
           "system"
         ]
@@ -68844,6 +69797,176 @@
           }
         },
         "summary": "Record a test notice, report each way it can reach you, and exit 1 if nothing pops it up.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/forget": {
+      "post": {
+        "description": "Forget the place of a device, or of the workspace, at once.",
+        "operationId": "system_place_forget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_forget_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget the place of a device, or of the workspace, at once.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/show": {
+      "get": {
+        "description": "Show where you are and where this workspace runs, with the clock of each.",
+        "operationId": "system_place_show",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Show where you are and where this workspace runs, with the clock of each.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/switch": {
+      "post": {
+        "description": "Change whether hz knows where a device is, and whether your jobs and alerts use it.",
+        "operationId": "system_place_switch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_switch_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change whether hz knows where a device is, and whether your jobs and alerts use it.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/tell-others": {
+      "post": {
+        "description": "Change whether other programs, such as an agent over MCP, may hear the workspace's town.",
+        "operationId": "system_place_tell_others",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_tell_others_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change whether other programs, such as an agent over MCP, may hear the workspace's town.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/town": {
+      "get": {
+        "description": "Tell the town and the time zone this workspace runs in; never where its person is.",
+        "operationId": "system_place_town",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceTown"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tell the town and the time zone this workspace runs in; never where its person is.",
         "tags": [
           "system"
         ]

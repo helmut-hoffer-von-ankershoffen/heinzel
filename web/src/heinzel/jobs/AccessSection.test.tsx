@@ -65,9 +65,17 @@ it("lists what it reads and what it could read here, each with one press", async
 it("says under each what it reads from, and what keeps it from being read", async () => {
   const problem = "The sign-in to your mailbox has ended. Sign in again in Settings.";
   const sources = [
-    { data: "mail", provider: "larch-mail", others: [], problem },
-    { data: "calendar", provider: "larch-days", others: [], problem: "" },
-    { data: "work-items", provider: null, others: [], problem: "Nothing is connected yet for your issues." },
+    { data: "mail", provider: "larch-mail", beside: [], accounts: [], others: [], partly: "", problem },
+    { data: "calendar", provider: "larch-days", beside: [], accounts: [], others: [], partly: "", problem: "" },
+    {
+      data: "work-items",
+      provider: null,
+      beside: [],
+      accounts: [],
+      others: [],
+      partly: "",
+      problem: "Nothing is connected yet for your issues.",
+    },
   ] satisfies HeinzelJobs["sources"];
   show({ access: reads("mail", "calendar"), readable: ["mail", "calendar", "work-items"], sources });
   await screen.findByText(CALENDARS);

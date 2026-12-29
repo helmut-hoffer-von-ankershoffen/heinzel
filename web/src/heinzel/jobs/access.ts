@@ -1,6 +1,8 @@
 // What a Heinzel may use, in plain words (ADR 0194): one line for each kind of data or folder, and what is new in a
 // question. The words are hz's own; a folder stands as the path hz runs in.
+import type { SchemaJobSource } from "@/api/client";
 import { t } from "@/i18n";
+import { displayName } from "@/layout/settingsSections";
 import { covers, type MayTools, nameOfPlace, placeWords } from "./places";
 import type { Access, DataKind, May } from "./types";
 import { seen, shortFolder } from "./words";
@@ -35,6 +37,14 @@ export const accessWords = (may: May, home?: string): string =>
           folder: seen(shortFolder(may.folder, home)),
         })
       : placeWords(may);
+
+/** Whose data a yes covers: every account, or every connector where each has only one, also while one can't be read. */
+export const readFrom = (source: Partial<SchemaJobSource> | null | undefined): string[] =>
+  source?.accounts?.length
+    ? source.accounts.map(seen)
+    : source?.provider
+      ? [source.provider, ...(source.beside ?? [])].map((name) => seen(displayName(name)))
+      : [];
 
 /** Everything on it is data, and nothing but reading. */
 export const onlyReads = ({ may }: Access): boolean =>

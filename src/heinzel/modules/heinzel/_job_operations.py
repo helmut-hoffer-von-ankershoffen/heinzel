@@ -345,6 +345,9 @@ def _register_jobs(module: Module) -> None:
                 description="A command that is asked before each run and can say no; empty: none. Left out: as before.",
             ),
         ] = None,
+        with_sound: Annotated[
+            bool | None, Field(description="Whether its notifications come with a sound. Left out: as before.")
+        ] = None,
         saw: Annotated[
             int, Field(ge=0, description="Its `saved` as you saw it: only what you changed since counts. 0: all of it.")
         ] = 0,
@@ -386,6 +389,7 @@ def _register_jobs(module: Module) -> None:
                 runs_on=runs_on,
                 skill=_skill_of(kernel, service, session_id, job_id, skill),
                 setup=changed_setup(setup_of(there), [] if fixed == ["none"] else fixed, ask_first),
+                with_sound=with_sound if with_sound is not None else getattr(there, "with_sound", False) is True,
             )
         except ValidationError as exc:
             raise HeinzelError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None

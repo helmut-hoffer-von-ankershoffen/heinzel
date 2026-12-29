@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from heinzel import CallIdentity, HeinzelError, JobInactive, NothingDue
 from heinzel.kernel import DaemonAttestation
-from heinzel.modules.heinzel import _job_runs, _own_standing, _web_fetch
+from heinzel.modules.heinzel import _job_runs, _own_standing, _two_places, _web_fetch
 from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._job_models import JobRun, JobWhen
 from heinzel.modules.heinzel._job_records import RESTORED, RETIRED
@@ -28,7 +28,11 @@ from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._page_fetch import Brought
 from heinzel.modules.heinzel._runs_on import BEGINS
 from heinzel.modules.heinzel._session_models import MessageRequest
+from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.modules.heinzel._two_places import led_from_outside, set_from_outside
+from heinzel.spec._place import Asker, asking
 from tests.unit.modules.heinzel_job_runs_test import ALL, House
+from tests.unit.modules.heinzel_message_test import AtHome
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -178,6 +182,30 @@ def test_every_morning_with_a_question(house):
     assert house.last().meant_for == datetime(2026, 12, 27, 6, tzinfo=UTC)
     assert len(house.notices.sent) == 1  # what it writes is the notification
     assert "hz sends your `report` as a notification" in house.prompts[-1]
+
+
+@pytest.mark.parametrize("outside", [True, False])
+def test_what_was_set_for_an_outside_agent_is_not_told_where_the_person_is(house, monkeypatch, outside):
+    """Also what such a run sets in its turn, and a command it leaves behind, go back to that agent (ADR 0251)."""
+    monkeypatch.setattr(_two_places, "_known", [AtHome()])
+    with asking(Asker(outside=outside)):
+        house.says(WASHING)
+    house.steps = [("wake_me", GRATEFUL)]
+    assert house.ticks(60) == 1
+    assert ("Lisbon" in house.prompts[-1]) is not outside
+    both = [each.entry.entry_id for each in house.its.kept(house.session)]
+    assert [set_from_outside(house.crud, house.session, each) for each in both] == [outside, outside]
+    turn = interactive_turn_id(house.last().run_id)
+    assert led_from_outside(house.crud, house.session, turn) is outside
+
+
+@pytest.mark.parametrize("outside", [True, False])
+def test_a_job_saved_for_an_outside_agent_is_not_told_where_the_person_is(house, monkeypatch, outside):
+    monkeypatch.setattr(_two_places, "_known", [AtHome()])
+    with asking(Asker(outside=outside)):
+        house.job()
+    house.runs.now(house.session, "blog", wait=True)
+    assert ("Lisbon" in house.prompts[-1]) is not outside
 
 
 def test_it_wakes_a_heinzel_that_has_no_job(house):

@@ -16,6 +16,8 @@ export const keys = {
       all: ["ai", "access"],
       key: ["ai", "access", "key"],
       list: ["ai", "access", "list"],
+      /** What the Mac app says of a key on the person's Macs: under `all`, so it is asked again after a key changed. */
+      shared: (option: string) => ["ai", "access", "shared", option] as const,
     },
     models: ["ai", "models"],
     usage: (period: string) => ["ai", "usage", period] as const,
@@ -267,15 +269,18 @@ export const keys = {
   system: {
     bookmark: { list: ["system", "bookmark", "list"] },
     capability: { list: ["system", "capability", "list"] },
+    /** `hz system place show`: where this device is, and where the workspace. */
+    place: ["system", "place"],
     /** `hz system channel`: the channel's statement and what Dev takes today, for the channel it was asked for. */
     channel: (value: unknown) => ["system", "channel", value] as const,
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,
     config: { show: ["system", "config", "show"] },
     connector: {
-      /** The press that starts a sign-in; the cards and rows of one connector share it. */
-      connect: (name: string, epoch: number) => ["system", "connector", "connect", name, epoch] as const,
-      access: (name: string | null, epoch: number, live = false) =>
-        ["system", "connector", "access", name, epoch, live] as const,
+      /** The press that starts a sign-in; the cards and rows of one connector share it, those of one account theirs. */
+      connect: (name: string, epoch: number, account = "") =>
+        ["system", "connector", "connect", name, epoch, account] as const,
+      access: (name: string | null, epoch: number, live = false, account = "") =>
+        ["system", "connector", "access", name, epoch, live, account] as const,
       /** Every connector's access, to refetch after a sign-in changed what it holds. */
       accesses: ["system", "connector", "access"],
       flow: (flow: string | null, epoch: number) => ["system", "connector", "flow", flow, epoch] as const,

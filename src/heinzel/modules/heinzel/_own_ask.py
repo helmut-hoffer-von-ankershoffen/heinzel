@@ -48,7 +48,7 @@ OWN_ASKED: Final = "own.asked"
 """The Heinzel asks for an entry; the newest question about one entry counts, by its key."""
 MOST: Final = 5
 """How many of these questions wait at once."""
-_WORDS: Final = ("what", "prompt", "when", "tell", "where", "skill")
+_WORDS: Final = ("what", "prompt", "when", "tell", "where", "with_sound", "skill")
 
 
 @dataclass(frozen=True, slots=True)

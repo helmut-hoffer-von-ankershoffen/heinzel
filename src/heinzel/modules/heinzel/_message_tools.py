@@ -45,6 +45,7 @@ from heinzel.modules.heinzel._topics import Topics
 from heinzel.modules.heinzel._turn_now import SAY, WORK
 from heinzel.services.session._stays_private import NOT_SENT
 from heinzel.spec._model import BaseModel
+from heinzel.spec._place import who_asks
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._turn_stop import TurnWork
@@ -258,7 +259,9 @@ class TalkTools(JobTools):
         return bool(self._message) and self._crud.repository.authentication not in _AN_AGENT
 
     def _outside(self) -> bool:
-        """Whether a stranger's words may be in what this turn writes."""
+        """Whether a stranger's words may be in what this turn writes; an agent outside hz that asks is one."""
+        if (asker := who_asks()) is not None and asker.outside:
+            return True
         events = self._crud.repository.control_read(self._session).events
         written_after = self._run and any(what in _ITS_WORDS for _, what in withheld(self._crud, self._session))
         return super()._heard_a_stranger() or written_after or heard_outside(events, self._turn)

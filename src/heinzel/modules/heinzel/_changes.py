@@ -4,7 +4,6 @@ There is no second list of changes that could say something else than what count
 stand in a record of the control journal, and the record before it is what was there before. An Undo writes such a
 record too, with the old words in it, so it is a change like any other and can be undone. It brings back only what that
 change made different; later changes of the same words go with it whole, and the press must name each of them.
-
 So one thing always holds: the changes that are not undone, one after the other, make what counts today.
 
 What a Heinzel may use is no part of this: its records are neither listed nor written here, so no Undo gives any of it
@@ -29,6 +28,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._talk_model",
     "heinzel.modules.heinzel._unmarked",
+    "heinzel.modules.heinzel._with_sound",
     "heinzel.modules.heinzel._word_traces",
 ]
 
@@ -69,6 +69,7 @@ from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._talk_model import CHOSEN, Wanted, said, wanted_in, words_of
 from heinzel.modules.heinzel._unmarked import nothing_was_read_before
+from heinzel.modules.heinzel._with_sound import WITH, WITHOUT
 from heinzel.modules.heinzel._word_traces import LOST, still_there, word_set
 
 if TYPE_CHECKING:
@@ -273,7 +274,7 @@ _NOTHING: Final = (None, "")
 _HAS: Final["dict[str, tuple[What, ...]]"] = {
     "role": ("role",),
     "profile": ("name", "look"),
-    "job": ("title", "when", "task", "tell", "thinking", "runs_on", "skill", "setup", "today", "state"),
+    "job": ("title", "when", "task", "tell", "with_sound", "thinking", "runs_on", "skill", "setup", "today", "state"),
     "entry": ("title", "when", "task", "tell", "skill", "state"),
     "talk": ("model", "effort"),
     "artifact": ("called", "shows", "place", "size", "order", "every", "native"),
@@ -341,6 +342,7 @@ def _bit(what: What, now: tuple[Any, str]) -> str:
         "task": "other words for what to do",
         "when": f"runs {words}",
         "tell": words,
+        "with_sound": words,
         "thinking": f"thinks {words}",
         "skill": f"goes by the skill {words}" if there else "goes by no skill any more",
         "runs_on": f"runs on {words}",
@@ -408,6 +410,7 @@ class Changes:
                     "task": (job.task, job.task),
                     "when": (job.when, when_in_words(job.when)),
                     "tell": (job.tell, _TELLS[job.tell]),
+                    "with_sound": (True, WITH) if getattr(job, "with_sound", False) is True else (None, WITHOUT),
                     "thinking": (level, _THINKS[level]),
                     "skill": (skill := getattr(job, "skill", None), skill or ""),
                     "runs_on": (on := getattr(job, "runs_on", None), in_words(on)),
@@ -727,7 +730,8 @@ class Changes:
             if plan.differs == ["state"]:
                 writer.append(PAUSED if paused else RESUMED, turn=author.turn, data={"job_id": of, **marks, **ends})
                 return
-            job = HeinzelJob.model_validate({"job_id": of, **old})
+            loud = {"with_sound": True} if old.pop("with_sound", None) else {}  # an hz in memory may know none yet
+            job = HeinzelJob.model_validate({"job_id": of, **old, **loud})
             data: dict[str, JsonValue] = {**self._journal.words(writer, job), "job_id": of, **marks}
             data["new_times"] = "when" in plan.differs
             if "state" in plan.differs:

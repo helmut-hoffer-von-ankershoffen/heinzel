@@ -50,3 +50,22 @@ it("does not offer desktop browsing-data controls in a web browser", () => {
   expect(screen.queryByRole("button", { name: "Clear browsing data" })).toBeNull();
   expect(screen.getByText(/built-in browser is part of the desktop app/)).toBeVisible();
 });
+
+it("lets the person keep agents out of the Mac app's browser, and shows no switch elsewhere", async () => {
+  let kept = true;
+  const browserAgents = vi.fn(async (on?: boolean) => {
+    kept = on ?? kept;
+    return kept;
+  });
+  Object.defineProperty(window, "heinzelDesktop", { value: { browserAgents }, configurable: true });
+  const { unmount } = render(<BrowserSettings />);
+  const toggle = screen.getByRole("switch", { name: "Let Heinzels and other agents use this browser" });
+  await waitFor(() => expect(toggle).toBeChecked());
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(browserAgents).toHaveBeenLastCalledWith(false);
+  unmount();
+  Reflect.deleteProperty(window, "heinzelDesktop");
+  render(<BrowserSettings />);
+  expect(screen.queryByRole("switch", { name: /agents use this browser/ })).toBeNull();
+});

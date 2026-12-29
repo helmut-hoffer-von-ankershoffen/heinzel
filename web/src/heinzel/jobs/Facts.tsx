@@ -15,12 +15,13 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
+import { requestMenuAction } from "@/about/menu";
 import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { CONNECTORS, displayName } from "@/layout/settingsSections";
 import { cn } from "@/lib/utils";
-import { accessWords, nameOf, onlyReads, placeIn } from "./access";
+import { accessWords, nameOf, onlyReads, placeIn, readFrom } from "./access";
 import { PlaceWords } from "./PlaceWords";
 import { useCalendars } from "./queries";
 import { useReader } from "./thisHz";
@@ -55,8 +56,6 @@ function named(titles: readonly string[]): string {
   return together(shown.map(seen));
 }
 
-const providerName = (provider: string) => seen(displayName(provider));
-
 type SourceProps = { may: May; home?: string; source?: Source };
 
 export const sourceOf = (may: May, sources: readonly Source[]) =>
@@ -68,17 +67,18 @@ function useSource({ may, source }: SourceProps): { from: string; without: strin
   const isCalendar = nameOf(may) === "calendar";
   const { data } = useCalendars(isCalendar);
   // The answer stands in the cache for every row, and it is only about this one.
-  const { read = [], switched_off = [], problem = "" } = (isCalendar && data) || {};
-  const wrong = source?.problem || problem || "";
+  const { read = [], switched_off = [], problem = "", sources_note = "" } = (isCalendar && data) || {};
+  const unread = source?.problem || problem || "";
   const names = named(read);
+  const connectors = together(readFrom(source));
   const off = switched_off.length ? t("jobs.access.off", { names: named(switched_off) }) : "";
   const others = source?.others.length
     ? t("jobs.access.others", { names: named(source.others.map((other) => displayName(other))) })
     : "";
   return {
-    from: names || (source?.provider && !wrong ? providerName(source.provider) : ""),
+    from: names || (unread ? "" : connectors),
     without: off + others,
-    wrong,
+    wrong: unread || source?.partly || sources_note || "",
   };
 }
 
@@ -131,15 +131,26 @@ export const MayFacts = ({ may, home, sources, has }: MayFactsProps) =>
     ),
   );
 
-/** The way to where a mailbox or a calendar is connected, only while something there keeps it from being read. */
+/** What helps while something keeps it from being read: where a mailbox or a calendar is connected, or an update when
+ * the connector can't list the calendars yet. */
 export function ConnectButton({ may, sources }: { may: Access["may"]; sources: readonly Source[] }) {
   const navigate = useNavigate();
   const settings = useSettingsTarget(CONNECTORS);
-  if (!may.some((one) => sourceOf(one, sources)?.problem)) return null;
+  const { data } = useCalendars(may.some((one) => nameOf(one) === "calendar"));
+  const mayUpdate = data?.sources_note && may.some((one) => nameOf(one) === "calendar");
   return (
-    <Button type="button" data-pane-action onClick={() => void navigate(settings)}>
-      {t("jobs.access.connect")}
-    </Button>
+    <>
+      {may.some((one) => sourceOf(one, sources)?.problem || sourceOf(one, sources)?.partly) && (
+        <Button type="button" data-pane-action onClick={() => void navigate(settings)}>
+          {t("jobs.access.connect")}
+        </Button>
+      )}
+      {mayUpdate && (
+        <Button type="button" data-pane-action onClick={() => requestMenuAction("updates")}>
+          {t("updates.check")}
+        </Button>
+      )}
+    </>
   );
 }
 

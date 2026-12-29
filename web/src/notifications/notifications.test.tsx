@@ -23,6 +23,7 @@ const notice: SchemaNotice = {
   at: "2026-10-21T10:00:00Z",
   due: "2026-10-21T10:00:00Z",
   popup: true,
+  with_sound: false,
   held: null,
   delivered_by: null,
   delivered_at: null,
@@ -97,6 +98,48 @@ describe("native system notices", () => {
         expires: null,
       });
       expect(registration).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("asks the Apple app for the sound only where the page did not make it", async () => {
+    const notices = vi.fn(async (_request: object) => true);
+    vi.stubGlobal("heinzelDesktop", { notices });
+    try {
+      const loud = { ...notice, with_sound: true };
+      await popUp(loud, vi.fn()); // the page makes it itself
+      await popUp(loud, vi.fn(), undefined, true);
+      expect(notices.mock.calls.map(([request]) => "sound" in request)).toEqual([false, true]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("hands the app the sound of a notice that comes to a page nobody has pressed yet", async () => {
+    const notices = vi.fn(async ({ action }: { action: string }) =>
+      action === "take" ? null : action !== "status" || "on",
+    );
+    vi.stubGlobal("heinzelDesktop", { notices });
+    const line = JSON.stringify({ ...notice, id: "loud-1", with_sound: true });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) =>
+        request.url.includes("popups=true")
+          ? new Response(`event: notice\ndata: ${line}\n\n`, { status: 200 })
+          : new Response(null, { status: 401 }),
+      ),
+    );
+    try {
+      const { unmount } = render(
+        <MemoryRouter>
+          <NoticeLocation />
+        </MemoryRouter>,
+      );
+      await waitFor(() =>
+        expect(notices).toHaveBeenCalledWith(expect.objectContaining({ action: "show", sound: true })),
+      );
+      unmount();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -271,7 +314,7 @@ describe("desktop notifications", () => {
     const { container } = renderSettings();
     const sound = await screen.findByRole("switch", { name: "Play a sound for new notifications" });
     expect(sound).not.toBeChecked();
-    expect(screen.getByText("A short ding while this app is open, apart from your music.")).toBeInTheDocument();
+    expect(screen.getByText("If off, only what you asked for with a sound makes one.")).toBeInTheDocument();
     await user.click(sound);
     await waitFor(() => expect(sound).toBeChecked());
     expect(localStorage.getItem("hz.notification-sound")).toBe("on");

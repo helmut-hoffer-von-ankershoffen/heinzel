@@ -1,5 +1,6 @@
 // A Heinzel's question whether it may read a kind of your data, as a card in its chat (ADR 0193). Every word is hz's own:
-// the server names only the question, the kind and the AI. Nothing is preselected, and only a press here answers it.
+// the server names only the question, the kind, the AI and the accounts it would read. Nothing is preselected, and only
+// a press here answers it.
 import { useId, useRef } from "react";
 import type { SchemaDataClosed, SchemaDataQuestion } from "@/api/client";
 import { type DataAnswer, useAnswerDataQuestion, useDataRights } from "@/api/queries";
@@ -7,7 +8,10 @@ import { useThere } from "@/api/there";
 import { onFirstClick } from "@/chat/firstClick";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
+import { accessWords, readFrom, reading } from "@/heinzel/jobs/access";
 import { CARD, CardHead } from "@/heinzel/jobs/QuestionCard";
+import { together } from "@/heinzel/jobs/when";
+import { seen } from "@/heinzel/jobs/words";
 import { t } from "@/i18n";
 import { useFollows } from "@/lib/useFollows";
 import { cn } from "@/lib/utils";
@@ -36,13 +40,26 @@ function Question({
 }) {
   const title = useId();
   const sees = useId();
+  const source = question.source;
+  const from = readFrom(source);
+  // With one account that can be read there is nothing to tell apart; else a yes is a yes to each (ADR 0200).
+  const wrong = from.length > 1 ? source?.problem || source?.partly : source?.partly;
+  const where = from.length > 1 || (from.length > 0 && wrong) ? together(from) : "";
   return (
     <li ref={useFollows()}>
       <section data-asks-you="" aria-labelledby={title} aria-describedby={sees} className={cn(CARD, "border-warn")}>
         <CardHead id={title} look={look}>
           {t("data.wants", { name, kind: t(`data.kind.${question.kind}`) })}
         </CardHead>
-        <p id={sees}>{t(`data.sees.${question.kind}`, { ai })}</p>
+        <div id={sees}>
+          <p>{t(`data.sees.${question.kind}`, { ai })}</p>
+          {where && (
+            <p className="[overflow-wrap:anywhere]">
+              {t("jobs.access.from", { reads: accessWords(reading(question.kind)), from: where })}
+            </p>
+          )}
+          {wrong && <p className="text-warn [overflow-wrap:anywhere]">{seen(wrong)}</p>}
+        </div>
         {place === undefined ? (
           <>
             <p className="text-xs text-muted-foreground">{t("data.hourMeans")}</p>

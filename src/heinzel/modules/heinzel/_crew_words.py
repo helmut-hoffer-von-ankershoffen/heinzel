@@ -12,6 +12,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
+    "heinzel.modules.heinzel._two_places",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import re
@@ -25,6 +27,8 @@ from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._said_changes import SAID, job_line, quoted, role_line, soon, without_repeating
 from heinzel.modules.heinzel._said_language import Called, language_of, times
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
+from heinzel.modules.heinzel._two_places import by_whose_clock, on_the_clock, person_zone
+from heinzel.modules.heinzel._with_sound import rings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -45,6 +49,7 @@ _GERMAN: Final = {
     "{who} does this too now: {title}, {runs}.": "{who} macht jetzt auch das: {title}, {runs}.",
     "{who} does this no more: {title}, {runs}.": "{who} macht das nicht mehr: {title}, {runs}.",
     "Next: {soon}.": "Als Nächstes: {soon}.",
+    "{who} makes a sound with its notifications now.": "{who} macht bei Mitteilungen ab jetzt einen Ton.",
     "{old} is called {who} now.": "{old} heißt jetzt {who}.",
     "{who} looks different now: {look}.": "{who} sieht jetzt anders aus: {look}.",
     "{who} goes by these tags now: {tags}.": "{who} hat jetzt diese Stichworte: {tags}.",
@@ -277,12 +282,13 @@ def with_a_doubt(said: str, state: str | None) -> str:
 def until_when(words: str, now: datetime | None = None) -> datetime:
     """When a pause ends: “Monday”, “tomorrow”, “Monday 14:00”, “14:00”, “2026-12-28” or “2026-12-28 14:00”.
 
-    A day alone is its begin, where the person is.
+    A day alone is its begin, on the person's clock.
 
     Raises:
         HeinzelError: If that is no time, or none that is still to come; the text is for the model.
     """
-    here = (now or datetime.now(UTC)).astimezone()
+    zone = person_zone()
+    here = (now or datetime.now(UTC)).astimezone(zone)
     said = " ".join(words.casefold().replace(" at ", " ").split())
     day, _, clock = said.partition(" ")
     if ":" in day and "-" not in day:
@@ -293,9 +299,10 @@ def until_when(words: str, now: datetime | None = None) -> datetime:
     try:
         if day in ahead:
             date, at = here.date() + timedelta(days=ahead[day]), time.fromisoformat(clock or "00:00")
-            until = datetime.combine(date, at).astimezone()
+            until = on_the_clock(datetime.combine(date, at), zone)
         else:
-            until = datetime.fromisoformat(said.upper()).astimezone()
+            until = datetime.fromisoformat(said.upper())
+            until = until.astimezone(zone) if until.tzinfo else on_the_clock(until, zone)
     except ValueError:
         until = here
     if not here < until < here + timedelta(days=_LONGEST_PAUSE):
@@ -310,7 +317,8 @@ def past(words: str, now: datetime | None = None) -> tuple[datetime, datetime]:
     Raises:
         HeinzelError: If hz can't tell; the text is for the model.
     """
-    here = (now or datetime.now(UTC)).astimezone()
+    zone = person_zone()
+    here = (now or datetime.now(UTC)).astimezone(zone)
     said = " ".join(words.casefold().replace("the ", "").split())
     day, since = said.removeprefix("since ").removeprefix("last ").removeprefix("on "), said.startswith("since ")
     today, long = here.date(), 1
@@ -332,8 +340,8 @@ def past(words: str, now: datetime | None = None) -> tuple[datetime, datetime]:
             raise HeinzelError(msg) from None
         if len(day) == len("2026-12"):
             long = ((begins + timedelta(days=31)).replace(day=1) - begins).days
-    start = datetime.combine(begins, time()).astimezone()
-    ends = here if since else min(here, datetime.combine(begins + timedelta(days=long), time()).astimezone())
+    start = on_the_clock(datetime.combine(begins, time()), zone)
+    ends = here if since else min(here, on_the_clock(datetime.combine(begins + timedelta(days=long), time()), zone))
     if start > here:
         msg = "That time is still to come, so nobody has done anything in it"
         raise HeinzelError(msg)
@@ -358,8 +366,10 @@ def undone_line(what: str, kind: str, language: str) -> str:
 
 def _job(language: str, line: str, who: str, job: "StandingJob") -> str:
     """One line about a job that came or went, with its next time while it is on."""
-    runs = times(language, when_in_words(job.job.when))
+    runs = times(language, by_whose_clock(when_in_words(job.job.when)))
     said, now = _say(language, line, who=who, title=quoted(job.job.title, language), runs=runs), datetime.now(UTC)
+    if rings(job.job) and not line.startswith("{who} does this no more"):
+        said = f"{said} {_say(language, '{who} makes a sound with its notifications now.', who=who)}"
     if job.paused or line.startswith("{who} does this no more") or (due := next_time(job.job.when, now)) is None:
         return said
     return f"{said} {_say(language, 'Next: {soon}.', soon=times(language, soon(due, now)))}"

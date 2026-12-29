@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { SkillNeeds } from "@/heinzel/skills/SkillNeeds";
 import { t } from "@/i18n";
+import { WhoseClock } from "@/place/WhoseClock";
 import { JobCosts } from "./JobCosts";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import { setupWords } from "./SetupLines";
@@ -17,13 +18,17 @@ export const chosenWords = (on: HeinzelJob["runs_on"] | undefined): string | nul
 
 /** Each part of a job in words, in the order a person asks for them. */
 const PARTS: readonly {
-  part: "task" | "when" | "title" | "tell" | "thinking" | "skill" | "setup" | "today";
+  part: "task" | "when" | "title" | "tell" | "with_sound" | "thinking" | "skill" | "setup" | "today";
   words: (job: HeinzelJob) => string;
 }[] = [
   { part: "task", words: ({ task }) => lines(task) },
   { part: "when", words: ({ when }) => whenWords(when) },
   { part: "title", words: ({ title }) => seen(title) },
   { part: "tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
+  {
+    part: "with_sound",
+    words: ({ with_sound: on }) => t(on ? "jobs.other.with_sound.yes" : "jobs.other.with_sound.no"),
+  },
   {
     part: "thinking",
     words: ({ thinking, runs_on }) => chosenWords(runs_on) ?? t(`jobs.field.thinking.${thinking ?? "auto"}`),
@@ -78,7 +83,8 @@ export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null
   const changed = was ? PARTS.filter(({ words }) => words(job) !== words(was)) : [];
   // With nothing to compare with, the whole job stands there.
   const whole = PARTS.filter(
-    ({ part }) => (part !== "skill" || job.skill) && (part !== "setup" || setupWords(job.setup)),
+    ({ part }) =>
+      ((part !== "skill" && part !== "with_sound") || job[part]) && (part !== "setup" || setupWords(job.setup)),
   );
   const shown = changed.length > 0 ? changed : whole;
   return (
@@ -91,6 +97,7 @@ export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null
           before={was && changed.length > 0 ? words(was) : null}
         />
       ))}
+      {shown.some(({ part }) => part === "when") && <WhoseClock />}
       <SkillNeeds skill={job.skill} />
       {changed.length > 0 && changed.length < PARTS.length && (
         <p className="text-muted-foreground">{t("jobs.other.rest")}</p>

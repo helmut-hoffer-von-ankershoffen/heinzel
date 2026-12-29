@@ -29,11 +29,13 @@ set of modules truly needs a restart.
 | `hz.auto_update_plugin_min_age_hours` | no | Read again when an update is announced. |
 | `hz.update_channel` | no | The update status and release list read it again; the command line reads it as each command starts. |
 | `hz.features` | yes | Which modules exist is decided once, when the server starts. |
+| `hz.attention_countdown` | no | Read again from the person's own files with every look at the countdown. |
 | `hz.heinzel_things` | no | Read again from the person's own files each time a file is added, listed or read. |
 | `hz.heinzel_hands` | no | Read again before every answer and every command; within a minute of going off, what still runs is ended. |
 | `hz.heinzel_hands_network` | no | Read again before every command; within a minute of going off, what runs with the network is ended. |
 | `hz.heinzel_profile` | no | Read again from the person's own files before every answer. |
 | `hz.native_widgets` | no | Read afresh when a widget is asked for and at each turn. |
+| `hz.point_at_it` | no | Read again from the person's own files each time the app asks whether to offer it, and before each suggestion. |
 | `hz.work_sessions` | no | Only a command uses it, and it reads it as it starts. |
 | `hz.disabled_modules` | yes | Which modules exist is decided once, when the server starts. |
 | `hz.ui_port` | yes | The server's socket is opened once. |
@@ -144,6 +146,7 @@ set of modules truly needs a restart.
 | `system.notify.push_release` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
 | `system.notify.push_plugin` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
 | `system.notify.push_calendar` | no | Read again before each push, so a change applies to the next notice (ADR 0176). Its own switch in Notifications. |
+| `system.place.workspace` | no | Read again with each look at the two places. |
 | `system.plugin.catalog_sources` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `system.plugin.catalog_feed` | yes | The plugin service retains its settings until restart. |
 | `system.plugin.change_stall_minutes` | yes | Read once into the service when the server starts; a command reads it as it starts. Rereading it is a follow-up. |

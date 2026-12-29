@@ -11,7 +11,6 @@ from heinzel import Event, HeinzelError, Participant
 from heinzel.modules import org
 from heinzel.modules.org import _extend_run, _steady
 from heinzel.modules.org._attention_consent import CHANGED, ELSEWHERE, MOVED, UNREAD, WITHOUT
-from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._steady import LastGood
 from heinzel.spec._calendar import Invitee
 from heinzel.testing import scaled
@@ -31,7 +30,7 @@ def zone(request, monkeypatch) -> str:
 @pytest.fixture
 def world(make_kernel, monkeypatch) -> World:
     """The running meeting in the person's own calendar `work`, the next one in a shared one, `team`."""
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     found = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
     found.register()
     found.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
@@ -506,7 +505,7 @@ def test_the_line_belongs_to_a_stay_longer_and_never_reaches_further(world, plai
 @pytest.fixture
 def three(make_kernel, monkeypatch) -> World:
     """The running and the next meeting in two calendars that work, and a third one, `dead`, that never answered."""
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     found = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team", "dead"))
     found.register()
     found.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
@@ -693,7 +692,7 @@ def test_a_decline_needs_a_calendar_read_just_now_however_it_is_looked_up(  # no
     make_kernel, monkeypatch, by_id, fails, moved, minutes
 ):
     """A connector without `event()` leaves out what it can't read, and "not found" was taken for "read"."""
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
     world.register()
     invited = _meeting("next", 60, 90).model_copy(update={"response": "pending"})

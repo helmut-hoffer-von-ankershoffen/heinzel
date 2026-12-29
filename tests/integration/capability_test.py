@@ -228,7 +228,7 @@ def test_doctor_reports_met_requirements_as_up(kernel):
 
 def test_doctor_lists_only_the_core_s_own_requirements_when_no_plugin_declares_one(make_kernel):
     """The core needs the chat's agent runner (ADR 0039, 0045), which its default binding serves, and, optionally, a
-    calendar for the agenda, calendar view and calendar selection, whose absence is no finding."""
+    calendar for the agenda, the calendar view and the meeting countdown, whose absence is no finding."""
     code, report = hz(make_kernel(builtins=True), "system", "doctor")
     assert code == 0
     assert report["checks"]["system.capability"] == [
@@ -294,6 +294,48 @@ def test_doctor_lists_only_the_core_s_own_requirements_when_no_plugin_declares_o
             "fix": "",
         },
         {
+            "name": "calendar:read for org attention-events",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
+            "fix": "",
+        },
+        {
+            "name": "calendar:read for org reminder-agenda",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
+            "fix": "",
+        },
+        {
+            "name": "calendar:read for org invitation-events",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
+            "fix": "",
+        },
+        {
+            "name": "calendar:read for org invitation-event",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
+            "fix": "",
+        },
+        {
+            "name": "mail:write for org attention-send",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text mail",
+            "fix": "",
+        },
+        {
+            "name": "calendar:write for org attention-move",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
+            "fix": "",
+        },
+        {
+            "name": "calendar:write for org attention-respond",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
+            "fix": "",
+        },
+        {
             "name": "calendar:read for org calendar",
             "status": "up",
             "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
@@ -315,6 +357,30 @@ def test_doctor_lists_only_the_core_s_own_requirements_when_no_plugin_declares_o
             "name": "calendar:read for org calendar-selection",
             "status": "up",
             "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
+            "fix": "",
+        },
+        {
+            "name": "calendar:write for org calendar-answer",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text calendar",
+            "fix": "",
+        },
+        {
+            "name": "tracker:write for suggest send",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text tracker",
+            "fix": "",
+        },
+        {
+            "name": "tracker:read for suggest list",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text tracker",
+            "fix": "",
+        },
+        {
+            "name": "tracker:read for suggest look",
+            "status": "up",
+            "detail": "optional: not connected; to use it: hz system plugin search --text tracker",
             "fix": "",
         },
         {
@@ -551,14 +617,25 @@ def test_capability_list_shows_the_new_capabilities_with_their_adapters(prepared
         ("org coming", "calendar:read", "agenda"),
         ("org calendars", "calendar:read", "agenda"),
         ("org agenda", "calendar:read", "agenda"),
+        ("org attention-events", "calendar:read", "agenda"),
+        ("org reminder-agenda", "calendar:read", "agenda"),
+        ("org invitation-events", "calendar:read", "agenda"),
+        ("org invitation-event", "calendar:read", "agenda"),
+        ("org attention-send", "mail:write", None),
+        ("org attention-move", "calendar:write", "agenda"),
+        ("org attention-respond", "calendar:write", "agenda"),
         ("org calendar", "calendar:read", "agenda"),
         ("org meetings", "calendar:read", "agenda"),
         ("org calendar-contract", "calendar:read", "agenda"),
         ("org calendar-selection", "calendar:read", "agenda"),
+        ("org calendar-answer", "calendar:write", "agenda"),
         ("prep", "chat:read", "talk"),
         ("prep", "meetings:read", "rooms"),
         ("prep", "calendar:read", "agenda"),
         ("prep remind", "chat:write", "talk"),
+        ("suggest send", "tracker:write", None),
+        ("suggest list", "tracker:read", None),
+        ("suggest look", "tracker:read", None),
         ("system.runner ask", "agent-runner:read", "claude-code"),
         ("system.runner.chat send", "agent-runner:read", "claude-code"),
         ("tracker list", "tracker:read", None),

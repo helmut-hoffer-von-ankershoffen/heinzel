@@ -182,10 +182,12 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0197](0197-a-heinzel-uses-the-tools-of-a-place-you-named.md) A Heinzel uses the tools of a place you named | proposed · 25 Dec<br>partial |  |
 | [0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md) A Heinzel changes itself, and every change can be undone | proposed · 25 Dec<br>partial |  |
 | [0199](0199-a-folder-needs-you-yourself-so-your-mac-asks-for-your-finger-or-password.md) A folder needs you yourself, so your Mac asks for your finger or password | proposed · 25 Dec<br>partial |  |
+| [0200](0200-your-accounts-come-together-and-each-keeps-its-own-key.md) Your accounts come together, and each keeps its own key | proposed · 25 Dec<br>partial |  |
 | [0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md) A Heinzel works through any AI that can run it | proposed · 25 Dec<br>partial |  |
 | [0203](0203-what-a-heinzel-costs-is-seen-kept-small-and-limited.md) What a Heinzel costs is seen, kept small and limited | proposed · 25 Dec<br>built |  |
 | [0206](0206-a-heinzel-wakes-itself-at-times-it-sets-and-its-person-sees-them.md) A Heinzel wakes itself at times it sets, and its person sees them | proposed · 26 Dec<br>partial |  |
 | [0209](0209-dev-offers-only-what-passed-its-tests.md) Dev offers only what passed its tests, and says what it left out | proposed · 25 Dec<br>built |  |
+| [0212](0212-one-ai-key-on-all-of-a-persons-macs.md) One AI key on all of a person's Macs | proposed · 25 Dec<br>partial |  |
 | [0213](0213-a-heinzel-searches-the-web-and-asks-once-it-has-read-something-private.md) A Heinzel searches the web, and asks once it has read something private | proposed · 25 Dec<br>partial |  |
 | [0214](0214-files-and-pictures-are-things-a-heinzel-has.md) Files and pictures are things a Heinzel has | proposed · 26 Dec<br>built |  |
 | [0215](0215-a-heinzel-searches-for-the-tools-of-its-connectors.md) A Heinzel searches for the tools of its Connectors | proposed · 26 Dec<br>partial |  |
@@ -222,6 +224,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0247](0247-an-outside-agent-gives-a-heinzel-a-task.md) An outside agent gives a Heinzel a task | proposed · 26 Dec<br>partial |  |
 | [0249](0249-a-native-widget-of-a-heinzel-is-data-that-one-widget-of-the-app-draws.md) A native widget of a Heinzel is data that one widget of the app draws | proposed · 26 Dec<br>partial |  |
 | [0250](0250-a-heinzel-takes-over-a-scheduled-task-of-claude-beside-the-old-one-first.md) A Heinzel takes over a scheduled task of Claude, beside the old one first | proposed · 28 Dec<br>partial |  |
+| [0251](0251-two-places-and-two-clocks-the-persons-and-the-workspaces.md) Two places and two clocks: the person's and the workspace's | proposed · 28 Dec<br>partial |  |
 
 </div>
 <!-- adr-index:end -->

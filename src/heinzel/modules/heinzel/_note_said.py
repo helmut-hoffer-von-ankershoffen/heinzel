@@ -5,6 +5,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._note_models",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -12,6 +13,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
 from heinzel.modules.heinzel._note_models import PAGE, YOU, TagJoin, Written
+from heinzel.modules.heinzel._two_places import theirs
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._note_index import Indexed
@@ -57,5 +59,5 @@ def who(notes: "Iterable[Indexed]") -> list[str]:
 
 
 def day(at: datetime) -> str:
-    """The day something was written."""
-    return f"{at.astimezone():%Y-%m-%d}"
+    """The day something was written, on the person's clock."""
+    return f"{theirs(at):%Y-%m-%d}"

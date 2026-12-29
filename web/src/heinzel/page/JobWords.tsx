@@ -111,6 +111,7 @@ export function JobWords({
 }) {
   const problem = useId();
   const today = useId();
+  const sound = useId();
   const rhythm = rhythmIn(job.when);
   // hz is asked what there is to choose from only once somebody looks.
   const [rare, setRare] = useState(false);
@@ -235,6 +236,17 @@ export function JobWords({
         />
         <span id={today}>{t("page.self.today")}</span>
       </div>
+      {job.tell !== "never" && (
+        <div className="flex min-h-11 items-center gap-3">
+          <Switch
+            labelledBy={sound}
+            on={job.with_sound}
+            disabled={false}
+            onToggle={() => onChange({ with_sound: !job.with_sound }, false)}
+          />
+          <span id={sound}>{t("page.self.sound")}</span>
+        </div>
+      )}
       <SetupLines setup={job.setup} name={name} />
       <details className="group" onToggle={(event) => setRare(event.currentTarget.open)}>
         <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 text-muted-foreground [&::-webkit-details-marker]:hidden">

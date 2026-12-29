@@ -125,7 +125,7 @@ export function OverlapCard({ overlap, state, small }: { overlap: Overlap; state
       {overlap.decided && aside.some(unsettled) && (
         <p className="text-muted-foreground">{t("calendar.overlap.others")}</p>
       )}
-      <ul className="grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
+      <ul className="grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))]">
         {overlap.options.map((option) => (
           <li
             key={option.id}

@@ -4840,6 +4840,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/sound-alert-right": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let what a Heinzel alerts you to make a sound, or none again.
+         * @description Let what a Heinzel alerts you to make a sound, or none again.
+         */
+        post: operations["heinzel_sound_alert_right"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/heinzel/sound-own-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let one entry of a Heinzel's own schedule tell you with a sound, or without one again.
+         * @description Let one entry of a Heinzel's own schedule tell you with a sound, or without one again.
+         *
+         *     Raises:
+         *         HeinzelError: If hz set it for every Heinzel, or it sends no notification.
+         */
+        post: operations["heinzel_sound_own_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/space-changes": {
         parameters: {
             query?: never;
@@ -6148,7 +6191,7 @@ export interface paths {
          * @description File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
          *
          *     Raises:
-         *         HeinzelError: If the preview is off, no tracker is chosen, it would go elsewhere than the page said, the text
+         *         HeinzelError: If it is switched off, no tracker is chosen, it would go elsewhere than the page said, the text
          *             or the picture can't be used, or the tracker refused the issue.
          */
         post: operations["suggest_send"];
@@ -6876,10 +6919,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sign a connector's tool out through its own command; reading and writing through it stop.
-         * @description Sign a connector's tool out through its own command; reading and writing through it stop.
+         * Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop.
+         * @description Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop.
          */
         post: operations["system_connector_disconnect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/connector/enter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign a connector in with what you typed or chose, such as an app password; it is never shown again.
+         * @description Sign a connector in with what you typed or chose, such as an app password; it is never shown again.
+         */
+        post: operations["system_connector_enter"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6940,6 +7003,26 @@ export interface paths {
          * @description Open a sign-in's consent page in the browser of the machine hz runs on, where the vendor returns to.
          */
         post: operations["system_connector_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/connector/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give one of a connector's accounts another name, such as Family.
+         * @description Give one of a connector's accounts another name, such as Family.
+         */
+        post: operations["system_connector_rename"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7620,6 +7703,106 @@ export interface paths {
          *         HeinzelError: If notifications are off, or quiet mode keeps it from popping up.
          */
         post: operations["system_notify_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget the place of a device, or of the workspace, at once.
+         * @description Forget the place of a device, or of the workspace, at once.
+         */
+        post: operations["system_place_forget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show where you are and where this workspace runs, with the clock of each.
+         * @description Show where you are and where this workspace runs, with the clock of each.
+         */
+        get: operations["system_place_show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change whether hz knows where a device is, and whether your jobs and alerts use it.
+         * @description Change whether hz knows where a device is, and whether your jobs and alerts use it.
+         */
+        post: operations["system_place_switch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/tell-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change whether other programs, such as an agent over MCP, may hear the workspace's town.
+         * @description Change whether other programs, such as an agent over MCP, may hear the workspace's town.
+         */
+        post: operations["system_place_tell_others"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/town": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tell the town and the time zone this workspace runs in; never where its person is.
+         * @description Tell the town and the time zone this workspace runs in; never where its person is.
+         */
+        get: operations["system_place_town"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11863,7 +12046,7 @@ export interface components {
             since: string;
             /**
              * Sources Note
-             * @description Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and the command that may bring a version that can; none when it lists them.
+             * @description Why there are no calendars to choose from: the bound adapter can't list them, so only its main calendar is read, and an update may bring a version that can; none when it lists them.
              */
             sources_note?: string | null;
             /**
@@ -12074,6 +12257,11 @@ export interface components {
              * @description The calendars that are read.
              */
             read?: string[];
+            /**
+             * Sources Note
+             * @description That only the main calendar is read, because the connector can't list them, and that an update may help; none when it lists them.
+             */
+            sources_note?: string | null;
             /**
              * Switched Off
              * @description The calendars you have switched off; they are not read.
@@ -12565,7 +12753,7 @@ export interface components {
              * @description What it is.
              * @enum {string}
              */
-            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "thinking" | "skill" | "runs_on" | "setup" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native";
+            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "with_sound" | "thinking" | "skill" | "runs_on" | "setup" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native";
         };
         /**
          * ChangeRef
@@ -15154,6 +15342,34 @@ export interface components {
             tools: components["schemas"]["Tool"][];
         };
         /**
+         * ConnectorAccount
+         * @description One of the accounts a connector reads at once, such as Private and Family.
+         */
+        ConnectorAccount: {
+            /**
+             * Account
+             * @description Who it is, as the vendor names them; empty if unsaid.
+             * @default
+             */
+            account: string;
+            /**
+             * First
+             * @description Whether it is the connector's own, which can't be removed.
+             * @default false
+             */
+            first: boolean;
+            /**
+             * Name
+             * @description What you call it.
+             */
+            name: string;
+            /**
+             * Signed In
+             * @description Whether there is a sign-in; none if nothing says.
+             */
+            signed_in?: boolean | null;
+        };
+        /**
          * ConnectorCapability
          * @description A capability one of the connector's adapters provides, and whether that adapter serves it.
          */
@@ -15194,6 +15410,58 @@ export interface components {
              * @description Whether this adapter serves the capability now, for everything or for one module.
              */
             used: boolean;
+        };
+        /**
+         * ConnectorField
+         * @description One thing you give to sign a connector in that its vendor's page does not ask for.
+         */
+        ConnectorField: {
+            /**
+             * File
+             * @description Whether it is a small text file to choose, given as what it says.
+             * @default false
+             */
+            file: boolean;
+            /**
+             * Hint
+             * @description What to type, or where to get it; empty if plain.
+             * @default
+             */
+            hint: string;
+            /**
+             * Id
+             * @description What `enter` takes it as.
+             */
+            id: string;
+            /**
+             * Optional
+             * @description Whether it may stay empty.
+             * @default false
+             */
+            optional: boolean;
+            /**
+             * Secret
+             * @description Whether it is hidden and never shown again.
+             * @default false
+             */
+            secret: boolean;
+            /**
+             * Title
+             * @description What it is, e.g. `App password`.
+             */
+            title: string;
+            /**
+             * Url
+             * @description The vendor's page where it is made; empty if there is none.
+             * @default
+             */
+            url: string;
+            /**
+             * Value
+             * @description What is kept now; always empty for a secret.
+             * @default
+             */
+            value: string;
         };
         /**
          * ConnectorReport
@@ -16285,6 +16553,8 @@ export interface components {
              * @enum {string}
              */
             kind: "work-items" | "mail" | "calendar" | "documents" | "messages";
+            /** @description Where a yes lets it read, as far as hz knows now: every account, and what is wrong. */
+            source?: components["schemas"]["JobSource"] | null;
         };
         /**
          * DataRight
@@ -19762,7 +20032,7 @@ export interface components {
             since: string | null;
             /**
              * Town
-             * @description The town whose weather hz knows, never an address.
+             * @description The town of that Mac, never an address and never where you are.
              */
             town: string | null;
         };
@@ -19815,6 +20085,12 @@ export interface components {
             today: boolean;
             /** @description When it runs. */
             when?: components["schemas"]["JobWhen"];
+            /**
+             * With Sound
+             * @description Whether its notifications come with a sound, as the person asked for it.
+             * @default false
+             */
+            with_sound: boolean;
         };
         /**
          * HeinzelJobs
@@ -21297,6 +21573,16 @@ export interface components {
          */
         JobSource: {
             /**
+             * Accounts
+             * @description Every account it is read from, by the person's names, when a connector reads several; else empty.
+             */
+            accounts?: string[];
+            /**
+             * Beside
+             * @description The connectors it is read from too, when several serve it at once; empty for one.
+             */
+            beside?: string[];
+            /**
              * Data
              * @description The kind of data.
              * @enum {string}
@@ -21308,8 +21594,14 @@ export interface components {
              */
             others?: string[];
             /**
+             * Partly
+             * @description Which of several connectors or accounts can't be read now, and what to do; empty while all can.
+             * @default
+             */
+            partly: string;
+            /**
              * Problem
-             * @description Why it can't be read now and what to do, in one line; empty when nothing is missing.
+             * @description Why none of it can be read now and what to do, in one line; empty while some of it can.
              * @default
              */
             problem: string;
@@ -22418,6 +22710,11 @@ export interface components {
          * @description One mail.
          */
         MailLine: {
+            /**
+             * Account
+             * @description Which of your mailboxes it came to, by the name you gave it; none with only one.
+             */
+            account?: string | null;
             /**
              * Beginning
              * @description Its first words, without what it quotes; none if it was not opened.
@@ -24323,6 +24620,12 @@ export interface components {
             urgent: boolean;
             /** @description Where its person wants it: on the phone, here in hz and on this computer, or both; none: hz decides. */
             where?: components["schemas"]["NoticePlace"] | null;
+            /**
+             * With Sound
+             * @description Whether its person asked for a sound with it: then it makes one also where the switch for all notices is off, never in quiet mode, and only when it pops up.
+             * @default false
+             */
+            with_sound: boolean;
         };
         /**
          * NoticeClosed
@@ -25198,6 +25501,11 @@ export interface components {
              * @enum {string}
              */
             state: "on" | "paused" | "waits" | "missed";
+            /**
+             * With Sound
+             * @description Whether its notification comes with a sound; null when it sends none.
+             */
+            with_sound?: boolean | null;
         };
         /**
          * OwnTimes
@@ -25521,6 +25829,100 @@ export interface components {
             writer: string;
         };
         /**
+         * Place
+         * @description A place as hz tells it: the town, and its middle for the weather.
+         */
+        Place: {
+            /**
+             * Age
+             * @description Whether it is so now, was so earlier, or is only the last one known.
+             * @default now
+             * @enum {string}
+             */
+            age: "now" | "earlier" | "last";
+            /**
+             * At
+             * @description When it was measured; none for one set by hand.
+             */
+            at?: string | null;
+            /**
+             * Country
+             * @description The country, in words.
+             * @default
+             */
+            country: string;
+            /**
+             * Latitude
+             * @description Of the middle of the town; else rounded to one decimal.
+             */
+            latitude: number;
+            /**
+             * Longitude
+             * @description Of the middle of the town; else rounded to one decimal.
+             */
+            longitude: number;
+            /**
+             * Near
+             * @description Whether it is only near that town.
+             * @default false
+             */
+            near: boolean;
+            /**
+             * On
+             * @description The kind of device it is from, such as “an iPhone”.
+             * @default
+             */
+            on: string;
+            /**
+             * Region
+             * @description The state or region.
+             * @default
+             */
+            region: string;
+            /**
+             * Town
+             * @description The town; empty where hz can't name it.
+             * @default
+             */
+            town: string;
+        };
+        /**
+         * PlaceDevice
+         * @description A device hz has heard of; never where another one than this is.
+         */
+        PlaceDevice: {
+            /**
+             * Id
+             * @description What `forget` takes.
+             */
+            id: string;
+            /**
+             * Jobs
+             * @description Whether jobs and alerts use its place.
+             */
+            jobs: boolean;
+            /**
+             * Know
+             * @description Whether hz may know where it is.
+             */
+            know: boolean;
+            /**
+             * Name
+             * @description What kind of device it is.
+             */
+            name: string;
+            /**
+             * This
+             * @description Whether it is the one you are on.
+             */
+            this: boolean;
+            /**
+             * Used
+             * @description When you last used it.
+             */
+            used?: string | null;
+        };
+        /**
          * PlaceFault
          * @description What went wrong at a place the last time.
          */
@@ -25581,6 +25983,70 @@ export interface components {
              * @description The tools that are gone, as words.
              */
             went?: string[];
+        };
+        /**
+         * PlaceSaid
+         * @description One of the two places, in words.
+         */
+        PlaceSaid: {
+            /**
+             * Clock
+             * @description Its time zone.
+             */
+            clock: string;
+            /**
+             * Known
+             * @description Whether hz knows it now.
+             */
+            known: boolean;
+            /**
+             * Note
+             * @description How it stands, in one sentence.
+             */
+            note: string;
+            /** @description The place, or the last one known. */
+            place?: components["schemas"]["Place"] | null;
+            /**
+             * Time
+             * Format: date-time
+             * @description What its clock shows now.
+             */
+            time: string;
+        };
+        /**
+         * PlacesView
+         * @description Where you are and where the workspace is.
+         */
+        PlacesView: {
+            /**
+             * Devices
+             * @description The devices hz has heard of, the last used first.
+             */
+            devices: components["schemas"]["PlaceDevice"][];
+            /**
+             * Same Time
+             * @description Whether both clocks show the same now.
+             */
+            same_time: boolean;
+            /**
+             * Tell Others
+             * @description Whether other programs may hear the workspace's town.
+             */
+            tell_others: boolean;
+            /**
+             * Together
+             * @description Whether both are one place.
+             */
+            together: boolean;
+            /**
+             * Towns
+             * @description Whether hz has its list of towns, so that it can name one.
+             */
+            towns: boolean;
+            /** @description Where the Mac is on which this workspace runs. */
+            workspace: components["schemas"]["PlaceSaid"];
+            /** @description Where you are, by the device you are on. */
+            you: components["schemas"]["PlaceSaid"];
         };
         /**
          * PlainNotes
@@ -27942,13 +28408,18 @@ export interface components {
              */
             adapter?: string | null;
             /**
+             * Choices
+             * @description While it is not ready: the trackers to choose from, none of them chosen.
+             */
+            choices?: components["schemas"]["TrackerChoice"][];
+            /**
              * Project
              * @description The project there that gets it.
              */
             project?: string | null;
             /**
              * Ready
-             * @description The preview is on and the tracker you chose takes new issues.
+             * @description It is switched on and the tracker you chose takes new issues.
              */
             ready: boolean;
             /**
@@ -27958,7 +28429,7 @@ export interface components {
             reason?: string | null;
             /**
              * Settings
-             * @description The page of Settings that puts it right, e.g. `suggest`; none if no page does.
+             * @description The page of Settings that puts it right, e.g. `suggest`; none if no page does or it is switched off. With one, the app offers Suggest a change all the same and asks who gets it.
              */
             settings?: string | null;
             /**
@@ -27966,6 +28437,11 @@ export interface components {
              * @description Who takes it, by the name people see, e.g. `Issues`.
              */
             tracker?: string | null;
+            /**
+             * Unusable
+             * @description Why the tracker chosen before can't take it, in one sentence; none if none was.
+             */
+            unusable?: string | null;
         };
         /**
          * RecipientPreview
@@ -30242,6 +30718,12 @@ export interface components {
              */
             account: string;
             /**
+             * Account Name
+             * @description Which of its accounts, by the name you gave it; empty for the connector's own.
+             * @default
+             */
+            account_name: string;
+            /**
              * Connector
              * @description Qualified name of the connector signing in.
              */
@@ -31847,6 +32329,12 @@ export interface components {
              * @description The same in plain words, as the person reads it in the list.
              */
             what: string;
+            /**
+             * With Sound
+             * @description Whether it makes a sound, as the person asked for it.
+             * @default false
+             */
+            with_sound: boolean;
         };
         /**
          * StateStatus
@@ -34169,6 +34657,22 @@ export interface components {
             writes: components["schemas"]["WrittenTopic"][];
         };
         /**
+         * TrackerChoice
+         * @description A tracker that can take suggestions, for the person to choose.
+         */
+        TrackerChoice: {
+            /**
+             * Label
+             * @description The name people see; it says so when the person's work is in it.
+             */
+            label: string;
+            /**
+             * Name
+             * @description Its name in `suggest.tracker`, e.g. `issues`.
+             */
+            name: string;
+        };
+        /**
          * TurnLevel
          * @description What a turn recorded about its level: asked, ran as, by which rule, and how the model was chosen.
          */
@@ -35765,6 +36269,33 @@ export interface components {
             os_version?: string | null;
         };
         /**
+         * WorkspaceTown
+         * @description What another program hears: the workspace's town, and nothing of the person.
+         */
+        WorkspaceTown: {
+            /**
+             * Clock
+             * @description The time zone of the workspace.
+             */
+            clock: string;
+            /**
+             * Country
+             * @description The country.
+             * @default
+             */
+            country: string;
+            /**
+             * Known
+             * @description Whether it is known and told to other programs.
+             */
+            known: boolean;
+            /**
+             * Town
+             * @description The town; empty when it is not known, or has no name here.
+             */
+            town: string;
+        };
+        /**
          * WorkspaceVersion
          * @description Version facts read on this request, with missing evidence represented as null.
          */
@@ -36384,6 +36915,11 @@ export interface components {
          */
         heinzel__modules__system__connector___models__Access: {
             /**
+             * Accounts
+             * @description The accounts it reads at once, its own first; empty when it can have only one.
+             */
+            accounts?: components["schemas"]["ConnectorAccount"][];
+            /**
              * Asks
              * @description The grants a sign-in asks for when nothing else is chosen: what holds or is needed, and what the person allowed last time.
              */
@@ -36394,6 +36930,11 @@ export interface components {
              * @default
              */
             computer: string;
+            /**
+             * Fields
+             * @description What you give to sign it in; when all of it is optional, the vendor's own page follows.
+             */
+            fields?: components["schemas"]["ConnectorField"][];
             /** @description Its sign-in running now or ended last; none. */
             flow?: components["schemas"]["SignInFlow"] | null;
             /**
@@ -38290,6 +38831,11 @@ export interface components {
              * @default false
              */
             today: boolean;
+            /**
+             * With Sound
+             * @description Whether its notifications come with a sound. Left out: as before.
+             */
+            with_sound?: boolean | null;
         };
         /** heinzel_save_own_entry_Input */
         heinzel_save_own_entry_Input: {
@@ -38390,6 +38936,11 @@ export interface components {
              * @description Where it comes: phone, here or both; empty: as before, else hz decides.
              */
             where?: ("phone" | "here" | "both") | null;
+            /**
+             * With Sound
+             * @description Whether it comes with a sound; empty: as before, else without.
+             */
+            with_sound?: boolean | null;
         };
         /** heinzel_schedule_control_Input */
         heinzel_schedule_control_Input: {
@@ -38725,6 +39276,44 @@ export interface components {
              * @default 0
              */
             version: number;
+        };
+        /** heinzel_sound_alert_right_Input */
+        heinzel_sound_alert_right_Input: {
+            /**
+             * On
+             * @description Whether it makes a sound.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Right Id
+             * @description The right, as `alert-rights` names it.
+             */
+            right_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
+        /** heinzel_sound_own_entry_Input */
+        heinzel_sound_own_entry_Input: {
+            /**
+             * Entry Id
+             * @description The entry, as `own-schedule` names it.
+             */
+            entry_id: string;
+            /**
+             * On
+             * @description Whether its notification comes with a sound.
+             * @default true
+             */
+            on: boolean;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
         };
         /** heinzel_space_restore_Input */
         heinzel_space_restore_Input: {
@@ -39310,6 +39899,11 @@ export interface components {
         /** system_connector_connect_Input */
         system_connector_connect_Input: {
             /**
+             * Account
+             * @description For another account beside its own: what you call it, such as Family; a new name adds one.
+             */
+            account?: string | null;
+            /**
              * Allow
              * @description A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what you allowed last time.
              */
@@ -39335,10 +39929,35 @@ export interface components {
         /** system_connector_disconnect_Input */
         system_connector_disconnect_Input: {
             /**
+             * Account
+             * @description One of its accounts, by the name you gave it, when it reads several; its own without.
+             */
+            account?: string | null;
+            /**
              * Name
              * @description The connector, as `hz system connector list` names it, e.g. `github`.
              */
             name: string;
+        };
+        /** system_connector_enter_Input */
+        system_connector_enter_Input: {
+            /**
+             * Account
+             * @description One of its accounts, by the name you gave it, when it reads several; its own without.
+             */
+            account?: string | null;
+            /**
+             * Name
+             * @description The connector, as `hz system connector list` names it, e.g. `github`.
+             */
+            name: string;
+            /**
+             * Values
+             * @description What you typed or chose, by the field's id.
+             */
+            values: {
+                [key: string]: string;
+            };
         };
         /** system_connector_open_Input */
         system_connector_open_Input: {
@@ -39347,6 +39966,24 @@ export interface components {
              * @description The sign-in, by the id `connect` returned.
              */
             flow: string;
+        };
+        /** system_connector_rename_Input */
+        system_connector_rename_Input: {
+            /**
+             * Account
+             * @description One of its accounts, by the name you gave it.
+             */
+            account: string;
+            /**
+             * Name
+             * @description The connector, as `hz system connector list` names it, e.g. `github`.
+             */
+            name: string;
+            /**
+             * To
+             * @description What to call it from now on.
+             */
+            to: string;
         };
         /** system_connector_store_secret_Input */
         system_connector_store_secret_Input: {
@@ -39415,6 +40052,40 @@ export interface components {
              * @description The app's bundle id.
              */
             topic?: string | null;
+        };
+        /** system_place_forget_Input */
+        system_place_forget_Input: {
+            /**
+             * Device
+             * @description Which device, or `workspace` for this Mac; this device when left out.
+             */
+            device?: string | null;
+        };
+        /** system_place_switch_Input */
+        system_place_switch_Input: {
+            /**
+             * Device
+             * @description Which device, as `show` lists it; this one when left out.
+             */
+            device?: string | null;
+            /**
+             * Jobs
+             * @description Whether jobs and alerts use its place.
+             */
+            jobs?: boolean | null;
+            /**
+             * Know
+             * @description Whether hz may know where the device is; off forgets it.
+             */
+            know?: boolean | null;
+        };
+        /** system_place_tell_others_Input */
+        system_place_tell_others_Input: {
+            /**
+             * Tell
+             * @description Whether other programs may hear the workspace's town.
+             */
+            tell: boolean;
         };
         /** system_runner_chat_propose_release_draft_share_Input */
         system_runner_chat_propose_release_draft_share_Input: {
@@ -39699,7 +40370,9 @@ export type SchemaConnectedReadOption = components['schemas']['ConnectedReadOpti
 export type SchemaConnectedReadReview = components['schemas']['ConnectedReadReview'];
 export type SchemaConnectedReadState = components['schemas']['ConnectedReadState'];
 export type SchemaConnector = components['schemas']['Connector'];
+export type SchemaConnectorAccount = components['schemas']['ConnectorAccount'];
 export type SchemaConnectorCapability = components['schemas']['ConnectorCapability'];
+export type SchemaConnectorField = components['schemas']['ConnectorField'];
 export type SchemaConnectorReport = components['schemas']['ConnectorReport'];
 export type SchemaConnectorTest = components['schemas']['ConnectorTest'];
 export type SchemaContextEntry = components['schemas']['ContextEntry'];
@@ -40001,8 +40674,12 @@ export type SchemaParticipant = components['schemas']['Participant'];
 export type SchemaPersonalArtifact = components['schemas']['PersonalArtifact'];
 export type SchemaPersonalArtifacts = components['schemas']['PersonalArtifacts'];
 export type SchemaPiece = components['schemas']['Piece'];
+export type SchemaPlace = components['schemas']['Place'];
+export type SchemaPlaceDevice = components['schemas']['PlaceDevice'];
 export type SchemaPlaceFault = components['schemas']['PlaceFault'];
 export type SchemaPlaceRefreshed = components['schemas']['PlaceRefreshed'];
+export type SchemaPlaceSaid = components['schemas']['PlaceSaid'];
+export type SchemaPlacesView = components['schemas']['PlacesView'];
 export type SchemaPlainNotes = components['schemas']['PlainNotes'];
 export type SchemaPlaybookDoc = components['schemas']['PlaybookDoc'];
 export type SchemaPlaybookList = components['schemas']['PlaybookList'];
@@ -40233,6 +40910,7 @@ export type SchemaToolUsed = components['schemas']['ToolUsed'];
 export type SchemaToolWork = components['schemas']['ToolWork'];
 export type SchemaTopicPiece = components['schemas']['TopicPiece'];
 export type SchemaTopicsOf = components['schemas']['TopicsOf'];
+export type SchemaTrackerChoice = components['schemas']['TrackerChoice'];
 export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaTurnSearches = components['schemas']['TurnSearches'];
 export type SchemaTurnStep = components['schemas']['TurnStep'];
@@ -40275,6 +40953,7 @@ export type SchemaWorkingLocation = components['schemas']['WorkingLocation'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
 export type SchemaWorkspaceInstalledVersion = components['schemas']['WorkspaceInstalledVersion'];
 export type SchemaWorkspaceMachine = components['schemas']['WorkspaceMachine'];
+export type SchemaWorkspaceTown = components['schemas']['WorkspaceTown'];
 export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];
 export type SchemaWorkspaceView = components['schemas']['WorkspaceView'];
 export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersion'];
@@ -40413,6 +41092,8 @@ export type SchemaHeinzelSkillRetireInput = components['schemas']['heinzel_skill
 export type SchemaHeinzelSkillSaveInput = components['schemas']['heinzel_skill_save_Input'];
 export type SchemaHeinzelSkillSwitchInput = components['schemas']['heinzel_skill_switch_Input'];
 export type SchemaHeinzelSkillUndoInput = components['schemas']['heinzel_skill_undo_Input'];
+export type SchemaHeinzelSoundAlertRightInput = components['schemas']['heinzel_sound_alert_right_Input'];
+export type SchemaHeinzelSoundOwnEntryInput = components['schemas']['heinzel_sound_own_entry_Input'];
 export type SchemaHeinzelSpaceRestoreInput = components['schemas']['heinzel_space_restore_Input'];
 export type SchemaHeinzelStopChatTurnInput = components['schemas']['heinzel_stop_chat_turn_Input'];
 export type SchemaHeinzelStopDeviceReadingsInput = components['schemas']['heinzel_stop_device_readings_Input'];
@@ -40455,9 +41136,14 @@ export type SchemaSystemClaudeEnableInput = components['schemas']['system_claude
 export type SchemaSystemConnectorCancelInput = components['schemas']['system_connector_cancel_Input'];
 export type SchemaSystemConnectorConnectInput = components['schemas']['system_connector_connect_Input'];
 export type SchemaSystemConnectorDisconnectInput = components['schemas']['system_connector_disconnect_Input'];
+export type SchemaSystemConnectorEnterInput = components['schemas']['system_connector_enter_Input'];
 export type SchemaSystemConnectorOpenInput = components['schemas']['system_connector_open_Input'];
+export type SchemaSystemConnectorRenameInput = components['schemas']['system_connector_rename_Input'];
 export type SchemaSystemConnectorStoreSecretInput = components['schemas']['system_connector_store_secret_Input'];
 export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_notify_push_register_Input'];
+export type SchemaSystemPlaceForgetInput = components['schemas']['system_place_forget_Input'];
+export type SchemaSystemPlaceSwitchInput = components['schemas']['system_place_switch_Input'];
+export type SchemaSystemPlaceTellOthersInput = components['schemas']['system_place_tell_others_Input'];
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
 export type SchemaSystemStatePushInput = components['schemas']['system_state_push_Input'];
 export type SchemaSystemStateResetInput = components['schemas']['system_state_reset_Input'];
@@ -48000,6 +48686,72 @@ export interface operations {
             };
         };
     };
+    heinzel_sound_alert_right: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_sound_alert_right_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_sound_own_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_sound_own_entry_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnTimes"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     heinzel_space_changes: {
         parameters: {
             query?: {
@@ -50862,6 +51614,8 @@ export interface operations {
                 name: string;
                 /** @description Ask the vendor too: confirms the account and which grants hold. */
                 live?: boolean;
+                /** @description One of its accounts, by the name you gave it, when it reads several; its own without. */
+                account?: string | null;
             };
             header?: never;
             path?: never;
@@ -50988,6 +51742,39 @@ export interface operations {
             };
         };
     };
+    system_connector_enter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_connector_enter_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["heinzel__modules__system__connector___models__Access"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_connector_flow: {
         parameters: {
             query: {
@@ -51060,6 +51847,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignInFlow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_connector_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_connector_rename_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["heinzel__modules__system__connector___models__Access"];
                 };
             };
             /** @description Validation Error */
@@ -51913,6 +52733,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tested"];
+                };
+            };
+        };
+    };
+    system_place_forget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_place_forget_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_place_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacesView"];
+                };
+            };
+        };
+    };
+    system_place_switch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_place_switch_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_place_tell_others: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_place_tell_others_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_place_town: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceTown"];
                 };
             };
         };

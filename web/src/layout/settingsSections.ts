@@ -45,6 +45,7 @@ const BRANDS: Record<string, string> = {
   github: "GitHub",
   gitlab: "GitLab",
   hz: "hz",
+  imap: "Mailbox", // what it is to a person; the server's language is not
 };
 /** Words written in capitals wherever they appear in a name: `ai access` → `AI access`, never `Ai access`. */
 const ACRONYMS: Record<string, string> = {
@@ -130,6 +131,9 @@ export const NIGHT_SETTINGS = ["heinzel.dreaming"];
 /** How Heinzels come to skills: it stands with the Heinzels, not with the contracts. */
 export const SKILL_SETTINGS = ["heinzel.learn_skills"];
 
+/** Settings of hz itself that belong to a section elsewhere: each stands first in that one. */
+export const STANDS_IN: Record<string, string> = { "hz.attention_countdown": "org.countdown" };
+
 export const PAGES: Page[] = [
   {
     id: "appearance",
@@ -212,8 +216,8 @@ export const PAGES: Page[] = [
     title: "You",
     icon: UserRound,
     heading: "organisation",
-    owns: ["org", "report"],
-    keywords: "handle role profile",
+    owns: ["org", "report", "system.place", ...Object.keys(STANDS_IN)],
+    keywords: "handle role profile place town location calendar meeting countdown join on my way running late",
   },
   {
     id: "team",
@@ -300,8 +304,8 @@ export const PAGES: Page[] = [
     title: "System",
     icon: Cpu,
     heading: "computer",
-    owns: ["system", "suggest"],
-    keywords: "directory",
+    owns: ["system", "suggest", "hz.point_at_it"],
+    keywords: "directory suggest a change wish bug idea feedback point tracker issues",
   },
 ];
 

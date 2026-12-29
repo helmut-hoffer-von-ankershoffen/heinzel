@@ -126,6 +126,9 @@ export const jobs = {
   "jobs.setup.first": "This command is asked before each run. If it says no, the run is left out:",
   "jobs.setup.none": "Nothing",
   "jobs.setup.change": "To change this, tell {name} in the chat. It counts once you press yes.",
+  "jobs.other.with_sound": "Sound",
+  "jobs.other.with_sound.yes": "Its notifications come with a sound",
+  "jobs.other.with_sound.no": "Its notifications come without a sound",
   "jobs.other.today": "Report",
   "jobs.other.today.yes": "On your Today page and in its chat",
   "jobs.other.today.no": "In its chat only",
@@ -207,7 +210,7 @@ export const jobs = {
   "jobs.folder.closed":
     "Closed to it: your other folders, your apps, your other passwords and keys, and background services",
   "jobs.folder.leaves":
-    "Told to leave to you: any spending, every message, deleting for good outside the folder. hz does not check what a program does in the folder or sends to a web server",
+    "Told to leave to you: any spending, every message, deleting for good outside the folder. hz does not check what a program does in the folder or what goes from it to a web server",
   "jobs.folder.later":
     "What it leaves there, such as a script or a git hook, runs with all your rights when you or a program start it later",
   "jobs.folder.copy": "Each run works in a fresh copy of the folder, without internet or your sign-ins",

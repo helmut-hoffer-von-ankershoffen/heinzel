@@ -24,6 +24,7 @@ const washing = (more: Partial<OwnTime> = {}): OwnTime => ({
   by_person: false,
   after_reading: false,
   standing: false,
+  with_sound: false,
   ...more,
 });
 
@@ -104,6 +105,34 @@ it("pauses an entry and lets it go on, and says who alone can do that", async ()
     session_id: pip,
     entry_id: "own-washing",
   });
+});
+
+it("lets a reminder come with a sound, and takes that back; without a notification there is nothing to choose", async () => {
+  const night = washing({
+    entry_id: "own-hz-dream",
+    line: "Dreams, every day at 03:10",
+    standing: true,
+    with_sound: null,
+  });
+  let now = [washing({ with_sound: true }), night];
+  const answer = () => ({ session_id: pip, entries: now, today: 2, a_day: 48, last_run: "", works: false });
+  const { calls } = show({
+    ...hz(),
+    "/api/heinzel/own-schedule": answer,
+    "/api/heinzel/sound-own-entry": async (request: Request) => {
+      const { on } = (await request.clone().json()) as { on: boolean };
+      now = [washing({ with_sound: on }), night];
+      return answer();
+    },
+  });
+  await userEvent.click(await screen.findByText(LINE));
+  const loud = screen.getByRole("switch", { name: "Tell me with a sound" }); // one, so none at the night's work
+  expect(loud).toBeChecked();
+  await userEvent.click(loud);
+  await waitFor(() => expect(loud).not.toBeChecked());
+  await userEvent.click(loud);
+  await waitFor(() => expect(loud).toBeChecked());
+  expect(calls.filter(({ url }) => url.includes("sound-own-entry"))).toHaveLength(2);
 });
 
 it("removes an entry after one question, and the keyboard goes on at the heading", async () => {

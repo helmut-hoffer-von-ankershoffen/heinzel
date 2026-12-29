@@ -32,6 +32,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._task_times",
     "heinzel.modules.heinzel._undo_button",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import contextlib
@@ -97,6 +98,7 @@ from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
 from heinzel.modules.heinzel._undo_button import UndoButtons
+from heinzel.modules.heinzel._with_sound import hearable, refuse_unheard
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -486,7 +488,7 @@ class CrewTools(NoteTools):
             {"job_id": job_id_for(str(said["title"])), "when": when, **about_a_job(said, None)}
             | ({} if "tell" in said else {"tell": "every-time"})
         )
-        job = timeless(job)
+        job = timeless(hearable(job))
         if job.job_id in now.jobs:
             msg = f"It has a job called “{job.title}” already: change that one, or give this one another title"
             raise HeinzelError(msg)
@@ -507,6 +509,7 @@ class CrewTools(NoteTools):
             if WHEN & set(about_job):
                 fields["when"] = times.when(job.job.when).model_dump()
             fields = freed(job.job, fields)
+            refuse_unheard(job.job, fields)
             HeinzelJob.model_validate(job.job.model_dump() | fields)
             found[job.job.job_id] = (fields, paused)
         return found

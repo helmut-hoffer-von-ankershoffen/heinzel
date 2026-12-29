@@ -50,7 +50,9 @@ Chosen option: **a job made from a plan and run beside the old one**, because a 
 A run has commands in the shared folder, public pages, a notice, and a missed time made up for once after sleep. It ends
 after 5 minutes. Its memory is a file in the shared folder, or its last report where it only opened pages. It has no web
 search, also where a chat has one, no other folder, no internet for a command, and no alert over other windows (ADR
-0245). Once it has read mail or a calendar, it opens no page and asks no place, and the next run hears nothing of that;
+0245).
+
+Once it has read mail or a calendar, it opens no page and asks no place, and the next run hears nothing of that;
 the plan says both. Nobody watches a run, so ADR 0224 keeps folder and internet closed, and this ADR changes nothing
 there.
 

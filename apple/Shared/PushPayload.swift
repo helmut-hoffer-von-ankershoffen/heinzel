@@ -51,6 +51,7 @@ enum PushPayload: Equatable {
         let terms: String?
         let ids: [String]?
         let countdown: PushCountdown?
+        let sound: Bool?
     }
 
     static func decode(_ data: Data, now: Date = Date()) throws -> PushPayload {
@@ -71,7 +72,7 @@ enum PushPayload: Equatable {
                 heinzel: wire.heinzel.map { String($0.prefix(100)) }, actions: actions,
                 grant: PushGrant(grant: wire.grant, digest: wire.digest, direct: wire.direct, terms: wire.terms,
                                  actions: actions),
-                countdown: wire.countdown.flatMap { $0.valid ? $0 : nil }
+                countdown: wire.countdown.flatMap { $0.valid ? $0 : nil }, withSound: wire.sound == true
             ))
         case "clear":
             let ids = (wire.ids ?? []).filter(PushNotice.validID)
@@ -175,6 +176,8 @@ struct PushNotice: Equatable {
     let actions: [PushAction]
     var grant: PushGrant? = nil
     var countdown: PushCountdown? = nil
+    /// Its person asked for a sound with it (ADR 0043); the relay's push has none.
+    var withSound = false
 
     static func validID(_ id: String) -> Bool {
         !id.isEmpty && id.utf8.count <= 64 && id.unicodeScalars.allSatisfy {

@@ -35,6 +35,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`system.expert`](#systemexpert) | Expert mode: list every command, or just the everyday ones. |
 | [`system.layer`](#systemlayer) | Show the layer plugins installed and the stack you are in, general to specific. |
 | [`system.notify`](#systemnotify) | Pop up what deserves your attention: in the web app while it is open, else natively. |
+| [`system.place`](#systemplace) | Where you are and where this workspace runs, for the weather, the time and your Heinzels. |
 | [`system.plugin`](#systemplugin) | Find, add, remove, enable, disable, list and scaffold plugins. |
 | [`system.plugin.docs`](#systemplugindocs) | Document installed plugins: what each brings, as a model and as Markdown pages. |
 | [`system.prerequisite`](#systemprerequisite) | Inspect and prepare the external tools modules need. |
@@ -81,6 +82,7 @@ Pick how hz reaches AI: Claude Code, your company's gateway, or an option a plug
 | Run one cheap live check of an AI access option and keep the result; this may cost a little. | `hz ai access test` | — | — | `POST /api/ai/access/test` | yes | expert |
 | Sign in to ChatGPT in your browser, so the `chatgpt` option uses your plan instead of an API key. | `hz ai access login` | — | — | — | yes | expert |
 | Whether a Model API key is stored in your keychain; never shows it. | `hz ai access key` | — | — | `GET /api/ai/access/key` |  | expert |
+| Where the key of a plugin's option is kept, for the Mac app that hands it to your other Macs. | `hz ai access key-place` | — | — | — |  | expert |
 | Keep the Model API key you typed in your keychain, replacing any before; it is never shown again. | — | — | — | `POST /api/ai/access/set-key` | yes |  |
 | Remove the Model API key from your keychain. | — | — | — | `POST /api/ai/access/remove-key` | yes |  |
 | Give a plugin's option the key you typed; it is kept in your keychain and never shown again. | — | — | — | `POST /api/ai/access/set-plugin-key` | yes |  |
@@ -183,6 +185,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show what changed about a Heinzel and its jobs: when, who did it, why, before and after. | `hz heinzel changes` | — | — | `GET /api/heinzel/changes` |  |  |
 | Take one change back; the old words, times or look count again at once. | `hz heinzel undo-change` | — | — | `POST /api/heinzel/undo-change` | yes |  |
 | Press the Undo button under an answer; refused when it says something else by now. | `hz heinzel undo-offered` | — | — | `POST /api/heinzel/undo-offered` | yes |  |
+| Let one entry of a Heinzel's own schedule tell you with a sound, or without one again. | `hz heinzel sound-own-entry` | — | — | `POST /api/heinzel/sound-own-entry` | yes |  |
 | Show when a Heinzel wakes itself and with which words, each in one line. | `hz heinzel own-schedule` | `heinzel_own_schedule` | — | `GET /api/heinzel/own-schedule` |  |  |
 | Wake a Heinzel at times with your words, or write an entry of its schedule anew; it counts at once. | `hz heinzel save-own-entry` | — | — | `POST /api/heinzel/save-own-entry` | yes |  |
 | Pause one entry of a Heinzel's own schedule; it can't start that again itself. | `hz heinzel pause-own-entry` | — | — | `POST /api/heinzel/pause-own-entry` | yes |  |
@@ -193,6 +196,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take alerts off your screen, or put them off for ten minutes. | `hz heinzel answer-alerts` | — | — | `POST /api/heinzel/answer-alerts` | yes |  |
 | Show what a Heinzel may alert you to. | `hz heinzel alert-rights` | — | — | `GET /api/heinzel/alert-rights` |  |  |
 | Take back that a Heinzel may alert you to something; what is on the screen for it goes, too. | `hz heinzel end-alert-right` | — | — | `POST /api/heinzel/end-alert-right` | yes |  |
+| Let what a Heinzel alerts you to make a sound, or none again. | `hz heinzel sound-alert-right` | — | — | `POST /api/heinzel/sound-alert-right` | yes |  |
 | List what your Heinzels made for you, such as widgets on Today, with what each shows now. | `hz heinzel artifacts` | — | — | `GET /api/heinzel/artifacts` |  |  |
 | Show what one widget of a Heinzel says now; hz reads it, and the Heinzel hears nothing of it. | `hz heinzel artifact-value` | — | — | `GET /api/heinzel/artifact-value` |  |  |
 | Move, resize, rename or hide something a Heinzel made for you. | `hz heinzel change-artifact` | — | — | `POST /api/heinzel/change-artifact` | yes |  |
@@ -584,8 +588,10 @@ Show whether each connector is signed in and serves something, and test one live
 | Show where a sign-in started here is: waiting for your consent, or how it ended. | `hz system connector flow` | — | — | `GET /api/system/connector/flow` |  | expert |
 | Stop a sign-in that is waiting for consent; nothing changes in your account. | `hz system connector cancel` | — | — | `POST /api/system/connector/cancel` | yes | expert |
 | Open a sign-in's consent page in the browser of the machine hz runs on, where the vendor returns to. | `hz system connector open` | — | — | `POST /api/system/connector/open` | yes | expert |
-| Sign a connector's tool out through its own command; reading and writing through it stop. | `hz system connector disconnect` | — | — | `POST /api/system/connector/disconnect` | yes | expert |
+| Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop. | `hz system connector disconnect` | — | — | `POST /api/system/connector/disconnect` | yes | expert |
+| Give one of a connector's accounts another name, such as Family. | `hz system connector rename` | — | — | `POST /api/system/connector/rename` | yes | expert |
 | Keep a secret you copied from the vendor in your keychain; it is never shown again. | — | — | — | `POST /api/system/connector/store-secret` | yes |  |
+| Sign a connector in with what you typed or chose, such as an app password; it is never shown again. | — | — | — | `POST /api/system/connector/enter` | yes |  |
 
 ## `system.credential`
 
@@ -687,6 +693,20 @@ Pop up what deserves your attention: in the web app while it is open, else nativ
 Settings: [`[system.notify]`](CONFIGURATION.md#systemnotify).
 
 Health checks: reported by `hz system doctor`.
+
+## `system.place`
+
+Where you are and where this workspace runs, for the weather, the time and your Heinzels.
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| Show where you are and where this workspace runs, with the clock of each. | `hz system place show` | — | — | `GET /api/system/place/show` |  |  |
+| Tell the town and the time zone this workspace runs in; never where its person is. | `hz system place town` | `system_place_town` | `GET /system/place/town` | `GET /api/system/place/town` |  | expert |
+| Change whether hz knows where a device is, and whether your jobs and alerts use it. | `hz system place switch` | — | — | `POST /api/system/place/switch` | yes |  |
+| Forget the place of a device, or of the workspace, at once. | `hz system place forget` | — | — | `POST /api/system/place/forget` | yes |  |
+| Change whether other programs, such as an agent over MCP, may hear the workspace's town. | `hz system place tell-others` | — | — | `POST /api/system/place/tell-others` | yes |  |
+
+Settings: [`[system.place]`](CONFIGURATION.md#systemplace).
 
 ## `system.plugin`
 

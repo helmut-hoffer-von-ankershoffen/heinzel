@@ -4,12 +4,16 @@ import { ChevronLeft, ChevronRight, LoaderCircle } from "lucide-react";
 import { type RefObject, useState } from "react";
 import { keys } from "@/api/keys";
 import { PaneAction } from "@/components/PaneActions";
+import { OF_A_FILE, Prose } from "@/components/Prose";
 import { t } from "@/i18n";
 import { Sheet } from "./Sheet";
 import { viewThing } from "./server";
 import { about } from "./size";
 import { pictureOf } from "./things";
 import type { Thing } from "./types";
+
+/** The head of a Markdown file, its facts between two lines of dashes, as the code it is: else they run together. */
+const withHead = (text: string) => text.replace(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?=\r?\n|$)/, "~~~~yaml\n$1\n~~~~\n");
 
 export default function BigView({
   sessionId,
@@ -46,6 +50,10 @@ export default function BigView({
             height={height ?? undefined}
             className="h-auto max-h-[calc(var(--hz-viewport-height,100dvh)-9rem)] w-auto max-w-full rounded-lg object-contain"
           />
+        ) : view.data?.text && /\.(?:md|markdown)$/i.test(thing.name) ? (
+          <Prose state="cut" drawn={OF_A_FILE} className="w-full self-start p-2">
+            {withHead(view.data.text)}
+          </Prose>
         ) : view.data?.text ? (
           <pre className="w-full self-start whitespace-pre-wrap break-words p-2 font-sans">{view.data.text}</pre>
         ) : view.isPending ? (

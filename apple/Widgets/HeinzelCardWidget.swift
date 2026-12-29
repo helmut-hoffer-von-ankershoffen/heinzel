@@ -72,7 +72,8 @@ struct HeinzelCardProvider: AppIntentTimelineProvider {
         guard let store = HeinzelCardStore.current(), store.folder == before.folder else { return HeinzelCardPlan(message: .open, now: now) }
         switch outcome {
         case .current(let card)?:
-            return HeinzelCardPlan(card: card, seen: now, pressed: store.pressed(card.id, now: now), asked: true, mayRefresh: true, now: now)
+            return HeinzelCardPlan(card: card, seen: now, pressed: store.pressed(card.id, now: now), asked: true, mayRefresh: true,
+                                   openBy: openBy(store), now: now)
         case .gone?: return HeinzelCardPlan(message: .gone, now: now)
         case .empty?: return HeinzelCardPlan(message: .empty, now: now)
         case .refused?: return HeinzelCardPlan(message: .open, now: now)
@@ -85,7 +86,7 @@ struct HeinzelCardProvider: AppIntentTimelineProvider {
             let mayRefresh = outcome != nil
             #endif
             return HeinzelCardPlan(card: kept.card, seen: kept.kept.seen, pressed: store.pressed(kept.card.id, now: now),
-                                   asked: false, mayRefresh: mayRefresh, now: now)
+                                   asked: false, mayRefresh: mayRefresh, openBy: openBy(store), now: now)
         }
         #if os(macOS)
         // The app laid down a list, and this one is not in it.
@@ -105,6 +106,15 @@ struct HeinzelCardProvider: AppIntentTimelineProvider {
         case .unfit?: return .unfit
         default: return .unreachable
         }
+    }
+
+    /// A Mac's widget shows what the running app laid down, so nobody has to open it for that.
+    private func openBy(_ store: HeinzelCardStore) -> Date? {
+        #if os(macOS)
+        nil
+        #else
+        store.renewal?.openBy
+        #endif
     }
 
     private func entry(_ planned: (at: Date, shown: HeinzelCardShown), store: HeinzelCardStore?, family: WidgetFamily) -> HeinzelCardEntry {

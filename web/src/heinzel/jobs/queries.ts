@@ -106,7 +106,7 @@ export type Seen = { current: Pick<JobView, "job" | "saved"> };
 
 /** What it runs on is said only when somebody chose it: without a word of it hz leaves that as it is. */
 async function putJob(sessionId: string, job: HeinzelJob, saw = 0, chose = false): Promise<HeinzelJobs> {
-  const { job_id, title, task, when, tell, today, thinking, runs_on, skill } = job;
+  const { job_id, title, task, when, tell, today, with_sound, thinking, runs_on, skill } = job;
   const { times, days, every_minutes, first, last, of_month, not_after } = when;
   const often = every_minutes === null ? { at: times } : { every_minutes };
   const body = {
@@ -116,6 +116,7 @@ async function putJob(sessionId: string, job: HeinzelJob, saw = 0, chose = false
     task,
     tell,
     today,
+    with_sound,
     thinking,
     skill: skill ?? "",
     days,

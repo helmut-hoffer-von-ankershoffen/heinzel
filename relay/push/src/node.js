@@ -144,7 +144,7 @@ export function clientAddress(incoming, trustProxy) {
 }
 
 /** The HTTP server: each request becomes a Web Request for `handle`; nothing it receives can end the process. */
-export function relayServer({ store, apns, now = () => Math.floor(Date.now() / 1000), topic, trustProxy = false }) {
+export function relayServer({ store, apns, now = () => Math.floor(Date.now() / 1000), topic, widgets = false, trustProxy = false }) {
   const send = async (outgoing, answer) => {
     outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
     outgoing.end(Buffer.from(await answer.arrayBuffer()));
@@ -169,7 +169,7 @@ export function relayServer({ store, apns, now = () => Math.floor(Date.now() / 1
         headers,
         body: ["GET", "HEAD"].includes(incoming.method) ? undefined : Buffer.concat(chunks),
       });
-      await send(outgoing, await handle(request, { store, now, apns, topic, client: clientAddress(incoming, trustProxy) }));
+      await send(outgoing, await handle(request, { store, now, apns, topic, widgets, client: clientAddress(incoming, trustProxy) }));
     } catch {
       if (!outgoing.headersSent) await send(outgoing, internalError()).catch(() => outgoing.destroy());
       else outgoing.destroy();
@@ -184,7 +184,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     http2Fetcher(),
   );
   const store = new FileStore(env.RELAY_STATE ?? "/data/relay.json");
-  relayServer({ store, apns, topic: env.APNS_TOPIC, trustProxy: env.TRUST_PROXY === "1" }).listen(
-    Number(env.PORT ?? 8080),
-  );
+  relayServer({
+    store,
+    apns,
+    topic: env.APNS_TOPIC,
+    widgets: env.WIDGET_PUSHES === "1",
+    trustProxy: env.TRUST_PROXY === "1",
+  }).listen(Number(env.PORT ?? 8080));
 }

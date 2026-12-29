@@ -466,6 +466,8 @@ private struct PhoneCountdownHost: ViewModifier {
 
 extension Notification.Name {
     static let showHeinzelConnection = Notification.Name("showHeinzelConnection")
+    /// This device may be somewhere else than before: the page in the window tells its workspace.
+    static let heinzelPlaceChanged = Notification.Name("heinzelPlaceChanged")
 }
 
 #if os(macOS)
@@ -538,7 +540,7 @@ private struct MacWorkspaceHost: NSViewRepresentable {
 
 /// The Mac countdown's connection to the selected workspace's hz.
 ///
-/// The feature `attention_countdown` gates it: without a credential hz answers 404 while it is off and 401 while it is
+/// The setting `attention_countdown` switches it: without a credential hz answers 404 while it is off and 401 while it is
 /// on, and nothing is issued or shown while it is off. The credential lives in memory only.
 @MainActor
 private final class MacCountdown {
@@ -685,6 +687,26 @@ private enum MacAlerts {
 private enum MacAppStartup {
     private static var wired = false
     private static var windowWired = false
+    private static var keyKeeper: Task<Void, Never>?
+
+    /// An AI's key on all of the person's Macs (ADR 0212). A key that was taken back on another Mac leaves this one also
+    /// when nobody sits at it: the app looks once it reached hz, when it comes to the front, and every five minutes.
+    private static func shareKeys(_ service: LocalService) {
+        guard let cloud = SharedKeyCloud.current(Bundle.main.infoDictionary), let machine = SharedKeys.Machine.this else { return }
+        let keys = SharedKeys(store: cloud, login: SharedKeyLoginKeychain(), machine: machine) { [weak service] arguments, input in
+            await service?.command(arguments, input: input)
+        }
+        Navigation.sharedKeys = (keys, { [weak service] in service?.isLocal($0) == true })
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in if service.localSession != nil { await keys.settle() } }
+        }
+        keyKeeper = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: service.localSession == nil ? .seconds(15) : .seconds(300))
+                if service.localSession != nil { await keys.settle() }
+            }
+        }
+    }
 
     static func run(menu: MacStatusMenu, service: LocalService, openWorkspace: (@MainActor () -> Void)? = nil,
                     openQuickChat: (@MainActor () -> Void)? = nil) {
@@ -715,6 +737,7 @@ private enum MacAppStartup {
                 Task { await menu.countdown.run(act, id: id, rev: rev); page.send(["refresh": "meetings"]) }
             }
             Navigation.attentionAct = { act, id, rev in Task { await menu.countdown.run(act, id: id, rev: rev) } }
+            shareKeys(service)
         }
         if let openWorkspace, !windowWired {
             windowWired = true
@@ -1287,7 +1310,7 @@ private struct WorkspaceCommands: Commands {
                 command("Restart Background Service…", .daemon)
             }
             Divider()
-            // The page points and sends it to the person's own tracker; where none takes it, the public issues do.
+            // The page asks who gets it, then points; where that is switched off or no page answers, the public issues.
             Button("Suggest a Change…") {
                 WorkspaceMenuRequest.send(.suggest) { open(repository + "/issues/new") }
             }
@@ -1518,6 +1541,7 @@ struct ConnectionView: View {
     #if os(macOS)
     @State private var connectionMenuIntent = MacConnectionIntent()
     @State private var follower = AppFollower()
+    @State private var place = WorkspacePlace(.shared)
 
     private var menuState: MacMenuState {
         MacMenuState(hasEndpoint: endpoint != nil, choosingWorkspace: choosingWorkspace,
@@ -2203,6 +2227,7 @@ struct ConnectionView: View {
             service.onRecovered = { restoreLocalSession($0) }
             service.setForeground(NSApp.isActive)
             followHz()
+            knowThePlace()
             statusMenu.prepareQuickChat = { prepareQuickChat() }
             statusMenu.refreshWorkspaces = {
                 refreshSyncedWorkspaces()
@@ -2240,6 +2265,7 @@ struct ConnectionView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             service.setSleeping(false)
             follower.setSleeping(false)
+            WhereIAm.shared.again()
         }
         .onDisappear {
             service.setForeground(false)
@@ -2801,6 +2827,8 @@ struct ConnectionView: View {
                 ? workspaceName(endpoint.origin) : nil
         }, severalWorkspaces: {
             directoryMerge(recentWorkspaces).rows.count > 1
+        }, isOwnWorkspace: {
+            availableCloudWorkspaces.contains { Endpoint($0.address)?.origin == endpoint.origin }
         }, machineWorkspaces: {
             guard self.endpoint == endpoint, confirmedOrigin == endpoint.origin, loadRevision == revision else { return [] }
             return machines(shownAt: endpoint)
@@ -4524,6 +4552,21 @@ struct ConnectionView: View {
         returnAfterLocalRecovery = false
     }
 
+    /// The page in the window tells its workspace where its person is; this Mac's own hz hears from the app where the
+    /// Mac is, whichever workspace is in the window (ADR 0251).
+    private func knowThePlace() {
+        let mine = WhereIAm.shared
+        mine.isOffered = service.knowsPlace
+        mine.inFront = { NSApp.isActive }
+        mine.onNew = {
+            NotificationCenter.default.post(name: .heinzelPlaceChanged, object: nil)
+            Task { await place.say() }
+        }
+        mine.onSwitch = { Task { await place.say() } }
+        place.tell = { await service.tellPlace($0, device: mine.headers(for: Endpoint.thisMac, touched: false)) }
+        place.start()
+    }
+
     /// While another computer is in the window, no page of this Mac's hz asks for the app's update: the app does.
     private func followHz() {
         follower.asks = { service.asksForItself }
@@ -5530,11 +5573,14 @@ extension LocalService {
     }
 
     /// Before the first attach: offer hz this app's bridge for the person's Chrome cookie import, which this app alone
-    /// does (ADR 0189), and take out what an import left behind that nobody acknowledged before the app ended.
+    /// does (ADR 0189), and one for the tabs of agents (ADR 0162), and take out what an import left behind that nobody acknowledged before the app ended.
     func applicationWillFinishLaunching(_ notification: Notification) {
         let bridge = ChromeCookieBridge(store: { IntegratedBrowser.guestStore() })
         let socket = bridge.socket
         browserBridge = ({ socket.offer() }, { socket.connect(origin: $0) }, { socket.isOpen })
+        let taker = BrowserAgentTaker()
+        let agents = ChromeCookieSocket(place: "tabs", taker: { taker })
+        agentsBridge = ({ agents.offer() }, { agents.connect(origin: $0) }, { agents.isOpen })
         bridge.recoverAtLaunch()
         AreaScreenshot.clear()
     }

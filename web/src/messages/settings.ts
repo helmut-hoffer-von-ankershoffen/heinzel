@@ -1,5 +1,33 @@
 // Messages of the settings area; assembled in ../i18n.ts (ADR 0039).
 export const settings = {
+  "places.you": "Where you are",
+  "places.know": "Know where I am",
+  "places.why":
+    "Your Heinzel uses your town for the weather and answers about “here”. It goes to the workspace you are connected to and, with your questions, to the company of its AI. Only the newest place is kept.",
+  "place.jobs": "Use it for my jobs and alerts",
+  "places.jobsWhy":
+    "Jobs and alerts go by the place of the device you used last, of those with this switch on. Their times are on the clock of the device you used last, also with the switch off.",
+  "places.use": "Use where I am",
+  "places.allow": "Open the system's settings",
+  "places.forget": "Forget",
+  "places.deniedApp": "Location is off for Heinzelmännchen on this device.",
+  "places.deniedBrowser": "This browser doesn't let this page know where you are. Allow it in the browser's settings.",
+  "places.insecure": "This address is not secure, so the browser gives no place.",
+  "places.unknown": "This device can't tell where it is.",
+  "places.updateApp": "Update the app so that it can say where you are.",
+  "places.others": "Other devices",
+  "places.used": "last used {when}",
+  "places.neverUsed": "not used yet",
+  "places.workspace": "Where the workspace is",
+  "places.together": "The same place as you.",
+  "places.everybody": "Everybody who writes here can learn it, and towns in answers.",
+  "places.clockAhead": "These times are on the workspace's clock, {much} ahead of yours.",
+  "places.clockBehind": "These times are on the workspace's clock, {much} behind yours.",
+  "places.hours": "{count} h",
+  "places.minutes": "{count} min",
+  "places.tellOthers": "Tell other programs the workspace's town",
+  "places.tellOthersWhy":
+    "Agents over MCP may ask for it. A MacBook's measured place is never told, for it is where its person is.",
   "webServer.title": "Web server",
   "webServer.description": "Restart the web server connected to this window, using the same profile and address.",
   "webServer.restart": "Restart web server",
@@ -209,10 +237,62 @@ export const settings = {
     "At a limit they say so and ask for nothing more until next month, or until you raise it here. No other AI takes over.",
   "aiAccess.setup.monthCounted":
     "Counted on this computer. Another one with the same key counts for itself. A test isn't counted, nor is a contract file, which has its own limit for each run.",
+  "aiAccess.setup.fixedLimit":
+    "An amount you can't change here is set in a variable, or in the file HZ_CONFIG names. Change it there.",
+  "aiAccess.setup.otherLimits": "These are the limits in force: something else has set them.",
+  "aiAccess.setup.otherLimitsNoKey":
+    "These are the limits in force: something else has set them. The key isn't kept yet; press again if they are right.",
   "aiAccess.setup.monthWrong": "Give an amount above zero, such as 20.",
   "aiAccess.setup.keyStored": "A key is kept; type a new one to replace it",
   "aiAccess.setup.keyKept": "A key is kept in your keychain.",
   "aiAccess.setup.removeKey": "Remove the kept key",
+  "sharedKey.switch": "Use it on my other Macs too",
+  "sharedKey.macosAsks":
+    "macOS then asks once for this Mac's login password: hz put the key in your keychain, and the app has to ask before it reads it. If you say no, nothing changes.",
+  "sharedKey.needsApp": "To use it on your other Macs too, open Settings, AI in the Heinzelmännchen app on this Mac.",
+  "sharedKey.offer": "{title} key from {from}, shared {day}.",
+  "sharedKey.newer": "A newer {title} key from {from}, shared {day}.",
+  "sharedKey.limits":
+    "At most {all} a month for all Heinzels on this Mac, {each} for each, {answer} an answer and {day} a day for a Heinzel's jobs. Set up shows and changes them.",
+  "sharedKey.take": "Use it here",
+  "sharedKey.taking": "Taking it…",
+  "sharedKey.sum": "Each Mac counts for itself: with {each} on each of {macs} Macs, up to {sum} a month together.",
+  "sharedKey.mac": "{name}: {state}",
+  "sharedKey.macHere": "{name}, this Mac: {state}",
+  "sharedKey.state.uses": "uses this key since {day}, {time}",
+  "sharedKey.state.older": "still uses the key before this one, since {day}, {time}",
+  "sharedKey.state.waits": "still has the key; you took it back {day}, {time}",
+  "sharedKey.state.gone": "removed {day}, {time}",
+  "sharedKey.state.own": "has a key of its own since {day}, {time}",
+  "sharedKey.through":
+    "It travels through iCloud Keychain, which has to be on for each Mac: System Settings, your name, iCloud, Passwords.",
+  "sharedKey.waiting":
+    "Not removed everywhere yet: a Mac removes its copy when the Heinzelmännchen app there next looks, a few minutes after it is on and online.",
+  "sharedKey.left": "Every Mac in this list has removed its copy.",
+  "sharedKey.typedThere":
+    "Two kinds of Mac keep the key and are not in this list: one where you typed it without sharing it, and one that was set up from another Mac.",
+  "sharedKey.issuer": "the company it came from",
+  "sharedKey.back": "Take it back from my other Macs",
+  "sharedKey.backText":
+    "This Mac keeps the key. Each other Mac removes its copy when its app next looks, also the one where you first typed it. To stop it at once, delete the key at {who} too.",
+  "sharedKey.removeText":
+    "Your other Macs may use this key too. To stop it everywhere at once, delete the key at {who} too.",
+  "sharedKey.here": "Remove only here",
+  "sharedKey.everywhere": "Remove on all my Macs",
+  "sharedKey.cancel": "Cancel",
+  "sharedKey.keptHereOnly": "The key is kept on this Mac, but not shared. {why}",
+  "sharedKey.no.build": "This Mac app can't use iCloud Keychain, so the key stays on this Mac.",
+  "sharedKey.no.cloud":
+    "iCloud Keychain didn't answer. Look whether it is on: System Settings, your name, iCloud, Passwords.",
+  "sharedKey.no.refused": "macOS didn't give the app the key. Nothing changed.",
+  "sharedKey.no.keychain": "macOS didn't say whether the key is in this Mac's keychain. Look again in a minute.",
+  "sharedKey.no.type": "Type the key here once more to share it.",
+  "sharedKey.no.elsewhere":
+    "hz keeps this Mac's keys outside your login keychain, so none can go to your other Macs or come from them.",
+  "sharedKey.no.arriving": "The key itself is still on its way through iCloud. Try again in a minute.",
+  "sharedKey.no.ended": "That key was taken back or replaced. Nothing changed.",
+  "sharedKey.no.hz": "hz on this Mac didn't take or remove the key. Doctor says more.",
+  "sharedKey.no.press": "Please press once more.",
   "aiAccess.client.confirm": "{needs}? hz installs it, then restarts to load it.",
   "aiAccess.client.why": "It is an optional part of hz itself, not a plugin. Your open page stays in place.",
   "aiAccess.client.add": "Add and restart",
@@ -356,6 +436,9 @@ export const settings = {
   "settings.linksInBrowser": "Open links in the built-in browser",
   "settings.linksInBrowserHelp":
     "On: links in Heinzel, in embeds and in pages open in a new tab of the built-in browser. Off: they open in your default browser.",
+  "settings.browserAgents": "Let Heinzels and other agents use this browser",
+  "settings.browserAgentsHelp":
+    "On: they open tabs of their own and read pages with your sign-ins. You see each tab in the browser panel with its agent's name. Off: their tabs close and they open no more. Switch it off and on to let in an agent you stopped.",
   "onThisMac.again": "Try again",
   "onThisMac.asksMetered": "This Mac is on a phone's connection. Downloading {size} may cost you.",
   "onThisMac.asksRemove": "Remove the model and get {size} back? You can download it again any time.",

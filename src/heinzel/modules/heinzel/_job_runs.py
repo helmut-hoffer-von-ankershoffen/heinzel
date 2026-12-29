@@ -41,6 +41,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._turn_words",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._typed_words",
 ]
 
@@ -109,6 +110,7 @@ from heinzel.modules.heinzel._taken_up import TakenUp, comes_first
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_stop import process_ends
 from heinzel.modules.heinzel._turn_words import reason_of
+from heinzel.modules.heinzel._two_places import answering, set_from_outside
 from heinzel.modules.heinzel._typed_words import written_after_reading
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -357,6 +359,14 @@ class JobRuns:
 
         `over`: when this process ends at the latest; only the one of a run in a folder does.
         """
+        outside = set_from_outside(self._crud, session, job.job_id)
+        # Its times are told on the clock of the person's own device.
+        with answering(self._kernel, {}, run.started_at, outside=outside):
+            return self._on_their_clock(session, job, run, ends, over)
+
+    def _on_their_clock(
+        self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool], over: datetime | None
+    ) -> JobRun:
         began, notice = time.monotonic(), self._notice(session, run.run_id, job)
         file = RunFile(self._kernel.settings.state_dir, session, run.run_id, until=over)
         meters: list[TurnMeter] = []

@@ -29,7 +29,7 @@ from heinzel.heads import (
     install,
 )
 from heinzel.heads.cli import _playful, _setup, factory_playful_allowed
-from heinzel.heads.web import _device_action, _factory, _removed, _resume, _sign_ins
+from heinzel.heads.web import _device_action, _factory, _removed, _resume, _sign_ins, _widget_renew
 from heinzel.kernel import Module
 from heinzel.kernel._source_loading import SealedRuntime
 from heinzel.modules import org, suggest, telemetry
@@ -47,6 +47,7 @@ from heinzel.modules.heinzel import (
     _history_fts,
     _item_evidence,
     _job_look_again,
+    _job_sources,
     _local_model,
     _model_policy_operations,
     _model_ready,
@@ -222,6 +223,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         _desktop_seal.gatekeeper_verdict,
         _desktop_update._refuse,
         _device_action._refuse,
+        _widget_renew._refusal,
         _render._ready,
         SharedSkills.ready,
         _playbook_service._approve,
@@ -336,6 +338,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         _team._refuse_existing,
         _team._refuse_duplicate,
         Crew.refuse_taken,
+        _job_sources._may,  # which accounts a card names, and what it says is wrong; reading asks the connector
         _one_day.refuse_a_pause_for_one_day,  # points the model to one day; no words, nothing to point out
         _schedule_retry._network_ready,
         plugin._refuse_restart,

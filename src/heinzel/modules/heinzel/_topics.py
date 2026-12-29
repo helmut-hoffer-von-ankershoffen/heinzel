@@ -18,6 +18,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._this_workspace",
     "heinzel.modules.heinzel._topic_alert",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
@@ -54,6 +55,7 @@ from heinzel.modules.heinzel._topic_models import (
     HeinzelTopics,
     YourTopics,
 )
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.services.core._durable_state import load
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -206,12 +208,21 @@ class Topics:
         return TopicAlerts(self._kernel, self.now)
 
     def alert(  # noqa: PLR0913 - as the port of alerts
-        self, session: str, topic: str, *, watched: bool, stranger: bool, asks_now: bool, author: Author
+        self,
+        session: str,
+        topic: str,
+        *,
+        watched: bool,
+        stranger: bool,
+        asks_now: bool,
+        author: Author,
+        with_sound: bool | None = None,
     ) -> None:
         """Let hz alert the person to what is new there, in this Heinzel's name; it is not woken for that itself.
 
         `watched`: they typed it in the app; `stranger`: the turn holds somebody else's words; `asks_now`: the
-        very message asks for it, so it comes at once for some hours also in their quiet hours.
+        very message asks for it, so it comes at once for some hours also in their quiet hours; `with_sound`: whether
+        they want a sound with it.
 
         Raises:
             HeinzelError: If it is not their own word.
@@ -225,7 +236,8 @@ class Topics:
             )
             raise HeinzelError(msg)
         stood = topic in self.alerts.of(session)
-        self.alerts.begin(session, topic, watched=watched, stranger=stranger, asks_now=asks_now, author=author)
+        theirs = {"watched": watched, "stranger": stranger, "asks_now": asks_now}
+        self.alerts.begin(session, topic, **theirs, with_sound=with_sound, author=author)
         if topic in self.follows(session):
             self._follow(session, topic, stop=True)
         if author.turn and not stood:
@@ -363,7 +375,7 @@ class Topics:
         kernel = self._kernel
         away = kernel.resolve(MessageRoad).away() if kernel.provides(MessageRoad) else ()
         return [
-            f"{name} is not there now; it was last heard on {heard.astimezone():%a %Y-%m-%d at %H:%M}"
+            f"{name} is not there now; it was last heard on {theirs(heard):%a %Y-%m-%d at %H:%M}"
             if heard is not None
             else f"{name} is not there now"
             for name, heard in away

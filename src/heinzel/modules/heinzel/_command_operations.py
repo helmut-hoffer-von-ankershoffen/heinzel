@@ -416,19 +416,21 @@ def register_command_operations(module: Module) -> None:
 
 
 def command_jobs(kernel: Kernel, crud: SessionCrud) -> list[JobLet]:
-    """The look at what was left behind, every minute as long as a command runs or an old one is to be packed."""
+    """The look at what was left behind, every minute while a command runs, waits to be told or is to be packed."""
     if not Commands.its_owners(kernel, crud):
         return []  # else also while they are switched off: what still runs then is ended
     if all(each.ended and not each.is_old() for each in Commands(kernel, crud, "").everybodys()):
-        return []
+        from heinzel.modules.heinzel._command_ended import untold  # noqa: PLC0415 - only once all have ended
+
+        if not untold(kernel, crud):
+            return []
 
     def tidy() -> dict[str, int]:
-        from heinzel.modules.heinzel._command_ended import tell  # noqa: PLC0415 - only when something was cut off
+        from heinzel.modules.heinzel._command_ended import tell_cut_off  # noqa: PLC0415 - only for those cut off
 
         hands = Commands(kernel, crud, "")
         cut = hands.settle()
-        for each in cut:
-            tell(kernel, each.session, each.id)
+        tell_cut_off(kernel, crud, cut)
         return {"cut_off": len(cut), "packed": hands.pack()}
 
     return [

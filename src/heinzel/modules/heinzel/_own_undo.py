@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Final
 from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_models import OwnEntry
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
-from heinzel.modules.heinzel._own_times import in_plain_words, pause_of, when_of, where_of
+from heinzel.modules.heinzel._own_times import in_plain_words, pause_of, sound_of, when_of, where_of
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -33,7 +33,10 @@ def words_of_entry(body: object, tells: Mapping[str, str]) -> dict[str, tuple[An
         "title": (entry.what, in_plain_words(entry.what)),
         "task": (entry.prompt, in_plain_words(entry.prompt)),
         "when": (entry.when, when_of(entry.when)),
-        "tell": ((entry.tell, entry.where), f"{tells[entry.tell]}{where_of(entry)}"),
+        "tell": (
+            (entry.tell, entry.where, entry.with_sound),
+            f"{tells[entry.tell]}{where_of(entry)}{sound_of(entry)}",
+        ),
         "skill": (entry.skill, in_plain_words(entry.skill) if entry.skill else ""),
         "state": (entry.pause or False, pause_of(entry.pause)),
     }
@@ -62,7 +65,7 @@ def write_back(  # noqa: PLR0913, PLR0917 - where, which entry, and what it is a
     records = crud.repository.control_read(session).events
     saved = [each for each in records if each.kind == OWN_SAVED and each.data.get("entry_id") == entry_id]
     stood = [each for event in saved if (each := journal.read(session, event)) is not None]
-    words, (tell, where) = (old["title"], old["task"]), old["tell"]
+    words, (tell, where, with_sound) = (old["title"], old["task"]), old["tell"]
     clean = any((each.what, each.prompt) == words and not each.after_reading for each in stood)
     entry = OwnEntry(
         entry_id=entry_id,
@@ -71,6 +74,7 @@ def write_back(  # noqa: PLR0913, PLR0917 - where, which entry, and what it is a
         when=old["when"],
         tell=tell,
         where=where,
+        with_sound=with_sound,
         skill=old.get("skill"),
         ends_when=stood[-1].ends_when if stood else None,
         pause=old["state"] or None,

@@ -30,6 +30,7 @@ import { comings } from "@/heinzel/own/WhenItComes";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
+import { WhoseClock } from "@/place/WhoseClock";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { JobWords } from "./JobWords";
 
@@ -47,6 +48,7 @@ function glance(
   const said = last && last.outcome !== "running" ? last : null;
   const wrong = said?.outcome === "failed" || said?.outcome === "skipped";
   return {
+    sound: job.with_sound && job.tell !== "never" ? t("page.self.withSound") : null,
     days: oneTime(job.when)
       ? `${daysOf(job.when)}${butWords(job.when.but)}${latestWords(job.when.not_after)}`
       : whenWords(job.when),
@@ -162,7 +164,7 @@ function Row({
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState(false);
   const clock = useRef<HTMLButtonElement>(null);
-  const { days, next, last, wrong } = glance(view, jobs, name, waits);
+  const { days, next, sound, last, wrong } = glance(view, jobs, name, waits);
   const runsOn = chosenWords(job.runs_on);
   const working = view.last_run?.outcome === "running" || attempt.isPending;
   const failure = attempt.error ?? change.error;
@@ -227,7 +229,7 @@ function Row({
               ? t("page.self.working")
               : retired
                 ? days
-                : (off || held ? [next, days] : [days, next]).filter(Boolean).join(" · ")}
+                : [...(off || held ? [next, days] : [days, next]), sound].filter(Boolean).join(" · ")}
           </p>
           {runsOn && !open && <p>{t("page.self.runsOn", { model: runsOn })}</p>}
           {last && !open && <p className={cn("line-clamp-3 [overflow-wrap:anywhere]", wrong && "text-warn")}>{last}</p>}
@@ -523,6 +525,7 @@ export function Timetable({
           )}
         </div>
       )}
+      {!none && <WhoseClock />}
       {!none && (
         <ul ref={list} className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
           {rows.map(({ kind, id }) => {

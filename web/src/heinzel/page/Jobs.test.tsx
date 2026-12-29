@@ -214,6 +214,7 @@ it("gives it a job with one press, from a text and a time (leading a team)", asy
       not_after: "",
       tell: "every-time",
       today: false,
+      with_sound: false,
       thinking: null,
       skill: "",
       saw: 0,

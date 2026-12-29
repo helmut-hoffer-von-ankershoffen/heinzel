@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._next_run",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._own_months",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import os
@@ -20,6 +21,7 @@ from heinzel.modules.heinzel._job_models import MINUTES_APART, JobWhen
 from heinzel.modules.heinzel._next_run import next_run
 from heinzel.modules.heinzel._one_day import apart, but_words, in_its_month, moment_on, own_moments, with_days
 from heinzel.modules.heinzel._own_months import month_words
+from heinzel.modules.heinzel._two_places import clock_of, person_zone, theirs
 from heinzel.spec._timezones import is_timezone
 
 _WEEK: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -247,8 +249,8 @@ def next_in_words(when: JobWhen, now: datetime) -> str:
     """When the job is due next, as it stands behind “the rest comes”."""
     if (due := next_time(when, now)) is None:
         return "when it runs again"
-    due, today = due.astimezone(), now.astimezone().date()
-    return f"at {due:%H:%M}" if due.date() == today else f"on {due:%A} at {due:%H:%M}"
+    there = theirs(due)
+    return f"at {clock_of(due)}" if there.date() == theirs(now).date() else f"on {there:%A} at {clock_of(due)}"
 
 
 def over_at(when: JobWhen, now: datetime) -> datetime:
@@ -317,6 +319,7 @@ def moment_words(moment: datetime) -> str:
 
 
 def here_and_now() -> str:
-    """What a chat turn hears about the time."""
-    now = moment_words(datetime.now(UTC))
-    return f"It is {now}. This is your person's own time; name the zone only if they ask."
+    """What a message that waited hears about the time, on the clock of the device it came from."""
+    if (zone := person_zone()) is None:
+        return f"It is {moment_words(datetime.now(UTC))} at the workspace."
+    return f"It is {datetime.now(zone):%A, %Y-%m-%d, %H:%M} on your person's own clock."

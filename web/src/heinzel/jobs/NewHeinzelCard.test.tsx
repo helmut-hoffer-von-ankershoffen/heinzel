@@ -1,6 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { onMenuAction } from "@/about/menu";
 import { posted, renderPage } from "@/test/heinzelPage";
 import { heinzelJobs, helga, job, kuno, pip, reads, run, suggest, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -72,12 +73,21 @@ it("says how hard it thinks only when the person spoke of it", async () => {
   expect(facts()).toContain("Thinks thoroughly each time, which uses the most");
 });
 
+it("says that it tells with a sound only when the person asked for one", async () => {
+  show({ ...kuno, jobs: kuno.jobs.map((job) => ({ ...job, tell: "every-time" as const, with_sound: true })) });
+  await screen.findByText("Uses a little of your Claude plan");
+  expect(facts()).toContain("Its notifications come with a sound");
+});
+
 const calendars = (more: object) => ({ provider: "larch", read: [], switched_off: [], problem: "", ...more });
 const from = (data: "mail" | "calendar", more: Partial<Source> = {}): Source => ({
   data,
   provider: "larch-mail",
+  beside: [],
+  accounts: [],
   others: [],
   problem: "",
+  partly: "",
   ...more,
 });
 const showFrom = (sources: Source[], more: object = {}) => {
@@ -104,6 +114,26 @@ it("says where it reads from, and who is connected too but not read", async () =
   // Until the names are there, and where there are none: who gives them.
   expect(screen.getByText("Reads your calendars: Larch Days")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
+});
+
+it("says that only the main calendar is read, with a press that looks for an update", async () => {
+  const note = "Only your main calendar is read so far. An update may bring the others.";
+  const updates = vi.fn();
+  const stop = onMenuAction(["updates"], updates);
+  showFrom([from("calendar", { provider: "larch-days" })], { sources_note: note, problem: null });
+  expect(await screen.findByText(note)).toBeVisible();
+  expect(screen.getByText("Reads your calendars: Larch Days")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+  stop();
+  expect(updates).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
+});
+
+it("names every connector that is read, also while one of them can't be", async () => {
+  const partly = "You are not signed in to Spare Mail. Sign in there in Settings.";
+  showFrom([from("mail", { beside: ["spare-mail"], partly })]);
+  expect(await screen.findByText("Reads your mail: Larch Mail and Spare Mail")).toBeVisible();
+  expect(facts()).toEqual(expect.arrayContaining([partly]));
 });
 
 it("says before the press what can't be read here yet, with the way to mend it", async () => {

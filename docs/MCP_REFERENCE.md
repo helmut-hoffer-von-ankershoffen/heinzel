@@ -4110,6 +4110,20 @@ Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: bo
 }
 ```
 
+## `system_place_town`
+
+Tell the town and the time zone this workspace runs in; never where its person is.
+
+Module `system.place`. Read-only. Result: `WorkspaceTown {known: boolean, town: string, country: string, clock: string}`.
+
+```json
+{
+  "properties": {},
+  "title": "system_place_townArguments",
+  "type": "object"
+}
+```
+
 ## `system_plugin_list`
 
 List installed plugins, enabled or not, with their source and the modules and adapters they bring.

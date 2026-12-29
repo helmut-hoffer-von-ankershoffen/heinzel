@@ -11,7 +11,8 @@ import inspect
 import sys
 import threading
 from collections.abc import Collection
-from datetime import UTC, datetime
+from contextlib import nullcontext
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from http import HTTPStatus
 from pathlib import Path
@@ -28,6 +29,7 @@ from heinzel import HeinzelError, Kernel
 from heinzel.kernel import _claude_code
 from heinzel.kernel._claude_code import Denial, SubscriptionDeniedError
 from heinzel.modules.heinzel._turn_bounds import reopen
+from heinzel.modules.org import _reminder_worker
 from heinzel.modules.system.daemon._alarming import alarming_jobs
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
@@ -149,6 +151,25 @@ def test_the_notices_and_the_doctor_go_on() -> None:
         assert [check.status for check in runtime_checks(lambda seen=seen: seen, Path("/tools"), "0.9.66")] == [status]
 
 
+def test_the_reminders_switched_on_before_the_restart_look_at_the_calendar() -> None:
+    kept: list[object] = []
+    pushed: list[str] = []
+    looks = SimpleNamespace(last=lambda: None, keep=kept.append, forget=lambda: None)
+    agenda = SimpleNamespace(current=None, next=None, asked=None, calendar="google", problem=None)
+    silent = {"emit_once": lambda *_, **__: pytest.fail("no meeting to say"), "post_native": lambda: None}
+    notices = SimpleNamespace(enabled=lambda _kind: True, recent=lambda _limit: [], **silent)
+
+    def push() -> timedelta:
+        pushed.append("pushed")
+        return timedelta(seconds=30)
+
+    older = cast("Any", _reminder_worker.WorkerReads)  # five by their place, as `org` of 0.9.99rc91 gives them
+    reads = older(lambda: agenda, nullcontext, lambda: False, push, looks)
+    left = iter([0.0, 0.0, 0.0, 0.0])
+    _reminder_worker.run(reads, cast("Any", notices), monotonic=lambda: next(left, 1000.0), sleep=lambda _: None)
+    assert (len(kept), pushed) == (1, ["pushed"])
+
+
 def test_a_new_plugin_release_waits_for_its_age() -> None:
     assert _plugin_attestation.BASE == PLUGINS_REPOSITORY
     assert not _plugin_attestation.attested(lambda _path: pytest.fail("nothing to ask"), "0" * 64)
@@ -241,7 +262,7 @@ def countdown(monkeypatch) -> ModuleType:
 
 
 def test_the_countdown_rests_until_the_restart_and_says_so(countdown, monkeypatch) -> None:
-    monkeypatch.setenv("HZ_FEATURES", "attention_countdown")
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     unread = cast("Any", lambda: pytest.fail("the calendar is not asked"))
     assert not countdown.countdown_enabled()  # the meeting cards and the reminders go on without it
     for read in (lambda: countdown.serve_read(unread), lambda: countdown.read_events(unread, unread)):
@@ -254,12 +275,12 @@ def test_the_countdown_rests_until_the_restart_and_says_so(countdown, monkeypatc
 
 
 def test_a_countdown_that_is_switched_off_waits_for_no_restart(countdown, monkeypatch) -> None:
-    monkeypatch.setenv("HZ_FEATURES", "")
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "false")
     unread = cast("Any", lambda: pytest.fail("the calendar is not asked"))
     assert countdown.serve_read(unread).object is None
     assert countdown.serve_act(unread, "{}").status == HTTPStatus.NOT_FOUND
 
 
 def test_the_countdown_counts_in_todays_hz(monkeypatch) -> None:
-    monkeypatch.setenv("HZ_FEATURES", "attention_countdown")
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     assert _again(SERVICE).countdown_enabled()

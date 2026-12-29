@@ -65,7 +65,7 @@ const LENGTH = {
   year: 31_557_600_000,
 };
 
-/** "Just now", "5 minutes ago", "2 hours ago", "Yesterday", "3 weeks ago": how long ago a moment was. */
+/** "A moment ago", "5 minutes ago", "2 hours ago", "Yesterday", "3 weeks ago": how long ago a moment was. */
 export function agoWords(at: string, now: Date = new Date()): string {
   const gone = now.getTime() - Date.parse(at);
   if (gone < LENGTH.minute) return t("oneChat.justNow"); // a clock that is behind gives less than nothing

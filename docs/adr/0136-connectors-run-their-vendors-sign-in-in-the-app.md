@@ -4,6 +4,7 @@ date: 2026-11-07
 implementation: partial
 decision-makers: maintainer
 amends: 0055
+amended-by: 0200
 related: 0028, 0035, 0047, 0068, 0094
 ---
 
@@ -115,6 +116,7 @@ app-level token and Client Secret). Sending the person to a terminal for it brea
 list `secrets`: the name of a credential, a title, a hint, how such a value begins and whether one is stored. The web
 app shows a password field for each and posts the value once to `system.connector.store-secret`, which writes it to
 the credential store (ADR 0030) and never returns it. A value that begins otherwise is refused before it is stored.
+
 The operation is private and web-only, like `ai access set-key`, and writes only a name the sign-in asks for that the
 sign-in's own distribution declares, so it is not a general way to write credentials from a page. This amends the
 first decision driver: for these values hz receives the secret from the person, stores it and never logs or shows it.

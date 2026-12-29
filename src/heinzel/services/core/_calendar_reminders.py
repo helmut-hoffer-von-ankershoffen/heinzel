@@ -7,10 +7,11 @@ beneath a process that held the published module serves that resident namespace.
 
 import hashlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from functools import partial
+from typing import Literal, Protocol
 
 from heinzel.services import _resident
 from heinzel.services.core._meeting_events import has_others, titled
@@ -67,6 +68,8 @@ class Reminder:
     expires: datetime
     note: str = ""
     """What ends its line when the meeting is known only from an old read."""
+    common: str = ""
+    """The key of the notice that names this meeting with others that start with it; recorded, it says this one too."""
 
 
 def plan(events: list[Event], now: datetime, *, provider: str = "") -> list[Reminder]:
@@ -123,6 +126,32 @@ def _key(event: Event, kind: str, provider: str) -> str:
     return "calendar:" + hashlib.sha256(f"{identity}\0{kind}".encode()).hexdigest()
 
 
+def _start_keys(event: Event, around: Around, provider: str) -> tuple[str, str]:
+    """The keys of the notices that say the start of `event`: its own, and the one that names all that start with it.
+
+    Two keys, because a notice says only what it names: once the chosen one is cancelled, the other is still to be said.
+    """
+    together: Mapping[str, str] = getattr(around, "together", {})  # the class an hz before an update holds has none
+    first = event.model_copy(update={"id": together.get(event.id, event.id)})
+    return _key(event, "start", provider), _key(first, "together", provider)
+
+
+def _planned(item: Reminder, events: list[Event], around: Around, provider: str) -> Reminder:
+    """`item` with what ends its line; the start of several goes by their common key."""
+    event = next(event for event in events if item.key in {_key(event, kind, provider) for kind in ("start", "end")})
+    item = replace(item, note=around.note(event))
+    if item.kind != "start":
+        return item
+    own, common = _start_keys(event, around, provider)
+    several: frozenset[str] = getattr(around, "several", frozenset())
+    return replace(item, key=common if event.id in several else own, common=common)
+
+
+def _told(notifications: "Notifications", now: datetime) -> set[str]:
+    """The keys of the notices recorded so far, without those of a clock that was ahead."""
+    return {notice.key for notice in notifications.recent(200) if remembered(notice.at, now) is not None}
+
+
 def _around(agenda: "Agenda") -> Around:
     """The meetings of `agenda`; only the ones it names where it does not say all of them."""
     named = [event for event in (agenda.current, agenda.asked, agenda.next) if event is not None]
@@ -148,8 +177,7 @@ def agenda_plan(agenda: "Agenda", now: datetime) -> list[Reminder]:
     events = [event for event in (agenda.current, asked, agenda.next) if event is not None]
     around = _around(agenda)
     late = [_late(event, agenda.calendar) for event in around.on(now) if now - event.start < LATE]
-    notes = {_key(event, kind, agenda.calendar): around.note(event) for event in events for kind in ("start", "end")}
-    planned = [replace(item, note=notes[item.key]) for item in plan(events, now, provider=agenda.calendar)]
+    planned = [_planned(item, events, around, agenda.calendar) for item in plan(events, now, provider=agenda.calendar)]
     return [*planned, *late, *_unread(around, now)]
 
 
@@ -204,12 +232,16 @@ def _believed(notices: list[Notice], notifications: "Notifications", now: dateti
     return true
 
 
-def reconcile(agenda: "Agenda", notifications: "Notifications", now: datetime) -> list[Reminder]:
-    """Withdraw obsolete pending reminders and atomically record due ones.
+def reconcile(
+    agenda: "Agenda", notifications: "Notifications", now: datetime, *, where: Literal["here"] | None = None
+) -> list[Reminder]:
+    """Withdraw obsolete pending reminders and atomically record due ones; with `where` none goes to a phone.
 
     Call only after the user has enabled calendar reminders. An unavailable provider suppresses pending reminders.
     """
-    reminders = agenda_plan(agenda, now)
+    emit = notifications.emit_once if where is None else partial(notifications.emit_once, where=where)
+    told = _told(notifications, now)
+    reminders = [replace(item, key=item.common) if item.common in told else item for item in agenda_plan(agenda, now)]
     active = {reminder.key for reminder in reminders}
     recorded = [notice for notice in notifications.recent(200) if notice.kind is NoticeKind.CALENDAR]
     for notice in _believed(recorded, notifications, now):
@@ -220,7 +252,7 @@ def reconcile(agenda: "Agenda", notifications: "Notifications", now: datetime) -
         if reminder.kind == "unread":
             _say_once(reminder, notifications, now)
         elif reminder.kind != "late" and reminder.due <= instant < reminder.expires:
-            notifications.emit_once(
+            emit(
                 NoticeKind.CALENDAR,
                 "Meeting starts soon" if reminder.kind == "start" else "Meeting ends soon",
                 (" ".join(clean_text(reminder.title).split())[:120] or "(no title)") + reminder.note,
@@ -238,8 +270,8 @@ def _say_missed(agenda: "Agenda", notifications: "Notifications", now: datetime,
     began = missed(around, now, last)
     if not began:
         return True
-    told = {notice.key for notice in notifications.recent(200) if remembered(notice.at, now) is not None}
-    began = [event for event in began if _key(event, "start", around.provider) not in told]
+    told = _told(notifications, now)
+    began = [event for event in began if told.isdisjoint(_start_keys(event, around, around.provider))]
     if not began:
         return True
     late = _late(began[-1], around.provider)
@@ -266,7 +298,8 @@ def _look(agenda: "Agenda", now: datetime, reminders: list[Reminder], last: Look
     """What to keep of this look, with the meetings whose start it just said."""
     around = _around(agenda)
     due = {item.key for item in reminders if item.kind == "start" and item.due <= now}
-    return look(around, now, [event for event in around.events if _key(event, "start", around.provider) in due], last)
+    said = [event for event in around.events if not due.isdisjoint(_start_keys(event, around, around.provider))]
+    return look(around, now, said, last)
 
 
 def withdraw_pending(notifications: Notifications) -> None:
@@ -284,10 +317,12 @@ def cycle(  # noqa: PLR0913 - what to read, where to say it, and the seams tests
     enabled: bool,
     clock: Callable[[], datetime] | None = None,
     looks: Looks | None = None,
+    where: Literal["here"] | None = None,
 ) -> timedelta:
     """Refresh, reconcile and attempt delivery; return the delay until the next refresh or deadline.
 
-    `looks` keeps when hz last looked; without it no start counts as missed.
+    `looks` keeps when hz last looked; without it no start counts as missed. With `where` "here" the reminders before
+    a start and an end stay on this computer: the phones are told by the countdown.
     """
     if not enabled:
         withdraw_pending(notifications)
@@ -304,7 +339,7 @@ def cycle(  # noqa: PLR0913 - what to read, where to say it, and the seams tests
     if not notifications.enabled(NoticeKind.CALENDAR):
         withdraw_pending(notifications)
         return MAX_POLL
-    reminders = reconcile(agenda, notifications, now)
+    reminders = reconcile(agenda, notifications, now, where=where)
     if agenda.problem is None:
         last = None if looks is None else looks.last()
         if looks is not None and agenda.calendar is not None and _say_missed(agenda, notifications, now, last):

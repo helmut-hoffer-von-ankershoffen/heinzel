@@ -68,6 +68,8 @@ _GERMAN: Final = {
         "{who} schickt dir nur noch eine Mitteilung, wenn du gebraucht wirst."
     ),
     "{who} sends you no notifications any more.": "{who} schickt dir keine Mitteilungen mehr.",
+    "{who} makes a sound with its notifications now.": "{who} macht bei Mitteilungen ab jetzt einen Ton.",
+    "{who} makes no sound any more.": "{who} macht keinen Ton mehr.",
     "{who} thinks {hard} now.": "{who} denkt ab jetzt {hard} nach.",
     "What stands fixed for each run of {who} is different now.": "Was für jeden Lauf von {who} feststeht, ist jetzt "
     "anders.",
@@ -138,6 +140,11 @@ _TIMES: Final = {
     "no limit": "kein Limit",
     "today": "heute",
     "tomorrow": "morgen",
+    "by the clock at mine": "nach der Uhr bei mir",
+    "ahead of yours": "vor deiner",
+    "behind yours": "hinter deiner",
+    "your time": "bei dir",
+    "at mine": "bei mir",
     "but": "aber",
     "and": "und",
     "not": "nicht",

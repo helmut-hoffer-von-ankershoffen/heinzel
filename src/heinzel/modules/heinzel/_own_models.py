@@ -141,6 +141,11 @@ class OwnEntry(BaseModel):
         description="Where that notification comes: on the phone, here, or both; null: hz decides.",
         exclude_if=lambda value: value is None,  # an older hz still reads every entry that does not name one
     )
+    with_sound: bool = Field(
+        default=False,
+        description="Whether that notification comes with a sound, as its person asked for it.",
+        exclude_if=lambda value: value is False,  # as with `where`
+    )
     skill: str | None = Field(
         default=None, max_length=64, description="The skill whose steps it goes by then; null for none (ADR 0237)."
     )
@@ -177,7 +182,13 @@ class OwnEntry(BaseModel):
         when = self.when.clock if self.when.once is None else JobWhen()
         title = self.what[:1].upper() + self.what[1:]
         return HeinzelJob(
-            job_id=self.entry_id, title=title, task=self.prompt, when=when, tell=self.tell, skill=self.skill
+            job_id=self.entry_id,
+            title=title,
+            task=self.prompt,
+            when=when,
+            tell=self.tell,
+            with_sound=self.with_sound,
+            skill=self.skill,
         )
 
 
@@ -203,6 +214,9 @@ class OwnTime(BaseModel):
     standing: bool = Field(
         default=False,
         description="Whether hz set it for every Heinzel, like dreaming: you can pause it, not remove it.",
+    )
+    with_sound: bool | None = Field(
+        default=None, description="Whether its notification comes with a sound; null when it sends none."
     )
 
 

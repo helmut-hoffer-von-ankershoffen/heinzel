@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Sun,
   TriangleAlert,
+  Volume2,
 } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -19,6 +20,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
+import { WhoseClock } from "@/place/WhoseClock";
 import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
 import { FolderFacts } from "./Folder";
@@ -112,6 +114,9 @@ export function NewHeinzelCard({
             {t(`jobs.new.tell.${tell}`, { place: place ?? "" })}
           </Fact>
         ))}
+        {jobs.some((job) => job.with_sound && job.tell !== "never") && (
+          <Fact icon={Volume2}>{t("jobs.other.with_sound.yes")}</Fact>
+        )}
         {thinking.map((one) => (
           <Fact key={one} icon={Brain}>
             {t(`jobs.new.thinking.${one}`)}
@@ -129,6 +134,7 @@ export function NewHeinzelCard({
         )}
         <Fact icon={CirclePause}>{t("jobs.new.end", { name })}</Fact>
       </ul>
+      {jobs.some(({ when }) => when.times.length > 0 || when.first) && <WhoseClock />}
       {problem && <p role="alert">{problem}</p>}
       {elsewhere && <p>{t("there.pressedThere", { place: elsewhere })}</p>}
       <div className="flex flex-wrap gap-2">

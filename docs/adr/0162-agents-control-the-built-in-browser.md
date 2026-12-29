@@ -209,7 +209,8 @@ window size, and any tool that drives the YouTube player.
 10. **Without the desktop app** (the PWA, a browser tab, a headless server) there is no built-in browser. The tools
    stay listed; `ui_browser_tabs` returns `available: false` and every other tool fails with "The built-in browser
    needs the desktop app, open on this computer." A person chatting from the phone can let a Heinzel use the
-   browser of the running desktop: commits are confirmed in the chat.
+   browser of the running desktop: commits are confirmed in the chat. The desktop app is the Electron app or, on a
+   Mac, the Swift one (section 5, statement 8).
 
 #### 4. Heinzels call tools directly; hz's MCP server is for outside agents
 
@@ -323,6 +324,47 @@ window size, and any tool that drives the YouTube player.
    laid out.
 7. **Screenshots.** `capturePage` on the guest with `stayHidden`, so an unselected tab can be captured; if a hidden
    view paints blank on a platform, `Page.captureScreenshot`. The desktop test decides, per platform.
+8. **The Mac app, reading for now.** The Swift app took the Electron app's place on the Mac, and its
+   browser holds the sign-ins a person imported ([ADR 0189](0189-the-signed-mac-app-reads-chromes-key-and-imports-the-cookies-itself.md)).
+   Agents get that browser over the same place on the bridge, `tabs`, with the same commands, argument checks, ids,
+   limits, error codes and answers, so hz's operations and models are unchanged.
+   - *The place.* The app hands `hz ui attach` a second token with `--tabs-bridge-token-stdin`, one line after the
+     token of the import. It proves it and never sends it. An hz from before the option refuses it, and the app then
+     attaches with the import's token alone. A desktop app that has the place keeps it: while its socket is open, and
+     for a minute after it ended or after hz restarted. `hz ui attach` then says so on stderr, and the Mac app asks
+     again about every ten minutes.
+   - *What works.* `tabs`, `open`, `close`, `navigate`, `read`, `text`, `screenshot` and `scroll`. `describe`, `click`,
+     `type`, `key` and `confirm` have their arguments checked and are then refused in one sentence: the app cannot do
+     it yet, the person can in the panel. So nothing can be sent, bought, posted or deleted there.
+   - *No debugger.* WebKit offers an app no debugger protocol. The page is read by fixed scripts of the app in a
+     `WKContentWorld` of their own: the page's scripts see neither the reader nor its refs, and what a page changes on
+     its built-in objects does not reach it. No text of an agent is ever run. A ref ends with its document and no
+     number is given out twice. A frame is another document: it is not read, and a grey box covers every frame that shows.
+   - *Secret fields.* What a password, one-time-code, card or key field holds is in no answer, and a grey box covers it
+     in a picture, also where it shows outside the field's own box or comes through a slot. One function says what a
+     field is called, by every label, attribute, group and component around it: the reader shows no name from anywhere
+     else, and the secrecy check judges all of it by the same rules, whichever way a name is given. In doubt the value
+     is left out: of a field that nothing names, one with a name that says "code", "key" or "digits" and not which (a zip
+     or country code is known to be none), one whose label, `name` or `id` has the word "pass" or "card", one that holds a card number
+     whatever its name, and one that has a secret part. Every class of a field counts as a name of its own. Where a card
+     is typed in, in an input, a text area, an editable element or a text box a page draws itself, no filled field of
+     that page shows what it holds: it is such a page by the name of that field or by the number in it, whatever else is
+     secret about it. So `text` lacks what stands in an editor without a name, and
+     `read` gives no value for a field called "Promo code" or "Card title".
+   - *Limits.* The words are English and German; a secret text field named in another language is known only by its
+     type, `autocomplete` or a card number in it. A field whose own words do not say what it is shows its value: one that
+     says "Type here", with "Verification code" beside it and not linked to it. No script finds a field or a frame in a
+     closed shadow root: what it shows stands in a picture, not in `read` or `text`. What a stylesheet draws beside a
+     field (a `text-shadow`, a pseudo-element with `attr()`) is not covered in a picture. What a page itself writes
+     outside a field, such as a copy of its digits, is text of the page. A page whose card stands in a frame is known
+     as one only by the name, title or address of the frame.
+   - *Tabs.* An agent's tab uses the same store, proxy, content rules and address check as the person's; its page opens
+     no windows. It has 1280 by 800 until the panel shows it. It closes after 30 minutes without a call. A click, a key
+     or a button of the panel on the tab takes it over, and a call that was running then ends as refused. While the
+     person has the tab no time runs; Hand back starts the 30 minutes again.
+   - *The switch.* Settings > Browser has "Let Heinzels and other agents use this browser", on by default. The app keeps
+     it. Off closes the agents' tabs and refuses every call as stopped. On again also allows the agents the person had
+     stopped one by one.
 
 #### 6. Tests
 
@@ -343,6 +385,12 @@ window size, and any tool that drives the YouTube player.
   the person's tab is refused; agent navigation to a non-public address is refused; a non-guest webContents is never
   attached; a protocol method outside the allowlist is refused; refs die with the document; the two-step check;
   password and one-time-code fields; take over, hand back, stop.
+- **Mac app (`tests/integration/apple_browser_agent_test.py`):** hz's real bridge, tools and models against the app's
+  compiled code, its panes in WebKit with a store in memory and an https website of the test: a page that needs a
+  sign-in is read; another agent's and the person's tab, http, private addresses and a redirect to one are refused;
+  take over by button, click, key and reload; Stop; secret fields in text, reading and picture: every way to name one, times
+  password, card, code and key, times input, text area and `contenteditable`, on the page, in a shadow tree and in a
+  frame, with a field that is no secret as the counter-check; what stands beside a card, times 13 ways to have one; fields in doubt; a page that replaces built-in functions; refs; the limits; a page that hangs; clicking and typing refused. The app itself is not started.
 - **Desktop e2e (real Electron):** a hidden agent tab is captured non-blank; trusted click and typing reach a fixture
   page; the indicator bar and Take over work; the product window cannot be reached.
 - **Journey with a fake agent**, run twice: as a Heinzel in a chat turn (fake model, direct tools, MCP endpoint off)

@@ -3,7 +3,8 @@
 The talk is in the journal already, so of each message only its place, its length and a fingerprint are kept. hz's own
 words and the tools are the same from one answer to the next: each text is kept once, under its fingerprint, and the
 answers that had it name it. What a person may take away elsewhere, such as a note or their profile, is not copied: its
-length and the name of a note stay, and a reader sees the note as it is today. The runs of jobs are not kept at all.
+length and the name of a note stay, and a reader sees the note as it is today. Of the line with both places not even a
+fingerprint stays (ADR 0251). The runs of jobs are not kept at all.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -16,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._summed_ahead",
     "heinzel.modules.heinzel._turn_talk",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
@@ -37,6 +39,7 @@ from heinzel.modules.heinzel._rewind import still_told
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._summed_ahead import in_use
 from heinzel.modules.heinzel._turn_talk import CONTENT_OF, Prompt, length_of
+from heinzel.modules.heinzel._two_places import NOW
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -55,7 +58,7 @@ _SUMMARY: Final = "summary_of_older_messages"
 _NOTES: Final = frozenset({"notes", "learned"})
 """What a turn hears of notes: they are files of their person's, who may take them away, so no copy of them is kept."""
 
-type Whose = Literal["message", "beside", "summary", "content", "said", "notes", "profile", "unknown"]
+type Whose = Literal["message", "beside", "summary", "content", "said", "notes", "profile", "place", "unknown"]
 
 
 class Words(BaseModel):
@@ -78,7 +81,7 @@ class Line(Words):
     whose: Whose = Field(
         description="`message` and `beside` are at `seq` in the journal, `summary` is the one written at `seq`, "
         "`content` is what is in the file `id`, `said` is kept as words, and of `notes`, "
-        "`profile` and `unknown` nothing is kept."
+        "`profile`, `place` and `unknown` nothing is kept."
     )
     seq: int | None = Field(default=None, exclude_if=lambda value: value is None)
     id: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -197,7 +200,9 @@ class _Lines:
         said = _json(raw)
         role, text = said.get("role"), said.get("text")
         line = Line(sum=sum_of(raw), length=len(raw) + 1, whose="unknown")
-        if CONTENT_OF in said:
+        if (str(text) if role == "system" else raw).startswith(NOW):  # as raw text where a turn is taken up again
+            line.whose, line.sum = "place", sum_of(NOW)  # hz keeps no record of where anybody was, also no trace of it
+        elif CONTENT_OF in said:
             line.whose, line.id = "content", str(said[CONTENT_OF])
         elif role == _SUMMARY:
             line.seq = next((event.seq for event in reversed(self.events) if in_use(event)), None)

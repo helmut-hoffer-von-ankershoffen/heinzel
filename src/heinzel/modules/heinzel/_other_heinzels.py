@@ -21,6 +21,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._task_times",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import contextlib
@@ -48,6 +49,7 @@ from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._said_changes import paused_for_the_model
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._task_times import freed
+from heinzel.modules.heinzel._with_sound import refuse_unheard
 
 _TOO_LONG: Final = "too long to stand here: its words can be changed in its own chat"
 _PAUSED: Final[dict[NewState | None, bool]] = {"pause": True, "resume": False}
@@ -249,6 +251,7 @@ class Others:
             if times is not None:
                 fields = fields | {"when": times(begun.when).model_dump()}
             fields = freed(begun, with_setup(begun, fields))
+            refuse_unheard(begun, fields)
             after = HeinzelJob.model_validate(begun.model_dump() | fields)
             after = after if fields and after != was else None
         if state is not None and _is_so(meant, state, until):

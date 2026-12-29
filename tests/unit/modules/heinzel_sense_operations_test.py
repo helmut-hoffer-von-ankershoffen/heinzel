@@ -28,8 +28,11 @@ def test_its_home_leaves_empty_what_hz_does_not_know(through, kernel, user, monk
     assert home.since is not None
     with user.local("cli"):
         whose = _senses._whose(kernel.resolve(SessionCrud))
-    sheet = _senses.Sheet(at=time.monotonic(), mac="Mac mini", outside={"town": "Birchwood", "weather": "rain"})
+    # The town of the weather may be the person's; it lives where its Mac is (ADR 0251).
+    sheet = _senses.Sheet(at=time.monotonic(), mac="Mac mini", outside={"town": "Lisbon", "weather": "rain"})
     monkeypatch.setitem(_senses._kept, whose, sheet)
+    assert (through("home").kind, through("home").town) == ("Mac mini", None)
+    monkeypatch.setattr(_senses, "workspace_town", lambda: "Birchwood")
     assert (through("home").kind, through("home").town) == ("Mac mini", "Birchwood")
 
 

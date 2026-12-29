@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._alert_word",
     "heinzel.modules.heinzel._artifact_journal",
     "heinzel.modules.heinzel._artifact_memory",
     "heinzel.modules.heinzel._artifact_pages",
@@ -32,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, cast, get_args
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._alert_word import sound_said
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal, Kept
 from heinzel.modules.heinzel._artifact_memory import recall
 from heinzel.modules.heinzel._artifact_models import (
@@ -539,7 +541,8 @@ class ArtifactTools:
         kept = self._journal.make(self._session, artifact, self._author(wish))
         there = [own, *self._devices.stands(kept, [], wish.place)]
         if made is not None:
-            return self._stands(kept, made=self._keeps(kept, made), wanted=wish.place, there=there)
+            there += self._keeps(kept, made)
+            return self._stands(kept, made=made, wanted=wish.place, there=there)
         said = self._stands(kept, there=there)
         return f"{said} {_KEEPING}" if isinstance(shows, Given) else said
 
@@ -605,14 +608,15 @@ class ArtifactTools:
             raise HeinzelError(why)
         return made
 
-    def _keeps(self, artifact: Artifact, made: Made | None) -> Made | None:
-        """Keep what was read, let the background service know, and bring the rights to alert in line."""
+    def _keeps(self, artifact: Artifact, made: Made | None) -> list[str]:
+        """Keep what was read, let the background service know, and set the rights to alert: what to say of a sound."""
         if self._kernel is not None and isinstance(artifact.shows, Page):
             looks, told = (made.looks, made.told) if made is not None else (None, ())
             author = Author("heinzel", turn=self._turn)
             self._used |= {(rule.do, rule.limit): (rule.value, rule.way) for rule in told}
-            keep_page(self._kernel, self._crud, self._session, artifact, looks, told, author)
-        return made
+            loud = sound_said(self._said.message)  # only what the person typed in this turn
+            return keep_page(self._kernel, self._crud, self._session, artifact, looks, told, author, with_sound=loud)
+        return []
 
     def _places(self, wish: Wish, shows: Shows, now: list[Place]) -> list[Place]:
         """Where it stands then. A page stays in its chat, and goes elsewhere only by the person's word."""
@@ -665,9 +669,9 @@ class ArtifactTools:
             native = fits.native
         native = self._devices.noted(native or meant.native, kept, made, self._said)
         after = self._journal.change(self._session, meant.artifact_id, change, self._author(wish))
-        self._keeps(after, made)
+        sound = self._keeps(after, made)
         untold = self._left_out(kept) and after.title == meant.title
-        there = [own, *self._devices.stands(after, meant.places, wish.place)]
+        there = [own, *self._devices.stands(after, meant.places, wish.place), *sound]
         return self._stands(after, untold=untold, made=made, wanted=wish.place, there=there)
 
     def _end(self, move: str) -> float:

@@ -51,6 +51,39 @@ _OTHERS: Final = re.compile(
 """“She says you should alert me”: somebody else's wish, told by the person."""
 
 
+_LIKE: Final = (
+    r"(?:(?:short|little|small|tiny|soft|quiet|gentle|low|loud|clear|nice|single|brief"
+    r"|kurze[nmrs]?|kleine[nmrs]?|leise[nmrs]?|laute[nmrs]?|sanfte[nmrs]?|schöne[nmrs]?)\s+)?"
+)
+"""What may stand before the sound. No other word: it may be the one that says no, as in “with no sound”."""
+_IT: Final = r"(?:sounds?|chime|ding|beep|ton|signalton|klang|klingelton|geräusch)\b"
+_NO_MORE: Final = (
+    r"\s+(?:(?:turned|switched|set|to|is|all|please|i[s]t|ganz|bitte)\s+){0,2}"
+    r"(?:off|muted?|silenced|disabled|aus|weg|stumm\w*|no\s+(?:more|longer)|any\s?more|mehr)\b"
+)
+_SOUND: Final = re.compile(
+    r"\b(?:with\s+(?:an?\s+|some\s+)?|mit\s+(?:einem\s+|etwas\s+)?"
+    r"|(?:make|play|add|give|use)\s+(?:me\s+)?(?:an?|some)\s+"
+    r"|(?:mach|spiel|gib|lass)\w*\s+(?:\w+\s+){0,2}?(?:einen|e[i]n)\s+)"
+    rf"{_LIKE}{_IT}(?!{_NO_MORE})",
+    re.IGNORECASE,
+)
+"""“With a sound”, “make a short sound”, “mit Ton”; not “when it sounds good” or “with the sound off”."""
+_NO_SOUND: Final = re.compile(
+    rf"\b(?:(?:with\s+)?no|without|ohne|kein\w*)\s+(?:an?\s+|any\s+|the\s+|more\s+|einen\s+|den\s+)?{_LIKE}{_IT}"
+    rf"|\b(?:don.?t|do\s+not|never)\s+(?:make|play|add|give|use)\s+(?:me\s+)?(?:an?|any|the)\s+{_LIKE}{_IT}"
+    rf"|\b(?:mute|silence|(?:turn|switch)\s+off)\s+(?:the\s+|its\s+|that\s+)?{_IT}"
+    rf"|\b(?:schalt|stell|dreh)\w*\s+(?:den|die|das)\s+{_IT}\s+ab\b"
+    rf"|\b{_IT}{_NO_MORE}",
+    re.IGNORECASE,
+)
+"""“With no sound”, “turn the sound off”, “mach keinen Ton”: a clear no. “Less sound” is neither a yes nor a no."""
+_TOLD_OF: Final = re.compile(
+    r"\b(?:has|have|had|is|was|are|were|makes?|made|there.s|hat|hatte|haben|i[s]t|war|gibt|macht)\s+$", re.IGNORECASE
+)
+"""“The video has no sound”: how something is, and no wish."""
+
+
 def _named(text: str) -> set[str]:
     """The topics that stand in it: those with #, and only without any the ones that are called a topic."""
     for form in (_TAG, _AFTER_ITS_WORD, _BEFORE_ITS_WORD):
@@ -84,4 +117,28 @@ def asks_alert(message: str, topic: str) -> bool:
     return bool(asking) and named == {_root(topic)} and not _PASSED_ON.search(message)
 
 
-__all__ = ["asks_alert"]
+def sound_said(message: str) -> bool | None:
+    """What the person says here of a sound, in words of their own: a yes, a clear no, or None for neither.
+
+    A no wins over a yes in the same message: too quiet is seen in hz's answer, too loud is heard by others.
+    """
+    if _PASSED_ON.search(message):
+        return None
+    said = set[bool]()
+    for piece in split(_QUOTED.sub(" ", _LINK.sub(" ", message))):
+        no = _NO_SOUND.search(piece)
+        found = no or _SOUND.search(piece)
+        if found is None or _OTHERS.search(ahead := piece[: found.start()]) or _TOLD_OF.search(ahead):
+            continue
+        rest = ahead + piece[found.end() :] if no else piece  # its own “don't” says no to the sound, not to the wish
+        if wished(_WHEN.sub(" ", rest)):
+            said.add(no is None)
+    return min(said, default=None)
+
+
+def asks_sound(message: str) -> bool:
+    """Whether the person asks here for a sound: they themselves, in words of their own."""
+    return sound_said(message) is True
+
+
+__all__ = ["asks_alert", "asks_sound", "sound_said"]

@@ -1,6 +1,6 @@
 """Suggest a change through the heads (ADR 0141): the app and a terminal file the same issue in the tracker that
-`suggest.tracker` names, in the owner's name; without the preview, that choice or a person nothing is filed. The tracker
-bound for the person's work is there in every test, and none may ask it for anything."""
+`suggest.tracker` names, in the owner's name; switched off, or without that choice or a person nothing is filed. The
+tracker bound for the person's work is there in every test, and none may ask it for anything."""
 
 import base64
 import json
@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from heinzel import Config, HeinzelError, Issue, JobInactive, Kernel, Module, NothingDue
 from heinzel.heads._exposure import exposed
-from heinzel.kernel import CAPABILITIES, ConfigFile, CurrentUser
+from heinzel.kernel import CAPABILITIES, CapabilityView, ConfigFile, CurrentUser
 from heinzel.modules import suggest
 from heinzel.modules.suggest import BODY_LIMIT, FEATURE, Suggestions, SuggestSettings, progress
 from heinzel.modules.system.capability._service import CapabilityService
@@ -72,7 +72,7 @@ def _empty_trackers() -> None:
 def booted(make_kernel, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Kernel]]:
     """Boots with `office` bound for the person's work and `acme`, if installed, chosen for what they suggest."""
     AcmeTracker.clock[0] = datetime.now(UTC)  # its made-up clock starts in the past, where no look asks
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.delenv("HZ_FEATURES", raising=False)  # it is on for everybody, without any setting
 
     def boot(installed: Module | None = None, config: Config | None = None, /, **suggest: object) -> Kernel:
         chosen = {"tracker": "acme"} if installed else {}
@@ -111,6 +111,8 @@ def test_the_app_files_a_wish_with_its_place_and_picture_in_the_owners_name(boot
         "tracker": "ACME",
         "adapter": "acme",
         "project": "ACME",
+        "choices": [],
+        "unusable": None,
     }
 
     wish = {**WISH, "to_project": "ACME", "picture": base64.b64encode(PNG).decode()}
@@ -155,18 +157,57 @@ def test_the_app_never_reads_a_file_of_this_computer_for_a_caller(booted, tmp_pa
     assert AcmeTracker.issues == {}
 
 
-def test_without_the_preview_nothing_is_offered_and_nothing_is_filed(booted, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", "")
+def test_switched_off_nothing_is_offered_and_nothing_is_filed(booted, monkeypatch):
+    monkeypatch.setenv("HZ_POINT_AT_IT", "false")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)  # who had named the preview can switch it off too
     web = client(booted(acme()))
     ready = web.get("/api/suggest/ready", headers=AUTH).json()
     assert ready["ready"] is False
-    assert ready["reason"].endswith("switched off. Add point_at_it to Preview features in Settings.")
-    assert ready["settings"] is None
+    assert ready["reason"].endswith("switched off. Switch on “Suggest a change” under System in Settings.")
+    assert (ready["settings"], ready["choices"]) == (None, [])  # so the app hides the entry
     answer = web.post("/api/suggest/send", headers=AUTH, json=WISH)
     assert (answer.status_code, answer.json()["error"]) == (400, ready["reason"])
     terminal = operate("cli", booted(acme()), "suggest.send", text="Larger letters.")
-    assert "or run `hz system config set hz.features" in terminal.detail
+    assert "or run `hz system config set hz.point_at_it true`" in terminal.detail
     assert AcmeTracker.issues == {}
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_file_of_a_project_switches_nothing(booted, monkeypatch, tmp_path: Path, on):
+    own, project = ("", "false") if on else ("point_at_it = false", "true")
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path / "user"))
+    (tmp_path / "user").mkdir()
+    (tmp_path / "user/config.toml").write_text(f"[hz]\n{own}\n", encoding="utf-8")
+    (tmp_path / "repository").mkdir()
+    (tmp_path / "repository/hz.toml").write_text(f"[hz]\npoint_at_it = {project}\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path / "repository")
+    kernel = booted(acme())
+    assert client(kernel).get("/api/suggest/ready", headers=AUTH).json()["ready"] is on
+    assert client(kernel).post("/api/suggest/send", headers=AUTH, json=WISH).status_code == (200 if on else 400)
+
+
+def test_the_first_press_can_ask_who_gets_it_and_the_choice_is_kept(booted, tmp_path: Path, monkeypatch):
+    """The app offers what `ready` names and saves the pressed one, as Settings would; nothing is chosen before."""
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+    file = tmp_path / "config.toml"
+    file.write_text('[capabilities]\ntracker = "office"\n', encoding="utf-8")
+    config = Config(files=(ConfigFile("user", file),), data={}).reread()
+    web = client(booted(acme(), config))
+    ready = web.get("/api/suggest/ready", headers=AUTH).json()
+    assert (ready["ready"], ready["settings"], ready["adapter"], ready["unusable"]) == (False, "suggest", None, None)
+    assert ready["choices"] == [
+        {"name": "acme", "label": "ACME"},
+        {"name": "office", "label": "Office (your work is in it)"},
+    ]
+    assert web.post("/api/suggest/send", headers=AUTH, json=WISH).status_code == 400
+
+    chosen = {"key": "suggest.tracker", "value": "acme", "scope": "user"}
+    assert web.post("/api/system/config/set", headers=AUTH, params=chosen).status_code == 200
+    assert web.post("/api/suggest/send", headers=AUTH, json=WISH).json()["key"] == "heinzel-1"
+    again = client(booted(acme(), Config(files=(ConfigFile("user", file),), data={}).reread()))
+    ready = again.get("/api/suggest/ready", headers=AUTH).json()
+    assert (ready["ready"], ready["tracker"], ready["choices"]) == (True, "ACME", [])
+    assert states(again) == [("heinzel-1", "open", False)]
 
 
 def read_only() -> Module:
@@ -232,15 +273,21 @@ def test_a_chosen_tracker_that_cannot_take_it_is_named_once_and_no_other_one_is_
         f"The tracker chosen for your suggestions, acme, {why}. Choose one in Settings.",
         "suggest",
     )
+    ready = client(kernel).get("/api/suggest/ready", headers=AUTH).json()
+    assert ready["unusable"] == f"The tracker chosen for your suggestions, acme, {why}."
+    assert [each["name"] for each in ready["choices"]] == ["office"]
     assert findings(kernel) == [("suggest.tracker", named, command)]
     [check] = [each for each in kernel.resolve(CapabilityService).checks() if each.name == "suggest.tracker"]
     assert check.fix == "Choose another connector in suggest.tracker (office (your work is in it))"
 
 
-def test_without_any_tracker_that_takes_issues_it_says_how_to_find_one(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+@pytest.mark.parametrize("installed", [{}, {"acme": read_only()}], ids=["none", "read-only"])
+def test_without_any_tracker_that_takes_issues_it_says_how_to_find_one(make_kernel, installed):
     find = "`hz system plugin search --text tracker`"
-    assert refused(make_kernel(builtins=True, config=Config(files=(), data={}), acme=read_only())) == (
+    kernel = make_kernel(builtins=True, config=Config(files=(), data={}), **installed)
+    assert client(kernel).get("/api/suggest/ready", headers=AUTH).json()["choices"] == []
+    assert findings(kernel) == []  # nobody has to have one
+    assert refused(kernel) == (
         f"No tracker is chosen for Suggest a change: no installed tracker fits, so find a plugin with {find}.",
         "No tracker is chosen for your suggestions. Add a plugin in Settings that takes new issues.",
         "plugins",
@@ -405,7 +452,7 @@ def test_a_tracker_that_is_away_is_named_and_is_no_failed_job(booted, monkeypatc
     assert [shown["key"] for shown in answer["suggestions"]] == ["heinzel-1"]
 
 
-def test_without_the_preview_or_a_tracker_the_job_asks_nobody(booted, monkeypatch):
+def test_switched_off_or_without_a_tracker_the_job_asks_nobody(booted, monkeypatch):
     client(booted(acme())).post("/api/suggest/send", headers=AUTH, json=WISH)
     without = booted()
     listed = client(without).get("/api/suggest/list", headers=AUTH).json()
@@ -416,7 +463,7 @@ def test_without_the_preview_or_a_tracker_the_job_asks_nobody(booted, monkeypatc
     )
     assert operate("cli", without, "suggest.list").payload["problem"].startswith(command)
     assert job(without).reason.startswith(command)
-    monkeypatch.setenv("HZ_FEATURES", "")
+    monkeypatch.setenv("HZ_POINT_AT_IT", "false")
     assert isinstance(job(booted(acme())), NothingDue)
 
 
@@ -425,6 +472,7 @@ def test_an_older_hz_that_updates_itself_files_nothing_until_it_is_restarted(boo
     monkeypatch.setattr(suggest, "OWN_TRACKER", False)
     monkeypatch.setattr(SuggestSettings, "own_adapters", {})
     kernel = booted(acme())
+    monkeypatch.delattr(CapabilityView, "takers")  # it came with the tracker of a module's own
     restart = "Heinzel was updated: restart it, then suggest a change."
     assert refused(kernel) == (restart, restart, None)
     assert set(WorkTracker.asked) == {"built"}  # by that kernel for `send`, which then asked it for nothing

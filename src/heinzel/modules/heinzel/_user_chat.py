@@ -43,6 +43,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._unanswered",
 ]
 
@@ -54,11 +55,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, UsageEntry
-from heinzel.kernel import (
-    PRIVATE_WRITE,
-    Emit,
-    RunnerSnapshotProvider,
-)
+from heinzel.kernel import PRIVATE_WRITE, Emit, RunnerSnapshotProvider
 from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
@@ -108,15 +105,10 @@ from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_hooks import measures, shows_pieces
 from heinzel.modules.heinzel._turn_now import UNSEEN
 from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace, fitting
-from heinzel.modules.heinzel._turn_progress import (
-    Titles,
-    UserTurnSteps,
-    step_teller,
-    steps_of_turn,
-    where_it_stands,
-)
+from heinzel.modules.heinzel._turn_progress import Titles, UserTurnSteps, step_teller, steps_of_turn, where_it_stands
 from heinzel.modules.heinzel._turn_stop import ask_to_stop, read_for_attempt
 from heinzel.modules.heinzel._turn_use import TurnMeter, meter_of
+from heinzel.modules.heinzel._two_places import remember
 from heinzel.modules.heinzel._unanswered import NEVER_ANSWERED, left_unstarted
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
@@ -182,6 +174,7 @@ class UserChatService(TurnAccess):
         self._connected = connected
         self._notifications = notifications
         self._playbook_kernel = playbook_kernel
+        remember(playbook_kernel)  # a press may come before the first turn, and its card names a time
         self._tools_kernel = tools_kernel
         """Gives a turn hz's tools, the browser and found MCP servers in-process (ADR 0162); None gives none."""
         self._ends = ends

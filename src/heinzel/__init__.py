@@ -208,7 +208,11 @@ from heinzel.kernel import (
     Settings,
     SettingsLet,
     SetupLet,
+    SeveralAccounts,
     SignalLet,
+    SignInAccount,
+    SignInField,
+    SignInForm,
     SignInOutcome,
     SignInProgress,
     SignInProvider,
@@ -304,6 +308,7 @@ from heinzel.kernel.look._contributions import (
     WidgetViews,
 )
 from heinzel.spec._local_model import LocalModel, LocalModelAnswer, LocalModelNow
+from heinzel.spec._place import BothPlaces, Place, Places
 from heinzel.spec._web_search import SearchService, WebResult, WebSearch, WebSearchError
 from heinzel.spec._world import World, WorldLet
 
@@ -331,6 +336,7 @@ __all__ = [
     "AssetType",
     "Attachment",
     "Avatar",
+    "BothPlaces",
     "Budget",
     "ByArguments",
     "CachedOverviewLet",
@@ -476,6 +482,8 @@ __all__ = [
     "OwnerNoticeTarget",
     "Participant",
     "Person",
+    "Place",
+    "Places",
     "PlaybookLet",
     "PostedMessage",
     "PrerequisiteCheck",
@@ -521,8 +529,12 @@ __all__ = [
     "Settings",
     "SettingsLet",
     "SetupLet",
+    "SeveralAccounts",
     "ShareBar",
     "ShareSegment",
+    "SignInAccount",
+    "SignInField",
+    "SignInForm",
     "SignInOutcome",
     "SignInProgress",
     "SignInProvider",

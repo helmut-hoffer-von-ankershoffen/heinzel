@@ -59,8 +59,8 @@ class _Parts(NamedTuple):
 
 
 def answers_a_mail(action: "ChatAction") -> bool:
-    """Whether a run wrote this answer: no agent is offered that operation, only hz writes such a card."""
-    return bool(action.run) and (action.module, action.operation) == ANSWER
+    """Whether hz wrote this card, for a run or in the chat: no agent is offered that operation, or names a place."""
+    return bool(action.run or action.place == ANSWER[0]) and (action.module, action.operation) == ANSWER
 
 
 def only_on_a_card(action: "ChatAction") -> bool:

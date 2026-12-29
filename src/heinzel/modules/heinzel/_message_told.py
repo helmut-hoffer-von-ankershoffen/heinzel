@@ -6,6 +6,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._said_language",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 from collections.abc import Iterable, Sequence
@@ -15,6 +16,7 @@ from heinzel.modules.heinzel._data_journal import READ, STRANGER
 from heinzel.modules.heinzel._message_models import HeinzelMessage, Mark
 from heinzel.modules.heinzel._message_names import Names
 from heinzel.modules.heinzel._said_language import named
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._private_data import DATA_KINDS
 from heinzel.spec._untrusted import framed_json
 
@@ -53,8 +55,8 @@ def row(message: HeinzelMessage, names: Names, *, company: str | None) -> dict[s
 
 
 def when(message: HeinzelMessage) -> str:
-    """Sat 2026-12-26 10:32, where the person is."""
-    return f"{message.at.astimezone():%a %Y-%m-%d %H:%M}"
+    """Sat 2026-12-26 10:32, on the person's clock."""
+    return f"{theirs(message.at):%a %Y-%m-%d %H:%M}"
 
 
 def told(rows: Sequence[object], name: str = "messages-of-heinzels") -> str:

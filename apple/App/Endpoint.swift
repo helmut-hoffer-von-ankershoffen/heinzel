@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Synchronization
 import WebKit
@@ -121,6 +122,9 @@ struct Endpoint: Equatable {
 
     /// The service this app attached to on this Mac: only `loopback` admits http, and only for 127.0.0.1.
     var isThisMac: Bool { origin.scheme == "http" && origin.host == "127.0.0.1" }
+    /// By what `WhereIAm` knows this workspace: this Mac's own hz stays the same one when its port changes.
+    var placeName: String { isThisMac ? Self.thisMac : origin.absoluteString }
+    static let thisMac = "this-mac"
 
     func displayAddress(observedIP: String? = nil) -> String {
         let host = observedIP ?? origin.host(percentEncoded: false) ?? origin.absoluteString
@@ -410,6 +414,21 @@ struct Endpoint: Equatable {
         return try JSONDecoder().decode(Answer.self, from: body).desktop
     }
 
+    /// Hands this Mac's own hz where the Mac is, and nobody else's. `secret`: what the app gave its last attach; only
+    /// a proof made from it is sent (`proof_of` in Core). `device`: the headers that name this app as its page does, for
+    /// the person's switch there counts here too. Whether hz wants to know it.
+    func tellPlace(_ body: Data, secret: String, device: [String: String]) async throws -> Bool {
+        struct Answer: Decodable { let know: Bool }
+        guard isThisMac else { throw ConnectionError.unverifiedWorkspace }
+        let proof = HMAC<SHA256>.authenticationCode(for: Data("heinzel-place-v1\n".utf8) + body, using: .init(data: Data(secret.utf8)))
+        var headers = device
+        headers["X-Heinzel-Proof"] = proof.map { String(format: "%02x", $0) }.joined()
+        let (answer, status) = try await readAuthenticatedAPI("api/_web/place", method: "POST", body: body, headers: headers)
+        if status == 401 { throw ConnectionError.authentication }
+        guard status == 200 else { throw ConnectionError.unverifiedWorkspace }
+        return try JSONDecoder().decode(Answer.self, from: answer).know
+    }
+
     /// Asks this Mac's hz to replace the app and open it again behind what is in front; hz refuses while it is busy.
     func restartApp() async throws {
         guard isThisMac else { throw ConnectionError.unverifiedWorkspace }
@@ -424,7 +443,7 @@ struct Endpoint: Equatable {
 
     private func readAuthenticatedAPI(_ route: String, method: String = "GET", body: Data? = nil,
                                       query: [URLQueryItem] = [], limit: Int? = nil,
-                                      timeout: TimeInterval = 6) async throws -> (Data, Int) {
+                                      timeout: TimeInterval = 6, headers: [String: String] = [:]) async throws -> (Data, Int) {
         guard let token else { throw ConnectionError.authentication }
         let configuration = URLSessionConfiguration.ephemeral
         #if os(macOS)
@@ -456,6 +475,7 @@ struct Endpoint: Equatable {
         }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let (body, response) = try await Self.receive(request, session: session, limit: limit)
         guard let response = response as? HTTPURLResponse else { throw ConnectionError.unverifiedWorkspace }
         return (body, response.statusCode)

@@ -6,10 +6,13 @@ says that nobody meant to end anything: its jobs aren't paused by it, and what i
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._two_places"]
+
 from collections.abc import Sequence
 from typing import Final
 
 from heinzel import HeinzelError, SessionEvent
+from heinzel.modules.heinzel._two_places import theirs
 
 MOVES: Final = "moves"
 """Beside a retire or a restore: the move it belongs to."""
@@ -46,7 +49,7 @@ def lives_on(events: Sequence[SessionEvent]) -> dict[str, str]:
     last = next((each for each in reversed(events) if each.kind == MOVED), None)
     if last is None:
         return {}
-    when = f"{last.ts.astimezone():%d %B %Y at %H:%M}"
+    when = f"{theirs(last.ts):%d %B %Y at %H:%M}"
     said = (
         f"In the workspace {last.data.get('to')}. You moved here from {last.data.get('from')} on {when}; that move is "
         "done, whatever is said below. What you may use here your person allows here anew."

@@ -32,6 +32,7 @@
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSLocalNetworkUsageDescription</key><string>Connect to the Heinzelmännchen server you choose on your private network.</string>
     <key>NSCameraUsageDescription</key><string>Take a photo for a message to a Heinzel when you press Take a photo in a chat.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>So that the weather and your Heinzels know where you are.</string>
     <key>NSMicrophoneUsageDescription</key><string>Use your microphone when you enable audio input in the Heinzelmännchen workspace.</string>
     <key>NSAudioCaptureUsageDescription</key><string>Show sound playing on this Mac in the Heinzelmännchen visualizer.</string>
     <key>NSScreenCaptureUsageDescription</key><string>Use audio from apps included in your system sharing selection to animate the Heinzelmännchen visualizer.</string>

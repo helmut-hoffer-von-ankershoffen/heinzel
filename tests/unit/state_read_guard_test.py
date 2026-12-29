@@ -63,6 +63,8 @@ IN_MEMORY = "kept in memory only and read again; what is missing is logged"
 
 ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_about_itself.py", "about_itself"): ONLY_READ,
+    ("modules/heinzel/_claude_tasks.py", "_json"): PARSE_ONLY,
+    ("modules/heinzel/_claude_tasks.py", "last_answer"): PARSE_ONLY,
     ("modules/heinzel/_command_beside.py", "noted"): "no list: unreadable means that hz looks once more",
     ("modules/heinzel/_command_kept.py", "old"): ONLY_READ,
     ("modules/heinzel/_crew_undo.py", "Lasts._read"): ONLY_READ,
@@ -140,6 +142,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/org/_reminder_service.py", "_recorded_executable"): PARSE_ONLY,
     ("modules/system/_tagged_notes.py", "_kept"): CACHE,
     ("modules/system/bookmark/_service.py", "BookmarkService._favicon"): CACHE,
+    ("modules/system/place/_kept.py", "PlaceFiles.known"): CACHE,
+    ("modules/system/place/_kept.py", "PlaceFiles._read_switches"): "all off when damaged, after a copy is kept",
     ("modules/system/claude/_client.py", "message_of"): RUNTIME,
     ("modules/system/claude/_diary.py", "Diary._read"): CACHE,
     ("modules/system/claude/_known_lists.py", "KnownLists._stamp"): CACHE,

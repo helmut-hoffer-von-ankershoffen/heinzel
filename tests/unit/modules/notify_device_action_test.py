@@ -175,7 +175,7 @@ def _key_only(world, scopes=("notice.reply",)):
 
 
 def test_a_key_only_registration_is_refused_without_an_action_of_its_own_feature(world):
-    with pytest.raises(HeinzelError, match="own preview feature"):
+    with pytest.raises(HeinzelError, match="needs an action that is switched on"):
         _key_only(world)  # notice scopes need a token and push
     assert world.service.pusher.devices() == []
 

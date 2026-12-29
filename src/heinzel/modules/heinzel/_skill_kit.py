@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._skill_said",
     "heinzel.modules.heinzel._skill_text",
     "heinzel.modules.heinzel._skill_wish",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import json
@@ -33,6 +34,7 @@ from heinzel.modules.heinzel._skill_said import LINES
 from heinzel.modules.heinzel._skill_shelf import Known, Opened, SkillShelf
 from heinzel.modules.heinzel._skill_text import name_for, title_of
 from heinzel.modules.heinzel._skill_wish import allows_again, wants_it_used
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._model import BaseModel
 from heinzel.spec._skill_declarations import MAX_DESCRIPTION, SKILL_FILE, Skills
 
@@ -477,7 +479,7 @@ class SkillKit:
             row: dict[str, JsonValue] = {
                 "name": each.name,
                 "for": each.brief,
-                "written": f"{each.at.astimezone():%d %B %Y} by {each.by.name or 'your person'}",
+                "written": f"{theirs(each.at):%d %B %Y} by {each.by.name or 'your person'}",
                 **self._made(each),
                 "you_used_it": len(mine),
             }
@@ -485,7 +487,7 @@ class SkillKit:
                 row["off_for_you"] = True
             if mine:
                 went = [use.went for use in mine if use.went != "unknown"]
-                row["last"] = f"{mine[0].at.astimezone():%A, %d %B %Y, %H:%M}"
+                row["last"] = f"{theirs(mine[0].at):%A, %d %B %Y, %H:%M}"
                 row |= {"runs_that_went_well": went.count("well"), "runs_that_went_wrong": went.count("wrong")}
                 if wrong := next((use.why for use in mine if use.went == "wrong"), ""):
                     row["what_went_wrong_last"] = wrong

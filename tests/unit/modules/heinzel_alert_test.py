@@ -375,6 +375,7 @@ def test_only_the_person_answers(desk, who):
     assert {name for name, (asked, _) in operations.items() if asked.get("agents") == "never"} == {
         "answer_alerts",
         "end_alert_right",
+        "sound_alert_right",
     }
     assert not any("mcp" in head for asked, _ in operations.values() for head in asked["heads"])
     user = desk.house.user

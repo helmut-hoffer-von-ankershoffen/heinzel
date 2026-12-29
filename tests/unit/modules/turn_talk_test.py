@@ -57,7 +57,7 @@ def test_the_person_says_when_and_nobody_else(talk):  # noqa: F811
         ("system", False),
         ("system", False),
     ]
-    assert said[0]["text"].startswith("All times are your person's own (")
+    assert said[0]["text"].startswith("`at` is your person's clock when they wrote; with a * it is the workspace's.")
 
 
 @dataclass

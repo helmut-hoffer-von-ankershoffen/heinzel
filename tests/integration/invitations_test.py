@@ -10,7 +10,6 @@ import pytest
 from heinzel import Event, HeinzelError
 from heinzel.modules.org import _invitation_service
 from heinzel.modules.org._attention_consent import ELSEWHERE
-from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._attention_store import opened
 from heinzel.modules.org._invitation_service import InvitationReads
 from heinzel.testing import scaled
@@ -21,7 +20,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def world(make_kernel, monkeypatch) -> World:
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     found = World(make_kernel, monkeypatch, writes=True)
     found.register()
     monkeypatch.setattr(_invitation_service, "local_now", lambda _: found.now)

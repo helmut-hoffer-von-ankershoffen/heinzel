@@ -51,6 +51,7 @@ import {
   plainSummary,
   resolvePage,
   SKILL_SETTINGS,
+  STANDS_IN,
   settingPage,
   settingsNav,
   WEB_SEARCH_SETTINGS,
@@ -472,8 +473,10 @@ function Sections({
   empty?: string;
 }) {
   const part = ({ section, key }: SchemaSettingInfo) =>
-    OWN_HEADINGS.find((own) => own.keys.includes(`${section}.${key}`))?.id ?? section;
-  const sections = [...new Set(settings.map(part))];
+    OWN_HEADINGS.find((own) => own.keys.includes(`${section}.${key}`))?.id ?? STANDS_IN[`${section}.${key}`] ?? section;
+  // A guest from another section doesn't move the section it stands in: that one keeps its place.
+  const guest = ({ section, key }: SchemaSettingInfo) => `${section}.${key}` in STANDS_IN;
+  const sections = [...new Set([...settings.filter((each) => !guest(each)), ...settings.filter(guest)].map(part))];
   return (
     <>
       {header ?? <h3 className="mb-2 text-ui font-medium">{heading}</h3>}

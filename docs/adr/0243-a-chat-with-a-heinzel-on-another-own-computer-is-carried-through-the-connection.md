@@ -54,7 +54,7 @@ Larch is where the person sits, birch is where the Heinzel lives.
      what it may use, another Heinzel, a job, a wake time, what it is there for, a skill, the model of the talk and the
      money of a day. A new kind of question is refused with them.
    - A no gives nothing away and can come from larch. The page says where the yes is.
-   - **A wish in words makes no difference.** At home hz carries out what the person has just written
+   - **A wish in words makes no difference.** At home hz carries out what the person wrote in that message
      ([0220](0220-one-heinzel-knows-changes-and-makes-heinzels-at-its-persons-word.md)). On a message from larch it leaves the card
      instead: for a new Heinzel, a job, a time, a name or a look, a skill, the profile
      ([0218](0218-heinzels-share-notes-as-linked-markdown-files.md)), the money of a day, how hard it thinks, what a job runs on, and a

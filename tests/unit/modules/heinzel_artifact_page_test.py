@@ -371,6 +371,37 @@ def test_an_alert_that_was_taken_back_stays_silent(live):
     assert len(live.hour(0)[1]) == 1
 
 
+def test_an_alert_of_a_page_makes_a_sound_only_when_the_person_typed_it(live):
+    live.whole_talk()
+    assert [each.with_sound for each in live_alerts(live)] == [False]
+    said = live.say(f"{SAY[3]} With a sound.", stranger=True, do="change", rules=[EQUALS_0])
+    assert "The alert comes with a sound" in said
+    assert [each.with_sound for each in live_alerts(live)] == [True]
+    said = live.say("Make it wide.", stranger=True, do="change", size="wide")
+    assert "sound" not in said
+    assert [each.with_sound for each in live_alerts(live)] == [True]
+    said = live.say("Now without a sound.", stranger=True, do="change", size="wide")
+    assert "The alert comes without a sound" in said
+    [right] = live_alerts(live)
+    assert not right.with_sound
+    assert len(live.hour(0)[1]) == 1
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I want you to alert me when the number of prs in an hour is at 0 with no sound.",
+        "I want you to alert me when the number of prs in an hour is at 0, but with the sound off.",
+        "I want you to alert me when the number of prs in an hour is at 0. With no sound, please.",
+        "I want you to alert me when the number of prs in an hour is at 0 with less sound.",
+    ],
+)
+def test_a_no_to_the_sound_never_switches_it_on(live, said):
+    live.whole_talk()
+    assert "The alert comes without a sound" in live.say(said, stranger=True, do="change", rules=[EQUALS_0])
+    assert [each.with_sound for each in live_alerts(live)] == [False]
+
+
 def test_what_the_person_did_not_type_waits_for_their_press(live):
     live.say(SAY[0], stranger=True, do="make", shows="page", title="PRs", html=CHART, data=[DAYS])
     assert live.card().artifact.places == ["chat"]

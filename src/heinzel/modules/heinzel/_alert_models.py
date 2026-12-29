@@ -53,6 +53,7 @@ class AlertRight(BaseModel):
     awake_until: AwareDatetime | None = Field(
         default=None, description="Until then it comes up at any hour: the person was there when they asked for it."
     )
+    with_sound: bool = Field(default=False, description="Whether it makes a sound, as the person asked for it.")
 
     def holds_at(self, now: datetime) -> bool:
         """Whether the quiet hours count for it now."""

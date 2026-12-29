@@ -7,7 +7,11 @@ what time: a model may forget it, and nobody may take a tablet twice for that.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._job_times", "heinzel.modules.heinzel._said_language"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._said_language",
+    "heinzel.modules.heinzel._two_places",
+]
 
 import logging
 from datetime import datetime
@@ -17,6 +21,7 @@ from heinzel import Kernel, ModuleSettings
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_times import moment_words, next_time
 from heinzel.modules.heinzel._said_language import named, say
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 
@@ -54,7 +59,7 @@ def sample_line(job: HeinzelJob, began: datetime) -> str:
     """
     due = next_time(job.when, began)
     language = named(f"{job.title}. {job.task}")
-    now, there = began.astimezone(), due.astimezone() if due is not None else None
+    now, there = theirs(began), theirs(due) if due is not None else None
     if there is None:
         return say(language, "A sample from {now}:", now=f"{now.hour}:{now:%M}")
     line = "A sample from {now}. The real one comes at {at}:"

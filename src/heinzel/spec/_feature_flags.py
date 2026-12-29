@@ -22,8 +22,6 @@ FEATURES: dict[str, str] = {
     "push relay (ADR 0176); a project's hz.toml can't switch it.",
     "live_activities": "Live Activities on the iPhone and iPad for the next meeting and a Heinzel at work (ADR 0182); "
     "nothing starts one yet.",
-    "attention_countdown": "A meeting countdown the Mac and iPhone apps read and answer; it replaces the 5-minute "
-    "calendar notices; a project's hz.toml can't switch it.",
     "working_location_edit": "Doctor also checks that your calendar connector may write, which setting a day's "
     "working location needs. Off, the edit is still offered whenever the connector can write; a read-only calendar is "
     "then no finding.",
@@ -31,19 +29,18 @@ FEATURES: dict[str, str] = {
     "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
     "cookie_handoff": "Hand one site's imported sign-in to a paired iPhone or iPad, signed by the Mac app and sealed "
     "for that device (bead qb6uo); the Mac app's end of it is not built yet.",
-    "point_at_it": "Suggest a change: point at anything in the app, say what should be different, and it becomes an "
-    "issue with a picture in the tracker you choose for it in `suggest.tracker` (ADR 0141); a project's hz.toml can't "
-    "switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 
 SWITCHES: frozenset[str] = frozenset(
     {
+        "attention_countdown",
         "heinzel_hands",
         "heinzel_hands_network",
         "heinzel_profile",
         "heinzel_things",
         "native_widgets",
+        "point_at_it",
         "work_sessions",
     }
 )

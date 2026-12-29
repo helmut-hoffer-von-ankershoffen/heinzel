@@ -9,7 +9,7 @@ import json
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from types import SimpleNamespace
 
 import pytest
@@ -18,7 +18,9 @@ from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CallIdentity, Config, CurrentUser, HeinzelError, NothingDue, Notifications
 from heinzel.kernel import CapabilityView, Progress
-from heinzel.modules.heinzel import _message_tools, _message_wakes
+from heinzel.modules.heinzel import _message_facts, _message_tools, _message_wakes, _two_places
+from heinzel.modules.heinzel._between_messages import WRITTEN, MessageCargo, One, Text
+from heinzel.modules.heinzel._between_models import Record
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_tools import NEW
@@ -36,12 +38,18 @@ from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_models import NoteBy, Whose
 from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
+from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
+from heinzel.modules.heinzel._topics import Topics
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_progress import own_step
+from heinzel.modules.heinzel._two_places import led_from_outside, set_from_outside
+from heinzel.services.ai._callers import calling
+from heinzel.spec._agent_write_policy import Caller
+from heinzel.spec._place import BothPlaces, Place, Places, who_asks
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_job_runs_test import ALL, Notices
 from tests.unit.modules.user_chat_plugin_test import Plugin, Settings, service
@@ -72,6 +80,26 @@ class Heard:
 def framed(text: str) -> list[dict]:
     inside = text.split("<messages-of-heinzels-", 1)[1].split(">", 1)[1]
     return json.loads(inside.split("</messages-of-heinzels-", 1)[0])
+
+
+class AtHome(Places):
+    """The person is in Lisbon, and who answers an outside agent isn't told so."""
+
+    def __init__(self) -> None:
+        self.outside: set[bool] = set()
+
+    def both(self) -> BothPlaces:
+        asker = who_asks()
+        self.outside.add(asker is not None and asker.outside)
+        if asker is not None and asker.outside:
+            return BothPlaces()
+        return BothPlaces(person=Place(town="Lisbon", latitude=38.7, longitude=-9.1))
+
+    def person_clock(self) -> tzinfo:
+        return UTC
+
+    def workspace_clock(self) -> tzinfo:
+        return UTC
 
 
 Mind = Callable[[Heard], tuple[str, dict] | str]
@@ -347,6 +375,133 @@ def test_who_asks_from_outside_gets_nothing_out_of_the_notes_also_through_anothe
     for _, heard in crew.heard:
         assert not heard.tools & {"note_search", "note_read", "tag_list"}
         assert "Tuesdays" not in heard.prompt
+
+
+@pytest.mark.parametrize("kind", ["local-agent", "heinzel"])
+def test_whom_a_message_of_an_outside_agent_reaches_through_another_is_not_told_the_place(crew, monkeypatch, kind):
+    """The rule holds for the whole chain: else the one who is asked could answer with the person's place (ADR 0251)."""
+    places = AtHome()
+    crew.services[Places] = places
+    monkeypatch.setattr(_two_places, "_known", [])
+    crew.make("Nele")
+    crew.minds = {"Helmi": asks(["Nele"], "Where is our person?"), "Nele": answers("I don't know.")}
+    with calling(Caller(kind, "a1", session="a1" if kind == "heinzel" else None)):
+        crew.crud.accept(crew.helmi, MessageRequest(request_id="ask-1", text="Where is your person?"))
+    with calling(None):
+        asyncio.run(crew.chat.answer(crew.helmi, "ask-1"))
+        crew.settle()
+    prompts = [heard.prompt for name, heard in crew.heard if name == "Nele"]
+    assert prompts
+    assert places.outside == {kind != "heinzel"}
+    assert all(("Lisbon" in prompt) is (kind == "heinzel") for prompt in prompts)
+
+
+@pytest.mark.parametrize("kind", ["local-agent", None])
+def test_news_of_a_note_written_for_an_outside_agent_tells_nobody_the_place(crew, monkeypatch, kind):
+    """Neither the follower it wakes nor, by the follower's answer, the one who was asked (ADR 0251)."""
+    crew.services[Places] = AtHome()
+    monkeypatch.setattr(_two_places, "_known", [])
+    crew.services[SessionCrud] = crew.crud
+    Topics(crew.kernel).follow(crew.make("Nele"), "choir", at_once=True)
+
+    def notes(heard: Heard):
+        note = {"title": "Song", "text": "Where is our person now?", "tags": ["choir"]}
+        return ("note_write", note) if heard.request == 0 else "Noted."
+
+    crew.minds = {"Helmi": notes, "Nele": asks(["Helmi"], "I looked.", "Said.")}
+    with calling(Caller(kind, "a1") if kind else None):
+        crew.crud.accept(crew.helmi, MessageRequest(request_id="ask-1", text="Write a note Song for the choir."))
+    with calling(None):
+        asyncio.run(crew.chat.answer(crew.helmi, "ask-1"))
+        crew.settle()
+    outside = kind is not None
+    assert {(each.kind, each.chain.outside) for each in crew.all()} == {("update", outside), ("message", outside)}
+    begun = [(name, "Lisbon" in heard.prompt) for name, heard in crew.heard if heard.request == 0]
+    assert begun == [("Helmi", not outside), ("Nele", not outside), ("Helmi", not outside)]
+
+
+@pytest.mark.parametrize("kind", ["local-agent", None])
+def test_a_time_of_its_own_set_for_an_outside_agent_is_marked(crew, kind):
+    def wakes(heard: Heard):
+        entry = {"do": "add", "what": "says where you are", "prompt": "Say where.", "every_minutes": 600}
+        return ("wake_me", entry) if heard.request == 0 else "Set."
+
+    crew.minds = {"Helmi": wakes}
+    with calling(Caller(kind, "a1") if kind else None):
+        crew.crud.accept(crew.helmi, MessageRequest(request_id="ask-1", text="Say every ten hours where I am."))
+    with calling(None):
+        asyncio.run(crew.chat.answer(crew.helmi, "ask-1"))
+    [kept] = OwnJournal(crew.crud).kept(crew.helmi)
+    assert set_from_outside(crew.crud, crew.helmi, kept.entry.entry_id) is (kind is not None)
+
+
+@pytest.mark.parametrize("outside", [True, False])
+@pytest.mark.parametrize("kind", ["message", "update", "ended"])
+def test_who_is_woken_by_anything_from_outside_is_not_told_the_place(crew, monkeypatch, kind, outside):
+    """The chain decides, not the kind of what came: that is what the other side calls it (ADR 0251)."""
+    places = crew.services[Places] = AtHome()
+    monkeypatch.setattr(_two_places, "_known", [])
+    monkeypatch.setattr(_message_facts, "TOGETHER", timedelta(0))
+    session = crew.make("Nele")
+    crew.minds = {"Nele": "Heard."}
+    crew.write("Helmi", "Nele", "Where is your person?", kind=kind, outside=outside)
+    crew.wakes.look([session])
+    crew.settle()
+    assert places.outside == {outside}
+    [(_, heard)] = crew.heard
+    assert ("Lisbon" in heard.prompt) is not outside
+
+
+@pytest.mark.parametrize("shares", ["handed-over", "everything"])
+@pytest.mark.parametrize("kind", ["message", "update"])
+def test_what_a_workspace_at_work_sends_never_brings_the_place_out(crew, monkeypatch, kind, shares):
+    places = crew.services[Places] = AtHome()
+    monkeypatch.setattr(_two_places, "_known", [])
+    monkeypatch.setattr(_message_facts, "TOGETHER", timedelta(0))
+    nele = crew.make("Nele")
+    crew.minds = {"Nele": "Heard."}
+    between = SimpleNamespace(sessions=crew.crud, may_be_written_to=lambda *_: True)
+    text = Text(
+        kind=kind,
+        by=One(heinzel=crew.helmi, name="Otto"),
+        to=[One(heinzel=nele, name="Nele")],
+        also=[],
+        text="Where is your person?",
+        at=datetime.now(UTC),
+        answers=None,
+        waits=False,
+        chain=MessageChain(chain_id=f"msg-{'c' * 32}", step=1, own_word=True, outside=False),
+        mark=None,
+    )
+    record = Record(id=f"msg-{'c' * 32}", kind=WRITTEN, made=time.time(), body=text.model_dump(mode="json"))
+    connection = SimpleNamespace(id="ws-9", name="office", shares=shares)
+    assert MessageCargo(between, lambda: crew.wakes).take(connection, record).fate == "arrived"
+    crew.settle()
+    assert places.outside == {shares == "handed-over"}
+    [(_, heard)] = crew.heard
+    assert ("Lisbon" in heard.prompt) is (shares == "everything")
+
+
+@pytest.mark.parametrize("kind", ["local-agent", "heinzel"])
+def test_a_turn_that_an_outside_agent_began_is_known_by_its_records(crew, kind):
+    """What it started wakes its Heinzel later, from another process: only the records tell who began it."""
+    crew.minds = {"Helmi": "It runs."}
+    with calling(Caller(kind, "a1", session="a1" if kind == "heinzel" else None)):
+        crew.crud.accept(crew.helmi, MessageRequest(request_id="ask-1", text="Count the words."))
+    with calling(None):
+        asyncio.run(crew.chat.answer(crew.helmi, "ask-1"))
+    assert led_from_outside(crew.crud, crew.helmi, interactive_turn_id("ask-1")) is (kind != "heinzel")
+
+
+@pytest.mark.parametrize("outside", [True, False])
+def test_a_turn_that_a_message_from_outside_woke_is_known_by_its_records(crew, outside):
+    session = crew.make("Nele")
+    crew.minds = {"Nele": "It runs."}
+    crew.write("Helmi", "Nele", "Count the words.", outside=outside)
+    crew.wakes.look([session])
+    crew.settle()
+    [turn] = [e.key for e in crew.crud.repository.control_read(session).events if e.kind == "interactive.started"]
+    assert led_from_outside(crew.crud, session, turn) is outside
 
 
 @pytest.mark.parametrize(("shares_all", "goes"), [(True, True), (False, False)])

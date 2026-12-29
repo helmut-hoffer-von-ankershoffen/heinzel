@@ -102,7 +102,7 @@ over the message field goes; and that a tab "Customize" takes the place of the H
     words. It has no end date, as the copy of an answer has none, and retiring the Heinzel keeps it. The last few copies
     a person looked at are held in memory; `_done_copies.forget` drops those of a Heinzel that is deleted for good.
 
-**Going back in a talk** (2026-12-28)
+**Going back in a talk**
 
 14. **A person can take a talk back to before any message of theirs.** Its words and files stand in the message field
     again. From then on nothing after that point counts: not for the AI, its summaries, the search in the talk or the sum
@@ -120,7 +120,7 @@ over the message field goes; and that a tab "Customize" takes the place of the H
 17. Going back waits until nothing is being answered, and can be undone until the person writes again. No agent has it: a
     Heinzel that could make its person's talk forget would hide what it said.
 
-**What an AI had before it, word for word** (2026-12-28)
+**What an AI had before it, word for word**
 
 18. **Every thing in the context opens and is read as the AI gets it**, in one view: a rule, a tool, a message, what was
     sensed, a job, a file. The view says its size and where it comes from, and the exact form is one press away. The
@@ -129,7 +129,8 @@ over the message field goes; and that a tab "Customize" takes the place of the H
 19. **What an answer had is kept by reference.** After each answer hz writes one list into the chat's journal
     (`interactive.had`): for each message its place there, its length and a fingerprint. hz's own words and the tools are
     kept once under their fingerprint (`interactive.had-words`), and the answers that had them name them. There is no
-    second copy of the talk, of a file or of a note.
+    second copy of the talk, of a file or of a note. Of the line with both places
+    ([0251](0251-two-places-and-two-clocks-the-persons-and-the-workspaces.md)) not even a fingerprint stays.
 20. **Nothing is passed off as what the AI got that isn't.** When somebody reads an old message, hz writes it again as it
     does for the AI and compares the fingerprints. The view says when these are only the words, when it is as it is
     today (a note, or a connector that was never fetched), when it is gone and when hz has not kept it. A run of a job

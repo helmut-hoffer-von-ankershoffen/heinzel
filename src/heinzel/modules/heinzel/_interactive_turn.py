@@ -47,6 +47,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_tracked",
     "heinzel.modules.heinzel._turn_words",
     "heinzel.modules.heinzel._turns_compared",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._web_tools",
     "heinzel.modules.heinzel._who_it_is",
 ]
@@ -131,13 +132,15 @@ from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_records import TurnRecords
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
-from heinzel.modules.heinzel._turn_talk import Prompt, in_front, line, moment_said
+from heinzel.modules.heinzel._turn_talk import Prompt, in_front, line
 from heinzel.modules.heinzel._turn_tracked import begins_on
 from heinzel.modules.heinzel._turn_use import TurnMeter, paid_by, price_of
 from heinzel.modules.heinzel._turn_words import steps_of
 from heinzel.modules.heinzel._turns_compared import TURNS_SAY
+from heinzel.modules.heinzel._two_places import answering, places_line, said_at, with_line
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import WHO
+from heinzel.spec._place import from_outside
 
 require_own_files()  # this file is loaded for the first turn of a process, before anything of it is recorded
 
@@ -340,6 +343,10 @@ class InteractiveTurn(TurnRecords):
             if prior := reply_in(events, turn):
                 return self._crud.read_message(session_id, prior)
             events = still_told(self._crud, session_id, events)  # what the person went back from is not there for it
+            # From here on "at 7" and "here" are those of the device it was written on (ADR 0251).
+            beside = accepted.data if job is None else {}
+            outside = job is not None and (from_outside() or getattr(job, "outside", False) is True)
+            hold.enter_context(answering(playbook_kernel, beside, accepted.ts, outside=outside))
             again = begins(events, turn)
             earlier = said_before(self._crud, session_id, events, accepted) if job is None else []
             read = turns_that_read(events)
@@ -357,7 +364,7 @@ class InteractiveTurn(TurnRecords):
                 raise HeinzelError(msg)
             files = (pace or TurnPace()).files_bytes
             things = ThingsAndNotes(self._crud, session_id, message, events, model, rights, files)
-            current_item: dict[str, JsonValue] = {"role": message.role, "at": moment_said(message.at)}
+            current_item: dict[str, JsonValue] = {"role": message.role, "at": said_at(message.at, accepted.data)}
             current_item |= {"text": message.text} | things.pointed_now(playbook_kernel)
             if pace is None:  # a person's own is accepted already: refused here, it would hold up their whole chat
                 refuse_too_long(current_item)
@@ -384,6 +391,9 @@ class InteractiveTurn(TurnRecords):
                     else []
                 ),
             ]
+            if where := places_line(playbook_kernel, job=job is not None) if wakes or job is not None else "":
+                # Sent once and kept nowhere. The language again behind it: names of zones made an AI answer in German.
+                notes += [{"role": "system", "text": text} for text in (where, things.language()) if text]
             room -= len(json.dumps([*front, *notes], ensure_ascii=True))
             # Kept with its message, as every line that is another one at each question (`_beside`): behind the talk
             # it would hide the talk from Claude's cache, which finds again only what it once held whole.
@@ -397,7 +407,11 @@ class InteractiveTurn(TurnRecords):
             def prompt_with(told: Told) -> Prompt:
                 note_heard(session_id, told, accepted)
                 asked = model, front, told.entries, current_item, message.at, notes
-                return things.prompt(*asked) if job is None else "\n".join(filter(None, [here, job.said]))
+                return (
+                    things.prompt(*asked)
+                    if job is None
+                    else with_line(where, "\n".join(filter(None, [here, job.said])))
+                )
 
             with repo.control_writer(session_id) as writer:
                 # Retire and launch share this lock: a Heinzel retired after its message was accepted never wakes.
@@ -587,7 +601,7 @@ class InteractiveTurn(TurnRecords):
                         deps,
                         prompt_with(summed.told)
                         if taken_up is None
-                        else "\n".join([GOES_ON, *map(line, as_said([here] if here else []))]),
+                        else with_line(where, "\n".join([GOES_ON, *map(line, as_said([here] if here else []))])),
                         instructions=instructions,
                         pace=pace,
                         work=work,

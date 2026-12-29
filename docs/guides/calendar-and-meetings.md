@@ -22,18 +22,18 @@ Heinzel reads Google Calendar through a plugin.
 
 **Today** and **Calendar** then show your day.
 
-## Switch on the countdown
+## The countdown is on
 
-The countdown is a preview: off at first, and it may still change.
+With a calendar connected there is nothing to switch on. The window needs the native Mac app: `hz app install` installs
+it. Keep the app running.
 
-1. Open **Settings → This computer → Configuration files**. Under **Preview features**, turn on **Attention
-   countdown**.
-2. Choose **Restart now**. Keep the Mac app running.
+**Don't want it?** Turn off **Settings → Organisation → You → Meeting countdown**. It takes effect at once.
 
-The window needs the native Mac app: `hz app install` installs it.
-
-**Only want a short notice?** Leave the preview off. Turn on **Settings → Notifications → Calendar reminders**, and
+**Only want a short notice?** Turn the countdown off. Turn on **Settings → Notifications → Calendar reminders**, and
 **Turn on background service** in **Calendar**. A notice comes 5 minutes before a meeting starts or ends.
+
+With both on, no notice comes while the Mac or iPhone app shows the countdown. If only a browser is open, the notice
+comes.
 
 ## Before a meeting
 
@@ -92,12 +92,12 @@ share your screen: turn on **Hide titles in the pop-up** first.
 
 ## Settings
 
-The last five: **Settings → Organisation → You**.
+The last six: **Settings → Organisation → You**.
 
 | In the app | Key | At first |
 | --- | --- | --- |
-| Preview features | `hz.features` | none |
 | Calendar reminders | `system.notify.calendar` | off |
+| Meeting countdown | `hz.attention_countdown` | on |
 | Invitations | `org.countdown.invitations` | `pop-up` |
 | Hide titles in the pop-up | `org.countdown.hide_titles` | off |
 | Show how your week's meetings ended | `org.countdown.week_line` | on |

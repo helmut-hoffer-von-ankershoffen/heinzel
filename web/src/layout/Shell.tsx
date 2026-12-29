@@ -809,7 +809,7 @@ function Layout() {
   useEffect(
     () =>
       onMenuAction(["suggest"], (_, event) => {
-        // The Mac app's Help menu asks too, also when nothing takes a suggestion: it then opens the public issues.
+        // The Mac app's Help menu asks too. Only once it is switched off here does the app open the public issues.
         if (!pointOffered()) return;
         event.preventDefault();
         closeNavigation();

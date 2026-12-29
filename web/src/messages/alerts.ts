@@ -16,6 +16,7 @@ export const alerts = {
   "alerts.says.more": "{name} alerts you at once to {count} things",
   "alerts.says.none": "{name} brings nothing up on your screen any more",
   "alerts.help": "You asked {name} to bring this up on your screen at once.",
+  "alerts.sound": "With a sound",
   "alerts.atNight": "Also outside your working hours",
   "alerts.awake": "At any hour until {until}",
   "alerts.end": "Take it back",

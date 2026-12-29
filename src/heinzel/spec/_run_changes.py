@@ -40,7 +40,7 @@ class FromRun:
     """Where a change comes from that waits for a press."""
 
     run: str
-    """The job and its run, as JOB/RUN."""
+    """The job and its run, as JOB/RUN; empty for an answer to a mail written in the chat."""
     place: str
     """The place whose tool it is, as on the person's card."""
     stamp: str = ""
@@ -71,7 +71,7 @@ class Card:
     run: str
     """The job and its run that prepared it, as JOB/RUN; empty for a turn in the chat."""
     place: str
-    """The place whose tool it is, such as `mcp:library`; empty for a turn in the chat."""
+    """The place whose tool it is, such as `mcp:library`; empty for a turn in the chat, but for its answer to a mail."""
     what: str
     """What it would do, in the words of the card, such as: use “reserve book” of the connected server “Library”."""
     act: Act

@@ -9,7 +9,7 @@ from pydantic_ai.tools import ToolDefinition
 from heinzel import HeinzelError, __version__
 from heinzel.modules.heinzel import _context_text, _interactive_turn
 from heinzel.modules.heinzel._chat_rules import Rules
-from heinzel.modules.heinzel._context_had import HAD, WORDS, had_by, note_heard, tools_text
+from heinzel.modules.heinzel._context_had import HAD, WORDS, _Lines, had_by, note_heard, sum_of, tools_text
 from heinzel.modules.heinzel._context_kept import ANSWERING
 from heinzel.modules.heinzel._context_operations import person_only
 from heinzel.modules.heinzel._context_text import ContextReader
@@ -19,6 +19,7 @@ from heinzel.modules.heinzel._rewind_operations import Rewinds
 from heinzel.modules.heinzel._tool_words import ToolWords
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_history import SUMMARY
+from heinzel.modules.heinzel._two_places import NOW, with_line
 from tests.unit.modules.heinzel_context_test import part, room  # noqa: F401 - fixtures
 from tests.unit.modules.long_turn_test import desk, look, size  # noqa: F401 - fixtures
 from tests.unit.modules.turn_summary_test import NOTES, say, talk  # noqa: F401 - fixtures
@@ -93,6 +94,25 @@ def test_the_profile_of_the_person_is_not_copied_into_the_chat(chat, monkeypatch
     kept = [json.dumps(chat.crud.read_body(chat.session, each)) for each in chat.events(WORDS) + chat.events(HAD)]
     assert not any("Nele likes" in each for each in kept)
     assert None in [item.ref for item in part(chat.reader("turn-1").of_answer(), "itself").items]
+
+
+def test_where_anybody_was_is_not_copied_into_the_chat(chat, monkeypatch):
+    """Both places go out with one question and are kept nowhere, not even as a fingerprint of a town (ADR 0251)."""
+    where = f"{NOW}Your person and you are both in Lisbon, Portugal. It is Mon 2026-12-28 09:31."
+    monkeypatch.setattr(_interactive_turn, "places_line", lambda *_, **__: where)
+    chat.turn(1)
+    assert any(where in each for each in chat.sent_lines()), "the AI had it"
+    kept = [json.dumps(chat.crud.read_body(chat.session, each)) for each in chat.events(WORDS) + chat.events(HAD)]
+    sums = [sum_of(each) for each in chat.sent_lines() if where in each]
+    assert not any(word in each for each in kept for word in ("Lisbon", *sums))
+    had = had_by(chat.crud, chat.session, chat.events(HAD), interactive_turn_id("turn-1"))
+    assert [each.whose for each in had.lines].count("place") == 1
+    assert None in [item.ref for item in part(chat.reader("turn-1").of_answer(), "itself").items]
+
+
+def test_the_line_of_a_turn_that_is_taken_up_leaves_no_trace_either(chat):
+    line = _Lines(chat.crud, chat.session, [], None).of(with_line(f"{NOW}You are in Lisbon.", "Go on."))[0]
+    assert (line.whose, line.sum) == ("place", sum_of(NOW))
 
 
 def test_the_rules_are_those_the_answer_had(chat):

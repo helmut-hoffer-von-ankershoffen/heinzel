@@ -110,6 +110,12 @@ class OutsideTurn(JobTurn):
 
     searches: bool = True
 
+    @property
+    @override
+    def outside(self) -> bool:
+        """Its report goes to a program outside, also where nobody asks: no place of the person (ADR 0251)."""
+        return True
+
     def holds_private(self) -> bool:
         """Whether anything of the task, also an earlier run, has read something of the person's."""
         return cast("OutsideTools", self.tools).holds_something_private()

@@ -50,11 +50,13 @@ does not inherit it.
 | `auto_update_plugin_min_age_hours` | `HZ_AUTO_UPDATE_PLUGIN_MIN_AGE_HOURS` | `24` | How old a plugin's release must be before automatic updates install it, so a broken or hijacked release can be withdrawn first. On Dev a plugin from Heinzel's own repositories installs at once. Never read from a project's hz.toml. |
 | `update_channel` | `HZ_UPDATE_CHANNEL` | `'stable'` | What updating moves to. Stable has passed every test. Beta gets the next release about a day earlier, Dev every new build as soon as it passed a few tests; both take Stable when that is newer. Choosing installs nothing until you update. Going back never downgrades: what is installed stays until the channel is as new. Choices: stable, beta, dev, main. Never read from a project's hz.toml. |
 | `features` | `HZ_FEATURES` | `frozenset()` | Unfinished work to switch on by name; it may change or break. In the environment, separate them with commas. Never read from a project's hz.toml. |
+| `attention_countdown` | `HZ_ATTENTION_COUNTDOWN` | `True` | Counts down to your next meeting and to the end of the one you are in, with Join, On my way and Running late at hand. The Mac and iPhone apps show it by themselves; it needs a connected calendar. Off, nothing counts down and the meeting cards have no such buttons. Calendar reminders are a setting of their own and still come if they are on. Never read from a project's hz.toml. |
 | `heinzel_things` | `HZ_HEINZEL_THINGS` | `True` | Add files, photos, folders and screenshots to a message with the plus, and point at files with @; a Heinzel reads them, works on pictures and makes files. Off, a chat takes no files, and a Heinzel opens and makes none; commands have a switch of their own. Photos and PDFs need a Mac. Never read from a project's hz.toml. |
 | `heinzel_hands` | `HZ_HEINZEL_HANDS` | `True` | A Heinzel runs commands, several at once and in the background. Each runs behind a fence that opens only the shared folder and the folders you gave that Heinzel. Off, no command starts, and what runs is ended. Needs a Mac. Never read from a project's hz.toml. |
 | `heinzel_hands_network` | `HZ_HEINZEL_HANDS_NETWORK` | `True` | A command may reach web servers when the Heinzel asks for that; it then sees no notes and no folder you gave. It also reaches the devices in your home network, and can send away what lies in the shared folder Files. Off, no command has a network. It counts only while commands are on. Never read from a project's hz.toml. |
 | `heinzel_profile` | `HZ_HEINZEL_PROFILE` | `True` | What you wrote in your profile about your preferences, your taste and the style and tone you like goes to every Heinzel, and so to its AI, with everything it does for you. Off, no Heinzel hears it, and your text stays as it is. Never read from a project's hz.toml. |
 | `native_widgets` | `HZ_NATIVE_WIDGETS` | `True` | A Heinzel makes a widget for the iPhone, the iPad and the Mac's desktop, and you see it before you add it. Off, no Heinzel makes one, and those you added get no new values until you switch this on again. Never read from a project's hz.toml. |
+| `point_at_it` | `HZ_POINT_AT_IT` | `True` | Point at anything in the app, say what should be different, and it becomes an issue with a picture in the tracker you choose for it when you first use it. Nothing is sent before you press Send. Off, the button and its key are gone. Never read from a project's hz.toml. |
 | `work_sessions` | `HZ_WORK_SESSIONS` | `True` | The groundwork for a Heinzel that works on code in a folder you give it. So far it is one check in a terminal, hz work check, which tries whether the boundary around such work holds on this Mac. Never read from a project's hz.toml. |
 | `disabled_modules` | `HZ_DISABLED_MODULES` | `frozenset()` | Modules Heinzelmännchen doesn't load, with their submodules. In the environment, separate them with commas. Never read from a project's hz.toml. |
 | `activity_sampling` | `HZ_ACTIVITY_SAMPLING` | `True` | Keep a running count of what Heinzelmännchen spends its processor time on, by connector, job and request, for Doctor and Today. It slows down or pauses by itself if counting costs more than one percent. Turn it off only if you suspect the count itself. Takes effect when hz starts again. Never read from a project's hz.toml. |
@@ -74,7 +76,7 @@ does not inherit it.
 | `code_host` | `HZ_CAPABILITIES__CODE_HOST` | `None` | The connector for pull requests and code, such as GitHub. Never read from a project's hz.toml. |
 | `directory` | `HZ_CAPABILITIES__DIRECTORY` | `'one-on-ones'` | Who reports to whom: guessed from recurring one-on-ones in your calendar (the default, each guess for you to confirm), or read from a directory a plugin connects. Never read from a project's hz.toml. |
 | `documents` | `HZ_CAPABILITIES__DOCUMENTS` | `None` | The connectors for documents and pages, such as Google Docs and Confluence; switch on several. Never read from a project's hz.toml. |
-| `mail` | `HZ_CAPABILITIES__MAIL` | `None` | The connector that reads your mail, such as Google. Never read from a project's hz.toml. |
+| `mail` | `HZ_CAPABILITIES__MAIL` | `None` | The connectors that read your mail, such as Google and a mailbox elsewhere; switch on several. Never read from a project's hz.toml. |
 | `meetings` | `HZ_CAPABILITIES__MEETINGS` | `None` | The connector for meeting summaries, such as Zoom. Never read from a project's hz.toml. |
 | `tracker` | `HZ_CAPABILITIES__TRACKER` | `None` | The connector for issues, such as GitHub or Jira. Never read from a project's hz.toml. |
 | `team_graph` | `HZ_CAPABILITIES__TEAM_GRAPH` | `'hz-graph'` | What draws your team's graph: the built-in graph of your team's contracts and telemetry (the default), or one a plugin brings. Never read from a project's hz.toml. |
@@ -174,7 +176,7 @@ does not inherit it.
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `tracker` | `HZ_SUGGEST__TRACKER` | `None` | The connector that takes what you suggest about Heinzel. Your work tracker is used only if you choose it here; while none is chosen, you can't suggest a change. Never read from a project's hz.toml. |
+| `tracker` | `HZ_SUGGEST__TRACKER` | `None` | The connector that takes what you suggest about Heinzel. Your work tracker is used only if you choose it; while none is chosen, Suggest a change asks for one first. Never read from a project's hz.toml. |
 | `project` | `HZ_SUGGEST__PROJECT` | `'heinzel'` | The project in that tracker that gets what you suggest about Heinzel, by the tracker's own name. |
 
 ## `[system.agent]`
@@ -224,7 +226,7 @@ does not inherit it.
 | `release` | `HZ_SYSTEM_NOTIFY__RELEASE` | `False` | Notify when a newer release of Heinzelmännchen is out. Never read from a project's hz.toml. |
 | `plugin` | `HZ_SYSTEM_NOTIFY__PLUGIN` | `True` | Notify when an installed plugin reports something that needs attention. Never read from a project's hz.toml. |
 | `calendar` | `HZ_SYSTEM_NOTIFY__CALENDAR` | `False` | Remind you before meetings start and end. The background service reads your calendar about every 30 seconds, also while the app is closed. Never read from a project's hz.toml. |
-| `sound` | `HZ_SYSTEM_NOTIFY__SOUND` | `False` | Play the system notification sound with Heinzel Notifier on macOS. Never read from a project's hz.toml. |
+| `sound` | `HZ_SYSTEM_NOTIFY__SOUND` | `False` | Play the system notification sound with Heinzel Notifier on macOS, for every notice. A job or an alert you asked for with a sound makes one also while this is off. Never read from a project's hz.toml. |
 | `quiet` | `HZ_SYSTEM_NOTIFY__QUIET` | `False` | Keep notices in the list but never pop one up, not even an urgent one. Never read from a project's hz.toml. |
 | `working_hours` | `HZ_SYSTEM_NOTIFY__WORKING_HOURS` | `True` | Hold notices that aren't urgent until your working hours start, Monday to Friday, in your time zone (both under Your profile). Never read from a project's hz.toml. |
 | `per_hour` | `HZ_SYSTEM_NOTIFY__PER_HOUR` | `6` | At most this many pop-ups an hour; the rest go to the list only. Never read from a project's hz.toml. |
@@ -241,6 +243,12 @@ does not inherit it.
 | `push_release` | `HZ_SYSTEM_NOTIFY__PUSH_RELEASE` | `True` | Push new releases to your devices too, when push is on. Never read from a project's hz.toml. |
 | `push_plugin` | `HZ_SYSTEM_NOTIFY__PUSH_PLUGIN` | `True` | Push plugin notices to your devices too, when push is on. Never read from a project's hz.toml. |
 | `push_calendar` | `HZ_SYSTEM_NOTIFY__PUSH_CALENDAR` | `True` | Push calendar reminders to your devices too, when push is on. Never read from a project's hz.toml. |
+
+## `[system.place]`
+
+| Key | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `workspace` | `HZ_SYSTEM_PLACE__WORKSPACE` | `''` | The town of the Mac this workspace runs on, such as “Lisbon, Portugal”, or a point such as “38.72,-9.14”. The Heinzel app on that Mac finds it by itself; set it for a Mac without the app. Never read from a project's hz.toml. |
 
 ## `[system.plugin]`
 

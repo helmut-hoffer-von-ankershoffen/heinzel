@@ -152,10 +152,10 @@ def with_days(
     for each in said:
         day, clocks = each["day"], list(dict.fromkeys(each["at"]))
         if day < now.date():
-            msg = f"{day} has passed; it is {now:%Y-%m-%d %H:%M} now"
+            msg = f"{day} has passed; it is {now:%Y-%m-%d %H:%M} now by the workspace's clock"
             raise HeinzelError(msg)
         if clocks and moment_on(day, max(clocks)) <= now:
-            msg = f"{max(clocks)} has passed today; it is {now:%H:%M} now"
+            msg = f"{max(clocks)} has passed today; it is {now:%H:%M} now by the workspace's clock"
             raise HeinzelError(msg)
         days[day] = sorted(clocks)
         if days[day] == usual(day):

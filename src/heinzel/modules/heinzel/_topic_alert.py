@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._alerts",
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
@@ -22,6 +23,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.services.core._durable_state import load
 from heinzel.services.core._private_control import private_write
 from heinzel.spec._model import BaseModel
@@ -36,21 +38,23 @@ _KEY: Final = "topic:"
 _LINES: Final = {
     "": (
         (
-            "Alerts for #{topic} are on: what is new comes up on your screen{when}. "
+            "Alerts for #{topic} are on{sound}: what is new comes up on your screen{when}. "
             "[Take it back](/heinzel/{session}?open=alerts)"
         ),
         "Alerts for #{topic} are off.",
         ", until {until} also in your quiet hours",
         "; in your quiet hours it waits",
+        ", with a sound",
     ),
     "German": (
         (
-            "Alarm für #{topic} ist an: Neues dort kommt auf den Bildschirm{when}. "
+            "Alarm für #{topic} ist an{sound}: Neues dort kommt auf den Bildschirm{when}. "
             "[Zurücknehmen](/heinzel/{session}?open=alerts)"
         ),
         "Alarm für #{topic} ist aus.",
         ", bis {until} auch in deinen Ruhezeiten",
         "; in deinen Ruhezeiten wartet es",
+        ", mit Ton",
     ),
 }
 """hz's own words above an answer that began or ended an alert, so that a wish it got wrong is seen at once."""
@@ -58,12 +62,12 @@ _LINES: Final = {
 
 def alert_line(session: str, topic: str, language: str, right: "AlertRight | None") -> str:
     """What hz says above the answer; the link leads to the list where the person takes it back. None: it is off."""
-    begun, over, awake, waits = _LINES.get(language, _LINES[""])
+    begun, over, awake, waits, loud = _LINES.get(language, _LINES[""])
     if right is None:
         return over.format(topic=topic)
-    until = f"{right.awake_until.astimezone():%H:%M}" if right.awake_until is not None else ""
+    until = f"{theirs(right.awake_until):%H:%M}" if right.awake_until is not None else ""
     when = "" if right.at_night else awake.format(until=until) if until else waits
-    return begun.format(topic=topic, session=session, when=when)
+    return begun.format(topic=topic, session=session, when=when, sound=loud if right.with_sound else "")
 
 
 class Askers(BaseModel):
@@ -106,15 +110,25 @@ class TopicAlerts:
         return [(topic, session) for session in self._askers() for topic in self.of(session)]
 
     def begin(  # noqa: PLR0913 - what makes it the person's own word
-        self, session: str, topic: str, *, watched: bool, stranger: bool, asks_now: bool, author: "Author"
+        self,
+        session: str,
+        topic: str,
+        *,
+        watched: bool,
+        stranger: bool,
+        asks_now: bool,
+        author: "Author",
+        with_sound: bool | None = None,
     ) -> None:
         """Keep the person's word for this topic. `asks_now`: the message they have just typed asks for it.
+
+        `with_sound`: whether they want a sound with it; None: as it is.
 
         Raises:
             HeinzelError: If it is not their own.
         """
         mine = {"watched": watched, "stranger": stranger, "asks_now": asks_now}
-        self._port.allow(session, _KEY + topic, f"New in #{topic}", **mine, author=author)
+        self._port.allow(session, _KEY + topic, f"New in #{topic}", **mine, with_sound=with_sound, author=author)
         with NoteBook(self._kernel).writing():
             if session not in (askers := self._askers()):
                 private_write(self._file, Askers(heinzels=[*askers, session]).model_dump_json())

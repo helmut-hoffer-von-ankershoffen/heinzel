@@ -25,6 +25,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._topics",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_now",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import asyncio
@@ -64,6 +65,7 @@ from heinzel.modules.heinzel._taken_up import TakenUp
 from heinzel.modules.heinzel._topics import Topics
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_now import UNSEEN
+from heinzel.modules.heinzel._two_places import answering, outside_a_question
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 
@@ -233,7 +235,12 @@ class MessageWakes(JobRuns):
                 if not self._messages.facts().wakes(session, datetime.now(UTC), self._at_once(session)):
                     return
                 # It does not move away before the end of its turn is told.
-                with self._messages.waking(session), _places, at_work(self._crud, session):
+                with (
+                    self._messages.waking(session),
+                    _places,
+                    at_work(self._crud, session),
+                    answering(self._kernel, {}, datetime.now(UTC)),
+                ):
                     if not self._once(session, ends):
                         return
             except HeinzelError as exc:
@@ -424,7 +431,7 @@ class MessageWakes(JobRuns):
                 "origin": repository.authentication,
             }
             writer.append(STARTED, key=waking.run_id, data=data)
-        line = f"{waking.title}, {came.astimezone():%H:%M}"
+        line = f"{waking.title}, {outside_a_question(self._kernel, came):%H:%M}"
         self._crud.accept(session, MessageRequest(request_id=waking.run_id, text=line))
         turn, company = interactive_turn_id(waking.run_id), self.company(session)
         read = [each for each in news if may_read(each, company)]

@@ -13,6 +13,10 @@ from heinzel.spec._model import BaseModel
 
 PAGE: Final = "/profile"
 """Where the app shows it."""
+NOT_HERE: Final = (
+    "Your person's profile changes only where they say it themselves, in a chat with you, or on its page in the app"
+)
+"""What a Heinzel hears that would write it from anywhere else."""
 
 
 class ProfileAsk(BaseModel):
@@ -99,6 +103,7 @@ class TakenFile(FoundFile):
 
 
 __all__ = [
+    "NOT_HERE",
     "PAGE",
     "FileOf",
     "FoundFile",

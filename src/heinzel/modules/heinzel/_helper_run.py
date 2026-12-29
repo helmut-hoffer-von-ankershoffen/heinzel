@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._talk_model",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._turn_use",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import asyncio
@@ -45,6 +46,7 @@ from heinzel.modules.heinzel._talk_model import Wanted
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._turn_use import meter_of
+from heinzel.modules.heinzel._two_places import places_line, with_line
 from heinzel.services.session._data_heard import note_stranger
 from heinzel.spec._helper_note import ASKED_BY
 from heinzel.spec._private_data import DataRights
@@ -352,7 +354,10 @@ async def _on_its_ai(caller: Caller, asked: Asked, rights: DataRights | None, he
         ended = await run_long_turn(
             model,
             deps,
-            prompt_of(asked, line_of(runs) if runs is not None else ""),
+            with_line(
+                places_line(caller.kernel, towns=False),
+                prompt_of(asked, line_of(runs) if runs is not None else ""),
+            ),
             instructions=_HOW
             + who
             + (_LOOK_UP if web else "")

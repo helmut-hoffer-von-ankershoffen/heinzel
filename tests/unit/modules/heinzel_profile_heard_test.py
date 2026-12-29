@@ -93,7 +93,7 @@ def test_a_helper_hears_it(desk):
     helped = []
 
     def respond(messages, info):
-        if (info.instructions or "").startswith("You are a helper of a Heinzel"):
+        if (info.instructions or "").startswith("You are a sub-Heinzel"):
             helped.append(info.instructions)
             return long_turn_test.say(info, "found")
         if not any(isinstance(part, ToolReturnPart) for part in messages[-1].parts):

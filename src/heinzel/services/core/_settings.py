@@ -204,8 +204,17 @@ class Settings(ModuleSettings):
         description="Unfinished work to switch on by name; it may change or break. In the environment, separate them "
         "with commas.",
     )
-    # What a Heinzel can do unless its person switches it off (`heinzel.spec._feature_flags.SWITCHES`); read afresh from
-    # the person's own files each time it is asked for, so none needs a restart.
+    # What hz and its Heinzels do unless their person switches it off (`heinzel.spec._feature_flags.SWITCHES`); read
+    # afresh from the person's own files each time it is asked for, so none needs a restart.
+    attention_countdown: bool = Field(
+        default=True,
+        title="Meeting countdown",
+        description="Counts down to your next meeting and to the end of the one you are in, with Join, On my way and "
+        "Running late at hand. The Mac and iPhone apps show it by themselves; it needs a connected calendar. Off, "
+        "nothing counts down and the meeting cards have no such buttons. Calendar reminders are a setting of their "
+        "own and still come if they are on.",
+        json_schema_extra={"x-live": True},
+    )
     heinzel_things: bool = Field(
         default=True,
         title="Files and photos in a chat",
@@ -243,6 +252,14 @@ class Settings(ModuleSettings):
         title="Widgets from your Heinzels",
         description="A Heinzel makes a widget for the iPhone, the iPad and the Mac's desktop, and you see it before "
         "you add it. Off, no Heinzel makes one, and those you added get no new values until you switch this on again.",
+        json_schema_extra={"x-live": True},
+    )
+    point_at_it: bool = Field(
+        default=True,
+        title="Suggest a change",
+        description="Point at anything in the app, say what should be different, and it becomes an issue with a "
+        "picture in the tracker you choose for it when you first use it. Nothing is sent before you press Send. Off, "
+        "the button and its key are gone.",
         json_schema_extra={"x-live": True},
     )
     work_sessions: bool = Field(

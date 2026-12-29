@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { WhoseClock } from "@/place/WhoseClock";
 import { type HeinzelChange, useHeinzelChanges } from "./changes";
 import { JobParts, Part } from "./JobAsk";
 import { reasonOf } from "./JobAsks";
@@ -91,9 +92,12 @@ export function OtherAsk({ other, ...question }: QuestionProps & { other: Other 
       {problem ? (
         <p role="alert">{problem}</p>
       ) : time && was ? (
-        <p className="text-muted-foreground [overflow-wrap:anywhere]">
-          {t("other.was", { when: inSentence(whenWords(was.when)) })}
-        </p>
+        <>
+          <p className="text-muted-foreground [overflow-wrap:anywhere]">
+            {t("other.was", { when: inSentence(whenWords(was.when)) })}
+          </p>
+          <WhoseClock />
+        </>
       ) : itself ? (
         <ItselfParts itself={itself} name={other.name} wasRole={question.ask.was_role} />
       ) : job ? (

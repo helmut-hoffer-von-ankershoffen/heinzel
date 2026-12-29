@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._goes_to",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -28,6 +29,7 @@ from heinzel import SessionEvent
 from heinzel.modules.heinzel._came_through import came_through
 from heinzel.modules.heinzel._connected_heard import passed_on
 from heinzel.modules.heinzel._goes_to import company
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._private_data import DATA_KINDS, DataKind
 
 if TYPE_CHECKING:
@@ -50,7 +52,7 @@ class Around:
     to: str
     """The company that gets what is read: a plugin of the same name may be pointed at another one."""
     sources: Callable[[DataKind], list[str]]
-    """The connectors that can serve a kind now."""
+    """The connectors that can serve a kind now, and the accounts it is read from when one reads several."""
 
     def kept(self, kind: DataKind) -> dict[str, JsonValue]:
         """What the question keeps of it, for the press."""
@@ -66,7 +68,8 @@ def around(kernel: "Kernel | None", plugin: "PluginTurnChoice | None") -> Around
         from heinzel.modules.heinzel._job_sources import sources  # noqa: PLC0415 - only for a yes that ends
 
         found = sources(kernel, (kind,))
-        return sorted({name for each in found for name in (each.provider, *each.others) if name})
+        read = [name for each in found for name in (each.provider, *each.beside, *each.accounts, *each.others)]
+        return sorted({name for name in read if name})
 
     source = plugin.source if plugin is not None else None
     return Around(_CLAUDE if source is None else source.name, company(source), of)
@@ -142,8 +145,8 @@ def covers(events: Sequence[SessionEvent], turn: str, kind: DataKind, about: Aro
 
 
 def clock_words(moment: datetime) -> str:
-    """The time on the clock of this computer: 16:52."""
-    return f"{moment.astimezone():%H:%M}"
+    """The time on the clock of the person who pressed, for they say it: 16:52."""
+    return f"{theirs(moment):%H:%M}"
 
 
 def rights_in_chat(  # noqa: PLR0913 - whose turn it is, and who is there

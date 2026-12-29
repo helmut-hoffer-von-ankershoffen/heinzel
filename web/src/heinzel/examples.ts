@@ -26,6 +26,7 @@ export const EMPTY_JOB: HeinzelJob = {
   },
   tell: "every-time",
   today: false,
+  with_sound: false,
   thinking: null,
   runs_on: null,
   skill: null,

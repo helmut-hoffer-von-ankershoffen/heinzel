@@ -43,6 +43,7 @@
 "integration/apple_push_payload_test.py" = 0.1
 "integration/apple_screenshot_test.py" = 0.1
 "integration/apple_share_outbox_test.py" = 0.1
+"integration/apple_where_i_am_test.py" = 0.1
 "integration/apple_widget_credential_test.py" = 0.1
 "integration/apple_widget_enrollment_transport_test.py" = 1.4
 "integration/apple_widget_navigation_test.py" = 0.1
@@ -88,6 +89,7 @@
 "integration/config_list_test.py" = 0.5
 "integration/config_reveal_test.py" = 4.4
 "integration/connected_read_review_test.py" = 4.6
+"integration/connector_enter_test.py" = 9.5
 "integration/connector_test.py" = 4.5
 "integration/connectors_mcp_stdio_test.py" = 39.3
 "integration/contributions_test.py" = 14.7
@@ -316,6 +318,7 @@
 "integration/apple_push_payload_test.py" = 2.1
 "integration/apple_screenshot_test.py" = 4.4
 "integration/apple_share_outbox_test.py" = 2.4
+"integration/apple_where_i_am_test.py" = 2.9
 "integration/apple_widget_credential_test.py" = 14.1
 "integration/apple_widget_enrollment_transport_test.py" = 0.1
 "integration/apple_widget_navigation_test.py" = 0.1
@@ -361,6 +364,7 @@
 "integration/config_list_test.py" = 0.3
 "integration/config_reveal_test.py" = 1.1
 "integration/connected_read_review_test.py" = 1.7
+"integration/connector_enter_test.py" = 9.5
 "integration/connector_test.py" = 1.2
 "integration/connectors_mcp_stdio_test.py" = 37.0
 "integration/contributions_test.py" = 2.4

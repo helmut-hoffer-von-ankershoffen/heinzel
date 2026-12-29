@@ -77,6 +77,7 @@ $ hz ai access [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `key`: (expert) Whether a Model API key is stored...
+* `key-place`: (expert) Where the key of a plugin&#x27;s...
 * `list`: (expert) List the AI access options, the...
 * `login`: (expert) Sign in to ChatGPT in your...
 * `test`: (expert) Run one cheap live check of an AI...
@@ -91,6 +92,26 @@ $ hz ai access [OPTIONS] COMMAND [ARGS]...
 ```console
 $ hz ai access key [OPTIONS]
 ```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz ai access key-place`
+
+(expert) Where the key of a plugin&#x27;s option is kept, for the Mac app that hands it to your other Macs.
+
+**Usage**:
+
+```console
+$ hz ai access key-place [OPTIONS] {option}
+```
+
+**Arguments**:
+
+* `option <str>`: The plugin&#x27;s option the key is for.  [required]
 
 **Options**:
 
@@ -1061,6 +1082,8 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `skill-switch`: Switch a skill off for one Heinzel, or on...
 * `skill-undo`: Take the last change of a skill back;...
 * `skills`: List the skills of your Heinzels: what...
+* `sound-alert-right`: Let what a Heinzel alerts you to make a...
+* `sound-own-entry`: Let one entry of a Heinzel&#x27;s own schedule...
 * `start-release-workflow`: Create a named Heinzel from one prompt,...
 * `stop-chat-turn`: Stop the answer that is being written;...
 * `stop-device-readings`: Stop what hz reads again by itself for a...
@@ -3477,6 +3500,7 @@ $ hz heinzel save-job [OPTIONS] {session_id} {task}
 * `--not-after <str>`: The latest start of a missed run, like 05:00: later it is left out. Empty: it is made up for whenever it can be. Left out: as before.
 * `--fixed <list[str]>`: Words every command of each run finds in its environment, like REHEARSAL=1; `none`: none. Left out: as before. Another value waits for a press in the app.
 * `--ask-first <str>`: A command that is asked before each run and can say no; empty: none. Left out: as before.
+* `--with-sound / --no-with-sound`: Whether its notifications come with a sound. Left out: as before.
 * `--saw <int>`: Its `saved` as you saw it: only what you changed since counts. 0: all of it.  [default: 0]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -3514,6 +3538,7 @@ $ hz heinzel save-own-entry [OPTIONS] {session_id} {what} {prompt}
 * `--not-on ISO-8601`: Days it leaves out, like 2027-02-02.
 * `--tell <needs-you|every-time|never>`: When it sends you a notification.  [default: needs-you]
 * `--where <phone|here|both>`: Where it comes: phone, here or both; empty: as before, else hz decides.
+* `--with-sound / --no-with-sound`: Whether it comes with a sound; empty: as before, else without.
 * `--entry-id <str>`: The entry this replaces; empty: a new one.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -4054,6 +4079,50 @@ $ hz heinzel skills [OPTIONS]
 
 * `--heinzel <str>`: For the page of this Heinzel: `learns` is about this one.
 * `--away / --no-away`: What is in the trash instead; it stays there for 30 days.  [default: no-away]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel sound-alert-right`
+
+Let what a Heinzel alerts you to make a sound, or none again.
+
+**Usage**:
+
+```console
+$ hz heinzel sound-alert-right [OPTIONS] {session_id} {right_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `right_id <str>`: The right, as `alert-rights` names it.  [required]
+
+**Options**:
+
+* `--on / --no-on`: Whether it makes a sound.  [default: on]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel sound-own-entry`
+
+Let one entry of a Heinzel&#x27;s own schedule tell you with a sound, or without one again.
+
+**Usage**:
+
+```console
+$ hz heinzel sound-own-entry [OPTIONS] {session_id} {entry_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `entry_id <str>`: [required]
+
+**Options**:
+
+* `--on / --no-on`: Whether its notification comes with a sound.  [default: on]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -5380,6 +5449,7 @@ $ hz system [OPTIONS] COMMAND [ARGS]...
 * `layer`: (expert) Show the layer plugins installed...
 * `modules`: (expert) List every module and the lets it...
 * `notify`: (expert) Pop up what deserves your...
+* `place`: Where you are and where this workspace...
 * `plugin`: (expert) Find, add, remove, enable,...
 * `prerequisite`: (expert) Inspect and prepare the external...
 * `release`: (expert) Ask where Heinzelmännchen was...
@@ -6048,10 +6118,11 @@ $ hz system connector [OPTIONS] COMMAND [ARGS]...
 * `access`: (expert) Show who a connector is signed in...
 * `cancel`: (expert) Stop a sign-in that is waiting...
 * `connect`: (expert) Sign a connector in through its...
-* `disconnect`: (expert) Sign a connector&#x27;s tool out...
+* `disconnect`: (expert) Sign a connector&#x27;s tool out, or...
 * `flow`: (expert) Show where a sign-in started here...
 * `list`: (expert) List connectors with their...
 * `open`: (expert) Open a sign-in&#x27;s consent page in...
+* `rename`: (expert) Give one of a connector&#x27;s...
 * `test`: (expert) Test a connector live: one cheap...
 
 #### `hz system connector access`
@@ -6071,6 +6142,7 @@ $ hz system connector access [OPTIONS] {name}
 **Options**:
 
 * `--live / --no-live`: Ask the vendor too: confirms the account and which grants hold.  [default: no-live]
+* `--account <str>`: One of its accounts, by the name you gave it, when it reads several; its own without.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -6114,13 +6186,14 @@ $ hz system connector connect [OPTIONS] {name}
 * `--allow <list[str]>`: A grant to add, such as `calendar-write`, as `access` lists them; repeat for each. Without any, what you allowed last time.
 * `--wait / --no-wait`: Wait here until it ends, opening the consent page in this machine&#x27;s browser; only where a person is told (the terminal). Elsewhere it returns at once: poll `flow`, open the page with `open`.  [default: wait]
 * `--show / --no-show`: Open the consent page in the browser of the computer hz runs on as soon as it is there, without waiting for the end: what the web app&#x27;s one button asks for.  [default: no-show]
+* `--account <str>`: For another account beside its own: what you call it, such as Family; a new name adds one.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
 
 #### `hz system connector disconnect`
 
-(expert) Sign a connector&#x27;s tool out through its own command; reading and writing through it stop.
+(expert) Sign a connector&#x27;s tool out, or remove one of its accounts; reading and writing through it stop.
 
 **Usage**:
 
@@ -6134,6 +6207,7 @@ $ hz system connector disconnect [OPTIONS] {name}
 
 **Options**:
 
+* `--account <str>`: One of its accounts, by the name you gave it, when it reads several; its own without.
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -6187,6 +6261,28 @@ $ hz system connector open [OPTIONS] {flow}
 **Arguments**:
 
 * `flow <str>`: The sign-in, by the id `connect` returned.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system connector rename`
+
+(expert) Give one of a connector&#x27;s accounts another name, such as Family.
+
+**Usage**:
+
+```console
+$ hz system connector rename [OPTIONS] {name} {account} {to}
+```
+
+**Arguments**:
+
+* `name <str>`: The connector, as `hz system connector list` names it, e.g. `github`.  [required]
+* `account <str>`: One of its accounts, by the name you gave it.  [required]
+* `to <str>`: What to call it from now on.  [required]
 
 **Options**:
 
@@ -6997,6 +7093,116 @@ $ hz system notify test [OPTIONS]
 **Options**:
 
 * `--native / --no-native`: Pop it up through the native notifier now too, as the web app&#x27;s test button does.  [default: no-native]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz system place`
+
+Where you are and where this workspace runs, for the weather, the time and your Heinzels.
+
+**Usage**:
+
+```console
+$ hz system place [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `forget`: Forget the place of a device, or of the...
+* `show`: Show where you are and where this...
+* `switch`: Change whether hz knows where a device is,...
+* `tell-others`: Change whether other programs, such as an...
+* `town`: (expert) Tell the town and the time zone...
+
+#### `hz system place forget`
+
+Forget the place of a device, or of the workspace, at once.
+
+**Usage**:
+
+```console
+$ hz system place forget [OPTIONS]
+```
+
+**Options**:
+
+* `--device <str>`: Which device, or `workspace` for this Mac; this device when left out.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place show`
+
+Show where you are and where this workspace runs, with the clock of each.
+
+**Usage**:
+
+```console
+$ hz system place show [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place switch`
+
+Change whether hz knows where a device is, and whether your jobs and alerts use it.
+
+**Usage**:
+
+```console
+$ hz system place switch [OPTIONS]
+```
+
+**Options**:
+
+* `--know / --no-know`: Whether hz may know where the device is; off forgets it.
+* `--jobs / --no-jobs`: Whether jobs and alerts use its place.
+* `--device <str>`: Which device, as `show` lists it; this one when left out.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place tell-others`
+
+Change whether other programs, such as an agent over MCP, may hear the workspace&#x27;s town.
+
+**Usage**:
+
+```console
+$ hz system place tell-others [OPTIONS] {tell}
+```
+
+**Arguments**:
+
+* `tell <bool>`: Whether other programs may hear the workspace&#x27;s town.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place town`
+
+(expert) Tell the town and the time zone this workspace runs in; never where its person is.
+
+**Usage**:
+
+```console
+$ hz system place town [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -9012,6 +9218,7 @@ $ hz ui attach [OPTIONS]
 * `--json`: Print JSON.
 * `--bridge-token-stdin`: Read the desktop app&#x27;s browser-bridge token from standard input and register it.
 * `--cookie-bridge-token-stdin`: Read the Mac app&#x27;s bridge token from standard input and register it for the import of Chrome sign-ins alone; the desktop app keeps the built-in browser.
+* `--tabs-bridge-token-stdin`: Read one more token of the Mac app from standard input, on a line of its own after the other, and register it for the tabs of agents; a desktop app that has them keeps them.
 * `--help`: Show this message and exit.
 
 ### `hz ui browser`

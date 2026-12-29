@@ -25,7 +25,9 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._native_repeat",
     "heinzel.modules.heinzel._notice_identity",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._typed_words",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import contextlib
@@ -54,7 +56,9 @@ from heinzel.modules.heinzel._native_memory import forget_cards
 from heinzel.modules.heinzel._native_repeat import as_it_goes_on
 from heinzel.modules.heinzel._notice_identity import notice_helper
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._two_places import outside_a_question
 from heinzel.modules.heinzel._typed_words import typed_here
+from heinzel.modules.heinzel._with_sound import WITH, WITHOUT
 from heinzel.services.core import _jobs_changed
 from heinzel.services.core._logging import log_event
 
@@ -375,11 +379,13 @@ class Refresher:
         return after.shows if isinstance(after.shows, Page) else Page()
 
     def _blind(self, session: str, artifact: Artifact, name: str, look: Remembered) -> bool:
-        since = (look.failed_since or datetime.now(UTC)).astimezone()
+        failed = look.failed_since or datetime.now(UTC)
         rules = artifact.shows.rules if isinstance(artifact.shows, Page) else []
         rule = next((rule for rule in rules if rule.value == name and not rule.asks), None)
-        body = blind(rule, since, private=look.private)
-        return self._notice(session, artifact, body, f"{artifact.artifact_id}:{name}:blind:{since.isoformat()}")
+        body = blind(rule, outside_a_question(self._kernel, failed), private=look.private)
+        # Never the time as it is told: the person's clock may change, and the same failure is said once.
+        key = f"{artifact.artifact_id}:{name}:blind:{failed.astimezone().isoformat()}"
+        return self._notice(session, artifact, body, key)
 
     def _notice(self, session: str, artifact: Artifact, body: str, key: str, title: str = "") -> bool:
         if not self._kernel.provides(Notifications):
@@ -407,18 +413,23 @@ def keep_page(  # noqa: PLR0913, PLR0917 - whose page, what was read for it, and
     looks: "Mapping[str, Got] | None" = None,
     told: "Iterable[Rule]" = (),
     author: Author | None = None,
-) -> None:
+    *,
+    with_sound: bool | None = None,
+) -> list[str]:
     """After a page was made, changed or taken away: keep its first values, wake the service, and set who may alert.
 
     A right to alert is made only for a rule in `told`, those the person asked for or said yes to just now, and ends
-    with the rule.
+    with the rule. `with_sound`: whether they want a sound with it; None: as it is. A no counts for each alert of it.
+
+    Returns:
+        What its Heinzel has to say of the sound of its alerts; empty when nothing was said of an alert or a sound.
 
     Raises:
         HeinzelError: If this Heinzel may alert of too many things already.
     """
     page, by = artifact.shows, author or THE_PERSON
     if not isinstance(page, Page):
-        return
+        return []
     refresher, there = Refresher(kernel, crud), ArtifactJournal(crud).kept(session)
     stands = any(each.artifact.artifact_id == artifact.artifact_id for each in there)
     if stands and looks:
@@ -431,10 +442,19 @@ def keep_page(  # noqa: PLR0913, PLR0917 - whose page, what was read for it, and
         if each.key.startswith(start) and (not stands or each.key not in wanted):
             alerts.end(session, each.key, by)
     _jobs_changed.tell(kernel.settings.state_dir)
-    for key in {rule_key(artifact, rule) for rule in told} & wanted.keys() if stands else ():
+    begun = {rule_key(artifact, rule) for rule in told} & wanted.keys() if stands else set[str]()
+    for key in begun:
         # Their own word was looked for in what they typed (`Word.may_tell`), so nobody else's can be it.
         what = in_words(wanted[key])
-        alerts.allow(session, key, what, watched=True, stranger=False, asks_now=not by.asked, author=by)
+        mine = {"watched": True, "stranger": False, "asks_now": not by.asked}
+        alerts.allow(session, key, what, **mine, with_sound=with_sound, author=by)
+    if not stands or not (begun or with_sound is False):
+        return []
+    theirs = [each for each in alerts.rights(session).rights if each.key in wanted]
+    for each in theirs if with_sound is False else ():
+        alerts.sound(session, each.right_id, on=False, author=by)
+    loud = {with_sound is not False and each.with_sound for each in theirs if not begun or each.key in begun}
+    return [f"The alert comes {WITH if each else WITHOUT}: say so." for each in sorted(loud)]
 
 
 def brought_back(kernel: "Kernel", crud: SessionCrud, session: str, *, pressed: bool) -> None:

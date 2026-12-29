@@ -28,7 +28,10 @@ def test_webview_auth_context_is_immutable_and_main_frame_scoped() -> None:
     failed_navigation = navigation.split("private func navigationFailed", 1)[1].split("func webView(", 1)[0]
     assert "await WorkspaceWebSession.issue(in: view" in failed_navigation
     assert "revision == documentRevision" in failed_navigation
-    assert "if issue.revokesAccess, let widgetActivation" in failed_navigation
+    assert "if issue.revokesAccess, let widgetActivation = renewedActivation" in failed_navigation
+    renewed = navigation.split("private var renewedActivation:", 1)[1].split("\n    }\n", 1)[0]
+    assert "HeinzelCardStore.renewed(loaded, into: current" in renewed, "only what followed from this page's own"
+    assert "else { return widgetActivation }" in renewed
     assert "WidgetCredentialStore.invalidateShared(widgetActivation)" in failed_navigation
     assert "ActivityWidgetData.currentActivation()" not in failed_navigation
     finished = navigation.split("didFinish navigation:", 1)[1].split("private func resolveWorkspaceName", 1)[0]

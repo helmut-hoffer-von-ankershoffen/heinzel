@@ -51,6 +51,7 @@ export const job = (more: Partial<HeinzelJob> = {}): HeinzelJob => ({
   },
   tell: "needs-you",
   today: false,
+  with_sound: false,
   thinking: null,
   runs_on: null,
   skill: null,

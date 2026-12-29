@@ -19,6 +19,7 @@
         },
         "tell": "needs-you",
         "today": false,
+        "with_sound": false,
         "thinking": null,
         "skill": null,
         "runs_on": null,
@@ -69,6 +70,7 @@
             },
             "tell": "every-time",
             "today": false,
+            "with_sound": false,
             "thinking": null,
             "skill": null,
             "runs_on": null,
@@ -163,20 +165,29 @@
     {
       "data": "work-items",
       "provider": null,
+      "beside": [],
+      "accounts": [],
       "others": [],
-      "problem": "Nothing is connected yet for your issues. Connect it in Settings."
+      "problem": "Nothing is connected yet for your issues. Connect it in Settings.",
+      "partly": ""
     },
     {
       "data": "mail",
       "provider": null,
+      "beside": [],
+      "accounts": [],
       "others": [],
-      "problem": "No mailbox is connected yet. Connect one in Settings."
+      "problem": "No mailbox is connected yet. Connect one in Settings.",
+      "partly": ""
     },
     {
       "data": "calendar",
       "provider": null,
+      "beside": [],
+      "accounts": [],
       "others": [],
-      "problem": "No calendar is connected yet. Connect one in Settings."
+      "problem": "No calendar is connected yet. Connect one in Settings.",
+      "partly": ""
     }
   ]
 }

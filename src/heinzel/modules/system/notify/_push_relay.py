@@ -14,7 +14,7 @@ import urllib.request
 from collections.abc import Callable
 from enum import StrEnum
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._push_seal import b64
@@ -56,6 +56,15 @@ class Relay(Protocol):
 
         `hint` is the device key's opaque hint, so a device with a key per workspace knows which one opens it.
         """
+        ...
+
+
+@runtime_checkable
+class WidgetRelay(Relay, Protocol):
+    """A relay that can also ask a device's widgets to look again."""
+
+    def look_again(self, route: str) -> RelayAnswer:
+        """Send the one fixed push to a route of the widgets' topic."""
         ...
 
 
@@ -143,3 +152,7 @@ class HttpRelay:
         if hint is not None:
             value["hint"] = hint
         return self._call("POST", "/v1/push", value)
+
+    def look_again(self, route: str) -> RelayAnswer:
+        """Ask a device's widgets to look again; the relay takes nothing more than the route."""
+        return self._call("POST", "/v1/widget-pushes", {"route": route})

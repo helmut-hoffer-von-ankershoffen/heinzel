@@ -21,6 +21,7 @@ What = Literal[
     "task",
     "when",
     "tell",
+    "with_sound",
     "thinking",
     "skill",
     "runs_on",

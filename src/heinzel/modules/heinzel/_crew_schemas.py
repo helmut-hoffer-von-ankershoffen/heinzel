@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 WHEN: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "of_month", "not_after"})
 """What a wish says about the times of a job."""
-JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "thinking", "skill"}) | FIELDS
+JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "with_sound", "thinking", "skill"}) | FIELDS
 """What a wish says about a job."""
 MOST: Final = 6
 """How many new ones one call, and one answer, can make."""

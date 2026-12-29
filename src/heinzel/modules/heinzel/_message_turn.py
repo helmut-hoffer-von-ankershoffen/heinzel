@@ -280,6 +280,14 @@ class WakeTools(TalkTools):
         self._sent_before = list[_Send]()
         """What it answered before hz knew that something waits."""
 
+    @property
+    def from_outside(self) -> bool:
+        """Whether anything that woke it, of whatever kind, goes back to something from outside.
+
+        Its answer could end up there. The chain alone says so: another workspace names the kind of what it sends.
+        """
+        return any(each.chain.outside for each in self._news)
+
     def begins_step(self, calls: Sequence[str]) -> None:
         """What the model asks for at once: whatever it says there, it has not heard yet what its changes came to."""
         self._unknown = sum(each in _CHANGES for each in calls)
@@ -660,6 +668,13 @@ class AnswerCheck(AbstractCapability[TurnDeps]):
 @dataclass(frozen=True, slots=True)
 class WakeTurn(JobTurn):
     """The turn of a Heinzel that others have written to."""
+
+    @property
+    @override
+    def outside(self) -> bool:
+        """Whether something from outside led to it, such as an agent's question, also through other Heinzels."""
+        assert isinstance(self.tools, WakeTools)  # noqa: S101 - made with them only
+        return self.tools.from_outside
 
     @override
     def level(self, own: Level) -> Level:

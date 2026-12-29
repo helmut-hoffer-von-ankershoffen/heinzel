@@ -155,7 +155,7 @@ def test_a_wish_written_here_makes_nothing_there_without_a_press(two):
         ("wake_me", {"do": "add", "what": "say good morning", "prompt": "Say good morning.", "at": ["07:00"]}),
     ]
     before = two.birch.get("sessions")["sessions"]
-    two.say("one", "Make a Heinzel for the sky, a skill of the plants, and wake every day")
+    two.say("one", "Make a Heinzel for the sky and wake every day. Make a skill of the plants.")
     assert "event: result" in two.answered("one")
     assert two.script.does == []
     asks = two.get("heinzel/jobs").json()["asks"]

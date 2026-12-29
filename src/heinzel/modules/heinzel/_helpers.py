@@ -45,6 +45,7 @@ from heinzel.modules.heinzel._turn_progress import Titles
 from heinzel.modules.heinzel._turn_stop import stop_wanted
 from heinzel.modules.heinzel._turn_tracked import helper_on
 from heinzel.services.core._error_kind import broke
+from heinzel.spec._place import who_asks
 from heinzel.spec._private_data import DataRights
 
 if TYPE_CHECKING:
@@ -229,7 +230,9 @@ class _Work:
         found = shown(done.answer, self.asked.id)
         text = f"Your sub-Heinzel “{name_of(self.asked.task)}” has ended. {done.words} {found}".strip()
         try:
-            wakes.ended(caller.session, text, outside=done.outside, private=done.private, mark=self.asked.id, wait=True)
+            asker = who_asks()  # came along into this thread
+            outside = done.outside or (asker is not None and asker.outside)
+            wakes.ended(caller.session, text, outside=outside, private=done.private, mark=self.asked.id, wait=True)
         except (HeinzelError, TypeError) as exc:  # an older way of waking has no `wait`
             log_event(_EVENTS, "heinzel.helper.not_told", level=logging.WARNING, error=broke(exc))
             return
