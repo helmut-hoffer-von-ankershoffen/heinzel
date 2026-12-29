@@ -15,7 +15,7 @@ from heinzel.modules.heinzel import _folder_space as place
 from heinzel.modules.heinzel._job_folder import agreed_to, told
 from heinzel.modules.heinzel._job_models import MayFolder
 from heinzel.testing import scaled
-from tests.unit.modules.heinzel_command_fence_test import GITS
+from tests.unit.modules.heinzel_command_fence_test import GITS, OWN, SMALL, XCODES
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(scaled(60)), on_a_mac]
@@ -118,6 +118,16 @@ def test_a_commit_there_is_the_persons_own(work):
         f"{git} -c i18n.logOutputEncoding=UTF-8 log --format='%an %ae %cn'"
     )
     assert work.run(line) == (0, "Ada Löwe ada@example.com Ada Löwe\n")
+
+
+@pytest.mark.parametrize(("only", "line", "says"), OWN, ids=lambda each: each.split(" ")[0])
+def test_the_programs_of_apple_start_in_the_folder_where_nobody_installed_others(work, monkeypatch, only, line, says):
+    if not (SMALL.is_dir() if only == "small" else XCODES):
+        pytest.skip("these tools of Apple are not here")
+    monkeypatch.setattr(fence, "FOLDERS", ("/usr/bin", "/bin"))
+    monkeypatch.setattr(fence, "_APPLE", (SMALL,) if only == "small" else (work.person / "none", *XCODES))
+    ended, said = work.run(line)
+    assert (ended, said.splitlines()[-1].startswith(says)) == (0, True), said
 
 
 # Which folder ------------------------------------------------------------------------------------------------------

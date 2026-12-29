@@ -175,6 +175,7 @@ def environment(  # noqa: PLR0913 - what differs between two runs
     person, name = Path.home(), pwd.getpwuid(os.getuid()).pw_name
     found = [str((person / each).resolve()) for each in _BINS if (person / each).is_dir()]
     found += [each for each in fence.FOLDERS if Path(each).is_dir()]
+    apple = fence.apple_tools(found)  # it adds to `found`, so before PATH is put together
     real = fence.certificates() if network else None
     told = ("SSL_CERT_FILE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "REQUESTS_CA_BUNDLE") if real is not None else ()
     pythons = (person / ".local/share/uv/python").resolve()
@@ -197,6 +198,7 @@ def environment(  # noqa: PLR0913 - what differs between two runs
         "PIP_CACHE_DIR": str(cache / "pip"),
         "npm_config_cache": str(cache / "npm"),
         "HEINZEL_RUN": run,
+        **apple,
         **({"HEINZEL_REHEARSAL": "1"} if rehearsal else {}),
         **({"UV_PYTHON_INSTALL_DIR": str(pythons)} if pythons.is_dir() else {}),
         **({"TZ": os.environ["TZ"]} if os.environ.get("TZ") else {}),

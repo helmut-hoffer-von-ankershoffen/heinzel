@@ -252,7 +252,7 @@ def around(run_id: str, openings: Openings, argv: Sequence[str]) -> list[str]:
     return [python, "-I", "-S", "-c", LAUNCHER, *fenced]
 
 
-def _apple(found: list[str]) -> dict[str, str]:
+def apple_tools(found: list[str]) -> dict[str, str]:
     """What lets `git`, `python3` and `cc` of `/usr/bin` start: they look for Apple's tools, also where it is closed.
 
     The small package of tools is named to them, and its compilers find their headers. With Xcode alone that is not
@@ -270,7 +270,7 @@ def _apple(found: list[str]) -> dict[str, str]:
 def environment(home: Path, openings: Openings, notes: Path) -> dict[str, str]:
     """The whole of it; nothing hz holds, no key and no line to the person's ssh agent, is in there."""
     found = [folder for folder in FOLDERS if Path(folder).is_dir()]
-    apple = _apple(found)
+    apple = apple_tools(found)
     real = certificates() if openings.network else None
     return {
         "PATH": ":".join([str(home / "bin"), *found]),
@@ -333,4 +333,15 @@ def prove(home: Path, closed: Iterable[Path]) -> None:
         raise HeinzelError(msg)
 
 
-__all__ = ["FOLDERS", "Openings", "around", "certificates", "environment", "missing", "prove", "rules", "toolchains"]
+__all__ = [
+    "FOLDERS",
+    "Openings",
+    "apple_tools",
+    "around",
+    "certificates",
+    "environment",
+    "missing",
+    "prove",
+    "rules",
+    "toolchains",
+]
