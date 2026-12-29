@@ -554,8 +554,13 @@ def _most(found: dict[str, int]) -> str:
     return first if found[first] > found[second] else ""
 
 
+def _wished_in(text: str) -> str:
+    """The language of what a person wrote to a Heinzel, also of a wish of two words."""
+    return named(text) or _guessed(text)
+
+
 def _guessed(text: str) -> str:
-    """The language of a wish of two words, by words that may also be a name, or stand in both languages."""
+    """The same by words that may also be a name, or stand in both languages."""
     text = text.lower()
     return _most({name: len(words.findall(text)) for name, words in _WISHED.items()}) or language_of_look(text)
 
@@ -595,7 +600,8 @@ def called(crud: "SessionCrud", session: str, message: str = "", *, by_name: boo
         wrote = list(islice(_wrote(crud, session), _BACK))
         sure = [named(text) for text in (*wrote, now.role, *(each.job.task for each in now.jobs))]
         # A guess comes last: a mere "Hello" says less than a job that is written in German.
-        language = language or next(filter(None, (*sure, *map(_guessed, (*wrote, now.role)))), "")
+        told = [*sure, *(_wished_in(text) for text in (*wrote, now.role))]
+        language = language or next((each for each in told if each), "")
     return Called(NAMELESS_IN_GERMAN if name == NAMELESS and language == "German" else name, language)
 
 
