@@ -38,6 +38,27 @@ def test_receipt_limits_describe_the_selected_upgrade_workload() -> None:
     assert "two web servers" in published
 
 
+def test_a_limit_holds_for_the_first_install_alone(tmp_path):
+    case = SimpleNamespace(root=tmp_path, prefix=tmp_path / "tools", env={})
+    case.prefix.mkdir()
+    receipt = case.prefix / "uv-receipt.toml"
+    kept = '[tool]\nrequirements = [{ name = "heinzel" }]\npython = "3.15"\n'
+    assert scenario.hold_back(case, "0.9.98") == {"held_back": "typer<0.31"}
+    assert Path(case.env["UV_CONSTRAINT"]).read_text() == "typer<0.31\n"
+    receipt.write_text(kept.replace("python", 'constraints = [{ name = "typer", specifier = "<0.31" }]\npython'))
+    scenario.let_go(case)
+    assert "UV_CONSTRAINT" not in case.env
+    assert receipt.read_text() == kept
+
+
+def test_a_release_that_installs_as_it_is_gets_no_limit(tmp_path):
+    case = SimpleNamespace(root=tmp_path, prefix=tmp_path / "tools", env={})
+    assert scenario.hold_back(case, "0.9.99") is None
+    scenario.let_go(case)
+    assert case.env == {}
+    assert not list(tmp_path.iterdir())
+
+
 def test_previous_release_is_the_newest_final_unyanked_one_before_n():
     releases = {
         "0.9.50": [{"yanked": False}],

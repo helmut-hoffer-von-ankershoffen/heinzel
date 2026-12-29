@@ -25,14 +25,14 @@ if TYPE_CHECKING:
 
 def _descriptor_metadata(descriptor: TypeDescriptor) -> tuple[str, Sequence[object] | None]:
     """Keep schema v1's Click type names and choice values with Typer's new descriptors."""
-    if descriptor.is_list or descriptor.is_tuple:
+    # Typer 0.31 says "variadic" where it said "list" before, and means sets and open tuples too.
+    many: bool = getattr(descriptor, "is_variadic") if hasattr(descriptor, "is_variadic") else descriptor.is_list  # noqa: B009 - only one of the two exists
+    if many or descriptor.is_tuple:
         from typer._coercion import resolve_type_descriptor  # noqa: PLC0415 - only available with descriptors
 
-        items = [
-            _descriptor_metadata(resolve_type_descriptor(item, descriptor.parameter_info))
-            for item in get_args(descriptor.annotation)
-        ]
-        if descriptor.is_list:
+        parts = get_args(descriptor.annotation)[: 1 if many else None]
+        items = [_descriptor_metadata(resolve_type_descriptor(item, descriptor.parameter_info)) for item in parts]
+        if many:
             return items[0]
         return f"<{' '.join(name for name, _ in items)}>", None
 

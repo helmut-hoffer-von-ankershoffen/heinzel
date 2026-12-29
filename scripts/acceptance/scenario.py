@@ -66,6 +66,12 @@ USER_SETTINGS = {
 }
 
 
+INSTALLED_BEFORE = {"0.9.98": "typer<0.31"}
+"""What a published release needs held back to install the way its users have it. Its metadata can't be changed any more:
+Typer 0.31.0 (2026-12-29) stops a fresh 0.9.98, and the story here is the update of a copy that works. The limit covers
+B1 alone; the update resolves without it."""
+
+
 def previous_release(version, releases):
     """The newest final, unyanked release before `version` in PyPI's release map."""
     key = HARNESS.release_key
@@ -415,10 +421,13 @@ def run_scenario(args, parent, result, ctx_base):
         case.provide_uv()
         case.step("the user's default state folder, inside the private home", lambda: default_state_folder(case))
         case.env["HZ_APP_PROFILE"] = old["url"]
+        if old["version"] in INSTALLED_BEFORE:
+            case.step("what the published release needs held back", lambda: hold_back(case, old["version"]))
         try:
             HARNESS.app_cycle(case, f"published {old['version']} install", ["uvx", f"heinzel@{old['version']}"])
         finally:
             case.env.pop("HZ_APP_PROFILE", None)
+            let_go(case)
         record(result, "B1", "PASS", case)
         at("B2")
         case.step("user state before the update", lambda: prepare_state(case, args.plugin_age_hours))
@@ -473,6 +482,28 @@ def published_steps(case, result, releases, servers, at, deadline):
     case.step("stop both servers", lambda: stop_all(case, servers))
     case.step("state after the update", lambda: verify_after(case, old, new))
     record(result, "B5", "PASS", case)
+
+
+def hold_back(case, version):
+    """Limit what uv resolves for the first install of `version`; nothing for a release that needs no limit."""
+    limit = INSTALLED_BEFORE.get(version)
+    if limit is None:
+        return None
+    path = case.root / "installed-before.txt"
+    path.write_text(limit + "\n")
+    case.env["UV_CONSTRAINT"] = str(path)
+    return {"held_back": limit}
+
+
+def let_go(case):
+    """Take the limit back, also out of the tool's receipt: a user's copy has none, so the update must not meet one."""
+    if case.env.pop("UV_CONSTRAINT", None) is None:
+        return
+    receipt = case.prefix / HARNESS.UV_RECEIPT
+    if receipt.is_file():
+        lines = receipt.read_text().splitlines(keepends=True)
+        receipt.write_text("".join(line for line in lines if not line.startswith("constraints = ")))
+        HARNESS.check("constraints" not in receipt.read_text(), "The first install's limit is still in uv's receipt")
 
 
 def candidate_steps(case, result, old, new, at):
