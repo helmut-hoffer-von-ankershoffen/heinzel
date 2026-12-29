@@ -60,8 +60,8 @@ with a sign like 👎 or “…” is no plain yes.
 
 This look also asks when the one for deeds has asked first, since a small model then says “nothing is saved yet, shall
 I?”; after any other repeat the answer stands. It asks only with room for the call and the answer after it. When the AI
-then gives no answer that can be read, the person gets the one that was given back, or “Done.” if every call after it was
-a change. If only some were, or the turn hit its limit, its closing answer says what is done and what is not.
+then gives no answer that can be read, the person gets the one that was given back. Once a call may have changed
+something, or the turn hit its limit, its closing answer says what is done instead; hz makes up no “Done.” of its own.
 Neither note lets the answer change its language or name a tool.
 
 **An earlier answer comes with what was done for it.** The model reads its old answers without the calls behind them. A

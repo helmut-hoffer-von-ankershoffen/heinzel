@@ -238,10 +238,6 @@ _NOT_DONE: Final = re.compile(
     r"(?:error|not|nothing|none|no|there\s+is\s+no|you\s+(?:can't|may\s+not))\b|\{\s*\"(?:not_|error\")", re.IGNORECASE
 )
 """How the answer of a tool begins that has changed nothing: refused, waiting on a card, or wrong."""
-_NOT_ALL_DONE: Final = re.compile(
-    r"\bcards?\b|\bwaits?\b|\bnothing\b|\bnot\s+(?:yet|done|sent)\b|\"not_", re.IGNORECASE
-)
-"""Somewhere in it: something of it may still be open."""
 _CALL_AND_ANSWER: Final = 2
 _SMALL: Final = 3
 """Words up to so many letters say nothing about what is offered."""
@@ -368,9 +364,7 @@ class YesOrder(PlainOrder):
     _kept: Outcome | None = field(default=None, init=False)
     """The answer that was given back: it is still there when no other one comes."""
     _changed: bool = field(default=False, init=False)
-    _left: bool = field(default=False, init=False)
-    """A call changed nothing: refused, or on a card."""
-    _unsure: bool = field(default=False, init=False)
+    """A call may have changed something, so “nothing is done yet” may be untrue by now."""
 
     def goes_after(self, asked: Callable[[], bool], did: Callable[[str, Mapping[str, object], str], str]) -> None:
         """Hear from `DeedCheck` whether it has given an answer of this turn back, and what a call did (`checks_of`)."""
@@ -385,23 +379,18 @@ class YesOrder(PlainOrder):
         args: dict[str, Any],
         result: Any,  # noqa: ANN401 - Pydantic's own word for what a tool gives back
     ) -> Any:  # noqa: ANN401 - as above
-        """Remember too whether a change was made, and whether all that was asked for was one."""
+        """Remember too whether something may have been changed."""
         said = str(getattr(result, "return_value", result))
         did = self.did(tool_def.name, args, said)
         if did != "read" and not _ONLY_LOOKS.search(tool_def.name) and args.get("do") != "list":
-            if _NOT_DONE.match(said):
-                self._left = True
-            elif did != "change" or _NOT_ALL_DONE.search(said):
-                self._unsure = True
-            else:
-                self._changed = True
+            self._changed = self._changed or _NOT_DONE.match(said) is None
         return await super().after_tool_execute(ctx, call=call, tool_def=tool_def, args=args, result=result)
 
     async def on_node_run_error(self, ctx: "RunContext[TurnDeps]", *, node: Any, error: Exception) -> Any:  # noqa: ANN401 - as Pydantic has it
         """The turn's answer when the AI gives no other one after hz has asked: the person never loses the one it had.
 
-        “Done.” only when every call was a change. When some were, or a limit cut the work off, that answer would be as
-        untrue as the one it had: then the turn's own closing answer says what is done.
+        Once something may have been changed, or a limit cut the work off, that one may be untrue: then the turn's own
+        closing answer says what is done. hz never makes up a “Done.” itself.
 
         Raises:
             Exception: The same `error`, when hz had not asked, it is of another kind, or the closing answer is truer.
@@ -411,11 +400,9 @@ class YesOrder(PlainOrder):
             raise error
         if isinstance(error, UsageLimitExceeded) and self._called:
             raise error
-        if not self._changed and not self._unsure:
-            return End(FinalResult(self._kept))
-        if self._unsure or self._left:
+        if self._changed:
             raise error
-        return End(FinalResult(Outcome(report="Erledigt." if self._told() == "German" else "Done.")))
+        return End(FinalResult(self._kept))
 
     async def after_output_validate(self, ctx: "RunContext[TurnDeps]", *, output_context: object, output: Any) -> Any:  # noqa: ANN401 - the keyword names and types are fixed by Pydantic's public protocol
         """The output as it is, unless it is the first that leaves the offer undone.
