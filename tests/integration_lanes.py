@@ -10,7 +10,8 @@ lane costs about the same no matter which unrelated file a pull request adds. St
 scripts/lane_costs.py imports it without the test environment.
 
 The Linux Test jobs run the unit level as UNIT_LANES sessions (unit-1 to unit-6) cut the same way, by
-tests/unit/lane_costs.toml; the Mac runs it as MAC_UNIT_LANES, one in one job and three in another. A unit test
+tests/unit/lane_costs.toml; the Mac runs it as MAC_UNIT_LANES, one in one job and three in another,
+and the Coverage tests jobs as COVERAGE_UNIT_LANES (unit-1 and unit-2). A unit test
 file is small and there are hundreds, so a new one needs no measured cost: it counts as the median.
 """
 
@@ -30,6 +31,7 @@ MAC_INTEGRATION_LANES = 7
 COVERAGE_LANES = 4
 UNIT_LANES = 6
 MAC_UNIT_LANES = 4
+COVERAGE_UNIT_LANES = 2
 
 # Keep these integration files' existing node IDs and unit-scoped fixtures until they can move together.
 LEGACY_FILES = frozenset(

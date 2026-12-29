@@ -91,8 +91,8 @@ browser, the native Mac app, release acceptance) and its limits.
   its limit makes `CI OK` red. A lane near 7 minutes needs cheaper tests or new costs, not a higher limit.
 - `ci.yml`: two `Web component tests` jobs (`make test-web WEB_PART=1/2`) run the web app's Vitest suite, each file in
   one of them, in every full run in which `Lint, contracts and types` runs.
-- `ci.yml`: three `Coverage tests` jobs (`make test-cover`) measure a full run; the `Coverage` job combines them
-  (`make coverage-combine`), fails unless all three passed and alone judges 90 percent. `Coverage floor`
+- `ci.yml`: four `Coverage tests` jobs (`make test-cover`) measure a full run; the `Coverage` job combines them
+  (`make coverage-combine`), fails unless all four passed and alone judges 90 percent. `Coverage floor`
   (`scripts/coverage_floor.py`) judges the total this run measured at its own merge commit; `TOOL ERROR` means the
   judge broke. There is no `merge-gate` workflow and no separate `merge-gate` or `coverage-floor` check. Forks are
   read-only.

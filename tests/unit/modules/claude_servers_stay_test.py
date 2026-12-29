@@ -78,6 +78,25 @@ def names(found: FoundConnections) -> list[str]:
     return [tool.name for tool in found.tools()]
 
 
+def names_while_asked(found: FoundConnections, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What an answer has while the server is asked beside it and says nothing until that answer is there."""
+    read, asked, answered = _connections.list_tools, threading.Event(), threading.Event()
+
+    def held(client: _client.Client) -> list[dict[str, object]]:
+        asked.set()
+        assert answered.wait(process_hang()), "the answer waited for the server"
+        return read(client)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_connections, "list_tools", held)
+        try:
+            known = names(found)
+            assert asked.wait(process_hang()), "the server was not asked beside the answer"
+        finally:
+            answered.set()
+    return known
+
+
 def test_what_a_server_offers_is_known_to_the_next_process_without_a_start(desk):
     offered = names(desk.process())
     assert len(desk.seen("start")) == 1
@@ -141,7 +160,7 @@ def test_a_list_nobody_asked_for_in_a_month_is_removed(tmp_path):
     assert KnownLists(tmp_path / "lists").get("old") is None
 
 
-def test_the_service_asks_once_a_day_beside_the_answer(desk, tmp_path):
+def test_the_service_asks_once_a_day_beside_the_answer(desk, tmp_path, monkeypatch):
     more = tmp_path / "more"
     desk.has(words={"FAKE_MCP_MORE": str(more)})
     service = desk.process(service=True)
@@ -149,12 +168,12 @@ def test_the_service_asks_once_a_day_beside_the_answer(desk, tmp_path):
     more.write_text("later")
     assert names(service) == before
     desk.day[0] += DAY + 1
-    assert names(service) == before, "the answer gets what is known, at once"
+    assert names_while_asked(service, monkeypatch) == before, "the answer gets what is known, at once"
     assert until(lambda: names(service) == [*before, "later"])
     assert len(desk.seen("start")) == 1
 
 
-def test_a_new_key_in_the_entry_has_the_server_asked_again(desk, tmp_path):
+def test_a_new_key_in_the_entry_has_the_server_asked_again(desk, tmp_path, monkeypatch):
     """It is the same server, but another key may open other tools."""
     more = tmp_path / "more"
     desk.has(words={"FAKE_MCP_MORE": str(more), "API_TOKEN": "first"})
@@ -162,7 +181,7 @@ def test_a_new_key_in_the_entry_has_the_server_asked_again(desk, tmp_path):
     more.write_text("later")
     desk.has(words={"FAKE_MCP_MORE": str(more), "API_TOKEN": "second"})
     service = desk.process(service=True)
-    assert names(service) == before, "the answer gets what is known, at once"
+    assert names_while_asked(service, monkeypatch) == before, "the answer gets what is known, at once"
     assert until(lambda: names(service) == [*before, "later"])
     service.stop_all()
     more.unlink()

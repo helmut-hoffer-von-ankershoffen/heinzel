@@ -170,7 +170,8 @@ FULL_MAIN_PUSH = frozenset(
         "Dependency audit",
         *(f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm")),
         *(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in TEST_LEVELS),
-        "Coverage tests (unit)",
+        "Coverage tests (unit-1)",
+        "Coverage tests (unit-2)",
         "Coverage tests (integration-1)",
         "Coverage tests (integration-2)",
         "Coverage",
@@ -544,7 +545,7 @@ def record(root: Path) -> dict[str, Any]:
     }
 
 
-COVERAGE_PARTS = ("unit", "integration-1", "integration-2")
+COVERAGE_PARTS = ("unit-1", "unit-2", "integration-1", "integration-2")
 
 
 def expected_jobs(event: str) -> dict[str, str]:

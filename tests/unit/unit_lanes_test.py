@@ -1,5 +1,5 @@
-"""CI runs the unit level as lanes of the same measured cost, six on Linux and four on the Mac; together they run every
-file once."""
+"""CI runs the unit level as lanes of the same measured cost: six on Linux, four on the Mac and two under coverage;
+together they run every file once."""
 
 import re
 from types import SimpleNamespace
@@ -34,7 +34,7 @@ def ignored(name, lane, shards=integration_lanes.UNIT_LANES):
 def test_every_unit_file_runs_in_exactly_one_lane_and_other_levels_in_none():
     assert len(FILES) > 700
     assert all([ignored(name, lane) for lane in LANES].count(False) == 1 for name in FILES)
-    assert not any(ignored(name, 0) for name in FILES)  # the undivided level, as under coverage
+    assert not any(ignored(name, 0) for name in FILES)  # the undivided level, as in make test
     others = [*conftest.integration_files(), "e2e/web_ui_test.py"]
     assert all(ignored(name, lane) for name in others for lane in LANES)
     assert not any(ignored("unit/conftest.py", lane) for lane in LANES)  # no test file: every lane loads it
@@ -50,6 +50,14 @@ def test_on_the_mac_four_quarters_run_every_unit_file_once():
         ignored(FILES[0], 5, len(MAC_LANES))
 
 
+def test_under_coverage_two_halves_run_every_unit_file_once():
+    parts = range(1, integration_lanes.COVERAGE_UNIT_LANES + 1)
+    halves = [[name for name in FILES if not ignored(name, lane, len(parts))] for lane in parts]
+    assert len(halves) == 2
+    assert sorted(name for half in halves for name in half) == FILES
+    assert all(ignored(name, lane, len(parts)) for name in conftest.integration_files() for lane in parts)
+
+
 @pytest.mark.parametrize("lane", LANES)
 def test_each_lanes_job_starts_its_own_lane(lane):
     """A lane the Makefile does not know would be tests that never run."""
@@ -57,7 +65,9 @@ def test_each_lanes_job_starts_its_own_lane(lane):
     assert re.findall(r"-m '([^']*)' --unit-lane=(\d+)", plan) == [("(unit) and not perf", str(lane))]
 
 
-@pytest.mark.parametrize("count", [integration_lanes.UNIT_LANES, integration_lanes.MAC_UNIT_LANES])
+@pytest.mark.parametrize(
+    "count", [integration_lanes.UNIT_LANES, integration_lanes.MAC_UNIT_LANES, integration_lanes.COVERAGE_UNIT_LANES]
+)
 def test_the_lanes_cost_the_same(count):
     placed = integration_lanes.lanes(FILES, COSTS, count)
     loads = integration_lanes.loads(placed, dict.fromkeys(FILES, 0.0) | COSTS)

@@ -281,13 +281,15 @@ test: ## Run unit and integration tests with coverage on adaptive workers (PARAL
 		"coverage-xml=uv run coverage xml -q"
 	@uv run --quiet coverage report --format=total | xargs printf '  coverage %s%%\n'
 
-# CI measures the same suite in three jobs (COVERAGE_PART unit, integration-1, integration-2) and combines their data;
-# integration-1 runs lanes 1 and 2 of the Mac's four, integration-2 lanes 3 and 4.
+# CI measures the same suite in four jobs (COVERAGE_PART unit-1, unit-2, integration-1, integration-2) and combines their
+# data; the unit level is cut in two by each file's cost, integration-1 runs lanes 1 and 2 of four, integration-2 lanes 3
+# and 4. COVERAGE_PART=unit is the unit level in one session.
 COVERAGE_PART ?= unit
-COVERAGE_HALF = $(filter 1 2,$(subst integration-,,$(COVERAGE_PART)))
+COVERAGE_HALF = $(filter 1 2,$(patsubst integration-%,%,$(COVERAGE_PART)))
+COVERAGE_UNIT_LANE = $(filter 1 2,$(patsubst unit-%,%,$(COVERAGE_PART)))
 test-cover: ## One part (COVERAGE_PART) of make test's measured suite, its data left as .coverage.<part> (CI's coverage-tests)
 	$(STEPS) \
-		"tests=uv run coverage erase && uv run coverage run -m pytest -m '($(if $(COVERAGE_HALF),integration,unit)) and not perf' $(if $(COVERAGE_HALF),--integration-half=$(COVERAGE_HALF) )-n $(PARALLEL_WORKERS) -q --session-timeout=$(COVERAGE_SESSION_TIMEOUT) --junitxml=reports/junit.xml" \
+		"tests=uv run coverage erase && uv run coverage run -m pytest -m '($(if $(COVERAGE_HALF),integration,unit)) and not perf' $(if $(COVERAGE_HALF),--integration-half=$(COVERAGE_HALF) )$(if $(COVERAGE_UNIT_LANE),--unit-lane=$(COVERAGE_UNIT_LANE) --unit-shards=2 )-n $(PARALLEL_WORKERS) -q --session-timeout=$(COVERAGE_SESSION_TIMEOUT) --junitxml=reports/junit.xml" \
 		"coverage=uv run coverage combine --quiet && mv .coverage .coverage.$(COVERAGE_PART)"
 
 coverage-combine: ## Combine the parts' .coverage.* files and report them (CI's Coverage job)

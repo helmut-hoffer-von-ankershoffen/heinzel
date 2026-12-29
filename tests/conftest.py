@@ -496,9 +496,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--unit-shards",
         type=int,
-        choices=(integration_lanes.MAC_UNIT_LANES, integration_lanes.UNIT_LANES),
+        choices=(integration_lanes.COVERAGE_UNIT_LANES, integration_lanes.MAC_UNIT_LANES, integration_lanes.UNIT_LANES),
         default=integration_lanes.UNIT_LANES,
-        help="Into how many lanes --unit-lane cuts the level: 6 (CI's Linux Test jobs), or 4 (CI's Mac jobs).",
+        help="Into how many lanes --unit-lane cuts the level: 6 (CI's Linux Test jobs), 4 (CI's Mac jobs), "
+        "or 2 (CI's Coverage tests).",
     )
 
 
@@ -544,7 +545,7 @@ def _unit_partition(shards: int) -> dict[str, int]:
 
 
 def _outside_unit_lane(collection_path: Path, config: pytest.Config, lane: int) -> bool | None:
-    """Prune the other lanes and the other levels, whose lane markers the undivided unit session still checks."""
+    """Prune the other lanes and the other levels, whose markers their own sessions check."""
     if (
         not _level_layout(config)
         or not collection_path.is_file()

@@ -108,9 +108,9 @@ def _without_desktop_recipes(text: str) -> str:
 
 
 def _without_split_coverage(text: str) -> str:
-    """Drop Core's three-part coverage run and its combine step; a plugin keeps `make test`."""
+    """Drop Core's four-part coverage run and its combine step; a plugin keeps `make test`."""
     text = text.replace(" test-cover coverage-combine", "")
-    return re.sub(r"\n# CI measures the same suite in three jobs.*?(?=\n# TEST_LEVELS )", "", text, flags=re.DOTALL)
+    return re.sub(r"\n# CI measures the same suite in four jobs.*?(?=\n# TEST_LEVELS )", "", text, flags=re.DOTALL)
 
 
 def makefile() -> str:
@@ -632,7 +632,7 @@ def ci_workflow() -> str:
         "consumer-plan",
         "consumer-check",
         "plugins-browser",
-        "coverage-tests",  # Core cuts its measured suite in three; a plugin keeps one Coverage job
+        "coverage-tests",  # Core cuts its measured suite in four; a plugin keeps one Coverage job
         "local-plugin-plan",
         "local-plugin-check",
         "core-wheel",
