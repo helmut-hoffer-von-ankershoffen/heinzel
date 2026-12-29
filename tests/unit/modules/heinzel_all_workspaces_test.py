@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel import _between_doors, _senses, _workspace_here
@@ -47,6 +48,8 @@ from heinzel.spec._update_standing import UpdateStanding
 from tests.unit.modules.heinzel_between_support import START, Side, Two, invoke, two  # noqa: F401
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
 from tests.unit.modules.heinzel_crew_test import Crew, crew  # noqa: F401
+from tests.unit.modules.long_turn_test import desk_on, say
+from tests.unit.modules.turn_talk_test import lines as lines_sent
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -363,6 +366,47 @@ def test_the_tool_is_there_for_the_person_and_only_with_a_connection(two: Two, c
         crew.tools("")(TOOL)
 
 
+@pytest.mark.parametrize(
+    "asks",
+    [
+        "Which of my Macs run which version?",
+        "Auf welchem meiner Macs läuft welche Version?",
+        "Is the birch up?",
+        "Ist birch an?",
+        "Are all of them up to date?",
+        "Sind alle auf dem neuesten Stand?",
+        "Why does birch not answer?",
+        "Warum antwortet birch nicht?",
+    ],
+)
+def test_a_whole_turn_has_the_lines_and_the_tool(two: Two, make_kernel, monkeypatch, asks):  # noqa: F811
+    runs(two.larch), runs(two.birch, OLD)
+    two.connect()
+    if "answer" in asks or "antwortet" in asks:
+        two.off(two.birch)
+        two.rounds(5)
+    monkeypatch.setattr(_senses, "_in_the_background", lambda read: read())
+    kernel = make_kernel(builtins=True)
+    kernel.bind(Between, two.larch.between)
+    for desk in desk_on(kernel):
+
+        def respond(messages, info):
+            done = [part for each in messages for part in each.parts if isinstance(part, ToolReturnPart)]
+            if TOOL in {each.name for each in info.function_tools} and not done:
+                return ModelResponse([ToolCallPart(TOOL, {})])
+            return say(info, "".join(str(part.content) for part in done))
+
+        desk.respond = respond
+        desk.ask("turn-1", "Good morning.")  # what it senses is read beside the first answer
+        desk.ask("turn-2", asks)
+        prompt = "\n".join(lines_sent(desk.sent[-1]))
+        there = "not there now" if two.cable.off else f"there, {OLD}, one behind this one"
+        assert f"birch: {there}" in prompt
+        told = json.dumps([str(part.content) for each in desk.sent[-1] for part in each.parts])
+        assert "what_can_be_known" in told
+        assert TOOL in {each.name for each in desk.asked[-1].function_tools}
+
+
 def test_one_that_wakes_itself_can_look_too(two: Two, crew: Crew):  # noqa: F811
     helga = crew.helga  # noqa: F811
     with helga.user.local("cli"):
@@ -420,13 +464,15 @@ def test_the_lines_come_again_only_when_they_differ():
 
 
 def test_the_whole_of_it_says_when_and_what_can_be_known(two: Two):  # noqa: F811
-    runs(two.larch), runs(two.birch, OLD, mac="MacBook Air", chip="Apple M4", memory_gb=16)
+    runs(two.larch), runs(two.birch, OLD, mac="MacBook Air", at_work=1, troubles=["disk-low", "busy"])
     two.connect()
     two.off(two.birch)
     two.rounds(5)
     [_, birch] = all_told_of(two.larch)["workspaces"]
     assert (birch["runs"], birch["compared"], birch["steps"], birch["mac"]) == (OLD, "behind", 1, "MacBook Air")
     assert "last_heard" in birch
+    assert (birch["troubles"], "at_work" in birch) == (["disk-low"], False), "whoever sleeps is not busy"
+    assert "busy" not in line(two.larch, "birch")
     assert "as_it_was" in birch
     assert "Settings, Workspaces" in WHERE
 

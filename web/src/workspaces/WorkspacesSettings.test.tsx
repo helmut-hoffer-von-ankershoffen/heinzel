@@ -236,10 +236,10 @@ it("shows how this workspace and each connected one are", async () => {
 });
 
 it("says what is not well, and how old it is when the other one is not there", async () => {
-  const ill: WorkspaceFacts = { ...facts, update: "failed", troubles: ["disk-low", "service-off"] };
+  const ill: WorkspaceFacts = { ...facts, update: "failed", troubles: ["disk-low", "service-off", "busy"] };
   open({ ...larch, connections: [{ ...other, there: false, facts: ill }] });
   const birch = within(await screen.findByRole("article", { name: "birch" }));
-  expect(row(birch, "How it does")).toHaveTextContent("Low on disk, Background service not running");
+  expect(row(birch, "How it does")).toHaveTextContent(/^Low on disk, Background service not running$/);
   expect(row(birch, "Update")).toHaveTextContent("The last one failed");
   expect(birch.getByText(/^As it was/)).toBeInTheDocument();
 });

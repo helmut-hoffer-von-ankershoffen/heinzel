@@ -38,7 +38,11 @@ export function HowItIs({
 }: Readonly<{ facts: WorkspaceFacts; isHere?: boolean; there?: boolean }>) {
   const memory = facts.memory_gb ? t("workspaces.memory", { count: facts.memory_gb }) : null;
   const system = facts.system ? [facts.system, facts.system_version].filter(Boolean).join(" ") : null;
-  const does = facts.troubles?.map((each) => t(TROUBLE[each])).join(", ");
+  // Whoever sleeps is not busy.
+  const does = facts.troubles
+    ?.filter((each) => there || each !== "busy")
+    .map((each) => t(TROUBLE[each]))
+    .join(", ");
   const rows: [string, string | null | undefined][] = [
     [t("workspaces.version"), version(facts, isHere)],
     [t("workspaces.update"), update(facts)],

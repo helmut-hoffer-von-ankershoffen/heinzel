@@ -231,7 +231,11 @@ def line_of(one: WorkspaceNow) -> str:
     if one.there:
         return f"{one.name}: there, " + ", ".join([_version_words(facts), *more, *fine, *does])
     heard = f"last heard {moment_said(one.heard)}" if one.heard else "never heard yet"
-    then = f"then {', '.join([_version_words(facts), *does])}" if facts.at else "nothing more is known"
+    then = (
+        f"then {', '.join([_version_words(facts), *(each for each in does if each != 'busy')])}"
+        if facts.at
+        else "nothing more is known"
+    )
     return f"{one.name}: not there now, so asleep, off or out of reach; {heard}, {then}"
 
 

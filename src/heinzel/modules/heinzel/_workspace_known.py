@@ -178,6 +178,9 @@ def all_told(kernel: "Kernel | None") -> dict[str, JsonValue]:
     entries = list[JsonValue]()
     for each in everyone[:_MOST]:
         facts = each.facts.model_dump(mode="json", exclude_none=True, exclude={"at", "tells"})
+        if not each.there:  # whoever sleeps is not busy, and nobody works there
+            facts.pop("at_work", None)
+            facts["troubles"] = [trouble for trouble in facts.pop("troubles", []) if trouble != "busy"]
         when = {"as_it_was": moment_said(each.facts.at)} if each.facts.at and not each.here and not each.there else {}
         heard = {"last_heard": moment_said(each.heard)} if each.heard else {}
         entries.append({"name": each.name, "in_short": line_of(each), **heard, **when, **facts})
