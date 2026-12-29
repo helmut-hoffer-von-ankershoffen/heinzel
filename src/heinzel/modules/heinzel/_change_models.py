@@ -8,7 +8,6 @@ from typing import Final, Literal
 
 from pydantic import AwareDatetime, Field
 
-from heinzel.modules.heinzel._news_models import HeinzelNews
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionId
 from heinzel.spec._model import BaseModel
 
@@ -18,16 +17,12 @@ What = Literal[
     "role",
     "name",
     "look",
-    "tags",
     "title",
     "task",
     "when",
     "tell",
-    "with_sound",
     "thinking",
     "skill",
-    "runs_on",
-    "setup",
     "today",
     "state",
     "model",
@@ -39,8 +34,6 @@ What = Literal[
     "order",
     "every",
     "native",
-    "reach",
-    "where",
 ]
 
 
@@ -99,7 +92,7 @@ class UndoOffer(BaseModel):
 
 
 class HeinzelChange(BaseModel):
-    """One change of what a Heinzel is there for, its name, its look, its tags or one of its jobs."""
+    """One change of what a Heinzel is there for, its name, its look or one of its jobs."""
 
     change_id: str = Field(pattern=r"^change-[0-9]{1,12}$", description="This change.")
     at: AwareDatetime = Field(description="When it happened.")
@@ -167,7 +160,4 @@ class HeinzelChanges(BaseModel):
     )
     offered: list[UndoHere] = Field(
         default_factory=list[UndoHere], description="The Undo button hz put under an answer of this chat, if any."
-    )
-    news: HeinzelNews | None = Field(
-        default=None, description="After an Undo: every Heinzel it changed, as it stands now. Null for a mere look."
     )

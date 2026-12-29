@@ -10,8 +10,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { Switch } from "@/components/ui/switch";
 import type { Known } from "@/crew/CrewTalk";
 import { Said } from "@/crew/Said";
-import { reasonOf } from "@/heinzel/press";
-import { Saving } from "@/heinzel/Saving";
+import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { t } from "@/i18n";
 import { canShowMore, STEP, type Topic, useFollow, useTopic, useTopics, useWrite } from "./queries";
 import { followersOf } from "./Topics";
@@ -39,7 +38,12 @@ function Followers({ topic, about, known }: Readonly<{ topic: string; about?: To
               <p id={`${id}-you`}>{t("crew.you")}</p>
               <p className="text-xs text-muted-foreground">{t("topics.youHear")}</p>
             </div>
-            <Switch labelledBy={`${id}-you`} on={you} disabled={false} onToggle={() => follow.mutate({ stop: you })} />
+            <Switch
+              labelledBy={`${id}-you`}
+              on={you}
+              disabled={follow.isPending}
+              onToggle={() => follow.mutate({ stop: you })}
+            />
           </li>
           {heinzels.map(({ session_id, name }) => {
             const one = followers.get(session_id);
@@ -54,6 +58,7 @@ function Followers({ topic, about, known }: Readonly<{ topic: string; about?: To
                       <input
                         type="checkbox"
                         checked={one.at_once === true}
+                        disabled={follow.isPending}
                         onChange={() => follow.mutate({ session_id, at_once: one.at_once !== true })}
                         className="size-4 shrink-0 accent-primary"
                       />
@@ -64,7 +69,7 @@ function Followers({ topic, about, known }: Readonly<{ topic: string; about?: To
                 <Switch
                   labelledBy={`${id}-${session_id}`}
                   on={!!one}
-                  disabled={false}
+                  disabled={follow.isPending}
                   onToggle={() => follow.mutate({ session_id, stop: !!one })}
                 />
               </li>
@@ -77,7 +82,6 @@ function Followers({ topic, about, known }: Readonly<{ topic: string; about?: To
           ))}
         </ul>
       )}
-      <Saving of={follow} />
       {follow.isError && (
         <p role="alert" className="text-sm">
           {t("notes.failed", { reason: reasonOf(follow.error) })}

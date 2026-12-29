@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router";
 import { usePointAnswer } from "@/api/queries";
 import { Loaded, part, warm } from "./Loaded";
 import { Starting } from "./Starting";
-import { type Goes, offerPointing, startPointing, usePoint } from "./store";
+import { offerPointing, startPointing, usePoint } from "./store";
 
 export { pointOffered, startPointing, usePointOffered } from "./store";
 
@@ -20,16 +20,13 @@ export const SUGGESTIONS = "?panel=suggestions";
 export const POINT_KEY = "⇧⌘U";
 export const POINT_KEYSHORTCUTS = "Meta+Shift+U Control+Shift+U";
 
-/** Whether it can start: a tracker takes it, or a page of Settings has one to choose or to add. Switched off, neither. */
-const startsWith = (answer: Goes | undefined): boolean => answer?.ready === true || !!answer?.settings;
-/** Whether the entry is shown: always, unless the person switched it off. */
-export const usePointReady = (): boolean => startsWith(usePointAnswer().data);
+/** Whether the entry is shown: the preview is on and a tracker takes new issues. */
+export const usePointReady = (): boolean => usePointAnswer().data?.ready === true;
 
 /** Mounted once by the shell. */
 export function PointHost() {
   const { data, isPending: asking } = usePointAnswer();
-  const ready = startsWith(data);
-  const taken = data?.ready === true;
+  const ready = data?.ready === true;
   const { stage, sent } = usePoint();
   const [params, setParams] = useSearchParams();
   const closeList = useCallback(
@@ -42,9 +39,9 @@ export function PointHost() {
     [setParams],
   );
   useLayoutEffect(() => {
-    offerPointing(ready, taken);
+    offerPointing(ready);
     return () => offerPointing(false);
-  }, [ready, taken]);
+  }, [ready]);
   // Loaded before anybody presses, but never in the way of the page itself.
   useEffect(() => {
     if (!ready) return;

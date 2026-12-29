@@ -440,9 +440,3 @@ def test_not_supported_says_which_method_and_why():
     error = NotSupportedError("mail", "draft", "only drafts made here")
     assert str(error) == "This mail connector can't draft: only drafts made here."
     assert isinstance(error, HeinzelError)
-
-
-def test_a_status_says_whether_limits_in_dollars_hold():
-    """Plugins read this very name to see whether hz limits what a key may cost, and offer nothing without it."""
-    assert "limits" in AccessStatus.model_fields
-    assert AccessStatus(title="Own", summary="", installed=True).limits is False

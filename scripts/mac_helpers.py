@@ -15,7 +15,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -98,30 +97,8 @@ def build(helper: Helper) -> None:
     print(f"Built {helper.program.relative_to(ROOT)} ({helper.version()})")
 
 
-def shipped(wheel: Path) -> None:
-    """Hold a wheel to every program, built from the source of this checkout.
-
-    Raises:
-        SystemExit: If one is missing, or was built from another source.
-    """
-    with zipfile.ZipFile(wheel) as archive:
-        names = set(archive.namelist())
-        for helper in HELPERS:
-            program, stamp = (f"{helper.packaged}/{path.name}" for path in (helper.program, helper.stamp))
-            if not {program, stamp} <= names:
-                msg = f"{wheel.name} lacks {program}"
-                raise SystemExit(msg)
-            if archive.read(stamp).decode().strip() != helper.version():
-                msg = f"{wheel.name} has a {helper.name} of another source"
-                raise SystemExit(msg)
-
-
 def main(words: list[str]) -> None:
-    """Build them all; `packed` prints what of them goes into the wheel, below src/; `shipped WHEEL` looks into one."""
-    if words[:1] == ["shipped"]:
-        [wheel] = words[1:]
-        shipped(Path(wheel))
-        return
+    """Build them all, or with `packed` print what of them goes into the wheel, below src/."""
     for helper in HELPERS:
         if words == ["packed"]:
             print(f"{helper.packaged}/{helper.program.name}\n{helper.packaged}/{helper.stamp.name}")

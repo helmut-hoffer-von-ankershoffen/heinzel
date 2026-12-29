@@ -7,7 +7,6 @@ import type { SchemaAccessOption, SchemaLevelView } from "@/api/client";
 import { type LevelChange, useAiAccess, useHeinzelLevel, useSetHeinzelLevel } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { type Segment, SegmentedControl } from "@/components/ui/segmented";
-import { Saving } from "@/heinzel/Saving";
 import { useWrongAi } from "@/heinzel/wrongAi";
 import { type MessageKey, t } from "@/i18n";
 
@@ -117,6 +116,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
         option.heinzels !== false &&
         option.status !== "needs setup"),
   );
+  const pending = save.isPending;
   const known = [view.model ?? "", ...options.flatMap((option) => option.models ?? [])];
   const quiet = (text: string) => withoutModels(text, known);
   const focusLevel = () => levelBox.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
@@ -124,23 +124,26 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
   const change = (kind: Failed, change: LevelChange, restore: LevelChange | null, message: string) => {
     setFailed(null);
     setDone(null);
-    save.mutate(change, {
-      onSuccess: () => {
-        setUndo(restore ? { message, restore } : null);
-        setDone(restore ? message : t("intelligence.undone"));
+    save.mutate(
+      { ...change, expectedRevision: view.profile_revision },
+      {
+        onSuccess: () => {
+          setUndo(restore ? { message, restore } : null);
+          setDone(restore ? message : t("intelligence.undone"));
+        },
+        onError: (error) => {
+          setUndo(null);
+          setFailed({ kind, reason: quiet(error.message) });
+        },
+        // Undo goes away when pressed: keep the keyboard in the section, on the chosen level.
+        onSettled: () => {
+          if (kind === "undo") focusLevel();
+        },
       },
-      onError: (error) => {
-        setUndo(null);
-        setFailed({ kind, reason: quiet(error.message) });
-      },
-      // Undo goes away when pressed: keep the keyboard in the section, on the chosen level.
-      onSettled: () => {
-        if (kind === "undo") focusLevel();
-      },
-    });
+    );
   };
   const pickLevel = (next: Level) => {
-    if (next === view.level) return;
+    if (next === view.level || pending) return;
     change(
       "level",
       { level: next },
@@ -149,7 +152,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
     );
   };
   const pickProvider = (next: string) => {
-    if ((view.provider ?? "") === next) return;
+    if ((view.provider ?? "") === next || pending) return;
     // An exact model belongs to its provider, so it goes when the provider does.
     change(
       "provider",
@@ -159,7 +162,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
     );
   };
   const pickModel = (next: string) => {
-    if ((view.model ?? "") === next) return;
+    if ((view.model ?? "") === next || pending) return;
     change("model", { model: next }, { model: view.model ?? "" }, t("intelligence.saved.model"));
   };
   const undoLast = () => {
@@ -174,7 +177,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
       <h3 id={`${providerLegend}-title`} className="sr-only">
         {t("intelligence.title")}
       </h3>
-      <fieldset className="space-y-1" aria-busy={save.isPending || undefined}>
+      <fieldset className="space-y-1" aria-busy={pending || undefined}>
         <legend id={providerLegend} className="text-xs text-muted-foreground">
           {t("intelligence.provider")}
         </legend>
@@ -187,6 +190,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
           }
           goesTo={configured?.goes_to}
           checked={!view.provider}
+          disabled={pending}
           onPick={pickProvider}
         />
         {providers.map((option) => (
@@ -196,6 +200,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
             label={personsName(option)}
             goesTo={option.goes_to}
             checked={view.provider === option.name}
+            disabled={pending}
             onPick={pickProvider}
           />
         ))}
@@ -207,6 +212,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
           value={view.level}
           onSelect={pickLevel}
           selectOnArrow
+          busy={pending && save.variables?.level ? save.variables.level : null}
         />
         <p className="text-ui text-muted-foreground">{t(MEANS[view.level])}</p>
         {sentence && <p className="text-ui">{sentence}</p>}
@@ -216,10 +222,16 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
         )}
       </div>
       <div aria-live="polite" className="flex flex-wrap items-center gap-2 empty:hidden">
-        <Saving of={save} />
         {done && !failed && <span className="text-ui">{done}</span>}
         {undo && !failed && (
-          <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={undoLast}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-11"
+            aria-disabled={pending || undefined}
+            onClick={undoLast}
+          >
             <Undo2 aria-hidden className="size-4" />
             {t("intelligence.undo")}
           </Button>
@@ -244,7 +256,7 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
         </Button>
         {advanced && (
           <div id={advancedId}>
-            <Offers offer={offer} model={view.model} onPick={pickModel} />
+            <Offers offer={offer} model={view.model} disabled={pending} onPick={pickModel} />
           </div>
         )}
       </div>
@@ -258,6 +270,7 @@ function ProviderRow(props: {
   /** The company that reads along, said before the press. */
   readonly goesTo?: string | undefined;
   readonly checked: boolean;
+  readonly disabled: boolean;
   readonly onPick: (name: string) => void;
 }) {
   const goesTo = useId();
@@ -270,6 +283,7 @@ function ProviderRow(props: {
           className="size-4"
           aria-describedby={props.goesTo ? goesTo : undefined}
           checked={props.checked}
+          aria-disabled={props.disabled || undefined}
           onChange={() => props.onPick(props.name)}
         />
         {props.label}
@@ -287,6 +301,7 @@ function ProviderRow(props: {
 function Offers(props: {
   readonly offer: SchemaAccessOption | undefined;
   readonly model: string | null;
+  readonly disabled: boolean;
   readonly onPick: (name: string) => void;
 }) {
   const models = props.offer?.models ?? [];
@@ -303,6 +318,7 @@ function Offers(props: {
           name="intelligence-model"
           className="size-4"
           checked={!props.model}
+          aria-disabled={props.disabled || undefined}
           onChange={() => props.onPick("")}
         />
         {t("intelligence.modelNone")}
@@ -323,6 +339,7 @@ function Offers(props: {
               className="size-4"
               checked={props.model === name}
               disabled={gone && props.model !== name}
+              aria-disabled={props.disabled || undefined}
               onChange={() => {
                 if (!gone) props.onPick(name);
               }}

@@ -167,7 +167,7 @@ def test_nothing_is_deleted_or_taken_back(ada):
     assert not first.tools & {"note_delete", "tag_join"}
     assert "undo" not in first.schemas["note_write"].parameters_json_schema["properties"]
     assert kept(ada) == {"Ladder": "It is red."}
-    assert "press Undo on the note's page" in last(ada)
+    assert "press Undo on its page" in last(ada)
 
 
 def test_nobody_notes_what_came_to_a_topic(ada, monkeypatch):

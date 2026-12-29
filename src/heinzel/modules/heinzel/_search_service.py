@@ -49,15 +49,13 @@ MOST_PASSAGE: Final = 2_500
 _WHY: Final[dict[SearchFault, str]] = {
     "no-key": "it has no key yet",
     "key-refused": "it did not take your key",
-    "not-in-plan": "your plan there does not include this search",
-    "refused": "it refused this search",
     "used-up": "your searches there are used up for this month",
     "too-often": "it was asked too often just now",
     "no-answer": "it does not answer now",
 }
 """Half a sentence for each fault, after the name of the service."""
 _SILENT: Final = "no-answer"
-_LASTING: Final[frozenset[SearchFault]] = frozenset({"no-key", "key-refused", "not-in-plan", "refused", "used-up"})
+_LASTING: Final[frozenset[SearchFault]] = frozenset({"no-key", "key-refused", "used-up"})
 """What the next search of the same answer would hear again."""
 
 
@@ -104,47 +102,6 @@ def taken(results: object) -> list[Found]:
     return list(found.values())[:MOST_FOUND]
 
 
-def asked(source: "WebSearchSource", words: str, wish: Wish) -> list[Found]:
-    """The plugin's answer, or its error; one that takes too long is left behind.
-
-    Raises:
-        WebSearchError: If it took too long.
-    """
-    back = list[list[Found] | Exception]()
-
-    def run() -> None:
-        try:
-            since = wish.since.isoformat() if wish.since else ""
-            results = source.adapter.search(
-                words, MOST_FOUND, (wish.country or "").upper(), (wish.language or "").lower(), since
-            )
-            back.append(taken(results))
-        except Exception as exc:  # noqa: BLE001 - raised again below, on the thread that waits
-            back.append(exc)
-
-    worker = threading.Thread(target=run, daemon=True, name="hz-web-search")
-    worker.start()
-    worker.join(SECONDS)
-    if not back:
-        raise WebSearchError(_SILENT)
-    if isinstance(answer := back[0], Exception):
-        raise answer
-    return answer
-
-
-def fault_of(
-    source: "WebSearchSource", words: str, wish: Wish = NOTHING_MORE
-) -> tuple[list[Found], SearchFault | None]:
-    """Ask once: what was found, or why nothing was, by a code hz knows."""
-    try:
-        return asked(source, words, wish), None
-    except WebSearchError as exc:
-        return [], exc.fault if exc.fault in _WHY else _SILENT
-    except Exception as exc:  # noqa: BLE001 - the plugin's own words may repeat the key or the service's
-        log_event(logger, "heinzel.search.failed", level=logging.WARNING, service=source.name, error=broke(exc))
-        return [], _SILENT
-
-
 class ServiceSearch:
     """One turn's way to the person's own search service."""
 
@@ -179,27 +136,60 @@ class ServiceSearch:
             msg = f"{self.goes_to}: your {most:,} searches of this month are used up"
             raise SearchFailedError(msg, lasting=True)
         try:
-            written = self._limit.ask(usd) if usd else None
+            asked = self._limit.ask(usd) if usd else None
         except LimitReachedError as exc:
             self._count.back(month, name)
             msg = f"{self.goes_to}: {exc}"
             raise SearchFailedError(msg, lasting=True) from None
-        found, why = fault_of(self._source, words, wish)
-        if why is None:
-            self._bill(written, usd)
-            return found
-        if why in BILLED:
-            self._bill(written, usd)
+        fault = _SILENT
+        try:
+            found = self._ask(words, wish)
+        except WebSearchError as exc:
+            fault = exc.fault if exc.fault in _WHY else _SILENT
+        except Exception as exc:  # noqa: BLE001 - the plugin's own words may repeat the key or the service's
+            log_event(logger, "heinzel.search.failed", level=logging.WARNING, service=name, error=broke(exc))
         else:
-            self._bill(written, 0)
+            self._bill(asked, usd)
+            return found
+        if fault in BILLED:
+            self._bill(asked, usd)
+        else:
+            self._bill(asked, 0)
             self._count.back(month, name)
-        raise self._failed(why)
+        raise self._failed(fault)
 
-    def _bill(self, written: "Asked | None", usd: float) -> None:
-        if written is not None:
-            self._limit.paid(written, usd)
+    def _bill(self, asked: "Asked | None", usd: float) -> None:
+        if asked is not None:
+            self._limit.paid(asked, usd)
         if usd:
             self._meter.searched(self._source.name, usd)
 
     def _failed(self, fault: SearchFault) -> SearchFailedError:
         return SearchFailedError(f"{self.goes_to}: {_WHY[fault]}", lasting=fault in _LASTING)
+
+    def _ask(self, words: str, wish: Wish) -> list[Found]:
+        """The plugin's answer, or its error; one that takes too long is left behind.
+
+        Raises:
+            WebSearchError: If it took too long.
+        """
+        back = list[list[Found] | Exception]()
+
+        def run() -> None:
+            try:
+                since = wish.since.isoformat() if wish.since else ""
+                results = self._source.adapter.search(
+                    words, MOST_FOUND, (wish.country or "").upper(), (wish.language or "").lower(), since
+                )
+                back.append(taken(results))
+            except Exception as exc:  # noqa: BLE001 - raised again below, on the thread that waits
+                back.append(exc)
+
+        worker = threading.Thread(target=run, daemon=True, name="hz-web-search")
+        worker.start()
+        worker.join(SECONDS)
+        if not back:
+            raise WebSearchError(_SILENT)
+        if isinstance(answer := back[0], Exception):
+            raise answer
+        return answer

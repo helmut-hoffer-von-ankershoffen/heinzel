@@ -37,7 +37,7 @@ def operations() -> dict:
 
 def told(desk, request: str) -> tuple[str, str]:
     """How a message stands and why, as any page of the person reads it."""
-    state = operations()["chat_turn_state"](desk.chat, desk.crud, desk.session, request)
+    state = operations()["chat_turn_state"](desk.chat, desk.session, request)
     return state.status, state.why
 
 
@@ -57,15 +57,15 @@ def test_another_tab_hears_why_a_message_was_not_answered(tmp_path):
         config = FixtureConfig(fake_claude(tmp_path))
         chat = UserChatService(crud, current, RunnerSnapshotService(), load=lambda: config, execute=execute)
         room = SimpleNamespace(ahead=lambda _session: None)  # nothing is summed up ahead here
-        assert turn["chat_turn_state"](chat, crud, session, "hello").why == ""
+        assert turn["chat_turn_state"](chat, session, "hello").why == ""
         with pytest.raises(HeinzelError, match="not signed in"):
             turn["answer_chat"](chat, crud, room, session, "hello")
-        state = turn["chat_turn_state"](chat, crud, session, "hello")
+        state = turn["chat_turn_state"](chat, session, "hello")
         assert state.status == "pending"
         assert "`claude auth login`" in state.why
         signed[0] = True
         turn["answer_chat"](chat, crud, room, session, "hello")
-        state = turn["chat_turn_state"](chat, crud, session, "hello")
+        state = turn["chat_turn_state"](chat, session, "hello")
     assert (state.status, state.why) == ("completed", "")
 
 

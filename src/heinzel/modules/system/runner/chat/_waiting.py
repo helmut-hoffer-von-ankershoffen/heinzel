@@ -57,12 +57,8 @@ READ: Final = "It had read your {read} before, so words of yours may be in it."
 REPLACES: Final = "It takes the place of an older one."
 WRITTEN_ANEW: Final = "Its text was written anew."
 SENT_BEFORE: Final = "The text before this one was already pressed, so this one is gone."
-JOINED: Final = "There is a newer card, which holds this and what came after it."
-JOINED_LATE: Final = "The card before this one was pressed meanwhile, so this one is gone. Ask for what is missing."
-_JOINS: Final = "hands-together"
-"""The operation of a card that holds what stood on the one before, and more (ADR 0248)."""
 LOOKS_AGAIN: Final = "Afterwards hz looks there once more, with “{tool}”."
-_BY_ITSELF: Final = frozenset({REPLACED, TOO_OLD, TAKEN_BACK, STOPPED, WRITTEN_ANEW, SENT_BEFORE, JOINED, JOINED_LATE})
+_BY_ITSELF: Final = frozenset({REPLACED, TOO_OLD, TAKEN_BACK, STOPPED, WRITTEN_ANEW, SENT_BEFORE})
 _STATES: Final[dict[str, CardState]] = {
     "pending": "waits",
     "running": "pressed",
@@ -207,13 +203,11 @@ def _written_anew(actions: Sequence[ChatAction]) -> None:
         if (before := known.get(action.instead)) is None or before is action:
             continue
         if before.status == "pending":
-            why = JOINED if action.operation == _JOINS else WRITTEN_ANEW
-            before.status, before.result, before.decided = "declined", why, action.proposed
+            before.status, before.result, before.decided = "declined", WRITTEN_ANEW, action.proposed
         if (at := pressed.get(before.id)) is not None:
             pressed.setdefault(action.id, at)
             if action.status == "pending":
-                why = JOINED_LATE if action.operation == _JOINS else SENT_BEFORE
-                action.status, action.result, action.decided = "declined", why, at
+                action.status, action.result, action.decided = "declined", SENT_BEFORE, at
 
 
 def not_any_more(kernel: Kernel, heinzel: str | None, found: ChatAction) -> str | None:
@@ -230,8 +224,7 @@ def not_any_more(kernel: Kernel, heinzel: str | None, found: ChatAction) -> str 
 
 def gone(found: ChatAction) -> str:
     """Why a card does not wait any more, in hz's words; empty when a press ended it and hz knows how."""
-    by_itself = found.status == "declined" and (found.run or found.result in _BY_ITSELF)
-    return found.result if open_end(found) or by_itself else ""
+    return found.result if open_end(found) or (found.run and found.status == "declined") else ""
 
 
 def card_of(chat: ChatSession, action: ChatAction) -> Card:
@@ -251,7 +244,6 @@ def card_of(chat: ChatSession, action: ChatAction) -> Card:
         seen=action.look.seen if action.look is not None else None,
         differs=action.look.differs if action.look is not None else None,
         looked_with=action.look.tool if action.look is not None and action.look.seen is not None else "",
-        module=action.module,
     )
     if TASK_RUN not in action.run or "letter" not in Card.__dataclass_fields__:  # an older hz in memory
         return card
@@ -309,9 +301,7 @@ def anew(chat: ChatSession, card: str, text: str) -> ProposedCall:
         msg = f"A text has 1 to {LONGEST} characters; this one has {len(text)}"
         raise HeinzelError(msg)
     look = Look(found.look.tool, found.look.arguments, found.look.sign) if found.look is not None else None
-    made = (
-        FromRun(found.run, found.place, found.stamp, found.yes, found.read, look, found.note) if found.place else None
-    )
+    made = FromRun(found.run, found.place, found.stamp, found.yes, found.read, look, found.note) if found.run else None
     return ProposedCall(
         session=chat.id,
         module=found.module,

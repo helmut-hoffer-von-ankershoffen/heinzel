@@ -197,8 +197,6 @@ final class PushNotifications {
     }
 
     private var endsCountdown: (String) -> Void = { _ in }
-    /// What else of a workspace ends with its sign-in: the places its person named.
-    var alsoEnds: (String) -> Void = { _ in }
 
     /// The iPhone's countdown ends with the sign-in of the workspace it is of, whoever hears of that first. The page's
     /// or the widgets' refresh may get hz's refusal before the countdown does, and then it has nothing left to ask with:
@@ -217,7 +215,6 @@ final class PushNotifications {
     @discardableResult
     func signedOut(scope: String, removed: Bool = false, signIn: String? = nil) -> Task<Void, Never>? {
         endsCountdown(scope)
-        alsoEnds(scope)
         guard let store = PushKeyStore.current else { return nil }
         if let identity = store.load(workspace: scope), let origin = URL(string: scope), origin.scheme == "https" {
             let key = store.actionKey(workspace: scope)?.rawRepresentation
@@ -383,7 +380,7 @@ final class PushNotifications {
         }
     }
 
-    func client(_ scope: String) -> DeviceActionClient? {
+    private func client(_ scope: String) -> DeviceActionClient? {
         guard let signer = DeviceActionSigner.ready(workspace: scope),
               let origin = scope == "local" ? localOrigin() : URL(string: scope) else { return nil }
         return DeviceActionClient(origin: origin, signer: signer)
@@ -424,14 +421,6 @@ final class PushNotifications {
 #if os(iOS)
 /// The system's APNs callbacks on iPhone and iPad; the Mac's come to `LocalService`.
 final class PushAppDelegate: NSObject, UIApplicationDelegate {
-    /// Also when the system starts the app because the person came over a line around a place.
-    func application(
-        _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
-    ) -> Bool {
-        MainActor.assumeIsolated { NamedPlaces.shared.start() }
-        return true
-    }
-
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
         MainActor.assumeIsolated { PushNotifications.shared.received(token: token) }
     }
@@ -450,7 +439,6 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
         PushNotifications.shared.tellHosts()
         // A background push is also a chance to bring the countdown up to date.
         await AttentionPhone.shared?.refresh()
-        await NamedPlaces.shared.pushed()
         return .newData
     }
 }

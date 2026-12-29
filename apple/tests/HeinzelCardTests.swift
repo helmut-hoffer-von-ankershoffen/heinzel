@@ -312,16 +312,6 @@ struct HeinzelCardTests {
         precondition(shown(now.addingTimeInterval(24 * 3600)).card.faces[.small]?.root.kind == .hidden, "private ends after a day")
         let closed = HeinzelCardPlan(card: card, seen: now.addingTimeInterval(-7200), pressed: nil, asked: false, mayRefresh: false, now: now.addingTimeInterval(4000))
         guard case .card(_, _, _, .open?)? = closed.entries.first?.shown else { preconditionFailure() }
-        // Three days before hz wants the app opened the widget says so, first while it is fresh, then with its age.
-        func notes(openBy: TimeInterval?, mayRefresh: Bool = true) -> (soon: Date?, open: Date?, old: Date?) {
-            let plan = HeinzelCardPlan(card: card, seen: now, pressed: nil, asked: true, mayRefresh: mayRefresh, openBy: openBy.map(now.addingTimeInterval), now: now)
-            func first(_ wanted: HeinzelCardNote) -> Date? { plan.entries.first { if case .card(_, _, _, let note) = $0.shown { return note == wanted } else { return false } }?.at }
-            return (first(.soon), first(.open), first(.old))
-        }
-        let far = notes(openBy: 14 * 86_400), near = notes(openBy: 3 * 86_400 + 1800), past = notes(openBy: 86_400), silent = notes(openBy: nil)
-        precondition(far.soon == nil && far.open == nil && far.old != nil && silent.soon == nil && silent.open == nil)
-        precondition(near.soon == now.addingTimeInterval(1800) && near.open != nil && near.old == nil)
-        precondition(past.soon == now && past.open == notes(openBy: nil, mayRefresh: false).open)
     }
 
     @MainActor static func presses() async {

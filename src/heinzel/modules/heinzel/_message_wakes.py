@@ -9,8 +9,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._at_work",
-    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
@@ -26,7 +24,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._topics",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_now",
-    "heinzel.modules.heinzel._two_places",
 ]
 
 import asyncio
@@ -45,9 +42,7 @@ from pydantic import JsonValue
 
 import heinzel  # NothingDue: an older hz that updates itself loads this file, and lacks the name
 from heinzel import HeinzelError, Notifications
-from heinzel.modules.heinzel._at_work import at_work
-from heinzel.modules.heinzel._came_through import ELSEWHERE
-from heinzel.modules.heinzel._data_journal import note_heard, note_stranger
+from heinzel.modules.heinzel._data_journal import note_read, note_stranger
 from heinzel.modules.heinzel._job_left import RunFile, folder_of
 from heinzel.modules.heinzel._job_limit import limit_of, tell_if_held
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun
@@ -58,7 +53,7 @@ from heinzel.modules.heinzel._message_journal import MessageJournal, message_sto
 from heinzel.modules.heinzel._message_models import TOGETHER, WAKINGS, Address, HeinzelMessage, Mark
 from heinzel.modules.heinzel._message_names import and_so_on
 from heinzel.modules.heinzel._message_road import MessageRoad
-from heinzel.modules.heinzel._message_told import before_it, from_a_connector, may_read, row, told_there
+from heinzel.modules.heinzel._message_told import before_it, may_read, row
 from heinzel.modules.heinzel._message_turn import PACE, REQUESTS, WakeTools, WakeTurn, said_to
 from heinzel.modules.heinzel._said_language import named, say
 from heinzel.modules.heinzel._session_crud import is_retired
@@ -67,7 +62,6 @@ from heinzel.modules.heinzel._taken_up import TakenUp
 from heinzel.modules.heinzel._topics import Topics
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_now import UNSEEN
-from heinzel.modules.heinzel._two_places import answering, outside_a_question
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 
@@ -90,7 +84,6 @@ LEFT: Final = timedelta(seconds=30)
 """A message that has woken nobody for so long has lost the process that wanted to."""
 AT_ONCE: Final = 4
 """How many Heinzels one process wakes at the same time."""
-GONE: Final = "It was deleted for good"
 JOB: Final = "messages"
 """What such a turn is counted as, beside the Heinzel's own jobs."""
 _places = threading.BoundedSemaphore(AT_ONCE)
@@ -237,16 +230,7 @@ class MessageWakes(JobRuns):
             try:
                 if not self._messages.facts().wakes(session, datetime.now(UTC), self._at_once(session)):
                     return
-                if self._crud.repository.was_deleted(session):  # nothing is left to hold while it works
-                    self._holds(session, GONE)
-                    return
-                # It does not move away before the end of its turn is told.
-                with (
-                    self._messages.waking(session),
-                    _places,
-                    at_work(self._crud, session),
-                    answering(self._kernel, {}, datetime.now(UTC)),
-                ):
+                with self._messages.waking(session), _places:
                     if not self._once(session, ends):
                         return
             except HeinzelError as exc:
@@ -268,7 +252,7 @@ class MessageWakes(JobRuns):
     def _why_not(self, session: str, facts: "MessageFacts", *, at_most: bool = False) -> str:
         """Why it can't be woken now, for whoever wrote to it; empty when it can."""
         if session not in self._crud.repository.reserved_session_ids():
-            return GONE
+            return "It was deleted for good"
         if is_retired(self._crud.repository.control_read(session).events):
             return "It is retired"
         if problem := self._chat.access_problem(session):
@@ -298,9 +282,9 @@ class MessageWakes(JobRuns):
                 try:
                     said = asyncio.run(self._when_free(session, lambda: self._answer(waking), waking.begun, ends))
                     report = waking.tools.report if waking.tools is not None else ""
-                    from heinzel.modules.heinzel._run_end import not_done  # noqa: PLC0415 - ends like a run; an older hz that updates itself lacks the name
+                    from heinzel.modules.heinzel._job_runs import _not_done  # noqa: PLC0415 # pyright: ignore[reportPrivateUsage] - ends like a run; an older hz that updates itself lacks the name
 
-                    why = not_done(said, waking.tools) if waking.tools is not None else ""
+                    why = _not_done(said, waking.tools) if waking.tools is not None else ""
                     outcome = "failed" if why else "done"
                 except _ReadMeanwhileError:
                     return True
@@ -439,16 +423,14 @@ class MessageWakes(JobRuns):
                 "origin": repository.authentication,
             }
             writer.append(STARTED, key=waking.run_id, data=data)
-        line = f"{waking.title}, {outside_a_question(self._kernel, came):%H:%M}"
+        line = f"{waking.title}, {came.astimezone():%H:%M}"
         self._crud.accept(session, MessageRequest(request_id=waking.run_id, text=line))
         turn, company = interactive_turn_id(waking.run_id), self.company(session)
         read = [each for each in news if may_read(each, company)]
         if any(each.chain.outside for each in read):
             note_stranger(repository, session, turn, "heinzel")
-        if told_there(self._crud, journal.facts(), read):
-            note_stranger(repository, session, turn, ELSEWHERE)
         if any(each.mark is not None for each in read):
-            note_heard(repository, session, turn, connector=any(from_a_connector(each) for each in read))
+            note_read(repository, session, turn, "heard")
 
     # What nobody woke for ---------------------------------------------------------------------------------------------
 

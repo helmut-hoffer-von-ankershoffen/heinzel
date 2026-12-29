@@ -8,13 +8,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._data_hour",
-    "heinzel.modules.heinzel._move_marks",
-    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
-    "heinzel.modules.heinzel._step_kinds",
     "heinzel.modules.heinzel._turn_activity",
 ]
 
@@ -27,14 +23,10 @@ from typing import Any, Final, Literal, cast
 from pydantic import JsonValue
 
 from heinzel import HeinzelError, SessionEvent
-from heinzel.modules.heinzel._came_through import is_from_elsewhere
 from heinzel.modules.heinzel._data_hour import begun, clock_words, hours, until
-from heinzel.modules.heinzel._move_marks import MOVED, by_a_move
-from heinzel.modules.heinzel._rewind import said_still
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._session_protocol import SessionRepository
-from heinzel.modules.heinzel._step_kinds import of_this_call
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.spec._private_data import DATA_KINDS, DataKind, DataRead
 
@@ -96,10 +88,8 @@ def turns_that_read(events: Iterable[SessionEvent]) -> frozenset[str]:
 
 
 def turns_that_heard_a_stranger(events: Iterable[SessionEvent]) -> frozenset[str]:
-    """The turns whose answers may repeat what somebody outside wrote; the person at another computer is nobody else."""
-    return frozenset(
-        event.turn for event in events if event.kind == STRANGER and event.turn and not is_from_elsewhere(event)
-    )
+    """The turns whose answers may repeat what somebody outside wrote."""
+    return frozenset(event.turn for event in events if event.kind == STRANGER and event.turn)
 
 
 def note_stranger(repository: SessionRepository, session: str, turn: str, where: str) -> None:
@@ -108,56 +98,10 @@ def note_stranger(repository: SessionRepository, session: str, turn: str, where:
         writer.append(STRANGER, key=f"outside-heard-{_digest(f'{turn}:{where}')}", turn=turn, data={"where": where})
 
 
-def read_in(events: Iterable[SessionEvent], turns: frozenset[str]) -> tuple[frozenset[str], bool]:
-    """What the answers of `turns` may repeat: the connectors it came from, and whether there is anything else.
-
-    A connector nobody can name any more is the empty name.
-    """
-    places, other = set[str](), False
-    for event in events:
-        if event.kind != READ or event.turn not in turns:
-            continue
-        if event.data.get("kind") == "place":
-            places.add(place_in(event))
-        else:
-            other = True
-    return frozenset(places), other
-
-
-def place_in(event: SessionEvent) -> str:
-    """The connector a record of a read names; empty when it names none."""
-    place = event.data.get("place")
-    return place if isinstance(place, str) else ""
-
-
-def of_a_connector(events: Iterable[SessionEvent], turn: str | None = None) -> bool:
-    """Whether `turn`, or any, read or heard what a connector of the person's Claude account answered (ADR 0216)."""
-    return any(
-        event.kind == READ and event.data.get("kind") == "place" and (turn is None or event.turn == turn)
-        for event in events
-    )
-
-
-def note_heard(repository: SessionRepository, session: str, turn: str, *, connector: bool = False) -> None:
-    """Record for a turn without rights that it heard what may repeat private data; `connector`: also a connector's.
-
-    What says no more than that it is private may be a connector's as soon as one has answered this Heinzel.
-    """
-    known = connector or of_a_connector(repository.control_read(session).events)
-    note_read(repository, session, turn, "place" if known else "heard")
-
-
-def note_read(repository: SessionRepository, session: str, turn: str, what: DataRead, place: str = "") -> None:
-    """Record that `turn` has read `what`, at `place` if a connector answered; the same call again changes nothing."""
-    said = f"{turn}:{what}:{place}" if place else f"{turn}:{what}"
-    data: dict[str, JsonValue] = {"kind": what, **({"place": place} if place else {})}
+def note_read(repository: SessionRepository, session: str, turn: str, what: DataRead) -> None:
+    """Record that `turn` has read `what`; the same call again changes nothing."""
     with repository.control_writer(session) as writer:
-        writer.append(READ, key=f"data-read-{_digest(said)}", turn=turn, data=data)
-
-
-def _ends_all(event: SessionEvent) -> bool:
-    """Whether nothing the person had allowed before holds any more: it was retired, or came from another workspace."""
-    return event.kind == MOVED or (event.kind == RETIRED and not by_a_move(event))
+        writer.append(READ, key=f"data-read-{_digest(f'{turn}:{what}')}", turn=turn, data={"kind": what})
 
 
 def _kind(event: SessionEvent) -> DataKind | None:
@@ -181,7 +125,7 @@ def standing(events: Iterable[SessionEvent], turn: str, kind: DataKind) -> Stand
             answer = cast("Answer", event.data.get("answer"))
             if answer == "always" or event.turn == turn:
                 said = answer
-        elif _ends_all(event) or (event.kind == TAKEN_BACK and _kind(event) == kind):
+        elif event.kind == RETIRED or (event.kind == TAKEN_BACK and _kind(event) == kind):
             said = "taken-back" if begun else None
     return said
 
@@ -219,7 +163,7 @@ def _written_since(events: Sequence[SessionEvent], turn: str) -> bool | None:
 def questions(events: Sequence[SessionEvent]) -> list[Question]:
     """The questions the person can answer now, oldest first: those of the last answer they have not answered yet.
 
-    A retired Heinzel asks nothing, nor does an answer its person went back from: the Heinzel knows it no longer.
+    A retired Heinzel asks nothing.
     """
     return _unanswered(events, written_since=False)
 
@@ -232,7 +176,6 @@ def closed_questions(events: Sequence[SessionEvent], most: int = 40) -> list[Que
 def _unanswered(events: Sequence[SessionEvent], *, written_since: bool) -> list[Question]:
     if is_retired(list(events)):
         return []
-    events = said_still(events)
     answered = {e.key for e in events if e.kind == ANSWERED}
     asked = [
         Question(event.key, kind, event.turn, event.ts)
@@ -247,7 +190,7 @@ def always_since(events: Iterable[SessionEvent]) -> dict[DataKind, datetime]:
     """The kinds with an Always that holds, with the time it was pressed; none is left once the Heinzel was retired."""
     since: dict[DataKind, datetime] = {}
     for event in events:
-        if _ends_all(event):
+        if event.kind == RETIRED:
             since.clear()
         if (kind := _kind(event)) is None:
             continue
@@ -303,7 +246,7 @@ def note(  # noqa: PLR0913, PLR0917 - whose turn asked for what
     key = question_id(turn, kind)
     with repository.control_writer(session) as writer:
         if not any((each.kind, each.key) == (what, key) for each in repository.control_read(session).events):
-            writer.append(what, key=key, turn=turn, data={**(over or {}), "kind": kind, **of_this_call()})
+            writer.append(what, key=key, turn=turn, data={**(over or {}), "kind": kind})
 
 
 def _said(answer: Answer, kind: DataKind, kept: Mapping[str, JsonValue]) -> str:
@@ -332,7 +275,7 @@ def press(crud: SessionCrud, session: str, question: str, answer: Answer) -> Mes
         kept: dict[str | None, Mapping[str, Any]] = {e.key: e.data for e in events if e.kind == ANSWERED}
         answers: dict[str | None, Answer] = {key: cast("Answer", data.get("answer")) for key, data in kept.items()}
         if answers.get(question, answer) != answer:
-            msg = "This question has another answer already; you can change it inside the Heinzel, under Customize"
+            msg = "This question has another answer already; you can change it on the Heinzel's page"
             raise HeinzelError(msg)
         request = follow_up_id(asked.turn)
         if question not in answers:

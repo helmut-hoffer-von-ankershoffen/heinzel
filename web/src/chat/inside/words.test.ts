@@ -3,7 +3,6 @@ import { expect, it } from "vitest";
 import { doesNow, doingWords } from "./doing";
 import { cents, dollars, howLong } from "./money";
 import {
-  firstWords,
   itemName,
   kilo,
   leftAfter,
@@ -75,7 +74,7 @@ it("adds up what is only fetched when needed, and never guesses a size", () => {
   const waiting = (...sizes: (number | null)[]) => sizes.map((waits) => ({ waits }) as never);
   expect(waitingSize({ waiting: waiting(13_000, 2000), waiting_more: 0 })).toBe("15K");
   expect(waitingSize({ waiting: waiting(13_000, null), waiting_more: 0 })).toBe("13K+");
-  expect(waitingSize({ waiting: waiting(null), waiting_more: 0 })).toBe("");
+  expect(waitingSize({ waiting: waiting(null), waiting_more: 0 })).toBe("?");
 });
 
 const part = (kind: string, tokens: number) => ({ kind, tokens, items: [], more: 0 }) as never;
@@ -158,15 +157,4 @@ it("takes only whole numbers of the room from an answer that runs", () => {
   expect(liveRoom({ event: "context", data: { used: 12, limit: null } })).toEqual({ used: 12, limit: null });
   expect(liveRoom({ event: "context", data: { used: "12" } })).toBeNull();
   expect(liveRoom({ event: "text", data: { used: 12 } })).toBeNull();
-});
-
-it("names a message by its words, without the signs of Markdown", () => {
-  expect(firstWords("Noted: [Washing](/heinzel/note/n-1).\n\nI **tell** you.")).toBe("Noted: Washing. I tell you.");
-  expect(firstWords("plum ".repeat(40))).toMatch(/plum…$/);
-});
-
-it("tells what it sensed apart by the message it stood beside", () => {
-  const sensed = { what: "around", id: "m1", name: null } as never;
-  expect(itemName(sensed, "Helmi", () => "Plums?")).toBe("Beside “Plums?”");
-  expect(itemName(sensed, "Helmi", () => "")).toBe("What hz told it beside your message");
 });

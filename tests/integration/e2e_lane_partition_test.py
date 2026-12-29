@@ -12,7 +12,7 @@ pytestmark = pytest.mark.integration
 SESSION_BUDGET = "--session-timeout=" + ("750" if sys.platform == "darwin" else "600")
 
 
-def selected(nodes: Counter[str], commands: list[list[str]], suite: str = "") -> Counter[str]:
+def selected(nodes: Counter[str], commands: list[list[str]]) -> Counter[str]:
     """Partition actual collected node IDs using the real recipe's file/node selectors; reject new selector syntax."""
     files = {node.partition("::")[0] for node in nodes}
     result: Counter[str] = Counter()
@@ -24,7 +24,7 @@ def selected(nodes: Counter[str], commands: list[list[str]], suite: str = "") ->
             "-m",
             "e2e",
             "-n",
-            workers(suite=suite),
+            workers(),
             "-q",
             SESSION_BUDGET,
             "--maxfail=25",
@@ -63,7 +63,7 @@ def selected(nodes: Counter[str], commands: list[list[str]], suite: str = "") ->
 
 
 def test_ci_lanes_preserve_every_original_node_once_including_supervised_parameterizations(collected_e2e_nodes):
-    suites = ("", "cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7", "web-8", "web-9")
+    suites = ("", "cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6")
     groups = {suite: lane_commands(suite) for suite in suites}
     # Before the split, CLI ignored only browser files. Reconstruct that exact original selection.
     groups["original-cli"] = [
@@ -74,7 +74,7 @@ def test_ci_lanes_preserve_every_original_node_once_including_supervised_paramet
         ]
     ]
     baseline = Counter(collected_e2e_nodes)
-    lanes = {label: selected(baseline, commands, label) for label, commands in groups.items()}
+    lanes = {label: selected(baseline, commands) for label, commands in groups.items()}
     assert set(lanes) == set(groups)
     default = lanes.pop("")
     assert default == baseline

@@ -4,25 +4,15 @@
 // The glyph is a 2px draining ring with the minutes inside it ("Ledger"). The ring is anchored on the END of the
 // block it counts: 12 o'clock is the moment the current meeting ends. Angles are degrees clockwise from 12.
 
-import type { Answer } from "@/calendar/meetings";
-import { t } from "@/i18n";
-
 export type Level = "calm" | "warn" | "bad";
 
-export type AgendaMeeting = {
-  title: string;
-  start: string;
-  end: string;
-  conference_url?: string | null;
-  /** My answer; none for a meeting of my own or without an invitation. */
-  response?: Answer | null;
-};
+export type AgendaMeeting = { title: string; start: string; end: string; conference_url?: string | null };
 export type AgendaData = {
   timezone?: string | null;
   current: AgendaMeeting | null;
   next: AgendaMeeting | null;
   /** Not answered, or maybe, no later than `next`: named as such, never as the next one. */
-  asked?: AgendaMeeting | null;
+  asked?: (AgendaMeeting & { response?: string | null }) | null;
   /** Invitations without an answer until the end of tomorrow. */
   unanswered?: number;
   /** Where `current` and `next` are as one short line, as the Mac's countdown says it; absent before .79. */
@@ -158,8 +148,6 @@ export function glyphModel({ agenda, failed, pending, now }: Input): GlyphModel 
   const upcoming = valid(agenda.next) && at(agenda.next).start > now ? agenda.next : null;
 
   if (active) {
-    // Said maybe to, it is not a plan like the others: the word goes with its name.
-    const title = active.response === "tentative" ? t("calendar.maybeTitle", { title: active.title }) : active.title;
     const { start, end } = at(active);
     const minutes = Math.max(1, minutesUntil(end, now));
     const level = levelFor(minutes);
@@ -195,7 +183,7 @@ export function glyphModel({ agenda, failed, pending, now }: Input): GlyphModel 
       text: ringLabel(minutes),
       fraction: Math.min(1, Math.max(0, (now - start) / (end - start))),
       marker,
-      description: `In ${title}, ${spanText(minutes)} left${clause}`,
+      description: `In ${active.title}, ${spanText(minutes)} left${clause}`,
     };
   }
 

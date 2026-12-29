@@ -11,7 +11,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._claude_subscription_model",
-    "heinzel.modules.heinzel._context_had",
     "heinzel.modules.heinzel._context_kept",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._tool_words",
@@ -27,7 +26,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from pydantic_ai import ModelRequestContext, RunContext
-from pydantic_ai._instrumentation import get_instructions
 from pydantic_ai.capabilities import AbstractCapability, WrapModelRequestHandler
 from pydantic_ai.messages import ModelResponse, UserPromptPart
 from pydantic_ai.run import AgentRunResult
@@ -35,7 +33,6 @@ from pydantic_ai.run import AgentRunResult
 from heinzel.kernel import Emit
 from heinzel.modules.heinzel._chat_diagnostics import TurnDiagnostics, instruction_length
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
-from heinzel.modules.heinzel._context_had import Heard, Taken, keep_had
 from heinzel.modules.heinzel._context_kept import ANSWERING, CLAUDE_WINDOW, CONTEXT, OWN, Measured, Place
 from heinzel.modules.heinzel._engine import TurnDeps
 from heinzel.modules.heinzel._session_bodies import immutable_body
@@ -84,9 +81,6 @@ class ContextMeter(AbstractCapability[TurnDeps]):
     diagnostics: TurnDiagnostics | None = None
     """Knows which plugin or server a tool came from, and which servers the AI is only told of."""
     last: Measured | None = field(default=None, init=False)
-    heard: Heard | None = field(default=None, init=False)
-    _taken: Taken | None = field(default=None, init=False)
-    """The request `last` measured."""
 
     def __post_init__(self) -> None:
         """Be found by whoever asks for this chat's context while it answers."""
@@ -119,8 +113,7 @@ class ContextMeter(AbstractCapability[TurnDeps]):
         work = sum(len(str(getattr(part, "content", ""))) + len(str(getattr(part, "args", ""))) for part in others)
         offered = request.model_request_parameters
         rules = (instruction_length(request) or 0) + _length_of(offered.output_tools, in_lines=by_plan)
-        by_place = self._by_place(offered.function_tools)
-        places = self._places(by_place, in_lines=by_plan)
+        places = self._places(offered.function_tools, in_lines=by_plan)
         # What a tool gives back counts otherwise than a talk, so the turn's first request says how hz's own part does.
         length = rules + length_of(said) + work + sum(place.length for place in places)
         rate = self.last.rate if self.last is not None else tokens / max(1, length)
@@ -139,26 +132,14 @@ class ContextMeter(AbstractCapability[TurnDeps]):
             places=places,
             rate=rate,
         )
-        self._taken = Taken(
-            rules=get_instructions(request.messages, offered) or "",
-            form=list(offered.output_tools),
-            places=by_place,
-            waits=[place for place in places if place.name not in by_place],
-            as_lines=by_plan,
-            said=said,
-            work=work,
-        )
         if self.emit is not None:
             self.emit("context", {"turn": self.meter.turn, "used": tokens, "limit": self.last.limit})
 
-    def _by_place(self, tools: "list[ToolDefinition]") -> "dict[str, list[ToolDefinition]]":
+    def _places(self, tools: "list[ToolDefinition]", *, in_lines: bool) -> list[Place]:
         sources: Mapping[str, tuple[str, str]] = getattr(self.diagnostics, "tool_sources", {})
         by_place: dict[str, list[ToolDefinition]] = {}
         for tool in tools:
             by_place.setdefault(_place_of(tool.name, sources), []).append(tool)
-        return by_place
-
-    def _places(self, by_place: "dict[str, list[ToolDefinition]]", *, in_lines: bool) -> list[Place]:
         found = [Place(name=n, tools=len(t), length=_length_of(t, in_lines=in_lines)) for n, t in by_place.items()]
         told_of: list[dict[str, Any]] = getattr(self.diagnostics, "servers", [])
         return found + [
@@ -188,16 +169,3 @@ class ContextMeter(AbstractCapability[TurnDeps]):
                 writer.append(CONTEXT, key=key, turn=turn, data=body.model_dump(mode="json"))
         except Exception as exc:  # noqa: BLE001 - see above
             log_event(logger, "heinzel.context.unkept", level=logging.WARNING, error=broke(exc))
-        try:
-            if self._taken is not None:
-                keep_had(
-                    self.crud,
-                    self.meter.session,
-                    turn,
-                    self._taken,
-                    last,
-                    self.heard,
-                    f"had-{turn}-{len(self.meter.entries)}",
-                )
-        except Exception as exc:  # noqa: BLE001 - see above
-            log_event(logger, "heinzel.context.had_unkept", level=logging.WARNING, error=broke(exc))

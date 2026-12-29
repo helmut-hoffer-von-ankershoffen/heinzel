@@ -6,7 +6,6 @@ import { useNavigate } from "react-router";
 import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
-import { AccountLine } from "@/heinzel/places/AccountLine";
 import { PlaceRow } from "@/heinzel/places/PlaceRow";
 import {
   checking,
@@ -127,14 +126,7 @@ export function ConnectorList({
           </Button>
         </div>
       ) : (
-        <>
-          {!words && (
-            <div className="px-2 pb-1.5 empty:hidden">
-              <AccountLine account={data?.account} />
-            </div>
-          )}
-          <ul>{rows(works)}</ul>
-        </>
+        <ul>{rows(works)}</ul>
       )}
       {open.length > 0 && (
         <>

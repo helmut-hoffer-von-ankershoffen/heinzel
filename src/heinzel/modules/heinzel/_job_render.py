@@ -7,15 +7,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._data_journal",
-    "heinzel.modules.heinzel._job_folder",
     "heinzel.modules.heinzel._job_limit",
-    "heinzel.modules.heinzel._job_model",
-    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
-    "heinzel.modules.heinzel._look_words",
-    "heinzel.modules.heinzel._with_sound",
 ]
 
 import shutil
@@ -28,11 +24,10 @@ from rich.console import Group, RenderableType
 from rich.text import Text
 
 from heinzel.modules.heinzel._change_models import ChangePart, HeinzelChange, HeinzelChanges, What
+from heinzel.modules.heinzel._crew_words import look_words
 from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
-from heinzel.modules.heinzel._job_folder import agreed_to
 from heinzel.modules.heinzel._job_limit import dollars
-from heinzel.modules.heinzel._job_model import JobRunsOn, in_words, runs_words
 from heinzel.modules.heinzel._job_models import (
     Access,
     HeinzelAsk,
@@ -44,16 +39,11 @@ from heinzel.modules.heinzel._job_models import (
     MayRead,
 )
 from heinzel.modules.heinzel._job_place_models import JobPlace, MayTools
-from heinzel.modules.heinzel._job_setup import setup_lines, setup_of
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._job_unread import HEAD
-from heinzel.modules.heinzel._look_words import look_words
 from heinzel.modules.heinzel._other_models import NewState, OtherHeinzel
-from heinzel.modules.heinzel._with_sound import WITH, rings
 
 if TYPE_CHECKING:  # an hz of before there were reports on Today loads this file and knows neither
-    from collections.abc import Sequence
-
     from heinzel.modules.heinzel._job_models import JobReport, JobReports
     from heinzel.modules.heinzel._model_names import TalkAsk
     from heinzel.modules.heinzel._own_ask_models import WakeAsk
@@ -67,21 +57,6 @@ _NAMED: Final = 6
 """How many tools of a place a line names; the card in the app has them all."""
 _THINKS: Final = {"quick": "quickly", "normal": "normally", "thorough": "thoroughly"}
 """Shown only when the person chose it; else hz does (ADR 0194)."""
-
-_READ_BEFORE: Final = {
-    "work-items": "your work items",
-    "mail": "your mail",
-    "calendar": "your calendar",
-    "documents": "your documents",
-    "messages": "your chat messages",
-    "files": "a file you gave it",
-    "web": "pages on the web",
-    "heinzel": "what another Heinzel wrote",
-    "server": "what a server you connected said",
-    "plugin": "what came through a plugin",
-    "elsewhere": "a message from another computer of yours",  # named by the hz that comes after this one
-}
-"""What was read before a question was written, in the words of the card in the app."""
 
 
 def _local(moment: datetime) -> str:
@@ -108,37 +83,22 @@ def _wrapped(line: str, room: int) -> list[str]:
     return [piece for each in words for piece in chop_cells(each, room)] or [""]
 
 
-def _job_lines(job: HeinzelJob, *, new: bool = True) -> list[str]:
-    """What a job does and how; `new`: it may never have run, so that nobody knows the version of its model."""
+def _job_lines(job: HeinzelJob) -> list[str]:
     return [
         *labelled("What to do:", job.task),
         f"  Runs: {when_in_words(job.when)}",
-        f"  Tells you: {_TELLS[job.tell]}{f', {WITH}' if rings(job) else ''}",
+        f"  Tells you: {_TELLS[job.tell]}",
         *([f"  Thinks: {_THINKS[level]}"] if (level := getattr(job, "thinking", None)) is not None else []),
-        *(
-            [f"  Runs on: {in_words(chosen, version=new)}"]
-            if (chosen := getattr(job, "runs_on", None)) is not None
-            else []
-        ),
-        *(labelled("Why this one:", chosen.why) if chosen is not None and chosen.why else []),
         *([f"  Goes by the skill: {skill}"] if (skill := getattr(job, "skill", None)) else []),
-        *(line for each in setup_lines(setup_of(job)) for line in labelled("Fixed for each run:", each)),
     ]
 
 
-def _access_lines(access: Access, has: Access | None = None, servers: dict[str, list[str]] | None = None) -> list[str]:
-    """What it may use; what it may not yet is marked, and what a yes takes away is named.
-
-    `servers`: on a question, those of the folder's git.
-    """
+def _access_lines(access: Access, has: Access | None = None) -> list[str]:
+    """What it may use; what it may not yet is marked, and what a yes takes away is named."""
     if not access.may:
         lines = ["  May use: nothing of yours"]
     else:
-        lines = [
-            line
-            for may in access.may
-            for line in _entry_lines(may, new=has is not None and may not in has.may, servers=servers)
-        ]
+        lines = [line for may in access.may for line in _entry_lines(may, new=has is not None and may not in has.may)]
     gone = [may for may in has.may if may not in access.may] if has is not None else []
     for may in gone:
         lines += ["  No longer:", *(f"  {line}" for line in _entry_lines(may, new=False))]
@@ -164,15 +124,17 @@ def _place_lines(may: MayTools, mark: str) -> list[str]:
     ]
 
 
-def _entry_lines(may: May, *, new: bool, servers: dict[str, list[str]] | None = None) -> list[str]:
+def _entry_lines(may: May, *, new: bool) -> list[str]:
     mark = " (new)" if new else ""
     if isinstance(may, MayRead):
         answers = " and write answers; each waits, whole, for your yes" if may.answers else ""
         return [f"  May{mark}: read your {WORDS[may.data]} by itself{answers}"]
     if isinstance(may, MayTools):
         return _place_lines(may, mark)
-    how = "rehearse by itself in a copy of the folder" if may.rehearsal else "work by itself in the folder"
-    return [*labelled(f"May{mark}: {how}", may.folder), *(f"  {line}" for line in agreed_to(may, servers))]
+    return [
+        *labelled(f"May{mark}: work by itself, with your rights, in the folder", may.folder),
+        "  With files, any command and the network. hz can't see what a program does.",
+    ]
 
 
 _NEW_STATE: Final[dict[NewState, str]] = {"pause": "pause", "resume": "go on", "retire": "retire"}
@@ -191,12 +153,12 @@ def _other_lines(who: str, ask: HeinzelAsk, other: OtherHeinzel) -> list[str]:
     if (new := other.itself) is not None:
         lines += labelled("Its new name:", new.name) if new.name is not None else []
         if new.look is not None:
-            lines += labelled("Its new look:", new.looks or look_words(new.look, new.was_look or new.look))
+            lines += labelled("Its new look:", new.looks or look_words(new.look, beside=new.was_look))
         lines += labelled("There for:", new.role) if new.role is not None else []
         lines += labelled("Today it is there for:", ask.was_role) if ask.was_role else []
     if ask.touches and other.job_is is None:
         lines.append("  Today it is:")
-    today = (line for job in ask.touches for line in [*labelled("Its job:", job.title), *_job_lines(job, new=False)])
+    today = (line for job in ask.touches for line in [*labelled("Its job:", job.title), *_job_lines(job)])
     return [*lines, *(f"  {line}" for line in today)]
 
 
@@ -208,7 +170,7 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
             *labelled(f"{who}: another Heinzel,", new.name, ""),
             *labelled("There for:", new.role),
             *(line for job in new.jobs for line in [*labelled("Its job:", job.title), *_job_lines(job)]),
-            *_access_lines(new.access, servers=ask.servers),
+            *_access_lines(new.access),
         ]
     elif ask.job is not None:
         lines = labelled(f"{who}: its job would be another one,", ask.job.title, "")
@@ -216,7 +178,7 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
         if ask.was is not None:
             lines += [
                 "  Today it is:",
-                *(f"  {line}" for line in [*labelled("Its job:", ask.was.title), *_job_lines(ask.was, new=False)]),
+                *(f"  {line}" for line in [*labelled("Its job:", ask.was.title), *_job_lines(ask.was)]),
             ]
     elif ask.day is not None or ask.talk is not None or ask.wake is not None or ask.hears is not None:
         lines = _lines_beside(who, ask)
@@ -226,7 +188,7 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
         lines = labelled(f"{who}: to be there for something else:", ask.role.words, "")
         lines += labelled("Today it is there for:", ask.was_role) if ask.was_role else []
     else:
-        lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has, ask.servers)]
+        lines = [f"{who}: what it may use in its jobs", *_access_lines(ask.access or Access(), ask.has)]
     lines += _marks(ask)
     return [*lines, "  You answer it with a press on the card in the app."] if ask.state == "open" else lines
 
@@ -237,23 +199,12 @@ def _marks(ask: HeinzelAsk) -> list[str]:
     if ask.wanted_by:
         lines += labelled("An outside agent asked for this:", ask.wanted_by)
     if ask.after_reading:
-        lines += _warning(getattr(ask, "heard", None))  # an hz in memory may hold a question that can't name it
+        lines.append("  Written after it read your data or something from outside; that may hold a stranger's words.")
     if ask.why:
         lines += labelled("The reason, in its own words:", ask.why)
     if ask.problem:
         lines += labelled("It could not work now:", ask.problem)
     return lines
-
-
-def _warning(heard: "Sequence[str] | None") -> list[str]:
-    """Whose words may be in a question, as the card says it: nothing where a yes sets only hz's own choices."""
-    if heard is not None and not heard:
-        return []
-    named = [_READ_BEFORE.get(each, "") for each in heard or ()]
-    what = "your data or something from outside"
-    if named and all(named):
-        what = " and ".join(filter(None, [", ".join(named[:-1]), named[-1]]))
-    return [f"  Written after it read {what}; that may hold a stranger's words."]
 
 
 def _lines_beside(who: str, ask: HeinzelAsk) -> list[str]:
@@ -277,7 +228,6 @@ def _wake_lines(who: str, wake: "WakeAsk") -> list[str]:
     """What a Heinzel asks about its own schedule."""
     lines = labelled(f"{who}: to wake itself:", wake.line, "")
     lines += [*labelled("With these words:", wake.prompt), f"  Notification: {wake.tell}"]
-    lines += labelled("Runs on:", wake.runs_on) if wake.runs_on else []
     if wake.today is not None:
         lines += [*labelled("Today:", wake.today.line), *labelled("With these words:", wake.today.prompt)]
     return lines
@@ -308,27 +258,12 @@ def render_ask(ask: HeinzelAsk) -> RenderableType:
 def _run_line(run: JobRun) -> str:
     meant = f", meant for {_local(run.meant_for)}" if run.meant_for is not None else ""
     reason = f": {run.reason}" if run.reason else ""
-    on = f", on {runs_words(run.ran_on)}" if run.ran_on is not None else ""
-    return f"{_local(run.started_at)}{meant}  {run.outcome}{on}{reason}  ({run.run_id})"
-
-
-def runs_on_lines(on: JobRunsOn) -> list[str]:
-    """What a job runs on, by name, what was chosen for it, and why it is something else."""
-    another = on.chosen if on.instead else ""
-    return [
-        *labelled("Runs on:", on.words),
-        *(labelled("Chosen for it:", another) if another else []),
-        *(labelled("Why this one:", on.why) if on.why else []),
-        *([f"  {on.instead}"] if on.instead else []),
-        *(labelled("It could not run now:", on.problem) if on.problem else []),
-    ]
+    return f"{_local(run.started_at)}{meant}  {run.outcome}{reason}  ({run.run_id})"
 
 
 def _view_lines(view: JobView) -> list[str]:
     lines = [*labelled("Job:", view.job.title, ""), f"  Now: {view.state}  ({view.job.job_id})"]
-    on: JobRunsOn | None = view.runs_on
-    lines += _job_lines(view.job if on is None else view.job.model_copy(update={"runs_on": None}))
-    lines += runs_on_lines(on) if on is not None else []
+    lines += _job_lines(view.job)
     if view.next_run is not None:
         lines.append(f"  Next: {_local(view.next_run)}")
     if view.last_run is not None:
@@ -358,7 +293,7 @@ def render_jobs(result: HeinzelJobs) -> RenderableType:
         parts.append(Text("\nNo jobs yet."))
     else:
         parts.append(Text(f"\n{_limit_line(result.limit, result.session_id)}"))
-    missing = [f"  {said}" for each in result.sources if (said := each.problem or each.partly)]
+    missing = [f"  {each.problem}" for each in result.sources if each.problem]
     parts.append(Text("\n".join(["", "In its jobs:", *_access_lines(result.access), *missing])))
     parts += [Text("\n".join(["", *_ask_lines(ask)])) for ask in result.asks]
     if result.jobs and not result.service:
@@ -416,29 +351,12 @@ _LABELS: Final[dict[What, str]] = {
     "role": "There for",
     "name": "Name",
     "look": "Look",
-    "tags": "Tags",
     "title": "Name",
     "task": "What to do",
     "when": "Runs",
     "tell": "Tells you",
-    "with_sound": "Sound",
-    "thinking": "Thinks",
-    "skill": "Goes by the skill",
-    "runs_on": "Runs on",
-    "setup": "Fixed for its runs",
     "today": "On Today",
     "state": "State",
-    "model": "Answers here with",
-    "effort": "Effort here",
-    "called": "Name",
-    "shows": "Shows",
-    "place": "Stands",
-    "size": "Size",
-    "order": "Place on Today",
-    "every": "How often it is new",
-    "native": "On your devices",
-    "reach": "Near is",
-    "where": "Where",
 }
 
 

@@ -67,43 +67,15 @@ Chosen option: **a sheet kept ready, told by its differences**.
     sets that on its own schedule (ADR 0206); hz looks by itself, by a closed list of conditions, and what it can't know
     wakes nobody.
 
-**What it is and where it runs**
-
-11. **One line of its own goes with every turn**, of a chat, a job and a sub-Heinzel alike: the model by name and exact
-    version, the effort or that it takes none, the way to it and who pays, how long the Mac has run and been awake since
-    its last sleep, the power, and how warm the Mac is. It is made from the choice the turn starts with, so it is right
-    a moment after a switch, and says what was before when something changed. What nobody has said is "not known".
-12. **In a chat that line is kept beside its message, like the others.** Behind the talk, where only this question reads
-    it, it hid the whole talk from Claude's cache: a request marks its last block, and the next question finds only what
-    was marked. A test counts the letters.
-13. **When a company answers with another model than hz asked for**, its answer names it. The Heinzel hears that behind
-    its next tool's result, and at the latest with its next turn. A web search runs on a small model of its own; that
-    one is counted with the turn and never named as the one that answers.
-14. **Reading the Mac costs an answer less than a millisecond**, and the first one after a pause a few thousandths of a
-    second, for it waits a moment for how warm the Mac is; on a very busy Mac it can be more. What needs a program of
-    macOS (charging, Wi-Fi or cable, language, screens) is read in the background. No permission is asked for and no
-    network is named. The rest, such as the system, memory and disk, stands only in its own profile, under `your_mac`.
-15. **How warm it is comes from the chip that watches over the Mac**, which answers any program and is only ever read:
-    the mean of the sensors at the processor's cores, the same for the graphics, and how fast each fan turns. Which
-    sensors these are is known for each chip by name; on any other, and on Intel, Linux and a virtual machine, there is
-    no number and no guess. It is read in the background with the other slow facts, and two minutes later it is no longer
-    told. Whether macOS slows the Mac for heat stands beside it, for 90 °C alone is no reason to worry. That comes from
-    the level macOS publishes to every program: `pmset -g therm` said "no warning" of a MacBook Air it held back.
-16. **Each turn's record has no words in it** and is read from what the journal holds: model asked for and answering,
-    effort, way, version of hz, time, first word, tokens, cost, tool calls, end, and what the person did about it. A
-    field an old turn lacks is "not recorded". Whether the model takes an effort is written down as the turn starts,
-    for an answer without one may only have had none chosen. `turns_compare` counts turns alike together, for the
-    Heinzel and for people, and says when there are fewer than ten.
-
 **What it does to its mood**
 
-17. Only one that is calm minds its surroundings, and by one step: sun or snow by day make it happy, no net or a Mac with
+11. Only one that is calm minds its surroundings, and by one step: sun or snow by day make it happy, no net or a Mac with
     twice the work it can do make it a bit restless. Work and company count more: nice weather hides no failure, and a
     busy Mac spoils no good talk. Each stands among the facts of the mood.
 
 **What the person sees**
 
-18. "Look inside" shows the lines word for word. `heinzel_read` gives a Heinzel its own whole sheet, with what it used
+12. "Look inside" shows the lines word for word. `heinzel_read` gives a Heinzel its own whole sheet, with what it used
     today; that number is in no line, because it is wrong a minute later and an AI repeated it.
 
 ### Consequences
@@ -111,9 +83,6 @@ Chosen option: **a sheet kept ready, told by its differences**.
 - Good: an answer reads the sheet in memory and opens nothing.
 - Good: the line about the mood no longer makes every later question pay for the whole talk.
 - Bad: what changed since the last read, up to 30 seconds and after a pause longer, isn't in the answer.
-- Bad: the line about itself adds about 50 tokens to a talk with each question, which later questions read from the
-  cache.
-- Bad: a Mac wakes for moments at night, and macOS counts each. So "awake since" can mean one of these.
 - Bad: with no plugin for the weather a Heinzel knows nothing of it.
 - Bad: on a Mac that is always overloaded every Heinzel without work or company is a bit restless.
 
@@ -133,15 +102,10 @@ with five of the nine later questions. Each of them wrote 565 to 809 tokens into
 included, and read all else from there. The weather came up only when it was asked for, with the newest reading and its
 time.
 
-`heinzel_runs_on_test.py` switches the model between two turns, gives a job its own, lets another model answer, and
-checks that nothing before the line changes. `heinzel_mac_heat_test.py` reads made-up Macs, and holds that the chip is
-only ever read. `heinzel_turns_compared_test.py` checks the counting.
-
 **Not built yet.**
 
 - Waking when a condition comes true: the conditions are there (`_senses_so.py`), the own schedule doesn't take them yet.
-- Waking when the Mac gets hot. A job that looks every now and then can tell it already.
 - Public holidays: nothing in hz knows them.
-- How full the talk is.
+- The room on the disk and in memory, and how full the talk is.
 - When it last dreamt, and its timeline.
 - Since when it lives on a Mac, once a Heinzel can move; until then that is its birth.

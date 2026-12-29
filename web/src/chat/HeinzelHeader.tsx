@@ -1,19 +1,15 @@
-// The chat's one bar: the way back where the chat has the whole screen, the picture that leads to all that can be
-// changed about this Heinzel, its name with ▾ that opens your Heinzels, the search of this chat, New Heinzel and
-// deleting this one for good, "Look inside", and Close. Under the name stands what it does right now, and nothing at all
-// while nothing is going on.
+// The chat's one bar: the way back where the chat has the whole screen, the face and the name with ▾ that opens your
+// Heinzels and New Heinzel, "Look inside" for the side panel, and Close. Under the name stands what it does right now,
+// and nothing at all while nothing is going on. Search, what it did, the check-in and its page are in the side panel.
 // The list keeps the keyboard path of the session switcher: Escape closes it and the focus returns; Tab out closes too.
-import { Brain, ChevronDown, type LucideIcon, Plus, Search, Trash2, X } from "lucide-react";
+import { Brain, ChevronDown, type LucideIcon, Plus, Trash2, X } from "lucide-react";
 import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
 import type { SchemaSessionSummary } from "@/api/schema";
 import { doingWords, isSending } from "@/chat/inside/doing";
-import { FACE_RING, FacePress, faceSize, SMALL_PENCIL } from "@/chat/inside/FacePress";
-import { goesOn, largeIn, OPEN } from "@/chat/inside/parts";
 import { ChatPlaceContext, type InsideControl } from "@/chat/inside/place";
 import { WayBack } from "@/chat/inside/WayBack";
-import { useThereNow } from "@/chat/there/ThereFoot";
 import type { Work } from "@/chat/WorkingLine";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -44,10 +40,6 @@ type Props = {
   /** Where its check-in stands: once that changes, the list says anew what waits for the person. */
   schedule?: string;
   inside: InsideControl;
-  /** The button with the name, whose menu opens the search. */
-  nameButton: RefObject<HTMLButtonElement | null>;
-  /** Absent where the chat can't be searched from here. */
-  onSearch?: () => void;
   onClose: () => void;
   /** Switching is held while a profile save is in flight, as the old "Back to chat" was. */
   locked?: boolean;
@@ -132,7 +124,7 @@ function Menu({
 const rowClass =
   "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-ui hover:bg-accent [&_svg]:text-icon";
 
-/** One entry of the menu at the name. */
+/** One entry of the header's two menus. */
 function MenuRow({
   icon: Icon,
   onClick,
@@ -162,14 +154,13 @@ export function HeinzelHeader({
   stopping = false,
   schedule,
   inside,
-  nameButton: switchTrigger,
-  onSearch,
   onClose,
   locked = false,
 }: Readonly<Props>) {
   const { back } = useContext(ChatPlaceContext);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const switchTrigger = useRef<HTMLButtonElement>(null);
   // The state word follows the backend while the chat stays open: asked again every 20 s and when a turn ends.
   const sessions = useHeinzelSessions(true, ACTIVITY_POLL_MS);
   const { refetch } = sessions;
@@ -177,10 +168,8 @@ export function HeinzelHeader({
   useEffect(() => {
     if (switchOpen) void refetch();
   }, [switchOpen, refetch]);
-  const lives = useThereNow(sessionId);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
   const heinzels = (sessions.data?.sessions ?? []).filter(
     (item) => item.state !== "retired" || item.session_id === sessionId,
   );
@@ -218,21 +207,11 @@ export function HeinzelHeader({
         : doingWords(work, stopping)
       : own === "waiting_for_you"
         ? t("head.waitsAnswer")
-        : lives
-          ? t(lives.there ? "workspaces.livesOn" : "workspaces.off", { name: lives.name })
-          : listWord(current);
+        : listWord(current);
   const choose = (id: string) => {
     setSwitchOpen(false);
     switchTrigger.current?.focus();
     if (id === sessionId) return;
-    if (largeIn(pathname) !== null) {
-      // The large view goes along, with the same tab.
-      const next = new URLSearchParams(params);
-      clearChatLink(next);
-      next.delete(OPEN);
-      navigate({ pathname: `/heinzel/${id}`, search: next.toString() }, { replace: true, state: goesOn() });
-      return;
-    }
     setParams((current) => {
       const next = new URLSearchParams(current);
       clearChatLink(next);
@@ -244,21 +223,6 @@ export function HeinzelHeader({
     <div className="chat-panel-header @container flex h-12 shrink-0 items-center gap-0.5 border-b border-border px-2">
       <WayBack />
       <h2 className="sr-only">{name}</h2>
-      <FacePress
-        name={name}
-        button={inside.picture}
-        onPress={lives ? undefined : () => inside.go("customize", "who")}
-        className={cn("size-11", faceSize.head)}
-        pencil={cn("right-0.5 bottom-0.5 size-4", SMALL_PENCIL)}
-      >
-        <HeinzelAvatar
-          view="bust"
-          {...look}
-          state={activityPose(shown, true)}
-          mood={moodHere(current?.mood)}
-          className={cn("size-8 overflow-hidden", FACE_RING)}
-        />
-      </FacePress>
       <Menu
         open={switchOpen}
         setOpen={setSwitchOpen}
@@ -278,6 +242,13 @@ export function HeinzelHeader({
             data-activity={shown ?? "idle"}
             className="flex h-11 min-w-0 items-center gap-2 rounded-lg px-1.5 text-left hover:bg-accent/70 disabled:opacity-50"
           >
+            <HeinzelAvatar
+              view="bust"
+              {...look}
+              state={activityPose(shown, true)}
+              mood={moodHere(current?.mood)}
+              className="size-8 overflow-hidden"
+            />
             <span className="min-w-0">
               <span className="block truncate text-[15px] leading-tight font-medium">{name}</span>{" "}
               {doing && (
@@ -328,17 +299,6 @@ export function HeinzelHeader({
           <NeighbourRows />
         </ul>
         <hr className="my-1 border-border" />
-        {onSearch && (
-          <MenuRow
-            icon={Search}
-            onClick={() => {
-              setSwitchOpen(false);
-              onSearch();
-            }}
-          >
-            {t("head.search")}
-          </MenuRow>
-        )}
         <MenuRow
           icon={Plus}
           onClick={() => {
@@ -348,18 +308,15 @@ export function HeinzelHeader({
         >
           {t("oneChat.new")}
         </MenuRow>
-        {/* One that lives elsewhere is deleted there (ADR 0243). */}
-        {!lives && (
-          <MenuRow
-            icon={Trash2}
-            onClick={() => {
-              setSwitchOpen(false);
-              setDeleting(true);
-            }}
-          >
-            {t("gone.open", { name })}
-          </MenuRow>
-        )}
+        <MenuRow
+          icon={Trash2}
+          onClick={() => {
+            setSwitchOpen(false);
+            setDeleting(true);
+          }}
+        >
+          {t("gone.open", { name })}
+        </MenuRow>
       </Menu>
       {deleting && (
         <DeleteForGood
@@ -370,10 +327,7 @@ export function HeinzelHeader({
           onClose={() => setDeleting(false)}
           onGone={() => {
             setDeleting(false);
-            // Its large view goes with it.
-            if (largeIn(pathname) === sessionId) return navigate("/heinzel", { replace: true });
             onClose();
-            if (largeIn(pathname) === sessionId) return navigate("/heinzel", { replace: true });
             setParams((current) => {
               const next = new URLSearchParams(current);
               clearChatLink(next);
@@ -383,20 +337,18 @@ export function HeinzelHeader({
         />
       )}
       <span className="flex-1" />
-      {!lives && (
-        <Button
-          ref={inside.button}
-          type="button"
-          variant="ghost"
-          data-pane-action
-          onClick={inside.toggle}
-          aria-expanded={inside.open}
-          className={cn("shrink-0 gap-1.5 px-2.5 font-normal", inside.open && "bg-accent text-accent-foreground")}
-        >
-          <Brain aria-hidden className="size-4" />
-          <span className="@max-[20rem]:sr-only">{t("inside.open")}</span>
-        </Button>
-      )}
+      <Button
+        ref={inside.button}
+        type="button"
+        variant="ghost"
+        data-pane-action
+        onClick={inside.toggle}
+        aria-expanded={inside.open}
+        className={cn("shrink-0 gap-1.5 px-2.5 font-normal", inside.open && "bg-accent text-accent-foreground")}
+      >
+        <Brain aria-hidden className="size-4" />
+        <span className="@max-[20rem]:sr-only">{t("inside.open")}</span>
+      </Button>
       {!back && (
         <Button
           type="button"

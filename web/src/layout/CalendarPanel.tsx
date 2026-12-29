@@ -1,7 +1,6 @@
 // The app's calendar sidebar (design v3, section 7): the same meeting cards the menu bar window draws, a countdown strip,
 // Today or Week with paging, the calendar chooser and the reminders at the foot. On a
 // phone the first card's main actions repeat in a bar above the home indicator.
-
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
@@ -20,16 +19,14 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { requestMenuAction } from "@/about/menu";
 import { afresh } from "@/api/afresh";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
-import { readInTurn } from "@/api/readTurns";
 import { ReadError, standing } from "@/api/standing";
 import { stream } from "@/api/stream";
 import { token } from "@/api/token";
 import { AsOf } from "@/calendar/AsOf";
-import { lookOf, settled } from "@/calendar/answer";
+import { settled } from "@/calendar/answer";
 import { CountdownStrip } from "@/calendar/CountdownStrip";
 import { CalendarLink, DayWeek, type Event, eventKey, useView, useWeek } from "@/calendar/DayWeek";
 import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
@@ -95,7 +92,7 @@ function Panel({ onClose }: { onClose: () => void }) {
     queryFn: async ({ signal }): Promise<ReminderStatus> => {
       const url = new URL("/api/org/calendar-reminders-status", window.location.origin);
       const headers = { Authorization: `Bearer ${token() ?? ""}`, ...afresh() };
-      const response = await readInTurn(new Request(url, { headers, signal: readDeadline(signal) }));
+      const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
       if (!response.ok) throw new ReadError(response.status, t("calendar.reminderStatusFailed"));
       return (await response.json()) as ReminderStatus;
     },
@@ -207,7 +204,7 @@ function Panel({ onClose }: { onClose: () => void }) {
               !signedOut && (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    {/* A connector that can't list calendars says what is read, not a bare "unavailable" (k5azd). */}
+                    {/* A connector that can't list calendars says so and how to update it, not a bare "unavailable" (k5azd). */}
                     {week.data?.sources_note ??
                       t(
                         week.data?.calendars?.length === 0
@@ -215,17 +212,6 @@ function Panel({ onClose }: { onClose: () => void }) {
                           : "calendar.sourcesUnavailable",
                       )}
                   </p>
-                  {week.data?.sources_note && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="pointer-coarse:min-h-11"
-                      onClick={() => requestMenuAction("updates")}
-                    >
-                      {t("updates.check")}
-                    </Button>
-                  )}
                   <Button type="button" variant="ghost" size="sm" className="pointer-coarse:min-h-11" onClick={connect}>
                     <Plug aria-hidden />
                     {t(week.data?.fix ? "calendar.connect" : "calendar.connectorSettings")}
@@ -421,18 +407,12 @@ function TodayStatus({
   now: number;
   tz: string | null;
 }) {
-  const runs = day.events.filter((item) => rowState(item.event, now).state === "running");
-  // As the footer and the cards say it: a plan of mine first, else one I said maybe to, with that word.
-  const maybe = runs.find((item) => lookOf(item.event) === "maybe");
-  const running = runs.find((item) => settled(item.event)) ?? maybe;
+  const running = day.events.find((item) => settled(item.event) && rowState(item.event, now).state === "running");
   const next = nextEvent(day.events, now, settled);
   const nothing = t("calendar.statusNothing");
   const now_ = running
     ? t("calendar.statusLeft", {
-        title:
-          running === maybe
-            ? t("calendar.maybeTitle", { title: running.event.title || t("calendar.noTitle") })
-            : running.event.title || t("calendar.noTitle"),
+        title: running.event.title || t("calendar.noTitle"),
         left: t("calendar.left", { span: spanText(rowState(running.event, now).minutesLeft) }),
       })
     : nothing;

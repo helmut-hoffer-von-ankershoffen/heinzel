@@ -1,21 +1,11 @@
 import inspect
 import io
 from datetime import date
-from typing import Annotated, Any, get_args, get_origin
+from typing import Annotated, Any, get_args
 
 import pytest
 import typer
-from pydantic import (
-    AwareDatetime,
-    BaseModel,
-    ConfigDict,
-    Field,
-    FutureDate,
-    FutureDatetime,
-    NaiveDatetime,
-    PastDate,
-    PastDatetime,
-)
+from pydantic import BaseModel, ConfigDict, Field
 from rich.console import Console
 from typer.testing import CliRunner
 
@@ -216,35 +206,3 @@ def test_the_alias_stays_out_of_help(make_kernel):
     shown = CliRunner().invoke(app, ["--help"]).output
     assert "--text" not in shown
     assert "[text]" in shown
-
-
-@pytest.mark.parametrize("each", [AwareDatetime, NaiveDatetime, PastDatetime, FutureDatetime, PastDate, FutureDate])
-def test_the_times_of_pydantic_reach_typer_as_text(each):
-    """An older Typer, as in a plugin's environment, ended every command with "Type not yet supported"."""
-    for annotation, bare in (
-        (each, str),
-        (each | None, str | None),
-        (Annotated[each, Field(description="When.")], str),
-    ):
-        converted = _cli_parameter(_parameter(annotation, default=None))
-        kind, option = get_args(converted.annotation)
-        assert kind == bare
-        assert option.metavar == "ISO-8601"
-
-
-def test_no_command_of_hz_leaves_a_type_of_pydantic_to_typer(make_kernel):
-    def of_pydantic(annotation):
-        parts = get_args(annotation)
-        return any(map(of_pydantic, parts)) if parts else getattr(annotation, "__module__", "").startswith("pydantic")
-
-    kernel, console, seen, left = make_kernel(builtins=True), Console(file=io.StringIO()), 0, []
-    for record, operation in kernel.lets(OperationLet):
-        if operation.heads is not None and "cli" not in operation.heads:
-            continue
-        shown = command(kernel, operation, console, console, ConsoleProgress(console))
-        for parameter in inspect.signature(shown).parameters.values():
-            seen += 1
-            if get_origin(parameter.annotation) is Annotated and of_pydantic(get_args(parameter.annotation)[0]):
-                left.append((record.qualname, operation.name, parameter.name))
-    assert seen > 500
-    assert not left

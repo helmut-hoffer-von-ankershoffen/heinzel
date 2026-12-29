@@ -2,15 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
-import {
-  cardTakesPresses,
-  openAppWithSetupClosed,
-  openDetails,
-  openRecords,
-  pressOnCard,
-  toChat,
-  toPage,
-} from "./chat-ready.mjs";
+import { openAppWithSetupClosed, openDetails, openRecords, pressOnCard, toChat, toPage } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
@@ -53,7 +45,6 @@ try {
   await pressOnCard(panel.getByRole("button", { name: "Review set access" }));
   await panel.getByRole("heading", { name: "Review these sources" }).waitFor();
   assert.equal(approvals, 0);
-  await cardTakesPresses(panel);
   await page.evaluate(axe);
   const violations = await panel.evaluate(async (node) => (await window.axe.run(node)).violations.map(({ id }) => id));
   assert.deepEqual(violations, []);

@@ -9,7 +9,6 @@ amends-0158: a Heinzel's own AI may be Claude Code beside another configured one
 amends-0159: a plugin's models may say who pays, whose prices hold and how they are signed in, and take a typed key
 amended-by: 0214
 related: 0045, 0180, 0194
-amended-by: 0212
 ---
 
 # 0202: A Heinzel works through any AI that can run it
@@ -64,11 +63,10 @@ choice is the person's, and a failure stays a failure.
 6. **Every option names who gets the texts.** `goes_to` is a company, or the address of a proxy. Settings shows it
    before the press that chooses the option.
 7. **No fallback.** A turn runs on the way that is chosen or fails with a sentence. Nothing in hz picks another way.
-8. **A key has limits in dollars**, in the table below, and the person changes them where the key is typed; it is kept
-   only when the limits in force, read again after saving, are the ones shown there. At a limit the Heinzel says which
-   one it was, with a button to that setting. "Go on" is a press, and gives the next answer as much again. The day only
-   keeps a job from starting by itself: a run that has begun is finished, and Try it now still works. A plan is no bill
-   and counts nothing here, but for that day: it holds on a plan too (ADR 0203).
+8. **A key has limits in dollars**, in the table below, and the person changes them where the key is typed. At a limit
+   the Heinzel says which one it was, with a button to that setting. "Go on" is a press, and gives the next answer as
+   much again. The day only keeps a job from starting by itself: a run that has begun is finished, and Try it now still
+   works. A plan is no bill and counts nothing here, but for that day: it holds on a plan too (ADR 0203).
 9. **A request is written down before it is sent, as the most it can cost**: all it is given to read, kept in the
    prompt cache, and all it may write. Its price takes that place when the answer comes. A request that times out,
    breaks off, or ends with hz itself keeps the most. One that reached nobody, or that the provider refused, costs
@@ -108,5 +106,5 @@ choice is the person's, and a failure stays a failure.
 
 `heinzel_key_limit_test.py` holds a chat, a job's run, a month, a day and all Heinzels together to their limits, with
 requests that time out, break off, are refused or can't be written down. `levels_profile_test.py` holds a Heinzel's own
-Claude Code and the words before the first message, `ai_access_key_test.py` that a typed key appears in no answer and
-no log, and `PluginKey.test.tsx` that it is kept at no other limits than its form shows.
+Claude Code and the words before the first message, and `ai_access_key_test.py` that a typed key appears in no answer
+and no log.

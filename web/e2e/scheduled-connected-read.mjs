@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  cardTakesPresses,
   createHeinzelWith,
-  lookInside,
   openAppWithSetupClosed,
   openChatJourney,
   openDetails,
+  openInside,
   openRecords,
   openStepsTaken,
   pageHasGrown,
@@ -251,7 +250,6 @@ try {
   await panel.getByText("Provider-reported candidate read: Candidate metadata may be filtered locally.").waitFor();
   await pressOnCard(panel.getByRole("button", { name: "Review access" }));
   await panel.getByRole("heading", { name: "Review connected read" }).waitFor();
-  await cardTakesPresses(panel);
   await page.evaluate(axe);
   const violations = await panel.evaluate(async (node) => (await window.axe.run(node)).violations.map(({ id }) => id));
   assert.deepEqual(violations, []);
@@ -277,7 +275,6 @@ try {
   assert.match(await card.innerText(), /fixture-read/);
   if (process.argv[5] === "rolling") assert.match(await card.innerText(), /rolling-window/);
   assert.doesNotMatch(await card.innerText(), /approval_proof/);
-  await cardTakesPresses(schedule);
   await page.evaluate(axe);
   const scheduleViolations = await schedule.evaluate(async (node) =>
     (await window.axe.run(node)).violations.map(({ id }) => id),
@@ -291,9 +288,9 @@ try {
     const ready = Promise.withResolvers();
     const release = Promise.withResolvers();
     const inserted = Promise.withResolvers();
-    // "Done" grows late when the list of what was changed answers ("History" appears above the reviews), as /doctor did
-    // when its report answered: hold that answer between a press and its release.
-    await page.route("**/api/heinzel/changes?*", async (route) => {
+    // The Heinzel's page grows late when its list answers ("How it is doing" appears above the reviews), as /doctor
+    // did when its report answered: hold that answer between a press and its release.
+    await page.route("**/api/heinzel/jobs?*", async (route) => {
       const response = await route.fetch();
       ready.resolve();
       await release.promise;
@@ -343,9 +340,7 @@ try {
     .waitFor({ timeout: scaled(30000) });
   await page.getByText("Approved read: first recorded result.").waitFor();
   assert.equal(await page.getByText("Approved read: first recorded result.").count(), 1);
-  // The comparison of its reads is for programmers, at the very end of what it did.
-  await lookInside(page, "Done");
-  await page.getByRole("button", { name: "For programmers" }).click();
+  await openInside(page, "Everything it did here");
   await page.getByText(/this is not event deduplication or complete history/i).waitFor();
   await page.keyboard.press("Escape");
   await toPage(page);
@@ -360,8 +355,7 @@ try {
     assert.ok(target);
     // The reload's ?chat= link starts a smooth scroll to the chat, whose first frames move by less than half a pixel,
     // so two equal frames do not mean it ended. Settled is: the control and every scrolled ancestor unchanged for ten
-    // frames and 0.7 seconds, else the scroll resumes under the press and revoke leaves the pointer (bead z2i2b). A card
-    // also takes no press in the first half second after it moved (steadyPress), as `pressOnCard` knows.
+    // frames and a quarter second, else the scroll resumes under the press and revoke leaves the pointer (bead z2i2b).
     await target.evaluate(async (node) => {
       const deadline = performance.now() + 3000;
       const geometry = () => {
@@ -379,7 +373,7 @@ try {
         const after = geometry();
         if (after.every((value, index) => Math.abs(value - before[index]) < 0.5)) {
           still += 1;
-          if (still >= 10 && performance.now() - since >= 700) return;
+          if (still >= 10 && performance.now() - since >= 250) return;
         } else {
           still = 0;
           since = performance.now();

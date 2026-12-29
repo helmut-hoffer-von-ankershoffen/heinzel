@@ -35,7 +35,6 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`system.expert`](#systemexpert) | Expert mode: list every command, or just the everyday ones. |
 | [`system.layer`](#systemlayer) | Show the layer plugins installed and the stack you are in, general to specific. |
 | [`system.notify`](#systemnotify) | Pop up what deserves your attention: in the web app while it is open, else natively. |
-| [`system.place`](#systemplace) | Where you are and where this workspace runs, for the weather, the time and your Heinzels. |
 | [`system.plugin`](#systemplugin) | Find, add, remove, enable, disable, list and scaffold plugins. |
 | [`system.plugin.docs`](#systemplugindocs) | Document installed plugins: what each brings, as a model and as Markdown pages. |
 | [`system.prerequisite`](#systemprerequisite) | Inspect and prepare the external tools modules need. |
@@ -82,7 +81,6 @@ Pick how hz reaches AI: Claude Code, your company's gateway, or an option a plug
 | Run one cheap live check of an AI access option and keep the result; this may cost a little. | `hz ai access test` | — | — | `POST /api/ai/access/test` | yes | expert |
 | Sign in to ChatGPT in your browser, so the `chatgpt` option uses your plan instead of an API key. | `hz ai access login` | — | — | — | yes | expert |
 | Whether a Model API key is stored in your keychain; never shows it. | `hz ai access key` | — | — | `GET /api/ai/access/key` |  | expert |
-| Where the key of a plugin's option is kept, for the Mac app that hands it to your other Macs. | `hz ai access key-place` | — | — | — |  | expert |
 | Keep the Model API key you typed in your keychain, replacing any before; it is never shown again. | — | — | — | `POST /api/ai/access/set-key` | yes |  |
 | Remove the Model API key from your keychain. | — | — | — | `POST /api/ai/access/remove-key` | yes |  |
 | Give a plugin's option the key you typed; it is kept in your keychain and never shown again. | — | — | — | `POST /api/ai/access/set-plugin-key` | yes |  |
@@ -131,7 +129,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Read exact private skill draft files and requested sharing scope. | `hz heinzel skill-draft` | `heinzel_skill_draft` | — | `GET /api/heinzel/skill-draft` |  |  |
 | List private draft references without file contents. | `hz heinzel skill-drafts` | `heinzel_skill_drafts` | — | `GET /api/heinzel/skill-drafts` |  |  |
 | Read this Heinzel's intelligence level, provider and exact model, and what a turn runs on now. | `hz heinzel level` | — | — | `GET /api/heinzel/level` |  |  |
-| Set this Heinzel's level, provider or exact model. | `hz heinzel set-level` | — | — | `POST /api/heinzel/set-level` | yes |  |
+| Set this Heinzel's level, provider or exact model against the exact profile revision you saw. | `hz heinzel set-level` | — | — | `POST /api/heinzel/set-level` | yes |  |
 | Retire this Heinzel: hidden from your list, never woken, history kept; `restore` undoes it. | `hz heinzel retire` | — | — | `POST /api/heinzel/retire` | yes |  |
 | Bring a retired Heinzel back with its history; its schedules wait, paused, for a new approval. | `hz heinzel restore` | — | — | `POST /api/heinzel/restore` | yes |  |
 | Inspect the latest suggested name and look; it has not been applied. | `hz heinzel latest-profile-proposal` | — | — | `GET /api/heinzel/latest-profile-proposal` |  |  |
@@ -142,8 +140,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show what a Heinzel still knows of the older part of a chat, and what you added to it. | `hz heinzel chat-summary` | — | — | `GET /api/heinzel/chat-summary` |  |  |
 | Add what is missing in a chat's summary; the Heinzel reads it with every question from now on. | `hz heinzel add-to-summary` | — | — | `POST /api/heinzel/add-to-summary` | yes |  |
 | Take a line of yours out of a chat's summary again. | `hz heinzel take-out-of-summary` | — | — | `POST /api/heinzel/take-out-of-summary` | yes |  |
-| Take a chat back to before one of your messages; the Heinzel no longer knows what came after. | `hz heinzel rewind-chat` | — | — | `POST /api/heinzel/rewind-chat` | yes |  |
-| Let the part of a chat count again that you went back from; only until you write something new. | `hz heinzel undo-rewind` | — | — | `POST /api/heinzel/undo-rewind` | yes |  |
 | Answer one authenticated user's accepted message; an interrupted request is never silently replayed. | `hz heinzel answer-chat` | — | — | `POST /api/heinzel/answer-chat` | yes |  |
 | Read the recorded turn state; unresolved may still be running. | `hz heinzel chat-turn-state` | — | — | `GET /api/heinzel/chat-turn-state` |  |  |
 | Show every step of one turn in plain words, without the arguments. | `hz heinzel chat-turn-steps` | — | — | `GET /api/heinzel/chat-turn-steps` |  |  |
@@ -154,7 +150,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Create a durable personal Heinzel with an idempotent request, name and look. | `hz heinzel new-chat` | `heinzel_new_chat` | — | `POST /api/heinzel/new-chat` | yes |  |
 | List your durable personal Heinzels, including new conversations without an approved contract. | `hz heinzel sessions` | `heinzel_sessions` | — | `GET /api/heinzel/sessions` |  |  |
 | Open one durable Heinzel at its newest messages, or at an older page, even during an active turn. | `hz heinzel session` | `heinzel_session` | — | `GET /api/heinzel/session` |  |  |
-| Save this Heinzel's name or look over the profile revision you saw, or only the parts you name. | `hz heinzel profile` | `heinzel_profile` | — | `POST /api/heinzel/profile` | yes |  |
+| Save this Heinzel's name or look against the exact profile revision you saw. | `hz heinzel profile` | `heinzel_profile` | — | `POST /api/heinzel/profile` | yes |  |
 | Propose local five-minute check-ins; the schedule stays inactive until activated. | `hz heinzel propose-check-in` | `heinzel_propose_check_in` | — | `POST /api/heinzel/propose-check-in` | yes |  |
 | Associate a Google file locally; no access, provider ownership or permission is verified. | `hz heinzel associate-artifact` | `heinzel_associate_artifact` | — | `POST /api/heinzel/associate-artifact` | yes |  |
 | List local principal-submitted file associations without accessing the provider. | `hz heinzel personal-artifacts` | `heinzel_personal_artifacts` | — | `GET /api/heinzel/personal-artifacts` |  |  |
@@ -168,7 +164,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take back that this Heinzel may read a kind of your data, also in an answer that runs. | `hz heinzel take-back-data` | — | — | `POST /api/heinzel/take-back-data` | yes |  |
 | Show a Heinzel's jobs with their times, what it may use, and what it asks you now. | `hz heinzel jobs` | — | — | `GET /api/heinzel/jobs` |  |  |
 | Say what a Heinzel is there for; it hears that in every run. | `hz heinzel set-role` | — | — | `POST /api/heinzel/set-role` | yes |  |
-| Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once. | `hz heinzel save-job` | — | — | `POST /api/heinzel/save-job` | yes |  |
+| Give a Heinzel a job, or write one anew; it counts at once. | `hz heinzel save-job` | — | — | `POST /api/heinzel/save-job` | yes |  |
 | Pause a job; it runs at none of its times until you let it go on. | `hz heinzel pause-job` | — | — | `POST /api/heinzel/pause-job` | yes |  |
 | Let a paused job run again at its times. | `hz heinzel resume-job` | — | — | `POST /api/heinzel/resume-job` | yes |  |
 | Remove a job; its reports stay in the chat. | `hz heinzel remove-job` | — | — | `POST /api/heinzel/remove-job` | yes |  |
@@ -185,25 +181,16 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show what changed about a Heinzel and its jobs: when, who did it, why, before and after. | `hz heinzel changes` | — | — | `GET /api/heinzel/changes` |  |  |
 | Take one change back; the old words, times or look count again at once. | `hz heinzel undo-change` | — | — | `POST /api/heinzel/undo-change` | yes |  |
 | Press the Undo button under an answer; refused when it says something else by now. | `hz heinzel undo-offered` | — | — | `POST /api/heinzel/undo-offered` | yes |  |
-| Show what a Heinzel did in your calendar and your files, and what of it you took back. | `hz heinzel hands` | — | — | `GET /api/heinzel/hands` |  |  |
-| Take back one thing a Heinzel did in your calendar or your files. | `hz heinzel hand-undo` | — | — | `POST /api/heinzel/hand-undo` | yes |  |
-| Show the entries your Heinzels suggest for your calendar. | `hz heinzel calendar-suggestions` | — | — | `GET /api/heinzel/calendar-suggestions` |  |  |
-| Take a suggestion into your calendar, or say no to it. | `hz heinzel calendar-suggestion-answer` | — | — | `POST /api/heinzel/calendar-suggestion-answer` | yes |  |
-| Let one entry of a Heinzel's own schedule tell you with a sound, or without one again. | `hz heinzel sound-own-entry` | — | — | `POST /api/heinzel/sound-own-entry` | yes |  |
 | Show when a Heinzel wakes itself and with which words, each in one line. | `hz heinzel own-schedule` | `heinzel_own_schedule` | — | `GET /api/heinzel/own-schedule` |  |  |
 | Wake a Heinzel at times with your words, or write an entry of its schedule anew; it counts at once. | `hz heinzel save-own-entry` | — | — | `POST /api/heinzel/save-own-entry` | yes |  |
 | Pause one entry of a Heinzel's own schedule; it can't start that again itself. | `hz heinzel pause-own-entry` | — | — | `POST /api/heinzel/pause-own-entry` | yes |  |
 | Let a paused entry of a Heinzel's own schedule go on; nothing of the pause is caught up on. | `hz heinzel resume-own-entry` | — | — | `POST /api/heinzel/resume-own-entry` | yes |  |
 | Take one entry out of a Heinzel's own schedule. | `hz heinzel drop-own-entry` | — | — | `POST /api/heinzel/drop-own-entry` | yes |  |
-| Show the trigger of a task: its rule, what each part says now, and why it did or didn't run. | `hz heinzel task-rule` | `heinzel_task_rule` | — | `GET /api/heinzel/task-rule` |  |  |
-| Let a task run on its schedule or on its trigger; the other side is kept for when you switch back. | `hz heinzel task-runs-on` | — | — | `POST /api/heinzel/task-runs-on` | yes |  |
-| Run one entry of a Heinzel's own schedule now, whatever its times or its trigger say. | `hz heinzel run-own-entry-now` | — | — | `POST /api/heinzel/run-own-entry-now` | yes |  |
 | Show what all your Heinzels do by themselves in the next days, by day and time. | `hz heinzel coming` | — | — | `GET /api/heinzel/coming` |  |  |
 | Show the alerts on your screen now: what you asked a Heinzel to bring up at once. | `hz heinzel alerts` | — | — | `GET /api/heinzel/alerts` |  |  |
 | Take alerts off your screen, or put them off for ten minutes. | `hz heinzel answer-alerts` | — | — | `POST /api/heinzel/answer-alerts` | yes |  |
 | Show what a Heinzel may alert you to. | `hz heinzel alert-rights` | — | — | `GET /api/heinzel/alert-rights` |  |  |
 | Take back that a Heinzel may alert you to something; what is on the screen for it goes, too. | `hz heinzel end-alert-right` | — | — | `POST /api/heinzel/end-alert-right` | yes |  |
-| Let what a Heinzel alerts you to make a sound, or none again. | `hz heinzel sound-alert-right` | — | — | `POST /api/heinzel/sound-alert-right` | yes |  |
 | List what your Heinzels made for you, such as widgets on Today, with what each shows now. | `hz heinzel artifacts` | — | — | `GET /api/heinzel/artifacts` |  |  |
 | Show what one widget of a Heinzel says now; hz reads it, and the Heinzel hears nothing of it. | `hz heinzel artifact-value` | — | — | `GET /api/heinzel/artifact-value` |  |  |
 | Move, resize, rename or hide something a Heinzel made for you. | `hz heinzel change-artifact` | — | — | `POST /api/heinzel/change-artifact` | yes |  |
@@ -220,7 +207,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Add to a Heinzel's list, tick something, or strike it out. | `hz heinzel todo-change` | — | — | `POST /api/heinzel/todo-change` | yes |  |
 | Show the model and effort of the talk with a Heinzel, and what there is to choose from. | `hz heinzel chat-model` | — | — | `GET /api/heinzel/chat-model` |  |  |
 | Choose the model and effort of a talk with a Heinzel, from its next answer on; its jobs keep theirs. | `hz heinzel set-chat-model` | — | — | `POST /api/heinzel/set-chat-model` | yes |  |
-| Show what a job runs on, what else it could run on, and whether a choice would cost clearly more. | `hz heinzel job-model` | — | — | `GET /api/heinzel/job-model` |  |  |
 | Show what your Heinzels wrote to each other, word for word. | `hz heinzel messages` | — | — | `GET /api/heinzel/messages` |  |  |
 | Give a Heinzel a task as an outside agent; it answers at once with the task's id. | `hz heinzel task-give` | — | — | — | yes | expert |
 | Answer a Heinzel's question about a task of an outside agent, or add something to the task. | `hz heinzel task-say` | — | — | — | yes | expert |
@@ -228,14 +214,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | List the outside agents that give your Heinzels tasks, with their last use and what they may hear. | `hz heinzel outside-agents` | — | — | `GET /api/heinzel/outside-agents` |  |  |
 | Take an outside agent's access to your Heinzels away: its tasks stop, and it hears nothing more. | `hz heinzel take-away-agent` | — | — | `POST /api/heinzel/take-away-agent` | yes |  |
 | Let an outside agent work with your Heinzels again; what it may hear is asked anew. | `hz heinzel let-agent-in` | — | — | `POST /api/heinzel/let-agent-in` | yes |  |
-| List the scheduled tasks of Claude on this Mac and how far a Heinzel is with each. | `hz heinzel claude-tasks` | `heinzel_claude_tasks` | — | `GET /api/heinzel/claude-tasks` |  |  |
-| Show what a scheduled task does, when, what it needs, and which of that a Heinzel has. | `hz heinzel claude-task` | `heinzel_claude_task` | — | `GET /api/heinzel/claude-task` |  |  |
-| Show the latest results of a scheduled task and of the Heinzel that does it too. | `hz heinzel compare-takeover` | — | — | `GET /api/heinzel/compare-takeover` |  |  |
-| Suggest that a Heinzel takes over a scheduled task of the list; the person reads it and presses. | `hz heinzel propose-takeover` | `heinzel_propose_takeover` | — | `POST /api/heinzel/propose-takeover` | yes |  |
-| Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over. | `hz heinzel offer-scheduled-task` | `heinzel_offer_scheduled_task` | — | `POST /api/heinzel/offer-scheduled-task` | yes |  |
-| Make a Heinzel that does this scheduled task too, by a press in the app; the old one stays as it is. | `hz heinzel take-over` | — | — | `POST /api/heinzel/take-over` | yes |  |
-| Put an agent's suggestion about a scheduled task away. | `hz heinzel put-away-takeover` | — | — | `POST /api/heinzel/put-away-takeover` | yes |  |
-| Say that you switched the old task off, where hz can't see it; hz switches nothing off at Claude. | `hz heinzel old-task-is-off` | — | — | `POST /api/heinzel/old-task-is-off` | yes |  |
 | List the topics of your Heinzels: who follows each, and how much was said there. | `hz heinzel topics` | — | — | `GET /api/heinzel/topics` |  |  |
 | Read what was said in a topic, word for word, from its first day on. | `hz heinzel topic` | — | — | `GET /api/heinzel/topic` |  |  |
 | Write into a topic: every Heinzel that follows it hears of it. | `hz heinzel topic-write` | — | — | `POST /api/heinzel/topic-write` | yes |  |
@@ -245,8 +223,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | List the topics a Heinzel follows and those it writes to. | `hz heinzel topics-of` | — | — | `GET /api/heinzel/topics-of` |  |  |
 | Show what a chat has cost so far, and what the next answer would cost at each level. | `hz heinzel chat-inside` | — | — | `GET /api/heinzel/chat-inside` |  |  |
 | List the places a Heinzel can use in its chat, and what it can do at one of them. | `hz heinzel chat-tools` | — | — | `GET /api/heinzel/chat-tools` |  |  |
-| Show on which days and in which sections something was said in a chat, without its messages. | `hz heinzel chat-times` | — | — | `GET /api/heinzel/chat-times` |  |  |
-| Give a section of a chat a heading of your own, or take yours away. | `hz heinzel chat-heading` | — | — | `POST /api/heinzel/chat-heading` | yes |  |
 | List or search the notes your Heinzels keep, the best match or the newest first. | `hz heinzel notes` | — | — | `GET /api/heinzel/notes` |  |  |
 | Show one note: its text, its links both ways, and its versions. | `hz heinzel note` | — | — | `GET /api/heinzel/note` |  |  |
 | Show the notes and the links between them, for a picture. | `hz heinzel note-graph` | — | — | `GET /api/heinzel/note-graph` |  |  |
@@ -258,12 +234,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Write one part of the page of a Heinzel; the other parts stay as they are. | `hz heinzel note-section-save` | — | — | `POST /api/heinzel/note-section-save` | yes |  |
 | Make two tags one, in all notes and pages of this workspace at once. | `hz heinzel note-tag-join` | — | — | `POST /api/heinzel/note-tag-join` | yes |  |
 | Bring two tags back that were made one. | `hz heinzel note-tag-undo` | — | — | `POST /api/heinzel/note-tag-undo` | yes |  |
-| Show what you want of every Heinzel: your taste, your tone, what to leave out. | `hz heinzel person-profile` | — | — | `GET /api/heinzel/person-profile` |  |  |
-| Write your profile; every Heinzel goes by it from its next answer on. | `hz heinzel person-profile-save` | — | — | `POST /api/heinzel/person-profile-save` | yes |  |
-| Take the last change of your profile back. | `hz heinzel person-profile-undo` | — | — | `POST /api/heinzel/person-profile-undo` | yes |  |
-| List what your Heinzels noted about you, each on its own page. | `hz heinzel person-profile-lines` | — | — | `GET /api/heinzel/person-profile-lines` |  |  |
-| Say whether Claude Code or Codex has a file of what you want of it, without reading one. | `hz heinzel person-profile-found` | — | — | `GET /api/heinzel/person-profile-found` |  |  |
-| Check whether a folder follows the Open Knowledge Format, and name what to mend. | `hz heinzel bundle-check` | — | — | `GET /api/heinzel/bundle-check` |  |  |
 | List the skills of your Heinzels: what each is for, who uses it, when, and how it went. | `hz heinzel skills` | — | — | `GET /api/heinzel/skills` |  |  |
 | Show one skill: its steps, its files, its versions and when it was used. | `hz heinzel skill` | — | — | `GET /api/heinzel/skill` |  |  |
 | Write a skill, or the next version of one. | `hz heinzel skill-save` | — | — | `POST /api/heinzel/skill-save` | yes |  |
@@ -275,13 +245,10 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Put a skill away: no Heinzel finds it any more, and it stays in the trash for 30 days. | `hz heinzel skill-retire` | — | — | `POST /api/heinzel/skill-retire` | yes |  |
 | Take a skill out of the trash. | `hz heinzel skill-bring-back` | — | — | `POST /api/heinzel/skill-bring-back` | yes |  |
 | Delete a skill in the trash for good, with all its versions; this can't be taken back. | `hz heinzel skill-drop` | — | — | `POST /api/heinzel/skill-drop` | yes |  |
-| Say what happens here with skills that were deleted on another of your Macs. | `hz heinzel skill-deleted-there` | — | — | `POST /api/heinzel/skill-deleted-there` | yes |  |
 | List the copies of your code a Heinzel works in, with its commits and what is different. | `hz heinzel code-work` | — | — | `GET /api/heinzel/code-work` |  |  |
 | List the files a Heinzel made, changed and removed, the newest first: who, when and how often. | `hz heinzel done-files` | — | — | `GET /api/heinzel/done-files` |  |  |
 | List the commands and sub-Heinzels of a Heinzel: how each ended, how long it took and what it cost. | `hz heinzel done-work` | — | — | `GET /api/heinzel/done-work` |  |  |
 | List every call a Heinzel made of a tool, under the answer it was for, the newest first. | `hz heinzel done-calls` | — | — | `GET /api/heinzel/done-calls` |  |  |
-| Switch on every connector that works in your Claude account; each can be switched off again. | `hz heinzel use-account` | — | — | `POST /api/heinzel/use-account` | yes |  |
-| Open Full Disk Access in System Settings, where you allow hz to read what a connector needs. | `hz heinzel open-file-access` | — | — | `POST /api/heinzel/open-file-access` | yes |  |
 | List the places whose tools your Heinzels can use, and what each needs; none is asked. | `hz heinzel tool-places` | — | — | `GET /api/heinzel/tool-places` |  |  |
 | Ask a place anew which tools it has. | `hz heinzel refresh-place` | — | — | `POST /api/heinzel/refresh-place` | yes |  |
 | Switch a place on or off, for all your Heinzels or for one chat; jobs go by their own yes. | `hz heinzel switch-place` | — | — | `POST /api/heinzel/switch-place` | yes |  |
@@ -294,7 +261,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show the life of a Heinzel so far: its beginning, its turning points, its days, weeks and months. | `hz heinzel life` | — | — | `GET /api/heinzel/life` |  |  |
 | Take back one thing a night did; the note is as it was, and what went into it is back. | `hz heinzel undo-dream` | — | — | `POST /api/heinzel/undo-dream` | yes |  |
 | Let a Heinzel think back on its day now, as it does at night. | `hz heinzel dream-now` | — | — | `POST /api/heinzel/dream-now` | yes |  |
-| Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures. | `hz heinzel turns-compare` | `heinzel_turns_compare` | — | `GET /api/heinzel/turns-compare` |  |  |
 | Choose which personal Heinzel speaks for your calendar: countdown, push and menu bar head. | `hz heinzel calendar-heinzel-choose` | — | — | `POST /api/heinzel/calendar-heinzel-choose` | yes | expert |
 | List your Heinzelmännchen, one per contract: owner, schedule, state, last and next run. | `hz heinzel list` | `heinzel_list` | — | `GET /api/heinzel/list` |  |  |
 | Write a starter contract into your contracts folder, or the template of a playbook. | `hz heinzel new` | `heinzel_new` | — | — | yes |  |
@@ -348,27 +314,15 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Inspect a prior queue attempt without sending again. | — | — | — | `GET /api/heinzel/notification-outcome` |  |  |
 | Inspect the latest inert suggested schedule; it has not been approved or activated. | — | — | — | `GET /api/heinzel/latest-schedule-suggestion-view` |  |  |
 | Inspect the latest inert suggested source; no provider was contacted or approved. | — | — | — | `GET /api/heinzel/latest-source-suggestion-view` |  |  |
-| Show what the AI had before it when it gave one answer: its rules, tools, talk, notes and files. | — | — | — | `GET /api/heinzel/answer-context` |  |  |
-| Show one thing of what an AI has before it, word for word: a rule, a tool, a message, a note. | — | — | — | `GET /api/heinzel/context-text` |  |  |
-| Show what one answer did that stays: the notes it wrote, and its steps that did more than look. | — | — | — | `GET /api/heinzel/answer-done` |  |  |
 | Stage an inert model policy for independent human review. | — | — | — | `POST /api/heinzel/propose-model-policy` | yes |  |
 | Read the current exact proposed policy; no permission is granted. | — | — | — | `GET /api/heinzel/model-policy` |  |  |
 | Apply an exact human-confirmed policy; direct callers cannot issue or consume approval. | — | — | — | `POST /api/heinzel/approve-model-grant` | yes |  |
-| Show every Heinzel that changed since a number, as it stands now. | — | — | — | `GET /api/heinzel/news` |  | expert |
 | Answer whether this Heinzel may read a kind of your data; only your own press in the app counts. | — | — | — | `POST /api/heinzel/answer-data-question` | yes |  |
 | Say what can be added to this chat now: which files, how large, and which AI company reads them. | — | — | — | `GET /api/heinzel/adding` |  |  |
 | Add one file or photo to the next message of this chat; the AI gets it when you send. | — | — | — | `POST /api/heinzel/file-add` | yes |  |
 | Take a file, photo or folder away: hz deletes what it kept, and your Heinzel can't open it any more. | — | — | — | `POST /api/heinzel/file-drop` | yes |  |
 | List the files, photos and folders of this chat, the newest first. | — | — | — | `GET /api/heinzel/files` |  |  |
 | Show one page of a file of this chat, as a picture hz drew anew, or as text. | — | — | — | `GET /api/heinzel/file-view` |  |  |
-| Say whether you can speak instead of typing here, and for how long at once. | — | — | — | `GET /api/heinzel/hearing` |  |  |
-| Have macOS get a language for speech from Apple; `hearing` says how far it is. | — | — | — | `POST /api/heinzel/hearing-get` | yes |  |
-| Stop getting a language from Apple. | — | — | — | `POST /api/heinzel/hearing-stop` | yes |  |
-| Turn what you said into words on this Mac; hz keeps neither the recording nor the words. | — | — | — | `POST /api/heinzel/hear` | yes |  |
-| Show a picture from the web that a Heinzel put into its answer, and where it is from. | — | — | — | `GET /api/heinzel/web-picture` |  |  |
-| Find where words stand in one chat or in all of them. | — | — | — | `POST /api/heinzel/chat-find` | yes |  |
-| Move what your Heinzels noted about you into your profile, so that all of them know it. | — | — | — | `POST /api/heinzel/person-profile-move` | yes |  |
-| Read one of these files for the field of your profile; nothing is saved. | — | — | — | `POST /api/heinzel/person-profile-take` | yes |  |
 | Say what would go with a Heinzel, for the question before it is deleted for good. | — | — | — | `GET /api/heinzel/deletion-preview` |  |  |
 | Delete a Heinzel for good with its chat, its jobs and its files; there is no way back. | — | — | — | `POST /api/heinzel/delete-for-good` | yes |  |
 | Delete one damaged chat that may be a deleted Heinzel's or another's; returns what is left. | — | — | — | `POST /api/heinzel/delete-unclear-chat` | yes |  |
@@ -392,7 +346,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | List what a message can point at with an @: files, folders, notes, Heinzels and connectors, by name. | — | — | — | `GET /api/heinzel/point-list` |  |  |
 | Give your search service the key you typed; it is kept in your keychain and never shown again. | — | — | — | `POST /api/heinzel/set-web-search-key` | yes |  |
 | Remove the key of your search service from your keychain. | — | — | — | `POST /api/heinzel/remove-web-search-key` | yes |  |
-| Try your search key with one paid search for fixed words, and keep nothing of the answer. | — | — | — | `POST /api/heinzel/try-web-search-key` | yes |  |
 | Allow a Heinzel the search or the page on its card, or not; only your own press counts. | — | — | — | `POST /api/heinzel/answer-web-search` | yes |  |
 | Show this workspace and the ones it is connected to. | — | — | — | `GET /api/heinzel/workspaces` |  |  |
 | Show the Heinzels that live in your other workspaces, as each was heard of last. | — | — | — | `GET /api/heinzel/neighbours` |  |  |
@@ -403,21 +356,6 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Say yes to the workspace that used your code. | — | — | — | `POST /api/heinzel/workspace-accept` | yes |  |
 | End a connection: nothing goes over from then on, and the copies of notes that are here stay. | — | — | — | `POST /api/heinzel/workspace-cut` | yes |  |
 | Hand a note or a Heinzel over to a workspace that gets only what you hand over. | — | — | — | `POST /api/heinzel/workspace-hand-over` | yes |  |
-| Switch on or off that a workspace has the same skills as this one, or that Heinzels move there. | — | — | — | `POST /api/heinzel/workspace-allow` | yes |  |
-| Let another workspace of yours open the chats of this one without a sign-in, or end that. | — | — | — | `POST /api/heinzel/workspace-chats-let` | yes |  |
-| Open the chats of another workspace here, or not; then what waits for it never goes. | — | — | — | `POST /api/heinzel/workspace-chats-show` | yes |  |
-| Show what you wrote to a Heinzel of another workspace that waits here until that one is there. | — | — | — | `GET /api/heinzel/kept-messages` |  |  |
-| Take back a message that waits here; one that got through already stands in the chat all the same. | — | — | — | `POST /api/heinzel/kept-message-drop` | yes |  |
-| Show where a Heinzel lives and how far its move is. | — | — | — | `GET /api/heinzel/heinzel-move` |  |  |
-| Let a Heinzel move to another of your workspaces, with its chats, jobs and notes. | — | — | — | `POST /api/heinzel/heinzel-move-start` | yes |  |
-| Let a Heinzel stay that is on its way, if the other workspace has not taken it in yet. | — | — | — | `POST /api/heinzel/heinzel-move-stop` | yes |  |
-| Say that a Heinzel does not live in the other workspace, after the connection was cut half way. | — | — | — | `POST /api/heinzel/heinzel-move-take-back` | yes |  |
-| Give a Heinzel that moved here again what it was allowed where it lived before. | — | — | — | `POST /api/heinzel/heinzel-move-allow` | yes |  |
-| Show what each of these Heinzels said last and what it asks, one line each. | — | — | — | `GET /api/heinzel/last-words` |  | expert |
-| List all a Heinzel goes by, in the order it counts, down to the files in its folders. | — | — | — | `GET /api/heinzel/goes-by` |  |  |
-| Show what an instruction file said when it was taken last, and what it says now. | — | — | — | `GET /api/heinzel/instructions-changes` |  |  |
-| Let a Heinzel go by one instruction file, or not; the file itself stays as it is. | — | — | — | `POST /api/heinzel/instructions-switch` | yes |  |
-| Let the changed text of an instruction file count for a Heinzel: exactly the one you saw. | — | — | — | `POST /api/heinzel/instructions-yes` | yes |  |
 
 Settings: [`[heinzel]`](CONFIGURATION.md#heinzel).
 
@@ -441,7 +379,6 @@ Your profile, and the team, org and company you work with.
 | --- | --- | --- | --- | --- | --- | --- |
 | Show all of today and the next days in your calendars; never call a time empty that was not read. | `hz org coming` | `org_coming` | — | `GET /api/org/coming` |  | expert |
 | List the calendars hz reads for you, by name, and the ones you have switched off. | `hz org calendars` | — | — | `GET /api/org/calendars` |  | expert |
-| Work out when you are free, from every calendar you show, your working hours and the way to places. | `hz org free` | — | — | `GET /api/org/free` |  | expert |
 | Show your profile: who you are, your role, time zone and working hours, and what is still missing. | `hz org show` | `org_show` | — | `GET /api/org/show` |  |  |
 | Show the meeting you are in now and your next one, from your selected calendars (all by default). | `hz org agenda` | `org_agenda` | — | `GET /api/org/agenda` |  | expert |
 | Install a supervised worker; separately enable calendar reminders to consent to background reads. | `hz org calendar-reminders-install` | — | — | — | yes | expert |
@@ -616,10 +553,8 @@ Show whether each connector is signed in and serves something, and test one live
 | Show where a sign-in started here is: waiting for your consent, or how it ended. | `hz system connector flow` | — | — | `GET /api/system/connector/flow` |  | expert |
 | Stop a sign-in that is waiting for consent; nothing changes in your account. | `hz system connector cancel` | — | — | `POST /api/system/connector/cancel` | yes | expert |
 | Open a sign-in's consent page in the browser of the machine hz runs on, where the vendor returns to. | `hz system connector open` | — | — | `POST /api/system/connector/open` | yes | expert |
-| Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop. | `hz system connector disconnect` | — | — | `POST /api/system/connector/disconnect` | yes | expert |
-| Give one of a connector's accounts another name, such as Family. | `hz system connector rename` | — | — | `POST /api/system/connector/rename` | yes | expert |
+| Sign a connector's tool out through its own command; reading and writing through it stop. | `hz system connector disconnect` | — | — | `POST /api/system/connector/disconnect` | yes | expert |
 | Keep a secret you copied from the vendor in your keychain; it is never shown again. | — | — | — | `POST /api/system/connector/store-secret` | yes |  |
-| Sign a connector in with what you typed or chose, such as an app password; it is never shown again. | — | — | — | `POST /api/system/connector/enter` | yes |  |
 
 ## `system.credential`
 
@@ -711,7 +646,7 @@ Pop up what deserves your attention: in the web app while it is open, else nativ
 | Install the native notifier (Heinzel Notifier on macOS) and pop up a test notification now. | `hz system notify install` | — | — | — | yes | expert |
 | End leftover Heinzel Notifier processes and make macOS forget its stray copies. | `hz system notify clean` | — | — | — | yes | expert |
 | Resolve shown notices whose condition holds, such as "hz X is available" once X is installed. | `hz system notify resolve` | — | — | — | yes | expert |
-| Open a window on this computer: the system's notification settings, to allow hz's pop-ups there. | `hz system notify settings` | — | — | `POST /api/system/notify/settings` | yes | expert |
+| Open the system's notification settings to allow hz's pop-ups (macOS: System Settings). | `hz system notify settings` | — | — | `POST /api/system/notify/settings` | yes | expert |
 | Show whether notices and questions also reach you in chat, and through which connector. | `hz system notify chat` | `system_notify_chat` | — | `GET /api/system/notify/chat` |  | expert |
 | Show whether notices are also pushed to your Apple devices, which kinds, and to which devices. | `hz system notify push` | `system_notify_push` | — | `GET /api/system/notify/push` |  | expert |
 | Remove a device: forget it here and at the relay, and refuse it until `push-allow`. | `hz system notify push-unregister` | — | — | `POST /api/system/notify/push-unregister` | yes | expert |
@@ -721,25 +656,6 @@ Pop up what deserves your attention: in the web app while it is open, else nativ
 Settings: [`[system.notify]`](CONFIGURATION.md#systemnotify).
 
 Health checks: reported by `hz system doctor`.
-
-## `system.place`
-
-Where you are and where this workspace runs, for the weather, the time and your Heinzels.
-
-| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
-| --- | --- | --- | --- | --- | --- | --- |
-| Show where you are and where this workspace runs, with the clock of each. | `hz system place show` | — | — | `GET /api/system/place/show` |  |  |
-| Tell the town and the time zone this workspace runs in; never where its person is. | `hz system place town` | `system_place_town` | `GET /system/place/town` | `GET /api/system/place/town` |  | expert |
-| Change whether hz knows where a device is, and whether your jobs and alerts use it. | `hz system place switch` | — | — | `POST /api/system/place/switch` | yes |  |
-| Forget the place of a device, or of the workspace, at once. | `hz system place forget` | — | — | `POST /api/system/place/forget` | yes |  |
-| Find the town set by hand, online when hz's own list doesn't have it; takes 5 seconds at most. | `hz system place look-up` | — | — | `POST /api/system/place/look-up` | yes |  |
-| Change whether other programs, such as an agent over MCP, may hear the workspace's town. | `hz system place tell-others` | — | — | `POST /api/system/place/tell-others` | yes |  |
-| List the places you named, whether you are there, and which device tells it. | `hz system place named` | — | — | `GET /api/system/place/named` |  |  |
-| Call a place you named something else, or change how near counts as being there. | `hz system place change-named` | — | — | `POST /api/system/place/change-named` | yes |  |
-| Forget a place you named. | `hz system place forget-named` | — | — | `POST /api/system/place/forget-named` | yes |  |
-| Undo: bring a place back that you forgot, within a day. | `hz system place restore-named` | — | — | `POST /api/system/place/restore-named` | yes |  |
-
-Settings: [`[system.place]`](CONFIGURATION.md#systemplace).
 
 ## `system.plugin`
 

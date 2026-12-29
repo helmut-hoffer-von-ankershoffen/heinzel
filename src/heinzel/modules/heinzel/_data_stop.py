@@ -47,8 +47,8 @@ def stops(kernel: Kernel, session: str) -> PlaceTool:
             events, now = crud.repository.control_read(session).events, datetime.now(UTC)
             if wanted in always_since(events):
                 return (
-                    f"Not ended: they said Always for their {data}. Only they take that back, inside you under "
-                    "Customize. Say so in one short sentence."
+                    f"Not ended: they said Always for their {data}. Only they take that back, on your page under What "
+                    "it may use. Say so in one short sentence."
                 )
             if wanted not in hours(events, now):
                 return f"You may not read their {data} now without asking, so there is nothing to end. Say so."

@@ -12,7 +12,6 @@ from tests.unit.modules.org_calendar_selection_test import (  # noqa: F401
     BERLIN,
     NOW,
     Bindings,
-    MainCalendarOnly,
     TwoCalendars,
     choice,
     meeting,
@@ -227,13 +226,6 @@ def test_the_calendars_that_are_read_are_known_by_name(choice):  # noqa: F811
 
     away = read_calendars(Away(), Bindings(), choice)
     assert (away.provider, away.read, away.problem) == ("google", [], "The sign-in ended")
-
-
-def test_a_connector_that_lists_no_calendars_is_read_and_has_no_problem(choice):  # noqa: F811
-    found = read_calendars(MainCalendarOnly(), Bindings(), choice)
-    assert (found.provider, found.read, found.problem) == ("google", [], None)
-    assert found.sources_note == "Only your main calendar is read so far. An update may bring the others."
-    assert render_calendars(found).plain == found.sources_note
 
 
 def test_tomorrow_is_always_read_and_the_answer_says_which_days_it_covers(choice):  # noqa: F811

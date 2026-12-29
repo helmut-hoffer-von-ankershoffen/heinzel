@@ -2,7 +2,6 @@
 // so this browser, or the app installed from it, opens without a new link. `hz ui --devices` lists the paired ones.
 import { useSyncExternalStore } from "react";
 import { nativeMobileWorkspace, nativeWorkspaces } from "@/layout/titlebar";
-import { forgetOwnId } from "@/place/device";
 import {
   authorityEpoch,
   DEVICE_KEY,
@@ -266,7 +265,6 @@ export async function forgetDevice(fetcher: typeof fetch = (request) => globalTh
   }
   dropSessionToken();
   localStorage.removeItem(DEVICE_KEY);
-  forgetOwnId();
   notifyAuthorityChange();
 }
 

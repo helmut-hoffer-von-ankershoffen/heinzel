@@ -249,24 +249,6 @@ def test_quiet_mode_and_push_off_send_nothing(make, relay):
     assert relay.pushes == []
 
 
-def test_a_push_names_the_sound_its_person_asked_for_and_quiet_mode_sends_none(make, relay):
-    """The relay's push has no sound, so the phone makes one only where the sealed notice says so."""
-    service, phone = make(), Device()
-    _register(service, phone)
-
-    def tell(key: str, *, with_sound: bool) -> None:
-        service.emit_once(NoticeKind.HEINZEL, "Tea", "", route="/", command="hz", key=key, with_sound=with_sound)
-
-    tell("tea", with_sound=True)
-    tell("coffee", with_sound=False)
-    assert service.post_push() == 2
-    pushed = [phone.open(str(each["ciphertext"])) for each in relay.pushes]
-    assert sorted(str(each.get("sound", "none")) for each in pushed) == ["True", "none"]
-    tell("milk", with_sound=True)
-    service.settings = service.settings.model_copy(update={"quiet": True})
-    assert service.post_push() == 0
-
-
 def test_shown_in_the_web_app_clears_it_on_every_device(make, relay):
     service = make()
     phone, pad = Device(), Device(device="2f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f")

@@ -3,40 +3,17 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._crew_schemas",
-    "heinzel.modules.heinzel._job_day_tool",
-    "heinzel.modules.heinzel._job_models",
-    "heinzel.modules.heinzel._job_setup",
-    "heinzel.modules.heinzel._job_tool_words",
-    "heinzel.modules.heinzel._judged_fields",
-    "heinzel.modules.heinzel._one_day",
-    "heinzel.modules.heinzel._task_times",
-    "heinzel.modules.heinzel._with_sound",
-]
+__lazy_modules__ = ["heinzel.modules.heinzel._one_day"]
 
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._change_models import MAX_WHY
-from heinzel.modules.heinzel._crew_schemas import JOB, WHEN
-from heinzel.modules.heinzel._job_day_tool import named_fields
-from heinzel.modules.heinzel._job_models import HeinzelJob
-from heinzel.modules.heinzel._job_setup import with_setup
-from heinzel.modules.heinzel._job_tool_words import OtherChange
-from heinzel.modules.heinzel._judged_fields import JUDGED
 from heinzel.modules.heinzel._one_day import refuse_a_pause_for_one_day
 from heinzel.modules.heinzel._other_models import MAX_ROLE
-from heinzel.modules.heinzel._task_times import freed
-from heinzel.modules.heinzel._with_sound import refuse_unheard
 from heinzel.spec._model import BaseModel
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from heinzel.modules.heinzel._other_heinzels import Living, Others
 
 
 class Wish(BaseModel):
@@ -81,27 +58,4 @@ def fitting(wish: Wish, about_job: dict[str, JsonValue], words: str) -> Wish:
     return wish
 
 
-def about_a_job(said: "Mapping[str, JsonValue]", job: "HeinzelJob | None") -> dict[str, Any]:
-    """What is said about a job but its times, for the one it is about; `auto` is no level, so hz chooses again."""
-    return with_setup(job, named_fields(said, *sorted(JOB - WHEN - JUDGED)))
-
-
-def job_changes(
-    others: "Others", one: "Living", wish: Wish, about_job: dict[str, JsonValue]
-) -> dict[str, tuple[dict[str, Any], bool | None]]:
-    """The fields of each job of another one that would be different, and whether it pauses."""
-    paused = {"pause": True, "resume": False}.get(wish.state or "")
-    times = OtherChange.model_validate({"name": one.name, **about_job})
-    found = dict[str, tuple[dict[str, Any], bool | None]]()
-    for job in others.which(one, wish.job, whole=not about_job):
-        fields = about_a_job(about_job, job.job)
-        if WHEN & set(about_job):
-            fields["when"] = times.when(job.job.when).model_dump()
-        fields = freed(job.job, fields)
-        refuse_unheard(job.job, fields)
-        HeinzelJob.model_validate(job.job.model_dump() | fields)
-        found[job.job.job_id] = (fields, paused)
-    return found
-
-
-__all__ = ["Wish", "about_a_job", "fitting", "job_changes"]
+__all__ = ["Wish", "fitting"]

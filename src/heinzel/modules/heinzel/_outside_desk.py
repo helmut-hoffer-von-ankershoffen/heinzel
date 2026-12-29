@@ -19,10 +19,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_places",
     "heinzel.modules.heinzel._outside_room",
     "heinzel.modules.heinzel._outside_runs",
-    "heinzel.modules.heinzel._outside_shut",
     "heinzel.modules.heinzel._outside_turn",
     "heinzel.modules.heinzel._own_reach",
-    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_progress",
 ]
@@ -50,10 +48,8 @@ from heinzel.modules.heinzel._outside_journal import LONG_AGO, Known, OutsideJou
 from heinzel.modules.heinzel._outside_places import LOST, NOT_DONE, not_heard, not_made, placed, pressed_at
 from heinzel.modules.heinzel._outside_room import on_no_card, stop
 from heinzel.modules.heinzel._outside_runs import OutsideTasks, open_cards, pressed, pressed_words, role_outside
-from heinzel.modules.heinzel._outside_shut import shut_out
 from heinzel.modules.heinzel._outside_turn import NOT_SUGGESTED, SUGGESTED, question_of, step_words
 from heinzel.modules.heinzel._own_reach import service_runs
-from heinzel.modules.heinzel._rule_sides import LEFT_OUT, for_others, title_for_others
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_progress import turn_steps
 from heinzel.services.session._outside_tasks import (
@@ -162,10 +158,7 @@ class OutsideDesk:
             on="here",
             role=role_outside(journal, one),
             can=["looks things up in the web", *reads, *places],
-            jobs=[
-                Job(title=title_for_others(each.job), when=for_others(each.job.when, when_in_words))
-                for each in others.told(one)
-            ],
+            jobs=[Job(title=each.job.title, when=when_in_words(each.job.when)) for each in others.told(one)],
             busy=self._tasks.is_busy(one.session),
             waiting=sum(each.heinzel == one.session and _is_open(each) for each in known.values()),
         )
@@ -330,8 +323,9 @@ class OutsideDesk:
         same = [
             each for each in self._journal.all().values() if each.heinzel == known.heinzel and each.key != known.key
         ]
-        earlier = [each for each in same if each.waits and (each.changed or each.given.ts) < since]
-        before = sum(each.running is not None for each in same) + len(earlier) - len(shut_out(earlier))
+        before = sum(
+            each.running is not None or (each.waits and (each.changed or each.given.ts) < since) for each in same
+        )
         if before:
             return f"It begins after {before} other task{'s' if before > 1 else ''}"
         if self._tasks.is_busy(known.heinzel):
@@ -387,13 +381,7 @@ def _steps(known: Known, events: "Sequence[SessionEvent]") -> tuple[str | None, 
             if each.status == "running":
                 doing = each.title
                 continue
-            refused = each.title == SUGGESTED and each.status in {
-                "denied",
-                "unchanged",
-                "impossible",
-                "failed",
-                "dropped",
-            }
+            refused = each.title == SUGGESTED and each.status in {"denied", "failed", "dropped"}
             did.append(Step(at=each.at, what=NOT_SUGGESTED if refused else each.title))
     if known.running is not None and known.stopped is None:
         return doing or "Thinks", did[-_STEPS:]
@@ -453,7 +441,7 @@ def _words(text: str) -> set[str]:
 
 def _fits(one: There, words: str) -> int:
     """How many of the words stand in its name, in what it is there for, in what it can do or in its jobs."""
-    text = " ".join([one.heinzel, one.role, *one.can, *(job.title for job in one.jobs if job.title != LEFT_OUT)])
+    text = " ".join([one.heinzel, one.role, *one.can, *(job.title for job in one.jobs)])
     name = 3 * bool(one.heinzel and re.search(rf"\b{re.escape(_plain(one.heinzel))}\b", _plain(words)))
     return name + len(_words(text) & _words(words))
 

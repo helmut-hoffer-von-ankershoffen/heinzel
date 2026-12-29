@@ -28,7 +28,6 @@ from heinzel.kernel import (
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._service_log import service_log
 from heinzel.services.install._bytecode import keep_out_of_tool
-from heinzel.spec._place import Places
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -38,15 +37,7 @@ if TYPE_CHECKING:
 if TYPE_CHECKING:
     from rich.console import RenderableType
 
-    from heinzel.modules.system.client import DeviceAccess, McpTokens
-    from heinzel.modules.system.client import McpToken as McpToken  # noqa: PLC0414 - `_compose_tokens` takes it from here
-
-
-def agents_tokens() -> "McpTokens":
-    """The tokens agents send to MCP over HTTP."""
-    from heinzel.modules.system.client import tokens_for_user  # noqa: PLC0415 - only when managing tokens
-
-    return tokens_for_user()
+    from heinzel.modules.system.client import DeviceAccess, McpToken, McpTokens
 
 
 def message(label: str, text: str) -> "RenderableType":
@@ -195,9 +186,7 @@ def serve_group(
 
     add_owned_commands(serve, footer, err_console)
 
-    from heinzel.heads._compose_tokens import mcp_token_group  # noqa: PLC0415 - it imports this module
-
-    serve.add_typer(mcp_token_group(group_cls, footer, err_console))
+    serve.add_typer(_mcp_token_group(group_cls, footer, err_console))
 
     @serve.command(epilog=footer)
     def api(
@@ -217,7 +206,7 @@ def serve_group(
     @serve.command(epilog=footer)
     def daemon(
         interval: Annotated[
-            str, typer.Option(help="Time between ticks, e.g. 30s, 5m or 1h.", parser=duration, metavar="DURATION")
+            str, typer.Option(help="Time between ticks, e.g. 30s, 5m or 1h.", parser=_duration, metavar="DURATION")
         ] = "5m",
     ) -> None:
         """Run the daemon's tick in the foreground every interval, printing each result as a JSON line."""
@@ -341,25 +330,6 @@ def ui_command(
 _BRIDGE_TOKEN_LIMIT = 256
 _COOKIE_BRIDGE = "cookies:"
 """Before the Mac app's token: the service keeps it in the slot of the cookie import (`BridgeSlots`, ADR 0189)."""
-_APP_TABS = "app-tabs:"
-"""Before its second one, for the tabs of agents: a desktop app that has that place keeps it (ADR 0162)."""
-_TABS_KEPT = "The desktop app keeps the browser agents use."
-"""The one line of an attach whose second token was not taken; the Mac app looks for it (`LocalService.tabsKept`)."""
-
-
-def _bridge_offers(*, desktop: bool, cookies: bool, tabs: bool) -> list[str | None]:
-    """What `hz ui attach` registers with the service, one attach each: the tokens on standard input, marked by kind."""
-
-    def line() -> str:
-        return sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n")
-
-    if desktop:
-        token = line()
-        # A second line `proven`: the app never sends the token over the port. An older hz reads only the first.
-        return [f"proven:{token}" if token and line() == "proven" else token or None]
-    # An hz from before one of these options refuses it as unknown, so the Mac app never takes the bridge there.
-    marks = [mark for mark, given in ((_COOKIE_BRIDGE, cookies), (_APP_TABS, tabs)) if given]
-    return [f"{mark}{token}" for mark in marks if (token := line())] or [None]
 
 
 def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Callable[..., None]:
@@ -382,14 +352,6 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
                 "sign-ins alone; the desktop app keeps the built-in browser.",
             ),
         ] = False,
-        tabs_bridge_token_stdin: Annotated[
-            bool,
-            typer.Option(
-                "--tabs-bridge-token-stdin",
-                help="Read one more token of the Mac app from standard input, on a line of its own after the other, "
-                "and register it for the tabs of agents; a desktop app that has them keeps them.",
-            ),
-        ] = False,
     ) -> None:
         """Print a session link to this computer's one web service, installing or starting it first if needed.
 
@@ -401,9 +363,16 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
         Raises:
             typer.Exit: With 1 when the service can't be installed, started or reached.
         """  # noqa: D301 - Typer ends the help at a real form feed
-        offers = _bridge_offers(
-            desktop=bridge_token_stdin, cookies=cookie_bridge_token_stdin, tabs=tabs_bridge_token_stdin
-        )
+        bridge: str | None = None
+        if bridge_token_stdin:
+            bridge = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") or None
+            # A second line `proven`: the app never sends the token over the port. An older hz reads only the first.
+            if bridge and sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") == "proven":
+                bridge = f"proven:{bridge}"
+        elif cookie_bridge_token_stdin:
+            # An hz from before this option refuses it as unknown, so the Mac app never takes the bridge there.
+            offered = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n")
+            bridge = f"{_COOKIE_BRIDGE}{offered}" if offered else None
         if not kernel.provides(PersistentWeb):
             err_console.print(message("Can't attach:", "the ui module is not loaded."))
             raise typer.Exit(1)
@@ -411,18 +380,15 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
         if web.attach is None:
             err_console.print(message("Can't attach:", "this installation has no owned web service."))
             raise typer.Exit(1)
-        url = ""
-        for offer in offers:
-            try:
-                url = web.attach(kernel.settings.ui_port, offer)
-            except (HeinzelError, OSError) as exc:
-                if not isinstance(link := getattr(exc, "url", None), str):
-                    err_console.print(message("Can't attach:", str(exc)))
-                    raise typer.Exit(1) from None
-                # Not fatal (a refused browser bridge): the workspace opens, one line says what is missing.
-                said = _TABS_KEPT if (offer or "").startswith(_APP_TABS) else str(exc)
-                err_console.print(said, highlight=False, markup=False, soft_wrap=True)
-                url = link
+        try:
+            url = web.attach(kernel.settings.ui_port, bridge)
+        except (HeinzelError, OSError) as exc:
+            if not isinstance(link := getattr(exc, "url", None), str):
+                err_console.print(message("Can't attach:", str(exc)))
+                raise typer.Exit(1) from None
+            # Not fatal (a refused browser bridge): the workspace opens, one line says what is missing.
+            err_console.print(str(exc), highlight=False, markup=False, soft_wrap=True)
+            url = link
         if json_output:
             typer.echo(json.dumps({"url": url}))
         else:
@@ -521,8 +487,6 @@ def _unpair_now(
     removed = access.remove(which)
     for device in removed.devices:
         typer.echo(f"Unpaired {device.id} ({device.name}); it needs a new link from `hz ui open` to open the app.")
-        if kernel.provides(Places):  # where it was is forgotten with it (ADR 0251)
-            kernel.resolve(Places).unpaired(f"device:{device.id}")
     if which == "all":
         typer.echo(LINKS_ENDED)
     if not ask:
@@ -688,23 +652,122 @@ def _refused_or_served(serving: Callable[[], None], err_console: Console) -> Non
         raise typer.Exit(1) from None
 
 
+def _mcp_token_group(group_cls: type[TyperGroup], footer: str | None, err_console: Console) -> typer.Typer:
+    """`hz system serve mcp-token`: the agents' tokens for MCP over HTTP; never an MCP tool or REST endpoint."""
+    group = typer.Typer(
+        name="mcp-token",
+        help="Make, list and revoke the tokens agents send to `hz system serve mcp --transport streamable-http`.",
+        epilog=footer,
+        cls=group_cls,
+        no_args_is_help=True,
+    )
+
+    @group.command(epilog=footer)
+    def create(
+        actor: Annotated[str, typer.Option(help="Which agent it is for, e.g. codex-desktop; logged with each call.")],
+        scope: Annotated[
+            TokenScope, typer.Option(help="read: read-only tools only; write: every tool the head serves.")
+        ] = TokenScope.READ,
+        expires: Annotated[
+            str, typer.Option(help="How long it works, e.g. 30d.", parser=_duration, metavar="DURATION")
+        ] = "90d",
+        json_output: JsonOption = False,
+    ) -> None:
+        """Make a token for one agent and print it once; only its SHA-256 is kept.
+
+        \f
+
+        Raises:
+            typer.Exit: With 1 when the actor name is invalid or too many tokens exist.
+        """  # noqa: D301 - Typer ends the help at a real form feed
+        try:
+            record, token = _tokens().create(actor, scope.value, parse_duration(expires), made_on="cli")
+        except HeinzelError as exc:
+            err_console.print(message("Can't make the token:", str(exc)))
+            raise typer.Exit(1) from None
+        if json_output:
+            typer.echo(json.dumps({**_public(record), "token": token}))
+            return
+        err_console.print(
+            message(
+                f"Token {record.id} for {record.actor} ({record.scope}), until {record.expires:%Y-%m-%d}:",
+                "shown this once; send it as `Authorization: Bearer <token>`.",
+            )
+        )
+        typer.echo(token)
+
+    @group.command(name="list", epilog=footer)
+    def list_tokens(json_output: JsonOption = False) -> None:
+        """List the tokens: id, actor, scope, expiry and last use; never the tokens themselves."""
+        _print_tokens(_tokens().tokens(), json_output=json_output)
+
+    @group.command(epilog=footer)
+    def revoke(
+        which: Annotated[str, typer.Argument(help="A token id from `list`, or `all`.")],
+        json_output: JsonOption = False,
+    ) -> None:
+        """Revoke a token (or `all`); the agent's next request is refused.
+
+        \f
+
+        Raises:
+            typer.Exit: With 1 when no token has that id, or the list can't be read now.
+        """  # noqa: D301 - Typer ends the help at a real form feed
+        try:
+            gone = _tokens().revoke(which)
+        except HeinzelError as exc:
+            err_console.print(message("Not revoked:", str(exc)))
+            raise typer.Exit(1) from None
+        if not gone:
+            err_console.print(message("No such token:", f"{which}; `hz system serve mcp-token list` lists them"))
+            raise typer.Exit(1)
+        _print_revoked(gone, json_output=json_output)
+
+    return group
+
+
 JsonOption = Annotated[bool, typer.Option("--json", help="Print JSON.")]
 
 
-def duration(value: str) -> str:
-    """A duration a command takes, as it was written.
+def _public(record: "McpToken") -> dict[str, object]:
+    """A token's record as JSON without its digest."""
+    return record.model_dump(mode="json", exclude={"sha256"})
 
-    Raises:
-        typer.BadParameter: If it is none; the text says why.
-    """
+
+def _print_tokens(records: "list[McpToken]", *, json_output: bool) -> None:
+    """`mcp-token list`: one line per token, or a JSON list; never a token or its digest."""
+    if json_output:
+        typer.echo(json.dumps([_public(record) for record in records]))
+        return
+    if not records:
+        typer.echo("No MCP tokens; `hz system serve mcp-token create --actor NAME` makes one.")
+        return
+    for record in records:
+        used = "never" if record.last_used is None else f"{record.last_used:%Y-%m-%d}"
+        typer.echo(f"{record.id}  {record.actor}  {record.scope}  expires {record.expires:%Y-%m-%d}, last used {used}")
+
+
+def _print_revoked(gone: "list[McpToken]", *, json_output: bool) -> None:
+    """`mcp-token revoke`: what was revoked, as lines or JSON."""
+    if json_output:
+        typer.echo(json.dumps({"revoked": [_public(record) for record in gone]}))
+        return
+    for record in gone:
+        typer.echo(f"Revoked {record.id} ({record.actor}).")
+
+
+def _tokens() -> "McpTokens":
+    from heinzel.modules.system.client import tokens_for_user  # noqa: PLC0415 - only when managing tokens
+
+    return tokens_for_user()
+
+
+def _duration(value: str) -> str:
     try:
         parse_duration(value)
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     return value
-
-
-duration.__name__ = "_duration"  # the type `hz --help --json` has always named: schema v1 keeps it
 
 
 def _serve_api(host: str, port: int, private: bool, credential_file: Path | None, err_console: Console) -> None:

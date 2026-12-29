@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import {
-  cardTakesPresses,
   openChatJourney,
   pressOnCard,
   recurringTurns,
@@ -31,7 +30,6 @@ try {
   await panel.getByText("Account: fixture-account").waitFor();
   await pressOnCard(panel.getByRole("button", { name: "Review access" }));
   await panel.getByRole("heading", { name: "Review connected read" }).waitFor();
-  await cardTakesPresses(panel);
   await page.evaluate(axe);
   const violations = await panel.evaluate(async (node) => (await window.axe.run(node)).violations.map(({ id }) => id));
   assert.deepEqual(violations, []);
@@ -55,7 +53,6 @@ try {
   assert.match((await card.textContent()) ?? "", /max_per_24h/);
   assert.match((await card.textContent()) ?? "", /topic_cooldown_seconds/);
   assert.doesNotMatch((await card.textContent()) ?? "", /approval_proof/);
-  await cardTakesPresses(schedule);
   await page.evaluate(axe);
   const scheduleViolations = await schedule.evaluate(async (node) =>
     (await window.axe.run(node)).violations.map(({ id }) => id),
@@ -78,7 +75,6 @@ try {
   } else {
     await activity.getByText(/queued; not confirmed shown/).waitFor();
   }
-  await cardTakesPresses(activity);
   await page.evaluate(axe);
   const activityViolations = await activity.evaluate(async (node) =>
     (await window.axe.run(node)).violations.map(({ id }) => id),

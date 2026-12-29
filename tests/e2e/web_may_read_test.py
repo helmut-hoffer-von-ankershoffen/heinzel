@@ -1,5 +1,5 @@
 """A Heinzel asks before it reads its person's work items, in a real browser (ADR 0193): No, This time, asked again,
-Always, a work item it proposes to file, and the Always taken back inside it.
+Always, a work item it proposes to file, and the Always taken back on its page.
 
 The model is scripted and runs inside the served hz, as a plugin's model does; the tracker is the test-only one in
 memory, and one of its titles pretends to speak for the person.

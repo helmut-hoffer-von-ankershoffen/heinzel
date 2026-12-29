@@ -133,11 +133,10 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     # 62 + Browser image (#1294) + Consumer (heinzel-sm) (#1311) + Sonar scan + three more integration cells
     # + two more unit lanes + Plugins in the browser + macOS unit and integration tests + macOS unit tests + web-5
     # + web-6 + the two halves of the web component tests + integration-5
-    # + integration-6 + three more unit lanes + web-7 to web-9 + the second half of the unit level under coverage
-    assert len(value["jobs"]) == 86
+    assert len(value["jobs"]) == 78
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
-    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 12
-    assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 11
+    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 8
+    assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 8
     assert set(candidate.MAC_JOBS) <= {job["name"] for job in value["jobs"]}
 
 
@@ -429,7 +428,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 86
+    assert result["job_count"] == 78
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -667,7 +666,7 @@ def test_candidate_demands_exactly_the_python_3_15_test_cells(event):
     names = {name for name in candidate.expected_jobs(event) if name.startswith("Test (")}
     assert names == {
         f"Test (ubuntu-24.04, Python 3.15, {level})"
-        for level in (*(f"unit-{n}" for n in range(1, 7)), *(f"integration-{n}" for n in range(1, 7)))
+        for level in (*(f"unit-{n}" for n in range(1, 4)), *(f"integration-{n}" for n in range(1, 6)))
     }
     # The Mac's unit, integration and macOS-only tests are one job, its suites two more.
     assert set(candidate.MAC_JOBS) <= set(candidate.expected_jobs(event))
@@ -741,7 +740,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 86
+    assert result["job_count"] == 78
     assert validate(evidence())["reruns"] == []
 
 
@@ -1018,7 +1017,7 @@ def test_a_final_is_never_admitted_on_the_focused_inventory(event):
     with pytest.raises(candidate.CandidateError, match="missing, extra or short-matrix"):
         validate(focused_evidence(event, version="0.9.18"))
     assert "inventory" not in validate(focused_evidence(event, version="0.9.18", jobs="full"))
-    assert len(candidate.expected_jobs(event)) == 86  # the full inventory is unchanged
+    assert len(candidate.expected_jobs(event)) == 78  # the full inventory is unchanged
 
 
 def test_a_focused_candidate_still_binds_its_exact_tree():

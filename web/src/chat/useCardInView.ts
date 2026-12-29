@@ -1,7 +1,7 @@
 // What a Heinzel asks stands below the newest message: when a new card comes, the chat shows it down to its buttons,
 // unless another one is before the person already: then it says how many wait below.
 import { useQuery } from "@tanstack/react-query";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { useDataRights, useWebSearches } from "@/api/queries";
 import { readActions, waits } from "@/chat/HeinzelActions";
 import { useHeinzelJobs } from "@/heinzel/jobs/queries";
@@ -17,17 +17,16 @@ export function useCardInView(
   list: RefObject<HTMLElement | null>,
   end: RefObject<HTMLElement | null>,
   newest: string,
-  listEnd?: RefObject<Pick<AtEnd, "follows" | "reads"> | null>,
+  listEnd?: RefObject<Pick<AtEnd, "follows"> | null>,
 ): { cards: RefObject<HTMLDivElement | null>; below: Below } {
   const cards = useRef<HTMLDivElement>(null);
   const view = useRef<CardInView | null>(null);
   const [below, setBelow] = useState<Below>({ count: 0, more: false });
   const known = useRef<ReadonlySet<string>>(new Set());
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!list.current || !end.current || !cards.current || typeof ResizeObserver === "undefined") return;
     const follows = () => listEnd?.current?.follows() ?? false;
-    const reads = () => listEnd?.current?.reads() ?? false;
-    view.current = cardInView(list.current, end.current, cards.current, follows, setBelow, reads);
+    view.current = cardInView(list.current, end.current, cards.current, follows, setBelow);
     return () => view.current?.stop();
   }, [list, end, listEnd]);
   const asks = useHeinzelJobs(sessionId).data?.asks ?? [];
@@ -40,8 +39,7 @@ export function useCardInView(
     ...(search ? [`search-${search.id}`] : []),
     ...chats.flatMap(({ id, actions }) => (actions ?? []).filter(waits).map((action) => `action-${id}-${action.id}`)),
   ].join(" ");
-  // Before it is painted: a card that stands below the edge first, and jumps up later, meets a finger on its way.
-  useLayoutEffect(() => {
+  useEffect(() => {
     const now = open.split(" ").filter(Boolean);
     const fresh = now.some((digest) => !known.current.has(digest));
     known.current = new Set(now);

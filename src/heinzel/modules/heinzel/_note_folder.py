@@ -7,8 +7,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._note_head",
-    "heinzel.modules.heinzel._okf_head",
     "heinzel.modules.heinzel._this_workspace",
 ]
 
@@ -25,8 +23,6 @@ from pathlib import Path
 from typing import Final
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._note_head import taken_off
-from heinzel.modules.heinzel._okf_head import RESERVED
 from heinzel.modules.heinzel._this_workspace import same_name
 
 TRASH: Final = ".trash"
@@ -100,11 +96,7 @@ class NoteFolder:
                     old.rmdir()
 
     def files(self) -> Iterator[Seen]:
-        """Every file that can be a note (`every`): none that is called as a list."""
-        return (each for each in self.every() if not is_a_list(each.path))
-
-    def every(self) -> Iterator[Seen]:
-        """Every Markdown file below the folder, also those that are called as a list (`is_a_list`).
+        """Every Markdown file below the folder.
 
         Yields:
             Each with its size and when it was changed.
@@ -175,61 +167,6 @@ class NoteFolder:
             raise HeinzelError(msg) from None
         return Seen(path, info.st_mtime_ns, info.st_size)
 
-    def write_list(self, path: str, text: str) -> None:
-        """Write a list hz can make anew at any time: whole, without waiting for the disk. It is no change of a note.
-
-        Raises:
-            HeinzelError: If it can't be written.
-        """
-        target = self.root / path
-        beside = target.with_name(f".{secrets.token_hex(6)}.tmp")
-        try:
-            descriptor = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-            try:
-                with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
-                    handle.write(text)
-                beside.replace(target)
-            finally:
-                beside.unlink(missing_ok=True)
-        except OSError as exc:
-            msg = f"The list of the notes could not be written: {exc.strerror or 'the folder can not be used'}"
-            raise HeinzelError(msg) from None
-
-    def free_for_a_list(self, path: str) -> bool:
-        """Whether a list may stand there: never where a note is called so, in whatever letters."""
-        above, _, name = path.rpartition("/")
-        with contextlib.suppress(FileNotFoundError):
-            alike = [each for each in os.listdir(self.root / above) if each.casefold() == name]  # noqa: PTH208 - names only
-            if alike and name not in alike:
-                return False
-            if alike and (self.root / path).is_symlink():
-                return False
-            return not alike or not taken_off(self.read(path))[0].note
-        return True
-
-    def with_a_number(self, path: str) -> str:
-        """The next free name with a number behind it."""
-        number, stem = 2, path.removesuffix(ENDING)
-        while self.there(to := f"{stem} {number}{ENDING}"):
-            number += 1
-        return to
-
-    def workspaces(self) -> list[str]:
-        """The folders of the workspaces, by name."""
-        with os.scandir(self.root) as entries:
-            return sorted(
-                each.name for each in entries if not each.name.startswith(".") and each.is_dir(follow_symlinks=False)
-            )
-
-    def thrown_away(self) -> list[datetime]:
-        """When each note of this workspace went into the trash, by the names there; none of them is opened."""
-        found = list[datetime]()
-        for path in self.in_trash():
-            if named := _PUT_ASIDE.search(path.rpartition("/")[2]):
-                with contextlib.suppress(ValueError):  # a day there is not
-                    found.append(datetime.strptime(f"{named[1]}+0000", "%Y-%m-%d %H%M%S%z"))
-        return found
-
     def there(self, path: str) -> bool:
         """Whether something has this name already, also in other letters where the disk makes no difference."""
         return os.path.lexists(self.root / path)
@@ -293,26 +230,4 @@ class NoteFolder:
         return gone
 
 
-def is_a_list(path: str) -> bool:
-    """Whether a file is called as a list, so that it is never a note, in whatever folder it is."""
-    return path.rpartition("/")[2] in RESERVED
-
-
-def is_kept_name(title: str) -> bool:
-    """Whether a note can't be called so, for its file would have the name of a list."""
-    return f"{title}{ENDING}".casefold() in RESERVED
-
-
-def free_name(title: str) -> str:
-    """The title, unless a file of this name is a list and never a note.
-
-    Raises:
-        HeinzelError: If it is one of the two names that are kept.
-    """
-    if is_kept_name(title):
-        msg = f"“{title}” is the name of a list in the folder of the notes. Take a title that says what it is about"
-        raise HeinzelError(msg)
-    return title
-
-
-__all__ = ["ENDING", "MOST_BYTES", "RESERVED", "TRASH", "NoteFolder", "Seen", "free_name", "is_a_list", "is_kept_name"]
+__all__ = ["ENDING", "MOST_BYTES", "TRASH", "NoteFolder", "Seen"]

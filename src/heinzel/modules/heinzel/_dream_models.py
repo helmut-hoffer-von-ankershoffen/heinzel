@@ -202,4 +202,4 @@ class DreamNight(BaseModel):
     refused: int = Field(default=0, ge=0, description="Sentences of the AI that hz threw away: nothing bore them out.")
     requests: int = Field(default=0, ge=0, description="How often it asked the AI.")
     cost_usd: float | None = Field(default=None, description="What it cost, on a plan what it is worth; null: unknown.")
-    problem: str = Field(default="", description="Why it broke off, if it did; a later night then looks again.")
+    problem: str = Field(default="", description="Why it broke off, if it did; the next night then looks again.")

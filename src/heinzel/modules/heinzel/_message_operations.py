@@ -6,7 +6,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._done_hidden",
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._job_times",
@@ -23,12 +22,11 @@ from typing import TYPE_CHECKING, Annotated, Final
 from pydantic import Field, JsonValue
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue
-from heinzel.modules.heinzel._done_hidden import hidden
 from heinzel.modules.heinzel._job_operations import HEADS
 from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._job_times import zone_name
 from heinzel.modules.heinzel._message_journal import MessageJournal
-from heinzel.modules.heinzel._message_models import HeinzelMessage, HeinzelMessages
+from heinzel.modules.heinzel._message_models import HeinzelMessages
 from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
@@ -40,11 +38,6 @@ if TYPE_CHECKING:
 MOST: Final = 200
 
 
-def _as_read(message: HeinzelMessage) -> HeinzelMessage:
-    """The message as its person reads it: what a command printed or a sub-Heinzel found shows no key (ADR 0242)."""
-    return message.model_copy(update={"text": hidden(message.text)}) if message.kind == "ended" else message
-
-
 def messages_view(crud: SessionCrud, days: int, session: str | None = None, limit: int = MOST) -> HeinzelMessages:
     """What was written in these days, today included; `session`: only from and to this Heinzel."""
     journal = MessageJournal(crud)
@@ -53,9 +46,7 @@ def messages_view(crud: SessionCrud, days: int, session: str | None = None, limi
     those = facts.since(since) if session is None else facts.about(("", session))
     found = [each for each in those if each.event.ts >= since]
     return HeinzelMessages(
-        messages=[_as_read(journal.message(facts, each)) for each in found[-limit:]],
-        more=len(found) > limit,
-        zone=zone_name(),
+        messages=[journal.message(facts, each) for each in found[-limit:]], more=len(found) > limit, zone=zone_name()
     )
 
 

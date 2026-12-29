@@ -45,7 +45,6 @@ SHARED = [
     "WidgetSnapshotClient",
     "WidgetFencedEnrollment",
     "WidgetEnrollmentTransport",
-    "WidgetRenewal",
     *(f"HeinzelCard{name}" for name in ("", "Reading", "Colours", "Icons", "Store", "Client", "Press", "Picker")),
 ]
 CARD_WIDGET = [f"HeinzelCard{name}" for name in ("Plan", "View", "ViewParts", "ViewChart", "ViewPage", "Widget")]

@@ -136,28 +136,6 @@ def answer_fits(  # noqa: PLR0913, PLR0917 - every part of what is signed
     return _fits(public_key, signature, _answered(connection, door, nonce, status, body))
 
 
-def _tells(connection: str, nonce: str, number: int, *, last: bool, body: bytes) -> bytes:
-    said = (CONTEXT, "tells", connection, nonce, str(number), str(int(last)), hashlib.sha256(body).hexdigest())
-    return "\n".join(said).encode()
-
-
-def seal(key: Signer, connection: str, nonce: str, number: int, body: bytes, *, last: bool) -> bytes:  # noqa: PLR0913 - every part of what is signed
-    """One part of an answer that comes bit by bit: how long it is, whether it is the last, its signature, its text."""
-    head = len(body).to_bytes(4) + bytes([last])
-    return head + key.sign(_tells(connection, nonce, number, last=last, body=body)) + body
-
-
-def seal_fits(  # noqa: PLR0913, PLR0917 - every part of what is signed
-    public_key: str, signature: bytes, connection: str, nonce: str, number: int, body: bytes, *, last: bool
-) -> bool:
-    """Whether the other side said exactly this, at this place of its answer to that request."""
-    return _fits(public_key, b64(signature), _tells(connection, nonce, number, last=last, body=body))
-
-
-SEAL_HEAD: Final = 4 + 1 + 64
-"""The bytes before what a part says: its length, whether it is the last, its signature."""
-
-
 def _connects(connection: str, told: tuple[str, ...]) -> bytes:
     return json.dumps([CONTEXT, "connects", connection, *told], ensure_ascii=True).encode()
 

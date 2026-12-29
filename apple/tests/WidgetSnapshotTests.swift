@@ -41,31 +41,7 @@ private let fixtureEndpoint = "https://example.test"
                                                        generation: credential.generation, install: { true })!
         let rows = [CatalogHeinzel(id: id, name: "Old name", state: "awake")] +
             (0..<59).map { CatalogHeinzel(id: "item-\($0)", name: "Name \($0)", state: "awake") }
-        let asked = try decode { $0.replacingOccurrences(of: "\"asks\":1", with: """
-            "asks":1,"says":"Shall I book it?","said_by":"heinzel","said_at":1794787000.5,"question":true,"wants":"","wrote_at":null
-            """) }
-        precondition(asked.valid(now: now) && asked.roster[0].line == "Shall I book it?" && asked.roster[0].waits(at: now) == true)
-        precondition(asked.roster[0].saidAt == 1_794_787_000.5 && asked.roster[1].line == nil)
-        for (good, bad) in [("Shall I book it?", String(repeating: "x", count: 201)), ("Shall I book it?", "two\\nlines"),
-                            ("\"heinzel\"", "\"stranger\""), ("1794787000.5", "9994787000")] {
-            let broken = try decode { $0.replacingOccurrences(of: "\"asks\":1", with: """
-                "asks":1,"says":"Shall I book it?","said_by":"heinzel","said_at":1794787000.5
-                """).replacingOccurrences(of: good, with: bad) }
-            precondition(!broken.valid(now: now), bad)
-        }
-        let said = #"{"by":"you","words":"Which train?"}"#
-        for (talk, good) in [([said, said, said], true), ([said, said, said, said], false),
-                             ([said.replacingOccurrences(of: "you", with: "stranger")], false),
-                             ([said.replacingOccurrences(of: "train?", with: "\\u0007")], false),
-                             ([said.replacingOccurrences(of: "Which train?", with: "")], false)] {
-            let told = try decode { $0.replacingOccurrences(of: "\"asks\":1", with: "\"asks\":1,\"talk\":[\(talk.joined(separator: ","))]") }
-            precondition(told.valid(now: now) == good && told.roster[0].talk?.count == talk.count, "\(talk)")
-        }
-        let drawn = WidgetHeinzel(id: id, name: "Old name", state: "awake", activity: "idle", asks: 0, lastApproved: nil,
-                                  nextWake: nil, portrait: Data([1]), calm: Data([2]))
-        precondition(valid.roster[0].drawn(like: drawn).portrait == Data([2]), "another state takes the face at rest")
-        precondition(valid.roster[1].drawn(like: drawn).portrait == Data([1]), "the same state keeps its face")
-        precondition(ActivityWidgetData.save(awake: 1, waiting: 0, heinzels: [drawn], entries: rows,
+        precondition(ActivityWidgetData.save(awake: 1, waiting: 0, heinzels: [], entries: rows,
                      workspaceScope: active.scope!, expectedToken: ActivityCatalog.refreshToken(url: url)!,
                      now: now.addingTimeInterval(-600), catalogOverride: catalog))
         let capture = WidgetCredentialCapture(activation: active, credential: credential,
@@ -73,7 +49,6 @@ private let fixtureEndpoint = "https://example.test"
         precondition(ActivityWidgetData.savePartial(valid, capture: capture, now: now, catalogOverride: catalog, clock: { now }))
         let saved = try JSONDecoder().decode(ActivityWidgetData.self, from: catalog.snapshot()!)
         precondition(saved.updatedAt == valid.timestamp && saved.roster.count == 2)
-        precondition(saved.roster[0].portrait == Data([2]) && saved.roster[0].name == "Example" && saved.roster[1].portrait == nil)
         precondition(saved.catalogUpdatedAt == now.addingTimeInterval(-600))
         precondition(saved.observationTime(for: id) == valid.timestamp)
         precondition(saved.observationTime(for: "item-58") == now.addingTimeInterval(-600))

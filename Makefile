@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-plugins-browser test-upgrade e2e-prepare web-pnpm test-browser-deps browser-image browser-image-push browser-image-summary browser-image-pin audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier mac-helpers mac-helpers-shipped icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
+.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-plugins-browser test-upgrade e2e-prepare web-pnpm test-browser-deps browser-image browser-image-push browser-image-summary browser-image-pin audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier mac-helpers icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
 
 # Quiet by default: one line per passing step, the tail of a failing one. VERBOSE=1 streams everything.
 # A step starting with & runs concurrently with the one before it; the first failure cancels the rest.
@@ -281,15 +281,13 @@ test: ## Run unit and integration tests with coverage on adaptive workers (PARAL
 		"coverage-xml=uv run coverage xml -q"
 	@uv run --quiet coverage report --format=total | xargs printf '  coverage %s%%\n'
 
-# CI measures the same suite in four jobs (COVERAGE_PART unit-1, unit-2, integration-1, integration-2) and combines their
-# data; the unit level is cut in two by each file's cost, integration-1 runs lanes 1 and 2 of four, integration-2 lanes 3
-# and 4. COVERAGE_PART=unit is the unit level in one session.
+# CI measures the same suite in three jobs (COVERAGE_PART unit, integration-1, integration-2) and combines their data;
+# integration-1 runs lanes 1 and 2 of the Mac's four, integration-2 lanes 3 and 4.
 COVERAGE_PART ?= unit
-COVERAGE_HALF = $(filter 1 2,$(patsubst integration-%,%,$(COVERAGE_PART)))
-COVERAGE_UNIT_LANE = $(filter 1 2,$(patsubst unit-%,%,$(COVERAGE_PART)))
+COVERAGE_HALF = $(filter 1 2,$(subst integration-,,$(COVERAGE_PART)))
 test-cover: ## One part (COVERAGE_PART) of make test's measured suite, its data left as .coverage.<part> (CI's coverage-tests)
 	$(STEPS) \
-		"tests=uv run coverage erase && uv run coverage run -m pytest -m '($(if $(COVERAGE_HALF),integration,unit)) and not perf' $(if $(COVERAGE_HALF),--integration-half=$(COVERAGE_HALF) )$(if $(COVERAGE_UNIT_LANE),--unit-lane=$(COVERAGE_UNIT_LANE) --unit-shards=2 )-n $(PARALLEL_WORKERS) -q --session-timeout=$(COVERAGE_SESSION_TIMEOUT) --junitxml=reports/junit.xml" \
+		"tests=uv run coverage erase && uv run coverage run -m pytest -m '($(if $(COVERAGE_HALF),integration,unit)) and not perf' $(if $(COVERAGE_HALF),--integration-half=$(COVERAGE_HALF) )-n $(PARALLEL_WORKERS) -q --session-timeout=$(COVERAGE_SESSION_TIMEOUT) --junitxml=reports/junit.xml" \
 		"coverage=uv run coverage combine --quiet && mv .coverage .coverage.$(COVERAGE_PART)"
 
 coverage-combine: ## Combine the parts' .coverage.* files and report them (CI's Coverage job)
@@ -313,21 +311,21 @@ ifeq ($(PARALLEL_HOST_OS),Linux)
 PARALLEL_STEPS := @STEP_TIMEOUT=420 $(patsubst @%,%,$(STEPS))
 endif
 # The integration level is some pytest sessions (--integration-half) of lanes cut by each file's measured cost
-# (tests/integration/lane_costs.toml), each under its own cap: six on Linux, one per job (TEST_LEVELS=integration-1 to
-# integration-6), seven on the Mac, four in one job and three in another. INTEGRATION_SESSIONS picks some of them.
-# The unit level is one session, or lanes cut the same way (tests/unit/lane_costs.toml): six on Linux
-# (TEST_LEVELS=unit-1 to unit-6), four on the Mac (unit-1 to unit-4 with UNIT_SHARDS=4): one beside three integration sessions, three one after another in a job of their own.
-UNIT_LANE := $(filter 1 2 3 4 5 6,$(patsubst unit-%,%,$(TEST_LEVELS)))
-UNIT_SHARDS ?= 6
-INTEGRATION_LANE := $(filter 1 2 3 4 5 6 7,$(patsubst integration-%,%,$(TEST_LEVELS)))
-INTEGRATION_SHARDS ?= $(if $(filter Linux,$(PARALLEL_HOST_OS)),6,7)
-INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),$(wordlist 1,$(INTEGRATION_SHARDS),1 2 3 4 5 6 7))
+# (tests/integration/lane_costs.toml), each under its own cap: five on Linux, one per job (TEST_LEVELS=integration-1 to
+# integration-5), four on the Mac, two in each of two jobs. INTEGRATION_SESSIONS picks some of them.
+# The unit level is one session, or lanes cut the same way (tests/unit/lane_costs.toml): three on Linux
+# (TEST_LEVELS=unit-1 to unit-3), two on the Mac (unit-1 and unit-2 with UNIT_SHARDS=2), a job each.
+UNIT_LANE := $(filter 1 2 3,$(patsubst unit-%,%,$(TEST_LEVELS)))
+UNIT_SHARDS ?= 3
+INTEGRATION_LANE := $(filter 1 2 3 4 5,$(patsubst integration-%,%,$(TEST_LEVELS)))
+INTEGRATION_SHARDS ?= $(if $(filter Linux,$(PARALLEL_HOST_OS)),5,4)
+INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),$(wordlist 1,$(INTEGRATION_SHARDS),1 2 3 4 5))
 # At most this many tests at a time go to a worker. Left alone, pytest-xdist hands out up to an eighth of a lane at once:
 # the 44 slow tests of one file ran on one worker for two minutes while the other three had nothing left to do.
 INTEGRATION_BATCH := 8
 test-parallel: ## Unit and integration tests on adaptive workers (PARALLEL_WORKERS), stopping after 25 failures; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(PARALLEL_STEPS) $(if $(filter-out integration $(INTEGRATION_LANE:%=integration-%),$(TEST_LEVELS)),"tests=uv run pytest -m '($(if $(UNIT_LANE),unit,$(TEST_LEVELS))) and not perf' $(if $(UNIT_LANE),--unit-lane=$(UNIT_LANE) $(if $(filter-out 6,$(UNIT_SHARDS)),--unit-shards=$(UNIT_SHARDS) ))-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxschedchunk=$(INTEGRATION_BATCH) --maxfail=25 -q --session-timeout=420 --durations=20"))
+	$(PARALLEL_STEPS) $(if $(filter-out integration $(INTEGRATION_LANE:%=integration-%),$(TEST_LEVELS)),"tests=uv run pytest -m '($(if $(UNIT_LANE),unit,$(TEST_LEVELS))) and not perf' $(if $(UNIT_LANE),--unit-lane=$(UNIT_LANE) $(if $(filter-out 3,$(UNIT_SHARDS)),--unit-shards=$(UNIT_SHARDS) ))-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxschedchunk=$(INTEGRATION_BATCH) --maxfail=25 -q --session-timeout=420 --durations=20"))
 
 commits: ## Commit messages since BASE, and $$TITLE and $$BRANCH when set: conventional, no confidential terms
 	$(STEPS) \
@@ -353,7 +351,7 @@ test-plugins-browser: ## Browser tests of the standard app's plugins against a c
 
 test-macos-specific: ## Tests that exercise only macOS behaviour (make notifier first); MACOS_ONLY=e2e: only its real launches, after a run of every unit and integration session
 	$(STEPS) $(if $(filter e2e,$(MACOS_ONLY)),,"macos-tests=uv run pytest -m 'macos_specific and not e2e' -n $(PARALLEL_WORKERS) -q -p no:cacheprovider --durations=10 --session-timeout=570") \
-		"macos=uv run pytest -m 'macos_specific and e2e' -q -p no:cacheprovider --durations=10 --session-timeout=$(if $(filter e2e,$(MACOS_ONLY)),210,570)"
+		"macos=uv run pytest -m 'macos_specific and e2e' -q -p no:cacheprovider --durations=10 --session-timeout=570"
 
 test-apple-ci: ## Verify iOS widget source configuration and required Apple fixtures
 	uv run --frozen --no-sync python apple/scripts/widget_configuration.py source
@@ -451,16 +449,15 @@ test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries 
 	fi
 
 # Core E2E lanes keep installed offline lifecycle and supervised cold starts apart from unrelated Git/frontend
-# builds. Every lane keeps the same deadlines, and all but web-7 the same workers; the default still runs every case.
-# 3 tests side by side, but 2 on a Mac with fewer than 6 cores: with 2, a session took as long on a VM with 6 cores as on one with 3.
+# builds. Every lane keeps the same workers and deadlines; the default still runs every case. 3 tests side by side, but 2
+# on a Mac with fewer than 6 cores: with 2, a session took as long on a VM with 6 cores as on one with 3.
 # Browser files use shared helpers. The daemon's own install page runs with the supervised ones: that session has room
 # on macOS (macos_sessions.toml), the web sessions have hardly any left.
 E2E_SUPERVISED := tests/e2e/ui_service_test.py tests/e2e/ui_service_browser_test.py tests/e2e/offline_uninstall_test.py tests/e2e/daemon_install_ui_test.py
 E2E_WEB_CANDIDATES := $(sort $(shell grep -lE 'playwright|_browser_ready|_browser_result|_mounted|connector_bindings_test import|web_build' tests/e2e/*_test.py 2>/dev/null))
 E2E_WEB := $(filter-out $(E2E_SUPERVISED),$(E2E_WEB_CANDIDATES))
 E2E_HOST_OS := $(shell uname -s)
-# web-7 holds hz to half a second: one test at a time, so that no other browser takes the processors while it measures.
-E2E_WORKERS := $(if $(filter web-7,$(SUITE)),1,$(if $(filter Darwin,$(E2E_HOST_OS)),$(shell [ $(CPU_COUNT) -ge 6 ] && echo 3 || echo 2),3))
+E2E_WORKERS := $(if $(filter Darwin,$(E2E_HOST_OS)),$(shell [ $(CPU_COUNT) -ge 6 ] && echo 3 || echo 2),3)
 # Hosted macOS needs 750 s: 1.25 x its measured p95 (tests/fixtures/ci/macos_sessions.toml); Linux keeps 600 s.
 E2E_SESSION_TIMEOUT := $(if $(filter Darwin,$(E2E_HOST_OS)),750,600)
 E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=$(E2E_SESSION_TIMEOUT) --maxfail=25
@@ -469,39 +466,25 @@ E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=$(E2E_
 E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # Keep the mounted app sweep in its existing lane when a supervised journey uses a browser helper.
 # Classifying installed-server journeys first keeps their cold starts apart from unrelated browser builds.
-# The browser lanes, all but web-7, cost the same on Linux, by the measured time of each file, and each leaves a fifth of
-# its session free (tests/fixtures/ci/linux_e2e_files.toml); on macOS each stays at or below 70% of its macOS session budget (macos_e2e_files.toml, from the 0.9.78 candidate's logs);
+# The six browser lanes cost the same on Linux, by the measured time of each file (tests/fixtures/ci/linux_e2e_files.toml),
+# and each stays at or below 70% of its macOS session budget (macos_e2e_files.toml, from the 0.9.78 candidate's logs);
 # tests/unit/ci_e2e_lanes_test.py holds both. web-2 takes every file no other lane names, so a new browser file lands
-# there. A test that a lane names as a node runs there and not with the rest of its file. web-7 has only the tests that
-# time how soon a change is seen in every window: one after another they are too much for one session, so each of its
-# files has its own.
-E2E_WEB_1_FILES := tests/e2e/calendar_event_detail_test.py tests/e2e/web_ui_test.py
-E2E_WEB_3_FILES := tests/e2e/chrome_cookie_import_test.py tests/e2e/doctor_notice_recovery_test.py tests/e2e/footer_panes_mobile_test.py tests/e2e/template_scheduled_test.py tests/e2e/web_chat_add_test.py tests/e2e/web_chat_page_test.py
-E2E_WEB_3_NODES := tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-390] tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
-E2E_WEB_4_FILES := tests/e2e/connector_bindings_test.py tests/e2e/graphic_rows_test.py tests/e2e/page_requests_test.py tests/e2e/web_chat_cards_test.py tests/e2e/web_diagrams_test.py tests/e2e/web_durable_composer_test.py tests/e2e/web_made_kit_test.py tests/e2e/web_may_read_test.py tests/e2e/web_my_profile_test.py
+# there. web_ui_test.py is nearly half of all: web-1 runs it but for the tests that the other lanes name as nodes.
+E2E_WEB_1_FILES := tests/e2e/doctor_notice_recovery_test.py tests/e2e/footer_panes_mobile_test.py tests/e2e/plugin_view_style_test.py tests/e2e/private_skill_mobile_test.py tests/e2e/pull_refresh_test.py tests/e2e/read_set_approval_prototype_test.py tests/e2e/web_slow_hz_test.py tests/e2e/web_ui_test.py
+E2E_WEB_2_NODES := tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines
+E2E_WEB_3_FILES := tests/e2e/chrome_cookie_import_test.py tests/e2e/page_requests_test.py tests/e2e/point_test.py tests/e2e/sw_activation_bound_test.py tests/e2e/template_scheduled_test.py tests/e2e/web_heinzel_page_test.py tests/e2e/web_one_chat_test.py
+E2E_WEB_3_NODES := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
+E2E_WEB_4_FILES := tests/e2e/about_plugins_test.py tests/e2e/activity_share_test.py tests/e2e/chat_only_workshop_test.py tests/e2e/connector_bindings_test.py tests/e2e/daemon_browser_proof_test.py tests/e2e/durable_five_minute_journey_test.py tests/e2e/heinzel_delete_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/web_chat_cards_test.py tests/e2e/web_long_chat_test.py tests/e2e/web_may_read_test.py
 E2E_WEB_4_NODES := tests/e2e/web_ui_test.py::test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts
-E2E_WEB_5_FILES := tests/e2e/activity_share_test.py tests/e2e/audio_visualizer_test.py tests/e2e/auto_update_test.py tests/e2e/chat_only_workshop_test.py tests/e2e/heinzel_delete_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/settings_unlisted_test.py tests/e2e/web_between_chats_test.py tests/e2e/web_heinzel_jobs_test.py tests/e2e/web_places_test.py tests/e2e/web_reads_along_test.py tests/e2e/web_slow_hz_test.py tests/e2e/widget_detail_test.py
-E2E_WEB_6_FILES := tests/e2e/chat_profile_color_test.py tests/e2e/connected_read_test.py tests/e2e/grab_strips_test.py tests/e2e/pull_refresh_test.py tests/e2e/scheduled_connected_test.py tests/e2e/web_chat_time_test.py tests/e2e/web_from_elsewhere_test.py
-E2E_WEB_6_NODES := tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-1280]
-E2E_WEB_7_FILES := tests/e2e/heinzel_news_test.py tests/e2e/look_times_test.py
-E2E_WEB_8_FILES := tests/e2e/activity_doctor_test.py tests/e2e/card_results_test.py tests/e2e/durable_five_minute_journey_test.py tests/e2e/generic_agent_chat_test.py tests/e2e/point_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/source_suggestion_test.py tests/e2e/web_one_chat_test.py
-E2E_WEB_8_NODES := tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-820] tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines
-E2E_WEB_9_FILES := tests/e2e/ai_access_install_ownership_test.py tests/e2e/cards_follow_test.py tests/e2e/daemon_browser_proof_test.py tests/e2e/from_claude_switch_test.py tests/e2e/private_skill_mobile_test.py tests/e2e/web_heinzel_page_test.py tests/e2e/web_long_turn_test.py
+E2E_WEB_5_FILES := tests/e2e/ai_access_install_ownership_test.py tests/e2e/audio_visualizer_test.py tests/e2e/auto_update_test.py tests/e2e/cards_follow_test.py tests/e2e/channel_choice_browser_test.py tests/e2e/chat_profile_color_test.py tests/e2e/graphic_rows_test.py tests/e2e/multi_documents_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/settings_unlisted_test.py tests/e2e/source_suggestion_test.py tests/e2e/view_form_submit_test.py tests/e2e/web_durable_composer_test.py tests/e2e/web_heinzel_jobs_test.py tests/e2e/web_long_turn_test.py tests/e2e/web_made_kit_test.py tests/e2e/widget_detail_test.py
+E2E_WEB_6_FILES := tests/e2e/activity_doctor_test.py tests/e2e/calendar_event_detail_test.py tests/e2e/connected_read_test.py tests/e2e/from_claude_switch_test.py tests/e2e/generic_agent_chat_test.py tests/e2e/grab_strips_test.py tests/e2e/scheduled_connected_test.py tests/e2e/web_chat_add_test.py tests/e2e/web_chat_page_test.py tests/e2e/web_reads_along_test.py
 E2E_WEB_1 := $(filter $(E2E_WEB_1_FILES),$(E2E_WEB))
 E2E_WEB_3 := $(filter $(E2E_WEB_3_FILES),$(E2E_WEB))
 E2E_WEB_4 := $(filter $(E2E_WEB_4_FILES),$(E2E_WEB))
 E2E_WEB_5 := $(filter $(E2E_WEB_5_FILES),$(E2E_WEB))
 E2E_WEB_6 := $(filter $(E2E_WEB_6_FILES),$(E2E_WEB))
-E2E_WEB_7 := $(filter $(E2E_WEB_7_FILES),$(E2E_WEB))
-E2E_WEB_8 := $(filter $(E2E_WEB_8_FILES),$(E2E_WEB))
-E2E_WEB_9 := $(filter $(E2E_WEB_9_FILES),$(E2E_WEB))
-E2E_WEB_2 := $(filter-out $(E2E_WEB_1) $(E2E_WEB_3) $(E2E_WEB_4) $(E2E_WEB_5) $(E2E_WEB_6) $(E2E_WEB_7) $(E2E_WEB_8) $(E2E_WEB_9),$(E2E_WEB))
-# A lane runs its files and its nodes, without the nodes of those files that another lane runs.
-E2E_NODES := $(E2E_WEB_3_NODES) $(E2E_WEB_4_NODES) $(E2E_WEB_6_NODES) $(E2E_WEB_8_NODES)
-E2E_WEB_LANE := $(filter 1 2 3 4 5 6 7 8 9,$(patsubst web-%,%,$(filter web-%,$(SUITE))))
-E2E_LANE_FILES := $(if $(E2E_WEB_LANE),$(E2E_WEB_$(E2E_WEB_LANE)))
-E2E_LANE_SELECT := $(if $(E2E_WEB_LANE), $(E2E_LANE_FILES) $(E2E_WEB_$(E2E_WEB_LANE)_NODES)$(foreach n,$(E2E_NODES),$(if $(filter $(firstword $(subst ::, ,$(n))),$(E2E_LANE_FILES)), --deselect=$(n))))
-E2E_SELECT := $(if $(filter cli,$(SUITE)),$(foreach f,$(E2E_WEB) $(E2E_SUPERVISED), --ignore=$(f)))$(if $(filter supervised,$(SUITE)), $(E2E_SUPERVISED))$(E2E_LANE_SELECT)
+E2E_WEB_2 := $(filter-out $(E2E_WEB_1) $(E2E_WEB_3) $(E2E_WEB_4) $(E2E_WEB_5) $(E2E_WEB_6),$(E2E_WEB))
+E2E_SELECT := $(if $(filter cli,$(SUITE)),$(foreach f,$(E2E_WEB) $(E2E_SUPERVISED), --ignore=$(f)))$(if $(filter supervised,$(SUITE)), $(E2E_SUPERVISED))$(if $(filter web-1,$(SUITE)),$(foreach f,$(E2E_WEB_1), $(f))$(foreach n,$(E2E_WEB_2_NODES) $(E2E_WEB_3_NODES) $(E2E_WEB_4_NODES), --deselect=$(n)))$(if $(filter web-2,$(SUITE)), $(E2E_WEB_2) $(E2E_WEB_2_NODES))$(if $(filter web-3,$(SUITE)), $(E2E_WEB_3) $(E2E_WEB_3_NODES))$(if $(filter web-4,$(SUITE)), $(E2E_WEB_4) $(E2E_WEB_4_NODES))$(if $(filter web-5,$(SUITE)), $(E2E_WEB_5))$(if $(filter web-6,$(SUITE)), $(E2E_WEB_6))
 
 UPGRADE_RECEIPT := reports/acceptance/upgrade.json
 test-upgrade: ## Lane B: the published release updates itself in place to dist's wheel (network, private home; CI job upgrade)
@@ -514,9 +497,9 @@ test-upgrade: ## Lane B: the published release updates itself in place to dist's
 		exit $$status
 
 test-e2e: export STEP_TIMEOUT := $(E2E_STEP_TIMEOUT)
-test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on a small Mac, 1 for web-7); SUITE=cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6, web-7, web-8 or web-9 runs one part
+test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on a small Mac); SUITE=cli, supervised, web-1, web-2, web-3, web-4, web-5 or web-6 runs one part
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(STEPS) $(if $(filter supervised web-1 web-2 web-3 web-4 web-5 web-6 web-7 web-8 web-9,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") $(if $(filter web-7,$(SUITE)),$(foreach f,$(E2E_WEB_7),"e2e-$(patsubst tests/e2e/%_test.py,%,$(f))=$(E2E_PYTEST) $(f) --deselect=tests/e2e/docs_test.py::test_readme_instructions"),"e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions")
+	$(STEPS) $(if $(filter supervised web-1 web-2 web-3 web-4 web-5 web-6,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") "e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions"
 
 e2e-prepare: ## Prepare the locked controller and current build assets before end-to-end procedure deadlines
 	@uv run --quiet --script scripts/build.py sync
@@ -603,9 +586,6 @@ notifier: ## Build Heinzel Notifier, the macOS notifier app the wheel ships (mac
 
 mac-helpers: ## Build hz's small programs for the Mac into the package (macOS 26 SDK)
 	@uv run --quiet --script scripts/mac_helpers.py
-
-mac-helpers-shipped: ## Check that the wheel in dist/ has hz's small Mac programs, built from this source
-	@uv run --quiet --script scripts/mac_helpers.py shipped dist/heinzel-[0-9]*.whl
 
 icons: ## Make every image of Heinzelmännchen from heinzel.svg: the web app's icons, the favicon, the theme's logo (macOS 14+)
 	@uv run --quiet --script scripts/notifier.py icons

@@ -1,5 +1,3 @@
-import { broughtIntoView } from "@/lib/stayAtEnd";
-
 /** The conversation's own scroll area. */
 export const CONVERSATION = "data-conversation";
 const ROOM = 12;
@@ -16,6 +14,4 @@ export function showInChat(part: HTMLElement | null) {
   const below = shown.bottom - room.bottom + ROOM;
   if (above < 0) box.scrollTop += above;
   else if (below > 0) box.scrollTop += Math.min(below, above);
-  else return;
-  broughtIntoView(box);
 }

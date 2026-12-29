@@ -63,7 +63,7 @@ function UseReady({ sessionId, wrong, first }: { sessionId: string; wrong: Wrong
         className="min-h-11"
         disabled={change.isPending}
         onClick={() => {
-          if (own) mine.mutate({ provider: ready.name });
+          if (own) mine.mutate({ provider: ready.name, expectedRevision: level.profile_revision });
           else all.mutate(ready.name);
         }}
       >
@@ -80,17 +80,14 @@ export function WrongAiLine({
   page = null,
   name,
   sessionId,
-  onOwn,
 }: {
   wrong: WrongAi;
   settings: string;
-  /** Where the Heinzel's own AI is chosen, as an address; inside the Heinzel itself `onOwn` leads there. */
+  /** The Heinzel's page, where its own AI is chosen; none on that page itself, where the choice stands below. */
   page?: string | null;
   /** In its chat: who can't answer, and whose AI one press changes. */
   name?: string;
   sessionId?: string;
-  /** Inside the Heinzel: opens the line where its own AI is chosen. */
-  onOwn?: () => void;
 }) {
   const to = wrong.limit ? limitSetting(wrong.limit) : wrong.own ? page : settings;
   const other = sessionId && wrong.ready && !wrong.limit ? sessionId : null;
@@ -124,13 +121,6 @@ export function WrongAiLine({
             </PaneAction>
           </PaneActions>
         )
-      )}
-      {!name && !to && wrong.own && onOwn && (
-        <PaneActions className="mt-0 border-t-0 p-0">
-          <PaneAction icon={Settings} onClick={onOwn}>
-            {t("wrongAi.choose")}
-          </PaneAction>
-        </PaneActions>
       )}
     </div>
   );

@@ -199,12 +199,12 @@ struct HeinzelCardStore: Sendable {
 
     private func remove(_ name: String) { try? FileManager.default.removeItem(at: file(name)) }
 
-    func read<T: Decodable>(_ name: String) -> T? {
+    private func read<T: Decodable>(_ name: String) -> T? {
         guard let data = try? Data(contentsOf: file(name)) else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
-    func write(_ value: some Encodable, _ name: String, secret: Bool) throws {
+    private func write(_ value: some Encodable, _ name: String, secret: Bool) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var root = folder.deletingLastPathComponent()
         var values = URLResourceValues()

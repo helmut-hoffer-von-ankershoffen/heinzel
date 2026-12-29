@@ -1,13 +1,12 @@
 // Meet your first Heinzelmännchen (ADR 0157, canvas boards 17, 17b and 18): a name, the figure with its look
 // editor (click a part, or use the list "Everything you can change"), Surprise me with Undo, and what it is there for.
 // Used by the chat's first start and by the onboarding step 7: one first start, not two.
-
 import { useQueryClient } from "@tanstack/react-query";
 import { Shuffle, Undo2 } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import { Button } from "@/components/ui/button";
-import { heinzelChanged } from "@/heinzel/changed";
 import { MAX_ROLE } from "@/heinzel/jobs/types";
 import { LookFigure, LookParts, type PartId } from "@/heinzel/LookEditor";
 import { MISSIONS } from "@/heinzel/missions";
@@ -60,7 +59,7 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
   };
   /** The list shows it only now: what it is there for is saved, or the person goes on without. */
   const finish = async (sessionId: string) => {
-    await heinzelChanged(client, [sessionId]);
+    await client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     onCreated(sessionId);
   };
   const saveRole = async (sessionId: string): Promise<boolean> => {
@@ -92,7 +91,7 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
     } catch {
       setFailed(true);
       // A lost answer may still have made the Heinzel: the panel opens it as soon as the list shows it.
-      void heinzelChanged(client);
+      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     } finally {
       creating.current = false;
       setBusy(false);
@@ -150,10 +149,7 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
     >
       {/* The chat pane is narrow on every screen: the figure stands beside the choices only where both have room. */}
       <div className="flex flex-col items-center gap-4 @lg:flex-row @lg:items-start">
-        {/* As high as the highest figure (old, with an umbrella), its feet in place: what is below does not move. */}
-        <div className="flex min-h-69 shrink-0 items-end [overflow-anchor:none]">
-          <LookFigure name={shown} look={look} part={part} onPart={setPart} />
-        </div>
+        <LookFigure name={shown} look={look} part={part} onPart={setPart} />
         <div className="flex w-full min-w-0 flex-1 flex-col gap-4">
           <div className="flex flex-col gap-1">
             <label htmlFor={field} className="text-sm font-medium">

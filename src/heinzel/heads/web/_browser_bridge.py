@@ -9,9 +9,8 @@ attached to this service. The handshake passes the same checks as every API
 request (a loopback Host on our port, our own Origin, no cross-site `Sec-Fetch-Site`), and an origin shared for the
 web app (ADR 0084) is not enough here. The first frame must be exactly
 `{"hello": "hz-browser-bridge", "version": 1, "place": "tabs", "nonce": <a random value>}`, and then both sides prove
-that they know the bridge token, which neither sends (`_proven`). The Mac app does the same: for the tabs of agents when
-no desktop app has that place, and without `place` for the cookie import, which has one of its own (`BridgeSlots`,
-ADR 0189). A desktop app from before that sends
+that they know the bridge token, which neither sends (`_proven`). The Mac app, which has a place of its own for the
+cookie import (`BridgeSlots`, ADR 0189), does the same without `place`. A desktop app from before that sends
 `"token": <the bridge token>` instead; `PROVEN` says how long that goes on.
 
 The bridge token is not the session token. The desktop app's main process makes it and registers it over the owner-only
@@ -89,11 +88,6 @@ An app from before this registers its token without the mark and sends it over t
 hz was down can use it. It goes on working until it is quit once after hz's update: it then fetches the app of this hz
 (`hz app refresh`). Remove the old way in the first version after 0.9.99: let `BridgeSlots.register` refuse a token
 without the mark, and `hz ui attach` say that the app must be quit once for the built-in browser."""
-APP_TABS: Final = "app-tabs:"
-"""Before the Mac app's token for the tabs of agents (`hz ui attach --tabs-bridge-token-stdin`), proven like the desktop
-app's. A desktop app that holds the place keeps it (`DESKTOP_RETURNS`)."""
-DESKTOP_RETURNS: Final = 60.0
-"""How long the Mac app leaves the place of a desktop app whose socket ended: that one dials again within 30 seconds."""
 HELLO_SECONDS: Final = 5.0
 ANSWER_SECONDS: Final = 60.0
 """How long one command may take in the desktop; a navigation waits for its page for 15 seconds at most."""
@@ -167,18 +161,13 @@ class BridgeSlot:
         self._connected = 0
         self._lock = threading.Lock()
         self._until = time.monotonic() + waits if self._token is not None else 0.0
-        self._seen = time.monotonic()
-        """When its app was last there; a token handed over at the start counts as there now."""
 
     def current(self) -> str | None:
         """The token a bridge socket must present now; None refuses every one."""
         return self._token
 
-    def register(self, given: str, *, leaves: float = 0.0) -> bool:
-        """Take a valid token from an attaching desktop app; False for a malformed one or another while connected.
-
-        With `leaves` another app's place is left alone for that many seconds after its socket ended.
-        """
+    def register(self, given: str) -> bool:
+        """Take a valid token from an attaching desktop app; False for a malformed one or another while connected."""
         valid = bridge_token(given, self._session)
         if valid is None:
             log_event(audit, "browser.bridge.refused", level=logging.WARNING, reason="malformed")
@@ -186,12 +175,10 @@ class BridgeSlot:
         with self._lock:
             if self._token is not None and hmac.compare_digest(valid.encode(), self._token.encode()):
                 return True
+            refused = self._connected > 0 or time.monotonic() < self._until
             replaced = self._token is not None
-            until = max(self._until, self._seen + leaves) if replaced else 0.0
-            refused = self._connected > 0 or time.monotonic() < until
             if not refused:
                 self._token = valid
-                self._seen = time.monotonic()
         if refused:
             log_event(audit, "browser.bridge.refused", level=logging.WARNING, reason="desktop-connected")
             return False
@@ -222,15 +209,13 @@ class BridgeSlot:
         """Count one admitted desktop as gone."""
         with self._lock:
             self._connected -= 1
-            self._seen = time.monotonic()
 
 
 class BridgeSlots:
-    """Two slots under one address: one for the tabs of agents, and the Mac app's for the cookie import alone.
+    """Two slots under one address: the desktop app's, for tabs, and the Mac app's, for the cookie import alone.
 
-    The place for tabs is the desktop app's or the Mac app's, whoever has it first (`APP_TABS`): neither takes it from
-    the other while that one is there, so agents keep the browser their tabs are in. The import has a place of its own
-    whoever serves the tabs (ADR 0189). A socket's token says which of the two it is.
+    Neither takes the other's place, so agents keep their browser while the Mac app is open (ADR 0189). A socket's
+    token says which of the two it is.
     """
 
     def __init__(self, session_token: str, given: str | None, *, same_port: bool = True) -> None:
@@ -241,32 +226,27 @@ class BridgeSlots:
         would then prove itself to the app through that program. The app's next attach brings a new one.
         """
         tabs, _, cookies = (given or "").partition(" ")
-        self.app = tabs.startswith(APP_TABS)
-        """Whether the Mac app has the place for tabs."""
-        self.proven = self.app or tabs.startswith(PROVEN)
-        """Whether the app that has the place for tabs proves its token."""
+        self.proven = tabs.startswith(PROVEN)
+        """Whether the desktop app proves its token."""
         if not same_port:
             tabs, cookies = "" if self.proven else tabs, ""
-        tabs = tabs.removeprefix(APP_TABS).removeprefix(PROVEN)
+        tabs = tabs.removeprefix(PROVEN)
         self.tabs = BridgeSlot(session_token, tabs or None)
         self.cookies = BridgeSlot(session_token, cookies or None, waits=COMES_BACK)
 
     def current(self) -> str | None:
         """What a restart hands on; an hz from before the second slot takes neither token when there are two."""
         tabs, cookies = self.tabs.current(), self.cookies.current()
-        mark = APP_TABS if self.app else PROVEN if self.proven else ""
-        tabs = f"{mark}{tabs}" if tabs else tabs
+        tabs = f"{PROVEN}{tabs}" if tabs and self.proven else tabs
         return f"{tabs or ''} {cookies}" if cookies else tabs
 
     def register(self, given: str) -> bool:
-        """Take a token for the slot it names: the Mac app's begin with `COOKIES` and `APP_TABS`."""
+        """Take a token for the slot it names: the Mac app's begins with `COOKIES`."""
         if given.startswith(COOKIES):
             return self.cookies.register(given.removeprefix(COOKIES))
-        app = given.startswith(APP_TABS)
-        leaves = DESKTOP_RETURNS if app and not self.app else 0.0
-        taken = self.tabs.register(given.removeprefix(APP_TABS).removeprefix(PROVEN), leaves=leaves)
+        taken = self.tabs.register(given.removeprefix(PROVEN))
         if taken:
-            self.app, self.proven = app, app or given.startswith(PROVEN)
+            self.proven = given.startswith(PROVEN)
         return taken
 
 

@@ -11,10 +11,10 @@ from pydantic import Field
 from heinzel.spec._model import BaseModel
 
 ServerSource = Literal[
-    "desktop", "desktop-extension", "code-user", "code-local", "code-project", "code-plugin", "codex", "hz", "account"
+    "desktop", "desktop-extension", "code-user", "code-local", "code-project", "code-plugin", "codex", "hz"
 ]
 SkillSource = Literal["code-user", "code-project", "code-plugin"]
-Transport = Literal["stdio", "http", "sse", "account", "unknown"]
+Transport = Literal["stdio", "http", "sse", "unknown"]
 Auth = Literal["none", "env", "header", "url", "keychain", "none-or-oauth"]
 Scope = Literal["user", "project", "plugin"]
 
@@ -27,7 +27,6 @@ SCOPES: dict[ServerSource, Scope] = {
     "code-plugin": "plugin",
     "codex": "user",
     "hz": "user",
-    "account": "user",
 }
 """Who put a server there: you, a project's files (a cloned repository can bring one) or an enabled plugin."""
 
@@ -38,8 +37,7 @@ class FoundServer(BaseModel):
     id: str = Field(description="`<source>[:<origin>]:<name>`, stable while the entry keeps its place.")
     name: str = Field(description="The name the entry has in its configuration.")
     source: ServerSource = Field(
-        description="Where it was found: in Claude's settings, in Codex's, on your own list in hz, or in your Claude "
-        "account."
+        description="Where it was found: in Claude's settings, in Codex's, or on your own list in hz."
     )
     origin: str | None = Field(description="The project directory or plugin it belongs to; none for user-wide ones.")
     scope: Scope = Field(
@@ -50,9 +48,7 @@ class FoundServer(BaseModel):
         description="Whether Heinzels may use it once they can: on by default, off after `hz system claude disable` "
         "and for hz itself. Nothing is started or connected to either way (ADR 0146)."
     )
-    transport: Transport = Field(
-        description="How it is reached: a local process (stdio), a URL (http, sse) or your Claude account."
-    )
+    transport: Transport = Field(description="How it is reached: a local process (stdio) or a URL (http, sse).")
     command: str | None = Field(description="The program a stdio server starts, without its path or arguments.")
     arguments: int = Field(description="How many arguments the command takes; their text may hold secrets, so unshown.")
     host: str | None = Field(description="The scheme and host of an http server; never the path, query or user info.")
@@ -134,7 +130,7 @@ class ClaudeScan(BaseModel):
     )
     skills: list[FoundSkill] = Field(description="Skills, by source then name.")
     connectors: int = Field(
-        description="Connectors Claude Code has met in your Claude account; Connectors in Settings lists them."
+        description="claude.ai connectors you have connected: reachable only through Claude Code, so only counted."
     )
     skipped: list[Skipped] = Field(description="Files and directories left alone, each with its reason.")
     next: list[str] = Field(description="What to run next.")

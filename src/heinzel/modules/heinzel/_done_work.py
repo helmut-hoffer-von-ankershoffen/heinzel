@@ -12,7 +12,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._command_words",
     "heinzel.modules.heinzel._done_answers",
     "heinzel.modules.heinzel._done_hidden",
-    "heinzel.modules.heinzel._step_ends",
 ]
 
 from collections import deque
@@ -24,16 +23,13 @@ from typing import TYPE_CHECKING, Final
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _helper_record as helpers
 from heinzel.modules.heinzel._command_kept import opened as open_output
-from heinzel.modules.heinzel._command_words import plain
+from heinzel.modules.heinzel._command_words import lines_of, plain
 from heinzel.modules.heinzel._done_answers import Answers, looks_for, short
 from heinzel.modules.heinzel._done_hidden import HIDDEN, hidden, in_a_key
 from heinzel.modules.heinzel._done_models import LONGEST, DoneWork, DoneWorkOpened, DoneWorks
-from heinzel.modules.heinzel._step_ends import (
-    commands_as as failed_of,  # an hz up to 0.9.99rc93, still in memory, calls it so
-)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from typing import IO
 
     from heinzel.modules.heinzel._command_models import Command, Ended, State
@@ -44,8 +40,6 @@ if TYPE_CHECKING:
 PIECE: Final = 30
 _LINES: Final = 400
 """So many lines of an output are opened at once, the last ones first."""
-_NEWEST: Final = 3
-"""So many are looked at for the one line that says what a command does now."""
 _LONG_LINE: Final = 4_000
 _READ: Final = 8 * _LONG_LINE
 """So many bytes of a line are looked at; what stands behind the letters shown is enough to know a key by."""
@@ -134,7 +128,9 @@ class Works:
     def _newest(self, about: "Command") -> str:
         if self._hands is None:
             return ""
-        return short(newest_line(self._hands.printed(about)))
+        text, _first, _more = lines_of(self._hands.printed(about), 0, 3, 2000)
+        said = [line for line in text.splitlines() if line.strip()]
+        return short(hidden(said[-1])) if said else ""
 
     def _helper(self, helper: "Helper") -> DoneWork:
         return DoneWork(
@@ -165,8 +161,6 @@ class Works:
             clean, task = hidden(text), hidden(helper.task)
             return DoneWorkOpened(
                 id=which,
-                name=hidden(helper.name),
-                running=helper.ended is None,
                 line=task,
                 text=clean[:LONGEST],
                 whole=len(clean) <= LONGEST,
@@ -181,8 +175,6 @@ class Works:
         clean, line = hidden(text), hidden(known.about.command)
         return DoneWorkOpened(
             id=which,
-            name=hidden(known.about.name),
-            running=known.ended is None,
             line=line,
             folder=known.about.folder,
             text=clean,
@@ -193,8 +185,8 @@ class Works:
         )
 
 
-def last_lines(place: Path, until: int = 0, *, most: int = _LINES) -> tuple[str, int]:
-    """At most `most` lines of an output that end before line `until`, or at its end; and the number of the first.
+def last_lines(place: Path, until: int = 0) -> tuple[str, int]:
+    """The lines of an output that end before line `until`, or at its end; and the number of the first of them.
 
     Keys are taken out of each line before anything is cut, also of a key that begins above the first line shown.
     """
@@ -210,18 +202,12 @@ def last_lines(place: Path, until: int = 0, *, most: int = _LINES) -> tuple[str,
                 in_key = in_key if key is None else key
                 kept.append(line)
                 taken += _length(line)
-                while len(kept) > most or (taken > LONGEST and len(kept) > 1):
+                while len(kept) > _LINES or (taken > LONGEST and len(kept) > 1):
                     taken -= _length(kept.popleft())
                     first += 1
     except (OSError, EOFError):
         return "", 1
     return "\n".join(map(_masked, kept)), first
-
-
-def newest_line(place: Path) -> str:
-    """The last line of an output that is not empty, without keys."""
-    text, _first = last_lines(place, most=_NEWEST)
-    return next((line for line in reversed(text.splitlines()) if line.strip()), "")
 
 
 def _lines(file: "IO[bytes]") -> "Iterator[tuple[bytes, bool | None]]":
@@ -256,6 +242,11 @@ def _masked(raw: bytes | None) -> str:
     return line if len(line) <= _LONG_LINE else f"{line[:_LONG_LINE]}…"
 
 
+def failed_of(commands: "Iterable[Known]") -> "list[tuple[Command, bool]]":
+    """Each command, and whether it failed: neither one that is still at work nor one its person stopped did."""
+    return [(each.about, state_of(each.ended) in {"failed", "ended-by-hz", "cut-off"}) for each in commands]
+
+
 def _since(started: datetime) -> float:
     return max(0.0, (datetime.now(UTC) - started) / timedelta(seconds=1))
 
@@ -275,4 +266,4 @@ def _place(before: str) -> tuple[datetime, str] | None:
         raise HeinzelError(msg) from None
 
 
-__all__ = ["PIECE", "Works", "failed_of", "last_lines", "newest_line", "state_of"]
+__all__ = ["PIECE", "Works", "failed_of", "last_lines", "state_of"]

@@ -20,28 +20,23 @@ _OPERATION = "system:modules"
 
 
 def _modules_result(text: str, limit: int) -> str:
-    """Keep complete module identities and advertised lets, disclosing any rows that cannot fit.
-
-    `modules` maps each name to its lets: the words of a row's keys would cost 19 bytes a module.
-    """
+    """Keep complete module identities and advertised lets, disclosing any rows that cannot fit."""
     rows: list[dict[str, JsonValue]] = json.loads(text)
-    modules: dict[str, JsonValue] = {}
+    modules: list[JsonValue] = []
     projection: dict[str, JsonValue] = {
         "modules": modules,
         "total_modules": len(rows),
         "omitted_modules": len(rows),
-        "projection": "Names and advertised lets only.",
+        "projection": "Module names and advertised lets; descriptive and installation metadata omitted.",
         "full_listing": "hz system modules --json",
     }
     # Reserve the envelope with the largest possible omitted count, including JSON and UTF-8 overhead.
     used = len(json.dumps(projection, ensure_ascii=False, separators=(",", ":")).encode())
     for row in rows:
-        name = str(row["qualname"])
-        # The entry's own braces go, and a comma comes before every entry but the first.
-        entry = json.dumps({name: row["lets"]}, ensure_ascii=False, separators=(",", ":"))
-        size = len(entry.encode()) - 2 + bool(modules)
+        entry = {"qualname": row["qualname"], "lets": row["lets"]}
+        size = len(json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode()) + bool(modules)
         if used + size <= limit:
-            modules[name] = row["lets"]
+            modules.append(entry)
             used += size
     projection["omitted_modules"] = len(rows) - len(modules)
     return json.dumps(projection, ensure_ascii=False, separators=(",", ":"))

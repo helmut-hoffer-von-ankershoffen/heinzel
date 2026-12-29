@@ -9,9 +9,8 @@ import pytest
 from rich.console import Console
 
 from heinzel import AgentResult, Config, Settings, TokenUsage, UsageEntry
-from heinzel.modules.ai import _usage, render
+from heinzel.modules.ai import render
 from heinzel.modules.ai._usage import AiSettings, UsageLedger, compact, midnight, report
-from heinzel.services.core import _heinzel_news
 
 pytestmark = pytest.mark.unit
 
@@ -57,18 +56,6 @@ def test_entries_are_appended_private_and_unreadable_lines_skipped(ledger):
     assert len(found) == 2
     assert found[1].access == "gateway"  # the AI access in use, from the kernel's configuration
     assert ledger.path.stat().st_mode & 0o077 == 0
-
-
-def test_what_a_heinzel_used_is_told_once_it_can_be_read(ledger, monkeypatch, settings):
-    """A window with its costs open shows the new ones then, and not at its next look a minute later."""
-    told, tell = [], _usage.tell
-    monkeypatch.setattr(_usage, "tell", lambda *said: told.append((len(ledger.entries()), tell(*said))[0]))
-    ledger.record(entry(1))  # of no Heinzel
-    ledger.record(entry(1, session="hz-pip"))
-    assert told == [2]
-    assert [(word.session, word.parts) for word in _heinzel_news.since(settings.state_dir, 0) or ()] == [
-        ("hz-pip", ("cost",))
-    ]
 
 
 def test_recording_never_raises(settings, tmp_path):
@@ -134,25 +121,6 @@ def test_a_big_ledger_is_pruned_to_recent_lines(ledger, monkeypatch):
     assert kept
     assert all(e.at > NOW - timedelta(days=60) for e in kept)
     assert ledger.path.stat().st_mode & 0o077 == 0
-
-
-def test_half_a_line_cut_inside_a_letter_costs_that_line_and_not_the_report(ledger):
-    ledger.record(entry(1))
-    with ledger.path.open("ab") as file:
-        file.write('{"at": "2026-10-24T17:00:00Z", "heinzel": "J\u00fc'.encode()[:-1])  # hz was ended here
-    assert report(ledger, AiSettings(), "week", "heinzel", now=NOW).week.runs == 1
-    assert len(ledger.entries()) == 1
-    ledger.record(entry(1))  # a line of its own, behind the half one
-    assert len(ledger.entries()) == 2
-
-
-def test_a_line_with_an_unusual_line_break_counts_and_stays_when_the_file_is_cut(ledger):
-    ledger.record(entry(1, model="local\u2028model"))
-    newer = '{"at": "2026-10-24T17:00:00Z", "cause": "a newer one", "note": "one\u2028two"}'
-    with ledger.path.open("a", encoding="utf-8") as file:
-        file.write(f"{newer}\n")
-    assert [each.model for each in ledger.entries()] == ["local\u2028model"]
-    assert ledger._foreign(ledger.path.read_text(encoding="utf-8")) == [newer]
 
 
 def test_nothing_is_recorded_when_no_module_keeps_a_log(make_kernel):

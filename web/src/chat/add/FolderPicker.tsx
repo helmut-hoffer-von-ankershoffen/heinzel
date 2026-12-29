@@ -7,7 +7,6 @@ import { ApiError } from "@/api/client";
 import { keys } from "@/api/keys";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
-import { tellOtherWindows } from "@/heinzel/changed";
 import { LookOrChange } from "@/heinzel/folders/LookOrChange";
 import { t } from "@/i18n";
 import { takeFolder } from "./carry";
@@ -144,7 +143,6 @@ export default function FolderPicker({
               .then(
                 () => {
                   void client.invalidateQueries({ queryKey: keys.heinzel.givenFolders(sessionId) });
-                  tellOtherWindows([sessionId]);
                   onClose();
                 },
                 (reason: unknown) => setFailed(reason instanceof ApiError ? reason.message : t("add.fold.failed")),

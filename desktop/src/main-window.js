@@ -84,9 +84,6 @@ export function createWindowLifecycle() {
           window.hide();
           if (process.platform === "darwin" && dockPolicy({ trayShown: true, windowVisible: false }) === "hide") app.dock?.hide();
         });
-        // The page holds its unload while a press is not saved yet. Once Quit has hidden the windows, that would leave
-        // the app running without one, so the unload goes through.
-        window.webContents.on("will-prevent-unload", (event) => { if (ctx.quitting) event.preventDefault(); });
         window.on("closed", () => {
           void workspaceSession.clearStorageData().catch(() => {});
           void workspaceSession.clearCache().catch(() => {});

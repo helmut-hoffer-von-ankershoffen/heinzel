@@ -11,12 +11,13 @@ from typing import Any, ClassVar
 import pytest
 from rich.console import Console
 
-from heinzel import Config, HeinzelError, Issue, Kernel, Module, ModuleSettings, NothingDue, Settings
+from heinzel import Config, HeinzelError, Issue, Kernel, Module, ModuleSettings, NothingDue
 from heinzel.kernel import CapabilityView, ConfigFile
 from heinzel.modules import suggest
 from heinzel.modules.suggest import FEATURE, SuggestionList, Suggestions, render_list
 from heinzel.modules.system.capability._service import CapabilityService
 from heinzel.modules.system.doctor import doctor
+from heinzel.spec._feature_flags import FEATURES
 from heinzel.testing.heads import operate
 from tests.integration.suggest_test import (  # noqa: F401 - `booted` and `_empty_trackers` are fixtures
     AUTH,
@@ -281,6 +282,7 @@ def test_a_project_that_is_gone_holds_back_no_other_and_is_named(booted, monkeyp
 @pytest.fixture
 def chosen(make_kernel, monkeypatch, tmp_path: Path):
     """A running app over a settings file: `choose(tracker, project)` changes it as a terminal would."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     AcmeTracker.reset()
     OtherTracker.issues = {}
     file = tmp_path / "config.toml"
@@ -435,6 +437,7 @@ def test_it_notices_a_kernel_that_knows_no_tracker_of_its_own(monkeypatch):
 
 
 def test_two_plugins_under_the_chosen_name_get_nothing(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     AcmeTracker.reset()
     twin = Module("twin", "Another plugin with the same adapter name.")
     twin.provides("tracker", modes={"read", "write"}, hosts=["twin.invalid"], name="acme")(AcmeTracker)
@@ -472,5 +475,5 @@ def test_a_plugin_that_wants_a_connector_of_its_own_is_a_finding_of_doctor(make_
     assert [(check.status, "own_adapters" in check.detail) for check in found] == [("degraded", True)]
 
 
-def test_the_switch_says_that_a_tracker_is_chosen_for_it():
-    assert "in the tracker you choose for it" in (Settings.model_fields[FEATURE].description or "")
+def test_the_preview_says_that_a_tracker_is_chosen_for_it():
+    assert "in the tracker you choose for it in `suggest.tracker`" in FEATURES[FEATURE]

@@ -51,12 +51,11 @@ def test_issues_are_the_trackers_not_the_code_hosts():
     assert CAPABILITIES["code-host"].methods == {"merged_pull_requests": "read"}
 
 
-def test_only_calendar_chat_documents_files_mail_and_the_tracker_can_write():
+def test_only_calendar_chat_documents_mail_and_the_tracker_can_write():
     assert {name for name, spec in CAPABILITIES.items() if "write" in spec.modes} == {
         "calendar",
         "chat",
         "documents",
-        "files",
         "local-model",  # writes nothing of a person's: after their press it fetches or removes its own files here
         "mail",
         "tracker",
@@ -112,9 +111,8 @@ def test_chat_meetings_and_calendar_read_in_windows_and_meetings_only_read():
         "cancel_event": "write",
         "respond": "write",
         "set_working_location": "write",
-        "restore_event": "write",
     }
-    assert CAPABILITIES["calendar"].optional == {"set_working_location", "restore_event"}
+    assert CAPABILITIES["calendar"].optional == {"set_working_location"}
     assert CAPABILITIES["chat"].protocol is Chat
     assert CAPABILITIES["meetings"].protocol is Meetings
     calendar = CAPABILITIES["calendar"]
@@ -306,19 +304,11 @@ def test_the_tracker_create_grew_by_fields_and_nothing_else_grew():
     from heinzel.spec._capability_types import grown_keywords
 
     assert grown_keywords(CAPABILITIES["tracker"], "create") == {"fields"}
-    calendar = CAPABILITIES["calendar"]  # ADR 0248: series and whole days came later
-    assert {
-        method: grown_keywords(calendar, method) for method in calendar.methods if grown_keywords(calendar, method)
-    } == {
-        "create_event": {"repeat"},
-        "update_event": {"series", "all_day", "notes_end"},
-        "cancel_event": {"series"},
-    }
     assert all(
         grown_keywords(capability, method) == frozenset()
         for capability in CAPABILITIES.values()
         for method in capability.methods
-        if capability.name != "calendar" and (capability.name, method) != ("tracker", "create")
+        if (capability.name, method) != ("tracker", "create")
     )
 
 

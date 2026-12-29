@@ -26,8 +26,6 @@ type Props<T extends string> = {
   readonly busy?: T | null;
   /** A cancellation choice that remains actionable while a request is pending. */
   readonly allowWhileBusy?: T;
-  /** Each segment as wide as its words need, not all alike: for many of them in a narrow place. */
-  readonly byWords?: boolean;
 };
 
 export function SegmentedControl<T extends string>({
@@ -39,7 +37,6 @@ export function SegmentedControl<T extends string>({
   selectOnArrow = false,
   busy = null,
   allowWhileBusy,
-  byWords = false,
 }: Props<T>) {
   const legendId = useId();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -105,8 +102,7 @@ export function SegmentedControl<T extends string>({
                 onSelect(segment.value);
               }}
               className={cn(
-                "flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-1 text-xs",
-                byWords ? "flex-auto" : "flex-1",
+                "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 text-xs",
                 "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 checked
                   ? "bg-primary font-medium text-primary-foreground"

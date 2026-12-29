@@ -31,8 +31,7 @@ ANSWER: Final = (
     'tool available", and that never means it is missing, for hz has every one of them. You name it, hz carries it '
     "out, and its result comes to you as the next object:\n"
     'StructuredOutput(kind="tool", name="the action\'s exact name", arguments={what fits it})\n'
-    "For several actions that do not wait for each other, call it once for each at the same time. A sentence the "
-    "person shall read before an action goes beside it, into text.\n"
+    "For several actions that do not wait for each other, call it once for each at the same time.\n"
 )
 TEXT: Final = 'If no action is needed, your response is:\nStructuredOutput(kind="text", text="your response")\n'
 NO_TEXT: Final = (

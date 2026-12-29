@@ -83,7 +83,6 @@ tests/unit/heads/apple_page_activity_test.py
 tests/unit/heads/apple_push_profiles_test.py
 tests/unit/heads/apple_soundscape_widget_test.py
 tests/unit/heads/apple_status_palette_test.py
-tests/unit/heads/apple_where_i_am_test.py
 tests/unit/heads/apple_widget_chat_route_test.py
 tests/unit/heads/apple_widget_configuration_test.py
 tests/unit/heads/apple_workspace_menu_status_test.py

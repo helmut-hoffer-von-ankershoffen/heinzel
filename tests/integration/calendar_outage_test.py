@@ -14,6 +14,7 @@ from heinzel.heads.web import _meeting_hold
 from heinzel.kernel._calendar_reminders import cycle
 from heinzel.modules import org
 from heinzel.modules.org import _meetings_cache, _reminder_reads
+from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._service import _calendar_keys
 from heinzel.testing import scaled
@@ -26,14 +27,14 @@ pytestmark = pytest.mark.integration
 @pytest.fixture(params=["countdown", "reminders"])
 def outage(request, make_kernel, monkeypatch, settings) -> tuple[World, NotifyService]:
     """The next meeting's calendar fails since minute -40; asked with the countdown on, or the reminders alone."""
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     world = World(make_kernel, monkeypatch, calendars=("work", "team"))
     chosen = NotifySettings(calendar=True, native=False, working_hours=False)
     service = NotifyService(settings, chosen, {}, clock=lambda: world.now)
     service.calendar_valid = lambda now: _calendar_keys(world.kernel, now)
     world.kernel.bind(Notifications, service)
     if request.param == "reminders":
-        monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "false")
+        monkeypatch.setenv("HZ_FEATURES", "")
     for name in ("FRESH", "STALE_LIMIT"):
         monkeypatch.setattr(_meetings_cache, name, 0.0)
     for module in (org, _reminder_reads):
@@ -83,7 +84,7 @@ def test_a_restart_waits_for_a_meeting_that_only_an_old_read_knows(
     make_kernel, monkeypatch, hours: int, held: bool
 ) -> None:
     """The updater asks the countdown itself, so it goes by the same twelve hours as the reminders."""
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     monkeypatch.setattr(_reminder_reads, "online", lambda: True)
     world = World(make_kernel, monkeypatch, calendars=("work", "team"))
     clock = SimpleNamespace(now=lambda: world.now, monotonic=time.monotonic)
@@ -102,7 +103,7 @@ def test_a_restart_waits_for_a_meeting_that_only_an_old_read_knows(
 @pytest.fixture
 def old(make_kernel, monkeypatch) -> Callable[..., tuple[dict, list[str], str]]:
     """The countdown at minute -5, and what an iPhone is told until +1, once the calendar of the `old-` ones fails."""
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     monkeypatch.setattr(_reminder_reads, "online", lambda: False)  # also without any network
     for name in ("FRESH", "STALE_LIMIT"):
         monkeypatch.setattr(_meetings_cache, name, 0.0)

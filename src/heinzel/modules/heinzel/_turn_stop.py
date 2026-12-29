@@ -138,9 +138,9 @@ class TurnWork:
     def __init__(
         self, ends: Callable[[], bool] = lambda: False, tell: Callable[[int, str, bool], None] | None = None
     ) -> None:
-        """`ends` says that the process which runs the turn is about to end; `tell` hears of each step twice."""
+        """`ends` says that the process which runs the turn is about to end; `tell` hears of every step that begins."""
         self._ends, self._tell_step = ends, tell
-        self._lock, self._telling = threading.Lock(), threading.Lock()
+        self._lock = threading.Lock()
         self._open: dict[int, tuple[str, bool]] = {}
         self._next = 0
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -179,15 +179,6 @@ class TurnWork:
             with contextlib.suppress(RuntimeError):  # the turn is over and its loop closed: nobody waits
                 loop.call_soon_threadsafe(news.set)
 
-    def _tell_where(self) -> None:
-        """Tell which step it is at: the newest that runs, for several can run at once; without a name it is at none."""
-        if self._tell_step is None:
-            return
-        with self._telling:  # what is told last is how it stands, whichever of two steps ended first
-            with self._lock:
-                step, (name, writes) = next(reversed(self._open.items()), (self._next, ("", False)))
-            self._tell_step(step, name, writes)
-
     @contextlib.contextmanager
     def step(self, name: str, *, writes: bool) -> Generator[Callable[[], bool] | None]:
         """One tool call, by its activity name. None when the turn is ending and the call must not begin.
@@ -205,7 +196,8 @@ class TurnWork:
         if call is None:
             yield None
             return
-        self._tell_where()
+        if self._tell_step is not None:
+            self._tell_step(call, name, writes)
         now = WORK.set(self)
         try:
             yield lambda: writes or not self.closed
@@ -214,7 +206,6 @@ class TurnWork:
                 WORK.reset(now)
             with self._lock:
                 self._open.pop(call, None)
-            self._tell_where()
             self._tell()
 
     def writing(self) -> list[str]:

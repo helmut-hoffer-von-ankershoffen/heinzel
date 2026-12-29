@@ -164,12 +164,15 @@ class MainCalendarOnly:
         return []
 
 
-def test_a_connector_that_cannot_list_calendars_says_what_is_read_and_what_may_help(choice):
+def test_a_connector_that_cannot_list_calendars_is_named_with_the_update_not_a_bare_unavailable(choice):
     # k5azd: the panel said only "Calendar choices unavailable." while just the main calendar was read.
     week = read_week(MainCalendarOnly(), Bindings(), NOW, 0, choice=choice)
     assert [e.title for e in week.events] == ["Test Meeting 1"]
     assert week.calendars is None
-    assert week.sources_note == "Only your main calendar is read so far. An update may bring the others."
+    assert week.sources_note is not None
+    assert "google calendar connector" in week.sources_note
+    assert "only its main calendar" in week.sources_note
+    assert week.sources_note.endswith("hz system update")
     listed = read_week(TwoCalendars(), Bindings(), NOW, 0, choice=choice)
     assert listed.sources_note is None
 

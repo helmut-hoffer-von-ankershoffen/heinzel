@@ -13,6 +13,7 @@ export const outside = {
   "outside.yes": "Yes, it may",
   "outside.no": "No",
   "outside.wanted": "“{agent}”, a program outside, asked for this.",
+  "outside.done": "Done. The agent gets the answer when it looks next.",
   "outside.title": "Agents that work with your Heinzels",
   "outside.about":
     "They find a Heinzel, give it a task and ask how far it is. What it would change or send still waits for your own press.",

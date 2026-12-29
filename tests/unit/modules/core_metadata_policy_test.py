@@ -78,7 +78,7 @@ def test_large_installed_module_catalog_stays_discoverable_within_chat_budget(
             assert result["total_modules"] == len(ordinary)
             assert len(result["modules"]) + result["omitted_modules"] == len(ordinary)
             assert result["full_listing"] == "hz system modules --json"
-            actual = result["modules"]
+            actual = {row["qualname"]: row["lets"] for row in result["modules"]}
             assert actual.items() <= {row["qualname"]: row["lets"] for row in ordinary}.items()
             if count == 12:
                 assert result["omitted_modules"] == 0
@@ -137,8 +137,9 @@ def test_real_core_review_and_locked_invocation_deny_other_tools(make_kernel, tm
             assert result == expected
             assert len(result.encode()) <= _MAX_RESULT
             listed = json.loads(result)
-            names = [item["qualname"] for item in listed] if isinstance(listed, list) else list(listed["modules"])
-            assert "system" in names
+            assert any(
+                item["qualname"] == "system" for item in (listed if isinstance(listed, list) else listed["modules"])
+            )
             with pytest.raises(HeinzelError):
                 catalog.invoke(grant, "system:modules", {"account": "x"}, turn_writer=writer)
             with pytest.raises(HeinzelError):

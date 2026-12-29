@@ -50,43 +50,30 @@ from heinzel.modules.heinzel._artifact_operations import register_artifact_opera
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._between_operations import register_between_operations
 from heinzel.modules.heinzel._calendar_heinzel import ChosenCalendarHeinzel
-from heinzel.modules.heinzel._calendar_operations import register_calendar_operations
 from heinzel.modules.heinzel._change_operations import register_change_operations
-from heinzel.modules.heinzel._chat_time_operations import register_chat_time_operations
 from heinzel.modules.heinzel._code_send import register_code_operations
 from heinzel.modules.heinzel._coming import register_coming_operations
 from heinzel.modules.heinzel._command_operations import register_command_operations
 from heinzel.modules.heinzel._crew_net_operations import register_crew_net_operations
 from heinzel.modules.heinzel._data_operations import register_data_operations
 from heinzel.modules.heinzel._done_operations import register_done_operations
-from heinzel.modules.heinzel._dream_operations import register_dream_operations, register_dreaming
-from heinzel.modules.heinzel._file_operations import register_file_operations
-from heinzel.modules.heinzel._goes_by_operations import register_goes_by_operations
-from heinzel.modules.heinzel._hands_together import register_together_operation
-from heinzel.modules.heinzel._hearing_operations import register_hearing_operations
+from heinzel.modules.heinzel._dream_operations import register_dream_operations
 from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion, register_deletion
 from heinzel.modules.heinzel._inside_operations import register_inside_operations
-from heinzel.modules.heinzel._job_model_operations import register_job_model_operations
 from heinzel.modules.heinzel._job_operations import register_job_operations
 from heinzel.modules.heinzel._job_yes import JobYes
-from heinzel.modules.heinzel._last_words import register_last_words
 from heinzel.modules.heinzel._made_files import register_made_operations
 from heinzel.modules.heinzel._measure import Measurements, Sent
 from heinzel.modules.heinzel._message_operations import register_message_operations
 from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
-from heinzel.modules.heinzel._move_operations import register_move_operations
 from heinzel.modules.heinzel._native_operations import register_native_operations
 from heinzel.modules.heinzel._native_preview import register_native_preview
-from heinzel.modules.heinzel._news_operations import register_news_operations
 from heinzel.modules.heinzel._note_operations import register_note_changes, register_note_operations
-from heinzel.modules.heinzel._okf_operations import register_bundle_operations
 from heinzel.modules.heinzel._outside_operations import register_outside_operations
 from heinzel.modules.heinzel._own_operations import register_own_operations
-from heinzel.modules.heinzel._picture_operations import register_picture_operations
 from heinzel.modules.heinzel._place_operations import register_place_operations
 from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
 from heinzel.modules.heinzel._point_list import register_point_operations
-from heinzel.modules.heinzel._profile_operations import register_profile_operations
 from heinzel.modules.heinzel._promises import ContractPromises
 from heinzel.modules.heinzel._results import (
     CheckReport,
@@ -101,8 +88,6 @@ from heinzel.modules.heinzel._results import (
     PruneReport,
     RunResult,
 )
-from heinzel.modules.heinzel._rule_operations import register_rule_operations
-from heinzel.modules.heinzel._rule_tasks import HeinzelTriggerTasks
 from heinzel.modules.heinzel._search_operations import register_search_operations
 from heinzel.modules.heinzel._sense_operations import register_sense_operations
 from heinzel.modules.heinzel._service import HeinzelService
@@ -110,17 +95,14 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_operations import register_session_operations
 from heinzel.modules.heinzel._skill_operations import register_skill_operations
 from heinzel.modules.heinzel._skill_shared import SharedSkills
-from heinzel.modules.heinzel._takeover_operations import register_takeover_operations
 from heinzel.modules.heinzel._talk_operations import register_talk_operations
 from heinzel.modules.heinzel._thing_operations import register_folder_operations, register_thing_operations
 from heinzel.modules.heinzel._todo_operations import register_todo_operations
 from heinzel.modules.heinzel._topic_operations import register_topic_operations
 from heinzel.modules.heinzel._turn_ahead import is_in_the_app, load_ahead
-from heinzel.modules.heinzel._turns_operations import register_turns_operations
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._run_changes import RunYes
 from heinzel.spec._skill_declarations import SkillFolders
-from heinzel.spec._trigger_tasks import TriggerTasks
 
 
 def render_check(report: CheckReport) -> RenderableType:
@@ -234,17 +216,11 @@ module.service(TeamPromises, ContractPromises)
 module.service(CalendarHeinzel, ChosenCalendarHeinzel)
 module.service(RunYes, JobYes)
 module.service(SkillFolders, SharedSkills)
-module.service(TriggerTasks, HeinzelTriggerTasks)
 register_session_operations(module)
-register_news_operations(module)
 register_data_operations(module)
 register_job_operations(module)
 register_change_operations(module)
-register_calendar_operations(module)
-register_file_operations(module)
-register_together_operation(module)
 register_own_operations(module)
-register_rule_operations(module)
 register_coming_operations(module)
 register_alert_operations(module)
 register_artifact_operations(module)
@@ -252,21 +228,14 @@ register_native_operations(module)
 register_native_preview(module)
 register_todo_operations(module)
 register_talk_operations(module)
-register_job_model_operations(module)
 register_thing_operations(module)
-register_hearing_operations(module)
-register_picture_operations(module)
 register_message_operations(module)
 register_outside_operations(module)
-register_takeover_operations(module)
 register_topic_operations(module)
 register_crew_net_operations(module)
 register_inside_operations(module)
-register_chat_time_operations(module)
 register_note_operations(module)
 register_note_changes(module)
-register_profile_operations(module)
-register_bundle_operations(module)
 register_skill_operations(module)
 register_deletion(module)
 register_folder_operations(module)
@@ -279,12 +248,7 @@ register_done_operations(module)
 register_place_operations(module)
 register_search_operations(module)
 register_between_operations(module)
-register_move_operations(module)
 register_dream_operations(module)
-register_dreaming()
-register_turns_operations(module)
-register_last_words(module)
-register_goes_by_operations(module)
 
 
 @module.operation(name="calendar-heinzel-choose", private=True, read_only=False, heads={"cli", "web"}, agents="never")

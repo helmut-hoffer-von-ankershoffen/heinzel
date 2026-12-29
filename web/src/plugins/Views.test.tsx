@@ -215,16 +215,6 @@ describe("a view whose data stops answering", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("says with its read which device asks, so that the weather is for where its person is", async () => {
-    answer = () => Response.json({ count: 3 });
-    show();
-    expect(await screen.findByText("Tasks: 3")).toBeInTheDocument();
-    const asked = vi.mocked(fetch).mock.calls.map(([request]) => request as Request);
-    const read = asked.find((request) => new URL(request.url).pathname === "/api/example/tasks");
-    expect(read?.headers.get("X-Heinzel-Device")).toBeTruthy();
-    expect(read?.headers.get("X-Heinzel-Clock")).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
-  });
-
   it("shows no old data once the server refuses this browser", async () => {
     answer = () => Response.json({ count: 3 });
     const refresh = show();

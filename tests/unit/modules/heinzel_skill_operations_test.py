@@ -6,10 +6,6 @@ import pytest
 from heinzel import CallIdentity, CurrentUser, HeinzelError, Skills
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel._crew import Crew
-from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._skill_away import why_away
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.testing.transports import McpHarness
 
@@ -65,48 +61,6 @@ def test_put_away_back_and_gone_for_good(through):
     assert through("skill-bring-back", name="water-the-plants").state == "on"
     through("skill-retire", name="water-the-plants")
     assert through("skill-drop", name="water-the-plants").skills == []
-
-
-@pytest.fixture
-def its_job(kernel, through):
-    """A job of a Heinzel that goes by a skill."""
-    _new(through)
-    crud = kernel.resolve(SessionCrud)
-    with kernel.resolve(CurrentUser).local("web-session"):
-        session = crud.new_chat("create-helga", "Helga", initial_message="Hello").session_id
-
-    def save(**more):
-        said = {"session_id": session, "job_id": "plants", "title": "Plants", "task": "See to them.", "at": ["07:00"]}
-        return through("save-job", **said | {"skill": "water-the-plants"} | more).jobs[0].job
-
-    save()
-    return session, save
-
-
-@pytest.mark.parametrize("away", ["in the trash", "switched off"])
-def test_a_job_whose_skill_is_away_can_still_be_changed(kernel, through, its_job, away):
-    """Every press on the job sends its skill along, and was refused for the skill nobody spoke of."""
-    session, save = its_job
-    if away == "in the trash":
-        through("skill-retire", name="water-the-plants")
-    else:
-        through("skill-switch", name="water-the-plants", heinzel=session, on=False)
-    now = save(at=["09:30"])
-    assert (now.when.times, now.skill) == (["09:30"], "water-the-plants")
-    with kernel.resolve(CurrentUser).local("web-session"):
-        crew = Crew(JobJournal(kernel.resolve(SessionCrud)), session, hears_all=True, kernel=kernel)
-        [job] = crew.whole(crew.others.one(session)).said["jobs"]
-        assert why_away(kernel, session, "water-the-plants").startswith(away)
-    assert job["skill_is"].startswith(away)
-    with pytest.raises(HeinzelError, match="There is no skill “sing”"):
-        save(skill="sing")
-    assert save(skill="").skill is None
-
-
-def test_nothing_is_said_of_a_skill_that_is_there(kernel, its_job):
-    session, _ = its_job
-    with kernel.resolve(CurrentUser).local("web-session"):
-        assert why_away(kernel, session, "water-the-plants") == ""
 
 
 def test_one_of_claudes_is_shown_before_it_comes_in(through, tmp_path):

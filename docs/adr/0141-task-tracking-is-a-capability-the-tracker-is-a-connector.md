@@ -68,10 +68,6 @@ tracker be the system of record, and gives every head and every agent the same b
   without writing the adapter down is taken up by the chosen adapter only if that has an issue at the same address; a
   key alone may be a stranger's. The adapter is asked for it once a day for two weeks, in a question of its own. Send
   from the app names the adapter and the project the page showed, and is refused if they are others by then.
-- "Suggest a change" is there for everybody (owner, 28 December 2026); the setting `hz.point_at_it` switches it off
-  (ADR 0115). While no tracker is chosen, the first press asks who gets the suggestions and offers the trackers that take
-  new issues. None is chosen beforehand, and the one the person's work is in says so. Where none is installed it says
-  that and leads to the plugins; `doctor` reports no missing tracker.
 
 ### Consequences
 

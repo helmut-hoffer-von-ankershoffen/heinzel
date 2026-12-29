@@ -1,16 +1,15 @@
 """Durable personal identity, appearance and inbox acceptance shared by every protected head."""
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._activity",
     "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._message_page",
     "heinzel.modules.heinzel._model_names",
-    "heinzel.modules.heinzel._move_marks",
+    "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._never_answered",
-    "heinzel.modules.heinzel._one_row",
     "heinzel.modules.heinzel._profile_changed",
-    "heinzel.modules.heinzel._profile_parts",
-    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
     "heinzel.modules.heinzel._session_protocol",
@@ -40,24 +39,25 @@ from heinzel.kernel._approval import (
     arguments_hash,
     consume_approval,
 )
-from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader, for_who_asks, sent_by
+from heinzel.modules.heinzel._activity import activity, activity_facts, run_counts
+from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader, sent_by
+from heinzel.modules.heinzel._job_records import open_asks
 from heinzel.modules.heinzel._key_limit import costs_so_far
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._message_page import (
-    Around,
+    INVALID_CURSOR,
+    EarlierCursor,
+    LaterCursor,
     SearchJumpCursor,
+    decoded,
     encoded,
-    message_around,
-    position,
+    message_page,
 )
 from heinzel.modules.heinzel._model_names import with_run
-from heinzel.modules.heinzel._move_marks import last_word, not_elsewhere, why_silent
-from heinzel.modules.heinzel._never_answered import left_messages, marked, waiting_head
-from heinzel.modules.heinzel._one_row import summary_of
+from heinzel.modules.heinzel._mood_journal import mood_in
+from heinzel.modules.heinzel._never_answered import answerable, left_messages, marked, waiting_head
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._profile_changed import require_newest
-from heinzel.modules.heinzel._profile_parts import put_on
-from heinzel.modules.heinzel._rewind import REWOUND, page_still_said, rewound_talk, said_still
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
     CHECK_IN_CONTRACT,
@@ -87,6 +87,7 @@ from heinzel.modules.heinzel._session_models import (
     SessionList,
     SessionMessage,
     SessionSnapshot,
+    SessionSummary,
     SkillDraft,
     SkillDraftPage,
     SkillDraftReference,
@@ -101,6 +102,7 @@ from heinzel.modules.heinzel._unanswered import require_somebody_answers
 from heinzel.spec._model import BaseModel
 
 _VISIBLE_KINDS = {"message.accepted", "message.replied", "agent.schedule-failed", "draft.workflow-message"}
+_LIFECYCLE_KINDS = {"heinzel.retired", "heinzel.restored"}
 _ORIGIN = TypeAdapter(MessageOrigin)
 _REQUEST = TypeAdapter(RequestId)
 _SESSION_ID = TypeAdapter(SessionId)
@@ -325,7 +327,8 @@ class _CheckInCheckpoint(BaseModel):
 
 def is_retired(events: list[SessionEvent]) -> bool:
     """Whether the latest retire or restore in this control journal retired the Heinzel (ADR 0049 §7)."""
-    return (last := last_word(events)) is not None and last.kind == "heinzel.retired"
+    last = next((event for event in reversed(events) if event.kind in _LIFECYCLE_KINDS), None)
+    return last is not None and last.kind == "heinzel.retired"
 
 
 def retired_after(events: list[SessionEvent], seq: int) -> bool:
@@ -446,14 +449,13 @@ class SessionCrud(ApprovalIssuer):
         self,
         session_id: str,
         request_id: str,
-        expected_revision: int | None,
+        expected_revision: int,
         *,
         name: str | None = None,
         appearance: HeinzelAppearance | None = None,
         level: LevelChange | None = None,
-        parts: list[str] | None = None,
     ) -> SessionSnapshot:
-        """Replace explicit personal fields against the version the user saw, or only `parts` of them on what stands.
+        """Replace explicit personal fields against the exact version the user saw, including default inheritance.
 
         Raises:
             HeinzelError: If a replay changes its payload or the displayed revision is stale.
@@ -470,8 +472,6 @@ class SessionCrud(ApprovalIssuer):
         if level is not None:  # only then, so an older retry's request hash is unchanged
             # The change as asked, not the merged result, so an exact retry replays after later changes.
             request["level"] = level.model_dump(mode="json")
-        if parts is not None:
-            request["parts"] = [*parts]
         digest = _digest(request)
         with self.repository.control_writer(session_id) as writer:
             events = self.repository.control_read(session_id).events
@@ -482,10 +482,13 @@ class SessionCrud(ApprovalIssuer):
                     raise HeinzelError(msg)
             else:
                 current, revision = self._profile(session_id, events)
-                if parts is None and (expected_revision is not None or level is None):
-                    what = "saving your appearance" if level is None else "setting its level"
-                    require_newest(expected_revision, revision, before=what)
-                profile = put_on(current, name, appearance, level, parts)
+                what = "saving your appearance" if level is None else "setting its level"
+                require_newest(expected_revision, revision, before=what)
+                profile = PersonalProfile(
+                    name=current.name if name is None else name,
+                    appearance=current.appearance if appearance is None else appearance,
+                    intelligence=current.intelligence if level is None else level.applied(current.intelligence),
+                )
                 body = immutable_body(writer, "profile", profile.model_dump(mode="json"), control=True)
                 writer.append(
                     "profile.updated",
@@ -510,13 +513,13 @@ class SessionCrud(ApprovalIssuer):
         key = f"lifecycle-{request_id}"
         with self.repository.control_writer(session_id) as writer:
             events = self.repository.control_read(session_id).events
-            if (prior := next((item for item in events if item.key == key), None)) is not None:
+            prior = next((item for item in events if item.key == key), None)
+            if prior is not None:
                 if prior.kind != kind:
                     msg = "This request already identifies a different retire or restore"
                     raise HeinzelError(msg)
             else:
                 self._profile(session_id, events)
-                not_elsewhere(events)
                 if is_retired(events) != retired:
                     writer.append(kind, key=key, data={"owner": self.repository.principal_id, "origin": origin})
         return self.snapshot(session_id)
@@ -539,7 +542,7 @@ class SessionCrud(ApprovalIssuer):
         request = MessageRequest.model_validate_json(request.model_dump_json())
         with self.repository.control_writer(session_id) as writer:
             events = self.repository.control_read(session_id).events
-            if any(e.seq > question and e.kind in {"message.accepted", "message.replied", REWOUND} for e in events):
+            if any(e.seq > question and e.kind in {"message.accepted", "message.replied"} for e in events):
                 return None
             return self.accept_within(session_id, request, writer)
 
@@ -552,7 +555,8 @@ class SessionCrud(ApprovalIssuer):
         digest = _digest(request.model_dump(mode="json"))
         events = self.repository.control_read(session_id).events
         if is_retired(events) and not any(event.key == f"message-{request.request_id}" for event in events):
-            raise HeinzelError(why_silent(events))
+            msg = "This Heinzel is retired; restore it to chat with it again"
+            raise HeinzelError(msg)
         created = next((event for event in events if event.kind == "profile.updated" and event.key == "created"), None)
         if created is not None and "initial_request_id" in created.data:
             first_id = created.data["initial_request_id"]
@@ -573,7 +577,7 @@ class SessionCrud(ApprovalIssuer):
             origin = _ORIGIN.validate_python(self.repository.authentication, strict=True)
             require_somebody_answers(origin)
             along = ThingJournal(self, session_id).to_send(request.attachment_ids, request.pointed) | request.steers()
-            along |= {"message_id": request.request_id, "request_hash": digest, "origin": origin, **sent_by(self)}
+            along |= {"message_id": request.request_id, "request_hash": digest, "origin": origin, **sent_by()}
             body = immutable_body(writer, "inbox", request.model_dump(mode="json"), control=True)
             said = along | marked(body.model_dump(mode="json"))
             event = writer.append("message.accepted", key=f"message-{request.request_id}", data=said)
@@ -1581,6 +1585,37 @@ class SessionCrud(ApprovalIssuer):
                 ),
             )
 
+    def _position(
+        self, session_id: str, cursor: str | None, events: list[SessionEvent], hashes: list[str]
+    ) -> LaterCursor | EarlierCursor | SearchJumpCursor | None:
+        """Where a page is read from, if the cursor is one of this conversation; None: at its end.
+
+        Raises:
+            HeinzelError: If the cursor is another conversation's, stands behind the end or no longer fits the journal.
+        """
+        if cursor is None:
+            return None
+        place = decoded(cursor)
+        if place.session_id != session_id:
+            raise HeinzelError(INVALID_CURSOR)
+        if isinstance(place, SearchJumpCursor):
+            storage = hashlib.sha256(self.repository.search_storage_id.encode()).hexdigest()
+            if (
+                place.owner != self.repository.principal_id
+                or place.storage != storage
+                or place.target > place.high
+                or place.high > len(events)
+                or len(hashes) != len(events)
+                or hashes[place.high - 1] != place.high_hash
+                or events[place.target - 1].seq != place.target
+                or events[place.target - 1].kind not in {"message.accepted", "message.replied"}
+            ):
+                raise HeinzelError(INVALID_CURSOR)
+        elif (place.before if isinstance(place, EarlierCursor) else place.after) > (events[-1].seq if events else 0):
+            msg = "This message cursor is ahead of the committed conversation; reopen the session"
+            raise HeinzelError(msg)
+        return place
+
     def read_message(self, session_id: str, event: SessionEvent) -> SessionMessage:
         """Project an authoritative message event, including its verified private body and origin.
 
@@ -1639,13 +1674,10 @@ class SessionCrud(ApprovalIssuer):
             raise HeinzelError(msg)
         return with_run(message, event.seq)
 
-    def snapshot(
-        self, session_id: str, *, cursor: str | None = None, limit: int = 50, around: int | datetime | None = None
-    ) -> SessionSnapshot:
+    def snapshot(self, session_id: str, *, cursor: str | None = None, limit: int = 50) -> SessionSnapshot:
         """Read profile and an ordered inbox page while a long main turn owns its separate writer lock.
 
-        Without a cursor the page holds the newest messages: a conversation is opened at its end. `around`: the number
-        of a message, or a moment; then the page has that message with some before and behind it.
+        Without a cursor the page holds the newest messages: a conversation is opened at its end.
 
         Raises:
             HeinzelError: If the page size, cursor or authoritative profile is invalid.
@@ -1654,16 +1686,13 @@ class SessionCrud(ApprovalIssuer):
             msg = "Choose between 1 and 200 messages per page"
             raise HeinzelError(msg)
         journal = self.repository.control_read(session_id)
-        events = for_who_asks(self, journal.events)
-        visible = [event for event in said_still(events) if event.kind in _VISIBLE_KINDS]
-        meant = message_around(visible, around) if around is not None else None
-        place = position(session_id, cursor, self.repository, journal)
+        events = journal.events
+        place = self._position(session_id, cursor, events, journal.hashes)
         profile, revision = self._profile(session_id, events)
         contracts = self._contracts(session_id, events)
         schedule = self._schedule_view(session_id, events)
         approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
-        where = Around(place=meant, before=limit * 3 // 10) if meant is not None else place
-        page = page_still_said(session_id, events, _VISIBLE_KINDS, where, limit)
+        page = message_page(session_id, [event for event in events if event.kind in _VISIBLE_KINDS], place, limit)
         projected = for_its_reader(self, session_id, events, page.events)
         head = waiting_head(self, session_id, events)
         if isinstance(place, SearchJumpCursor) and (not projected or projected[0].status == "expired"):
@@ -1689,8 +1718,6 @@ class SessionCrud(ApprovalIssuer):
             next_cursor=page.later,
             next_after_seq=page.events[-1].seq if page.later is not None else None,
             earlier_cursor=page.earlier,
-            rewound=rewound_talk(events),
-            place=meant,
         )
 
     def recent_history(self, session_id: str, limit: int = 20) -> list[SessionMessage]:
@@ -1702,8 +1729,8 @@ class SessionCrud(ApprovalIssuer):
         if type(limit) is not int or not 1 <= limit <= MAX_RECENT_HISTORY:
             msg = f"Choose between 1 and {MAX_RECENT_HISTORY} recent messages"
             raise HeinzelError(msg)
-        events = for_who_asks(self, self.repository.control_read(session_id).events, agent=True)
-        page = [event for event in said_still(events) if event.kind in _VISIBLE_KINDS][-limit:]
+        events = self.repository.control_read(session_id).events
+        page = [event for event in events if event.kind in _VISIBLE_KINDS][-limit:]
         return for_an_agent(self, session_id, events, page)
 
     def listing(self) -> SessionList:
@@ -1712,8 +1739,39 @@ class SessionCrud(ApprovalIssuer):
         Raises:
             HeinzelError: If an authoritative journal is damaged.
         """
+        summaries: list[SessionSummary] = []
         now = self.clock()
-        summaries = [summary_of(self, head, now) for head in self.repository.heads()]
+        for head in self.repository.heads():
+            if head.problem:
+                msg = "A personal Heinzel journal needs repair before listing can be completed"
+                raise HeinzelError(msg)
+            events = self.repository.control_read(head.session).events
+            profile, _revision = self._profile(head.session, events)
+            contracts = self._contracts(head.session, events)
+            schedule = self._schedule_view(head.session, events)
+            approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
+            state = session_state(schedule, retired=is_retired(events))
+            runs = run_counts(answerable(self, head.session, events), now)
+            # Reuses the schedule view already read. Drafts of the deleted captured-write preview stay unread.
+            waiting = int(schedule is not None and schedule.status == "proposed") + open_asks(events)
+            summaries.append(
+                SessionSummary(
+                    session_id=head.session,
+                    name=profile.name,
+                    appearance=profile.appearance,
+                    state=state,
+                    last_seq=events[-1].seq,
+                    updated_at=events[-1].ts,
+                    contract_version=approved,
+                    waiting_count=waiting,
+                    runs_last_hour=runs.runs_last_hour,
+                    queued_runs=runs.queued_runs,
+                    last_run_failed=runs.last_run_failed,
+                    last_approved_at=runs.last_approved_at,
+                    activity=activity(activity_facts(runs, now, paused=state == "paused", waiting=waiting > 0)),
+                    mood=mood_in(self, head.session, now, events=events) if state != "retired" else None,
+                )
+            )
         return SessionList(
             sessions=sorted(summaries, key=lambda item: (item.updated_at, item.session_id), reverse=True)
         )

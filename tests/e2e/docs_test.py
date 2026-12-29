@@ -435,7 +435,6 @@ def test_readme_instructions(tmp_path, fixture_managed_python):
             assert (tmp_path / "data/standard-app.json").is_file()
             assert (tmp_path / "tools/heinzel/bin/python").resolve(strict=True) == python
             continue
-        env["HZ_DESKTOP_ISOLATED"] = "1"  # the update leaves this Mac's own app alone, and GitHub unasked for it
         with readme_phase("uninstall" if UNINSTALL in block else "documented-cli", deadline):
             # Bash expands SECONDS for each traced command, identifying a slow phase without extra operations.
             traced = "PS4='+${SECONDS}s ';\n" + candidate_update(block, wheel)

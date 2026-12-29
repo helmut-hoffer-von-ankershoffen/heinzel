@@ -89,13 +89,6 @@ def recorded_in(state_dir: Path) -> Callable[[str], bool]:
     return lambda device_id: any(d.id == device_id for d in _read(state_dir / FOLDER / FILENAME))
 
 
-def last_used_in(state_dir: Path) -> Callable[[str], datetime | None]:
-    """When a device paired in the store under `state_dir` was last used, to the hour; None: it isn't paired."""
-    return lambda device_id: next(
-        (d.last_used for d in _read(state_dir / FOLDER / FILENAME) if d.id == device_id), None
-    )
-
-
 def _read(path: Path) -> list[_Record]:
     """The paired devices; none when nothing was ever paired.
 
@@ -127,7 +120,6 @@ __all__ = [
     "PairedRecord",
     "Standing",
     "StillPaired",
-    "last_used_in",
     "paired_in",
     "recorded_in",
     "standing",

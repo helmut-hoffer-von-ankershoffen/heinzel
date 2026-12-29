@@ -366,13 +366,6 @@ def test_the_plugin_history_names_the_requirement_of_each_plugin_added_and_not_r
     }
 
 
-def test_an_unusual_line_break_in_a_requirement_keeps_that_plugin_in_the_history(tmp_path):
-    row = {"action": "add", "distribution": "heinzel-a", "requirement": "heinzel-a @ file:///one\u2028two"}
-    (tmp_path / "plugins.jsonl").write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
-    trusted = _startup_adoption.trust(tmp_path, "1.2.3", lambda version: None)
-    assert trusted.history == {"heinzel-a": "heinzel-a @ file:///one\u2028two"}
-
-
 def test_a_process_whose_modules_predate_the_proof_adopts_nothing(monkeypatch, tmp_path):
     calls: list[str] = []
     monkeypatch.setattr(_startup_adoption, "adopt", lambda *args, **kwargs: calls.append("adopt"))

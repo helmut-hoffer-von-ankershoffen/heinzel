@@ -273,7 +273,7 @@ def test_a_chat_begins_and_ends_it_and_says_so(crew: Crew):  # noqa: F811
     said = json.loads(kit(crew, **own).do("tag_follow", {"tag": "#mood", "tell": "alert"}))
     assert (said["hz_alerts_your_person_to"], said["you_follow"]) == (["mood"], [])
     assert said["hz_says"].startswith("Alerts for #mood are on: what is new comes up on your screen; ")
-    assert said["hz_says"].endswith(f"[Take it back](/heinzel/{crew.helmi}?open=alerts)")
+    assert said["hz_says"].endswith(f"[Take it back](/heinzel/{crew.helmi})")
     again = json.loads(kit(crew, **own).do("tag_follow", {"tag": "mood"}))  # said without it, that stays
     assert again["hz_alerts_your_person_to"] == ["mood"]
     listed = json.loads(kit(crew).do("tag_list", {}))

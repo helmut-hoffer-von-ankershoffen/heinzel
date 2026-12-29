@@ -1,10 +1,9 @@
-// Mount the address of a Heinzel, "Inside NAME" large, with production styles; `?mode=dark` turns dark mode on before the first paint. The
+// Mount the real page of a Heinzel with production styles; `?mode=dark` turns dark mode on before the first paint. The
 // page answers no API itself: the journey script fulfils every request.
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
-import { InsideHost } from "../src/chat/inside/InsideHost";
 import { HeinzelPage } from "../src/heinzel/HeinzelPage";
 import { JobAsks } from "../src/heinzel/jobs/JobAsks";
 import { Week } from "../src/heinzel/week/Week";
@@ -54,7 +53,6 @@ createRoot(root).render(
           <Route path="/heinzel/:id" element={<HeinzelPage />} />
         </Routes>
         <Beside />
-        <InsideHost beside={innerWidth >= 1000} pageSeen chatSeen={false} />
       </div>
     </MemoryRouter>
   </Providers>,

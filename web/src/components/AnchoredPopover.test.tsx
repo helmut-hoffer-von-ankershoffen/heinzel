@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -114,76 +114,4 @@ it("keeps a bottom action fixed at the first child mutation delivery before resi
   expect(parentRender).toHaveBeenCalledTimes(1);
   expect(measuredPane).toHaveBeenCalledTimes(2);
   expect(resize).toHaveBeenCalled();
-});
-
-function Outside({ outsideCloses }: { outsideCloses?: boolean }) {
-  const anchor = useRef<HTMLDivElement>(null);
-  const [open, show] = useState(false);
-  const [pressed, press] = useState(0);
-  return (
-    <>
-      <div ref={anchor}>
-        <button type="button" onClick={() => show(!open)}>
-          Choose
-        </button>
-      </div>
-      <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => press(pressed + 1)}>
-        Elsewhere {pressed}
-      </button>
-      <p>Plain words</p>
-      {open && (
-        <AnchoredPopover
-          anchor={anchor}
-          role="dialog"
-          aria-label="Choices"
-          into="first"
-          outsideCloses={outsideCloses}
-          onClose={() => show(false)}
-        >
-          <button type="button">Inside</button>
-        </AnchoredPopover>
-      )}
-    </>
-  );
-}
-
-const choices = () => screen.queryByRole("dialog", { name: "Choices" });
-
-it.each(["MouseLeft", "TouchA"])("closes on a press outside it (%s), which does what it would do", async (keys) => {
-  const user = userEvent.setup();
-  render(<Outside outsideCloses />);
-  const opener = screen.getByRole("button", { name: "Choose" });
-  await user.click(opener);
-  await user.click(screen.getByRole("button", { name: "Inside" }));
-  expect(choices()).toBeVisible();
-  await user.pointer({ keys: `[${keys}]`, target: screen.getByRole("button", { name: /Elsewhere/ }) });
-  expect(choices()).toBeNull();
-  // The press counted, and the focus stays with what was pressed.
-  const elsewhere = screen.getByRole("button", { name: "Elsewhere 1" });
-  await act(() => new Promise((resolve) => setTimeout(resolve)));
-  expect(opener).not.toHaveFocus();
-  if (keys === "MouseLeft") expect(elsewhere).toHaveFocus();
-
-  await user.click(opener);
-  await user.click(screen.getByText("Plain words"));
-  expect(choices()).toBeNull();
-  await act(() => new Promise((resolve) => setTimeout(resolve)));
-  expect(document.body).toHaveFocus();
-});
-
-it("is closed by a press on its anchor, not closed and opened again", async () => {
-  const user = userEvent.setup();
-  render(<Outside outsideCloses />);
-  const opener = screen.getByRole("button", { name: "Choose" });
-  await user.click(opener);
-  await user.click(opener);
-  expect(choices()).toBeNull();
-});
-
-it("stays open on a press outside it unless it was asked to close", async () => {
-  const user = userEvent.setup();
-  render(<Outside />);
-  await user.click(screen.getByRole("button", { name: "Choose" }));
-  await user.click(screen.getByText("Plain words"));
-  expect(choices()).toBeVisible();
 });

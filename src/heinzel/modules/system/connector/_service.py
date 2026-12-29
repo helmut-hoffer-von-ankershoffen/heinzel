@@ -26,14 +26,13 @@ from heinzel.modules.system.connector._models import (
 from heinzel.modules.system.connector._sign_in import SignIns
 from heinzel.services.core._health_runs import HealthLook
 from heinzel.services.core._looks import Looks, reader
-from heinzel.spec._text import display_name
 
 PROBLEMS = (Status.DEGRADED, Status.DOWN)
-_BRANDS = {"brave": "Brave Search", "github": "GitHub", "gitlab": "GitLab", "imap": display_name("imap")}
+_BRANDS = {"brave": "Brave Search", "github": "GitHub", "gitlab": "GitLab"}
 
 
 def title_of(name: str, summary: str) -> str:
-    """A module's name as people write it: one kept here, else the casing its summary uses (`GitHub`), else `Zoom`."""
+    """A module's name as its authors write it: the casing its summary uses (`GitHub`), a known brand, or `Zoom`."""
     words = name.rpartition(".")[2].replace("-", " ").replace("_", " ")
     if brand := _BRANDS.get(words.lower()):
         return brand
@@ -251,13 +250,13 @@ class ConnectorService:
         record = next((r for r in self._kernel.modules if r.qualname == name), None)
         return title_of(name, record.module.summary) if record is not None else self._sign_ins.title(name) or name
 
-    def access(self, name: str, *, live: bool, account: str = "") -> Access:
-        """The sign-in of `name` or of one of its accounts, offline unless `live`, and its latest sign-in run here.
+    def access(self, name: str, *, live: bool) -> Access:
+        """`name`'s sign-in, account and grants, offline unless `live`, and its latest sign-in run here.
 
         Raises:
             HeinzelError: If the connector has no sign-in hz can run.
         """
-        return self._sign_ins.access(name, self.title(name), live=live, account=account)
+        return self._sign_ins.access(name, self.title(name), live=live)
 
     def store_secret(self, name: str, secret: str, value: str, credentials: Credentials) -> Access:
         """Keep a secret `name`'s sign-in asks for, then say how the sign-in stands.

@@ -18,19 +18,7 @@ struct AlertItem: Decodable, Equatable, Identifiable {
         var beard: String?
         var hat: String?
         var shirt: String?
-        var hat_kind: String?
-        var hair: String?
-        var hair_style: String?
-        var pattern: String?
-        var trousers: String?
-        var boots: String?
         var accessories: [String]?
-
-        /// The parts the picture takes by the name hz has for them.
-        var parts: [String: String] {
-            ["hat_kind": hat_kind, "hair": hair, "hair_style": hair_style, "pattern": pattern, "trousers": trousers,
-             "boots": boots].compactMapValues { $0 }
-        }
     }
 
     let alert_id: String
@@ -68,7 +56,7 @@ struct AlertItem: Decodable, Equatable, Identifiable {
     var look: CountdownLook {
         CountdownLook(name: name, age: appearance.age ?? "grown", build: appearance.build ?? "regular",
                       beard: appearance.beard, hat: appearance.hat, shirt: appearance.shirt,
-                      accessories: appearance.accessories ?? [], parts: appearance.parts).sanitized
+                      accessories: appearance.accessories ?? []).sanitized
     }
 
     /// What moves the buttons when it changes.

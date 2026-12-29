@@ -241,7 +241,7 @@ for key in HeinzelManagedInstall HeinzelCloudSignIn HeinzelHTTPSLinks HeinzelPus
     plist "Set :$key NO"
 done
 plist "Set :HeinzelWidgetGroup ''"
-for key in CFBundleURLTypes NSServices HeinzelWidgetKeychainGroup HeinzelPushKeychainGroup HeinzelKeyKeychainGroup LSEnvironment; do
+for key in CFBundleURLTypes NSServices HeinzelWidgetKeychainGroup HeinzelPushKeychainGroup LSEnvironment; do
     plist "Delete :$key"
 done
 plist "Add :LSEnvironment dict"

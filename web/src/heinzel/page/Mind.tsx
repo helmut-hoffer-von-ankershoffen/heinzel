@@ -1,22 +1,19 @@
 // "What Helmi remembers": what the Heinzel has written about itself and its person, a line for each part. A press
 // opens it to read and to change. Nothing stands here before it has written something.
-import { Check, ChevronDown, NotebookPen, PencilLine, X } from "lucide-react";
+import { Check, ChevronDown, PencilLine, X } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
-import { useNavigate } from "react-router";
-import { useUnsaved } from "@/chat/inside/unsaved";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { registerReloadHold } from "@/features/runtime/updates/work";
+import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { seen } from "@/heinzel/jobs/words";
 import { type Mind as Kept, linkedText, type Part, partsOf, useMind, useSavePart } from "@/heinzel/mind";
-import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 import { keepFocus } from "./keepFocus";
-import { Line } from "./Line";
 
 /** hz's own headings speak as the Heinzel; the page speaks of it. Only these can be changed here. */
 const OWN = {
@@ -24,8 +21,6 @@ const OWN = {
   "What I learned": "page.mind.learned",
   "Who I work with": "page.mind.others",
 } as const;
-/** Only this Heinzel hears it; what the person wants of all of them stands in their profile. */
-const ABOUT_YOU: keyof typeof OWN = "What I know about you";
 const wordsOf = (heading: string) => (heading in OWN ? OWN[heading as keyof typeof OWN] : null);
 
 /** The beginning in one line, without the signs of Markdown. */
@@ -61,7 +56,6 @@ type PartProps = {
 function Editor(props: PartProps & { opener: RefObject<HTMLElement | null>; onClose: () => void }) {
   const { sessionId, name, part, title, kept, opener, onClose, onEmptied } = props;
   const [words, setWords] = useState(part.text);
-  useUnsaved(words !== part.text);
   /** What the person saw when they began; after a refusal it is what is shown beside their words. */
   const before = useRef(part.text);
   const save = useSavePart(sessionId);
@@ -69,18 +63,19 @@ function Editor(props: PartProps & { opener: RefObject<HTMLElement | null>; onCl
   const field = useRef<HTMLTextAreaElement>(null);
   usePaneFocus({ open: true, pane: form, opener, onClose, into: "none" });
   useEffect(() => field.current?.focus(), []);
-  useEffect(() => registerReloadHold(() => words !== part.text && "words"), [words, part.text]);
+  useEffect(() => registerReloadHold(() => words !== part.text), [words, part.text]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending) return;
     if (save.isError) before.current = part.text;
-    // Not `onSuccess` of `mutate`: with its last word the part's line, and this field in it, can be gone before that runs.
-    save.mutateAsync({ heading: part.heading, text: words.trim(), before: before.current }).then(
-      () => {
-        onClose();
-        if (!words.trim()) onEmptied();
+    save.mutate(
+      { heading: part.heading, text: words.trim(), before: before.current },
+      {
+        onSuccess: () => {
+          onClose();
+          if (!words.trim()) onEmptied();
+        },
       },
-      () => {}, // `isError` says it.
     );
   };
   return (
@@ -117,21 +112,8 @@ function Editor(props: PartProps & { opener: RefObject<HTMLElement | null>; onCl
   );
 }
 
-/** Whose ears this is for, and the way to what all of them hear. */
-function OnlyThisOne({ name }: Readonly<{ name: string }>) {
-  const navigate = useNavigate();
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-      <p className="text-foreground/80">{t("mine.only", { name })}</p>
-      <Button type="button" className="min-h-11" onClick={() => navigate("/profile")}>
-        {t("nav.profile")}
-      </Button>
-    </div>
-  );
-}
-
 function Row(props: PartProps) {
-  const { name, part, title, kept } = props;
+  const { part, title, kept } = props;
   const id = useId();
   const [open, setOpen] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -147,7 +129,7 @@ function Row(props: PartProps) {
           setOpen(!open);
           setWriting(false);
         }}
-        className="h-auto min-h-12 w-full justify-start gap-3 rounded-none px-3 py-2 text-left text-sm font-normal whitespace-normal @lg:text-base"
+        className="h-auto min-h-12 w-full justify-start gap-3 rounded-none px-3 py-2 text-left text-sm font-normal whitespace-normal sm:text-base"
       >
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{title}</span>
@@ -165,7 +147,6 @@ function Row(props: PartProps) {
                 {t("page.mind.change")}
               </Button>
             )}
-            {part.heading === ABOUT_YOU && <OnlyThisOne name={name} />}
           </>
         )}
         {open && writing && (
@@ -178,7 +159,6 @@ function Row(props: PartProps) {
   );
 }
 
-/** One line, and behind it a line for each part. */
 export function Mind({
   sessionId,
   name,
@@ -186,34 +166,35 @@ export function Mind({
 }: {
   sessionId: string;
   name: string;
-  /** Where the focus goes once nothing is left of it. */
-  back?: RefObject<HTMLElement | null>;
+  back: RefObject<HTMLElement | null>;
 }) {
-  const top = useRef<HTMLDivElement>(null);
+  const title = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const kept = useMind(sessionId).data;
   const parts = kept ? partsOf(kept) : [];
   if (!kept || parts.length === 0) return null;
   return (
-    <Line sign={<NotebookPen aria-hidden />} says={t("page.mind", { name })}>
-      <div ref={top} tabIndex={-1} className="flex flex-col gap-3 outline-none">
-        {kept.row.mark.strangers && <p className="text-sm text-warn @lg:text-base">{t("page.mind.strangers")}</p>}
-        <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-          {parts.map((part) => {
-            const words = wordsOf(part.heading);
-            return (
-              <Row
-                key={part.heading}
-                sessionId={sessionId}
-                name={name}
-                part={part}
-                title={words ? t(words, { name }) : seen(part.heading)}
-                kept={kept}
-                onEmptied={() => keepFocus(top.current, back?.current)}
-              />
-            );
-          })}
-        </ul>
-      </div>
-    </Line>
+    <section aria-labelledby={title} className="flex flex-col gap-3">
+      <h2 id={title} ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
+        {t("page.mind", { name })}
+      </h2>
+      {kept.row.mark.strangers && <p className="text-sm text-warn sm:text-base">{t("page.mind.strangers")}</p>}
+      <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+        {parts.map((part) => {
+          const words = wordsOf(part.heading);
+          return (
+            <Row
+              key={part.heading}
+              sessionId={sessionId}
+              name={name}
+              part={part}
+              title={words ? t(words, { name }) : seen(part.heading)}
+              kept={kept}
+              onEmptied={() => keepFocus(heading.current, back.current)}
+            />
+          );
+        })}
+      </ul>
+    </section>
   );
 }

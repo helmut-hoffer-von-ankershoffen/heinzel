@@ -11,7 +11,6 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._earlier_names",
     "heinzel.modules.system.updater._schedule_early",
-    "heinzel.modules.system.updater._standing",
     "heinzel.modules.system.updater._trial",
     "heinzel.modules.system.updater._trial_check",
 ]
@@ -76,7 +75,6 @@ from heinzel.modules.system.updater._earlier_names import retire_earlier_names
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, plugin_releases
 from heinzel.modules.system.updater._schedule_early import core_min_age_hours
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
-from heinzel.modules.system.updater._standing import PlanStanding
 from heinzel.modules.system.updater._trial import ready_trial
 from heinzel.modules.system.updater._trial_check import update_trial_checks
 from heinzel.modules.system.updater._update import UpdateService
@@ -86,7 +84,6 @@ from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
 from heinzel.services.install._own_wheel import OwnWheel
 from heinzel.services.install._passed import Named
 from heinzel.services.install._updates_itself import updates_itself
-from heinzel.spec._update_standing import UpdateStanding
 from heinzel.spec._updater_looks import UpdaterLooks
 
 
@@ -189,14 +186,6 @@ def _updater_looks(kernel: Kernel) -> UpdaterLooks:
 
 
 module.service(UpdaterLooks, _updater_looks)
-
-
-def _update_standing(kernel: Kernel) -> UpdateStanding:
-    """Whether the last automatic update failed, for what the Heinzels know of the workspaces (ADR 0265)."""
-    return PlanStanding(kernel.settings.state_dir)
-
-
-module.service(UpdateStanding, _update_standing)
 
 # The baseline of the standard app (ADR 0112); installing them never signs anyone in.
 module.prerequisite(

@@ -10,7 +10,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._note_folder",
     "heinzel.modules.heinzel._thing_folder",
 ]
 
@@ -25,7 +24,6 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Final, NamedTuple
 
-from heinzel.modules.heinzel._note_folder import RESERVED
 from heinzel.modules.heinzel._thing_folder import is_hidden, opened_below
 
 MOST_NAMES: Final = 50_000
@@ -179,11 +177,7 @@ class Names(Kept):
                     folders.append(name)
                     if self._ending:
                         continue
-                elif (
-                    not each.is_file(follow_symlinks=False)
-                    or not name.lower().endswith(self._ending)
-                    or (self._ending and name in RESERVED)  # a list beside the notes, and no note
-                ):
+                elif not each.is_file(follow_symlinks=False) or not name.lower().endswith(self._ending):
                     continue
                 try:
                     changed = each.stat(follow_symlinks=False).st_mtime

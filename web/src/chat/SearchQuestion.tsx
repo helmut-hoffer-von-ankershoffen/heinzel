@@ -1,16 +1,14 @@
-// The search a Heinzel wants to make, or the page or pictures it wants to get, after it has seen something private, as a card in its
+// The search a Heinzel wants to make, or the page it wants to open, after it has seen something private, as a card in its
 // chat (ADR 0213, 0241). The words or the address are its own and stand here exactly as they would go out; hz sends these
 // and no others. Only a press here does.
 import { useId, useRef } from "react";
-import { useAnswerWebSearch, useWebSearches, useWebSearchStanding } from "@/api/queries";
+import { useAnswerWebSearch, useWebSearches } from "@/api/queries";
 import type { HeinzelLook } from "@/components/heinzel";
-import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
 import { CARD, CardHead } from "@/heinzel/jobs/QuestionCard";
-import { lines, seen } from "@/heinzel/jobs/words";
+import { seen } from "@/heinzel/jobs/words";
 import { SearchedFor } from "@/heinzel/SearchedFor";
 import { t } from "@/i18n";
-import { WEB_SEARCH } from "@/layout/connectorSearch";
 import { cn } from "@/lib/utils";
 
 /**
@@ -37,9 +35,7 @@ export function SearchQuestion({
   const box = useRef<HTMLElement>(null);
   const title = useId();
   const goes = useId();
-  // While it is read again these words stay: gone for a moment, they would move the cards under a finger.
-  if (searches.isError || (searches.errorUpdateCount > 0 && !searches.data))
-    return <p role="alert">{t("data.unavailable")}</p>;
+  if (searches.isError) return <p role="alert">{t("data.unavailable")}</p>;
   const question = busy ? null : (searches.data?.question ?? null);
   if (!question && !answer.isSuccess && !answer.isError) return null;
   const asks = question ? (`data.${question.kind}` as const) : "data.search";
@@ -76,8 +72,8 @@ export function SearchQuestion({
           </CardHead>
           <div id={goes}>
             <p>{t(`${asks}.goes`, { to: seen(question.goes_to), name })}</p>
-            <blockquote className="mt-2 border-l-2 border-warn pl-3 font-medium [overflow-wrap:anywhere] whitespace-pre-line">
-              {question.kind === "pictures" ? lines(question.words) : seen(question.words)}
+            <blockquote className="mt-2 border-l-2 border-warn pl-3 font-medium [overflow-wrap:anywhere]">
+              {seen(question.words)}
             </blockquote>
           </div>
           <p className="text-xs text-muted-foreground">{t(`${asks}.why`)}</p>
@@ -105,9 +101,5 @@ export function SearchQuestion({
 export function TurnSearched({ sessionId, turnId, newest }: { sessionId: string; turnId: string; newest: string }) {
   const { data } = useWebSearches(sessionId, newest);
   const turn = data?.turns.find(({ turn_id }) => turn_id === turnId);
-  const failed = turn?.searched.some(({ why, instead }) => why || instead) ?? false;
-  const service = useWebSearchStanding(failed).data?.service;
-  const to = useSettingsTarget(WEB_SEARCH);
-  const mend = failed && service ? { service, to } : undefined;
-  return <SearchedFor searched={turn?.searched ?? []} read={turn?.read ?? []} mend={mend} />;
+  return <SearchedFor searched={turn?.searched ?? []} read={turn?.read ?? []} />;
 }

@@ -161,8 +161,6 @@ try {
               .filter((element) => !row?.contains(element))
               .filter((element) => !["switch", "radio"].includes(element.getAttribute("role") ?? ""))
               .filter((element) => !element.hasAttribute("data-nav-row"))
-              // The title's chrome is checked by itself below.
-              .filter((element) => !element.closest("[data-pane-chrome]"))
               .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim());
             const underlined = [...section.querySelectorAll("*")]
               .filter((element) => getComputedStyle(element).textDecorationLine.includes("underline"))
@@ -175,9 +173,6 @@ try {
               last: section.lastElementChild === row,
               divider: row ? getComputedStyle(row).borderTopWidth : null,
               outside,
-              chrome: [...section.querySelectorAll("[data-pane-chrome] button")].map((element) =>
-                element.getAttribute("aria-label"),
-              ),
               underlined,
               names: buttons.map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim()),
               words: row?.getAttribute("data-words"),
@@ -223,7 +218,6 @@ try {
         assert.ok(facts.frame && facts.last, `${where}: the row is the frame's, after all content`);
         assert.equal(facts.divider, "1px", `${where}: a divider above the row`);
         assert.deepEqual(facts.outside, [], `${where}: no action in the content`);
-        assert.deepEqual(facts.chrome, phone ? ["Close"] : [], `${where}: a Close in the title for a finger only`);
         assert.deepEqual(facts.underlined, [], `${where}: no underlined text`);
         const expected = actions.map((action) =>
           action === "Share|Copy link" ? (shares ? "Share" : "Copy link") : action,

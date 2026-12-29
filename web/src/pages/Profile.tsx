@@ -1,5 +1,4 @@
-// "My profile": what you want of every Heinzel (`hz heinzel person-profile`), and below it the facts about you
-// (`hz org show`) with links to their settings.
+// `hz org show`: your profile, with links to its settings.
 import { House as Home } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useProfile, useSetting } from "@/api/queries";
@@ -9,7 +8,6 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { type MessageKey, t } from "@/i18n";
-import { MyProfile } from "@/profile/MyProfile";
 
 export function Profile() {
   const profile = useProfile();
@@ -17,8 +15,6 @@ export function Profile() {
   const navigate = useNavigate();
   return (
     <Page title={t("profile.title")} intro={t("profile.intro")}>
-      <MyProfile />
-      <h2 className="mt-4 text-base font-semibold">{t("mine.facts")}</h2>
       <Loaded query={profile}>
         {(me) => {
           const rows: [MessageKey, string | null | undefined, string][] = [

@@ -9,13 +9,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 
 
-def workers(cpus: int | None = None, platform: str = sys.platform, suite: str = "") -> str:
-    """Tests side by side: 3, but 2 on a Mac with fewer than 6 cores (GitHub's, and our smallest VMs, have 3).
-
-    web-7 times how soon a change is seen: one at a time.
-    """
-    if suite == "web-7":
-        return "1"
+def workers(cpus: int | None = None, platform: str = sys.platform) -> str:
+    """Tests side by side: 3, but 2 on a Mac with fewer than 6 cores (GitHub's, and our smallest VMs, have 3)."""
     return "2" if platform == "darwin" and (cpus or os.sysconf("SC_NPROCESSORS_ONLN")) < 6 else "3"
 
 

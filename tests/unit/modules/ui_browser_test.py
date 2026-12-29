@@ -498,12 +498,10 @@ def piped(kernel, session: str, calls: list[tuple[str, dict]]):
     return anyio.run(run)
 
 
-def stdio(kernel, calls: list[tuple[str, dict]], server=None):
-    """What an outside agent gets in one session; `server` when several sessions of a test ask the same one."""
-
+def stdio(kernel, calls: list[tuple[str, dict]]):
     async def run():
         results = []
-        async with Client(server or mcp.build(kernel)) as client:
+        async with Client(mcp.build(kernel)) as client:
             for name, arguments in calls:
                 result = await client.call_tool(name, arguments)
                 results.append((bool(result.is_error), result.content))
@@ -1051,12 +1049,8 @@ def test_every_proposal_says_the_quoted_name_is_the_website_s(kernel, desktop):
     assert QUOTED_NOTICE in call("click", tab=tab, ref="ref_2")
     [action] = pending(kernel, call.session)
     assert action.command.endswith(QUOTED_NOTICE)
-
-
-def test_every_card_of_an_outside_agent_says_the_quoted_name_is_the_website_s(kernel, desktop):
-    server = mcp.build(kernel)  # its tools are most of the cost: made once for both sessions
-    [(_, opened)] = stdio(kernel, [("ui_browser_open", {})], server)
-    stdio(kernel, [("ui_browser_click", {"tab": json.loads(opened[0].text)["id"], "ref": "ref_2"})], server)
+    [(_, opened)] = stdio(kernel, [("ui_browser_open", {})])
+    stdio(kernel, [("ui_browser_click", {"tab": json.loads(opened[0].text)["id"], "ref": "ref_2"})])
     card = desktop.commands[-1].arguments["summary"]
     assert card.endswith(QUOTED_NOTICE)
     assert len(card) <= 300

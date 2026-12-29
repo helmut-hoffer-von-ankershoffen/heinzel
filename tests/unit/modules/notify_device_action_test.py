@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from heinzel import HeinzelError, Notifications
+from heinzel import HeinzelError
 from heinzel.heads.web._device_action import MAX_BODY, add_device_actions
 from heinzel.modules.system.client import Devices
 from heinzel.modules.system.notify import NotifyService, NotifySettings
@@ -175,7 +175,7 @@ def _key_only(world, scopes=("notice.reply",)):
 
 
 def test_a_key_only_registration_is_refused_without_an_action_of_its_own_feature(world):
-    with pytest.raises(HeinzelError, match="needs an action that is switched on"):
+    with pytest.raises(HeinzelError, match="own preview feature"):
         _key_only(world)  # notice scopes need a token and push
     assert world.service.pusher.devices() == []
 
@@ -497,6 +497,8 @@ def test_the_route_refuses_when_the_service_cannot_be_had(world):
 
 
 def test_without_system_notify_the_port_has_no_action():
+    from heinzel import Notifications
+
     assert Notifications().device_action("reply", {}, b"")[0] == 404
     assert Notifications().has_device_action("reply") is False
 
@@ -630,95 +632,3 @@ def test_only_the_web_heads_audience_names_a_parent(tmp_path):
 
     with user.using(CallIdentity(user.owner(), "web-device", "ab12cd34", "elsewhere")):
         assert paired_device(Kernel()) is None  # type: ignore[arg-type]
-
-
-def test_an_action_of_a_place_learns_the_pairing_behind_a_device_and_apps_are_woken_without_a_word(world, monkeypatch):
-    world.register(("attention",))
-    assert world.service.action_parent(world.stored().device) == world.parent.id
-    assert world.service.action_parent("ab" * 16) is None
-    woken = []
-    monkeypatch.setattr(world.service.pusher, "wake_phones", lambda now: woken.append(now) or 1)
-    assert world.service.wake_apps() == 1
-    monkeypatch.setattr(world.service.pusher, "wake_phones", lambda now: 1 / 0)
-    assert world.service.wake_apps() == 0
-    assert (Notifications().action_parent("x"), Notifications().wake_apps(), len(woken)) == (None, 0, 1)
-
-
-# Named places (ADR 0264)
-
-PLACE_PATH = "/api/_web/device-action/place"
-
-
-def _tells(world, answer: dict | None = None) -> int:
-    """What the action `place` answers to this device; `answer` as the head gives it."""
-    said = {"places": [{"id": "place-1"}]} if answer is None else answer
-    world.service.actions.add("place", "place", lambda device, body: (200, said), lambda: world.switch)
-    return world.service.actions.run("place", world.headers(path=PLACE_PATH), BODY)[0]
-
-
-def _with_places(world, *, named: bool = True) -> None:
-    world.switch = True
-    world.service.actions.named = lambda: named
-    world.service.actions.add("place", "place", lambda device, body: (200, {}), lambda: world.switch)
-
-
-def _register(world, *, places: bool | None, scopes: tuple[str, ...] = ()) -> None:
-    world.service.push_register(
-        action_key=world.action_key,
-        action_scopes=scopes,
-        places=places,
-        device=DEVICE,
-        name="iPhone",
-        platform="ios",
-    )
-
-
-def test_a_key_for_places_alone_is_kept_so_that_an_older_hz_can_read_it(world):
-    _with_places(world)
-    _register(world, places=True)
-    kept = world.stored()
-    assert (kept.places, kept.action_scopes) == (True, [])
-    assert _tells(world) == 200
-    refused = _refused(world, world.headers(), scope="attention")
-    assert (refused.status, refused.reason) == (403, "scope")
-
-
-def test_a_record_of_an_older_hz_still_tells_and_is_still_kept_up(world):
-    _with_places(world)
-    world.service.actions.add("attention", "attention", lambda device, body: (200, {}), lambda: True)
-    _register(world, places=None, scopes=("attention",))
-    ledger = world.service.pusher.ledger
-    with ledger.locked() as state:
-        written = json.loads(state["devices"][DEVICE])
-        del written["places"]
-        state["devices"][DEVICE] = json.dumps(written)
-    world.clock.now += timedelta(hours=2)
-    assert _tells(world) == 200
-    assert world.stored().action_used == world.clock.now
-
-
-def test_a_place_list_that_cannot_be_read_gives_nothing_and_takes_nothing(world):
-    def damaged() -> bool:
-        msg = "damaged"
-        raise HeinzelError(msg)
-
-    _with_places(world)
-    _register(world, places=True)
-    world.service.actions.named = damaged
-    _register(world, places=True)
-    assert _tells(world, {"places": []}) == 200
-    assert world.stored().places is True
-    world.service.actions.add("attention", "attention", lambda device, body: (200, {}), lambda: True)
-    _register(world, places=False, scopes=("attention",))
-    _register(world, places=True, scopes=("attention",))
-    assert world.stored().places is False
-
-
-def test_another_paired_device_ends_no_scope_of_this_one(world):
-    _with_places(world)
-    _register(world, places=True)
-    other, _ = world.paired.pair("another")
-    world.service.actions.parent = lambda: other.id
-    with pytest.raises(HeinzelError):
-        _register(world, places=False)
-    assert world.stored().places is True

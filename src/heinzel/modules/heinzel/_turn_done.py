@@ -27,13 +27,7 @@ _LONGEST: Final = 120
 _ADDRESS: Final = re.compile(r":/(?=/)|www\.", re.IGNORECASE)
 _INSIDE: Final = re.compile(r"(?<=\w)\\_(?=\w)")
 """A line within a word, which Markdown leaves alone."""
-_ANSWERS: Final = {
-    "file_make": "is in",
-    "picture_change": "is in",
-    "bundle_write": "is in",
-    "note_write": "note",
-    "note_delete": "note",
-}
+_ANSWERS: Final = {"file_make": "is in", "picture_change": "is in", "note_write": "note", "note_delete": "note"}
 """Where the answer of a tool has the name; of a note the id: the record stays as it is when the note is deleted."""
 UNNAMED: Final = frozenset({"note:write", "note:delete"})
 """Tools whose record has an id, which says nothing to a person."""

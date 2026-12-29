@@ -16,15 +16,11 @@ export const keys = {
       all: ["ai", "access"],
       key: ["ai", "access", "key"],
       list: ["ai", "access", "list"],
-      /** What the Mac app says of a key on the person's Macs: under `all`, so it is asked again after a key changed. */
-      shared: (option: string) => ["ai", "access", "shared", option] as const,
     },
     models: ["ai", "models"],
     usage: (period: string) => ["ai", "usage", period] as const,
   },
   heinzel: {
-    /** Everything about every Heinzel: for a press after which none of it may be as it was. */
-    all: ["heinzel"],
     agentContractReview: (session: string, request: Part) =>
       ["heinzel", "agent-contract-review", session, request] as const,
     agentProposal: (session: string) => ["heinzel", "agent-proposal", session] as const,
@@ -44,9 +40,6 @@ export const keys = {
         ["heinzel", "captured-write-activity", view, session, before] as const,
     },
     chatModel: (session: string) => ["heinzel", "chat-model", session] as const,
-    /** What the jobs of a Heinzel run on; `choice`: what somebody looks at before it is saved. */
-    jobModel: (session: string, job: string, choice: string) => ["heinzel", "job-model", session, job, choice] as const,
-    jobModels: (session: string) => ["heinzel", "job-model", session] as const,
     chatTurnSteps: (session: string, turn: Part, step?: Part) =>
       ["heinzel", "chat-turn-steps", session, turn, step] as const,
     changes: (session: string) => ["heinzel", "changes", session] as const,
@@ -55,45 +48,23 @@ export const keys = {
     home: (session: string) => ["heinzel", "home", session] as const,
     life: (session: string) => ["heinzel", "life", session] as const,
     mind: (session: string) => ["heinzel", "mind", session] as const,
-    /** What the person wants of every Heinzel: `text`, what Heinzels `noted`, files of other programs that are `there`. */
-    person: (what: "text" | "noted" | "there") => ["heinzel", "person", what] as const,
     skills: {
       all: ["heinzel", "skills"],
       lists: ["heinzel", "skills", "list"],
       list: (away: boolean) => ["heinzel", "skills", "list", away] as const,
-      of: (session: string, newest: Part) => ["heinzel", "skills", "list", session, newest] as const,
       one: (name: string, number: number | null) => ["heinzel", "skills", "one", name, number] as const,
     },
     /** What Heinzels made: widgets on Today and in the top bar. */
     artifacts: ["heinzel", "artifacts"],
-    /** Only what one of them made; without one it is the key above. */
-    artifactsOf: (session?: string) => ["heinzel", "artifacts", ...(session ? ["of", session] : [])],
     artifactValue: (artifact: string, version: string) => ["heinzel", "artifacts", artifact, version] as const,
     devicePreview: (artifact: string, version: string) =>
       ["heinzel", "artifacts", artifact, version, "devices"] as const,
-    /** What it did in its person's calendar and files. */
-    hands: (session: string) => ["heinzel", "hands", session] as const,
-    calendarSuggestions: ["heinzel", "calendar-suggestions"],
     nights: (session: string) => ["heinzel", "nights", session] as const,
     outsideAgents: ["heinzel", "outside-agents"],
-    /** The scheduled tasks of Claude that a Heinzel takes over. */
-    takeover: {
-      all: ["heinzel", "takeover"],
-      list: ["heinzel", "takeover", "list"],
-      plan: (task: string) => ["heinzel", "takeover", "plan", task] as const,
-      compared: (task: string) => ["heinzel", "takeover", "compared", task] as const,
-    },
     ownSchedule: (session: string) => ["heinzel", "own-schedule", session] as const,
-    /** The triggers of its tasks as they stand now (ADR 0264). */
-    taskRules: {
-      all: (session: string) => ["heinzel", "task-rule", session] as const,
-      one: (session: string, task: string) => ["heinzel", "task-rule", session, task] as const,
-    },
     /** What is on the alert screen now, and what each Heinzel may bring up on it. */
     alerts: ["heinzel", "alerts"],
     alertRights: (session: string) => ["heinzel", "alert-rights", session] as const,
-    /** What it goes by, and with a file its text now and before. */
-    goesBy: (session: string, ...what: readonly Part[]) => ["heinzel", "goes-by", session, ...what] as const,
     folders: (path: Part) => ["heinzel", "folders", path] as const,
     toolPlaces: {
       all: ["heinzel", "tool-places"],
@@ -108,11 +79,7 @@ export const keys = {
     pointList: (session: string, words: string) => ["heinzel", "point-list", session, words] as const,
     thingView: (session: string, thing: string, page: number, size: "large" | "small") =>
       ["heinzel", "thing-view", session, thing, page, size] as const,
-    webPicture: (session: string, file: string) => ["heinzel", "web-picture", session, file] as const,
     chatTurnState: (session: string, request: Part) => ["heinzel", "chat-turn-state", session, request] as const,
-    /** The same state, read by the window that waits for the answer: what was said and done so far. */
-    chatTurnSoFar: (session: string, request: string, authority: number) =>
-      ["heinzel", "chat-turn-state", session, request, authority, "so far"] as const,
     connectedReadOptions: (session: string) => ["heinzel", "connected-read-options", session] as const,
     connectedReadReview: (session: string, request: Part) =>
       ["heinzel", "connected-read-review", session, request] as const,
@@ -145,11 +112,7 @@ export const keys = {
       work: (session: string, one: string) => ["heinzel", "done", session, "work", one] as const,
       calls: (session: string, words: string, tool: string, failed: boolean) =>
         ["heinzel", "done", session, "calls", words, tool, failed] as const,
-      /** `how` it stands: read anew once it has ended, or when all of it is asked for. */
-      call: (session: string, one: number, ...how: string[]) =>
-        ["heinzel", "done", session, "call", one, ...how] as const,
-      /** Every call of one answer. */
-      turn: (session: string, turn: string) => ["heinzel", "done", session, "turn", turn] as const,
+      call: (session: string, one: number) => ["heinzel", "done", session, "call", one] as const,
     },
     commands: (session: string, newest: Part) => ["heinzel", "commands", session, newest] as const,
     /** Whether any Heinzel may run commands here, and what runs. */
@@ -157,13 +120,6 @@ export const keys = {
     /** What it wrote to others and got from them in the last `days`. */
     crewMessages: (session: string, days: number, newest: Part) =>
       ["heinzel", "messages", session, days, newest] as const,
-    /** A chat by its days and sections, as of its newest message. */
-    chatTimes: (session: string, zone: string, newest: Part) =>
-      ["heinzel", "chat-times", session, zone, newest] as const,
-    /** What was found in one chat, or in all of them (null). */
-    chatFind: (session: string | null, zone: string, newest: Part, asked: object) =>
-      ["heinzel", "chat-find", session, zone, newest, asked] as const,
-    chatTimesOf: (session: string) => ["heinzel", "chat-times", session] as const,
     dataRights: {
       all: (session: string) => ["heinzel", "data-rights", session] as const,
       at: (session: string, newest: Part) => ["heinzel", "data-rights", session, newest] as const,
@@ -208,14 +164,6 @@ export const keys = {
       all: (session: string) => ["heinzel", "room", session] as const,
       of: (session: string, newest: Part) => ["heinzel", "room", session, newest] as const,
       summary: (session: string, at: string | null) => ["heinzel", "room", session, "summary", at] as const,
-      /** Every single thing in it, and not only the largest. */
-      every: (session: string, newest: Part) => ["heinzel", "room", session, "every", newest] as const,
-      /** What one answer did that stays. */
-      done: (session: string, turn: string) => ["heinzel", "room", session, "done", turn] as const,
-      /** What it had for one answer; that never changes. */
-      had: (session: string, turn: string) => ["heinzel", "room", session, "had", turn] as const,
-      /** One thing of it, word for word: `of` an answer's turn, or of the newest message. */
-      text: (session: string, of: string, ref: string) => ["heinzel", "room", session, "text", of, ref] as const,
     },
     chatToolsAll: ["heinzel", "chat-tools"],
     chatTools: (session: string, place: Part) => ["heinzel", "chat-tools", session, place] as const,
@@ -226,8 +174,6 @@ export const keys = {
     inputSnapshotHistory: (session: string) => ["heinzel", "input-snapshot-history", session] as const,
     jobPlaces: ["heinzel", "job-places"],
     jobs: (session: string) => ["heinzel", "jobs", session] as const,
-    /** The jobs of every Heinzel, with what came of the cards in each chat. */
-    jobsOfAll: ["heinzel", "jobs"],
     jobRuns: {
       all: (session: string) => ["heinzel", "job-runs", session] as const,
       job: (session: string, job: string) => ["heinzel", "job-runs", session, job] as const,
@@ -264,10 +210,6 @@ export const keys = {
     session: (session: string, ...page: string[]) => ["heinzel", "session", session, ...page] as const,
     sessions: ["heinzel", "sessions"],
     neighbours: ["heinzel", "neighbours"],
-    /** Every message that waits for another workspace. */
-    allKept: ["heinzel", "kept"],
-    kept: (connection: string, heinzel: string) => ["heinzel", "kept", connection, heinzel] as const,
-    move: (session: string) => ["heinzel", "move", session] as const,
     workspaces: ["heinzel", "workspaces"],
     show: (name: string) => ["heinzel", "show", name] as const,
     toolActivity: {
@@ -290,20 +232,15 @@ export const keys = {
   system: {
     bookmark: { list: ["system", "bookmark", "list"] },
     capability: { list: ["system", "capability", "list"] },
-    /** `hz system place show`: where this device is, and where the workspace. */
-    place: ["system", "place"],
-    /** `hz system place named`: the places the person named. */
-    namedPlaces: ["system", "named-places"],
     /** `hz system channel`: the channel's statement and what Dev takes today, for the channel it was asked for. */
     channel: (value: unknown) => ["system", "channel", value] as const,
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,
     config: { show: ["system", "config", "show"] },
     connector: {
-      /** The press that starts a sign-in; the cards and rows of one connector share it, those of one account theirs. */
-      connect: (name: string, epoch: number, account = "") =>
-        ["system", "connector", "connect", name, epoch, account] as const,
-      access: (name: string | null, epoch: number, live = false, account = "") =>
-        ["system", "connector", "access", name, epoch, live, account] as const,
+      /** The press that starts a sign-in; the cards and rows of one connector share it. */
+      connect: (name: string, epoch: number) => ["system", "connector", "connect", name, epoch] as const,
+      access: (name: string | null, epoch: number, live = false) =>
+        ["system", "connector", "access", name, epoch, live] as const,
       /** Every connector's access, to refetch after a sign-in changed what it holds. */
       accesses: ["system", "connector", "access"],
       flow: (flow: string | null, epoch: number) => ["system", "connector", "flow", flow, epoch] as const,

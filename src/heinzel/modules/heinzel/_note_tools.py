@@ -11,28 +11,22 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._note_profile",
     "heinzel.modules.heinzel._note_told",
-    "heinzel.modules.heinzel._okf_tools",
-    "heinzel.modules.heinzel._profile_ask",
-    "heinzel.modules.heinzel._profile_talk",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
-    "heinzel.modules.heinzel._typed_words",
 ]
 
-import contextlib
 import json
 import logging
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from functools import cached_property, partial
-from typing import TYPE_CHECKING, Any, ClassVar, Final, cast, override
+from typing import TYPE_CHECKING, Any, Final, cast, override
 
 from pydantic import JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._command_tools import HandTools
-from heinzel.modules.heinzel._data_journal import READ, note_heard
+from heinzel.modules.heinzel._data_journal import READ, note_read
 from heinzel.modules.heinzel._dream_heard import learned
-from heinzel.modules.heinzel._instruction_place import Place
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._message_names import YOU
 from heinzel.modules.heinzel._note_book import NoteBook
@@ -40,16 +34,12 @@ from heinzel.modules.heinzel._note_kit import READING, WRITING, NoteKit, Turn, s
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_profile import Profiles
 from heinzel.modules.heinzel._note_told import told
-from heinzel.modules.heinzel._okf_tools import BundleTools
 from heinzel.modules.heinzel._pointing import PointedThings
-from heinzel.modules.heinzel._profile_ask import ask_for_profile
-from heinzel.modules.heinzel._profile_talk import NEWEST, ProfileTalk
 from heinzel.modules.heinzel._said_changes import without_repeating
 from heinzel.modules.heinzel._said_language import language_of
-from heinzel.modules.heinzel._thing_tools import IN_A_CHAT, Things, ThingTools
+from heinzel.modules.heinzel._thing_tools import Things, ThingTools
 from heinzel.modules.heinzel._turn_pace import FILES
 from heinzel.modules.heinzel._turn_talk import Prompt
-from heinzel.modules.heinzel._typed_words import typed_here
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -147,21 +137,16 @@ def hear(kit: NoteKit) -> dict[str, JsonValue] | None:
 class NoteTools(ThingTools):
     """The tools of a chat, with the ones for notes."""
 
-    ONLY_LOOK: ClassVar[frozenset[str]] = IN_A_CHAT | {"bundle_look"}
-
     def __init__(self, things: ThingsAndNotes, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - what `ThingTools` takes
         """`things`: what goes along with the message; from now on also the notes that fit it."""
         super().__init__(things, *args, **kwargs)
         self._notes_of = things
         things.kit = self._kit
-        self._bundles = BundleTools(self._make.places, lambda: self._kit, self._sees, things.about)
 
     @cached_property
     def _kit(self) -> NoteKit | None:
         """The notes for this turn; None where nobody can say where they are."""
         if (kernel := self._kernel) is None:
-            return None
-        if (book := or_none(lambda: NoteBook(kernel))) is None:
             return None
         turn = Turn(
             session=self._session,
@@ -174,45 +159,15 @@ class NoteTools(ThingTools):
             language=lambda: language_of(self._name()),
             says_how=self._how_to_say_it,
             those=self._those,
-            steered=self._steered,
+            steered=lambda: not self._may_ask(),
             watched=self._typed,
             asks_alert=self._asks_alert,
             stranger=self._maybe_not_theirs,
-            profile=or_none(lambda: self._profile_of(book)),
-            may_sound=self._may_sound,
         )
-        kit = or_none(lambda: NoteKit(book, turn))
+        kit = or_none(lambda: NoteKit(NoteBook(kernel), turn))
         if kit is not None:
             or_none(lambda: Profiles(kernel).refresh(self._session))  # what hz knows of this Heinzel, on its page
         return kit
-
-    def _steered(self) -> bool:
-        """Whether this turn has read something that could ask for what its person did not."""
-        return not self._may_ask()
-
-    def _profile_of(self, book: NoteBook) -> ProfileTalk:
-        """The profile of the person, as far as what they typed here changes it."""
-        crud = self._journal.crud
-        return ProfileTalk(
-            book,
-            by=lambda: self._writes_as().by,
-            typed=lambda: typed_here(crud, self._session, most=NEWEST, at_home=True),
-            just_typed=bool(self._message.strip()),
-            elsewhere=self._was_written_elsewhere,
-            heard=lambda: self._read() if self._heard_a_stranger() else "",
-            ask=lambda wanted: ask_for_profile(
-                crud, self._session, wanted, after_reading=self._heard_a_stranger(), turn=self._turn
-            ),
-            language=lambda: language_of(self._name()),
-        )
-
-    def _was_written_elsewhere(self) -> bool:
-        """Whether the person wrote it at another computer: a chat with skills knows (`SkillTools`)."""
-        return False
-
-    def _typed_here(self) -> str:
-        """The message of this turn; empty where it may be the wish of words from another computer (`SkillTools`)."""
-        return self._message
 
     def _typed(self) -> bool:
         """Whether the person wrote in the app what this turn answers; a script or a linked page may send any words."""
@@ -226,16 +181,7 @@ class NoteTools(ThingTools):
 
     def _maybe_not_theirs(self, topic: str) -> bool:
         """Whether an alert to this topic may be somebody else's wish; not when the very message asks for it."""
-        return self._others_words() and not self._asks_alert(topic)
-
-    def _others_words(self) -> bool:
-        return bool(not self._may_ask() or self._outside())
-
-    def _may_sound(self) -> bool:
-        """Whether a sound is the person's own wish: nobody else's words are here, or the very message asks for it."""
-        from heinzel.modules.heinzel._alert_word import asks_sound  # noqa: PLC0415 - only for an alert
-
-        return self._typed() and (not self._others_words() or asks_sound(self._message))
+        return bool(not self._may_ask() or self._outside()) and not self._asks_alert(topic)
 
     def _those(self, names: Sequence[str]) -> list[tuple[str, str]]:
         """The Heinzels of this workspace with these names; none: this one.
@@ -260,38 +206,18 @@ class NoteTools(ThingTools):
     @override
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
-        return super().names | self._bundles.names | (READING | WRITING if self._kit is not None else frozenset[str]())
+        return super().names | (READING | WRITING if self._kit is not None else frozenset[str]())
 
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
-        noted = schemas(writes=True) if self._kit is not None else []
-        return [*super().schemas(), *noted, *self._bundles.schemas()]
+        return [*super().schemas(), *(schemas(writes=True) if self._kit is not None else [])]
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
         if self._kit is not None and name in READING | WRITING:
             return self._kit.do(name, arguments)
         return super()._do(name, arguments)
-
-    @override
-    def _does(self, name: str, arguments: dict[str, JsonValue]) -> str:
-        if name in self._bundles.names:
-            return self._things.said.keep(self._bundles.dispatch(name, arguments), arguments)
-        return super()._does(name, arguments)
-
-    @override
-    def _places_of(self, name: str, arguments: dict[str, JsonValue]) -> Iterator[Place]:
-        """Also where a bundle lies, for a folder with one can have instruction files as any other.
-
-        Yields:
-            Each such place.
-        """
-        if name not in self._bundles.names:
-            yield from super()._places_of(name, arguments)
-            return
-        with contextlib.suppress(HeinzelError):
-            yield from map(Place, self._bundles.places_of(arguments))
 
     @override
     def with_changes(self, text: str) -> str:
@@ -315,19 +241,17 @@ class NoteTools(ThingTools):
         kinds = {str(each.data.get("kind")) for each in events if each.kind == READ and each.turn == self._turn}
         return sorted(kinds) or ["heard"]
 
-    def _heard_private(self, kinds: Sequence[str] = ()) -> None:
-        """Mark the turn for what may repeat private data; `kinds`: what whoever wrote it had read, as far as known."""
-        connector = "place" in kinds
+    def _heard_private(self) -> None:
         if self._rights is not None:
-            self._rights.note_read("place" if connector else "heard")
+            self._rights.note_read("heard")
         elif self._turn:
-            note_heard(self._journal.crud.repository, self._session, self._turn, connector=connector)
+            note_read(self._journal.crud.repository, self._session, self._turn, "heard")
 
     def _refuses(self, mark: NoteMark) -> str:
         if mark.private and not self._hears_all:
             return (
-                "may repeat your person's private data, which this chat goes without; they can read it on the note's "
-                "page in the app"
+                "may repeat your person's private data, which this chat goes without; they can read it on its page in "
+                "the app"
             )
         return ""
 

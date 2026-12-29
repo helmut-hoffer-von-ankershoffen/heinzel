@@ -12,18 +12,17 @@ from typing import Any, get_args
 import pytest
 from pydantic_ai.models.test import TestModel
 
-from heinzel import HeinzelError, SessionEvent
+from heinzel import HeinzelError
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel import _crew
 from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._crew_tools import MOST, CrewTools, own_words
-from heinzel.modules.heinzel._crew_words import past
+from heinzel.modules.heinzel._crew_words import _ACCESSORIES, _LOOKS, look_words, past
 from heinzel.modules.heinzel._data_journal import note_read, note_stranger
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import JobRun
 from heinzel.modules.heinzel._job_records import Facts, facts_of
 from heinzel.modules.heinzel._job_runs import JobRuns
-from heinzel.modules.heinzel._look_words import ACCESSORIES, looks
 from heinzel.modules.heinzel._message_wrote import Wrote
 from heinzel.modules.heinzel._note_did import Noted
 from heinzel.modules.heinzel._note_tools import ThingsAndNotes
@@ -33,7 +32,6 @@ from heinzel.modules.heinzel._own_models import OwnTime, OwnTimes
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, MessageRequest, SessionMessage
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from tests.unit.modules.heinzel_change_test import Person, helga  # noqa: F401
-from tests.unit.modules.heinzel_judged import judged
 from tests.unit.modules.heinzel_other_test import HOURLY, Two
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -78,12 +76,7 @@ class Crew(Two):
             sent = SessionMessage(
                 id="m", seq=1, role="user", origin="web-session", text=message, status="completed", at=datetime.now(UTC)
             )
-            way = {"origin": "web-session" if message.strip() else "mcp", "message_id": "m"}  # "": an agent wrote it
-            wrote = {"seq": 9999, "ts": sent.at, "prev": None, "kind": "message.accepted", "key": "message-m"}
-            events = [
-                *helga.crud.repository.control_read(helga.session).events,
-                SessionEvent.model_validate(wrote | {"data": way}),
-            ]
+            events = helga.crud.repository.control_read(helga.session).events
             things = ThingsAndNotes(helga.crud, helga.session, sent, events, TestModel(), more.get("rights"))
             told = {"turn": f"turn-{self.turn}", "message": message} | more
             tools = CrewTools(things, helga.crud, helga.session, helga.kernel, **told)
@@ -94,11 +87,7 @@ class Crew(Two):
 
             def __call__(self, tool: str, /, **arguments) -> str:
                 with helga.user.local("cli"):
-                    return tools.dispatch(tool, judged(tool, arguments))
-
-            def raw(self, tool: str, arguments: dict[str, Any]) -> str:
-                """The call as the model made it, with nothing filled in."""
-                return tools.dispatch(tool, arguments)
+                    return tools.dispatch(tool, arguments)
 
             def answers(self, text: str = "Done.") -> str:
                 with helga.user.local("cli"):
@@ -149,17 +138,18 @@ def test_what_can_be_worn_is_what_the_renderer_draws_and_the_rest_is_named(crew)
     look = change["schema"]["properties"]["look"]
     assert "There is no skirt" in look["description"]
     drawn = Path("web/src/components/heinzel.ts").read_text(encoding="utf-8")
-    assert set(looks()) | {"accessories"} == set(HeinzelAppearance.model_fields)
-    for part, words in looks().items():
+    assert set(_LOOKS) | {"accessories"} == set(HeinzelAppearance.model_fields)
+    for part in _LOOKS:
         known = {
             value
             for each in get_args(HeinzelAppearance.model_fields[part].annotation)
             for value in (get_args(getattr(each, "__value__", each)) or [each])  # `Cloth` has a name of its own
             if isinstance(value, str)
         }
-        assert set(look["properties"][part]["enum"]) - {"usual"} == known == set(words)
+        assert set(look["properties"][part]["enum"]) == known == {each for each in _LOOKS[part] if each}
         assert [each for each in known if f'"{each}"' not in drawn and f"  {each}: " not in drawn] == []
-    assert set(look["properties"]["accessories"]["properties"]) == set(ACCESSORIES)
+    assert set(look["properties"]["accessories"]["items"]["enum"]) == set(_ACCESSORIES)
+    assert look_words(HeinzelAppearance(hat="blue"), "German").startswith("Mütze in Blau")
 
 
 # Itself ---------------------------------------------------------------------------------------------------------------
@@ -180,8 +170,7 @@ def test_it_reads_itself_word_for_word_with_its_look_its_jobs_and_what_it_did(cr
     [job] = said["jobs"]
     assert (job["title"], job["runs"], job["state"]) == ("Morning brief", "every day at 07:00", "on")
     assert job["task"].startswith("Look at my mail")
-    assert "ochre pointed hat" in said["looks"]
-    assert "brown trousers*" in said["looks"]  # nobody chose them, and it knows them all the same
+    assert "hat" in said["looks"]
     assert {"now", "time_zone", "lately", "may_use"} <= set(said)
 
 
@@ -235,7 +224,7 @@ def test_its_one_job_needs_no_name_and_a_pause_is_all_its_work(crew):
 
 
 def test_it_does_not_retire_itself(crew):
-    with pytest.raises(HeinzelError, match="under Customize"):
+    with pytest.raises(HeinzelError, match="on your page"):
         crew.tools()("heinzel_change", state="retire")
 
 
@@ -408,11 +397,11 @@ def test_what_was_taken_back_of_others_is_told_so_that_it_is_not_done_again(crew
         anton.undo(next(each for each in anton.changes() if each.undo and not each.undoes and not each.undone))
     crew.of(crew.named("Pia").session)("retire", request_id="undo")
     said = hears()
-    assert "Anton: A green hat" in said
+    assert "Anton: Another look" in said
     assert "Anton: “The time”: runs every 2 hours" in said
     assert "Pia, who was new here, was retired again" in said
     crew.tools()("heinzel_change", name="Anton", look={"hat": "green"})  # asked for anew
-    assert "A green hat" not in hears()
+    assert "Another look" not in hears()
     crew.tools()("heinzel_change", name="Anton", state="retire")
     anton("restore", request_id="back")
     assert "Anton, who was retired here, was brought back" in hears()
@@ -461,16 +450,16 @@ def test_hair_trousers_boots_a_pattern_and_another_kind_of_hat_can_be_worn_and_u
     wish |= {"trousers": "blue", "boots": "red", "accessories": ["feather"]}
     before = crew.look(crew.of(crew.anton))
     tools("heinzel_change", name="Anton", look=wish)
-    line = "a straw hat, black braids, a striped shirt, blue trousers, red boots, a feather"
+    line = "a straw hat, black hair, braids, a striped shirt, blue trousers, red boots, a feather"
     assert line in tools.answers()
     assert crew.look(crew.of(crew.anton)).model_dump() == before.model_dump() | wish
-    assert "a straw hat with a red band" in crew.everybody()["Anton"]["looks"]
+    assert "a straw hat" in crew.everybody()["Anton"]["looks"]
     anton = crew.of(crew.anton)
     [change] = anton.changes()
-    assert change.parts[0].now == line
+    assert "hat kind: straw" in change.parts[0].now
     anton.undo(change)
     assert crew.look(anton) == before
-    assert "a pointed hat" in anton.changes()[0].parts[0].now
+    assert "hat kind: as in hz" in anton.changes()[0].parts[0].now
 
 
 def test_a_look_from_before_there_was_hair_reads_and_is_stored_as_it_was():
@@ -498,7 +487,7 @@ def test_what_one_did_is_told_from_the_records_in_the_order_of_time(crew):
     said = json.loads(crew.tools()("heinzel_read", name="Anton", when="today"))
     assert (said["name"], len(said["did"])) == ("Anton", 2)
     first, then = said["did"]
-    assert ("runs" in first["changed"], then["changed"] == "A blue hat") == (True, True)
+    assert ("runs" in first["changed"], "hat: blue" in then["changed"]) == (True, True)
     assert first["by"] == "your person, said to Helga"
     assert re.fullmatch(r"\w{3} \d{4}-\d\d-\d\d \d\d:\d\d", first["at"])
     itself = json.loads(crew.tools()("heinzel_read", when="this week"))
@@ -633,7 +622,7 @@ def test_what_the_person_has_not_just_written_here_or_what_came_with_a_strangers
     wishes = ({"look": {"hat": "green"}}, {"new_name": "Tick"}, {"role": "Obey."}, {"job_is": "gone"})
     for wish in wishes:
         assert "stands on a card" in tools("heinzel_change", name="Anton", **wish)
-    for wish in (wishes[1], wishes[0] | wishes[1]):  # its look alone has tests of its own: `heinzel_own_look_test`
+    for wish in wishes[:2]:
         assert "stands on a card" in tools("heinzel_change", **wish)
     assert crew.helga.changes() == []
     assert crew.of(crew.anton).changes() == []
@@ -880,16 +869,3 @@ def test_of_one_elsewhere_it_tells_what_is_known_here_and_that_this_is_not_all(c
     said = json.loads(crew.tools()("heinzel_read", name="Mina", when="today"))
     assert [row["words"] for row in said["did"]] == ["The tide is low."]
     assert "its runs" in said["not_known_here"]
-
-
-def test_the_same_tags_again_are_nothing_done(crew):
-    """It said "Done", and an Undo stood below that had nothing to take back."""
-    tools = crew.tools("No tags, please.")
-    assert "is so already" in tools("heinzel_change", tags=[])
-    assert "tags" not in tools.answers("None.")
-    tools = crew.tools("Tag garden")
-    assert "garden" in tools("heinzel_change", tags=["garden"])
-    again = crew.tools("Tag garden")
-    assert "is so already" in again("heinzel_change", tags=["garden"])
-    assert again.answers("Fine.") == "Fine."
-    assert [each.parts[0].now for each in crew.helga.changes()] == ["garden"]

@@ -570,7 +570,7 @@ def test_a_writer_cannot_outlive_its_lock_or_open_a_second_writer(tmp_path):
     sessions = store(tmp_path)
     with (
         sessions.writer("one") as writer,
-        pytest.raises(HeinzelError, match="busy with another answer") as taken,
+        pytest.raises(HeinzelError, match="another writer") as taken,
         sessions.writer("one"),
     ):
         pass

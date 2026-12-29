@@ -1,4 +1,4 @@
-import { type QueryClient, useIsMutating, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { askAfresh } from "@/api/afresh";
@@ -10,7 +10,6 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
-import { ConnectorFields, isWholeSignIn } from "./ConnectorFields";
 import { announceSignedIn } from "./signedIn";
 import { asksInWords, firstChoice, thingsOf } from "./signInAsks";
 
@@ -21,54 +20,35 @@ const OUTCOME = {
   "timed-out": "signIn.ended.timedOut",
 } as const;
 
-/** Forget the sign-in this browser started for an account, so that it is not taken for the next one's of that name. */
-export function forgetSignIn(client: QueryClient, name: string, epoch: number, account: string) {
-  const cache = client.getMutationCache();
-  const mutationKey = keys.system.connector.connect(name, epoch, account);
-  for (const done of cache.findAll({ mutationKey, exact: true })) cache.remove(done);
-}
-
 type Props = Readonly<{
   name: string;
   title: string;
   /** On a card that already says what is wrong: only the way back in. */
   brief?: boolean;
-  /** Another of the connector's accounts, by the person's name for it; a new name adds one. Its own without. */
-  account?: string;
-  onSignedIn?: () => void;
 }>;
 
 /**
  * One press signs a connector in: hz starts the vendor's own step and opens its page on the computer hz runs on, where
  * the vendor's answer goes. At another device the words name that computer; the page there is all that is left to do.
  */
-export function ConnectorSignIn({ account = "", ...props }: Props) {
+export function ConnectorSignIn({ name, title, brief = false }: Props) {
   const epoch = useSyncExternalStore(subscribeAuthority, authorityEpoch);
-  // The picked permissions belong to one account of one provider under one authority.
-  return <SignIn key={`${epoch}:${props.name}:${account}`} {...props} account={account} epoch={epoch} />;
+  // The picked permissions belong to one provider under one authority.
+  return <SignIn key={`${epoch}:${name}`} name={name} title={title} brief={brief} epoch={epoch} />;
 }
 
-function SignIn({
-  name,
-  title,
-  brief = false,
-  account,
-  epoch,
-  onSignedIn,
-}: Props & Readonly<{ account: string; epoch: number }>) {
+function SignIn({ name, title, brief = false, epoch }: Props & Readonly<{ epoch: number }>) {
   const local = isLocalServer();
   const google = name === "google";
   const [customize, setCustomize] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const statusRef = useRef<HTMLParagraphElement>(null);
   const focusProgress = useRef(false);
-  const signedIn = useRef(onSignedIn);
-  signedIn.current = onSignedIn;
   const client = useQueryClient();
   // Others ask the vendor once (live), so permissions a feature needs and lacks are known, not guessed. A card asks
   // nobody: it only offers the way back in.
-  const access = useConnectorAccess(name, epoch, !google && !brief, account);
-  const key = keys.system.connector.connect(name, epoch, account);
+  const access = useConnectorAccess(name, epoch, !google && !brief);
+  const key = ["system", "connector", "connect", name, epoch];
   const pending = useIsMutating({ mutationKey: key, exact: true }) > 0;
   // Both calendar surfaces can reopen a sign-in this browser started under the same authority.
   const flowIds = useMutationState({
@@ -90,7 +70,7 @@ function SignIn({
     mutationFn: (allow?: string[]) =>
       unwrap(
         api.POST("/system/connector/connect", {
-          body: { name, wait: false, show: true, ...(allow && { allow }), ...(account && { account }) },
+          body: allow ? { name, allow, wait: false, show: true } : { name, wait: false, show: true },
           middleware: authorityMiddleware(epoch),
         }),
       ),
@@ -102,7 +82,7 @@ function SignIn({
   });
   const missing = signInFlowMissing(flow.error);
   const state = flow.data?.state;
-  const who = flow.data?.account ?? "";
+  const account = flow.data?.account ?? "";
   const running =
     id && !missing && (state === undefined || state === "waiting" || state === "starting") ? { id, epoch } : null;
   const active = running !== null;
@@ -116,7 +96,7 @@ function SignIn({
   // Everything that waited for this sign-in is read again; until then its card says so instead of asking once more.
   const [again, setAgain] = useState(false);
   useEffect(() => {
-    if (state !== "succeeded" || !id || !announceSignedIn(id, title, who)) return;
+    if (state !== "succeeded" || !id || !announceSignedIn(id, title, account)) return;
     setAgain(true);
     // hz keeps the calendar's last answer for a moment, and that one still says that nobody is signed in.
     const answered = askAfresh();
@@ -128,9 +108,7 @@ function SignIn({
       answered();
       setAgain(false);
     });
-    if (account) forgetSignIn(client, name, epoch, account); // its row says it from here on
-    signedIn.current?.();
-  }, [state, id, title, who, client, name, epoch, account]);
+  }, [state, id, title, account, client]);
 
   const grants = access.data?.status.grants ?? [];
   const holdsOrNeeds = grants.some(
@@ -168,17 +146,6 @@ function SignIn({
         : flow.data?.opened === false
           ? t("signIn.notOpened", { computer })
           : t("signIn.waiting", { title });
-  const fields = access.data?.fields ?? [];
-  const enterFields = fields.length > 0 && (
-    <ConnectorFields
-      name={name}
-      title={title}
-      account={account}
-      epoch={epoch}
-      fields={fields}
-      onEntered={isWholeSignIn(fields) ? onSignedIn : undefined}
-    />
-  );
   const start = (event: { currentTarget: Element }, allow?: string[]) => {
     focusProgress.current = document.activeElement === event.currentTarget;
     step.reset();
@@ -191,24 +158,12 @@ function SignIn({
     setCustomize(!customize);
   };
 
-  // Every account is one the person added: each signs in on its own row, and the connector has nothing to sign in to.
-  const accounts = access.data?.accounts ?? [];
-  if (!account && accounts.length > 0 && !accounts.some(({ first }) => first)) return null;
-  // What is typed here, such as a password, is typed on the computer that keeps it.
-  if (isWholeSignIn(fields) && !local) return <p>{t("signIn.otherDevice", { title })}</p>;
-  if (isWholeSignIn(fields))
-    return (
-      <div className="space-y-2">
-        {status?.problem && <p>{status.problem}</p>}
-        {enterFields}
-      </div>
-    );
   return (
     <div className="space-y-2">
       {outcome && !missing && !connect.isError && (
         <p role="status" className="wrap-anywhere">
           {flow.data?.message || t(outcome)}
-          {who && !flow.data?.message?.includes(who) && ` ${t("signIn.account", { account: who })}`}
+          {account && !flow.data?.message?.includes(account) && ` ${t("signIn.account", { account })}`}
         </p>
       )}
       {connect.isError && <p role="alert">{t("signIn.couldNotStart", { title })}</p>}
@@ -275,11 +230,9 @@ function SignIn({
               )}
             </div>
           )}
-          {/* Such a secret is the connector's own, so none is asked for in the row of another of its accounts. */}
-          {!account &&
-            status?.secrets?.map((secret) => (
-              <SignInSecretField key={secret.name} connector={name} secret={secret} epoch={epoch} />
-            ))}
+          {status?.secrets?.map((secret) => (
+            <SignInSecretField key={secret.name} connector={name} secret={secret} epoch={epoch} />
+          ))}
           {lacking.length > 0 && (
             <div className="space-y-2">
               <p className="font-medium">{t("signIn.missingTitle", { title })}</p>
@@ -309,7 +262,6 @@ function SignIn({
               </Button>
             </div>
           )}
-          {account && <p className="text-muted-foreground">{t("signIn.chooseAccount", { title, account })}</p>}
           {choice ? (
             <div className="space-y-1">
               <p className="font-medium">{t("signIn.which")}</p>
@@ -419,14 +371,6 @@ function SignIn({
               </Button>
             )}
           </div>
-          {enterFields && local && (
-            <details>
-              <summary className="min-h-11 cursor-pointer py-2 font-medium">
-                {t("signIn.fieldsOptional", { title })}
-              </summary>
-              {enterFields}
-            </details>
-          )}
         </>
       )}
     </div>

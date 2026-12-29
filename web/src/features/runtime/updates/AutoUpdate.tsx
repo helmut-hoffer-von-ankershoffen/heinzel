@@ -5,14 +5,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { useNoticePlace } from "@/lib/noticePlace";
 import { useAutoUpdateSetting } from "./AutoUpdateToggle";
 import { type AutoUpdateStatus, call, KEY, useAutoUpdateStatus } from "./autoUpdateApi";
 import { updateDesktopApp, updateTransport } from "./controller";
 import { claimFrontendReload, frontendSkew } from "./frontendSkew";
 import { updateLine, useAskOnReturn, useUpdateLine } from "./updateLine";
-import { AUTO_UPDATED } from "./updateState";
-import { reloadHeld, saveOpenWork, wordsHoldReload } from "./work";
+import { reloadHeld, saveOpenWork } from "./work";
 
 export type { AutoUpdateStatus } from "./autoUpdateApi";
 
@@ -30,8 +28,8 @@ export function secondsLeft(status: AutoUpdateStatus | undefined, receivedAt: nu
 }
 
 /**
- * How the notice looks, and where it floats without a shell to say it (`useNoticePlace`): above the footer and inside
- * the workspace column, clear of the navigation rail (w-14) and the audio rail (w-11).
+ * Where the notice floats: above the footer and inside the workspace column, clear of the navigation rail (w-14) and
+ * the audio rail (w-11), whose controls it must never cover, on a phone as on a desktop.
  */
 const PLACE =
   "pointer-events-auto fixed right-15 bottom-[76px] z-[calc(var(--layer-modal,60)_+_10)] " +
@@ -75,7 +73,6 @@ export function AutoUpdate() {
   const [skewBuild, setSkewBuild] = useState<{ version: string; identity: string } | null>(null);
   // A new version is running, but unsent text or a running turn holds the reload until the composer is idle.
   const [reloadWaiting, setReloadWaiting] = useState(false);
-  const [forWords, setForWords] = useState(false);
   useEffect(() => {
     if (status?.phase !== "countdown") return;
     const tick = window.setInterval(() => setNow(Date.now()), 250);
@@ -124,7 +121,6 @@ export function AutoUpdate() {
       inFlight = false,
       finished = false;
     const reload = () => {
-      if (!cancelled) setForWords(wordsHoldReload()); // looked at each time: the answer can end before the text does
       if (cancelled || inFlight || finished || reloadHeld()) return;
       inFlight = true;
       void updateTransport
@@ -180,28 +176,18 @@ export function AutoUpdate() {
       setBusy(false);
     }
   };
-  // An update that worked says nothing here: the version in the status bar does.
-  const message = status?.message && !(AUTO_UPDATED.test(status.message) && !status.update_app) ? status.message : null;
-  const held = (reloadWaiting || skewBuild?.version === statusVersion) && reloadHeld();
-  const place = useNoticePlace(held || message !== null || statusPhase === "countdown" || statusPhase === "applying");
   if (!status) return null;
-  if (held)
+  if ((reloadWaiting || skewBuild?.version === statusVersion) && reloadHeld())
     return (
-      <output style={place} className={`block ${PLACE}`}>
-        <p>{t(forWords ? "autoUpdate.reloadAfterWords" : "autoUpdate.reloadLater")}</p>
+      <output className={`block ${PLACE}`}>
+        <p>{t("autoUpdate.reloadLater")}</p>
       </output>
     );
   const left = secondsLeft(status, query.dataUpdatedAt, now);
   const card = `${PLACE} space-y-2`;
   if (status.phase === "countdown" && left != null)
     return (
-      <section
-        role="alertdialog"
-        aria-labelledby="hz-auto-update-title"
-        aria-live="polite"
-        style={place}
-        className={card}
-      >
+      <section role="alertdialog" aria-labelledby="hz-auto-update-title" aria-live="polite" className={card}>
         <h2 id="hz-auto-update-title" className="font-medium">
           {t("autoUpdate.countdown", { seconds: left })}
         </h2>
@@ -214,15 +200,15 @@ export function AutoUpdate() {
     );
   if (status.phase === "applying")
     return (
-      <output style={place} className={`block ${card}`}>
+      <output className={`block ${card}`}>
         <p className="font-medium">{t("autoUpdate.applying")}</p>
         <p className="text-muted-foreground">{t("autoUpdate.reconnect")}</p>
       </output>
     );
-  if (message)
+  if (status.message)
     return (
-      <output style={place} className={`block ${card}`}>
-        <p>{message}</p>
+      <output className={`block ${card}`}>
+        <p>{status.message}</p>
         {problem && (
           <p role="alert" className="text-bad">
             {problem}

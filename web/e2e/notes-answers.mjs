@@ -30,35 +30,6 @@ const note = (title, text, tags, who, minutes, more = {}) => {
     },
   };
 };
-/** What the head of a note says about how far it holds; most say nothing. */
-const plain = {
-  status: "stable",
-  fresh: "",
-  stale_after: "",
-  instead: null,
-  tier: "unverified",
-  checks: [],
-  sources: [],
-};
-const HALL = {
-  title: "Where the choir sings",
-  text: "In the old hall until summer[^plan], then in the school.\n\n[^plan]: The plan of the town.",
-  standing: () => ({
-    fresh: "stale",
-    stale_after: "2026-11-01",
-    checks: [{ by: "human:owner", person: true, at: ago(60 * 24 * 40), current: false }],
-    sources: [
-      {
-        resource: "https://example.org/plan",
-        id: "plan",
-        title: "The plan of the town",
-        author: "Town hall",
-        last_modified: "2026-05-02",
-      },
-      { resource: "What Nele said on the phone", id: "", title: "", author: "", last_modified: "" },
-    ],
-  }),
-};
 const some = () => {
   number = 0;
   return [
@@ -92,15 +63,6 @@ const lots = () => [
     ),
   ),
 ];
-
-/** Two more notes: one says until when it holds and what it is made from, and it took the place of the other. */
-export const withHall = (kept) => {
-  const hall = { ...note(HALL.title, HALL.text, ["choir"], "Nele", 60 * 24 * 20), standing: HALL.standing() };
-  const old = note("Where the choir sang", "In the church.", ["choir"], "Nele", 60 * 24 * 90);
-  const instead = { note: hall.row.note, title: HALL.title, workspace: hall.row.workspace, around: "", mark: null };
-  old.standing = { status: "deprecated", instead };
-  kept.notes = [...kept.notes, hall, old];
-};
 
 export function notesAnswers(state) {
   const now = {
@@ -174,7 +136,6 @@ export function notesAnswers(state) {
     version: `v${one.versions.length}`,
     text: one.text,
     head: {},
-    standing: { ...plain, ...one.standing },
     links_to: linksIn(one).map((title) => link(title, "")),
     linked_from: now.notes
       .filter((other) => !other.row.away && linksIn(other).includes(one.row.title))
@@ -209,7 +170,6 @@ export function notesAnswers(state) {
       tags: [...tags].map(([each, notes]) => ({ tag: each, notes, by: [] })).sort((a, b) => b.notes - a.notes),
       workspaces: [],
       unread: [],
-      called_as_lists: standing.length ? ["larch/Trips/index.md"] : [],
       joins: now.joins,
     };
   };
@@ -284,11 +244,8 @@ export function notesAnswers(state) {
         return full(made);
       }
       const old = find(id);
-      if (checked) {
-        old.row.mark = { private: old.row.mark.private, strangers: false };
-        const checks = [{ by: "human:owner", person: true, at: ago(0), current: true }];
-        old.standing = { ...old.standing, tier: "human-reviewed", checks };
-      } else {
+      if (checked) old.row.mark = { private: old.row.mark.private, strangers: false };
+      else {
         old.text = text;
         Object.assign(old.row, { title, tags, by: by(""), at: ago(0) });
         old.versions = [{ by: by(""), at: ago(0) }, ...old.versions];

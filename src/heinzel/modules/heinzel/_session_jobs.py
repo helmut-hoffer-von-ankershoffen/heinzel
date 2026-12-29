@@ -8,7 +8,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._draft_workflow_publication",
     "heinzel.modules.heinzel._job_runs",
     "heinzel.modules.heinzel._own_runs",
-    "heinzel.modules.heinzel._rule_runs",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_crud",
 ]
@@ -26,8 +25,7 @@ from heinzel.modules.heinzel._command_operations import command_jobs
 from heinzel.modules.heinzel._draft_workflow_operations import run_workflow, workflow_jobs
 from heinzel.modules.heinzel._draft_workflow_publication import DraftWorkflowPublication
 from heinzel.modules.heinzel._job_runs import JobRuns, job_lets
-from heinzel.modules.heinzel._own_runs import own_lets
-from heinzel.modules.heinzel._rule_runs import RuleRuns
+from heinzel.modules.heinzel._own_runs import OwnRuns, own_lets
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 
@@ -42,7 +40,7 @@ def session_jobs(kernel: Kernel, sessions: SessionCrud | None, schedules: Autono
         if schedules is not None:
             jobs.extend(autonomous_jobs(kernel, sessions, schedules))
             jobs.extend(job_lets(kernel, sessions, JobRuns(kernel, sessions, schedules.chat)))
-            jobs.extend(own_lets(kernel, sessions, RuleRuns(kernel, sessions, schedules.chat)))
+            jobs.extend(own_lets(kernel, sessions, OwnRuns(kernel, sessions, schedules.chat)))
     if kernel.provides(DraftWorkflowPublication):
         host = kernel.resolve(DraftWorkflowPublication)
         jobs.extend(draft_job(host, session, request) for session, request in workflow_jobs(host))

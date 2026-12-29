@@ -15,7 +15,6 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any, cast
 
 from heinzel import Kernel, OptionsLet, Settings
-from heinzel.kernel import CapabilityView
 from heinzel.kernel._logging import log_event
 
 logger = logging.getLogger(__name__)
@@ -37,9 +36,9 @@ def _normalized(found: Iterable[str] | Mapping[str, str]) -> Options:
 
 
 def _needs_service(provider: Callable[..., object]) -> bool:
-    """Whether a lookup takes anything but the kernel, its settings and what is installed."""
+    """Whether a lookup takes anything but the kernel and its settings."""
     parameters = inspect.signature(provider, eval_str=True).parameters.values()
-    return any(parameter.annotation not in (Kernel, Settings, CapabilityView) for parameter in parameters)
+    return any(parameter.annotation not in (Kernel, Settings) for parameter in parameters)
 
 
 def lookup(kernel: Kernel, budget: float = BUDGET_SECONDS) -> dict[str, Options]:

@@ -129,7 +129,7 @@ def test_the_model_hears_what_the_card_says_and_puts_a_wrong_one_right_itself(he
         ({"every_minutes": 120, "from": "07:00", "to": "22:00"}, "Every 2 hours from 07:00 to 22:00"),
         ({"task": "Say it in Latin."}, "Anton would do that from the next time on"),
         ({"state": "pause"}, "Anton would take a break, with no end set"),
-        ({"state": "retire"}, "Anton would retire, and you can bring it back"),
+        ({"state": "retire"}, "Anton would retire, and you can bring it back on its page"),
     ],
 )
 def test_the_answer_above_a_card_is_what_will_be_and_the_press(two, wish, answer):  # noqa: F811

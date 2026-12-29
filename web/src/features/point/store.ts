@@ -27,8 +27,7 @@ export type Sent = components["schemas"]["Suggested"];
 /** Whether a suggestion can be sent, and where the page says it goes. */
 export type Goes = components["schemas"]["Readiness"];
 export type Point = {
-  /** `ask`: who gets the suggestions, before the first one. */
-  stage: "off" | "ask" | "pick" | "write";
+  stage: "off" | "pick" | "write";
   draft: Draft | null;
   sending: boolean;
   error: string | null;
@@ -98,13 +97,10 @@ const subscribe = (listener: () => void) => {
 export const usePoint = (): Point => useSyncExternalStore(subscribe, point);
 
 let offered = false;
-/** Whether a tracker takes suggestions; until one does, the start asks which. */
-let taken = false;
 /** Whether pointing can start here now: said by its one host in the shell, asked by the pages of plugins. */
 export const pointOffered = (): boolean => offered;
 export const usePointOffered = (): boolean => useSyncExternalStore(subscribe, pointOffered);
-export function offerPointing(now: boolean, ready = now): void {
-  taken = ready;
+export function offerPointing(now: boolean): void {
   if (offered === now) return;
   offered = now;
   for (const listener of listeners) listener();
@@ -113,16 +109,11 @@ export function offerPointing(now: boolean, ready = now): void {
 /** Whether something is written that a new start would lose. */
 const written = (draft: Draft | null): boolean => !!draft && (draft.text.trim() !== "" || draft.marks.length > 0);
 
-/** Begin: the picker, or the sheet with what was written before and never sent; first of all who gets it. */
+/** Begin: the picker, or the sheet with what was written before and never sent. */
 export function startPointing(): void {
-  const { stage, sending } = point();
+  const { stage, draft, sending } = point();
   if (stage !== "off" || sending) return;
-  if (taken) goOnPointing();
-  else setPoint({ stage: "ask", sent: null });
-}
-/** From the start, or from the question who gets it once that is answered. */
-export function goOnPointing(): void {
-  setPoint({ stage: written(point().draft) ? "write" : "pick", sent: null });
+  setPoint({ stage: written(draft) ? "write" : "pick", sent: null });
 }
 
 /** For tests: what loading the page again does. */

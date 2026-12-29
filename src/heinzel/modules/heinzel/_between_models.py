@@ -9,7 +9,6 @@ from typing import Annotated, Final, Literal
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionId
-from heinzel.modules.heinzel._workspace_facts import WorkspaceFacts
 from heinzel.spec._model import BaseModel
 
 type Shares = Literal["everything", "handed-over"]
@@ -82,9 +81,6 @@ class Job(Wire):
 
 
 Tag = Annotated[str, Field(min_length=1, max_length=100)]
-MOST_BEHIND: Final = 50
-FARTHEST: Final = 6
-"""Connections in a row that a skill can go; nobody has so many Macs."""
 MOST_TAGS: Final = 100
 
 
@@ -106,14 +102,6 @@ class Person(Wire):
     """When it wakes itself, a line for each entry of its own schedule."""
 
 
-class Behind(Wire):
-    """A Mac that gets the skills by way of the one that says so."""
-
-    name: Name
-    away: Annotated[int, Field(ge=1, le=FARTHEST)]
-    """How many connections it is away from there; what nobody confirms any more counts up to the end and is gone."""
-
-
 class Who(Wire):
     """Who is there: every Heinzel, or by name alone those the person handed over. None while a press is missing."""
 
@@ -123,21 +111,9 @@ class Who(Wire):
     people: Annotated[list[Person], Field(max_length=MOST_PEOPLE)] | None = None
     notes: Hash | None = None
     hz: Version = ""
-    moves: bool = False
-    """Whether a Heinzel can move there; an hz from before that does not say so."""
     nameless: Annotated[list[SessionId], Field(max_length=MOST_PEOPLE)] = Field(default_factory=list[str])
     """Who lives there, too, but its name was written after a read and is not told here: whoever heard it from that
     Heinzel itself can still answer it."""
-    chats: bool = False
-    """Whether its chats may be opened from here (ADR 0243); an hz that does not know of it says nothing, so no."""
-    skills: Hash | None = None
-    """What its skills are now, in one hash; None while the person does not share them with the one who asks. An hz from
-    before says nothing, so nobody knocks at a door it does not have."""
-    behind: Annotated[list[Behind], Field(max_length=MOST_BEHIND)] = Field(default_factory=list[Behind])
-    """The other Macs that get the skills, too."""
-    facts: JsonValue = None
-    """How that workspace is (`_workspace_facts.Facts`, ADR 0265). Read apart from the rest: rubbish here costs the
-    facts and never the connection."""
 
 
 class Record(Wire):
@@ -199,31 +175,6 @@ class Hello(Wire):
     notes: Hash | None = None
     """What its notes are now, in one hash, so the other side knows whether to ask for them."""
     hz: Version = ""
-    chats: bool = False
-    """Whether its chats may be opened from there (ADR 0243)."""
-    skills: Hash | None = None
-    """The same of its skills."""
-    behind: Annotated[list[Behind], Field(max_length=MOST_BEHIND)] = Field(default_factory=list[Behind])
-    """The other Macs that get the skills, too."""
-
-
-class Does(Wire):
-    """One thing the person does in the chat of a Heinzel that lives there (ADR 0243)."""
-
-    heinzel: SessionId
-    method: Literal["GET", "POST"]
-    path: Annotated[str, Field(pattern=r"^[a-z][a-z/-]{1,99}$")]
-    query: Annotated[dict[str, Annotated[str, Field(max_length=2_000)]], Field(max_length=10)] = Field(
-        default_factory=dict[str, str]
-    )
-    body: Annotated[str, Field(max_length=MOST_BODY)] = ""
-
-
-class Begins(Wire):
-    """The first part of the answer to it: how it went and what kind of text follows."""
-
-    status: Annotated[int, Field(ge=200, le=599)]
-    media: Literal["application/json", "text/event-stream"]
 
 
 class Nothing(Wire):
@@ -258,17 +209,12 @@ class Neighbour(BaseModel):
     as_of: datetime = Field(description="When that workspace said so, in UTC.")
     there: bool = Field(description="Whether that workspace answered when it was asked last.")
     heard: datetime | None = Field(default=None, description="When that workspace was last heard, in UTC.")
-    chats: bool = Field(default=False, description="Whether its chat opens here, answered by its own workspace.")
 
 
 class Neighbours(BaseModel):
     """The Heinzels of the other workspaces."""
 
     heinzels: list[Neighbour] = Field(description="Each with the workspace it lives in.")
-
-
-type Together = Literal["skills", "heinzels"]
-"""What a person can switch off for a workspace that shares everything: the same skills, and Heinzels that move."""
 
 
 class WorkspaceView(BaseModel):
@@ -288,37 +234,7 @@ class WorkspaceView(BaseModel):
     problem: str = Field(description="What is wrong though it answers, such as an hz that needs an update; else empty.")
     handed_heinzels: list[str] = Field(description="The Heinzels of this workspace you handed over to it.")
     handed_notes: list[str] = Field(description="The notes of this workspace you handed over to it.")
-    moves_heinzels: bool = Field(description="Whether a Heinzel can move there and come from there.")
-    shares_skills: bool = Field(description="Whether you share your skills with it.")
-    skills_there: bool = Field(description="Whether it shares its skills with this one, as heard last.")
-    skills_also: list[str] = Field(description="The Macs behind it that get them, too.")
     shown: str = Field(description="Names what this says, for the press on it.")
-    lets_chats: bool = Field(
-        description="Whether you may open the chats of this workspace from there; only you say so."
-    )
-    chats_used: datetime | None = Field(description="When a chat here was last used from there, in UTC.")
-    chats: Literal["closed", "open", "shut"] = Field(
-        description="The chats of that workspace here: `closed` there, `open`, or `shut` by you here."
-    )
-    kept: int = Field(description="How many messages of yours for its Heinzels wait here.")
-    facts: WorkspaceFacts | None = Field(
-        default=None, description="Its version and how it does, as it said last; null before both sides said yes."
-    )
-
-
-class KeptMessage(BaseModel):
-    """A message of yours for a Heinzel of another workspace that waits here (ADR 0243)."""
-
-    request_id: str = Field(description="The message.")
-    text: str = Field(description="What you wrote.")
-    at: datetime = Field(description="When you wrote it, in UTC.")
-    why: str = Field(description="Why it will not go; empty while it waits.")
-
-
-class KeptMessages(BaseModel):
-    """What waits here for one Heinzel of another workspace."""
-
-    messages: list[KeptMessage] = Field(description="The messages, the oldest first.")
 
 
 class Workspaces(BaseModel):
@@ -329,7 +245,6 @@ class Workspaces(BaseModel):
     only_here: bool = Field(description="Whether only an hz on this very computer reaches that address.")
     problem: str = Field(description="Why no connection can be made now; empty when one can.")
     connections: list[WorkspaceView] = Field(description="The connections, the newest first.")
-    facts: WorkspaceFacts | None = Field(default=None, description="The version of this workspace and how it does.")
 
 
 class Invitation(BaseModel):

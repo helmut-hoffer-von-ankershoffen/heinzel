@@ -510,22 +510,3 @@ describe("the week in one line", () => {
     expect(line.parentElement).toContainElement(screen.getByRole("button", { name: "About these numbers" }));
   });
 });
-
-it.each(VARIANTS)(
-  "says maybe on the running meeting I said maybe to (%s), and nothing on an accepted one",
-  async (variant) => {
-    const answer = structuredClone(FIXTURES["now-on-time-then"]);
-    const first = answer?.first as { event: { response?: string | null } };
-    first.event.response = "tentative";
-    const { container, unmount } = show("now-on-time-then", variant, answer as unknown as Record<string, unknown>);
-    const card = await screen.findByRole("region", { name: /^Now/ });
-    expect(within(card).getAllByText("Maybe")).toHaveLength(1);
-    expect(card.querySelector("[data-look]")).toHaveAttribute("data-look", "maybe");
-    await expectAccessible(container);
-    unmount();
-    first.event.response = "accepted";
-    show("now-on-time-then", variant, answer as unknown as Record<string, unknown>);
-    await screen.findByRole("region", { name: /^Now/ });
-    expect(document.querySelector("[data-answer]")).toBeNull();
-  },
-);

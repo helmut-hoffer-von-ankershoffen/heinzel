@@ -3,33 +3,24 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 
-from heinzel import CallIdentity, CurrentUser, __version__
+from heinzel import CallIdentity, CurrentUser
 from heinzel.kernel import LocalWebRuntime
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel._between import Between
+from heinzel.modules.heinzel._between import Between, Crew, Page
 from heinzel.modules.heinzel._between_call import Answered, NotThereError
 from heinzel.modules.heinzel._between_erased import NotesErasing
 from heinzel.modules.heinzel._between_keys import Keys
 from heinzel.modules.heinzel._between_models import Record, Taken
-from heinzel.modules.heinzel._between_pages import Crew, Page
 from heinzel.modules.heinzel._between_store import Connection
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._skill_between import SkillsBetween
 from heinzel.modules.heinzel._this_workspace import name_workspace
-from heinzel.modules.heinzel._workspace_facts import Facts
-from heinzel.spec._between_chats import AUDIENCE
-
-if TYPE_CHECKING:
-    from heinzel.modules.heinzel._move_between import Moves
-    from heinzel.modules.heinzel._move_operations import Removals
 
 ALL = frozenset({"private:read", "private:write"})
 START = 1_766_743_200.0
@@ -150,13 +141,10 @@ class Side:
         name_workspace(self.state_dir, name)
         self.user = kernel.resolve(CurrentUser)
         self.sessions = kernel.resolve(SessionCrud)
-        self.crate, self.crew, self.told = Crate(), Notes(), list[tuple[str, str, str]]()
-        self.own = Facts(runs=__version__)
+        self.crate, self.crew = Crate(), Notes()
         self.root = kernel.settings.data_dir / "Heinzel" / "Notes"
         (self.root / name).mkdir(parents=True)
         self.runtime: LocalWebRuntime | None = LocalWebRuntime(8957, frozenset({address}))
-        self.moves: Moves | None = None
-        self.removals: Removals | None = None
         self.start()
 
     def start(self) -> None:
@@ -170,12 +158,8 @@ class Side:
             notes=lambda: self.root,
             web=lambda: self.runtime,
             crew=self.crew,
-            skills=lambda: SkillsBetween(self.kernel),
             erasing=NotesErasing(self.kernel),
-            own=lambda: self.own,
             carrier=self.cable,
-            moves=self.moves,
-            tell=lambda *said: self.told.append(said),
             clock=self.clock,
         )
         self.cable.at[self.address] = self.between
@@ -217,16 +201,12 @@ class Two:
     def __init__(self, larch: Side, birch: Side) -> None:
         self.larch, self.birch, self.cable, self.clock = larch, birch, larch.cable, larch.clock
 
-    def connect(
-        self, shares: str = "everything", also: str = "everything", *, skills: tuple[bool, bool] = (True, True)
-    ) -> None:
-        """Both presses; `skills`: which of the two leaves the switch for them on, from the first moment."""
+    def connect(self, shares: str = "everything", also: str = "everything") -> None:
+        """Both presses."""
         code = self.larch.between.invite(shares).code
         self.birch.between.join(code, also)
         asks = self.larch.connection
         [shown] = self.larch.between.view().connections
-        for side, on in zip((self.larch, self.birch), skills, strict=True):
-            side.between.store.allow(side.connection.id, "skills", on=on)
         self.larch.between.accept(asks.id, shown.shown)
         self.rounds()
 
@@ -250,11 +230,6 @@ def invoke(side: Side, name: str, /, way: str = "web-session", caller: str = "pe
     identity = CallIdentity(side.user.owner(), way, "someone", "hz", ALL)
     with side.user.using(identity), calling(Caller(caller, way, attended=True)):
         return side.kernel.invoke(let, **arguments)
-
-
-def elsewhere(user: CurrentUser):
-    """The person, in a chat that is open at another computer of theirs."""
-    return user.using(CallIdentity(user.owner(), "web-device", "ws-" + "1" * 32, AUDIENCE, ALL))
 
 
 def record(number: int = 1, **body) -> Record:
@@ -288,7 +263,6 @@ __all__ = [
     "Page",
     "Side",
     "Two",
-    "elsewhere",
     "invoke",
     "record",
     "two",

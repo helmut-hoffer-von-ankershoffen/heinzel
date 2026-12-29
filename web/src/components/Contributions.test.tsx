@@ -175,40 +175,6 @@ describe("Contributions", () => {
     },
   );
 
-  it.each([true, false])("gives a sidebar line's kept pane a Close for a finger only (%s)", async (finger) => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: finger && query.includes("pointer: coarse"),
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
-    mockApi({
-      ...answers,
-      "/api/system/ui/status": [
-        {
-          ...entry,
-          id: "acme:side",
-          slots: { sidebar: true },
-          item: { text: "Side line", icon: "clock", tone: "neutral", detail: [{ text: "Longer", tone: "neutral" }] },
-        },
-      ],
-    });
-    renderAt("/doctor");
-    const user = userEvent.setup();
-    const line = await screen.findByRole("button", { name: /^Side line/ });
-    await user.click(line);
-    const own = within(line.parentElement as HTMLElement);
-    const pane = await own.findByRole("tooltip");
-    // What the frames of the page go deaf by, so that a tap on one closes the pane.
-    expect(pane).toHaveAttribute("data-pane-kept");
-    const close = within(pane).queryByRole("button", { name: "Close" });
-    expect(close !== null).toBe(finger);
-    if (close) {
-      await user.click(close);
-      expect(own.queryByRole("tooltip")).not.toBeInTheDocument();
-    }
-    vi.unstubAllGlobals();
-  });
-
   it("keeps a switch's longer lines in Details instead of bullets under it", async () => {
     const call = (operation: string) => ({
       method: "POST",

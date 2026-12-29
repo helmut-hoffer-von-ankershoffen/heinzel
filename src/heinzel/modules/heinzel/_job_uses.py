@@ -8,7 +8,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_answers",
-    "heinzel.modules.heinzel._job_person",
     "heinzel.modules.heinzel._job_places",
     "heinzel.modules.heinzel._job_reads",
 ]
@@ -20,7 +19,6 @@ from pydantic import ConfigDict, Field, JsonValue
 from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._job_answers import MAIL_ANSWERS, can_answer
 from heinzel.modules.heinzel._job_models import Access, DataWord, May, MayFolder, MayRead
-from heinzel.modules.heinzel._job_person import folders_here
 from heinzel.modules.heinzel._job_place_models import MayTools, PlaceId
 from heinzel.modules.heinzel._job_places import HZ, places, tool_words
 from heinzel.modules.heinzel._job_reads import readable
@@ -45,22 +43,6 @@ FILLED_IN: Final = {"looks", "prepares", "stamp", "behind", "known"}
 """What hz writes on a card about a place, which its Heinzel need not hear of."""
 
 
-_FOLDER: Final[dict[str, JsonValue]] = {
-    "folder": {
-        "type": "string",
-        "description": "Only for work in one folder of this Mac: there it changes files, runs any command, reaches "
-        "web servers and uses git with the person's sign-in, and asks nobody. The whole path, or one from `~/` on. If "
-        "they mean a folder and you can't tell which, ask. With a folder it uses nothing else: leave out reads and "
-        "tools.",
-    },
-    "rehearsal": {
-        "type": "boolean",
-        "description": "With a folder. true if they want to see first what it would do: each run then works in a copy, "
-        "without network, and the folder stays as it is.",
-    },
-}
-
-
 class _Place(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -79,7 +61,6 @@ class Uses(BaseModel):
     answers: bool = False
     tools: list[_Place] = Field(default_factory=list[_Place])
     folder: str = ""
-    rehearsal: bool = False
 
     def access(self) -> list[May]:
         """The entries it names."""
@@ -89,7 +70,7 @@ class Uses(BaseModel):
         return [
             *(MayRead(data=kind, answers=self.answers and kind == "mail") for kind in reads),
             *(MayTools(place=each.place, changes=each.changes) for each in self.tools),
-            *([MayFolder(folder=self.folder, rehearsal=self.rehearsal)] if self.folder else []),
+            *([MayFolder(folder=self.folder)] if self.folder else []),
         ]
 
     def needs(self) -> "dict[str, list[str]]":
@@ -218,12 +199,8 @@ def only_what_is_there(access: Access, needs: "Mapping[str, Sequence[str]]") -> 
 def access_schema(kernel: Kernel | None) -> "dict[str, JsonValue]":
     """How a tool asks for access: only for what is here, when hz can tell.
 
-    A folder is offered where a run can work in one and the person themself can be asked for it (ADR 0199).
+    A folder is not offered: `refuse_unable` refuses it while no run can work in one.
     """
-    return _data_and_places(kernel) | (_FOLDER if kernel is not None and folders_here(kernel) else {})
-
-
-def _data_and_places(kernel: Kernel | None) -> "dict[str, JsonValue]":
     kinds = readable(kernel) if kernel is not None else None
     tools = {"tools": _places([each.place for each in places(kernel)] if kernel is not None else [HZ])}
     every = list(get_args(DataWord))

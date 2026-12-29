@@ -14,8 +14,6 @@ GROUPS = "com.apple.security.application-groups"
 KEYCHAIN = "keychain-access-groups"
 APS = "com.apple.developer.aps-environment"
 PUSH_GROUP = "team.heinzel.push"
-KEY_GROUP = "team.heinzel.ai-key"
-"""The AI keys the person's Macs share: the Mac app alone may read them, no extension and no iPhone app (ADR 0212)."""
 OPEN = (
     "com.apple.security.get-task-allow",
     "com.apple.security.cs.debugger",
@@ -88,9 +86,9 @@ def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
         require(info.get("HeinzelCloudSignIn") == expected, f"iCloud sign-in is not {expected}")
         identifier = signed.get("com.apple.application-identifier")
         prefix = identifier.partition(".")[0] if isinstance(identifier, str) else ""
-        # The profiled app also keeps the device's push key (ADR 0176) and the shared AI keys in groups of their own.
+        # The profiled app also keeps the device's push key in its own group (ADR 0176).
         own = (
-            [identifier, f"{prefix}.{PUSH_GROUP}", f"{prefix}.{KEY_GROUP}"]
+            [identifier, f"{prefix}.{PUSH_GROUP}"]
             if isinstance(identifier, str) and identifier.endswith(f".{APP}")
             else None
         )
@@ -110,7 +108,6 @@ def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
             "not a WidgetKit extension",
         )
         require(signed.get("com.apple.security.app-sandbox") is True, "WidgetKit extension is not sandboxed")
-        require(KEYCHAIN not in signed, "WidgetKit extension has a Keychain group")
     if bundle_id == SHARE:
         verify_share(info, signed, cloud_sign_in=cloud_sign_in)
     return build

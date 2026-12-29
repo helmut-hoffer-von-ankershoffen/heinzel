@@ -7,7 +7,6 @@ import { t } from "@/i18n";
 import { changeOf } from "./access";
 import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
-import { FolderFacts } from "./Folder";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import type { Access, Source } from "./types";
 
@@ -36,9 +35,9 @@ function Part({ label, ...props }: PartProps) {
   );
 }
 
-type AccessProps = { access: Access; home?: string; sources?: readonly Source[]; jobs?: readonly string[] };
+type AccessProps = { access: Access; home?: string; sources?: readonly Source[] };
 
-export function AccessAsk({ access, home, sources = [], jobs, ...question }: QuestionProps & AccessProps) {
+export function AccessAsk({ access, home, sources = [], ...question }: QuestionProps & AccessProps) {
   const { ask, name } = question;
   const { added, kept, lost } = changeOf(access, ask.has);
   const from = { home, sources };
@@ -46,8 +45,6 @@ export function AccessAsk({ access, home, sources = [], jobs, ...question }: Que
   return (
     <QuestionCard
       {...question}
-      problem={question.problem ?? ask.problem}
-      unable={Boolean(ask.problem)}
       asks={t(ask.by === "heinzel" ? "jobs.may.asks" : "jobs.may.yours", { name })}
       yes={t("jobs.may.yes")}
       no={t("jobs.new.notNow")}
@@ -59,7 +56,6 @@ export function AccessAsk({ access, home, sources = [], jobs, ...question }: Que
       {several && <hr className="border-border" />}
       <ul className="flex flex-col gap-2">
         <ReadsFact access={access} />
-        <FolderFacts access={{ may: added }} servers={ask.servers} jobs={jobs} />
         <BetweenFact access={access} />
         <Fact icon={Undo2}>{t("jobs.may.all", { name })}</Fact>
       </ul>

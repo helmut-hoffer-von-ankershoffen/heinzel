@@ -1,16 +1,13 @@
 """Company makes a Heinzel happy, and a whole day without any bores it, from the records (ADR 0221). All is made up."""
 
-import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from heinzel import SessionWriter
 from heinzel.modules.heinzel import _mood_company, _mood_journal
 from heinzel.modules.heinzel._change_models import Author
-from heinzel.modules.heinzel._crew import Crew as Everybody
-from heinzel.modules.heinzel._mood import Happened, HeinzelMood
-from heinzel.modules.heinzel._mood_journal import MOOD, mood_changed, mood_in, mood_told
+from heinzel.modules.heinzel._mood import HeinzelMood
+from heinzel.modules.heinzel._mood_journal import mood_changed, mood_in, mood_told
 from heinzel.modules.heinzel._session_models import MessageRequest
 from tests.unit.modules.heinzel_change_test import BRIEF
 from tests.unit.modules.heinzel_message_test import crew  # noqa: F401 - a fixture
@@ -61,75 +58,23 @@ def test_a_talk_makes_it_happy_from_the_next_question_on(crew) -> None:  # noqa:
 
 
 @pytest.mark.parametrize("before", [[], ["How you are: a bit bored"]])
-def test_a_question_goes_through_the_records_once(crew, monkeypatch, before) -> None:  # noqa: F811
-    """Also where it hears how it is and how it was until this message."""
+def test_a_question_works_the_mood_out_once(crew, monkeypatch, before) -> None:  # noqa: F811
     crew.minds["Helmi"] = lambda _: "Good."
     crew.says("Good morning")
-    looks, real = list[int](), _mood_journal.happened_in
-    monkeypatch.setattr(_mood_journal, "happened_in", lambda *a: (looks.append(1), real(*a))[1])
+    looks, real = list[str](), _mood_journal.mood_in
+    monkeypatch.setattr(_mood_journal, "mood_in", lambda *a, **how: (looks.append(a[1]), real(*a, **how))[1])
     with crew.user.local("cli"):
         mood_changed(crew.crud, crew.helmi, before)
-    assert looks == [1]
+    assert looks == [crew.helmi]
 
 
-def writes(crew, monkeypatch, after: timedelta) -> datetime:  # noqa: F811
-    """Its person writes to Helmi so much later, and it answers right now; that moment."""
-    real, moment = SessionWriter.append, datetime.now(UTC) + after
-
-    def later(writer, *args, **more):
-        clock, writer.store.clock = writer.store.clock, lambda: moment
-        try:
-            return real(writer, *args, **more)
-        finally:
-            writer.store.clock = clock
-
-    monkeypatch.setattr(SessionWriter, "append", later)
+def test_the_message_it_answers_ends_a_boredom_that_it_may_still_tell_of(crew) -> None:  # noqa: F811
     with crew.user.local("cli"):
         crew.crud.accept(crew.helmi, MessageRequest(request_id="ask-1", text="How are you?"))
-    crew.crud.clock = lambda: moment + SOON
-    return moment + SOON
-
-
-def heard(line: str) -> dict[str, str]:
-    """What it is told of its mood."""
-    return json.JSONDecoder().raw_decode(line.removeprefix(MOOD))[0]
-
-
-def test_the_message_it_answers_ends_a_boredom_that_it_may_still_tell_of(crew, monkeypatch) -> None:  # noqa: F811
-    writes(crew, monkeypatch, timedelta(days=3))
-    with crew.user.local("cli"):
-        told = mood_changed(crew.crud, crew.helmi, [])
-    assert told is not None
-    assert heard(told)["you_are"] == "happy: a talk with the person, today"
-    assert heard(told)["until_this_message"].startswith(
-        "a bit bored: nothing has happened and nobody has written since"
-    )
-    assert "over now" in told
-    assert "one idea" in told
-
-
-@pytest.mark.parametrize(
-    ("after", "around", "until"),
-    [(timedelta(days=3), [], "a bit bored"), (timedelta(hours=1), ["mac-busy"], "a bit restless")],
-)
-def test_in_one_turn_every_place_says_the_same_mood(crew, monkeypatch, after, around, until) -> None:  # noqa: F811
-    """Asked how it is, Ida heard “restless” in front, while the list and heinzel_read said “happy”."""
-    now = writes(crew, monkeypatch, after)
-    monkeypatch.setattr(_mood_journal, "around", lambda _: [Happened(kind, now) for kind in around])
-    with crew.user.local("cli"):
-        front = heard(mood_told(crew.crud, crew.helmi))
-        itself = Everybody(crew.journal, crew.helmi, kernel=crew.kernel)
-        read = itself.whole(itself.others.one(crew.helmi)).said["mood"]
-        [row] = [each for each in crew.crud.listing().sessions if each.session_id == crew.helmi]
-    assert front["you_are"] == read
-    assert read.split(":")[0] == row.mood.mood == "happy"
-    assert front["until_this_message"].startswith(until)
-
-
-def test_one_that_was_calm_until_this_message_hears_nothing_new(crew, monkeypatch) -> None:  # noqa: F811
-    writes(crew, monkeypatch, timedelta(hours=1))
-    with crew.user.local("cli"):
-        assert mood_changed(crew.crud, crew.helmi, []) is None
+        told = mood_told(crew.crud, crew.helmi, datetime.now(UTC) + timedelta(days=3))
+    assert "a bit bored: nothing has happened and nobody has written since" in told
+    assert "it is over now" in told
+    assert mood(crew, "Helmi", asked=False, talking=False).mood in {"happy", "asleep"}  # for the list at once
 
 
 def test_a_paused_one_and_a_new_one_are_not_bored(crew) -> None:  # noqa: F811

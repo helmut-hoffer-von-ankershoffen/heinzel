@@ -52,8 +52,7 @@ class NotifySettings(ModuleSettings):
     sound: bool = Field(
         default=False,
         title="Notification sound",
-        description="Play the system notification sound with Heinzel Notifier on macOS, for every notice. A job or an "
-        "alert you asked for with a sound makes one also while this is off.",
+        description="Play the system notification sound with Heinzel Notifier on macOS.",
     )
     quiet: bool = Field(
         default=False,

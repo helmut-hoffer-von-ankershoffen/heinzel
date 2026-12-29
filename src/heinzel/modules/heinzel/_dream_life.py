@@ -14,8 +14,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._crew_tools",
     "heinzel.modules.heinzel._job_records",
-    "heinzel.modules.heinzel._look_now",
-    "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._older_in_memory",
 ]
@@ -34,8 +32,6 @@ from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._crew_tools import own_words
 from heinzel.modules.heinzel._dream_models import DreamDay
 from heinzel.modules.heinzel._job_records import ANSWERED, CREW, RESTORED, RETIRED, SAVED
-from heinzel.modules.heinzel._look_now import last_dress
-from heinzel.modules.heinzel._look_words import look_words
 from heinzel.modules.heinzel._mood_journal import happened_in
 from heinzel.modules.heinzel._older_in_memory import profile_of
 
@@ -316,7 +312,7 @@ def _made(event: SessionEvent) -> object:
 
 
 def _dressed(crud: "SessionCrud", session: str, events: list[SessionEvent], *, named: bool) -> list[LifeLine]:
-    """Its birth, and each day that ended with another name or look than it began: what was only tried on is nothing."""
+    """Its birth, and each day that ended with another name or hat than it began: what was only tried on is nothing."""
     saved = [event for event in events if event.kind == _PROFILE]
     if not saved:
         return []
@@ -335,8 +331,9 @@ def _dressed(crud: "SessionCrud", session: str, events: list[SessionEvent], *, n
                 before = first
             if named and now.name != before.name:
                 found.append(_point(events, event, f"New name: {now.name}, before that {before.name}."))
-            if look := look_words(now.appearance, before.appearance, dress=last_dress()):
-                found.append(_point(events, event, f"New look: {look}."))
+            if now.appearance.hat != before.appearance.hat:
+                hat = f"a {now.appearance.hat} hat" if now.appearance.hat else "the usual hat again"
+                found.append(_point(events, event, f"New look: {hat}."))
             before = now
     return found
 

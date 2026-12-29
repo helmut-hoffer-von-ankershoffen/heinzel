@@ -12,7 +12,6 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
 import { Switch } from "@/components/ui/switch";
-import { ScheduledTasks } from "@/heinzel/takeover/ScheduledTasks";
 import { type MessageKey, t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
@@ -45,13 +44,10 @@ import {
   type Heading,
   inWords,
   loadedPlugins,
-  NIGHT_SETTINGS,
   type Page,
   PLUGINS,
   plainSummary,
   resolvePage,
-  SKILL_SETTINGS,
-  STANDS_IN,
   settingPage,
   settingsNav,
   WEB_SEARCH_SETTINGS,
@@ -363,9 +359,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
             </div>
           </>
         ) : current === FROM_CLAUDE ? (
-          <FromClaudeSection>
-            <ScheduledTasks />
-          </FromClaudeSection>
+          <FromClaudeSection />
         ) : current === CONNECTORS ? (
           <ConnectorsSection
             connectors={nav.connectors}
@@ -447,13 +441,6 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
   );
 }
 
-/** Settings of the core that stand where people look for them, under a heading of their own and not of the contracts. */
-const OWN_HEADINGS: readonly { id: string; title: MessageKey; keys: readonly string[] }[] = [
-  { id: WEB_SEARCH, title: "settings.found.webSearch", keys: WEB_SEARCH_SETTINGS },
-  { id: "heinzel.night", title: "settings.found.night", keys: NIGHT_SETTINGS },
-  { id: "heinzel.skills", title: "settings.found.skills", keys: SKILL_SETTINGS },
-];
-
 /** The module whose contributions a page can show in the app (`hz system ui show|hide`). */
 const TOGGLES: Record<string, string> = { you: "org", daemon: "system" };
 
@@ -473,19 +460,18 @@ function Sections({
   empty?: string;
 }) {
   const part = ({ section, key }: SchemaSettingInfo) =>
-    OWN_HEADINGS.find((own) => own.keys.includes(`${section}.${key}`))?.id ?? STANDS_IN[`${section}.${key}`] ?? section;
-  // A guest from another section doesn't move the section it stands in: that one keeps its place.
-  const guest = ({ section, key }: SchemaSettingInfo) => `${section}.${key}` in STANDS_IN;
-  const sections = [...new Set([...settings.filter((each) => !guest(each)), ...settings.filter(guest)].map(part))];
+    WEB_SEARCH_SETTINGS.includes(`${section}.${key}`) ? WEB_SEARCH : section;
+  const sections = [...new Set(settings.map(part))];
   return (
     <>
       {header ?? <h3 className="mb-2 text-ui font-medium">{heading}</h3>}
       {summary && <p className="-mt-1 mb-2 text-sm text-muted-foreground">{summary}</p>}
       {settings.length === 0 && <p className="text-sm text-muted-foreground">{empty}</p>}
       {sections.map((section) => {
-        const own = OWN_HEADINGS.find(({ id }) => id === section);
         const sectionTitle =
-          own !== undefined ? t(own.title) : settings.find((setting) => setting.section === section)?.section_title;
+          section === WEB_SEARCH
+            ? t("settings.found.webSearch")
+            : settings.find((setting) => setting.section === section)?.section_title;
         // Some modules use their TOML section path (for example `[system.runner]`) as a placeholder title.
         // It is configuration syntax, not useful UI copy; derive a human-readable heading instead.
         const isRawMarker = sectionTitle === `[${section}]`;

@@ -87,7 +87,7 @@ def test_a_file_is_named_and_read_as_it_is_at_that_moment(pip):
 def test_a_name_nobody_chose_is_only_text(pip):
     (pip.space / FILES / "offer.txt").write_text("Four chairs")
     asked = pip.says("What is in @offer.txt?")
-    assert "'pointed'" not in str(prompt(asked))  # its hat is pointed, too
+    assert "pointed" not in str(prompt(asked))
     assert "Four chairs" not in str(pip.asked)
     assert pip.turn() not in turns_that_heard_a_stranger(pip.events())
 

@@ -1,7 +1,6 @@
 """The person's list of places: which MCP servers there are, what each needs, and the presses on a row (ADR 0216)."""
 
 import json
-import sys
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler
@@ -13,7 +12,6 @@ from heinzel.kernel import Credentials
 from heinzel.modules.system.claude import _connections
 from heinzel.modules.system.claude._catalogue import OFFERS
 from heinzel.modules.system.claude._client import McpClientError
-from heinzel.modules.system.claude._diary import plain
 from heinzel.modules.system.claude._own_list import OwnList
 from heinzel.modules.system.claude._places import PlacesHere, places_of
 from heinzel.modules.system.claude._remote_sign_ins import SignInBook
@@ -80,13 +78,10 @@ def test_the_places_hz_knows_are_listed_and_none_is_asked(desk, asked):
     assert {each.name for each in rows} == KNOWN
     assert {each.name: each.state for each in rows if each.name in {"PubMed", "Strava", "Slack"}} == {
         "PubMed": "off",
-        "Strava": "not-possible",
+        "Strava": "sign-in",
         "Slack": "not-possible",
     }
-    assert row(places, "Strava").why == "Strava lets in only apps it knows; hz isn't one yet. Use it in the Claude app."
-    assert row(places, "Slack").why == (
-        "Slack lets in only apps it knows; hz isn't one yet. Add the Slack plugin in Settings with an app of your own."
-    )
+    assert row(places, "Slack").why == "Slack lets in only apps it knows; hz isn't one yet."
     assert {each.namespace for each in rows} == {""}
     assert asked == []
     order = [each.state for each in rows]
@@ -370,60 +365,3 @@ def test_another_provider_of_servers_has_no_list():
     for press in (none.refresh, none.remove, none.show):
         with pytest.raises(HeinzelError, match="no such place"):
             press("mcp-0")
-
-
-@pytest.mark.parametrize(
-    ("wrote", "says", "files"),
-    [
-        (
-            "error: unable to open database ~/Library/Messages/chat.db\nGrant Full Disk Access to your terminal",
-            "macOS doesn't let it read your messages. Allow Heinzelmännchen Full Disk Access.",
-            True,
-        ),
-        (
-            "PermissionError: [Errno 1] Operation not permitted: '/Users/ada/Library/Calendars/Calendar.sqlitedb'",
-            "macOS doesn't let it read what it needs. Allow Heinzelmännchen Full Disk Access.",
-            True,
-        ),
-        ("listen: Operation not permitted", "Its program ended by itself. It said: listen: Operation not", False),
-        ("Starting\n\nNo licence for ada@example.com\n", "Its program ended by itself. It said: No licence for", False),
-        ("", "Its program ended by itself.", False),
-    ],
-)
-def test_a_program_that_ends_at_once_says_why_in_its_own_last_line(desk, wrote, says, files):
-    desk.home.mkdir()
-    program = f"import sys; sys.stderr.write({wrote!r}); sys.exit(1)"
-    entry = {"command": sys.executable, "args": ["-c", program]}
-    (desk.home / ".claude.json").write_text(json.dumps({"mcpServers": {"notes": entry}}))
-    places = here(desk)
-    with pytest.raises(HeinzelError):
-        places.refresh(row(places, "notes").place)
-    found = row(places, "notes")
-    assert found.last_fault[0].startswith(says)
-    assert "ada@example.com" not in found.last_fault[0]
-    assert found.needs_files is files
-
-
-@pytest.mark.parametrize("problem", ["The MCP server notes stopped", "The MCP server notes is not running"])
-def test_a_program_that_was_gone_before_hz_wrote_to_it_says_the_same(problem):
-    assert plain(problem) == "Its program ended by itself."
-    assert plain(problem, "No licence") == "Its program ended by itself. It said: No licence"
-
-
-def test_full_disk_access_is_opened_and_nothing_else(desk, monkeypatch):
-    places, opened = here(desk), []
-    places.opener = opened.append
-    monkeypatch.setattr("sys.platform", "darwin")
-    places.open_files()
-    assert opened == ["x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"]
-    monkeypatch.setattr("sys.platform", "linux")
-    with pytest.raises(HeinzelError):
-        places.open_files()
-
-
-def test_neither_hz_itself_nor_the_helper_of_codex_is_a_connector(desk):
-    desk.home.mkdir()
-    entry = {"command": "python", "args": ["-m", "heinzel", "system", "serve", "mcp"]}
-    (desk.home / ".claude.json").write_text(json.dumps({"mcpServers": {"hz-try-out": entry}}))
-    codex(desk, '[mcp_servers.node_repl]\ncommand = "/Applications/Codex.app/node_repl"\n')
-    assert {each.name for each in here(desk).places()} == KNOWN

@@ -111,8 +111,7 @@ def test_invalid_wheel_never_exports_a_path_or_executes_node(selector, monkeypat
 @pytest.mark.parametrize(
     ("part", "selected"),
     [
-        ("unit-1", "-m '(unit) and not perf' --unit-lane=1 --unit-shards=2 -n 4"),
-        ("unit-2", "-m '(unit) and not perf' --unit-lane=2 --unit-shards=2 -n 4"),
+        ("unit", "-m '(unit) and not perf' -n 4"),
         ("integration-1", "-m '(integration) and not perf' --integration-half=1 -n 4"),
         ("integration-2", "-m '(integration) and not perf' --integration-half=2 -n 4"),
     ],
@@ -141,17 +140,17 @@ def test_hosted_coverage_allows_twenty_minutes_for_each_measured_part(monkeypatc
 def test_the_coverage_job_judges_the_combined_data_of_every_part():
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     parts, verdict = jobs["coverage-tests"], jobs["coverage"]
-    assert parts["strategy"]["matrix"]["part"] == ["unit-1", "unit-2", "integration-1", "integration-2"]
+    assert parts["strategy"]["matrix"]["part"] == ["unit", "integration-1", "integration-2"]
     assert verdict["needs"] == ["changes", "coverage-tests"]
     upload = next(step for step in parts["steps"] if step.get("name") == "Upload this part's coverage data")
     assert upload["with"]["include-hidden-files"] is True
     assert upload["with"]["if-no-files-found"] == "error"
     steps = {step.get("name", step.get("run")): step for step in verdict["steps"]}
     order = list(steps)
-    download = steps["Download the coverage data of the four parts"]["with"]
+    download = steps["Download the coverage data of the three parts"]["with"]
     assert (download["pattern"], download["merge-multiple"]) == ("coverage-data-*", True)
     assert (
-        order.index("Download the coverage data of the four parts")
+        order.index("Download the coverage data of the three parts")
         < order.index("make coverage-combine")
         < order.index("Require every measured part to have passed")
         < order.index("Enforce coverage and record the measured total")

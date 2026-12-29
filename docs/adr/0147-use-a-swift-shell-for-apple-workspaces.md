@@ -44,19 +44,6 @@ and authenticated host operations.
 - Ask for microphone access when the workspace enables capture. Mac system audio uses a private Core Audio tap.
   The mobile shell uses the system capture picker where its SDK and device support it. The simulator does not qualify
   mobile system audio.
-- The Mac app offers system audio to a workspace on another computer too, after a yes in the app's own window that names
-  it; each workspace needs its own yes, which can be taken back. A workspace that refuses a sign-in, on whatever way,
-  loses it, as another machine may answer there next. Capture for it ends when its window is closed, minimised or hidden
-  or the screen is locked, and then starts only by a press. Its page comes from that computer, so the app decides what
-  it gets; this Mac's own hz counts as one too when it is opened by its https address. It gets loudness and bass about
-  15 times a second in 32 steps, and once a second the mean balance of eight octaves in 16 steps. That is at most 182
-  bits a second, where the samples are 1.5 million. The spectrum moves slower than syllables and notes: the same four
-  sounds within a second in another order give the same numbers. So no speech or tune can be made from them again, and
-  the visualizer still has its beat and colours. hz's own code sends the numbers nowhere. A changed server could: it
-  could then learn when this Mac makes sound, how loud and in which rhythm, which may give away a known song or that
-  somebody is speaking, but not what is said. Only the page the app opens from its own service on this Mac reads
-  samples. On iPhone and iPad, where the person picks what to share in the system's picker each time, the page still
-  reads samples.
 - The managed Mac application is the Swift app only (owner, 24 Dec 2026; until then `--flavor` chose, with Electron as
   the release default at first). Releases no longer build, sign or publish the Electron app for macOS; Linux keeps it.
   A Mac that has the Electron app, hz's own or a downloaded one, gets the Swift app with its next install or update, in

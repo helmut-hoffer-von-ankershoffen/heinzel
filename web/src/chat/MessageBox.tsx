@@ -6,11 +6,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, SendHorizontal } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { keys } from "@/api/keys";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { registerReloadHold } from "@/features/runtime/updates/work";
-import { heinzelChanged } from "@/heinzel/changed";
-import { ExampleList } from "@/heinzel/ExampleList";
 import { type Example, examplesFor } from "@/heinzel/examples";
 import { beginWith } from "@/heinzel/jobs/queries";
 import { Figure } from "@/heinzel/LookEditor";
@@ -21,9 +20,8 @@ import { useComposerFocus, useOpenChat } from "@/lib/chatIntent";
 import { cn } from "@/lib/utils";
 import { rememberHeinzel } from "./defaultHeinzel";
 import { COMPOSER_LENGTH, prefillDurableDraft, queueDurableSend } from "./durableDraft";
-import { sessionOptions } from "./sessionQuery";
+import { readSession } from "./sessionQuery";
 import { makeFirstHeinzel, settleFirstHeinzel } from "./startRequest";
-import { usePasteLimit } from "./usePasteLimit";
 import { WrongAiLine } from "./WrongAiLine";
 
 /** Before the first Heinzel is made: the AI it would answer with waits for a sign-in. */
@@ -68,18 +66,18 @@ export function MessageBox({
   const sending = useRef(false);
   const field = useId();
   const input = useRef<HTMLTextAreaElement>(null);
-  const tooLong = usePasteLimit(COMPOSER_LENGTH, text);
   useComposerFocus(input, focuses);
   useEffect(() => {
     if (opened) input.current?.focus();
   }, [opened]);
   // Words nobody has sent yet hold off the reload an automatic update needs.
-  useEffect(() => registerReloadHold(() => text.trim() !== "" && "words"), [text]);
+  useEffect(() => registerReloadHold(() => text.trim() !== ""), [text]);
 
   /** With the first letter its conversation is read, so that the words need not wait for that once they are sent. */
   const type = (now: string) => {
     if (to && !text && now) {
-      void client.prefetchQuery(sessionOptions(to.session_id));
+      const { session_id } = to;
+      void client.prefetchQuery({ queryKey: keys.heinzel.session(session_id), queryFn: () => readSession(session_id) });
     }
     setText(now);
   };
@@ -91,9 +89,8 @@ export function MessageBox({
     setBusy(true);
     setFailed(null);
     try {
-      const sessionId = to?.session_id ?? (await makeFirstHeinzel(client, fresh.name, fresh.look));
-      await act(sessionId);
-      if (!to) void heinzelChanged(client, [sessionId]);
+      await act(to?.session_id ?? (await makeFirstHeinzel(client, fresh.name, fresh.look)));
+      if (!to) void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     } catch {
       setFailed(otherwise);
     } finally {
@@ -156,7 +153,6 @@ export function MessageBox({
           readOnly={busy}
           placeholder={hint ?? t("page.say.hint")}
           onValue={type}
-          onPaste={tooLong.refused}
           onKeyDown={(event) => {
             // Enter sends, as in every chat of the app; Shift+Enter starts a new line.
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -176,7 +172,6 @@ export function MessageBox({
           {t(drafts ? "page.say.toChat" : "messageBox.send")}
         </Button>
       </div>
-      {tooLong.line}
       {!to && <FirstWrongAi />}
       {failed && (
         <p role="alert" className="text-sm">
@@ -188,7 +183,20 @@ export function MessageBox({
           <p id={`${field}-examples`} className="text-sm text-foreground/80 sm:text-base">
             {t("messageBox.examples", { name: to?.name ?? fresh.name })}
           </p>
-          <ExampleList examples={examples} labelledBy={`${field}-examples`} busy={busy} onPick={begin} />
+          <ul aria-labelledby={`${field}-examples`} className="flex flex-wrap gap-2">
+            {examples.map((one) => (
+              <li key={one.says}>
+                <Button
+                  type="button"
+                  disabled={busy}
+                  className="h-auto min-h-11 rounded-2xl px-3 py-2 text-left font-normal whitespace-normal"
+                  onClick={() => begin(one)}
+                >
+                  {one.says}
+                </Button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </form>

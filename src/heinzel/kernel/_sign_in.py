@@ -21,10 +21,6 @@ SignInStatus = _sign_in.SignInStatus
 SignInProgress = _sign_in.SignInProgress
 SignInOutcome = _sign_in.SignInOutcome
 SignInProvider = _sign_in.SignInProvider
-SignInAccount = _sign_in.SignInAccount
-SeveralAccounts = _sign_in.SeveralAccounts
-SignInField = _sign_in.SignInField
-SignInForm = _sign_in.SignInForm
 SignInLet = _sign_in.SignInLet
 grants_of = _sign_in.grants_of
 

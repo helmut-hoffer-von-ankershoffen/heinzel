@@ -8,7 +8,7 @@ amends-0018: adds hz chat
 amends-0029: hz operations as agent tools through the MCP head
 amends-0039: chat sessions instead of the stateless resend
 related: 0003, 0019, 0020, 0024, 0027, 0028, 0030, 0038, 0043
-amended-by: 0049, 0050, 0051, 0068, 0157, 0162, 0193, 0252
+amended-by: 0049, 0050, 0051, 0068, 0157, 0162, 0193
 implemented-by: 71
 ---
 
@@ -215,6 +215,3 @@ no overlay. Home shows "Today" in the main area and opens the panel; its cards s
 panel's header switches between sessions (`hz chat list`), the Workshop (a session about nothing in particular) and a
 new chat; its list groups items by kind, so the durable Heinzelmännchen of ADR 0049 become one more group. Nothing about
 sessions, tools or confirmation changes.
-
-Amended 2026-12-28: what the agent did for an answer, and what it said between two steps, stands in that answer and opens
-there ([ADR 0252](0252-an-answer-shows-its-steps-and-each-of-them-opens.md)).

@@ -35,7 +35,6 @@ export function fakeAudio(seconds: (url: string) => number = () => 10) {
     readonly sources: FakeSource[] = [];
     readonly close = vi.fn(async () => undefined);
     readonly resume = vi.fn(async () => undefined);
-    readonly suspend = vi.fn(async () => undefined);
 
     constructor() {
       contexts.push(this);

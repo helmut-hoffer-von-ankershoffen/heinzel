@@ -21,8 +21,6 @@ export type CalendarPaneState = {
   model: GlyphModel;
   active: SummaryEvent | null;
   upcoming: SummaryEvent | null;
-  /** Not answered, or maybe, no later than the next one. */
-  asked: SummaryEvent | null;
   zone: string | null | undefined;
   /** True when the pane has the summary (not loading, failed or waiting for a sign-in). */
   full: boolean;
@@ -60,8 +58,7 @@ export function useCalendarPane(now: number): CalendarPaneState {
   const next = placed.next;
   const upcoming = next && Date.parse(next.start) > now ? next : null;
   const full = shown && !agenda.data?.problem;
-  const asked = agenda.data?.asked ?? null;
-  return { agenda, model, active, upcoming, asked, zone: agenda.data?.timezone, full, since, act };
+  return { agenda, model, active, upcoming, zone: agenda.data?.timezone, full, since, act };
 }
 
 /** Loading, unavailable, a connector sign-in, or the summary itself. */
@@ -76,7 +73,7 @@ export function CalendarPaneBody({
   heading?: boolean;
   selection?: boolean;
 }) {
-  const { agenda, model, active, upcoming, asked, zone } = pane;
+  const { agenda, model, active, upcoming, zone } = pane;
   if (agenda.isPending) return <p className="p-3">Loading calendar…</p>;
   if (!standing(agenda).shown) return <p className="p-3">{t("calendar.unavailable")}</p>;
   if (agenda.data?.problem)
@@ -93,8 +90,6 @@ export function CalendarPaneBody({
         model={model}
         active={active}
         upcoming={upcoming}
-        asked={asked}
-        unanswered={agenda.data?.unanswered}
         now={now}
         heading={heading}
         selection={selection}

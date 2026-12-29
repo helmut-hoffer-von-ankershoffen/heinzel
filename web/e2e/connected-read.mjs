@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import {
-  cardTakesPresses,
   openChatJourney,
   openStepsTaken,
   pressOnCard,
@@ -38,7 +37,6 @@ try {
   await panel.getByText("Account: fixture-account").waitFor();
   await pressOnCard(panel.getByRole("button", { name: "Review access" }));
   await panel.getByRole("heading", { name: "Review connected read" }).waitFor();
-  await cardTakesPresses(panel);
   await page.evaluate(axe);
   const violations = await panel.evaluate(async (node) => (await window.axe.run(node)).violations.map(({ id }) => id));
   assert.deepEqual(violations, []);

@@ -6,8 +6,6 @@ index is rebuilt after restart and never proves completeness against same-user t
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._history_search",
-    "heinzel.modules.heinzel._job_reader",
-    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
 ]
@@ -28,8 +26,6 @@ from heinzel.modules.heinzel._history_search import (
     search_history,
     validate_history_terms,
 )
-from heinzel.modules.heinzel._job_reader import as_seen
-from heinzel.modules.heinzel._rewind import gone
 from heinzel.modules.heinzel._session_crud import SessionCrud, history_cursor_before
 from heinzel.modules.heinzel._session_models import SessionMessage
 
@@ -268,10 +264,7 @@ def _query(
         (phrase, state.after, state.high, _LIMIT + 1),
     ).fetchall()
     results: list[SessionMessage] = []
-    out = gone(service.repository.control_read(request.session_id).events)
     for seq, prev, indexed_text in rows[:_LIMIT]:
-        if seq in out:
-            continue
         page, _ = service.repository.control_indexed_page(
             request.session_id, position=(seq - 1, prev), anchor=(state.high, state.high_hash), limit=1
         )
@@ -350,7 +343,7 @@ def indexed_search(service: SessionCrud, request: HistorySearchRequest) -> Index
             )
         return IndexedHistoryPage(
             session_id=request.session_id,
-            items=as_seen(service, results),
+            items=results,
             next_cursor=cursor,
             jump_cursors=[
                 history_cursor_before(service, request.session_id, item.seq, state.high, state.high_hash)
@@ -437,7 +430,7 @@ def indexed_search_step(service: SessionCrud, request: HistorySearchRequest) -> 
         return IndexedHistoryStep(
             page=IndexedHistoryPage(
                 session_id=request.session_id,
-                items=as_seen(service, results),
+                items=results,
                 next_cursor=cursor,
                 mode="trigram",
                 jump_cursors=[

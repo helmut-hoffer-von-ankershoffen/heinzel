@@ -23,8 +23,6 @@ const notice: SchemaNotice = {
   at: "2026-10-21T10:00:00Z",
   due: "2026-10-21T10:00:00Z",
   popup: true,
-  with_sound: false,
-  person_only: false,
   held: null,
   delivered_by: null,
   delivered_at: null,
@@ -104,48 +102,6 @@ describe("native system notices", () => {
     }
   });
 
-  it("asks the Apple app for the sound only where the page did not make it", async () => {
-    const notices = vi.fn(async (_request: object) => true);
-    vi.stubGlobal("heinzelDesktop", { notices });
-    try {
-      const loud = { ...notice, with_sound: true };
-      await popUp(loud, vi.fn()); // the page makes it itself
-      await popUp(loud, vi.fn(), undefined, true);
-      expect(notices.mock.calls.map(([request]) => "sound" in request)).toEqual([false, true]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("hands the app the sound of a notice that comes to a page nobody has pressed yet", async () => {
-    const notices = vi.fn(async ({ action }: { action: string }) =>
-      action === "take" ? null : action !== "status" || "on",
-    );
-    vi.stubGlobal("heinzelDesktop", { notices });
-    const line = JSON.stringify({ ...notice, id: "loud-1", with_sound: true });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (request: Request) =>
-        request.url.includes("popups=true")
-          ? new Response(`event: notice\ndata: ${line}\n\n`, { status: 200 })
-          : new Response(null, { status: 401 }),
-      ),
-    );
-    try {
-      const { unmount } = render(
-        <MemoryRouter>
-          <NoticeLocation />
-        </MemoryRouter>,
-      );
-      await waitFor(() =>
-        expect(notices).toHaveBeenCalledWith(expect.objectContaining({ action: "show", sound: true })),
-      );
-      unmount();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
   it("routes a pending notification at startup and a later native tap within the workspace", async () => {
     let pending: string | null = "/contracts/example?event=first";
     const notices = vi.fn(async ({ action }) => {
@@ -185,11 +141,6 @@ describe("the notice stream", () => {
     const second = parseEvents(`${first.rest}ged\ndata: {"latest": "x"}\n\nevent: notice\ndata: {broken\n\n`);
     expect(second.events).toEqual([{ event: "changed", latest: "x" }]);
     expect(second.rest).toBe("");
-    const news = { number: 1798472662295, all: false, heinzels: [], shared: ["notes"] };
-    const third = parseEvents(
-      `event: heinzels\ndata: ${JSON.stringify(news)}\n\nevent: heinzels\ndata: {"mark": "1"}\n\n`,
-    );
-    expect(third.events).toEqual([{ event: "heinzels", news, since: 0 }]); // and not the mark of an hz from before
   });
 
   it("reads the stream with the Bearer header, never with the token in the URL", async () => {
@@ -320,7 +271,7 @@ describe("desktop notifications", () => {
     const { container } = renderSettings();
     const sound = await screen.findByRole("switch", { name: "Play a sound for new notifications" });
     expect(sound).not.toBeChecked();
-    expect(screen.getByText("If off, only what you asked for with a sound makes one.")).toBeInTheDocument();
+    expect(screen.getByText("A short ding while this app is open, apart from your music.")).toBeInTheDocument();
     await user.click(sound);
     await waitFor(() => expect(sound).toBeChecked());
     expect(localStorage.getItem("hz.notification-sound")).toBe("on");

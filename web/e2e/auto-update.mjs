@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { appIsOpen, appTakesInput, toPage } from "./chat-ready.mjs";
+import { appIsOpen, toPage } from "./chat-ready.mjs";
 import { until } from "./until.mjs";
 
 const [url, folder] = process.argv.slice(2);
@@ -27,8 +27,6 @@ try {
   const profileFields = (profile) => [profile.handle, profile.name, profile.role, profile.timezone];
   assert.deepEqual(profileFields(installedProfile), ["mira", "Mira Example", "engineering-manager", "Europe/Berlin"]);
   await appIsOpen(page).waitFor({ timeout: 30000 });
-  // The app is drawn behind the splash already, where no press counts: the way back from the chat would stay unpressed.
-  await appTakesInput(page);
   await toPage(page); // the pane of the updates is in the bar below the page
   const api = (path, method = "GET") =>
     page.evaluate(
@@ -186,15 +184,10 @@ try {
     { timeout: 90000, interval: 500, message: "No new server answered after the automatic update" },
   );
   result.restarted = true;
-  // hz says it to whoever asks; the page doesn't, for the version in the status bar does.
-  result.message = await until(async () => (await api("auto-update")).message, {
-    timeout: 30000,
-    interval: 250,
-    message: "hz never said that it had updated itself",
-  });
-  await appIsOpen(page).first().waitFor({ timeout: 30000 });
+  const message = page.getByRole("status").filter({ hasText: "updated automatically" });
+  await message.waitFor({ timeout: 30000 });
+  result.message = await message.textContent();
   result.signedIn = (await appIsOpen(page).count()) > 0;
-  assert.equal(await page.getByText("updated automatically").count(), 0, "no notice for what went well");
   const updatedProfile = await api("org/show");
   result.profileRetained =
     updatedProfile.complete === true &&

@@ -10,8 +10,6 @@ const when = (more: Partial<JobWhen>): JobWhen => ({
   first: null,
   last: null,
   but: null,
-  of_month: null,
-  not_after: null,
   ...more,
 });
 const hours = (from: number, to: number) =>
@@ -39,12 +37,6 @@ it.each<[Partial<JobWhen>, string]>([
   // Not every hour in between, or not the full one: each time is said.
   [{ times: ["08:00", "09:00", "11:00"] }, "Every day at 08:00, 09:00 and 11:00"],
   [{ times: ["08:30", "09:30", "10:30"] }, "Every day at 08:30, 09:30 and 10:30"],
-  [{ times: ["06:00"], of_month: ["1"] }, "On the 1st of each month at 06:00"],
-  [{ times: ["06:00"], of_month: ["2", "15", "last"] }, "On the 2nd, the 15th and the last day of each month at 06:00"],
-  [{ times: ["06:00"], of_month: ["31"] }, "On the 31st of each month (or its last day) at 06:00"],
-  [{ times: ["06:00"], of_month: ["first workday"] }, "On the first workday of each month at 06:00"],
-  [{ times: hours(8, 18), of_month: ["last fri"] }, "On the last Friday of each month, every hour from 8:00 to 18:00"],
-  [{ times: ["04:00"], not_after: "05:30" }, "Every day at 04:00, if missed not after 05:30"],
   [{}, "Only when you ask"],
 ])("says %j as %s", (given, words) => expect(whenWords(when(given))).toBe(words));
 
@@ -53,9 +45,6 @@ it("names a job beside its time of the day, and an only job that runs often by i
   expect(timeWords(job({ when: when({ times: hours(8, 22) }) }), true)).toBe("Every hour from 8:00 to 22:00");
   expect(timeWords(job({ title: "Say the time", when: when({ times: hours(8, 22) }) }), false)).toBe(
     "Say the time, every hour from 8:00 to 22:00",
-  );
-  expect(timeWords(job({ title: "The rent", when: when({ times: ["06:00"], of_month: ["1"] }) }), true)).toBe(
-    "The rent, on the 1st of each month at 06:00",
   );
   expect(timeWords(helga.jobs[0] ?? job(), true)).toBe("Morning brief, every day at 07:00");
 });

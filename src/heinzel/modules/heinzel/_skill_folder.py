@@ -4,7 +4,7 @@ Each skill is a folder of its name with a SKILL.md in it. hz opens each folder a
 follows no link on the way, for whoever can write there could have made one. What it does not take, a picture, a very
 long file, one that looks like a key, it leaves where it is and names.
 
-From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
+A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
@@ -366,4 +366,12 @@ def _seen(path: str) -> bool:
     )
 
 
-__all__ = ["TRASH", "Contents", "SkillFolder", "from_place", "given", "unpacked"]
+def away(place: Path) -> None:
+    """Remove a file, a link or a folder with all in it."""
+    if place.is_symlink() or place.is_file():
+        place.unlink()
+    else:
+        shutil.rmtree(place, ignore_errors=True)
+
+
+__all__ = ["TRASH", "Contents", "SkillFolder", "away", "from_place", "given", "unpacked"]

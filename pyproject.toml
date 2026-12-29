@@ -19,7 +19,7 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
     "Typing :: Typed",
 ]
-dependencies = ["croniter>=6.2.4", "cryptography>=50.0", "fastapi>=0.161", "keyring>=25.6", "mcp>=2.3", "packaging>=25.0", "platformdirs>=4.5", "pluggy>=1.6.0,<2", "psutil==7.2.2", "pydantic>=2.12.0,<3", "pydantic-ai-slim>=2.61.0,<=2.84.0", "pydantic-settings>=2.11.0,<3", "pyyaml>=6.0.3,<7", "rich>=14.2.0", "tomlkit>=0.13", "typer>=0.23.0,<0.32", "uv==0.13.7", "uvicorn>=0.54", "wsproto>=1.3"]
+dependencies = ["croniter>=6.2.4", "cryptography>=50.0", "fastapi>=0.161", "keyring>=25.6", "mcp>=2.3", "packaging>=25.0", "platformdirs>=4.5", "pluggy>=1.6.0,<2", "psutil==7.2.2", "pydantic>=2.12.0,<3", "pydantic-ai-slim>=2.61.0,<=2.84.0", "pydantic-settings>=2.11.0,<3", "pyyaml>=6.0.3,<7", "rich>=14.2.0", "tomlkit>=0.13", "typer>=0.23.0", "uv==0.13.7", "uvicorn>=0.54", "wsproto>=1.3"]
 
 [project.optional-dependencies]
 # A vendor's client for the `pydantic-ai` AI access option (ADR 0050, 0057); the core imports only pydantic_ai.
@@ -361,11 +361,6 @@ extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "do
 [tool.typos.type.german] # files that read or say a few German words: these words count as written right there, and nowhere else
 extend-glob = [
   "SettingsFound.test.tsx",
-  "Steps.test.tsx",
-  "heinzel-page.mjs",
-  "heinzel-page-rules.mjs",
-  "rule.test.tsx",
-  "web/src/messages/rule.ts",
   "_answer_language.py",
   "_artifact_sentence.py",
   "_artifact_word.py",
@@ -375,33 +370,22 @@ extend-glob = [
   "_dream_check.py",
   "_dream_day.py",
   "_guessed.py",
-  "_job_named.py",
   "_local_mind_rules.py",
   "_note_kit.py",
-  "_note_said.py",
   "_note_text.py",
   "_own_end.py",
   "_own_months.py",
   "_plain_order.py",
-  "_profile_talk.py",
-  "_rule_*.py",
   "_says_it_changes.py",
   "_search_words.py",
-  "_skill_back.py",
   "_skill_kit.py",
-  "_skill_said.py",
-  "_skill_learn.py",
-  "_skill_plain.py",
   "_skill_text.py",
-  "_skill_wish.py",
-  "_skill_words.py",
   "_task_times.py",
   "_tool_search.py",
   "_topic_alert.py",
   "_who_it_is.py",
   "card_guessed_test.py",
   "connectorSearch.ts",
-  "diagramKinds.ts",
   "dream_bench.py",
   "heinzel_answer_language_test.py",
   "heinzel_artifact_page_test.py",
@@ -412,33 +396,23 @@ extend-glob = [
   "heinzel_message_test.py",
   "heinzel_mood_journal_test.py",
   "heinzel_mood_topic_test.py",
-  "heinzel_owner_cases.py",
   "heinzel_note_text_test.py",
   "heinzel_note_tools_test.py",
   "heinzel_nothing_to_do_test.py",
   "heinzel_own_end_test.py",
   "heinzel_plain_order_test.py",
-  "heinzel_profile_talk_test.py",
-  "heinzel_rule_*test.py",
   "heinzel_search_words_test.py",
-  "heinzel_skill_learn_test.py",
   "heinzel_skill_tools_test.py",
-  "heinzel_skill_words_test.py",
-  "heinzel_steps_test.py",
   "heinzel_tool_search_test.py",
   "heinzel_web_fetch_test.py",
   "heinzel_web_fetch_turns_test.py",
-  "i18nGerman.ts",
   "heinzel_world_test.py",
-  "judge_bench.py",
   "kit.test.ts",
   "local_mind_test.py",
   "made-kit-pages.mjs",
   "made-kit.mjs",
-  "profile.ts",
   "pyproject.toml.jinja",
   "says_it_changes_test.py",
-  "skill_bench.py",
   "words.ts",
 ]
 
@@ -450,7 +424,6 @@ als = "als"
 beginn = "beginn"
 brocken = "brocken"
 deine = "deine"
-deines = "deines"
 dezember = "dezember"
 diagramm = "diagramm"
 dokument = "dokument"
@@ -466,16 +439,13 @@ juli = "juli"
 juni = "juni"
 marmelade = "marmelade"
 marz = "marz"
-modell = "modell"
 nd = "nd"
 oder = "oder"
-offen = "offen"
 oktober = "oktober"
 ordner = "ordner"
 paket = "paket"
 passt = "passt"
 sie = "sie"
-stil = "stil"
 stopp = "stopp"
 suche = "suche"
 tage = "tage"
@@ -488,7 +458,6 @@ unser = "unser"
 unter = "unter"
 vor = "vor"
 wege = "wege"
-worte = "worte"
 
 [tool.importlinter]
 root_packages = ["heinzel"]
@@ -527,7 +496,7 @@ forbidden_modules = ["heinzel.heads"]
 [[tool.importlinter.contracts]]
 name = "Every module could be a plugin: system's submodules don't import each other"
 type = "independence"
-modules = ["heinzel.modules.system.agent", "heinzel.modules.system.bookmark", "heinzel.modules.system.capability", "heinzel.modules.system.changelog", "heinzel.modules.system.claude", "heinzel.modules.system.client", "heinzel.modules.system.state", "heinzel.modules.system.config", "heinzel.modules.system.connector", "heinzel.modules.system.lifecycle", "heinzel.modules.system.credential", "heinzel.modules.system.daemon", "heinzel.modules.system.directory", "heinzel.modules.system.doctor", "heinzel.modules.system.expert", "heinzel.modules.system.layer", "heinzel.modules.system.notify", "heinzel.modules.system.place", "heinzel.modules.system.plugin", "heinzel.modules.system.prerequisite", "heinzel.modules.system.runner", "heinzel.modules.system.skill", "heinzel.modules.system.sound", "heinzel.modules.system.theme", "heinzel.modules.system.ui", "heinzel.modules.system.updater", "heinzel.modules.system.write"]
+modules = ["heinzel.modules.system.agent", "heinzel.modules.system.bookmark", "heinzel.modules.system.capability", "heinzel.modules.system.changelog", "heinzel.modules.system.claude", "heinzel.modules.system.client", "heinzel.modules.system.state", "heinzel.modules.system.config", "heinzel.modules.system.connector", "heinzel.modules.system.lifecycle", "heinzel.modules.system.credential", "heinzel.modules.system.daemon", "heinzel.modules.system.directory", "heinzel.modules.system.doctor", "heinzel.modules.system.expert", "heinzel.modules.system.layer", "heinzel.modules.system.notify", "heinzel.modules.system.plugin", "heinzel.modules.system.prerequisite", "heinzel.modules.system.runner", "heinzel.modules.system.skill", "heinzel.modules.system.sound", "heinzel.modules.system.theme", "heinzel.modules.system.ui", "heinzel.modules.system.updater", "heinzel.modules.system.write"]
 # Edges the move into `updater` made visible (the files were system's own before); they may only shrink.
 ignore_imports = [
     "heinzel.modules.system.updater._update_install -> heinzel.modules.system.plugin._sources",

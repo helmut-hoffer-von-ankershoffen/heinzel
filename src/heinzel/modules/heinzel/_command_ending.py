@@ -39,8 +39,6 @@ STOPPING: Final = 6.0
 """Seconds in which a command has ended after it was told to stop."""
 BORN: Final = 10.0
 """Seconds after which a command without a keeper never had one."""
-_WRITTEN: Final = 2.0
-"""Seconds in which the end of a command stands there after its keeper has gone."""
 
 
 @contextlib.contextmanager
@@ -67,17 +65,6 @@ def end_in(place: Path) -> Ended | None:
     if ended.how == "stopped" and (place / WHY).exists():
         with contextlib.suppress(HeinzelError, OSError, ValidationError):
             return Ended.model_validate(ended.model_dump() | {"how": private_read(place / WHY)})
-    return ended
-
-
-def end_of_gone(place: Path) -> Ended | None:
-    """How a command ended whose keeper has just gone.
-
-    One that was stopped as it began had a keeper that could not write that down: who stopped it does, a moment later.
-    """
-    until = time.monotonic() + _WRITTEN
-    while (ended := end_in(place)) is None and time.monotonic() < until:
-        time.sleep(0.03)
     return ended
 
 
@@ -150,6 +137,5 @@ __all__ = [
     "cut_off",
     "end",
     "end_in",
-    "end_of_gone",
     "keeper_of",
 ]

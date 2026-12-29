@@ -49,8 +49,7 @@ struct WidgetSnapshotEnvelope: Decodable {
             $0.state.rangeOfCharacter(from: .controlCharacters) == nil &&
             ($0.activity?.count ?? 0) <= 64 && $0.activity?.rangeOfCharacter(from: .controlCharacters) == nil &&
             ($0.asks.map { (0...9999).contains($0) } ?? true) &&
-            $0.portrait == nil && $0.calm == nil && $0.nextWake == nil && $0.lastApproved == nil &&
-            $0.wordsAreValid(now: now)
+            $0.portrait == nil && $0.nextWake == nil && $0.lastApproved == nil
         }
     }
 }
@@ -105,9 +104,7 @@ enum WidgetSnapshotOutcome {
         configuration.timeoutIntervalForResource = 8
         let session = URLSession(configuration: configuration, delegate: WidgetRejectRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let url = origin.appending(path: "api/_web/widget-snapshot").appending(queryItems: [
-            URLQueryItem(name: "version", value: "2"), URLQueryItem(name: "words", value: "1"),
-        ])
+        let url = origin.appending(path: "api/_web/widget-snapshot").appending(queryItems: [URLQueryItem(name: "version", value: "2")])
         var request = URLRequest(url: url,
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         request.setValue("Bearer \(capture.credential.token)", forHTTPHeaderField: "Authorization")
@@ -165,9 +162,8 @@ extension ActivityWidgetData {
               let old = try? JSONDecoder().decode(Self.self, from: previousData),
               old.workspaceScope == scope, old.updatedAt < timestamp else { return false }
         let generation = UUID().uuidString
-        let faces = Dictionary(old.roster.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let snapshot = Self(awake: source.awake, waiting: source.waiting, updatedAt: timestamp,
-                            heinzels: source.roster.map { $0.drawn(like: faces[$0.id]) }, workspaceScope: scope, generation: generation,
+                            heinzels: source.roster, workspaceScope: scope, generation: generation,
                             catalogUpdatedAt: old.catalogUpdatedAt ?? old.updatedAt, rosterCount: source.rosterCount)
         guard let data = try? JSONEncoder().encode(snapshot) else { return false }
         let entries = source.roster.map { CatalogHeinzel(id: $0.id, name: $0.name, state: $0.state,
@@ -181,29 +177,19 @@ extension ActivityWidgetData {
 }
 
 enum WidgetTimelineAccess: Sendable {
-    /// `permitted`: hz answered this sign-in. `lastKnown`: hz could not be asked now, and nobody refused; the scope's
-    /// last state stands, with its time, until it is a day old.
-    case localOnly, hidden, permitted(ActivityCatalog.Activation, Date), lastKnown(String, Date)
+    case localOnly, hidden, permitted(ActivityCatalog.Activation, Date)
 
     func mayDisplay(at date: Date) -> Bool {
         switch self {
         case .localOnly: return true
         case .hidden: return false
-        case .permitted(_, let expiry), .lastKnown(_, let expiry): return date < expiry
+        case .permitted(_, let expiry): return date < expiry
         }
     }
 
     var permitExpiry: Date? {
-        switch self {
-        case .permitted(_, let expiry), .lastKnown(_, let expiry): return expiry
-        case .localOnly, .hidden: return nil
-        }
-    }
-
-    /// When a timeline that shows `shown` must be empty again.
-    func ends(_ shown: ActivityWidgetData?) -> Date? {
-        if case .localOnly = self { return shown?.shownUntil }
-        return permitExpiry
+        if case .permitted(_, let expiry) = self { return expiry }
+        return nil
     }
 
     var refreshEnabled: Bool {
@@ -224,9 +210,6 @@ final class WidgetTimelineRefresh {
     private var permits: [String: Date] = [:]
     private var rejected: [String: ActivityCatalog.Activation] = [:]
     private var cleanupPending: [String: ActivityCatalog.Activation] = [:]
-    // Tests stand in for the app group's defaults.
-    var noteRefused: (String) -> Void = ActivityWidgetData.noteRefused
-    var wasRefused: (String) -> Bool = ActivityWidgetData.wasRefused
 
     private func key(for activation: ActivityCatalog.Activation) -> String {
         activation.id + "/" + (activation.credentialGeneration ?? "")
@@ -238,8 +221,7 @@ final class WidgetTimelineRefresh {
                   read: () -> ActivityWidgetData? = ActivityWidgetData.read,
                   clock: () -> Date = { .now }) -> ActivityWidgetData? {
         switch access {
-        // Nobody asks hz for these widgets: the age of what the app stored is all that ends it.
-        case .localOnly: return read()?.shown(at: clock())
+        case .localOnly: return read()
         case .hidden: return nil
         case .permitted(let activation, let expiry):
             let key = key(for: activation)
@@ -249,24 +231,11 @@ final class WidgetTimelineRefresh {
                   ActivityCatalog.activation(url: url) == activation, permits[key] == expiry,
                   rejected[key] == nil, expiry > clock() else { return nil }
             return snapshot
-        case .lastKnown(let scope, let expiry):
-            guard expiry > clock(), let url = catalogURL, let snapshot = read(),
-                  lastKnown(url: url, read: { snapshot }, now: clock())?.scope == scope else { return nil }
-            return snapshot
         }
     }
 
-    /// The last state while hz can't be asked: of the sign-in that stands, or of the one a renewal is replacing.
-    /// Never of one that was refused or removed, also when its cleanup failed and the process is a new one.
-    private func lastKnown(url: URL, read: () -> ActivityWidgetData?, now: Date) -> (scope: String, until: Date)? {
-        guard ActivityCatalog.pendingCleanup(url: url) == nil,
-              let activation = ActivityCatalog.activation(url: url) ?? ActivityCatalog.pendingEnrollment(url: url)?.previous,
-              case let key = key(for: activation), rejected[key] == nil, !wasRefused(key),
-              let scope = activation.scope, let snapshot = read(), snapshot.workspaceScope == scope,
-              snapshot.updatedAt <= now.addingTimeInterval(30), snapshot.shownUntil > now else { return nil }
-        return (scope, snapshot.shownUntil)
-    }
-
+    /// Permits are deliberately process-local: after a restart, offline or
+    /// inaccessible storage cannot reveal a snapshot whose revocation failed.
     func refreshIfConfigured() async -> WidgetTimelineAccess {
         guard WidgetCredentialStore.enrollmentEnabled else { return .localOnly }
         guard let store = WidgetCredentialStore.configured() else { return .hidden }
@@ -281,11 +250,7 @@ final class WidgetTimelineRefresh {
     /// without a signed shared Keychain or a real workspace.
     func refresh(store: WidgetCredentialStore,
                  fetch: @escaping @MainActor (WidgetCredentialCapture) async -> WidgetSnapshotOutcome,
-                 publish: @escaping @MainActor (WidgetSnapshotEnvelope, WidgetCredentialCapture) -> Bool,
-                 read: @escaping @MainActor () -> ActivityWidgetData? = { ActivityWidgetData.read() }) async -> WidgetTimelineAccess {
-        let standing = { @MainActor [self] in
-            lastKnown(url: store.catalogURL, read: read, now: .now).map { WidgetTimelineAccess.lastKnown($0.scope, $0.until) } ?? .hidden
-        }
+                 publish: @escaping @MainActor (WidgetSnapshotEnvelope, WidgetCredentialCapture) -> Bool) async -> WidgetTimelineAccess {
         // Retry the captured activation even if the Keychain is now unavailable
         // or the credential expired; neither condition permits a new request.
         for (key, activation) in cleanupPending {
@@ -300,7 +265,7 @@ final class WidgetTimelineRefresh {
             let cleanup = store.invalidate(pending)
             if !cleanup.complete && !cleanup.stale { return .hidden }
         }
-        guard let capture = store.capture() else { return standing() }
+        guard let capture = store.capture() else { return .hidden }
         let key = key(for: capture.activation)
         if rejected[key] != nil { return .hidden }
         let flight: Flight
@@ -314,7 +279,7 @@ final class WidgetTimelineRefresh {
                           original.credential == capture.credential, original.writerToken == capture.writerToken,
                           publish(snapshot, original),
                           let timestamp = snapshot.timestamp else { return Result.unavailable }
-                    return .observed(timestamp.addingTimeInterval(ActivityWidgetData.longestShown))
+                    return .observed(min(timestamp.addingTimeInterval(300), original.credential.expiresAt))
                 case .unavailable: return .unavailable
                 case .rejected(let original, let cleanup): return .rejected(original.activation, cleanup)
                 }
@@ -333,14 +298,13 @@ final class WidgetTimelineRefresh {
                 if activation == capture.activation {
                     permits[key] = nil
                     rejected[key] = activation
-                    noteRefused(key)
                     if !cleanup.complete && !cleanup.stale { cleanupPending[key] = activation }
                 }
             case .unavailable: break
             }
         }
         guard isCurrent, rejected[key] == nil else { return .hidden }
-        guard let expiry = permits[key], expiry > .now else { permits[key] = nil; return standing() }
+        guard let expiry = permits[key], expiry > .now else { permits[key] = nil; return .hidden }
         return .permitted(capture.activation, expiry)
     }
 }

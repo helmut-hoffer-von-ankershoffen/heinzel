@@ -98,7 +98,6 @@ def test_known_values_are_in_the_schema_not_only_in_the_prose(setting):
 
 
 FREE_TEXT = {
-    "system.place.workspace": "a town the person types, or a point; no list of towns could stand in a menu",
     "ai.access.gateway_env": "names of environment variables on this machine",
     "ai.access.gateway_hosts": "the company gateway's hosts",
     "ai.access.gateway_models": "what the company gateway offers when it can't say",

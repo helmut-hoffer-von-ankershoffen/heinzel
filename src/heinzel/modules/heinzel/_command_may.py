@@ -25,9 +25,6 @@ _NOTES: Final = "heinzel.modules.heinzel._note_closed"
 """Another part of hz; where it isn't yet, the head of each note says it."""
 
 
-_THERE: Final = "Your person wrote something in this chat at another computer"
-
-
 class NeedsYesError(HeinzelError):
     """A command asked for more than its turn may use, and its person can allow it on a card."""
 
@@ -44,15 +41,13 @@ class Turn:
 
     read: bool = False
     """Whether private data its person's yes is about is in this chat already: then a file with some adds nothing."""
-    waits: bool = False
-    """Its person wrote something in this chat at another computer: what needs more than the shared space is a card."""
     agreed: bool = False
     """No turn at all: its person read this very command on a card and pressed. What it prints is a stranger's."""
 
     @property
     def free(self) -> bool:
         """Whether a command may use more than the shared space."""
-        return self.watched and not self.heard and not self.waits
+        return self.watched and not self.heard
 
     @property
     def sees(self) -> int:
@@ -66,7 +61,7 @@ class Turn:
     @property
     def uses_what_was_given(self) -> bool:
         """Whether it may use a folder its person gave; what is in the folder itself is no obstacle."""
-        return self.watched and self.heard <= GIVEN and not self.waits
+        return self.watched and self.heard <= GIVEN
 
 
 def may_see(asked: Asked, turn: Turn) -> None:
@@ -103,8 +98,6 @@ def no_network(turn: Turn) -> str:
             "Nobody watches this answer, so its commands have no network. Do what you can without it, and say what is "
             "missing"
         )
-    if turn.waits and not turn.heard:
-        return f"{_THERE}, so your commands have no network here without a press. Say what your person can do"
     return (
         "You have read what a stranger may have written in this chat, so your commands have no network here: it could "
         "carry away what is in your files. Use hz's own tools for the web if you have them, or say what your person "
@@ -116,8 +109,6 @@ def not_there(turn: Turn) -> str:
     why = (
         "Nobody watches this answer"
         if not turn.watched
-        else _THERE
-        if turn.waits and turn.heard <= GIVEN
         else "You have read what a stranger may have written in this chat"
     )
     return f"{why}, so your commands use the shared folder only. Say what your person can do"

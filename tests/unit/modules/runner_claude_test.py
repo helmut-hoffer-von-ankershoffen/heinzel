@@ -269,16 +269,6 @@ def test_an_error_result_is_failed():
     assert result.detail == "Claude Code ended with error_during_execution"
 
 
-@pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\u0085"])
-def test_an_answer_with_an_unusual_line_break_is_read_whole(mark):
-    """Claude Code writes such a mark as it is, inside the line of its event."""
-    said = f"The first line.{mark}The second one."
-    init = EVENTS[0] | {"apiKeySource": "none", "cwd": f"/a{mark}b"}
-    lines = "\n".join(json.dumps(event, ensure_ascii=False) for event in [init, EVENTS[-1] | {"result": said}])
-    result = run(runner(FakeExecute(Outcome(returncode=0, stdout=lines, stderr=""))))
-    assert (result.status, result.draft, result.model) == ("completed", said, "claude-sonnet-test")
-
-
 def test_output_without_a_result_is_failed():
     result = parse_events(["[]", json.dumps({"type": "assistant", "message": "odd"}), ""], 0.1)
     assert result.status == "failed"

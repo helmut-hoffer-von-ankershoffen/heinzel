@@ -9,12 +9,11 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from heinzel import JobInactive, NothingDue, Notice, NoticeKind
+from heinzel import JobInactive, NothingDue, NoticeKind
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings, _nothing_due
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._at_once import JOB
@@ -352,55 +351,3 @@ def test_what_waits_is_shown_before_doctors_look_which_takes_seconds(make):
     assert job.show_waiting() == 2
     assert before == [["It is 16:00"]]
     assert list(screen.shown) == ["It is 16:00", "Something is broken"]
-
-
-# With a sound ---------------------------------------------------------------------------------------------------------
-
-
-@pytest.fixture
-def arguments(make) -> Callable[..., list[list[str]]]:
-    """What the Mac's notifier is started with for one notice; nothing is shown and nothing is heard."""
-
-    def ask(*, quiet_later: bool = False, order: str | None = None, with_sound: bool = False, **settings):
-        clock, asked, key = Clock(), [], f"tea-{quiet_later}-{with_sound}"
-        service = make(clock, Screen(clock), **settings)
-        notifier = SimpleNamespace(name="fixture", clicks=True, post=lambda *_, **more: asked.append(more["sound"]))
-        service._notifier = notifier
-        service.emit_once(
-            NoticeKind.HEINZEL, "Tea", "", route="/", command="hz", key=key, order=order, with_sound=with_sound
-        )
-        if quiet_later:
-            service.settings = service.settings.model_copy(update={"quiet": True})
-        service.post_due()
-        return asked
-
-    return ask
-
-
-@pytest.mark.parametrize(
-    ("asked", "general", "sounds"),
-    [(True, False, True), (False, False, False), (False, True, True), (True, True, True)],
-)
-def test_a_notice_somebody_asked_a_sound_for_makes_one_though_the_switch_for_all_is_off(
-    arguments, asked, general, sounds
-):
-    assert arguments(with_sound=asked, sound=general) == [sounds]
-
-
-def test_quiet_mode_wins_over_a_sound(arguments, make):
-    assert arguments(with_sound=True, order="tea", quiet=True) == []
-    assert arguments(with_sound=True, quiet_later=True) == [False]
-    assert arguments(sound=True, quiet_later=True) == [False]
-    clock = Clock()
-    service = make(clock, Screen(clock))
-    service.emit_once(NoticeKind.HEINZEL, "Tea", "", route="/", command="hz", key="coffee", with_sound=True)
-    assert [each.with_sound for each in service.due()] == [True]
-    service.settings = service.settings.model_copy(update={"quiet": True})
-    assert [each.with_sound for each in service.due()] == [False]
-
-
-def test_a_notice_from_before_has_no_sound_and_one_without_is_written_as_before():
-    older = {"id": "n", "kind": "heinzel", "title": "Tea", "body": "", "route": "/", "command": "hz", "key": "tea"}
-    notice = Notice.model_validate(older | {"at": SOON, "due": SOON, "popup": True})
-    assert not notice.with_sound
-    assert "with_sound" not in notice.model_dump(mode="json")

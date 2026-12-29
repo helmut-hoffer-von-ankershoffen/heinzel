@@ -42,9 +42,8 @@ CALENDAR_CONTRACT = 2
 works unchanged and the windows leave out a row whose field is absent. Version 1 has no such name. Later additions stay
 optional and keep the number: `Event.kind`, `Event.working_location`, `Event.color` and `Event.color_label`,
 `Event.ical_uid` and `Event.original_start` (by which Core shows an entry several calendars hold once), and the
-optional `Calendar.set_working_location` and `Calendar.restore_event` (an adapter without one doesn't support it, ADR
-0160), `CalendarSources.event` (one event by its id), `Event.series`, and the keywords `repeat`, `series`, `all_day` and
-`notes_end` of the writes (ADR 0178, 0239)."""
+optional `Calendar.set_working_location` (an adapter without it doesn't support it, ADR 0160) and
+`CalendarSources.event` (one event by its id)."""
 
 MAX_ROOMS = 8
 """Most rooms one `Event` lists."""
@@ -273,12 +272,6 @@ class Event(BaseModel):
         "`originalStartTime`); with `ical_uid` it names the occurrence in every calendar. None for a single entry; "
         "never passed on.",
     )
-    series: str | None = Field(
-        default=None,
-        max_length=1024,
-        description="For an occurrence of a recurring entry, the id of the whole series in the adapter's words; none "
-        "for a single entry, or when the vendor doesn't say.",
-    )
     kind: EventKind = Field(
         default="default",
         description="What sort of entry it is, in vendor-neutral words: `default` (a meeting or plain event), "
@@ -341,7 +334,6 @@ class Event(BaseModel):
             private: bool = False,
             ical_uid: str | None = None,
             original_start: datetime | None = None,
-            series: str | None = None,
             kind: EventKind = "default",
             withheld: Sequence[Withheld] = (),
             working_location: WorkingLocation | None = None,
@@ -593,48 +585,16 @@ class Calendar(Protocol):
         """
         ...
 
-    def create_event(self, event: EventDraft, *, repeat: str | None = None) -> Event:
-        """Put `event` in the user's calendar, the user organizing it, and invite its attendees. Mode: write.
-
-        `repeat` makes it a series: one RFC 5545 rule without its name, such as `FREQ=WEEKLY;COUNT=6`, kept at the
-        same time of day in the zone `event.start` carries. The first occurrence comes back, with its `series`.
-        """
+    def create_event(self, event: EventDraft) -> Event:
+        """Put `event` in the user's calendar, the user organizing it, and invite its attendees. Mode: write."""
         ...
 
-    def update_event(
-        self,
-        event: str,
-        change: EventChange,
-        *,
-        series: bool = False,
-        all_day: bool | None = None,
-        notes_end: str | None = None,
-    ) -> Event:
-        """Change the event `event` (an `Event.id`; one occurrence of a recurring one) as `change` says. Mode: write.
-
-        `series`: every occurrence of the series it belongs to, moved by as much as this one. `all_day` makes an entry
-        with times one of whole days, or the other way round; then `change` has both `start` and `end`.
-
-        `notes_end`: `change.description` takes the place of these words at the end of the notes, and all before them
-        stays as the vendor holds it, also what `Event.description` leaves out: formatting, what is private or too
-        long. Empty words add it below. Notes that do not end with exactly these words are refused with a
-        `HeinzelError`. Without it, `change.description` replaces all of the notes.
-        """
+    def update_event(self, event: str, change: EventChange) -> Event:
+        """Change the event `event` (an `Event.id`; one occurrence of a recurring one) as `change` says. Mode: write."""
         ...
 
-    def cancel_event(self, event: str, notify: bool, *, series: bool = False) -> EventCancellation:
-        """Cancel the event `event` (an `Event.id`) for everyone, telling the attendees if `notify`. Mode: write.
-
-        `series`: every occurrence of the series it belongs to.
-        """
-        ...
-
-    def restore_event(self, event: str) -> Event:
-        """Bring back an event `cancel_event` cancelled, by the id it gave, as it was, telling nobody. Mode: write.
-
-        Optional (ADR 0160): an adapter that doesn't define it, or lists it in `unsupported`, can't, and hz then says
-        that this cancellation has no Undo.
-        """
+    def cancel_event(self, event: str, notify: bool) -> EventCancellation:
+        """Cancel the event `event` (an `Event.id`) for everyone, telling the attendees if `notify`. Mode: write."""
         ...
 
     def respond(self, event: str, response: str) -> Event:

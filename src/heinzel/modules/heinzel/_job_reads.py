@@ -106,16 +106,13 @@ def refuse_unable(kernel: Kernel, access: Access) -> None:
 
     Raises:
         HeinzelError: If there is no operation that reads a kind it names, hz has not looked at a place it names
-            (`_job_places`), or no Heinzel can work in the folder it names.
+            (`_job_places`), or it names a folder.
     """
     can = readable(kernel)
     for may in access.may:
         if isinstance(may, MayFolder):
-            from heinzel.modules.heinzel._job_person import folder_unable  # noqa: PLC0415 - it needs the commands
-
-            if why := folder_unable(kernel, may):
-                raise HeinzelError(why)
-            continue
+            msg = "A Heinzel can't work in a folder by itself yet"
+            raise HeinzelError(msg)
         if isinstance(may, MayTools):
             if not may.name:
                 msg = f"hz has not looked at the place {may.place} yet, so nobody can say yes to it"

@@ -14,12 +14,8 @@ from pydantic import Field
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._model import BaseModel
 
-SearchFault = Literal["no-key", "key-refused", "not-in-plan", "refused", "used-up", "too-often", "no-answer"]
-"""Why a service did not search. hz has one plain sentence for each, and says none of the service's own words.
-
-`key-refused` is a key that is none, `not-in-plan` a good key whose plan lacks this search, `refused` any other no
-of the service. An hz that does not know a code says that the service does not answer.
-"""
+SearchFault = Literal["no-key", "key-refused", "used-up", "too-often", "no-answer"]
+"""Why a service did not search. hz has one plain sentence for each, and says none of the service's own words."""
 BILLED: Final[frozenset[SearchFault]] = frozenset({"no-answer"})
 """After which the search may be on the bill all the same."""
 

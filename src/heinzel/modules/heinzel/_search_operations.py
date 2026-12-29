@@ -8,7 +8,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._search_journal",
     "heinzel.modules.heinzel._search_standing",
-    "heinzel.modules.heinzel._search_try",
     "heinzel.modules.heinzel._session_crud",
 ]
 
@@ -23,7 +22,6 @@ from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._search_journal import DONE, READ, open_question, pages, press, searches
 from heinzel.modules.heinzel._search_models import HeinzelSearches, SearchStanding, TurnSearches
 from heinzel.modules.heinzel._search_standing import set_key, standing
-from heinzel.modules.heinzel._search_try import SearchTried, try_key
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.spec._model import BaseModel
@@ -39,7 +37,7 @@ class SearchAnswered(BaseModel):
     message: str = Field(description="What the message says, in hz's own words.")
 
 
-def _pressed(current: CurrentUser, where: str = "Answer this on the card in the app's chat") -> None:
+def _pressed(current: CurrentUser) -> None:
     """Hold an answer to a press of the owner in the signed-in app.
 
     Raises:
@@ -54,7 +52,7 @@ def _pressed(current: CurrentUser, where: str = "Answer this on the card in the 
         msg = "Only you decide what a Heinzel searches for, and no agent does it for you"
         raise HeinzelError(msg)
     if context.authentication not in {"web-session", "web-device"}:
-        msg = f"{where}; a yes is only ever a press there"
+        msg = "Answer this on the card in the app's chat; a yes is only ever a press there"
         raise HeinzelError(msg)
 
 
@@ -119,16 +117,6 @@ def register_search_operations(module: Module) -> None:
         """
         set_key(kernel, None)
         return standing(kernel, service)
-
-    @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
-    def try_web_search_key(kernel: Kernel, service: SessionCrud, current: CurrentUser) -> SearchTried:
-        """Try your search key with one paid search for fixed words, and keep nothing of the answer.
-
-        Raises:
-            HeinzelError: If there is no service, or it is not you who pressed in the app.
-        """
-        _pressed(current, "Try the key with its button in Settings")
-        return try_key(kernel, service)
 
     @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
     def answer_web_search(

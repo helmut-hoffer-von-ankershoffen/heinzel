@@ -361,12 +361,6 @@ def test_what_claude_code_only_says_is_no_result(events, says):
         results(lines(*events))
 
 
-def test_a_title_with_an_unusual_line_break_is_a_result_too():
-    titled = back(LINKS.replace("Trains 1", "Trains\u2028one"))
-    said = "\n".join(json.dumps(event, ensure_ascii=False) for event in (CALL, titled))
-    assert [found.address for found in results(said)] == [f"{SITE}/1"]
-
-
 def test_a_search_that_finds_nothing_is_no_failure():
     assert results(lines(CALL, back("No links found."))) == []
 

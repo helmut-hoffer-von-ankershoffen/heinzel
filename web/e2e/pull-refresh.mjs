@@ -87,21 +87,12 @@ async function open(size, path) {
         assert.equal(await page.evaluate(() => window.scrollY), 0, `${name}: the window stays`);
         assert.deepEqual(asked, [], `${name}: nothing is asked before the finger lets go`);
         await shot(`${name}-pulled`);
-        // The browser takes the finger's end before the page has heard of it, and the sign still says "new" from the
-        // pull before: only what it says from here on is this round.
-        await sign.evaluate((element) => {
-          globalThis.stages = [];
-          globalThis.stagesSeen?.disconnect();
-          globalThis.stagesSeen = new MutationObserver(() => globalThis.stages.push(element.dataset.pullSign));
-          globalThis.stagesSeen.observe(element, { attributeFilter: ["data-pull-sign"] });
-        });
       },
     });
-    await page.waitForFunction(() => globalThis.stages.length >= 2, null, { timeout: 15000 });
-    assert.deepEqual(
-      await page.evaluate(() => globalThis.stages),
-      ["reading", "new"],
-      `${name}: one round, to its end`,
+    await page.waitForFunction(
+      () => document.querySelector("[data-pull-sign]")?.getAttribute("data-pull-sign") === "new",
+      null,
+      { timeout: 15000 },
     );
     assert.ok(asked.length > 0, `${name}: it reads`);
     assert.equal(new Set(asked).size, asked.length, `${name}: each answer once: ${asked}`);

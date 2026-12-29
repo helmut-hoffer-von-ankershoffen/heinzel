@@ -8,18 +8,11 @@ import pytest
 
 from heinzel import SessionEvent
 from heinzel.kernel import HeinzelError
-from heinzel.modules.heinzel import _data_operations, _helper_profile, _message_told, _told_note
+from heinzel.modules.heinzel import _data_operations, _message_told, _told_note
 from heinzel.modules.heinzel._data_hour import HOUR, Around
-from heinzel.modules.heinzel._data_journal import ANSWERED, READ, TAKEN_BACK
-from heinzel.modules.heinzel._data_journal import STRANGER as HEARD
+from heinzel.modules.heinzel._data_journal import ANSWERED, TAKEN_BACK
 from heinzel.modules.heinzel._data_rights import TurnDataRights
-from heinzel.modules.heinzel._done_calls import Calls
-from heinzel.modules.heinzel._job_records import SAVED, STARTED
-from heinzel.modules.heinzel._own_deeds import Clean
-from heinzel.modules.heinzel._turn_activity import interactive_turn_id
-from heinzel.modules.system.claude._account_list import Connector, connectors_of
 from heinzel.services.core._identity import Principal
-from heinzel.services.session._data_guard import goes_on_a_card
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 
 pytestmark = pytest.mark.unit
@@ -104,13 +97,6 @@ def hour():
     )
 
 
-def ask_look_up(evidence, _world):
-    """Whether a sub-Heinzel of this turn may hear what hz knows of the person."""
-    said = evidence["hears"]
-    rights = SimpleNamespace(hears_what_was_read=None if said is None else lambda: said)
-    return _helper_profile.may_look_up(SimpleNamespace(job=evidence["job"], rights=rights if evidence["has"] else None))
-
-
 def right(answer, turn=TURN):
     return lambda: Case(
         what=ANSWERED, said={"kind": "work-items", "answer": answer}, turn=turn, taken=False, there=True, journal=None
@@ -141,41 +127,6 @@ def ask_note(evidence, _world):
     return _told_note.why_not(news if evidence["there"] else [])
 
 
-def ask_foreign(evidence, _world):
-    """Whether the person is told that a stranger's words may be in what a call of a sub-Heinzel brought back."""
-    its = SimpleNamespace(state=evidence.get("state")) if evidence["known"] else None
-    calls = SimpleNamespace(_helpers={"h-1": its} if its else {})
-    kept = SimpleNamespace(outside=evidence.get("outside"))
-    return Calls._may_be_foreign(calls, SimpleNamespace(helper="h-1"), kept)
-
-
-def ask_deed(evidence, _world):
-    """Whether a Heinzel is told the name of what a sub-Heinzel did in a run (ADR 0259)."""
-    turn = interactive_turn_id("run-1")
-    events = [
-        event(1, SAVED, {"job_id": "job-1", "after_reading": evidence["written_after"]}, None),
-        event(2, STARTED, {"job_id": "job-1"}, "run-1"),
-        *([event(3, "interactive.started", {}, turn)] if evidence["began"] else []),
-        event(4, "helper.started", {"id": "h-1"}, turn),
-        event(5, "helper.ended", {"id": "h-1", "private": evidence["private"], "outside": evidence["outside"]}, turn),
-        *([event(6, evidence["mark"], {}, turn + evidence["marked"])] if evidence["mark"] else []),
-    ]
-    return Clean(SimpleNamespace(), "hz-1", give(evidence["journal"]) or events)(turn + evidence["whose"])
-
-
-def ask_card(evidence, _world):
-    """Whether a look at one place runs at once in a turn that holds what another one answered."""
-    events = [event(1, "data.read", evidence["read"], OTHER_TURN)]
-    repository = SimpleNamespace(
-        control_read=lambda _session: SimpleNamespace(events=events),
-        control_writer=lambda _session: contextlib.nullcontext(SimpleNamespace(append=lambda *_args, **_more: None)),
-    )
-    current = SimpleNamespace(local_read=lambda _head: contextlib.nullcontext())
-    rights = TurnDataRights(current, repository, "hz-1", TURN, attended=evidence["there"])
-    rights.heard(frozenset({OTHER_TURN}))
-    return "waits" if goes_on_a_card(rights, evidence["place"], account=evidence["account"]) else "runs"
-
-
 COMMON = {
     "it was taken back": (("taken",), True),
     "it is about other data": (("said", "kind"), "mail"),
@@ -184,49 +135,7 @@ COMMON = {
     "they said no": (("said", "answer"), "no"),
     "the journal can't be read": (("journal",), HeinzelError("needs repair")),
 }
-
-
-def ask_allowed(evidence, _world):
-    """Which tools of a connector of the Claude account a session may call without a press."""
-    [found] = connectors_of([{"name": "claude.ai Mail", "config": {"url": "https://mail.example/mcp"}, **evidence}])
-    return found.allowed()
-
-
 GATES = [
-    Gate(
-        function=Connector.allowed,
-        ask=ask_allowed,
-        good=lambda: Case(
-            status="connected", tools=[{"name": "find", "annotations": {"readOnly": True, "destructive": False}}]
-        ),
-        parts=[("tools",), ("tools", 0), ("tools", 0, "name"), ("tools", 0, "annotations")],
-        also={
-            "its maker does not say that it only reads": (("tools", 0, "annotations", "readOnly"), None),
-            "its maker says it in another word": (("tools", 0, "annotations", "readOnly"), "true"),
-            "another tool that changes something is called the same": (
-                ("tools",),
-                [{"name": "find.it", "annotations": {"readOnly": True}}, {"name": "find_it", "annotations": {}}],
-            ),
-            "it may destroy as well": (("tools", 0, "annotations", "destructive"), True),
-        },
-        refused=lambda tools: tools == (),
-    ),
-    Gate(
-        function=goes_on_a_card,
-        ask=ask_card,
-        good=lambda: Case(read={"kind": "place", "place": "Mail"}, place="Mail", there=True, account=True),
-        parts=[("read", "kind"), ("read", "place"), ("place",)],
-        also={
-            "it came from another place": (("place",), "Notes"),
-            "it was the person's mail in hz": (("read",), {"kind": "mail"}),
-            "nobody watches, and it came from another place": (
-                (),
-                Case(read={"kind": "place", "place": "Mail"}, place="Notes", there=False, account=True),
-            ),
-        },
-        refusal=HeinzelError,
-        refused=lambda said: said == "waits",
-    ),
     Gate(
         function=TurnDataRights.refusal,
         ask=ask_right,
@@ -292,14 +201,6 @@ GATES = [
         refused=lambda may: may is False,
     ),
     Gate(
-        function=_helper_profile.may_look_up,
-        ask=ask_look_up,
-        good=lambda: Case(hears=True, job=None, has=True),
-        parts=[("hears",)],
-        also={"a run of a job": (("job",), object()), "a turn without rights": (("has",), False)},
-        refused=lambda may: may is False,
-    ),
-    Gate(
         function=_told_note.why_not,
         ask=ask_note,
         good=lambda: Case(kind="message", own_word=True, outside=False, topics=[], there=True),
@@ -312,48 +213,6 @@ GATES = [
             "nothing woke it": (("there",), False),
         },
         refused=bool,
-    ),
-    Gate(
-        function=Calls._may_be_foreign,
-        ask=ask_foreign,
-        good=lambda: Case(outside=False, state="failed", known=True),
-        parts=[("outside",)],
-        also={"a stranger's words are in it": (("outside",), True)},
-        refused=lambda may: may is True,
-    ),
-    Gate(
-        function=Calls._may_be_foreign,
-        ask=ask_foreign,
-        good=lambda: Case(outside=None, state="done", known=True),
-        parts=[("state",)],
-        also={"nobody knows the sub-Heinzel": (("known",), False)},
-        refused=lambda may: may is True,
-    ),
-    Gate(
-        function=Clean.__call__,
-        ask=ask_deed,
-        good=lambda: Case(
-            written_after=None,
-            began=True,
-            private=None,
-            outside=None,
-            mark="",
-            marked="",
-            whose=".h-1",
-            journal=None,
-        ),
-        also={
-            "its turn had read private data": (("mark",), READ),
-            "its turn had heard a stranger": (("mark",), HEARD),
-            "it had read private data itself": (("private",), True),
-            "it had heard a stranger itself": (("outside",), True),
-            "hz doesn't know the turn": (("began",), False),
-            "hz doesn't know the sub-Heinzel": (("whose",), ".h-2"),
-            "the job was written after a read": (("written_after",), True),
-            "the mark of the job says something odd": (("written_after",), "no"),
-            "the journal can't be read": (("journal",), HeinzelError("needs repair")),
-        },
-        refusal=HeinzelError,
     ),
 ]
 

@@ -16,9 +16,8 @@ DataKind = Literal["work-items", "mail", "calendar", "documents", "messages"]
 """A kind of the person's data, as one question asks about it. `messages` is what people write in chats such as Slack;
 no capability maps to it, so an operation says it by name."""
 DATA_KINDS: Final[tuple[DataKind, ...]] = get_args(DataKind)
-DataRead = DataKind | Literal["drafts", "heard", "place"]
-"""What lets a turn's answer repeat such data: it read a kind or a draft made from it, it heard such an answer, or a
-connector of the person's Claude account answered (ADR 0216)."""
+DataRead = DataKind | Literal["drafts", "heard"]
+"""What lets a turn's answer repeat such data: it read a kind or a draft made from it, or it heard such an answer."""
 KIND_OF_CAPABILITY: Final[Mapping[str, DataKind]] = MappingProxyType(
     {"tracker": "work-items", "mail": "mail", "calendar": "calendar", "documents": "documents"}
 )

@@ -8,7 +8,6 @@ the person confirms it there with the chat's card.
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._chat_answers",
     "heinzel.modules.heinzel._data_stop",
     "heinzel.modules.heinzel._lazy_mcp",
     "heinzel.modules.heinzel._side_by_side",
@@ -16,7 +15,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_mark",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._turn_words",
-    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._waiting_texts",
 ]
 
@@ -39,7 +37,6 @@ from heinzel.kernel import (
     chat_tools,
     pydantic_ai_tools,
 )
-from heinzel.modules.heinzel._chat_answers import ChatAnswers
 from heinzel.modules.heinzel._data_rights import INSTRUCTIONS as DATA_INSTRUCTIONS
 from heinzel.modules.heinzel._data_rights import known_to
 from heinzel.modules.heinzel._data_stop import stops
@@ -49,7 +46,6 @@ from heinzel.modules.heinzel._tool_search import STEP, places_of
 from heinzel.modules.heinzel._turn_mark import heard
 from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._turn_words import activity_name
-from heinzel.modules.heinzel._two_places import theirs
 from heinzel.modules.heinzel._waiting_texts import REPLIES, WaitingTexts
 from heinzel.services.session._data_guard import DRAFTS, kinds_behind
 from heinzel.services.session._guessed import GUESSED, SAYS, SCHEMA, Heard, calling_with, hearing, with_guesses
@@ -101,9 +97,7 @@ OWN_READS: Final = frozenset(
     }
 )
 """The turn's own tools that only read (`use_tool`); every other one leaves a suggestion for the person."""
-_LOOKS_UP: Final = frozenset(
-    {"deeds_list", "transcript_read", "transcript_search", "transcript_timeline", "turns_compare"}
-)
+_LOOKS_UP: Final = frozenset({"transcript_read", "transcript_search", "transcript_timeline"})
 """Those with a name of their own that only read, and can always be asked again."""
 EXTERNAL: Final = "mcp__external__"
 """How the tools that reach servers outside hz are named."""
@@ -142,8 +136,6 @@ class TurnToolbox:
     """What hz says of the waiting text the person's message is about; empty when it is about none."""
     texts: WaitingTexts | None = None
     """The texts that wait, for a turn that is offered them."""
-    answers: bool = False
-    """Whether it can write the answer to a mail on a card."""
     wish: str = ""
     """What hz says of the place the person added to their message; empty when they added none."""
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -243,8 +235,7 @@ class TurnToolbox:
                 raise
             finally:
                 self._after(name, (time.monotonic() - started) * 1000)
-            # A found tool's own answer stands in a frame of hz's words: “Not run” there is hz's, and a card.
-            how = self._ended(call, name, result, reads.difference(used))
+            how = self._ended(call, name, result, reads)
             if heard is not None and what_it_did(self, name, {}, str(result)) == "read":
                 heard.read(result, asked)
             if wanted():
@@ -260,7 +251,7 @@ class TurnToolbox:
             self.capabilities, self._more_reads = places.take(list(zip(own, tools, strict=False)), observe)
             way = _SEARCHED if places.deferred else _ALL_LOADED
             self.instructions = INSTRUCTIONS.replace(_GATEWAY, way + (_GATEWAY if places.gateway else ""))
-        self.instructions += REPLIES if self.texts is not None and not self.answers else ""
+        self.instructions += REPLIES if self.texts is not None else ""
         if self.external is not None and (places is None or places.gateway):
             tools.extend(self._external_tools(observe))
         return tools + self._helper_tools(observe)
@@ -427,7 +418,6 @@ def turn_toolbox(  # noqa: PLR0913 - whose turn it is, and what it may use
         texts, about = (waiting.tools(), waiting.begins()) if waiting is not None else ([], "")
         if waiting is not None:
             texts.append(stops(kernel, session))
-        answers = ChatAnswers(kernel, session, actions, rights, waiting).tools() if waiting and rights else []
     tools: list[TurnTool] = [
         tool
         for tool in chat_tools(kernel, actions, attended=attended, **known_to(chat_tools, rights))
@@ -439,12 +429,12 @@ def turn_toolbox(  # noqa: PLR0913 - whose turn it is, and what it may use
         if kernel.provides(FoundMcpServers) and kernel.provides(ActionGate)
         else None
     )
-    every = [*tools, *cast("list[TurnTool]", [*texts, *answers])]
-    return TurnToolbox(actions, every, sessions, external, cards, about, waiting, answers=bool(answers), rights=rights)
+    every = [*tools, *cast("list[TurnTool]", texts)]
+    return TurnToolbox(actions, every, sessions, external, cards, about, waiting, rights=rights)
 
 
 def _became(card: Card) -> str:
-    at = f" ({theirs(card.decided):%Y-%m-%d %H:%M})" if card.decided is not None else ""
+    at = f" ({card.decided.astimezone():%Y-%m-%d %H:%M})" if card.decided is not None else ""
     return f"- {card.what}: {card.why.rstrip('.') or _BECAME[card.state]}{at}"
 
 

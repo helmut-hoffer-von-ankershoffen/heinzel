@@ -91,7 +91,7 @@ def recorded(path: Path) -> dict[str, str] | None:
     None when there is no history or a line of it can't be parsed: nothing is guessed then.
     """
     try:
-        lines = path.read_text(encoding="utf-8").split("\n") if path.is_file() else None
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else None
     except (OSError, UnicodeError):
         return None
     if lines is None:

@@ -156,7 +156,7 @@ def _history(path: Path) -> dict[str, str]:
     try:
         if path.stat().st_size > _MAX_HISTORY:
             return {}
-        lines = path.read_text(encoding="utf-8").split("\n")
+        lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
         return {}
     for line in lines:

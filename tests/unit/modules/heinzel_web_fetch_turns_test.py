@@ -287,7 +287,7 @@ def test_a_page_the_person_typed_is_looked_at_every_morning_although_the_talk_ha
         house.due()
         assert "A larch is 14 euros." in house.heard
     assert web == [f"{SITE}/news?a=1"] * 2
-    began = [each for each in house.prompts if "\nIt is " in each]  # behind what it runs on
+    began = [each for each in house.prompts if each.startswith("It is ")]
     assert "What you reported last time" not in began[0]
     assert "What you reported last time" in began[-1]
     assert house.journal.runs(house.session, "blog", 2)[1].report in began[-1]

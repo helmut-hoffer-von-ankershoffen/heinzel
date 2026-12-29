@@ -69,14 +69,11 @@ _APPLE: Final = (
 """The last one is what macOS takes where nobody chose any."""
 _CALLS: Final = (
     "SYS_fsgetpath 217 SYS_searchfs SYS_proc_rlimit_control SYS_shmget SYS_msgget SYS_semget SYS_shmsys SYS_msgsys "
-    "SYS_semsys"
+    "SYS_semsys SYS_renameatx_np"
 )
 """Calls the sandbox lets through without a question: they name a file by its number, make what outlives a process, or
 swap two files, and then nobody asks what comes in (217 is `fsgetpath_ext`). The same as for a work session (ADR 0192),
 which another module holds."""
-_NO_SWAP: Final = "(deny syscall-unix (with errno ENOSYS) (syscall-number SYS_renameatx_np))"
-"""The last of them, refused like the others. It only says "there is no such call": then uv and others rename in the old
-way, about which the sandbox is asked, instead of giving up."""
 _FACTS: Final = (
     *("kern.argmax", "kern.hostname", "kern.maxfilesperproc", "kern.maxproc", "kern.ngroups", "kern.osproductversion"),
     *("kern.osrelease", "kern.ostype", "kern.osvariant_status", "kern.osversion", "kern.secure_kernel"),
@@ -115,8 +112,6 @@ class Openings:
     code: tuple[Path, ...] = ()
     """Those of `change` that are a copy of code: whatever is called `.git` in there it reads and never writes."""
     network: bool = False
-    signs: Path | None = None
-    """The socket of what signs in for git at the servers of a folder's own remotes (`_command_signs`)."""
 
 
 def missing() -> str:
@@ -138,7 +133,7 @@ def toolchains() -> tuple[Path, ...]:
     return tuple(dict.fromkeys(each.resolve() for each in (*found, *_APPLE) if each.exists()))
 
 
-def rules(  # noqa: C901, PLR0913, PLR0917 - how many there are of each kind of place, and one line for each
+def rules(  # noqa: PLR0913, PLR0917 - how many there are of each kind of place
     change: int,
     look: int,
     given: int,
@@ -149,7 +144,6 @@ def rules(  # noqa: C901, PLR0913, PLR0917 - how many there are of each kind of 
     code: int = 0,
     *,
     network: bool,
-    signs: bool = False,
 ) -> str:
     """The rules for so many places of each kind."""
 
@@ -177,7 +171,6 @@ def rules(  # noqa: C901, PLR0913, PLR0917 - how many there are of each kind of 
         "(deny process-info*)",
         "(allow process-info* (target same-sandbox))",
         f"(deny syscall-unix (syscall-number {_CALLS}))",
-        _NO_SWAP,
         "(deny iokit-get-properties)",
         "(allow process-fork)",
         "(allow signal (target same-sandbox))",
@@ -219,8 +212,6 @@ def rules(  # noqa: C901, PLR0913, PLR0917 - how many there are of each kind of 
             f'(allow file-read-metadata (literal "{_NAMES}"))',
             '(deny network-outbound (remote ip "localhost:*"))',  # every address of this Mac
         ]
-    if signs:
-        text.append('(allow network-outbound (remote unix-socket (path-literal (param "SIGNS"))))')
     # Nothing has this name. That this sandbox alone may ask for it is how hz knows the command's processes.
     text.append('(allow mach-lookup (global-name (param "MARK")))')
     return "\n".join(text) + "\n"
@@ -244,15 +235,13 @@ def around(run_id: str, openings: Openings, argv: Sequence[str]) -> list[str]:
     }
     named = {f"{kind}{number}": str(path) for kind, paths in places.items() for number, path in enumerate(paths)}
     named |= {"HOME": str(openings.home), "MARK": mark(run_id)}
-    if openings.signs is not None:
-        named["SIGNS"] = str(openings.signs)
-    text = rules(*(len(paths) for paths in places.values()), network=openings.network, signs=openings.signs is not None)
+    text = rules(*(len(paths) for paths in places.values()), network=openings.network)
     python = str(Path(getattr(sys, "_base_executable", "") or sys.executable).resolve())
     fenced = [SANDBOX, "-p", text, *(f"-D{name}={value}" for name, value in named.items()), "--", *argv]
     return [python, "-I", "-S", "-c", LAUNCHER, *fenced]
 
 
-def apple_tools(found: list[str]) -> dict[str, str]:
+def _apple(found: list[str]) -> dict[str, str]:
     """What lets `git`, `python3` and `cc` of `/usr/bin` start: they look for Apple's tools, also where it is closed.
 
     The small package of tools is named to them, and its compilers find their headers. With Xcode alone that is not
@@ -270,7 +259,7 @@ def apple_tools(found: list[str]) -> dict[str, str]:
 def environment(home: Path, openings: Openings, notes: Path) -> dict[str, str]:
     """The whole of it; nothing hz holds, no key and no line to the person's ssh agent, is in there."""
     found = [folder for folder in FOLDERS if Path(folder).is_dir()]
-    apple = apple_tools(found)
+    apple = _apple(found)
     real = certificates() if openings.network else None
     return {
         "PATH": ":".join([str(home / "bin"), *found]),
@@ -333,15 +322,4 @@ def prove(home: Path, closed: Iterable[Path]) -> None:
         raise HeinzelError(msg)
 
 
-__all__ = [
-    "FOLDERS",
-    "Openings",
-    "apple_tools",
-    "around",
-    "certificates",
-    "environment",
-    "missing",
-    "prove",
-    "rules",
-    "toolchains",
-]
+__all__ = ["FOLDERS", "Openings", "around", "certificates", "environment", "missing", "prove", "rules", "toolchains"]

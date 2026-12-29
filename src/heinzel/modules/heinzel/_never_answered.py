@@ -10,7 +10,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._left_turns",
-    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_history",
     "heinzel.modules.heinzel._unanswered",
@@ -26,7 +25,6 @@ from pydantic import JsonValue
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._left_turns import left_messages as left_by_the_person
 from heinzel.modules.heinzel._left_turns import queue_head
-from heinzel.modules.heinzel._rewind import still_told
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_history import messages_before
 from heinzel.modules.heinzel._unanswered import never_answered as of_an_agent
@@ -84,8 +82,7 @@ def never_answered(crud: "SessionCrud", session: str, events: Iterable[SessionEv
 
 
 def answerable(crud: "SessionCrud", session: str, events: list[SessionEvent]) -> list[SessionEvent]:
-    """The `events` that count (`still_told`), without the acceptances of those messages."""
-    events = still_told(crud, session, events)
+    """The `events` without the acceptances of those messages."""
     over = {event.key for event in events if event.kind in _OVER}
     asked = (each for each in events if each.kind == "message.accepted" and of_an_agent(each))
     ids = {str(each.data.get("message_id")) for each in asked}

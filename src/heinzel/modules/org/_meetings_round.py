@@ -28,9 +28,9 @@ from heinzel.services.core._attention import CalendarEvents
 
 @dataclass(frozen=True)
 class Asks:
-    """What one round reads, called with its connector."""
+    """The operations of one round, called with its connector."""
 
-    agenda: Callable[[Calendar], Agenda]
+    agenda: Callable[..., Agenda]
     events: Callable[..., CalendarEvents] | None
     """The countdown's own read, with your zone and address: else a card's revision is not the one an act needs. None
     while the countdown is off."""
@@ -51,7 +51,7 @@ def one_round(  # noqa: PLR0913, PLR0917 - the injected lets of the answer, its 
     beside = countdown_soon() if asks.around else agenda_window(planned)
     once = cast("Calendar", CalendarRound(calendar, [week_window(planned), beside], reading))
     return Loaders(
-        agenda=lambda: asks.agenda(once),
+        agenda=lambda: kernel.call(asks.agenda, calendar=once),
         week=lambda: read_week(once, view, now(), 0, None, choice),
         events=None if events is None else lambda: kernel.call(events, calendar=once),
         speaker=lambda: speaker(kernel),

@@ -1,4 +1,4 @@
-// Who a Heinzel is, in "Customize": its look and its name are saved at once and can be taken back; what it helps with is a
+// The top of a Heinzel's page: its look and its name are saved at once and can be taken back; what it helps with is a
 // sentence one can change.
 import { onlineManager, useQuery } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -7,8 +7,7 @@ import { createRef } from "react";
 import { describe, expect, it } from "vitest";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import { useHeinzelLevel, useHeinzelSessions, useSetHeinzelLevel } from "@/api/queries";
-import { reloadHeld } from "@/features/runtime/updates/work";
+import { useHeinzelLevel, useSetHeinzelLevel } from "@/api/queries";
 import type { HeinzelJobs } from "@/heinzel/jobs/types";
 import type { HeinzelMood } from "@/heinzel/mood";
 import { renderPage, sessionId, snapshot } from "@/test/heinzelPage";
@@ -19,7 +18,6 @@ import { Head } from "./Head";
 type Sent = {
   name: string;
   appearance: Record<string, unknown>;
-  parts: string[];
   expected_revision: number;
   request_id: string;
 };
@@ -40,28 +38,29 @@ function Page({ first, jobs, mood }: { first: typeof snapshot; jobs: HeinzelJobs
 const happy: HeinzelMood = { mood: "happy", by_facts: "happy", facts: [], said: "", why: "" };
 /** What a look is made of for hz; it refuses anything else (`HeinzelAppearance`, `extra="forbid"`). */
 const FIELDS = "accessories age beard boots build hair hair_style hat hat_kind pattern shirt trousers".split(" ");
-/** hz's record of one Heinzel: it takes a change as the real one does, of known fields and only the parts it names. */
+const CHANGED = {
+  status: 400,
+  body: {
+    error: "This Heinzel's profile changed; reload before saving your appearance",
+    code: "profile_changed",
+  },
+};
+
+/** hz's record of one Heinzel: it takes a change as the real one does, over the newest revision and of known fields. */
 function oneHeinzel(state = "awake") {
   const hz = {
     now: { ...snapshot, state } as typeof snapshot,
     /** Somebody else changes it: the chat, another window. */
-    elsewhere: (look: object) => {
-      hz.now = { ...hz.now, appearance: { ...hz.now.appearance, ...look } } as typeof snapshot;
+    elsewhere: (hat: string) => {
+      hz.now = { ...hz.now, appearance: { ...hz.now.appearance, hat } } as typeof snapshot;
       hz.now.profile_revision += 1;
-      hz.now.last_seq += 1;
     },
-    save: ({ name, appearance, parts }: Sent) => {
+    save: ({ name, appearance, expected_revision }: Sent) => {
       const strange = Object.keys(appearance).filter((field) => !FIELDS.includes(field));
       if (strange.length)
         return { status: 422, body: { detail: strange.map(() => ({ msg: "Extra inputs are not permitted" })) } };
-      const worn = parts.filter((part) => part !== "name").map((part) => [part, appearance[part]]);
-      hz.now = {
-        ...hz.now,
-        name: parts.includes("name") ? name : hz.now.name,
-        appearance: { ...hz.now.appearance, ...Object.fromEntries(worn) },
-        profile_revision: hz.now.profile_revision + 1,
-        last_seq: hz.now.last_seq + 1,
-      } as typeof snapshot;
+      if (expected_revision !== hz.now.profile_revision) return CHANGED;
+      hz.now = { ...hz.now, name, appearance, profile_revision: expected_revision + 1 } as typeof snapshot;
       return hz.now;
     },
   };
@@ -77,7 +76,6 @@ function shown({
   answer = undefined as ((sent: Sent, hz: ReturnType<typeof oneHeinzel>) => unknown) | undefined,
   read = undefined as ((now: typeof snapshot) => unknown) | undefined,
   beside = null as React.ReactNode,
-  tags = [] as string[],
 } = {}) {
   const profiles: Sent[] = [];
   const roles: { role: string }[] = [];
@@ -85,14 +83,13 @@ function shown({
   const now = heinzelJobs({ session_id: sessionId, role, jobs });
   const { calls } = mockApi({
     "/api/heinzel/session": () => (read ? read(hz.now) : hz.now),
-    "/api/heinzel/sessions": () => ({ sessions: [hz.now] }),
     "/api/heinzel/level": () => ({ session_id: sessionId, level: "auto", profile_revision: hz.now.profile_revision }),
-    "/api/heinzel/set-level": () => {
+    "/api/heinzel/set-level": async (request: Request) => {
+      if ((await request.clone().json()).expected_revision !== hz.now.profile_revision) return CHANGED;
       hz.now = { ...hz.now, profile_revision: hz.now.profile_revision + 1 };
       return { session_id: sessionId, level: "high", profile_revision: hz.now.profile_revision };
     },
     "/api/heinzel/jobs": now,
-    "/api/heinzel/note": { row: { mark: { strangers: false }, tags }, sections: [], links_to: [] },
     "/api/heinzel/latest-profile-proposal": null,
     "/api/heinzel/profile": async (request: Request) => {
       const body = (await request.clone().json()) as Sent;
@@ -129,25 +126,7 @@ async function editor() {
   };
 }
 
-describe("who a Heinzel is", () => {
-  it("shows its tags, each of which opens the notes that have it, and no empty list without one", async () => {
-    const { container, router, unmount } = shown({ tags: ["garden", "early riser"] });
-    const list = await screen.findByRole("list", { name: `The tags of ${snapshot.name}` });
-    expect(
-      within(list)
-        .getAllByRole("button")
-        .map(({ textContent }) => textContent),
-    ).toEqual(["#garden", "#early riser"]);
-    await expectAccessible(container);
-    await userEvent.click(within(list).getByRole("button", { name: "#early riser" }));
-    const { pathname, search } = router.state.location;
-    expect(`${pathname}${search}`).toBe("/heinzel/notes?tag=early%20riser");
-    unmount();
-    const { calls, client } = shown();
-    await waitFor(() => expect(calls.some((one) => one.url.includes("/heinzel/note"))).toBe(true));
-    await waitFor(() => expect(client.isFetching()).toBe(0)); // its tags are read by now
-    expect(screen.queryByRole("list", { name: /tags/ })).toBeNull();
-  });
+describe("the top of a Heinzel's page", () => {
   it("changes a colour at the picture at once, and takes it back", async () => {
     const user = userEvent.setup();
     const { profiles, container } = shown();
@@ -156,11 +135,11 @@ describe("who a Heinzel is", () => {
     await expectAccessible(container);
     await user.click(panel.getByRole("radio", { name: "Teal" }));
     await waitFor(() => expect(profiles).toHaveLength(1));
-    expect(profiles[0]).toMatchObject({ appearance: { hat: "teal" }, parts: ["hat"] });
+    expect(profiles[0]).toMatchObject({ name: "Helmi", appearance: { hat: "teal" }, expected_revision: 1 });
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(profiles).toHaveLength(2));
     expect(profiles[1]?.appearance.hat ?? null).toBeNull();
-    expect(profiles[1]?.parts).toEqual(["hat"]);
+    expect(profiles[1]?.expected_revision).toBe(2);
     await user.click(panel.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: "Change the look" })).toHaveFocus();
   });
@@ -188,11 +167,11 @@ describe("who a Heinzel is", () => {
 
   it("says that a change was not saved", async () => {
     const user = userEvent.setup();
-    shown({ answer: () => ({ status: 400, body: { error: "A name stands for one Heinzel" } }) });
+    shown({ answer: () => CHANGED });
     await user.click(screen.getByRole("button", { name: "Change the name" }));
     await user.type(screen.getByRole("textbox", { name: "Name" }), "Otto{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("Not saved.");
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Helmi");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Helmi");
   });
 
   it("changes what it helps with", async () => {
@@ -211,7 +190,13 @@ describe("who a Heinzel is", () => {
     shown({ role: "", jobs: [] });
     expect(screen.queryByRole("button", { name: /helps with/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Helmi" })).toBeVisible();
+    expect(screen.getByText("Your Heinzel: a little helper that works for you.")).toBeVisible();
+  });
+
+  it("changes nothing of a retired one", () => {
+    shown({ state: "retired" });
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByText("Your Heinzel, retired: Helmi does nothing any more.")).toBeVisible();
   });
 });
 
@@ -219,19 +204,13 @@ describe("who a Heinzel is", () => {
 function Harder() {
   const { data } = useHeinzelLevel(sessionId);
   const save = useSetHeinzelLevel(sessionId);
-  if (!data) return null;
+  const expectedRevision = data?.profile_revision;
+  if (!expectedRevision) return null;
   return (
-    <button type="button" onClick={() => save.mutate({ level: "high" })}>
+    <button type="button" onClick={() => save.mutate({ level: "high", expectedRevision })}>
       Harder {save.isError && "refused"}
     </button>
   );
-}
-
-/** What the other figures of the window draw: from the Heinzel's own answer and from the list. */
-function Everywhere() {
-  const own = useQuery({ queryKey: keys.heinzel.session(sessionId), enabled: false }).data as typeof snapshot;
-  const row = useHeinzelSessions().data?.sessions?.[0];
-  return <p data-testid="everywhere">{`${own?.appearance?.hat}, ${row?.appearance?.hat}`}</p>;
 }
 
 describe("saving a look", () => {
@@ -269,79 +248,26 @@ describe("saving a look", () => {
     expect(container.querySelector("svg[data-mood]")).toHaveAttribute("data-mood", "happy");
   });
 
-  /** An hz that answers each press only when it is told to. */
-  const slow = () => {
+  it("takes every one of quick presses, and the last one stays", async () => {
     const waits: (() => void)[] = [];
-    const page = shown({
+    const { profiles, hz } = shown({
       answer: async (sent, hz) => {
         await new Promise<void>((go) => waits.push(go));
         return hz.save(sent);
       },
-      beside: <Everywhere />,
     });
-    const go = async (count: number) => {
-      await waitFor(() => expect(waits).toHaveLength(count));
-      await act(async () => waits.at(-1)?.());
-    };
-    return { ...page, waits, go };
-  };
-
-  it("shows the last of many quick presses at once in every figure, and sends no more than it has to", async () => {
-    const { profiles, hz, go } = slow();
     const { panel } = await editor();
-    const hats = ["Teal", "Blue", "Rust", "Green", "Purple", "Teal", "Blue", "Rust", "Green", "Purple"];
-    for (const hat of hats) {
-      await user.click(panel.getByRole("radio", { name: hat }));
-      expect(await screen.findByTestId("everywhere")).toHaveTextContent(`${hat.toLowerCase()}, ${hat.toLowerCase()}`);
-    }
-    for (const count of [1, 2]) {
+    for (const hat of ["Teal", "Blue", "Purple"]) await user.click(panel.getByRole("radio", { name: hat }));
+    for (const count of [1, 2, 3]) {
+      await waitFor(() => expect(waits).toHaveLength(count));
       expect(panel.getByRole("radio", { name: "Purple" })).toBeChecked();
-      await go(count);
-      expect(screen.getByTestId("everywhere")).toHaveTextContent("purple, purple");
+      waits.at(-1)?.();
     }
     expect(await screen.findByText("Saved")).toBeVisible();
-    expect(profiles.map(({ appearance }) => appearance.hat)).toEqual(["teal", "purple"]);
+    expect(profiles.map(({ expected_revision }) => expected_revision)).toEqual([1, 2, 3]);
     expect(hz.now.appearance?.hat).toBe("purple");
     expect(screen.queryByRole("alert")).toBeNull();
   });
-
-  it("says that it is saving when hz takes longer than a second", async () => {
-    const { go } = slow();
-    const { panel } = await editor();
-    await user.click(panel.getByRole("radio", { name: "Teal" }));
-    expect(screen.queryByText("Saving…")).toBeNull();
-    expect(await screen.findByText("Saving…", {}, { timeout: 3000 })).toBeVisible();
-    await go(1);
-    expect(await screen.findByText("Saved")).toBeVisible();
-    expect(screen.queryByText("Saving…")).toBeNull();
-  });
-
-  it.each(["saved", "refused"])(
-    "keeps the window until hz has answered every press, also once the page is gone: %s",
-    async (end) => {
-      const waits: (() => void)[] = [];
-      const { profiles, unmount } = shown({
-        answer: async (sent, hz) => {
-          await new Promise<void>((go) => waits.push(go));
-          return end === "saved"
-            ? hz.save(sent)
-            : { status: 400, body: { error: "This Heinzel is busy with an update" } };
-        },
-      });
-      const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-      const { panel } = await editor();
-      expect([leaves(), reloadHeld()]).toEqual([true, false]);
-      for (const hat of ["Teal", "Blue"]) await user.click(panel.getByRole("radio", { name: hat }));
-      unmount();
-      for (const sent of [1, 2]) {
-        await waitFor(() => expect(waits).toHaveLength(sent));
-        expect([leaves(), reloadHeld()]).toEqual([false, true]);
-        waits.at(-1)?.();
-      }
-      await waitFor(() => expect([leaves(), reloadHeld()]).toEqual([true, false]));
-      expect(profiles).toHaveLength(2);
-    },
-  );
 
   it("goes over what this window saved itself, whatever the page has read by then", async () => {
     const { hz, client } = shown();
@@ -420,31 +346,21 @@ describe("saving a look", () => {
     expect(hz.now.profile_revision).toBe(2);
   });
 
-  it("counts right after a change elsewhere, which stays, and its Undo takes back only its own part", async () => {
-    const { hz } = shown();
-    const { panel } = await editor();
-    hz.elsewhere({ shirt: "rose" }); // the page has not heard of it
-    await user.click(panel.getByRole("radio", { name: "Teal" }));
-    expect(await screen.findByText("Saved")).toBeVisible();
-    expect(hz.now.appearance).toMatchObject({ hat: "teal", shirt: "rose" });
-    hz.elsewhere({ beard: "long" });
-    await user.click(screen.getByRole("button", { name: "Undo" }));
-    expect(await screen.findByText("Back as it was")).toBeVisible();
-    expect(hz.now.appearance).toMatchObject({ shirt: "rose", beard: "long" });
-    expect(hz.now.appearance?.hat ?? null).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("says nothing more of a press, and offers no Undo, once the same part was changed again", async () => {
+  it("says that it was changed elsewhere only when hz says so, until the next look is there", async () => {
     const { hz, client } = shown();
     const { panel } = await editor();
+    hz.elsewhere("green");
     await user.click(panel.getByRole("radio", { name: "Teal" }));
-    expect(await screen.findByText("Saved")).toBeVisible();
-    hz.elsewhere({ hat: "green" });
-    await act(() => client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Not saved. It was changed elsewhere meanwhile; this is how it is now.",
+    );
+    // The words stay beside the look they speak of, and go with the one after it.
     await waitFor(() => expect(panel.getByRole("radio", { name: "Green" })).toBeChecked());
-    expect(screen.queryByText("Saved")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.getByRole("alert")).toBeVisible();
+    hz.elsewhere("rust");
+    await act(() => client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) }));
+    await waitFor(() => expect(panel.getByRole("radio", { name: "Rust" })).toBeChecked());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it.each([
@@ -471,7 +387,7 @@ describe("saving a look", () => {
     await user.click(panel.getByRole("radio", { name: "Teal" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
     expect(panel.getByRole("radio", { name: "Teal" })).not.toBeChecked();
-    hz.elsewhere({ hat: "green" });
+    hz.elsewhere("green");
     await act(() => client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) }));
     await waitFor(() => expect(panel.getByRole("radio", { name: "Green" })).toBeChecked());
     expect(screen.queryByRole("alert")).toBeNull();

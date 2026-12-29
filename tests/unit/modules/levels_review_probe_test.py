@@ -24,16 +24,12 @@ pytestmark = pytest.mark.unit
         "--model=opus",
         "Sonnet",
         "sonnet\n--x",
-        "claude-opus-4-1 --model=opus",
-        "claude-opus-4-1\n",
-        "claude-opus",
-        "claude-osprey-4-1",
-        "opus-4-1",
+        "claude-opus-4-1",
         "",
         "opus\x00",
     ],
 )
-def test_probe_only_declared_aliases_and_versions_pass(smuggled):
+def test_probe_only_declared_aliases_pass(smuggled):
     with pytest.raises(HeinzelError):
         command_flags(smuggled)
     assert command_flags(None) == COMMAND_FLAGS
@@ -64,9 +60,9 @@ def test_probe_set_level_retry_is_idempotent_after_a_later_change(tmp_path, make
     with current.local("cli"):
         current, crud, session = setup_chat(current)
         chat = chat_service(crud, current, Settings())
-        first = op(chat, crud, kernel, session, "lvl-1", 1, level="high")
-        op(chat, crud, kernel, session, "lvl-2", 2, provider="acme")
-        retried = op(chat, crud, kernel, session, "lvl-1", 1, level="high")
+        first = op(chat, crud, session, "lvl-1", 1, level="high")
+        op(chat, crud, session, "lvl-2", 2, provider="acme")
+        retried = op(chat, crud, session, "lvl-1", 1, level="high")
     assert first.profile_revision == 2
     assert retried.level == "high"
 

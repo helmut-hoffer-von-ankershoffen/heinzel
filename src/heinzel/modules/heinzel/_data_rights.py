@@ -32,9 +32,7 @@ from heinzel.modules.heinzel._data_journal import (
     note_kept_in,
     note_read,
     note_stranger,
-    of_a_connector,
     questions,
-    read_in,
     standing,
     turns_that_heard_a_stranger,
     turns_that_read,
@@ -43,8 +41,6 @@ from heinzel.modules.heinzel._native_open import strangers_from
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.spec._private_data import DataKind, DataRead, DataRights
 
-_WRITTEN: Final = "command"
-"""How the turn calls what a command printed, and a file that was written after a stranger's words."""
 READS: Final = "mcp-stdio"
 """The identity the journal is read with: the one every chat tool reads with. It can't press an answer."""
 INSTRUCTIONS: Final = (
@@ -90,15 +86,8 @@ class TurnDataRights:
         self._about, self._clock = about, clock
         self._lock = threading.Lock()
         self._has_read = False
-        self._read_other = False
-        """Whether anything private in this turn came from elsewhere than a connector."""
-        self._read_at = set[str]()
-        """The connectors whose private answers are in this turn; the empty name is one nobody can name any more."""
-        self._read_words = False
         self._strangers = set[str]()
         self._reads_now = False
-        self.repeats: Callable[[str], bool] | None = None
-        """Whether a text that goes out repeats the private profile of the person (`_profile_out`)."""
 
     @property
     def attended(self) -> bool:
@@ -163,58 +152,12 @@ class TurnDataRights:
         return card_of(self._events(), self._turn)
 
     def note_read(self, what: DataRead) -> None:
-        """Remember that the turn's answer may repeat the person's data, also for the turns that will hear it.
-
-        What comes back by another way, such as a note or a helper's answer, may say only that it is private. As soon as
-        a connector has answered this Heinzel that may be its words, so it counts as those of one hz can't name.
-        """
-        if what == "place" or (what in {"heard", "drafts"} and of_a_connector(self._events())):
-            self.note_place("", now=False)
-        else:
-            self._keeps(what)
-
-    def _keeps(self, what: DataRead) -> None:
-        """Remember what surely is no connector's."""
+        """Remember that the turn's answer may repeat the person's data, also for the turns that will hear it."""
         with self._lock:
-            self._has_read = self._read_other = self._read_words = True
+            self._has_read = True
             self._reads_now |= what != "heard"
         with self._current.local_read(READS):
             note_read(self._repository, self._session, self._turn, what)
-
-    def note_place(self, place: str, *, now: bool = True) -> None:
-        """Remember that a connector of the person's Claude account answered; not `now`: in an earlier turn.
-
-        That may hold their own data, as mail does: from then on no other place hears of it without a press. An empty
-        name is a connector nobody can name any more: then every place is another one.
-        """
-        with self._lock:
-            self._reads_now |= now
-            if place in self._read_at:
-                return
-            self._has_read = self._read_words = True
-            self._read_at.add(place)
-        with self._current.local_read(READS):
-            note_read(self._repository, self._session, self._turn, "place", place)
-
-    def read_elsewhere(self, place: str, *, only_places: bool = False) -> bool:
-        """Whether this turn holds private data of another place than `place`; `only_places`: of a connector."""
-        with self._lock:
-            return any(each != place for each in self._read_at) or (self._read_other and not only_places)
-
-    def note_tried(self, what: DataRead) -> None:
-        """Remember the same of a trigger that hz has only tried: whether they are at a place, or a number in a file.
-
-        The answer may repeat it, and nobody else has written a word of it.
-        """
-        with self._lock:
-            self._has_read = self._read_other = True
-        with self._current.local_read(READS):
-            note_read(self._repository, self._session, self._turn, what)
-
-    def has_read_words(self) -> bool:
-        """Whether this turn read or heard private data in which somebody else's words may stand."""
-        with self._lock:
-            return self._read_words
 
     def hears_what_was_read(self) -> bool:
         """Whether answers that may repeat the person's data are in the turn's history.
@@ -240,22 +183,15 @@ class TurnDataRights:
         """
         events = self._events()
         if turns & turns_that_read(events):
-            places, other = read_in(events, turns)
-            for place in sorted(places):
-                self.note_place(place, now=False)
-            if other:
-                self._keeps("heard")
+            self.note_read("heard")
         if turns & turns_that_heard_a_stranger(events):
             self.note_stranger("heard")
 
     def note_stranger(self, where: str) -> None:
         """Remember that the turn heard words from outside, also for the turns that will hear its answer.
 
-        `where` is one of hz's own words, such as `page` or `plugin`: never a name. Nothing has to stay in for it, but
-        in what a command printed or a Heinzel wrote into a file the words of a connector may stand.
+        `where` is one of hz's own words, such as `page` or `plugin`: never a name. Nothing has to stay in for it.
         """
-        if where == _WRITTEN and of_a_connector(self._events()):
-            self.note_place("", now=False)
         with self._lock:
             if where in self._strangers:
                 return

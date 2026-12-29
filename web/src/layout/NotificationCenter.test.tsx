@@ -18,8 +18,6 @@ const checkIn: SchemaNotice = {
   at: "2026-10-27T09:00:00Z",
   due: "2026-10-27T09:00:00Z",
   popup: true,
-  with_sound: false,
-  person_only: false,
 };
 
 describe("The notification center", () => {

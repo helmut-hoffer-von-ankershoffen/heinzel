@@ -17,7 +17,6 @@ from heinzel.modules.heinzel._answer_words import ANSWERING
 from heinzel.modules.heinzel._job_day_tool import day_tool
 from heinzel.modules.heinzel._job_models import JobWhen
 from heinzel.modules.heinzel._job_turn import JobTurn
-from heinzel.modules.heinzel._said_language import times
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.testing._timing import scaled
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401 - the Heinzel, by its name
@@ -233,21 +232,6 @@ def test_a_few_figures_go_on_in_the_language_from_before_and_a_run_changes_none(
 
 
 # The words it uses, and what it can do -------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("english", "german"),
-    [
-        ("tomorrow at 07:00 your time, 08:00 at mine", "morgen um 07:00 bei dir, 08:00 bei mir"),
-        (
-            "every day at 08:00, by the clock at mine, 1 h ahead of yours",
-            "jeden Tag um 08:00, nach der Uhr bei mir, 1 h vor deiner",
-        ),
-        ("by the clock at mine, 2 h behind yours", "nach der Uhr bei mir, 2 h hinter deiner"),
-    ],
-)
-def test_whose_clock_a_time_is_on_is_said_in_german_too(english, german):
-    assert times("German", english) == german
 
 
 def test_a_heinzel_says_this_app_and_what_i_do_for_you():

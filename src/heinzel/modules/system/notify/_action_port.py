@@ -16,13 +16,9 @@ from heinzel import Kernel, Notice, NoticeKind, Notifications
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._device_action import PUSH_OFF, DeviceActions, signed_out
 from heinzel.modules.system.notify._notice_actions import NoticeActions, NoticeDecider, kernel_replier
-from heinzel.modules.system.notify._push import FEATURE as PUSH_FEATURE
-from heinzel.modules.system.notify._push import PushDevice, Pusher, PushStatus
+from heinzel.modules.system.notify._push import PushDevice, Pusher
 from heinzel.modules.system.notify._push_payload import GrantOffer
-from heinzel.modules.system.notify._push_widgets import FEATURE as WIDGET_FEATURE
-from heinzel.modules.system.notify._push_widgets import CardsNow, WidgetPushes
 from heinzel.services.core._paired_devices import StillPaired, paired_in
-from heinzel.services.core._user_features import users_feature_enabled
 
 if TYPE_CHECKING:
     from heinzel.modules.system.notify._models import NotifySettings
@@ -40,23 +36,12 @@ class DeviceActionPort(Notifications):
     """Reply and decide from a notice, with the grants its pushes carry (ADR 0176 as amended by 0181)."""
     pusher: Pusher
     push_feature: Callable[[], bool]
-    widgets: WidgetPushes
-    """Asks a device's widgets to look again (ADR 0249)."""
     push_in_background: bool
     _clock: Callable[[], datetime]
 
     def _push_settings(self) -> "NotifySettings | None":
         """The settings if pushes may go out now; None otherwise."""
         raise NotImplementedError
-
-    def push_status(self) -> PushStatus:
-        """How pushes stand."""
-        raise NotImplementedError
-
-    def push_unregister(self, device: str, *, own: bool = False) -> PushStatus:
-        """Forget a device here and at the relay; unless it switched itself off, refuse it until allowed again."""
-        self.pusher.unregister(device, own=own)
-        return self.push_status()
 
     def countdown_push_ready(self) -> bool:
         """Push on, calendar reminders pushed, not quiet, and an iPhone or iPad registered. Never raises."""
@@ -92,7 +77,6 @@ class DeviceActionPort(Notifications):
     def start_actions(self, notices: Callable[[], list[Notice]], clock: Callable[[], datetime]) -> None:
         """Make the notice actions and the check in front of every action; nothing is bound to a caller yet."""
         self.pusher.paired = paired_in(self.pusher.directory.parent.parent, clock)
-        self.widgets = WidgetPushes(self.pusher, clock, lambda: self.widget_feature())  # noqa: PLW0108
         self.notice_actions = NoticeActions(self.pusher.directory, notices, clock, self._acted)
         actions = {**self.notice_actions.actions(), PUSH_OFF: signed_out(self.pusher)}
         self.actions = DeviceActions(self.pusher, lambda: self.push_feature(), clock, actions)  # noqa: PLW0108
@@ -121,22 +105,6 @@ class DeviceActionPort(Notifications):
     def trust_paired(self, paired: StillPaired) -> None:
         """Learn whether a paired device still stands, from the web head (ADR 0181)."""
         self.actions.paired = self.pusher.paired = paired
-
-    def widget_feature(self) -> bool:
-        """Whether widgets are switched on and notices are pushed, in the person's own files."""
-        return users_feature_enabled(WIDGET_FEATURE) and users_feature_enabled(PUSH_FEATURE)
-
-    def register_widgets(self, device: str, token: str, environment: str, topic: str) -> None:
-        """Keep the token by which the widgets of a paired device are asked to look again."""
-        self.widgets.register(device, token, environment, topic)
-
-    def forget_widgets(self, device: str) -> bool:
-        """Drop that token; whether there was one."""
-        return self.widgets.forget(device)
-
-    def widgets_look(self, cards: Callable[[], tuple[str, str]]) -> int:
-        """Ask the devices whose cards changed to look again; how many."""
-        return self.widgets.look(lambda: CardsNow(*cards()))
 
     def sync_push(self) -> None:
         """Bring the relay in line, and say so when a device's pushes ended because it isn't paired any more."""
@@ -173,19 +141,6 @@ class DeviceActionPort(Notifications):
     ) -> None:
         """Connect the background action `name`: `run` gets the verified device's id and the signed body."""
         self.actions.add(name, scope, run, enabled)
-
-    def action_parent(self, device: str) -> str | None:
-        """The paired device behind one that signs actions, by its id for pushes."""
-        found = self.pusher.action_device(device)
-        return found.parent if found is not None else None
-
-    def wake_apps(self) -> int:
-        """Wake the apps of the paired iPhones and iPads without a word, so that they ask hz anew; how many."""
-        try:
-            return self.pusher.wake_phones(self._clock()) if self.push_feature() and self.pusher.on() else 0
-        except Exception as exc:  # noqa: BLE001 - isolation boundary: the app asks by itself the next time it runs
-            log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
-            return 0
 
     def has_device_action(self, name: str) -> bool:
         """Whether the background action `name` exists and is on (ADR 0181)."""

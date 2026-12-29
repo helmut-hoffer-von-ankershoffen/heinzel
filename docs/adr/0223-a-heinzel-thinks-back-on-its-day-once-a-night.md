@@ -35,8 +35,7 @@ anything up, without a stranger's words becoming a rule, and for a few cents?
 
 ## Decision Outcome
 
-**Switched on for every Heinzel** since 28 December 2026. `heinzel.dreaming` (Settings, Heinzels) switches it off for
-all of them, Pause in the Heinzel's own schedule for one. `hz heinzel dream-now` starts a night by hand in either case.
+**Not switched on yet:** no Heinzel dreams by itself. A person can start one night by hand with `hz heinzel dream-now`.
 
 Chosen option: **small steps with checks between them**, because what must not go wrong is then done by hz and not left
 to a model.
@@ -106,23 +105,14 @@ to a model.
 
 17. **It stands in the Heinzel's own schedule** (ADR 0206), where the person sees it and pauses it: between 3:05 and
     3:54, each Heinzel at a minute of its own, and an hour later, up to six o'clock, when somebody wrote in the half
-    hour before. A Mac that slept makes up for the last night only, within twenty hours, and that one night looks at all
-    days since the one before. No night begins on battery, or within half an hour of the last key or movement of the
-    mouse. The entry is hz's: it is not among what the Heinzel says about itself, nor does it count as a job that wakes it.
-18. **5 cents and 60,000 tokens for a night at most.** No request is made, the first one included, when it would
-    probably go over one of them; the tokens hold where nobody names a price. Where the model has a list price, hz
-    reckons the whole night with it before the first request, takes only as much of the day as fits, the newest first,
-    and lets no answer be longer than the money left. A model for which even the last messages cost too much is asked
-    nothing. What there is no money left to check is not kept, and the line of the night says so. There are three questions and at most six requests, at the lowest
-    level of thinking, on the small model of the Heinzel's AI, also when it has a model of its own for the talk. An AI
-    that marks no small model does it with the usual one. They count for what the Heinzel's jobs may use on that day.
+    hour before. A Mac that slept does it within twelve hours, and then too only after a quiet half hour. The entry is
+    hz's: it is not among what the Heinzel says about itself, nor does it count as a job that wakes it.
+18. **5 cents for a night at most.** The next request isn't made when it would probably go over that. There are three
+    questions and at most six requests, at the lowest level of thinking. They count for what the Heinzel's jobs may use
+    on that day.
 19. **A night that breaks off says so**, and the next one looks at the same day again, unless it had written something by
-    then: then its line says that some of the day may be missing. After two such nights hz waits until the person writes
-    something new, or presses, so that the same talk isn't paid for each night. One that the computer cut off leaves no
-    line and no Undo; the next night looks at the same day again and writes no line that stands there already, also none
-    on its page that only hz may see. In the diary its line for a day takes the place of the one before. What the AI
-    puts into other words this time can stand twice in a note. A Heinzel has one night at a time; a press during one is
-    refused.
+    then: then its line says that some of the day may be missing. A Heinzel has one night at a time;
+    a press during one is refused.
     Deleting a Heinzel for good waits for its night, too, and takes its page and its diary along; what the
     nights put into other notes stays, for those are the person's.
 
@@ -151,8 +141,6 @@ to a model.
 ### Confirmation
 
 `tests/unit/modules/heinzel_dream_test.py` holds each statement with an AI that also answers wrongly on purpose.
-`tests/unit/modules/heinzel_dream_nights_test.py` lets the background service begin a week of nights for two Heinzels,
-cuts one off at each step, and looks through all notes for what was private.
 
 ## More Information
 

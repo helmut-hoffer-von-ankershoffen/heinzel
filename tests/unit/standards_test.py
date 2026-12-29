@@ -109,15 +109,12 @@ def repository_files(*pathspecs: str) -> list[str]:
 
 SHARED = [".claude", ".github/workflows", "scripts"]
 CORE_ONLY = {  # path: why plugins don't get it
-    "scripts/build_towns.py": "packs the list of towns that Core names places by; plugins ask Core for the name",
     "scripts/skill_digests.py": "makes the digests of Core's own earlier skill folders; plugins ship no hz skill",
     "scripts/ci_focus.py": "narrows Core's pull request CI to the affected tests; a plugin's suite runs whole",
     "scripts/contexts.py": "reads Core's contexts.toml and generates its import contracts; plugins have no context map",
     "scripts/preflight_standards.txt": "lists the whole-tree tests of Core; plugins carry none of those ratchets",
     "scripts/dream_bench.py": "lets a real AI dream made-up days of a Heinzel; plugins have no Heinzels and no nights",
-    "scripts/skill_bench.py": "counts when a real AI makes a skill of made-up talks; plugins have no Heinzels",
     "scripts/talk_bench.py": "measures what talking costs Heinzels in Core; plugins have none",
-    "scripts/judge_bench.py": "measures Core's question to a small model for the rules of tasks; plugins have none",
     "scripts/album_beats.py": "measures the beat grid of Core's soundscape album; plugins have no album",
     "scripts/acme_setup_e2e.py": "proves the core plugin catalog installs a company plugin with its required plugins",
     "scripts/check_apple_ci.py": "checks Core Apple fixture results; plugins have no Apple CI job",
@@ -628,14 +625,11 @@ def test_finds_make_targets_in_markdown():
 
 
 def lock_policy_valid(configuration):
-    """Two generated files may be large, each with a check of its own; ordinary file limits stay unchanged.
-
-    The lock needs its required resolver check. The list of towns is held to a limit in `system_place_test.py`.
-    """
+    """A generated lock exception needs a required resolver check; ordinary file limits stay unchanged."""
     hooks = {hook["id"]: hook for repo in configuration["repos"] for hook in repo["hooks"]}
     large, lock = hooks["check-added-large-files"], hooks.get("uv-lock", {})
     return (
-        large.get("exclude") == r"^(uv\.lock|src/heinzel/modules/system/place/towns\.tsv\.xz)$"
+        large.get("exclude") == r"^uv\.lock$"
         and not large.get("args")
         and lock.get("entry") == "uv lock --check"
         and lock.get("files") == r"^(pyproject\.toml|uv\.lock)$"

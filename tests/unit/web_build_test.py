@@ -7,14 +7,12 @@ import subprocess
 import sys
 import tomllib
 import types
-import zipfile
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
 from heinzel.testing import process_hang
-from tests._fail_closed import script
 
 pytestmark = pytest.mark.unit
 
@@ -407,26 +405,3 @@ def test_the_build_hook_includes_the_small_mac_programs_that_match_their_source(
         "/built/hears": f"{folder}heinzel/x/hears",
         "/built/hears.version": f"{folder}heinzel/x/hears.version",
     }
-
-
-@pytest.mark.parametrize(
-    ("inside", "problem"),
-    [
-        ({"hears": "x", "hears.version": "new\n"}, None),
-        ({"hears.version": "new\n"}, "lacks heinzel/x/hears"),
-        ({"hears": "x", "hears.version": "old\n"}, "of another source"),
-    ],
-)
-def test_a_wheel_without_a_mac_program_of_this_source_is_refused(monkeypatch, tmp_path, inside, problem):
-    helpers = script("mac_helpers")
-    monkeypatch.setattr(helpers, "HELPERS", (helpers.Helper("hears", "heinzel/x", 26),))
-    monkeypatch.setattr(helpers.Helper, "version", lambda _self: "new")
-    wheel = tmp_path / "heinzel-1-py3-none-any.whl"
-    with zipfile.ZipFile(wheel, "w") as archive:
-        for name, text in inside.items():
-            archive.writestr(f"heinzel/x/{name}", text)
-    if problem is None:
-        helpers.main(["shipped", str(wheel)])
-    else:
-        with pytest.raises(SystemExit, match=problem):
-            helpers.main(["shipped", str(wheel)])

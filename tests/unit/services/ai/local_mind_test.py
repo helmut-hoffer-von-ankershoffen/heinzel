@@ -17,7 +17,7 @@ import pytest
 from heinzel.services.ai import _local_mind as mind_module
 from heinzel.services.ai import _local_mind_program as program_module
 from heinzel.services.ai import _local_mind_rules as rules
-from heinzel.services.ai._local_mind import Guess, LocalMind, OneWord
+from heinzel.services.ai._local_mind import Guess, LocalMind
 from heinzel.services.ai._local_mind_program import MindProgram
 from heinzel.services.ai._local_ways import Way, open_way
 from heinzel.spec._local_model import LocalModelNow, LocalModelSource
@@ -402,41 +402,3 @@ def test_the_service_has_no_way_into_a_network():
     assert not re.search(r"URLSession|NWConnection|import Network|requestAssets|LanguageModelExecutor", swift)
     assert "standardError" not in swift
     assert "print(" not in swift
-
-
-def test_one_of_gives_a_word_of_the_list_or_says_why_there_is_none(monkeypatch):
-    fake = Fake({"word": "angry"})
-    mind = LocalMind(program=fake)
-    assert mind.one_of("How do they feel?", ["angry", "happy"], TEXT) == OneWord("angry")
-    assert mind.one_of("How do they feel?", ["angry", "happy"], TEXT) == OneWord("angry")
-    assert len(fake.asked) == 1
-    asked = fake.asked[0]
-    assert asked["shape"]["fields"][0]["shape"] == {"kind": "choice", "of": ["angry", "happy"]}
-    assert SECRET not in asked["how"]
-    mind.one_of("How do they feel?", ["angry", "happy"], "word " * 5_000)
-    assert len(fake.asked[1]["text"]) < 2_400
-    for answer in ({"word": "sad"}, {"word": ["angry"]}, {}, [], "angry"):
-        assert LocalMind(program=Fake(answer)).one_of("?", ["angry", "happy"], TEXT) == OneWord(problem="shape")
-    assert LocalMind(program=Fake(problem="refused")).one_of("?", ["a", "b"], TEXT) == OneWord(problem="refused")
-    assert LocalMind(program=Fake(state="not-ready")).one_of("?", ["a", "b"], TEXT) == OneWord(problem="not-ready")
-    assert LocalMind(lambda: False, Fake({"word": "a"})).one_of("?", ["a", "b"], TEXT) == OneWord(problem="off")
-    assert LocalMind(program=Fake({"word": "a"})).one_of("?", ["a", "b"], "…") == OneWord(problem="empty")
-    busy = LocalMind(program=Fake(problem="busy"))
-    assert [busy.one_of("?", ["a", "b"], TEXT).problem for _ in range(2)] == ["busy", "busy"]
-
-
-def test_one_of_asks_no_model_of_another_maker(monkeypatch):
-    monkeypatch.setattr(mind_module, "_THE_ONE", mind_module._shared())
-    other, apple = Fake({"word": "a"}), Fake({"word": "b"})
-    ways = [Way("open", other, plugin="heinzel-larch")]
-    mind = LocalMind(ways=lambda: ways, choice=lambda: "open")
-    assert mind.one_of("?", ["a", "b"], TEXT) == OneWord(problem="no-way")
-    ways.append(Way("apple", apple))
-    assert mind.one_of("?", ["a", "b"], TEXT) == OneWord("b")
-    assert other.asked == []
-
-
-def test_a_download_the_person_can_press_is_told_before_what_apple_says(monkeypatch):
-    monkeypatch.setattr(mind_module, "_THE_ONE", mind_module._shared())
-    ways = (way("apple", "not-ready"), way("open", "absent"))
-    assert LocalMind(ways=lambda: ways).own()[1].reason == "absent"

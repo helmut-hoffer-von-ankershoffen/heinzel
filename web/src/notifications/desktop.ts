@@ -16,8 +16,6 @@ type NativeNotice = {
   body: string;
   path: string;
   expires: number | null;
-  /** Its person asked for a sound with it, and the page can't make one. An older app shows it without. */
-  sound?: true;
 };
 type NativeRequest = NativeNotice | { action: "status" | "enable" | "disable" | "take" };
 type NativeBridge = (request: NativeRequest) => Promise<unknown>;

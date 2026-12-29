@@ -135,7 +135,7 @@ def results(lines: str) -> list[Found]:
         SearchFailedError: If it did not search, or its search failed.
     """
     events = list[dict[str, object]]()
-    for line in lines.split("\n"):  # a page's title may hold other line breaks as they are
+    for line in lines.splitlines():
         try:
             event: object = json.loads(line)
         except ValueError:

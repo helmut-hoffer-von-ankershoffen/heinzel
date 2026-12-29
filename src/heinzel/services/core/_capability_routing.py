@@ -15,7 +15,6 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from functools import partial
-from operator import attrgetter
 from typing import TYPE_CHECKING, Any, cast, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -28,7 +27,7 @@ from heinzel.spec._documents import Gathered, SourceFailure
 from heinzel.spec._errors import HeinzelError, NotSupportedError
 from heinzel.spec._lets import host_of
 from heinzel.spec._published import publish_namespace as _publish_namespace
-from heinzel.spec._text import clean_text, display_name
+from heinzel.spec._text import clean_text
 
 if TYPE_CHECKING:
     from heinzel.services.core._capabilities import Capabilities
@@ -75,66 +74,6 @@ def _labelled(value: object, source: str) -> object:
     if isinstance(value, BaseModel) and "source" in type(value).model_fields:
         return value.model_copy(update={"source": source})
     return value
-
-
-def _named(value: object, source: str, fields: frozenset[str], title: str) -> object:
-    """`value` with every id it holds in `fields`, however deep, as `source:id` (ADR 0200).
-
-    An `account` its adapter left empty, for it reads only one, is the connector's `title`: beside another connector
-    nobody would see whose it is.
-    """
-    if isinstance(value, list):
-        return [_named(each, source, fields, title) for each in cast("list[object]", value)]
-    if not fields or not isinstance(value, BaseModel):
-        return value
-    changed: dict[str, object] = {}
-    for name in type(value).model_fields:
-        held = getattr(value, name)
-        if name == "account" and not held:
-            changed[name] = title
-        elif isinstance(held, str):
-            if name in fields:
-                changed[name] = f"{source}:{held}"
-        elif isinstance(held, (BaseModel, list)):
-            changed[name] = _named(cast("object", held), source, fields, title)
-    return value.model_copy(update=changed)
-
-
-def _failures(outcome: object) -> list[SourceFailure]:
-    """Who an adapter itself could not read, such as one of several accounts (ADR 0200)."""
-    given: object = getattr(outcome, "failures", None)
-    if not isinstance(outcome, list) or not isinstance(given, list):
-        return []
-    return [
-        SourceFailure(source=clean_text(each.source)[:_SHOWN], reason=clean_text(each.reason)[:_REASON])
-        for each in cast("list[object]", given)
-        if isinstance(each, SourceFailure)
-    ]
-
-
-def _told_apart(
-    results: list[tuple[str, list[object]]], failures: list[tuple[str, SourceFailure]], titles: Mapping[str, str]
-) -> tuple[list[tuple[str, list[object]]], list[SourceFailure]]:
-    """Two connectors may each have an account called Family: then each says of which connector it is."""
-    holders: dict[str, set[str]] = {}
-    for name, items in results:
-        for item in items:
-            holders.setdefault(str(getattr(item, "account", "")).casefold(), set()).add(name)
-    for name, failure in failures:
-        holders.setdefault(failure.source.casefold(), set()).add(name)
-    shared = {account for account, names in holders.items() if len(names) > 1}
-
-    def full(name: str, account: str) -> str:
-        return f"{account} ({titles[name]})" if account.casefold() in shared else account
-
-    def apart(name: str, item: object) -> object:
-        account: object = getattr(item, "account", None)
-        if not isinstance(item, BaseModel) or not isinstance(account, str) or account.casefold() not in shared:
-            return item
-        return item.model_copy(update={"account": full(name, account)})
-
-    told = [(name, [apart(name, item) for item in items]) for name, items in results]
-    return told, [each.model_copy(update={"source": full(name, each.source)}) for name, each in failures]
 
 
 class _Busy(Exception):  # noqa: N818 - an outcome, not an error anyone raises
@@ -255,9 +194,8 @@ class _RoutedHandle:
     """A requester's view of several adapters of one capability (ADR 0161).
 
     A method on one item goes to the adapter it belongs to (`Capabilities.pick`); a list read is asked of all of them
-    at once and merged (`Gathered`); a read of several items asks each for its own; any other method goes to the first
-    bound that serves its mode. Each adapter is reached through its own `_Handle`, so modes and refusals are those of
-    one adapter.
+    at once and merged (`Gathered`); any other method goes to the default, the first bound. Each adapter is reached
+    through its own `_Handle`, so modes and refusals are those of one adapter.
     """
 
     __slots__ = ("_capabilities", "_capability", "_handles", "_modes", "_refusals")
@@ -277,144 +215,61 @@ class _RoutedHandle:
         self._modes = modes
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - a protocol method
-        mode = self._capability.handle_methods.get(name)
+        mode = self._capability.methods.get(name)
         if mode is None or mode not in self._modes:
             return getattr(self._refusals, name)
-        if name in self._capability.batches:
-            return partial(self._batched, name)
         if name in self._capability.fan_out:
             return partial(self._fan_out, name)
         if name in self._capability.routes:
             return partial(self._routed, name)
-        return getattr(self._handles[self._first(mode)][1], name)
-
-    def _first(self, mode: Mode) -> str:
-        """The first bound adapter that serves `mode`; the first of all if none does, for its refusal."""
-        serving = (name for name, (adapter, _) in self._handles.items() if mode in adapter.let.modes)
-        return next(serving, next(iter(self._handles)))
+        return getattr(next(iter(self._handles.values()))[1], name)
 
     def __repr__(self) -> str:
         return f"<{self._capability.name} through {', '.join(self._handles)}>"
 
     def _routed(self, method: str, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - forwards the protocol method
         capability = self._capability
-        mode = capability.handle_methods[method]
-        parameter, _, inner = capability.routes[method].partition(".")
-        declared = capability.optional_reads.get(method) or getattr(capability.protocol, method)
-        bound = inspect.signature(declared).bind(None, *args, **kwargs)
-        whole = bound.arguments.get(parameter)
-        ref: object = getattr(whole, inner, None) if inner else whole
-        if inner and ref is None:
-            name = self._first(mode)
-            return self._given(name, getattr(self._handles[name][1], method)(*args, **kwargs))
+        parameter = capability.routes[method]
+        bound = inspect.signature(getattr(capability.protocol, method)).bind(None, *args, **kwargs)
+        ref = bound.arguments.get(parameter)
         if not isinstance(ref, str):
             msg = f"{capability.name}.{method} needs {parameter} as text, to know which connector holds it"
             raise HeinzelError(msg)
         name, local = self._capabilities.pick(capability.name, ref, self._handles)
         adapter, handle = self._handles[name]
+        mode = capability.methods[method]
         if mode not in adapter.let.modes:
             msg = f"{name} serves {capability.name} only to {', '.join(sorted(adapter.let.modes))}; it can't {method}."
             raise HeinzelError(msg)
-        if capability.ids:  # another id of the same item, such as the message a draft was seen with
-            for key, value in bound.arguments.items():
-                if isinstance(value, str):
-                    bound.arguments[key] = value.removeprefix(f"{name}:")
-        bound.arguments[parameter] = cast("BaseModel", whole).model_copy(update={inner: local}) if inner else local
+        bound.arguments[parameter] = local
         result = getattr(handle, method)(*bound.args[1:], **bound.kwargs)
-        # An id that names its connector needs no memory, and without its name it may be another's too.
-        self._capabilities.remember(capability.name, (*(() if capability.ids else (local,)), *_refs(result)), name)
-        return self._given(name, result)
-
-    def _given(self, name: str, result: object) -> object:
-        """`result` of the adapter `name` as a requester gets it: with its source, and ids that name it."""
-        return _named(_labelled(result, name), name, self._capability.ids, self._title(name))
-
-    def _title(self, name: str) -> str:
-        """The adapter `name` as people know its connector, where what it gives names accounts; else its own name."""
-        return display_name(name) if self._capability.ids else name
-
-    def _batched(self, method: str, *args: Any, **kwargs: Any) -> object:  # noqa: ANN401 - as the protocol method
-        """Ask each adapter for its own of the items at once; what came, in the order asked.
-
-        A list, or where the read answers by the item's id, such as the files of each mail, a dict of that.
-
-        Raises:
-            NotSupportedError: If one of them has no such read, so the caller reads one after the other.
-            HeinzelError: If no item could be read, with every adapter's reason.
-        """
-        capability = self._capability
-        parameter = capability.batches[method]
-        kind = dict if get_origin(get_type_hints(capability.optional_reads[method]).get("return")) is dict else list
-        bound = inspect.signature(capability.optional_reads[method]).bind(None, *args, **kwargs)
-        items: list[str] = bound.arguments[parameter]
-        places = [self._capabilities.pick(capability.name, item, self._handles) for item in dict.fromkeys(items)]
-        asked: dict[str, list[str]] = {}
-        for name, local in places:
-            asked.setdefault(name, []).append(local)
-        calls: dict[str, Callable[[], object]] = {}
-        for name, own in asked.items():
-            bound.arguments[parameter] = own
-            calls[name] = partial(getattr(self._handles[name][1], method), *bound.args[1:], **bound.kwargs)
-        seconds = bound.arguments.get("seconds")
-        timeout = max(self._capabilities.fan_out_timeout, seconds if isinstance(seconds, (int, float)) else 0.0)
-        found: dict[str, object] = {}
-        failed: list[str] = []
-        for name, outcome in _gather(calls, timeout, self._capabilities.in_flight):
-            if isinstance(outcome, NotSupportedError):
-                raise outcome
-            if isinstance(outcome, BaseException) or not isinstance(outcome, kind):
-                why = (
-                    outcome if isinstance(outcome, BaseException) else _Malformed(f"answered without a {kind.__name__}")
-                )
-                failed.append(f"{self._title(name)}: {_reason(name, why, method, timeout)}")
-                continue
-            if isinstance(outcome, dict):  # what it holds has ids within the item only, so they stay as they are
-                found.update({f"{name}:{item}": each for item, each in cast("dict[str, object]", outcome).items()})
-                continue
-            for each in cast("list[object]", outcome):
-                given = self._given(name, each)
-                found.update(dict.fromkeys(_ids(given, capability.ids), given))
-        if failed and not found:
-            msg = f"No {capability.name} connector could {method.replace('_', ' ')}: {'; '.join(failed)}."
-            raise HeinzelError(msg)
-        held = [key for name, local in places if (key := f"{name}:{local}") in found]
-        return {key: found[key] for key in held} if kind is dict else [found[key] for key in held]
+        self._capabilities.remember(capability.name, (local, *_refs(result)), name)
+        return _labelled(result, name)
 
     def _fan_out(self, method: str, *args: object, **kwargs: object) -> Gathered[object]:
         capability = self._capability
         timeout = self._capabilities.fan_out_timeout
         calls = {name: partial(getattr(handle, method), *args, **kwargs) for name, (_, handle) in self._handles.items()}
         results: list[tuple[str, list[object]]] = []
-        failures = [
-            (name, SourceFailure(source=self._title(name), reason=f"{name} is switched on for this, but {why}"))
-            for name, why in self._capabilities.absent(capability.name)
-        ]
+        failures: list[SourceFailure] = []
         for name, outcome in _gather(calls, timeout, self._capabilities.in_flight):
             checked = outcome if isinstance(outcome, BaseException) else _checked(capability, method, outcome)
             if isinstance(checked, BaseException):
-                why = _reason(name, checked, method, timeout)
-                failures.append((name, SourceFailure(source=self._title(name), reason=why)))
+                failures.append(SourceFailure(source=name, reason=_reason(name, checked, method, timeout)))
                 continue
-            failures += [(name, failure) for failure in _failures(outcome)]
-            items = [self._given(name, item) for item in checked]
+            items = [_labelled(item, name) for item in checked]
             self._capabilities.remember(capability.name, (ref for item in items for ref in _refs(item)), name)
             results.append((name, items))
-        titles = {name: self._title(name) for name in self._capabilities.bindings(capability.name)[0]}
-        results, told = (
-            _told_apart(results, failures, titles) if capability.ids else (results, [f for _, f in failures])
-        )
         if not results:
-            reasons = "; ".join(f"{failure.source}: {failure.reason}" for failure in told)
+            reasons = "; ".join(f"{failure.source}: {failure.reason}" for failure in failures)
             msg = f"No {capability.name} connector could {method.replace('_', ' ')}: {reasons}."
             raise HeinzelError(msg)
         merged = _interleaved(results)
-        if capability.ordered_by:
-            merged.sort(key=attrgetter(capability.ordered_by))
         bound = inspect.signature(getattr(capability.protocol, method)).bind(None, *args, **kwargs)
         limit = bound.arguments.get("limit")
         if isinstance(limit, int) and not isinstance(limit, bool) and limit >= 0:
             merged = merged[:limit]
-        return Gathered(merged, told)
+        return Gathered(merged, failures)
 
 
 _SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):")
@@ -475,15 +330,6 @@ def _refs(value: object) -> tuple[str, ...]:
     return tuple(ref for field in ("ref", "url") if isinstance(ref := getattr(value, field, None), str))
 
 
-def _ids(value: object, fields: frozenset[str]) -> list[str]:
-    """The ids `value` itself or what it is about goes by, such as a mail with its text."""
-    if not isinstance(value, BaseModel):
-        return []
-    held = [getattr(value, name) for name in type(value).model_fields]
-    inner = [getattr(each, "id", None) for each in held if isinstance(each, BaseModel)]
-    return [each for each in (getattr(value, "id", None), *inner) if "id" in fields and isinstance(each, str)]
-
-
 def _taken(capability: Capability, name: str, method: Callable[..., Any], kwargs: dict[str, Any]) -> dict[str, Any]:
     """`kwargs` as `method` takes them: a keyword the contract grew by that it doesn't take is left out (ADR 0178).
 
@@ -541,7 +387,7 @@ def _wrap(
             if isinstance(checked, _Malformed):
                 checked.args = (f"The {capability.name} connector {source} {checked}.",)
                 raise checked
-            return Gathered((_labelled(item, source) for item in checked), _failures(result))
+            return Gathered(_labelled(item, source) for item in checked)
         return _labelled(result, source)
 
     # Not functools.wraps: it would set __wrapped__ to the bound method and with it the adapter.

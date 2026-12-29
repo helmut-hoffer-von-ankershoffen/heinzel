@@ -1,6 +1,5 @@
 // The tab "Crew": who a Heinzel talks with, and its topics.
 export const insideCrew = {
-  "insideCrew.means": "The other Heinzels {name} talks with, and the topics it follows.",
   "insideCrew.talks": "Who it talks with",
   "insideCrew.talksAll": "Who talks with whom",
   "insideCrew.when": "Since when",
@@ -33,7 +32,6 @@ export const insideCrew = {
   "insideCrew.followsNone": "{name} follows no topic yet.",
   "insideCrew.since": "since {when}",
   "insideCrew.atOnce": "hears it at once",
-  "insideCrew.alerts": "alerts you at once",
   "insideCrew.collected": "hears it collected, within ten minutes",
   "insideCrew.stop": "Stop following",
   "insideCrew.stopIt": "Stop following #{topic}",

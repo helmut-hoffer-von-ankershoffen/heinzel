@@ -8,7 +8,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._own_sums",
     "heinzel.modules.heinzel._thing_models",
 ]
 
@@ -26,7 +25,6 @@ from urllib.parse import unquote, urlsplit
 from heinzel import HeinzelError, clean_text
 from heinzel.modules.heinzel import _page_text
 from heinzel.modules.heinzel import _thing_text as reading
-from heinzel.modules.heinzel._own_sums import OWN_SUMS
 from heinzel.modules.heinzel._page_fetch import Brought
 from heinzel.modules.heinzel._thing_journal import Opened, open_file, told_by_its_bytes
 from heinzel.modules.heinzel._thing_models import LARGE
@@ -181,9 +179,7 @@ def _file(raw: bytes, name: str) -> Document:
         return Document("a picture", (Part("You see it beside these words.", (1,)),), opened=opened)
     if opened.kind == "table":
         table = opened.table()
-        added_up = opened.sums(table)
-        whose = f" {OWN_SUMS}" if added_up else ""
-        says = f"{len(table.rows):,} rows, {len(table.head)} columns. {added_up}{whose}".strip()
+        says = f"{len(table.rows):,} rows, {len(table.head)} columns. {opened.sums(table)}".strip()
         cut = f" Only the first {len(table.rows):,} rows can be read." if table.cut else ""
         return Document("a table", tuple(_rows(table)), says=f"{says}{cut}", opened=opened)
     if opened.kind == "text":

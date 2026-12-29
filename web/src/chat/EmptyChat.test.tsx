@@ -8,7 +8,7 @@ vi.mock("@/heinzel/jobs/queries", () => ({ useHeinzelJobs: () => jobs.now }));
 const reads = (...kinds: string[]) => ({
   data: { role: "", readable: kinds, sources: kinds.map((data) => ({ data, problem: "" })) },
 });
-const chat = <EmptyChat sessionId="s1" name="Pip" look={{}} onFace={() => {}} />;
+const chat = <EmptyChat sessionId="s1" name="Pip" look={{}} />;
 const offered = () => screen.queryAllByRole("button").map((button) => button.textContent);
 
 beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 11, 1, 9) }));
@@ -32,7 +32,7 @@ it("begins with the person's own things as soon as hz says what it can read", ()
   const { rerender } = render(chat);
   expect(offered()).toEqual([]);
   jobs.now = reads("calendar");
-  rerender(<EmptyChat sessionId="s1" name="Pip" look={{}} onFace={() => {}} />);
+  rerender(<EmptyChat sessionId="s1" name="Pip" look={{}} />);
   expect(offered()[0]).toBe("What do I have on today?");
 });
 
@@ -43,6 +43,6 @@ it("waits only a moment for that, and exchanges nothing afterwards", () => {
   const first = offered();
   expect(first).toHaveLength(3);
   jobs.now = reads("calendar", "mail");
-  rerender(<EmptyChat sessionId="s1" name="Pip" look={{}} onFace={() => {}} />);
+  rerender(<EmptyChat sessionId="s1" name="Pip" look={{}} />);
   expect(offered()).toEqual(first);
 });

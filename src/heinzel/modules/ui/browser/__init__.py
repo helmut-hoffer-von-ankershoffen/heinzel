@@ -6,9 +6,6 @@ delete, pay) is proposed to the person and runs only after their yes. Nobody typ
 payment-card field for the person. Only public https addresses open. Each agent has 60 calls and 10 navigations a
 minute, and every call is logged without typed text or page content. What a page says is untrusted data.
 
-On a Mac the desktop app is the Swift app: it opens, reads, pictures and scrolls pages for agents, and refuses clicks,
-typing and keys in words until it can do them.
-
 The tools are on the MCP head only, and each needs a caller a head names (`BrowserCaller`): the terminal and the
 REST API do not offer them. A process without the desktop (a chat turn's private pipe, stdio MCP) passes its calls
 to the one that has it (`_relay.py`).

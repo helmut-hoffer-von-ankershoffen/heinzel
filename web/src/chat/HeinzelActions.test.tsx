@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { keys } from "@/api/keys";
 import { expectAccessible, mockApi } from "@/test/render";
 import { HeinzelActions } from "./HeinzelActions";
 
@@ -41,7 +40,7 @@ function show(name?: string) {
     </QueryClientProvider>
   );
   const { rerender, ...rest } = render(view("1"));
-  return { goOn: () => rerender(view("2")), client, ...rest };
+  return { goOn: () => rerender(view("2")), ...rest };
 }
 /** The API with the one card, whose decision ends as `decided`. */
 const api = (decided: object = { status: "done" }) => {
@@ -98,16 +97,6 @@ describe("the approval card", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "File the work item" })).not.toBeInTheDocument());
     goOn();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-  });
-
-  it("has the chat and the calendar read anew, so that what the press did stands there with its Undo", async () => {
-    api();
-    const { client } = show();
-    const again = vi.spyOn(client, "invalidateQueries");
-    await userEvent.click(await screen.findByRole("button", { name: "File the work item" }));
-    await screen.findByRole("status");
-    for (const queryKey of [keys.heinzel.session(session), keys.heinzel.hands(session), keys.org.everyWeek])
-      expect(again).toHaveBeenCalledWith({ queryKey });
   });
 
   it("does nothing on Not now, and says so", async () => {

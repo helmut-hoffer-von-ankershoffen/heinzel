@@ -8,13 +8,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._note_holds",
-    "heinzel.modules.heinzel._note_index",
     "heinzel.modules.heinzel._note_kit",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_profile",
     "heinzel.modules.heinzel._note_text",
-    "heinzel.modules.heinzel._two_places",
 ]
 
 import json
@@ -22,13 +19,10 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue
 
-from heinzel.modules.heinzel._note_holds import holds
-from heinzel.modules.heinzel._note_index import PERSON
 from heinzel.modules.heinzel._note_kit import WHOLE, passage
 from heinzel.modules.heinzel._note_models import PAGE
 from heinzel.modules.heinzel._note_profile import ABOUT_YOU, section_of
 from heinzel.modules.heinzel._note_text import words_of
-from heinzel.modules.heinzel._two_places import theirs
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -79,7 +73,7 @@ def told(book: "NoteBook", message: str, session: str = "") -> tuple[dict[str, J
         if tags := list(look.tag_counts())[:_TAGS]:
             line["tags"] = list[JsonValue](tags)
         shown, seen, marked = list[JsonValue](), dict[str, str](), 0
-        for note in _with_neighbours(look, _that_hold(look, [hit.note for hit in fitting])):
+        for note in _with_neighbours(look, [hit.note for hit in fitting]):
             if note.mark:
                 marked += 1
                 continue
@@ -109,22 +103,11 @@ def _fits(hit: "Hit", best: "Hit", words: "Sequence[str]") -> bool:
     return (hit.in_title or len(hit.words) > 1 or len(words) == 1) and hit.score >= _FITS * best.score
 
 
-def _that_hold(look: "Look", notes: "list[Indexed]") -> "list[Indexed]":
-    """The notes without those that hold no longer; what took the place of one stands there instead.
-
-    Never the profile of the person: a turn that may hear it has it already.
-    """
-    held = [note if note.standing.current else look.instead(note) for note in notes]
-    now = [note for note in held if note is not None and note.standing.current and note.about != PERSON]
-    return list({note.id: note for note in now}.values())
-
-
 def _with_neighbours(look: "Look", notes: "list[Indexed]") -> "list[Indexed]":
     """The notes that fit, and right behind the best one those it is linked with: a visit, and who comes."""
     if not notes:
         return []
     beside = [near.note for near in (*look.links_to(notes[0]), *look.linked_from(notes[0])) if near.note is not None]
-    beside = _that_hold(look, beside)
     return list({note.id: note for note in (notes[0], *beside[:3], *notes[1:])}.values())
 
 
@@ -136,8 +119,7 @@ def _entry(book: "NoteBook", note: "Indexed", words: "Sequence[str]") -> tuple[d
         "note": note.note,
         "title": note.title,
         "link": f"{PAGE}{note.note}",
-        "written": f"{theirs(note.at):%Y-%m-%d %H:%M} by {note.by.name or 'your person'}",
-        **holds(note),
+        "written": f"{note.at.astimezone():%Y-%m-%d %H:%M} by {note.by.name or 'your person'}",
         "text" if whole else "from_it": text,
     }
     return entry, opened.version if whole else ""

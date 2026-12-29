@@ -22,37 +22,6 @@ import notify
         #endif
     }
 
-    #if os(iOS)
-    /// The page of `endpoint` is open and paired; `fingerprint` names the pairing. The widget then keeps its reading
-    /// credential up by itself (WidgetRenewal), and asks anew when it already said that the app must be opened.
-    static func opened(endpoint: String, fingerprint: String, before: ActivityCatalog.Activation?, issued: Bool) {
-        guard let active = ActivityWidgetData.currentActivation(), active.endpoint == endpoint, active.credentialGeneration != nil,
-              let cards = HeinzelCardStore.shared(scope: active.scope) else { return }
-        let told = cards.renewal?.openBy.map { $0.timeIntervalSinceNow < HeinzelCardStore.Renewal.told } ?? true
-        cards.opened(fingerprint)
-        if issued {
-            cards.change(fingerprint) {
-                $0.issued = .now
-                if let before { $0.follow(before.id, by: active.id) }
-            }
-        }
-        if told {
-            cards.change(fingerprint) { $0.asked = nil }
-            changed()
-        }
-    }
-    #endif
-
-    #if os(iOS)
-    /// Whether the open page gives the widgets a new credential now although the one they have still reads: once each
-    /// time the app is opened. Whoever holds a copy of the one before has nothing then.
-    static func pageIsDue(_ active: ActivityCatalog.Activation?, after pause: TimeInterval) -> Bool {
-        guard let active, active.credentialGeneration != nil else { return false }
-        let issued = HeinzelCardStore.shared(scope: active.scope)?.renewal?.issued
-        return issued.map { abs($0.timeIntervalSinceNow) >= pause } ?? true
-    }
-    #endif
-
     /// The page says hz changed a card. iPhone and iPad widgets then ask themselves; on a Mac the app fetches first.
     static func changed() {
         #if os(macOS)

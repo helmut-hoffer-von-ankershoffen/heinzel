@@ -73,7 +73,7 @@ def _fits(found: re.Match[str], when: "JobWhen") -> bool:
     if days := _part(found, "days"):
         return {_NAMED[day] for day in re.findall(_DAY, days)} == set(when.days)
     if _part(found, "daily"):
-        return bool(when.times) and not when.days and not getattr(when, "of_month", None)
+        return bool(when.times) and not when.days
     if _part(found, "work"):
         return set(when.days) == set(_WORK)
     if often := _part(found, "often"):

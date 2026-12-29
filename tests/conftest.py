@@ -26,11 +26,9 @@ from heinzel._light_imports import load_lightly
 from heinzel.kernel import Origin, _desktop_app, discover
 from heinzel.modules.org import _discovery as discovery
 from heinzel.modules.system import _github, _release_index
-from heinzel.modules.system.place import _unlisted
 from heinzel.modules.system.plugin import _feed
 from heinzel.modules.system.prerequisite._host import ToolHost
 from heinzel.modules.system.updater import _adapter_tags
-from heinzel.services.core import _person_here
 from heinzel.testing import CATEGORIES, OWN_DIRECTORIES, account_home, isolate_home, reaching_home, scaled
 
 load_lightly()  # as hz does at its start, so the tests run with the packages as it loads them
@@ -201,14 +199,10 @@ def _no_machine_profile(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_surroundings_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No Heinzel of a test senses the load, the model, the name or the battery of the machine the tests run on."""
-    from heinzel.modules.heinzel import _senses, _this_mac, _workspace_here
+    """No Heinzel of a test senses the load, the model or the name of the machine the tests run on (ADR 0229)."""
+    from heinzel.modules.heinzel import _senses
 
     monkeypatch.setattr(_senses, "_in_the_background", lambda _read: None)
-    monkeypatch.setattr(_workspace_here, "_in_the_background", lambda _read: None)
-    monkeypatch.setattr(_this_mac, "_look", _this_mac._reading.release)  # nor starts a program of macOS to ask
-    monkeypatch.setattr(_this_mac, "power", str)
-    monkeypatch.setattr(_senses, "_power", str)
 
 
 @pytest.fixture(autouse=True)
@@ -233,18 +227,14 @@ def _release_redirect_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_github, "_head", offline)
 
 
-OFFLINE_HOSTS = {
-    *("api.github.com", b"api.github.com", "updates.heinzel.team", b"updates.heinzel.team"),
-    *("photon.komoot.io", b"photon.komoot.io"),
-}
+OFFLINE_HOSTS = {"api.github.com", b"api.github.com", "updates.heinzel.team", b"updates.heinzel.team"}
 
 
 @pytest.fixture(autouse=True)
 def _github_api_offline(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     """No test asks api.github.com: all the machines behind one address share its 60 anonymous requests an hour.
 
-    Nor hz's own update address, whose answer of the day would decide what a test sees, nor the map online that names
-    a town hz's list doesn't have: it is a gift for a few questions of people.
+    Nor hz's own update address, whose answer of the day would decide what a test sees.
 
     It refuses the name lookup, below everything a test may fake (`_github.get_json`, `_github._open`, the Mac app's own
     reader), and names the test. An `hz` that a test starts has `tests/fixtures/github_offline` for this.
@@ -258,19 +248,6 @@ def _github_api_offline(monkeypatch: pytest.MonkeyPatch, request: pytest.Fixture
         return lookup(host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", offline)
-
-
-@pytest.fixture(autouse=True)
-def _no_town_is_asked_online(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test has a town looked up in the background unless it brings its own map (`system_place_online_test.py`)."""
-
-    def nobody_asks(_ask: Callable[[], None]) -> threading.Thread:
-        ended = threading.Thread()
-        ended.start()
-        ended.join()
-        return ended
-
-    monkeypatch.setattr(_unlisted, "in_the_background", nobody_asks)
 
 
 @pytest.fixture(autouse=True)
@@ -334,18 +311,6 @@ def no_catalog_feed_requests(monkeypatch: pytest.MonkeyPatch) -> None:
         raise OSError(message)
 
     monkeypatch.setattr(_feed, "_fetch", refuse)
-
-
-@pytest.fixture(autouse=True)
-def _nobody_is_asked_for_a_finger(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test opens macOS's window for a finger or the password; one that needs an answer gives its own (ADR 0199)."""
-
-    def refuse(does: str, seconds: float) -> str:
-        del seconds
-        message = f"a test asked the person at this Mac: {does}"
-        raise AssertionError(message)
-
-    monkeypatch.setattr(_person_here, "_by_macos", refuse)
 
 
 @pytest.fixture
@@ -474,32 +439,31 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--integration-half",
         type=int,
-        choices=range(integration_lanes.MAC_INTEGRATION_LANES + 1),
+        choices=range(integration_lanes.INTEGRATION_LANES + 1),
         default=0,
-        help="Run one session of the integration level (CI's integration-1 to -6, on the Mac to -7); 0 runs all.",
+        help="Run one session of the integration level (CI's integration-1 to integration-5); 0 runs all.",
     )
     parser.addoption(
         "--integration-shards",
         type=int,
         choices=(2, integration_lanes.MAC_INTEGRATION_LANES, integration_lanes.INTEGRATION_LANES),
         default=2,
-        help="Into how many sessions --integration-half cuts the level: 6 lanes (CI's Linux Test jobs), 7 (CI's Mac "
-        "jobs), or 2 parts of two of four lanes each (CI's Coverage tests).",
+        help="Into how many sessions --integration-half cuts the level: 5 lanes (CI's Linux Test jobs), 4 (CI's Mac "
+        "jobs), or 2 parts of two of those four each (CI's Coverage tests).",
     )
     parser.addoption(
         "--unit-lane",
         type=int,
         choices=range(integration_lanes.UNIT_LANES + 1),
         default=0,
-        help="Run one lane of the unit level (CI's unit-1 to unit-6); 0 runs all.",
+        help="Run one lane of the unit level (CI's unit-1 to unit-3); 0 runs all.",
     )
     parser.addoption(
         "--unit-shards",
         type=int,
-        choices=(integration_lanes.COVERAGE_UNIT_LANES, integration_lanes.MAC_UNIT_LANES, integration_lanes.UNIT_LANES),
+        choices=(integration_lanes.MAC_UNIT_LANES, integration_lanes.UNIT_LANES),
         default=integration_lanes.UNIT_LANES,
-        help="Into how many lanes --unit-lane cuts the level: 6 (CI's Linux Test jobs), 4 (CI's Mac jobs), "
-        "or 2 (CI's Coverage tests).",
+        help="Into how many lanes --unit-lane cuts the level: 3 (CI's Linux Test jobs), or 2 (CI's Mac jobs).",
     )
 
 
@@ -545,7 +509,7 @@ def _unit_partition(shards: int) -> dict[str, int]:
 
 
 def _outside_unit_lane(collection_path: Path, config: pytest.Config, lane: int) -> bool | None:
-    """Prune the other lanes and the other levels, whose markers their own sessions check."""
+    """Prune the other lanes and the other levels, whose lane markers the undivided unit session still checks."""
     if (
         not _level_layout(config)
         or not collection_path.is_file()

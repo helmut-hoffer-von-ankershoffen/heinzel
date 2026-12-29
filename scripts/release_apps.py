@@ -41,7 +41,7 @@ DESKTOP = "release-desktop-macos-arm64"
 NOTIFIER = "notifier"
 MANIFEST = "desktop-swift-artifact-manifest.json"
 MANIFEST_KEYS = {"schema", "version", "commit", "platform", "arch", "archive"}
-NOTIFIER_EXECUTABLE = "heinzel/modules/system/notify/macos/HeinzelNotifier.app/Contents/MacOS/notifier"
+NOTIFIER_EXECUTABLE = "HeinzelNotifier.app/Contents/MacOS/notifier"
 TIMEOUT = 300
 USAGE = "Usage: python -I scripts/release_apps.py promote TAG DIRECTORY"
 

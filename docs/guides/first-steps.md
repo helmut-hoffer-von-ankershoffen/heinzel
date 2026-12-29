@@ -12,17 +12,16 @@ Already have the app open? Start here. If not, follow the [installation guide](i
 **Today** is your starting point. Use the navigation to move between screens. The chat beside every screen is
 always with one of your Heinzels: say what you want done, and your first message makes the first one. Its name in the
 chat's header switches to another. The account menu at the bottom of the navigation brings together **Settings**,
-**My profile**, **Set up hz**, **Check this machine** and **Get help**.
+**Profile**, **Set up hz**, **Check this machine** and **Get help**.
 
 ## Make it yours
 
 1. Open the account menu and choose **Set up hz**. Add your name, role and time zone; you can leave the team
    repository empty to start alone.
 2. Pick a theme. You can change it later in **Settings → Appearance**.
-3. Open **My profile** and write how you like things, your taste and the tone you want. Every Heinzel goes by it.
-4. If you want a Heinzel to draft work, choose AI access in **Settings → AI**. Connectors have their
+3. If you want a Heinzel to draft work, choose AI access in **Settings → AI**. Connectors have their
    own setup and may need you to sign in.
-5. Choose how you want to receive notifications, and use the test buttons in setup to check them.
+4. Choose how you want to receive notifications, and use the test buttons in setup to check them.
 
 To measure local chat latency without an AI service, select **Dummy (always answers 42)** in AI access, or run
 `hz ai access use dummy`. It answers every message with `42` and does not use tools. Select your usual AI access again

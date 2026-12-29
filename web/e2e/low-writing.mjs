@@ -289,8 +289,7 @@ try {
         await page.route(/\/api\/heinzel\/session(\?|$)/, (route) =>
           route.fulfill({ json: { ...talk, queue_head: older } }),
         );
-        // Nobody works on it: while an answer is worked on, its own line in the chat opens to that list.
-        const turn = { status: "unresolved", running: false, doing: "", step: 0, tools: 0, seconds: 0 };
+        const turn = { status: "unresolved", running: true, doing: "Reads", step: 1, tools: 1, seconds: 3 };
         await page.route(/\/api\/heinzel\/chat-turn-state(\?|$)/, (route) =>
           route.fulfill({ json: { session_id: ID, request_id: "older", ...turn, stopping: false, turn_id: "t99" } }),
         );

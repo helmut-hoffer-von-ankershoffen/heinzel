@@ -11,5 +11,7 @@ export function useReportsFollowRuns() {
   useEffect(() => {
     // Also when Today opens: the card kept from the last visit may be older than the report.
     if (now) void client.invalidateQueries({ queryKey: keys.ui.widget("heinzel:job-reports"), exact: true });
+    // What it made or changed in that turn stands there at once, too.
+    if (now) void client.invalidateQueries({ queryKey: keys.heinzel.artifacts });
   }, [client, now]);
 }

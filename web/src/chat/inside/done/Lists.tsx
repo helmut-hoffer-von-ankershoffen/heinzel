@@ -1,5 +1,5 @@
-// The three lists of "Done": the latest few of each, and a search; "All of it" unfolds the rest in place, back to the
-// first day. Whoever searches sees all that was found.
+// The three lists of "Done". Beside the chat stand the latest few and the way to all of it; on the page one can search
+// them and go back to the first day.
 import { ListTree } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import type { SchemaDoneAnswer } from "@/api/schema";
@@ -23,8 +23,7 @@ type Read = Parameters<typeof Older>[0]["read"] & { error: unknown; data: unknow
 function List({
   title,
   read,
-  all,
-  onAll,
+  props: { size, toAll },
   count,
   searching,
   empty,
@@ -34,32 +33,29 @@ function List({
 }: Readonly<{
   title: string;
   read: Read;
-  /** All of it is shown, not only the latest few. */
-  all: boolean;
-  onAll: () => void;
+  props: PartProps;
   count: number;
   searching: boolean;
   empty: string;
-  /** What narrows the list. */
+  /** What narrows the list, on the page. */
   tools: ReactNode;
   older?: ReactNode;
   children: ReactNode;
 }>) {
   if (isMissing(read.error)) return null;
+  const page = size === "page";
   const nothing = count === 0 && !read.hasNextPage;
   return (
     <Block title={title}>
-      {(searching || !nothing) && read.data !== undefined && tools}
+      {page && (searching || !nothing) && read.data !== undefined && tools}
       {read.data === undefined ? (
         <NotYet read={read} failed={t("done.unread")} />
       ) : (
         <>
           {nothing && <p className="text-sm text-muted-foreground">{searching ? t("done.noneFound") : empty}</p>}
           {children}
-          {all && (older ?? <Older read={read} />)}
-          {!all && !nothing && (count > FEW || read.hasNextPage) && (
-            <Row icon={ListTree} title={t("done.all")} onClick={onAll} />
-          )}
+          {page && (older ?? <Older read={read} />)}
+          {!page && toAll && !nothing && <Row icon={ListTree} title={t("done.all")} onClick={toAll} />}
         </>
       )}
     </Block>
@@ -67,11 +63,9 @@ function List({
 }
 
 export function Files(props: Readonly<PartProps>) {
-  const { sessionId, name, retired } = props;
-  const [unfolded, setUnfolded] = useState(false);
+  const { sessionId, name, retired, size } = props;
   const [typed, setTyped] = useState("");
   const words = useRested(typed);
-  const all = unfolded || words !== "";
   const read = useFiles(sessionId, words);
   const pieces = piecesOf(read.data);
   if (pieces[0]?.able === false) return null;
@@ -80,8 +74,7 @@ export function Files(props: Readonly<PartProps>) {
     <List
       title={t("done.files")}
       read={read}
-      all={all}
-      onAll={() => setUnfolded(true)}
+      props={props}
       count={files.length}
       searching={words !== ""}
       empty={t(retired ? "done.files.noneRetired" : "done.files.none", { name })}
@@ -96,7 +89,7 @@ export function Files(props: Readonly<PartProps>) {
       }
     >
       <ul className="flex flex-col">
-        {(all ? files : files.slice(0, FEW)).map((file) => (
+        {(size === "page" ? files : files.slice(0, FEW)).map((file) => (
           <FileRow key={file.id} sessionId={sessionId} file={file} retired={retired} />
         ))}
       </ul>
@@ -105,19 +98,16 @@ export function Files(props: Readonly<PartProps>) {
 }
 
 export function Works(props: Readonly<PartProps>) {
-  const { sessionId, name, retired } = props;
-  const [unfolded, setUnfolded] = useState(false);
+  const { sessionId, name, retired, size } = props;
   const [typed, setTyped] = useState("");
   const words = useRested(typed);
-  const all = unfolded || words !== "";
   const read = useWorks(sessionId, words);
   const works = piecesOf(read.data).flatMap((piece) => piece.works ?? []);
   return (
     <List
       title={t("done.work")}
       read={read}
-      all={all}
-      onAll={() => setUnfolded(true)}
+      props={props}
       count={works.length}
       searching={words !== ""}
       empty={t("done.work.none", { name })}
@@ -132,7 +122,7 @@ export function Works(props: Readonly<PartProps>) {
       }
     >
       <ul className="flex flex-col">
-        {(all ? works : works.slice(0, FEW)).map((work) => (
+        {(size === "page" ? works : works.slice(0, FEW)).map((work) => (
           <WorkRow key={work.id} sessionId={sessionId} work={work} retired={retired} />
         ))}
       </ul>
@@ -164,25 +154,22 @@ function latest(answers: SchemaDoneAnswer[]): SchemaDoneAnswer[] {
 }
 
 export function Calls(props: Readonly<PartProps>) {
-  const { sessionId, name } = props;
-  const [unfolded, setUnfolded] = useState(false);
+  const { sessionId, name, size } = props;
   const [typed, setTyped] = useState("");
   const [tool, setTool] = useState("");
   const [failed, setFailed] = useState(false);
   const words = useRested(typed);
   const failedLabel = useId();
-  const all = unfolded || words !== "" || tool !== "" || failed;
   const read = useCalls(sessionId, words, tool, failed);
   const pieces = piecesOf(read.data);
-  const answers = together(pieces.flatMap((piece) => piece.answers ?? []));
+  const all = together(pieces.flatMap((piece) => piece.answers ?? []));
   const lookedTo = pieces.at(-1)?.looked_to;
   return (
     <List
       title={t("done.calls")}
       read={read}
-      all={all}
-      onAll={() => setUnfolded(true)}
-      count={answers.reduce((sum, { calls }) => sum + calls.length, 0)}
+      props={props}
+      count={all.length}
       searching={words !== "" || tool !== "" || failed}
       empty={t("done.calls.none", { name })}
       tools={
@@ -225,7 +212,7 @@ export function Calls(props: Readonly<PartProps>) {
       }
     >
       <ol className="flex flex-col gap-3">
-        {(all ? answers : latest(answers)).map(({ why, calls }) => (
+        {(size === "page" ? all : latest(all)).map(({ why, calls }) => (
           <li key={`${why.turn}-${calls[0]?.id}`} className="flex flex-col">
             <Quiet>{forWhat(why)}</Quiet>
             <CallList sessionId={sessionId} calls={calls} />

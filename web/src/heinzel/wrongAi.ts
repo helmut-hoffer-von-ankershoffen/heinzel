@@ -4,7 +4,6 @@
 
 import { useAiAccess, useHeinzelLevel } from "@/api/queries";
 import type { components } from "@/api/schema";
-import { useThere } from "@/api/there";
 
 type Option = components["schemas"]["AccessOption"];
 
@@ -36,8 +35,6 @@ const isReady = (option: Option) =>
 export function useWrongAi(sessionId: string): WrongAi | null {
   const level = useHeinzelLevel(sessionId).data;
   const access = useAiAccess().data;
-  const there = useThere(sessionId);
-  if (there) return level?.problem && !level.runs_as ? { says: level.problem, own: false } : null; // mended there
   if (!level?.problem || !access || level.runs_as) return null;
   if (level.limit) return { says: level.problem, own: false, limit: level.limit };
   const chosen = level.provider ?? access.selected;

@@ -68,20 +68,14 @@ def device_access(devices: "Devices", tokens: "McpTokens") -> "DeviceAccess":
     return DeviceAccess(devices, tokens)
 
 
-def add_pairing(
-    app: FastAPI,
-    access: "DeviceAccess",
-    sessions: SignIns,
-    unpaired: Callable[[bool], object],
-    forgets: Callable[[str], object] = lambda _: None,
-) -> None:
+def add_pairing(app: FastAPI, access: "DeviceAccess", sessions: SignIns, unpaired: Callable[[bool], object]) -> None:
     """Add `/_web/device` and `/_web/link`: what a page signed in with a link may ask, and what a paired device may.
 
     `unpaired` ends what a device registered elsewhere, its pushes, once it is unpaired; it learns whether that was the
-    last one. `forgets` takes the id of each that has gone, for what else hz knows of it.
+    last one.
     """
     _for_session(app, access, sessions)
-    _for_device(app, access, unpaired, forgets)
+    _for_device(app, access, unpaired)
 
 
 def _session(request: Request) -> str | None:
@@ -149,9 +143,7 @@ def _for_session(app: FastAPI, access: "DeviceAccess", sessions: SignIns) -> Non
             return JSONResponse(status_code=CONFLICT, content={"error": str(full)})
 
 
-def _for_device(
-    app: FastAPI, access: "DeviceAccess", unpaired: Callable[[bool], object], forgets: Callable[[str], object]
-) -> None:
+def _for_device(app: FastAPI, access: "DeviceAccess", unpaired: Callable[[bool], object]) -> None:
     """`GET` says what goes with this device, for the question before `DELETE` forgets it."""
 
     def this(request: Request) -> str:
@@ -184,8 +176,6 @@ def _for_device(
             gone = access.remove(device).devices if device not in {"", "all"} else []
         except HeinzelError as failed:  # the page keeps its key, and says so
             return JSONResponse(status_code=UNAVAILABLE, content={"error": str(failed)})
-        for one in gone:
-            forgets(one.id)
         # After the answer: the relay may be slow, and nothing is sent to an unpaired device meanwhile anyway.
         ends = BackgroundTask(lambda: unpaired(access.devices.nobody())) if gone else None
         return JSONResponse({"revoked": [d.id for d in gone]}, background=ends)

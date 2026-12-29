@@ -7,11 +7,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._chat_access",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._talk_model",
-    "heinzel.modules.heinzel._talk_way",
     "heinzel.modules.heinzel._user_chat",
 ]
 
@@ -22,7 +22,8 @@ from pydantic import Field
 
 from heinzel import CurrentUser, HeinzelError, Module
 from heinzel.kernel import Effort
-from heinzel.kernel.ai._ai_models import ModelOffer
+from heinzel.kernel.ai._ai_models import ModelOffer, list_offers
+from heinzel.modules.heinzel._chat_access import CLAUDE_CODE
 from heinzel.modules.heinzel._key_limit import limit_behind
 from heinzel.modules.heinzel._levels import asked_as, effort_for
 from heinzel.modules.heinzel._model_names import EFFORT_TITLES, RanOn, ran_on, short
@@ -31,15 +32,14 @@ from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._talk_model import (
     Wanted,
     choose_for_talk,
+    claude_offers,
     named,
     newest,
     takes,
     wanted_in,
     why_not,
 )
-from heinzel.modules.heinzel._talk_way import way_of
 from heinzel.modules.heinzel._user_chat import UserChatService
-from heinzel.spec._ai_model_types import Level as Tier
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -48,6 +48,8 @@ if TYPE_CHECKING:
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
+_FIRST = {None: 0, "high": 1, "medium": 2, "low": 3}
+"""The order to show: the one beyond the levels, then the strongest first."""
 
 
 class EffortOffer(BaseModel):
@@ -91,8 +93,7 @@ class ChatModel(BaseModel):
     limit: str | None = Field(description="The setting whose limit in dollars is that reason; else none.")
 
 
-def run_of(choice: "PluginTurnChoice | LevelChoice", offers: list[ModelOffer]) -> RanOn | None:
-    """What a choice runs on, in words; None where its AI names no model."""
+def _run(choice: "PluginTurnChoice | LevelChoice", offers: list[ModelOffer]) -> RanOn | None:
     offered: ModelOffer | None = getattr(choice, "offer", None)  # of a plugin; the other kind has the bare id
     model: str | None = offered.id if offered is not None else getattr(choice, "model", None)
     if model is None:
@@ -108,27 +109,21 @@ def _tried[T](read: Callable[[], T]) -> tuple[T | None, str | None]:
         return None, str(exc)
 
 
-def talk_offers(offers: list[ModelOffer], tier: Tier) -> list[TalkOffer]:
-    """The models as a person chooses from them; `tier`: the level that says how hard one thinks without a choice."""
-    return [
-        TalkOffer(
-            model=offer.id,
-            title=short(offer.label),
-            line=offer.description,
-            efforts=[EffortOffer(effort=each, title=EFFORT_TITLES[each]) for each in offer.efforts]
-            if offer.thinking is not None
-            else [],
-            usual_effort=effort_for(offer, offer.level or tier),
-            usable=not why_not(offer),
-            why_not=why_not(offer),
-        )
-        for offer in offers
-    ]
+def _way(chat: UserChatService, session: str) -> tuple[str | None, str, list[ModelOffer]]:
+    """The way to the AI the Heinzel is on, whose models it brings, and these."""
+    access = chat.access_of(session)
+    if access == CLAUDE_CODE:
+        return access, "Anthropic", claude_offers(chat.names_kept)
+    if access is None or (source := chat.source_of(access)) is None:
+        return access, "", []
+    offers, _note = list_offers(source)
+    offers = sorted((each for each in offers), key=lambda each: _FIRST[each.level])
+    return access, source.goes_to or "", offers
 
 
 def chat_model_view(chat: UserChatService, crud: SessionCrud, session: str) -> ChatModel:
     """What the next answer runs on and what could be chosen, without starting one."""
-    way, problem = _tried(lambda: way_of(chat, session))
+    way, problem = _tried(lambda: _way(chat, session))
     access, company, offers = way if way is not None else (None, "", [])
     kept = newest(crud.repository.control_read(session).events)
     wanted = wanted_in(kept).on(access) if access is not None else Wanted()
@@ -148,9 +143,22 @@ def chat_model_view(chat: UserChatService, crud: SessionCrud, session: str) -> C
         )
         if counts
         else None,
-        next=run_of(following, offers) if following is not None and problem is None else None,
-        usual=run_of(usual, offers) if usual is not None else None,
-        models=talk_offers(offers, tier),
+        next=_run(following, offers) if following is not None and problem is None else None,
+        usual=_run(usual, offers) if usual is not None else None,
+        models=[
+            TalkOffer(
+                model=offer.id,
+                title=short(offer.label),
+                line=offer.description,
+                efforts=[EffortOffer(effort=each, title=EFFORT_TITLES[each]) for each in offer.efforts]
+                if offer.thinking is not None
+                else [],
+                usual_effort=effort_for(offer, offer.level or tier),
+                usable=not why_not(offer),
+                why_not=why_not(offer),
+            )
+            for offer in offers
+        ],
         problem=problem,
         limit=limit_behind(crud, session, problem),
     )
@@ -162,7 +170,7 @@ def would_run(chat: UserChatService, session: str, wanted: Wanted) -> RanOn:
     Raises:
         HeinzelError: If none can start on it.
     """
-    if (run := run_of(chat.runs_on(session, wanted), way_of(chat, session)[2])) is None:
+    if (run := _run(chat.runs_on(session, wanted), _way(chat, session)[2])) is None:
         msg = "This AI names no models, so hz can't say what it runs on"
         raise HeinzelError(msg)
     return run
@@ -179,7 +187,7 @@ def wanted_now(
     if model is None and effort is None:
         msg = "Say what to change: a model, an effort or both"
         raise HeinzelError(msg)
-    access, _, offers = way_of(chat, session)
+    access, _, offers = _way(chat, session)
     if model == "":
         return Wanted(None, effort, access)
     now = wanted_in(newest(crud.repository.control_read(session).events)).on(access or "")
@@ -188,7 +196,7 @@ def wanted_now(
         raise HeinzelError(msg)
     offer = named(offers, model) if model is not None else None
     if offer is None and effort is not None:
-        run = run_of(chat.runs_on(session, Wanted(now.model, None, access)), offers)
+        run = _run(chat.runs_on(session, Wanted(now.model, None, access)), offers)
         offer = next((each for each in offers if run is not None and each.id == run.model), None)
     if effort is not None and offer is not None:
         takes(offer, effort)

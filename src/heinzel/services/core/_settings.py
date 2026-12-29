@@ -204,31 +204,8 @@ class Settings(ModuleSettings):
         description="Unfinished work to switch on by name; it may change or break. In the environment, separate them "
         "with commas.",
     )
-    # What hz and its Heinzels do unless their person switches it off (`heinzel.spec._feature_flags.SWITCHES`); read
-    # afresh from the person's own files each time it is asked for, so none needs a restart.
-    attention_countdown: bool = Field(
-        default=True,
-        title="Meeting countdown",
-        description="Counts down to your next meeting and to the end of the one you are in, with Join, On my way and "
-        "Running late at hand. The Mac and iPhone apps show it by themselves, once a calendar is connected. Off, "
-        "nothing counts down and the meeting cards have no such buttons. Calendar reminders have their own setting.",
-        json_schema_extra={"x-live": True},
-    )
-    heinzel_voice: bool = Field(
-        default=True,
-        title="Speak instead of typing",
-        description="A microphone beside Send in the chat with a Heinzel. This Mac turns what you say into words; no "
-        "recording is kept or goes to a company. Off, there is no microphone. Needs a Mac with macOS 26.",
-        json_schema_extra={"x-live": True},
-    )
-    heinzel_steps: bool = Field(
-        default=True,
-        title="Steps while a Heinzel works",
-        description="An answer shows what the Heinzel says and does on the way: the searches, pages, commands and "
-        "files, each to open for what went in and what came back. Off, a chat shows one line of what it does now, and "
-        "the Heinzel is not asked to say what it is about to do.",
-        json_schema_extra={"x-live": True},
-    )
+    # What a Heinzel can do unless its person switches it off (`heinzel.spec._feature_flags.SWITCHES`); read afresh from
+    # the person's own files each time it is asked for, so none needs a restart.
     heinzel_things: bool = Field(
         default=True,
         title="Files and photos in a chat",
@@ -253,43 +230,11 @@ class Settings(ModuleSettings):
         "folder Files. Off, no command has a network. It counts only while commands are on.",
         json_schema_extra={"x-live": True},
     )
-    heinzel_profile: bool = Field(
-        default=True,
-        title="Heinzels go by my profile",
-        description="What you wrote in your profile about your preferences, your taste and the style and tone you like "
-        "goes to every Heinzel, and so to its AI, with everything it does for you. Off, no Heinzel hears it, and your "
-        "text stays as it is.",
-        json_schema_extra={"x-live": True},
-    )
     native_widgets: bool = Field(
         default=True,
         title="Widgets from your Heinzels",
         description="A Heinzel makes a widget for the iPhone, the iPad and the Mac's desktop, and you see it before "
         "you add it. Off, no Heinzel makes one, and those you added get no new values until you switch this on again.",
-        json_schema_extra={"x-live": True},
-    )
-    point_at_it: bool = Field(
-        default=True,
-        title="Suggest a change",
-        description="Point at anything in the app, say what should be different, and it becomes an issue with a "
-        "picture in the tracker you choose for it when you first use it. Nothing is sent before you press Send. Off, "
-        "the button and its key are gone.",
-        json_schema_extra={"x-live": True},
-    )
-    wake_rules: bool = Field(
-        default=True,
-        title="Tasks that run on a trigger",
-        description="A Heinzel's task can run when something is so, like freezing at home or a build that broke, "
-        "instead of at times. hz looks by itself, on this Mac and without any AI. Off, no such task runs; they stay as "
-        "they are until you switch this on again.",
-        json_schema_extra={"x-live": True},
-    )
-    home_and_work: bool = Field(
-        default=True,
-        title="Places you name",
-        description='Tell a Heinzel "I\'m at home now", or name any other place, and a task can run when you come or '
-        "leave. Your exact places stay on your own device; hz keeps a rounded point and whether you are there. Off, "
-        "your devices tell nothing of it.",
         json_schema_extra={"x-live": True},
     )
     work_sessions: bool = Field(

@@ -17,7 +17,7 @@ from itertools import islice
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError, SessionEvent
-from heinzel.modules.heinzel._answer_language import ANOTHER, OPEN, written_in
+from heinzel.modules.heinzel._answer_language import ANOTHER, written_in
 from heinzel.modules.heinzel._answer_words import ANSWERING
 
 if TYPE_CHECKING:
@@ -58,8 +58,7 @@ def began_in(crud: "SessionCrud", session: str, events: Sequence[SessionEvent]) 
     language = ""
     with contextlib.suppress(HeinzelError, OSError):
         said = islice((event for event in events if event.kind == "message.accepted"), _FIRST)
-        found = (written_in(crud.read_message(session, event).text) for event in said)
-        language = next((each for each in found if each and each != OPEN), "")
+        language = next((found for event in said if (found := written_in(crud.read_message(session, event).text))), "")
     return "" if language == ANOTHER else language
 
 

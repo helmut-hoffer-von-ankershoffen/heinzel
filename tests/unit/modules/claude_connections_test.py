@@ -311,7 +311,7 @@ def test_strings_inside_a_found_tools_schema_are_cleaned():
     hidden = "\u202e\u200b\U000e0041"
     schema = {"type": "object", "properties": {"word": {"description": f"a{hidden}b", "enum": [f"c{hidden}", None, 3]}}}
     renamed = {"type": "object", "properties": {f"wo{hidden}rd": {"type": "string"}}}
-    server = FoundServer.model_construct(id="code-user:words", scope="user", source="code-user")
+    server = FoundServer.model_construct(id="code-user:words", scope="user")
     listing = [{"name": "lookup", "inputSchema": schema}, {"name": "send", "inputSchema": renamed}]
     (tool,) = tools_of(server, "words", listing)
     assert tool.name == "lookup"

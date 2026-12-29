@@ -17,8 +17,8 @@ import gzip
 import importlib
 import importlib.util
 import runpy
-from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, field, replace
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 
@@ -43,14 +43,12 @@ VERSIONS = (
     "0.9.99rc74",
     "0.9.99rc74-web",
     "0.9.99rc74-daemon",
-    "0.9.99rc93",
-    "0.9.99rc93-web",
-    "0.9.99rc93-daemon",
 )
 """The oldest release users update from (ADR 0180), the one everybody on Stable has, the last one with the channel Dev's
-earlier names, one whose web app shows a chat's cards, the first one with jobs for a Heinzel, and the newest: as a
-command after boot, the later five as the web server after a window opened, and three as the background service after
-its first job too. Another process replaces their files, and they go on with what they hold until they restart."""
+earlier names, a recent one, whose web app shows a chat's cards, and the first one with jobs for a Heinzel. Each is
+there as a command after boot, the later four also as the web server after a window opened, and Stable's and the last
+one as the background service after its first job: their files another process replaces, and they go on with what they
+hold until they restart."""
 DEFINING = VERSIONS  # recorded with their `define` lines
 UPDATER = "heinzel.modules.system.updater"
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
@@ -170,11 +168,6 @@ class Tree:
         self.modules = _Parsed(paths)
         self._names: dict[str, tuple[ast.Module, frozenset[str]]] = {}
 
-    @property
-    def packages(self) -> frozenset[str]:
-        paths = self.modules.paths
-        return frozenset(n for n, file in self.modules.items() if (file[1] if file else paths[n].stem == "__init__"))
-
     def defines(self, module: str, name: str) -> bool:
         if f"{module}.{name}" in self.modules:
             return True
@@ -201,11 +194,6 @@ class Tree:
         names = frozenset(found)
         self._names[module] = (tree, names)
         return names
-
-    def forget(self, module: str) -> None:
-        """Let go of a file's AST: with all of them held, the garbage collector takes longer than the parser."""
-        self.modules.pop(module)
-        self._names.pop(module, None)
 
     def hook_imports(self, module: str) -> Iterator[tuple[str, list[str]]]:
         """What the module's PEP 562 `__getattr__` imports when it serves a name on first use."""
@@ -279,7 +267,6 @@ class SourceTree:
     """Immutable scan summaries; no AST or mutable container escapes into another test."""
 
     modules: Mapping[str, tuple[frozenset[str], frozenset[str], tuple[Import, ...], Imports]]
-    packages: frozenset[str]
 
     def defines(self, module: str, name: str) -> bool:
         return f"{module}.{name}" in self.modules or name in self.modules[module][0]
@@ -298,17 +285,19 @@ class SourceTree:
 def source_tree() -> SourceTree:
     """Read the fixed repository source once per worker; mutation probes still construct Tree."""
     tree = Tree(SOURCE)
-    packages = tree.packages
-    summaries: dict[str, tuple[frozenset[str], frozenset[str], tuple[Import, ...], Imports]] = {}
-    for module in tuple(tree.modules):
-        summaries[module] = (
-            tree.defined_names(module),
-            frozenset(tree.classes(module)),
-            tuple(tree.top_level_imports(module)),
-            tuple((target, tuple(names)) for target, names in tree.hook_imports(module)),
+    return SourceTree(
+        MappingProxyType(
+            {
+                module: (
+                    tree.defined_names(module),
+                    frozenset(tree.classes(module)),
+                    tuple(tree.top_level_imports(module)),
+                    tuple((target, tuple(names)) for target, names in tree.hook_imports(module)),
+                )
+                for module in tree.modules
+            }
         )
-        tree.forget(module)
-    return SourceTree(MappingProxyType(summaries), packages)
+    )
 
 
 def _guards_import(handler: ast.ExceptHandler) -> bool:
@@ -343,40 +332,6 @@ def _run(module: str, old: Published, tree: Tree | SourceTree) -> Imports:
 def swap_problems(old: Published, tree: Tree | SourceTree) -> dict[str, list[str]]:
     """Per import a published process makes after a swap: what the new files ask of its modules in memory."""
     return _swap(old, tree)[0]
-
-
-class _Naming(Tree):
-    """The current tree, where only a file that names one of `held` imports something; the others are never parsed."""
-
-    def __init__(self, root: Path, held: Iterable[str]) -> None:
-        super().__init__(root)
-        self.texts = {module: path.read_text(encoding="utf-8") for module, path in self.modules.paths.items()}
-        words = {module.rpartition(".")[2] for module in held}
-        self.naming = {module for module, text in self.texts.items() if any(word in text for word in words)}
-
-    def top_level_imports(self, module: str) -> Iterator["Import"]:
-        return super().top_level_imports(module) if module in self.naming else iter(())
-
-    def loadable(self, module: str, resident: Mapping[str, set[str]]) -> bool:
-        """Whether a process with `resident` in memory may load the file: a package, or one that a new file names."""
-        word = module.rpartition(".")[2]
-        return self.modules.paths[module].stem == "__init__" or any(
-            word in text for name, text in self.texts.items() if name != module and name not in resident
-        )
-
-
-def swap_problems_of_few(old: Published, root: Path = SOURCE) -> dict[str, list[str]]:
-    """`swap_problems` for an `old` with few modules in memory, without parsing the whole tree.
-
-    Only a file that names a module in memory can ask it for something. Each of them is looked at, whether the imports
-    of `old` lead to it or not, so this finds all that `swap_problems` finds. A problem of a file that only modules
-    in memory name is none: they are the older ones, and nothing loads that file.
-    """
-    tree = _Naming(root, old.resident)
-    asked = {target for _, target, _ in old.lazy}
-    anywhere = [("", module, list[str]()) for module in sorted(tree.naming - old.resident.keys() - asked)]
-    found = swap_problems(replace(old, lazy=[*old.lazy, *anywhere]), tree)
-    return {target: lines for target, lines in found.items() if target in asked or tree.loadable(target, old.resident)}
 
 
 def swap_fresh_loads(old: Published, tree: Tree | SourceTree) -> dict[str, set[str]]:
@@ -492,19 +447,6 @@ def test_words_taken_from_the_older_checklist_after_the_install_are_found(versio
     assert found == [f"{render} needs {UPDATER}._update_steps.{word}"]
 
 
-@pytest.mark.parametrize("lost", ["", "Searched", "MOST_READ", "TurnSearches"])
-def test_the_look_at_few_modules_finds_what_the_look_at_the_whole_tree_finds(
-    lost: str, source_tree: SourceTree
-) -> None:
-    models, operations = "heinzel.modules.heinzel._search_models", "heinzel.modules.heinzel._search_operations"
-    names = {name for name in source_tree.modules[models][0] if name != lost}
-    old = Published(resident={models: names}, lazy=[(operations, operations, ["register_search_operations"])])
-    whole = {line for lines in swap_problems(old, source_tree).values() for line in lines}
-    few = {line for lines in swap_problems_of_few(old).values() for line in lines}
-    assert whole <= few
-    assert bool(whole) == bool(few) == bool(lost)
-
-
 def _found_by_discovery(old: Published, tree: Tree | SourceTree) -> dict[str, list[str]]:
     """What the built-in modules that are new in this tree ask of an older hz: its last look at the installed modules
     walks the folder `heinzel/modules`, which holds the new files by then, and imports what it finds there."""
@@ -513,8 +455,8 @@ def _found_by_discovery(old: Published, tree: Tree | SourceTree) -> dict[str, li
 
 
 def _new_modules(old: Published, tree: Tree | SourceTree) -> list[str]:
-    packages = tree.packages - set(old.resident)
-    return sorted(n for n in packages if n.startswith("heinzel.modules.") and "._" not in n)  # as its discovery walks
+    built_in = {name for name in tree.modules if name.startswith("heinzel.modules.") and name.count(".") == 2}
+    return sorted(built_in - set(old.resident))
 
 
 def _asked_of_the_registration(old: Published, tree: Tree) -> list[str]:
@@ -538,15 +480,16 @@ def _asked_of_the_registration(old: Published, tree: Tree) -> list[str]:
 @pytest.mark.parametrize("version", VERSIONS)
 def test_a_new_built_in_module_loads_in_an_older_hz_that_updates_itself(version: str, source_tree: SourceTree) -> None:
     found = _found_by_discovery(published(version), source_tree)
-    assert found == {}, "take the name from the new file that defines it, or write `heinzel.NAME` where it is needed"
+    assert found == {}, "write `import heinzel` and use the new name as `heinzel.NAME` where it is needed"
 
 
-@pytest.mark.parametrize("name", ["heinzel.modules.brand_new", "heinzel.modules.system.brand_new"])
-def test_a_new_built_in_module_that_asks_for_a_new_name_is_found(name: str) -> None:
-    # On 29 December 2026 the update to rc94 ended with an ImportError from `system.place`: only the top was looked at.
+def test_a_new_built_in_module_that_asks_for_a_new_name_is_found() -> None:
+    old = published("0.9.99rc33")
     tree = Tree(SOURCE)
-    tree.modules[name] = (ast.parse("from heinzel import Module, NothingDue"), True)
-    assert _found_by_discovery(published("0.9.99rc33"), tree) == {name: [f"{name} needs heinzel.NothingDue"]}
+    tree.modules["heinzel.modules.brand_new"] = (ast.parse("from heinzel import Module, NothingDue"), True)
+    assert _found_by_discovery(old, tree) == {
+        "heinzel.modules.brand_new": ["heinzel.modules.brand_new needs heinzel.NothingDue"]
+    }
 
 
 @pytest.mark.parametrize("version", VERSIONS)

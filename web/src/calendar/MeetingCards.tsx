@@ -12,7 +12,7 @@ import { isExpiredSignIn, SignInProblem } from "@/layout/SignInProblem";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
 import { AsOf } from "./AsOf";
-import { AnswerButtons, AnswerMark, LOOK, type Look, lookOf } from "./answer";
+import { AnswerButtons, LOOK, type Look, lookOf } from "./answer";
 import { InvitationsCard } from "./InvitationsCard";
 import { MeetingActs, rowOf } from "./MeetingActs";
 import {
@@ -280,8 +280,6 @@ function FirstCard({
         {event.private && <PrivateMark />}
         {plainJoin && !compact && <JoinLink url={plainJoin} className="shrink-0" />}
       </div>
-      {/* The label of an open one says it; one I said maybe to that runs or just ended has it here. */}
-      {(running || ended) && <AnswerMark look={lookOf(event)} />}
       {!ended && (
         <>
           {running ? <NowBody card={card} /> : <PlaceRows card={card} compact={compact} />}

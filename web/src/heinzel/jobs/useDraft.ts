@@ -3,7 +3,6 @@
 // may change in the chat at the same time. When both write the same words, the later one hears it, with both texts, and
 // what they typed stays on the screen: "Try again" then puts it over the other.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useUnsaved } from "@/chat/inside/unsaved";
 import { useSaveJob } from "./queries";
 import type { HeinzelJob, JobView } from "./types";
 
@@ -16,8 +15,6 @@ const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stri
 export function useDraft(sessionId: string, { job, saved }: Pick<JobView, "job" | "saved">) {
   const save = useSaveJob(sessionId);
   const [draft, setDraft] = useState<Draft>({});
-  // Also while hz has refused them: the words and the reason stand there when somebody looks again.
-  useUnsaved(Object.keys(draft).length > 0);
   const latest = useRef({ job, saved, draft });
   const seen = useRef({ job, saved });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);

@@ -6,7 +6,7 @@ import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { clock } from "@/chat/WorkingLine";
 import { Button } from "@/components/ui/button";
 import { NavRow } from "@/components/ui/nav-row";
-import { reasonOf } from "@/heinzel/press";
+import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useAtWork, type Work } from "./works";
@@ -55,8 +55,7 @@ export function AtWork({
   /** Only the list, open, as in "Look inside", whose heading says what it is. */
   listed?: boolean;
 }>) {
-  const { running: now, ended, stop } = useAtWork(sessionId, newest, answering);
-  const running = now.toSorted((one, other) => Number(other.waited) - Number(one.waited)); // what holds it up comes first
+  const { running, ended, stop } = useAtWork(sessionId, newest, answering);
   const [open, setOpen] = useState(listed);
   // Which stood in the open list; those that end meanwhile stay where they are.
   const [stood, setStood] = useState<string[]>([]);

@@ -1,4 +1,4 @@
-// Pause, resume, retire and restore inside the Heinzel (canvas boards Profile and Lifecycle, trust rules of
+// Pause, resume, retire and restore on the Heinzel's page (canvas boards Profile and Lifecycle, trust rules of
 // FEASIBILITY 3). Pause narrows what the Heinzel does: it happens at once and offers Undo. Resume (and so Undo of a
 // pause) widens it again: it opens the whole item first, and its one confirming press is the approval that hz checks
 // with its own proof (`propose-schedule-control`, then the runner chat's confirm), never a call behind the person's
@@ -11,7 +11,6 @@ import { useNavigate } from "react-router";
 import { api, problem } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Button } from "@/components/ui/button";
-import { heinzelChanged, heinzelIs } from "@/heinzel/changed";
 import { DeleteForGood } from "@/heinzel/DeleteForGood";
 import { t } from "@/i18n";
 import { ConfirmDialog } from "../../heinzel/page/ConfirmDialog";
@@ -159,14 +158,7 @@ function ResumeDialog({
   );
 }
 
-/**
- * One `part` of it, for they stand in different places: `checkIn` where a check-in runs or is paused, `retire` last of
- * all that can be changed, and `restore` for a retired one, above what it did and at the foot of its chat. Deleting for
- * good stands with the last two, once.
- */
-export type LifecyclePart = "checkIn" | "retire" | "restore";
-
-export function LifecycleSection({ snapshot, part }: { snapshot: Snapshot; part: LifecyclePart }) {
+export function LifecycleSection({ snapshot }: { snapshot: Snapshot }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const heading = useId();
@@ -180,8 +172,11 @@ export function LifecycleSection({ snapshot, part }: { snapshot: Snapshot; part:
   const opener = useRef<HTMLElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const settle = async (next: Snapshot | null) => {
-    if (next) heinzelIs(client, next);
-    await heinzelChanged(client, [sessionId]);
+    if (next) client.setQueryData(["heinzel", "session", sessionId], next);
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] }),
+      client.invalidateQueries({ queryKey: ["heinzel", "sessions"] }),
+    ]);
     status.current?.focus();
   };
   const run = async (call: () => Promise<Snapshot>, after?: () => void) => {
@@ -223,28 +218,27 @@ export function LifecycleSection({ snapshot, part }: { snapshot: Snapshot; part:
     opener.current = event.currentTarget;
     setDialog(which);
   };
-  const [active, paused] = [schedule?.status === "active", schedule?.status === "paused"];
-  const line =
-    part === "restore"
-      ? t("page.lifecycle.retired", { name })
-      : part === "retire"
-        ? t("page.lifecycle.retire", { name })
-        : paused
-          ? t(uncertain ? "page.resumeUncertain" : "page.lifecycle.paused", { name })
-          : t("page.lifecycle.on", { name });
-  if (retired !== (part === "restore") || (part === "checkIn" && !active && !paused)) return null;
+  const line = retired
+    ? t("page.lifecycle.retired", { name })
+    : uncertain && schedule?.status === "paused"
+      ? t("page.resumeUncertain")
+      : schedule?.status === "active"
+        ? t("page.lifecycle.on")
+        : schedule?.status === "paused"
+          ? pausedHere
+            ? t("page.pausedNow", { name })
+            : t("page.lifecycle.paused")
+          : t("page.lifecycle.noSchedule", { name });
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-2">
       <h2 id={heading} className="sr-only">
-        {t(part === "checkIn" ? "page.lifecycle.checkIn" : part === "retire" ? "page.lifecycle" : "page.restore", {
-          name,
-        })}
+        {t("page.lifecycle")}
       </h2>
       <p ref={status} tabIndex={-1} role="status" className="text-sm outline-none">
         {line}
       </p>
       <div className="flex flex-wrap gap-2">
-        {part === "checkIn" && active && schedule && (
+        {!retired && schedule?.status === "active" && (
           <Button
             type="button"
             variant="outline"
@@ -256,36 +250,27 @@ export function LifecycleSection({ snapshot, part }: { snapshot: Snapshot; part:
             {t("page.pause")}
           </Button>
         )}
-        {part === "checkIn" && paused && !uncertain && (
+        {!retired && !uncertain && schedule?.status === "paused" && (
           <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={open("resume")}>
             {pausedHere ? <Undo2 aria-hidden /> : <Play aria-hidden />}
             {pausedHere ? t("page.undo") : t("page.resume")}
           </Button>
         )}
-        {part === "restore" && (
+        {retired ? (
           <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={open("restore")}>
             <ArchiveRestore aria-hidden />
             {t("page.restore", { name })}
           </Button>
-        )}
-        {part === "retire" && (
+        ) : (
           <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={open("retire")}>
             <Archive aria-hidden />
             {t("page.retire", { name })}
           </Button>
         )}
-        {part !== "checkIn" && (
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11 text-bad"
-            disabled={busy}
-            onClick={open("delete")}
-          >
-            <Trash2 aria-hidden />
-            {t("gone.open", { name })}
-          </Button>
-        )}
+        <Button type="button" variant="outline" className="min-h-11 text-bad" disabled={busy} onClick={open("delete")}>
+          <Trash2 aria-hidden />
+          {t("gone.open", { name })}
+        </Button>
       </div>
       {failed && !dialog && (
         <p role="alert" className="text-sm">

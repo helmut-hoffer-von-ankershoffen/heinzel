@@ -27,10 +27,10 @@ browser, the native Mac app, release acceptance) and its limits.
 - Jobs with signing or publishing secrets (`publish.yml`, `release-ios.yml`) run there only for a push or an owner
   dispatch on `main` or a `v*` tag of this repository, never for a pull request. The secrets stay in protected
   environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
-- A run uses at most six Mac jobs: `macOS tests` (integration sessions 1, 3, 5 and 7, `macos_specific`; a pull request's
-  selected tests), `macOS unit and integration tests` (a quarter of the unit tests, integration sessions 2, 4 and 6) and `macOS
-  unit tests` (the other three quarters), both only when the whole Mac suite runs, `macOS web end-to-end` (`web-1`, `web-3`,
-  `web-5`, `web-6`, `web-8`), `macOS supervised and web end-to-end` (`supervised`, `web-2`, `web-4`, `web-7`, `web-9`) and `macOS apps and CLI end-to-end`
+- A run uses at most six Mac jobs: `macOS tests` (integration sessions 1 and 3, `macos_specific`; a pull request's
+  selected tests), `macOS unit and integration tests` (half of the unit tests, integration sessions 2 and 4) and `macOS
+  unit tests` (the other half), both only when the whole Mac suite runs, `macOS web end-to-end` (`web-1`, `web-3`,
+  `web-5`, `web-6`), `macOS supervised and web end-to-end` (`supervised`, `web-2`, `web-4`) and `macOS apps and CLI end-to-end`
   (`cli`, Notifier, Apple build). A job's `if` is the union of its parts, each step tests its own part, and a failed
   part does not stop the next. The matrices `setup`, `test`, `e2e` and `electron` are Linux only.
 - The `macos_specific` tests are unit and integration tests too, so when the whole Mac suite runs its sessions run them,
@@ -85,14 +85,14 @@ browser, the native Mac app, release acceptance) and its limits.
 - Required to merge: `CI OK` from GitHub Actions and `SonarCloud Code Analysis` from the Sonar integration.
 - An ordinary full pull request run counts by its latest attempt, up to the third: every job passed in it or is kept from
   the attempt it passed in, `CI OK` ran last, and the coverage comes from the executions that count.
-- `ci.yml` tests on Linux in twelve `Test` jobs side by side: six unit lanes (`unit-1` to `unit-6`) and six integration
-  lanes (`integration-1` to `integration-6`, `make test-parallel TEST_LEVELS=integration-1`), cut by each file's measured
+- `ci.yml` tests on Linux in eight `Test` jobs side by side: three unit lanes (`unit-1` to `unit-3`) and five integration
+  lanes (`integration-1` to `integration-5`, `make test-parallel TEST_LEVELS=integration-1`), cut by each file's measured
   cost (`lane_costs.toml` of the level), each one session of at most 7 minutes. A lane that fails, is cancelled or hits
   its limit makes `CI OK` red. A lane near 7 minutes needs cheaper tests or new costs, not a higher limit.
 - `ci.yml`: two `Web component tests` jobs (`make test-web WEB_PART=1/2`) run the web app's Vitest suite, each file in
   one of them, in every full run in which `Lint, contracts and types` runs.
-- `ci.yml`: four `Coverage tests` jobs (`make test-cover`) measure a full run; the `Coverage` job combines them
-  (`make coverage-combine`), fails unless all four passed and alone judges 90 percent. `Coverage floor`
+- `ci.yml`: three `Coverage tests` jobs (`make test-cover`) measure a full run; the `Coverage` job combines them
+  (`make coverage-combine`), fails unless all three passed and alone judges 90 percent. `Coverage floor`
   (`scripts/coverage_floor.py`) judges the total this run measured at its own merge commit; `TOOL ERROR` means the
   judge broke. There is no `merge-gate` workflow and no separate `merge-gate` or `coverage-floor` check. Forks are
   read-only.

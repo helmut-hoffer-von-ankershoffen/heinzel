@@ -1,7 +1,6 @@
 // The question about what a Heinzel's jobs may use in a day (ADR 0203): more, no limit, or going on today. It lowers its
 // limit when its person says so; everything else waits for this press, for a page it read could have said it.
 import { t } from "@/i18n";
-import { money } from "@/lib/cost";
 import { dollars } from "./DayLimit";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import type { DayAsk as Asked, HeinzelJobs } from "./types";
@@ -28,7 +27,7 @@ export function DayAsk({ day, limit, ...question }: QuestionProps & { day: Asked
       no={t("jobs.other.no")}
     >
       {more && <p>{t("jobs.day.more", { more, now })}</p>}
-      {limit.until !== null && <p>{t("jobs.day.paused", { used: money(limit.used_usd) })}</p>}
+      {limit.until !== null && <p>{t("jobs.day.paused", { used: dollars(limit.used_usd) })}</p>}
       <p>{today(day, limit)}</p>
       <p className="text-muted-foreground">{t("jobs.day.means")}</p>
     </QuestionCard>

@@ -21,12 +21,12 @@ from heinzel import Calendar, Event, HeinzelError, Module, NotSupportedError, Wi
 from heinzel.kernel import CapabilityView
 from heinzel.modules.org._agenda import (
     CALENDAR,
-    SINGLE_SOURCE,
     Bindings,
     CalendarWeekEvent,
     Chosen,
     effective_selection,
     local_now,
+    single_source_note,
     week_sources,
 )
 from heinzel.modules.org._models import OrgSettings
@@ -122,7 +122,7 @@ def read_coming(calendar: Calendar, bindings: Bindings, now: datetime, days: int
         today=_today(lines, since, whole=not warnings) if read else "",
         warnings=warnings,
         problem="None of your calendars could be read." if asked and len(warnings) == len(asked) else None,
-        sources_note=None if sources is not None else SINGLE_SOURCE,
+        sources_note=None if sources is not None else single_source_note(adapter),
         calendars=[_line(each.title) for each in asked],
         switched_off=len(sources or []) - len(asked),
         left_out=left_out,
@@ -256,11 +256,6 @@ class Calendars(BaseModel):
     switched_off: list[str] = Field(
         default_factory=list[str], description="The calendars you have switched off; they are not read."
     )
-    sources_note: str | None = Field(
-        default=None,
-        description="That only the main calendar is read, because the connector can't list them, and that an update "
-        "may help; none when it lists them.",
-    )
     problem: str | None = Field(default=None, description="Why their names are not known; none when they are.")
 
 
@@ -270,16 +265,13 @@ def read_calendars(calendar: Calendar, bindings: Bindings, choice: Chosen) -> Ca
     if adapter is None or problem is not None:
         return Calendars(problem=f"No calendar can be read. {bindings.fix(CALENDAR.capability)}")
     try:
-        source_reader = cast("CalendarSources", calendar)
-        sources = source_reader.calendars() if callable(getattr(source_reader, "calendars", None)) else None
+        sources = cast("CalendarSources", calendar).calendars()
     except NotSupportedError:
-        sources = None
+        return Calendars(provider=adapter, problem=single_source_note(adapter))
     except HeinzelError as exc:
         return Calendars(provider=adapter, problem=str(exc))
     except Exception as exc:  # noqa: BLE001 - a broken connector is a sentence in the answer, as in the agenda
         return Calendars(provider=adapter, problem=f"Reading your calendars failed: {type(exc).__name__}")
-    if sources is None:
-        return Calendars(provider=adapter, sources_note=SINGLE_SOURCE)
     off = set(effective_selection(adapter, None, choice).excluded)
     named = sorted(sources, key=lambda each: not each.primary)
     return Calendars(
@@ -293,7 +285,7 @@ def render_calendars(result: Calendars) -> "RenderableType":
     """The names, one to a line."""
     from rich.text import Text  # noqa: PLC0415 - CLI presentation is loaded only when rendered
 
-    said = [*filter(None, (result.problem, result.sources_note)), *(f"  {name}" for name in result.read)]
+    said = [*([result.problem] if result.problem else []), *(f"  {name}" for name in result.read)]
     if result.switched_off:
         said += ["Switched off:", *(f"  {name}" for name in result.switched_off)]
     return Text("\n".join(said) or "This connector has no calendar.")

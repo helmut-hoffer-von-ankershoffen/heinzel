@@ -8,18 +8,15 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._data_journal",
 ]
 
-from collections.abc import Iterable, Sequence
-from itertools import takewhile
+from collections.abc import Iterable
 from typing import Final
 
 from heinzel import SessionEvent
-from heinzel.modules.heinzel._came_through import heard_from_elsewhere, is_from_elsewhere
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
-from heinzel.modules.heinzel._data_journal import READ, STRANGER, place_in
+from heinzel.modules.heinzel._data_journal import READ, STRANGER
 from heinzel.modules.heinzel._job_models import Heard, HeinzelAsk
 
 _HEARD: Final = "heard"
@@ -46,23 +43,6 @@ def only_choices(ask: HeinzelAsk) -> bool:
     return itself is not None and itself.look is not None and (itself.name, itself.role) == (None, None)
 
 
-def written_elsewhere(events: Iterable[SessionEvent], ask_id: str) -> bool:
-    """Whether the question `ask_id` was asked on what its person wrote at another computer, or with it in the talk."""
-    before = list(takewhile(lambda event: event.key != ask_id, events))
-    now = next((event.key for event in reversed(before) if event.kind == "interactive.started"), None)
-    return heard_from_elsewhere(before, now)
-
-
-def _what(event: SessionEvent) -> str | None:
-    """What a record says was read or heard; None for one that says nothing of its own.
-
-    What a connector answered is marked as a server's words beside it; one without a name was only heard of.
-    """
-    if event.kind == READ and event.data.get("kind") == "place":
-        return None if place_in(event) else _HEARD
-    return str(event.data.get("kind" if event.kind == READ else "where")) if event.kind in {READ, STRANGER} else None
-
-
 def heard_before(events: Iterable[SessionEvent], ask_id: str) -> list[Heard] | None:
     """Where the words read before the question `ask_id` came from, in their order; None when hz can't name them all.
 
@@ -73,8 +53,8 @@ def heard_before(events: Iterable[SessionEvent], ask_id: str) -> list[Heard] | N
     for event in events:
         if event.key == ask_id:
             break
-        if (what := _what(event)) is not None and not is_from_elsewhere(event):
-            marks.append((event.kind, what, event.turn))
+        if event.kind in {READ, STRANGER}:
+            marks.append((event.kind, str(event.data.get("kind" if event.kind == READ else "where")), event.turn))
     else:
         return None  # the question is not in this journal
     for number, (kind, what, turn) in enumerate(marks):
@@ -93,19 +73,8 @@ def heard_before(events: Iterable[SessionEvent], ask_id: str) -> list[Heard] | N
     return found or None
 
 
-def _heard_any(events: Iterable[SessionEvent], ask_id: str) -> bool:
-    """Whether anything at all was read before it, also what hz can't name."""
-    before = takewhile(lambda event: event.key != ask_id, events)
-    return any(event.kind in {READ, STRANGER} and not is_from_elsewhere(event) for event in before)
-
-
-def with_what_was_heard(ask: HeinzelAsk, events: Sequence[SessionEvent]) -> HeinzelAsk:
+def with_what_was_heard(ask: HeinzelAsk, events: Iterable[SessionEvent]) -> HeinzelAsk:
     """The question as its card shows it: what hz says of the words that were read before it."""
     if not ask.after_reading:
         return ask
-    if only_choices(ask):
-        return ask.model_copy(update={"heard": []})
-    heard = heard_before(events, ask.ask_id)
-    if written_elsewhere(events, ask.ask_id) and (heard or not _heard_any(events, ask.ask_id)):
-        heard = [*(heard or []), "elsewhere"]
-    return ask.model_copy(update={"heard": heard})
+    return ask.model_copy(update={"heard": [] if only_choices(ask) else heard_before(events, ask.ask_id)})

@@ -1,8 +1,6 @@
 // A second card comes, or moves up, under a finger that is about to press or has just pressed: no press on that place
 // goes to a card its person has not read. The real chat with made-up answers on a phone, with taps, in Chromium and
-// WebKit. And a card that has just come is pressed with a real mouse: its press counts, or its button shows that it
-// takes none yet. Usage: node e2e/cards-second.mjs chromium|webkit [unsteady] (without the app's guard, to see what it
-// holds); HZ_CARDS_PICTURES: a folder for pictures of the button that rests, on a phone and a desk.
+// WebKit. Usage: node e2e/cards-second.mjs chromium|webkit [unsteady] (without the app's guard, to see what it holds).
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright-core";
 import { journeyServer } from "./vite-server.mjs";
@@ -70,12 +68,9 @@ await server.listen();
 const root = server.resolvedUrls.local[0].replace(/\/$/, "");
 const browser = await { chromium, webkit }[engine].launch({ headless: true });
 const errors = [];
-const pictures = process.env.HZ_CARDS_PICTURES;
-const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
-const DESK = { viewport: { width: 1280, height: 900 } };
 
-async function opened(size = PHONE) {
-  const context = await browser.newContext(size);
+async function opened() {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(String(error)));
   const { now, answers } = hz();
@@ -135,56 +130,10 @@ for (const [name, actions] of [
   walked.again = [...now.approved];
   await context.close();
 }
-// A card comes, is in view with the frame it is drawn in, and is pressed a tenth of a second later.
-for (const [name, size] of Object.entries({ phone: PHONE, desk: DESK })) {
-  const { page, context, now } = await opened(size);
-  now.actions = [];
-  await page.evaluate(() => window.reread());
-  const yes = page.getByRole("button", { name: /^(Do it|Put it)/ }).first();
-  await yes.waitFor({ state: "detached" });
-  await page.waitForTimeout(300);
-  now.actions = [DENTIST];
-  const came = page.evaluate(
-    () =>
-      new Promise((done) => {
-        const look = () => {
-          const card = document.querySelector("[data-asks-you]");
-          if (!card) return requestAnimationFrame(look);
-          const button = [...card.querySelectorAll("button")].find((one) => /^(Do|Put) it/.test(one.textContent));
-          const { bottom } = button.getBoundingClientRect();
-          done({ inView: bottom <= innerHeight, rests: getComputedStyle(button).opacity });
-        };
-        look();
-      }),
-  );
-  await page.evaluate(() => window.reread());
-  walked[`${name} comes`] = await came;
-  await page.waitForTimeout(100);
-  const box = await yes.boundingBox();
-  const place = [box.x + box.width / 2, box.y + box.height / 2];
-  const looks = () => yes.evaluate((button) => Number(getComputedStyle(button).opacity));
-  const [before, opacity] = [now.approved.length, await looks()];
-  if (pictures) await page.screenshot({ path: `${pictures}/${engine}-${name}-rests.png` });
-  await page.mouse.click(...place);
-  await page.waitForTimeout(100);
-  const sent = now.approved.length > before;
-  if (!unsteady) assert.ok(sent || opacity < 1, `${name}: a press was lost on a button that looked ready`);
-  await page.waitForTimeout(700);
-  if (!sent) {
-    assert.equal(await looks(), 1, `${name}: it is ready now, and looks so`);
-    if (pictures) await page.screenshot({ path: `${pictures}/${engine}-${name}-ready.png` });
-    await page.mouse.click(...place);
-    await page.waitForTimeout(300);
-  }
-  walked[name] = [...now.approved];
-  assert.deepEqual(now.approved, ["a1"], `${name}: the press counts`);
-  await context.close();
-}
 await browser.close();
 await server.close();
 console.log(JSON.stringify(walked));
-for (const name of ["phone comes", "desk comes"]) assert.ok(walked[name].inView, `${name}: in view at once`);
-for (const [name, approved] of Object.entries(walked).filter(([, one]) => Array.isArray(one)))
+for (const [name, approved] of Object.entries(walked))
   assert.ok(!approved.includes("a2"), `${name}: a press went to the card that came: ${approved}`);
 assert.deepEqual(walked.again, ["a1"], "the first press counts");
 assert.deepEqual(errors, []);

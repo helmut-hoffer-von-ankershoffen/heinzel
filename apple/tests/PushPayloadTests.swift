@@ -158,16 +158,6 @@ struct PushPayloadTests {
         precondition(notice(sent, actions: "decide").category == PushCategory.decide, "no digest, no grant")
     }
 
-    static func testOnlyANoticeSomebodyAskedASoundForMakesOne() {
-        // The relay's push has no sound, so the extension hands on none: what is sealed decides (ADR 0043).
-        precondition(notice(#","sound":true"#, actions: "reply").content(workspace: "w").sound == .default)
-        for silent in ["", #","sound":false"#] {
-            precondition(notice(silent, actions: "reply").content(workspace: "w").sound == nil, silent)
-        }
-        precondition(notice("", actions: "reply").content(workspace: "w", sound: .default).sound == .default)
-        precondition(notice(#","sound":true"#, actions: "reply").userInfo(workspace: "w")["sound"] == nil)
-    }
-
     static func testResponsesActOnlyAsAllowed() {
         let info = ["grant": grant, "digest": digest]
         func step(_ action: String, _ info: [String: String], text: String? = nil, unlocked: Bool = true) -> PushStep {
@@ -327,7 +317,6 @@ struct PushPayloadTests {
     static func main() async {
         await testHzIsToldOfASignOutAlsoLater()
         testTheGrantChoosesTheCategory()
-        testOnlyANoticeSomebodyAskedASoundForMakesOne()
         testResponsesActOnlyAsAllowed()
         await testAReplyIsRetriedWithTheSameIdAndSucceedsOnlyWhenHzSaysSo()
         await testADecisionIsNeverShownAsDoneUnlessHzSaysSo()

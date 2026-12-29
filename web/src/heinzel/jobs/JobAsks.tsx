@@ -1,35 +1,24 @@
 // The open questions of one Heinzel, wherever they stand: the chat, its page, Today. A press sends the digest of the
-// text on the screen and nothing else. What came of it hz keeps (`CardResults`): in the chat it stands under the answer
-// that asked, and here only where there is no such answer.
-import { useQuery } from "@tanstack/react-query";
+// text on the screen and nothing else; after a yes the card says what came of it, after a no it is gone.
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { SchemaSessionList, SchemaSessionSnapshot } from "@/api/client";
-import { sessionsOptions } from "@/api/queries";
-import { useThere } from "@/api/there";
+import { ApiError } from "@/api/client";
 import { useSteadyCards } from "@/chat/firstClick";
-import { sessionOptions } from "@/chat/sessionQuery";
 import type { HeinzelLook } from "@/components/heinzel";
-import { standsOpen, useNow } from "@/heinzel/news";
-import { othersIn } from "@/heinzel/newsParts";
+import { appearanceLook } from "@/heinzel/look";
 import { HearsAsk } from "@/heinzel/outside/HearsAsk";
 import { WakeAsk } from "@/heinzel/own/WakeAsk";
-import { reasonOf } from "@/heinzel/press";
 import { SkillAsk } from "@/heinzel/skills/SkillAsk";
 import { t } from "@/i18n";
 import { useFollows } from "@/lib/useFollows";
-import { ProfileAsk } from "@/profile/ProfileAsk";
 import { AccessAsk } from "./AccessAsk";
 import { AskBoundary, Unreadable } from "./AskBoundary";
-import { CardResult, useCardsDone } from "./CardResults";
 import { DayAsk } from "./DayAsk";
-import { AsksYou } from "./Folder";
 import { JobAsk, RoleAsk } from "./JobAsk";
-import { keepPress, lostPress } from "./lostPress";
-import { NewHeinzelCard } from "./NewHeinzelCard";
-import { OtherAsk } from "./OtherAsk";
+import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
+import { ChangedOther, OtherAsk } from "./OtherAsk";
 import { useAnswerAsk, useHeinzelJobs } from "./queries";
 import { TalkAsk } from "./TalkAsk";
-import type { HeinzelAsk, HeinzelJobs } from "./types";
+import type { Answered, HeinzelAsk, HeinzelJobs, NewHeinzel } from "./types";
 
 /** One place on the screen for one matter: a newer question about access, its own words, the same job, or the same job of
  * another Heinzel takes the older one's place, and says so. New words and a pause of that job are two matters. */
@@ -52,17 +41,49 @@ const place = (ask: HeinzelAsk) =>
                   ? `skill ${ask.skill.name}`
                   : ask.hears
                     ? `hears ${ask.hears.agent}`
-                    : ask.profile
-                      ? "profile"
-                      : ask.ask_id;
+                    : ask.ask_id;
 
-type Refused = { ask_id: string; place: string; digest: string; reason: string };
+/** What is said after a yes, where the card does not say it itself. */
+const doneWith = (ask: HeinzelAsk) =>
+  ask.job
+    ? "jobs.other.done"
+    : ask.role
+      ? "role.done"
+      : ask.day
+        ? "jobs.day.done"
+        : ask.talk
+          ? "jobs.talk.done"
+          : ask.wake
+            ? "own.ask.done"
+            : ask.skill
+              ? "skills.ask.done"
+              : ask.hears
+                ? "outside.done"
+                : "jobs.may.done";
+
+/** hz's own sentence; for anything that is not hz's answer, words that fit every failure. */
+export const reasonOf = (error: unknown): string =>
+  error instanceof ApiError && !/^HTTP \d+$/.test(error.message)
+    ? `${error.message.replace(/[.!]?$/, "")}.`
+    : t("jobs.noAnswer");
+
+type Said = {
+  yes: boolean;
+  heinzel: NewHeinzel | null;
+  done: ReturnType<typeof doneWith>;
+  created: string | null;
+  changed: Answered["changed"];
+  /** The face of the other Heinzel the question was about. */
+  face: HeinzelLook | undefined;
+  several: boolean;
+};
+type Refused = { place: string; digest: string; reason: string };
 
 type AsksProps = {
   sessionId: string;
   name: string;
   look: HeinzelLook;
-  /** The newest message of the chat, and nothing outside a chat: it may have brought a new question. */
+  /** Whatever may have brought a new question, such as the newest message of the chat: read again when it changes. */
   refresh?: string;
   /** Only the questions about this: its page shows each beside what it changes. */
   about?: "access" | "jobs";
@@ -78,103 +99,43 @@ export const JobAsks = (props: AsksProps) => (
   </AskBoundary>
 );
 
-/** What came of the cards that were pressed here. In the chat it stands under the answer that asked, once that is there. */
-function usePressedHere(sessionId: string, inChat: boolean, pressed: readonly string[]) {
-  const { data: answered } = useQuery({
-    ...sessionOptions(sessionId), // the last to ask says how it is kept: also that an older read is not taken
-    enabled: false,
-    select: ({ messages }: SchemaSessionSnapshot) =>
-      (messages ?? []).flatMap(({ role, turn_id }) => (role === "assistant" && turn_id ? [turn_id] : [])),
-  });
-  return useCardsDone(sessionId).filter(
-    ({ kind, ask_id, turn_id }) =>
-      kind === "card" && pressed.includes(ask_id) && !(inChat && turn_id && answered?.includes(turn_id)),
-  );
-}
-
-/** A question or a result about another Heinzel is about how that one is now: read again once that one has changed. */
-function useFollowsOthers(sessionId: string, jobs: HeinzelJobs | undefined, reread: () => unknown) {
-  const others = othersIn(jobs);
-  const { data: now } = useQuery({
-    ...sessionsOptions,
-    enabled: false,
-    select: ({ sessions }: SchemaSessionList) =>
-      JSON.stringify(
-        (sessions ?? [])
-          .filter(({ session_id }) => session_id !== sessionId && others.includes(session_id))
-          .map(({ session_id, last_seq }) => [session_id, last_seq])
-          .toSorted(),
-      ),
-  });
-  const before = useRef(now);
-  useEffect(() => {
-    if (before.current !== undefined && now !== before.current) void reread();
-    before.current = now;
-  }, [now, reread]);
-}
-
-function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
+function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
   const query = useHeinzelJobs(sessionId);
   const answer = useAnswerAsk(sessionId);
-  const elsewhere = useThere(sessionId)?.workspace;
   const box = useRef<HTMLElement>(null);
-  const [pressed, setPressed] = useState<readonly string[]>([]);
+  const [said, setSaid] = useState<Said | null>(null);
   const [refused, setRefused] = useState<Refused | null>(null);
-  const [lost, setLost] = useState(() => lostPress(sessionId));
   const { refetch } = query;
   const asked = useRef(refresh);
   useEffect(() => {
     if (asked.current !== refresh) {
       void refetch();
-      // Under a later answer it would read as said of that one.
-      setPressed([]);
-      setRefused(null);
+      // Said after a yes or a no, and only there: under a later answer it would read as said of that one.
+      setSaid((now) => (now && !now.changed && !now.created ? null : now));
     }
     asked.current = refresh;
   }, [refresh, refetch]);
-  useFollowsOthers(sessionId, query.data, refetch);
-  useNow(sessionId, {}); // hears the news that a card is answered in another window
-  const results = useCardsDone(sessionId);
-  const done = usePressedHere(sessionId, refresh !== undefined, pressed);
   const jobs: HeinzelJobs | undefined = query.data;
   // What this app can't tell is said beside the jobs, not left out.
   const kind = (ask: HeinzelAsk) => (ask.access ? "access" : "jobs");
-  const open = (jobs?.asks ?? []).filter(
-    (ask) => ask.state === "open" && (!about || kind(ask) === about) && standsOpen(sessionId, ask.ask_id),
-  );
+  const open = (jobs?.asks ?? []).filter((ask) => ask.state === "open" && (!about || kind(ask) === about));
   const steady = useSteadyCards(open.map(place));
-  /** The pressed card, whose button had the keyboard. */
-  const leaves = useRef<string | null>(null);
-  useEffect(() => {
-    const id = leaves.current;
-    if (!id || answer.isPending || open.some((ask) => ask.ask_id === id)) return;
-    leaves.current = null;
-    // It is gone, and what came of it stands: the keyboard stays where it was, or goes there.
-    requestAnimationFrame(() => {
-      if (document.activeElement && document.activeElement !== document.body) return; // the person went on already
-      (box.current ?? document.querySelector<HTMLElement>(`[data-came-of="${id}"]`))?.focus();
-    });
-  });
-  // While it is read again these words stay: gone for a moment, they would move the cards under a finger.
-  if (query.errorUpdateCount > 0 && !jobs) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
-  // Only the answer of the press was lost: what came of the card stands, so nothing was refused.
-  const counted = results.some(({ ask_id }) => ask_id === refused?.ask_id);
-  const gone = refused && !counted && !open.some((ask) => place(ask) === refused.place);
-  if (!jobs || (open.length === 0 && done.length === 0 && !gone)) return null;
+  if (query.isError && !jobs) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
+  const gone = refused && !open.some((ask) => place(ask) === refused.place);
+  if (!jobs || (open.length === 0 && !said && !gone)) return null;
   const press = (ask: HeinzelAsk, yes: boolean, digest: string) => {
     if (answer.isPending) return;
     setRefused(null);
-    setLost(null);
-    keepPress(sessionId, ask.ask_id);
-    leaves.current = ask.ask_id;
-    setPressed((before) => [...before, ask.ask_id]);
     answer.mutate(
       { ask_id: ask.ask_id, digest, yes },
       {
-        onError: (error) => {
-          leaves.current = null;
-          setRefused({ ask_id: ask.ask_id, place: place(ask), digest, reason: reasonOf(error) });
+        onSuccess: ({ created = null, changed = null }) => {
+          const face = ask.look ? appearanceLook(ask.look) : undefined;
+          const several = ask.other?.several ?? false;
+          setSaid({ yes, heinzel: ask.heinzel, done: doneWith(ask), created, changed, face, several });
+          box.current?.focus(); // the pressed card goes away: the keyboard stays where it was
         },
+        onError: (error) => setRefused({ place: place(ask), digest, reason: reasonOf(error) }),
       },
     );
   };
@@ -186,19 +147,21 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
       className="flex flex-col gap-2 text-sm outline-none"
     >
       {gone && <p role="alert">{t("jobs.ask.closed")}</p>}
-      {done.map((one) => (
-        <CardResult key={one.ask_id} chat={sessionId} of={one} />
-      ))}
+      {said?.changed && <ChangedOther changed={said.changed} look={said.face} several={said.several} />}
+      {said && !said.changed && !(said.yes && said.heinzel) && (
+        <p role="status" className="text-muted-foreground">
+          {said.yes ? t(said.done, { name }) : t(said.heinzel ? "jobs.new.no" : "jobs.done.no")}
+        </p>
+      )}
+      {said?.heinzel && said.created && <CreatedHeinzel sessionId={said.created} heinzel={said.heinzel} />}
       {open.length > 0 && (
         <ol className="flex flex-col gap-2" {...steady}>
           {open.map((ask) => {
             const last = refused?.place === place(ask) ? refused : null;
-            const unheard = lost === ask.ask_id && !answer.isPending ? t("card.lost") : null;
             const card = {
               // A refused text is not sent again before hz has said what stands now.
               busy: answer.isPending || (last !== null && query.isFetching),
-              problem: last && last.digest === ask.digest ? last.reason : unheard,
-              place: elsewhere,
+              problem: last && last.digest === ask.digest ? last.reason : null,
             };
             return (
               <Waiting key={place(ask)}>
@@ -213,8 +176,7 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
                     ask.talk ||
                     ask.wake ||
                     ask.hears ||
-                    ask.skill ||
-                    ask.profile
+                    ask.skill
                   ) && <Unreadable name={name} />}
                   {ask.wake && (
                     <WakeAsk
@@ -245,9 +207,7 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
                       unable={ask.problem}
                       afterReading={ask.after_reading}
                       heard={ask.heard}
-                      guessed={ask.guessed}
                       wantedBy={ask.wanted_by}
-                      servers={ask.servers}
                       onAnswer={(yes) => press(ask, yes, ask.digest)}
                     />
                   )}
@@ -256,7 +216,6 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
                       {...card}
                       ask={ask}
                       access={ask.access}
-                      jobs={jobs.jobs.map(({ job }) => job.title)}
                       home={jobs.home}
                       sources={jobs.sources}
                       name={name}
@@ -295,16 +254,6 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
                       onAnswer={(yes, digest) => press(ask, yes, digest)}
                     />
                   )}
-                  {ask.profile && (
-                    <ProfileAsk
-                      {...card}
-                      ask={ask}
-                      profile={ask.profile}
-                      name={name}
-                      look={look}
-                      onAnswer={(yes, digest) => press(ask, yes, digest)}
-                    />
-                  )}
                   {ask.other && (
                     <OtherAsk
                       {...card}
@@ -335,10 +284,6 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
                       onAnswer={(yes, digest) => press(ask, yes, digest)}
                     />
                   )}
-                  <AsksYou
-                    ask={ask}
-                    pressed={answer.isPending && answer.variables.yes && answer.variables.ask_id === ask.ask_id}
-                  />
                 </AskBoundary>
               </Waiting>
             );

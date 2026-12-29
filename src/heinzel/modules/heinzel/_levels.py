@@ -206,7 +206,7 @@ def _exact(provider: str, offers: list[ModelOffer], exact: str, granted: frozens
             grant covers it.
     """
     offer = next((o for o in offers if o.id == exact), None)
-    way_out = "pick another or clear the exact model inside the Heinzel, under Customize"
+    way_out = "pick another or clear the exact model on the Heinzel's page"
     if not offers:
         why = f"the AI provider {provider} lists no models, so hz can't hold it to one"
     elif offer is None:

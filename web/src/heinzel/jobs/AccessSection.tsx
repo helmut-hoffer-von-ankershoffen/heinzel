@@ -5,11 +5,11 @@ import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { ChatData } from "@/heinzel/page/ChatData";
 import { KeptWords } from "@/heinzel/page/KeptWords";
-import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { useOpenChat } from "@/lib/chatIntent";
 import { accessWords, holds, nameOf, reading } from "./access";
 import { accessIcon, ConnectButton, SourceNote, sourceOf } from "./Facts";
+import { reasonOf } from "./JobAsks";
 import { PlaceRows } from "./PlaceRows";
 import { useAskAccess, useHeinzelJobs, useTakeBack } from "./queries";
 import { type Access, DATA_KINDS, type DataKind, type HeinzelJobs, type May } from "./types";
@@ -93,9 +93,6 @@ function JobAccess({ sessionId, name, jobs, retired }: AccessProps & { jobs: Hei
       {failed && <p role="alert">{reasonOf(failed)}</p>}
       {!retired && !inFolder && <PlaceRows access={access} busy={busy} ask={askFor} />}
       {!retired && inFolder && <p className="text-muted-foreground">{t("jobs.may.folderOnly")}</p>}
-      {!retired && !inFolder && jobs.folders && (
-        <p className="text-muted-foreground">{t("jobs.may.folderAsk", { name })}</p>
-      )}
       {!retired && !inFolder && missing.length > 0 && (
         <p className="text-muted-foreground">
           {t("jobs.may.notYet", { name, kinds: together(missing.map((data) => t(`jobs.may.kind.${data}`))) })}
@@ -114,8 +111,8 @@ export function AccessSection({ bare = false, ...props }: AccessProps & { bare?:
   const jobs = useHeinzelJobs(sessionId).data;
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-4">
-      <h2 id={heading} className={bare ? "text-sm font-medium" : "text-base font-semibold"}>
-        {t("jobs.may.title", { name })}
+      <h2 id={heading} className={bare ? "sr-only" : "text-base font-semibold"}>
+        {t("jobs.may.title")}
       </h2>
       {jobs && <JobAccess {...props} jobs={jobs} />}
       <ChatData sessionId={sessionId} name={name} />

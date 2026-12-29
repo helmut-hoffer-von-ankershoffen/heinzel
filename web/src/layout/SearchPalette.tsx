@@ -48,7 +48,7 @@ function useEntries(): Entry[] {
       if (section.to) entries.push({ label: t(section.label), hint: "", to: section.to });
       for (const item of section.items) entries.push({ label: t(item.label), hint: t(section.label), to: item.to });
     }
-    entries.push({ key: t("mine.words"), label: t("nav.profile"), hint: "", to: "/profile" });
+    entries.push({ label: t("nav.profile"), hint: "", to: "/profile" });
     for (const contract of contracts.data?.heinzelmaennchen ?? []) {
       const qualified = `${contract.namespace}:${contract.name}`;
       entries.push({ label: contract.title ?? contract.name, hint: qualified, to: contractPath(qualified) });

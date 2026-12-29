@@ -5,7 +5,6 @@ implementation: partial
 decision-makers: owner (behaviour), architect (shape)
 amends: 0194
 amends-0194: beside its jobs a Heinzel keeps a schedule of its own, with its own words for each time; it writes it in a chat and in a run nobody watches, up to a number of times a day
-amended-by: 0258
 related: 0169, 0180, 0193, 0198, 0203
 ---
 
@@ -133,8 +132,6 @@ Chosen option: **entries that belong to the Heinzel, with one tool and fixed lim
   stops it at the limit of the day.
 - Bad, because a run that nobody watches writes something that acts later. Points 3, 4 and 8 hold it: it reaches and
   tells no more than before.
-- An entry may come “with a sound” (`with_sound`, ADR 0043). Only its person asks for it: never a run, and once the
-  words of somebody else are in the turn only their own message or the card. They take it back at the entry.
 - Not yet: a look by a program of the person, and questions into a table.
 
 ### Confirmation

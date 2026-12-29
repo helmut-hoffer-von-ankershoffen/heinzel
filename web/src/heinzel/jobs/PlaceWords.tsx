@@ -4,8 +4,8 @@
 import { useMutation } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { Button } from "@/components/ui/button";
-import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
+import { reasonOf } from "./JobAsks";
 import { type MayTools, placeWords, whyAgain, wordOf } from "./places";
 import { seen } from "./words";
 

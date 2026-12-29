@@ -41,18 +41,16 @@ class DreamNights(BaseModel):
     nights: list[DreamNight] = Field(description="The newest first.")
 
 
-def _when(crud: SessionCrud, session: str) -> "OwnWhen | None":
+def _when(crud: SessionCrud, session: str) -> "OwnWhen":
     from heinzel.modules.heinzel._dream import when_it_dreams  # noqa: PLC0415 - the service asks for it each minute
-    from heinzel.modules.heinzel._dream_rest import switched_on  # noqa: PLC0415 - as above
 
-    return when_it_dreams(crud, session) if switched_on() else None
+    return when_it_dreams(crud, session)
 
 
 def _waits(crud: SessionCrud, session: str, now: dt.datetime) -> bool:
     from heinzel.modules.heinzel._dream import somebody_writes  # noqa: PLC0415 - only a night that is due asks
-    from heinzel.modules.heinzel._dream_rest import bad_moment  # noqa: PLC0415 - as above
 
-    return bad_moment() or somebody_writes(crud, session, now)
+    return somebody_writes(crud, session, now)
 
 
 def _run(wake: "StandingWake") -> JsonValue:
@@ -62,10 +60,7 @@ def _run(wake: "StandingWake") -> JsonValue:
 
 
 def register_dreaming() -> None:
-    """Let every Heinzel dream once a night; it stands in its own schedule, where its person pauses it.
-
-    `heinzel.dreaming` switches it off for all of them: then it stands in no schedule.
-    """
+    """Let every Heinzel dream once a night; it stands in its own schedule, where its person pauses it."""
     from heinzel.modules.heinzel._dream_day import LATE  # noqa: PLC0415 - its one number
 
     register_standing_entry(

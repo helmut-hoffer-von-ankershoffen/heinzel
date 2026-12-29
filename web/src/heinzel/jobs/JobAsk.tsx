@@ -1,53 +1,25 @@
 // The questions about a Heinzel's own words (ADR 0194, 0198), which it asks once it has read what a stranger may have
 // written: what would be new, beside what stands today, word for word and never folded, because the yes covers all of it.
 import { useId } from "react";
-import { AskedRule } from "@/heinzel/rule/ShowRule";
 import { SkillNeeds } from "@/heinzel/skills/SkillNeeds";
 import { t } from "@/i18n";
-import { WhoseClock } from "@/place/WhoseClock";
-import { JobCosts } from "./JobCosts";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
-import { setupWords } from "./SetupLines";
 import { type Piece, sideBySide } from "./sideBySide";
 import type { HeinzelJob } from "./types";
-import { jobWhen } from "./when";
-import { lines, seen, withVersion } from "./words";
-
-/** A model or an effort by name, as somebody chose it: "Opus 5.6 · High". `over`: a choice of before, which has run. */
-export const chosenWords = (on: HeinzelJob["runs_on"] | undefined, over = false): string | null => {
-  if (!on) return null;
-  const title = on.title || on.model;
-  const model = title && !over ? withVersion(on.model ?? "", title) : title;
-  return [model, on.effort && t(`jobs.effort.${on.effort}`)].filter(Boolean).join(" · ");
-};
-
-/** The same with the Heinzel's reason, where it judged that itself (ADR 0256). */
-const chosenAndWhy = (on: HeinzelJob["runs_on"], over: boolean): string | null => {
-  const words = chosenWords(on, over);
-  return words && on?.why ? `${words}: ${seen(on.why)}` : words;
-};
+import { whenWords } from "./when";
+import { lines, seen } from "./words";
 
 /** Each part of a job in words, in the order a person asks for them. */
 const PARTS: readonly {
-  part: "task" | "when" | "title" | "tell" | "with_sound" | "thinking" | "skill" | "setup" | "today";
-  /** `over`: as it was until now. */
-  words: (job: HeinzelJob, over?: boolean) => string;
+  part: "task" | "when" | "title" | "tell" | "thinking" | "skill" | "today";
+  words: (job: HeinzelJob) => string;
 }[] = [
   { part: "task", words: ({ task }) => lines(task) },
-  { part: "when", words: (job) => jobWhen(job) },
+  { part: "when", words: ({ when }) => whenWords(when) },
   { part: "title", words: ({ title }) => seen(title) },
   { part: "tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
-  {
-    part: "with_sound",
-    words: ({ with_sound: on }) => t(on ? "jobs.other.with_sound.yes" : "jobs.other.with_sound.no"),
-  },
-  {
-    part: "thinking",
-    words: ({ thinking, runs_on }, over = false) =>
-      chosenAndWhy(runs_on, over) ?? t(`jobs.field.thinking.${thinking ?? "auto"}`),
-  },
+  { part: "thinking", words: ({ thinking }) => t(`jobs.field.thinking.${thinking ?? "auto"}`) },
   { part: "skill", words: ({ skill }) => (skill ? seen(skill) : t("jobs.field.skill.none")) },
-  { part: "setup", words: ({ setup }) => setupWords(setup) || t("jobs.setup.none") },
   { part: "today", words: ({ today }) => t(today ? "jobs.other.today.yes" : "jobs.other.today.no") },
 ];
 
@@ -68,18 +40,7 @@ const Marked = ({ pieces, as: Mark }: { pieces: readonly Piece[]; as: "ins" | "d
   );
 
 /** One thing as it is or would be, and below it as it was. */
-export function Part({
-  label,
-  now,
-  before,
-  chosen = false,
-}: {
-  label: string;
-  now: string;
-  before: string | null;
-  /** What was before is a choice, and something else may do the work by now. */
-  chosen?: boolean;
-}) {
+export function Part({ label, now, before }: { label: string; now: string; before: string | null }) {
   const id = useId();
   const both = before === null ? null : sideBySide(before, now);
   // Where nothing fell out, the text above holds all of the old one: saying so is shorter than the text once more.
@@ -95,8 +56,7 @@ export function Part({
       {onlyMore && <p className="text-muted-foreground">{t("jobs.other.onlyMore")}</p>}
       {before !== null && !onlyMore && (
         <p className="whitespace-pre-wrap border-l-2 border-border pl-3 text-muted-foreground [overflow-wrap:anywhere]">
-          {t(chosen ? "jobs.other.chosenBefore" : "jobs.other.before")}{" "}
-          {both ? <Marked pieces={both.was} as="del" /> : before}
+          {t("jobs.other.before")} {both ? <Marked pieces={both.was} as="del" /> : before}
         </p>
       )}
     </section>
@@ -107,10 +67,7 @@ export function Part({
 export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null }) {
   const changed = was ? PARTS.filter(({ words }) => words(job) !== words(was)) : [];
   // With nothing to compare with, the whole job stands there.
-  const whole = PARTS.filter(
-    ({ part }) =>
-      ((part !== "skill" && part !== "with_sound") || job[part]) && (part !== "setup" || setupWords(job.setup)),
-  );
+  const whole = PARTS.filter(({ part }) => part !== "skill" || job.skill);
   const shown = changed.length > 0 ? changed : whole;
   return (
     <>
@@ -119,16 +76,9 @@ export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null
           key={part}
           label={t(`jobs.other.${part}`)}
           now={words(job)}
-          before={was && changed.length > 0 ? words(was, true) : null}
-          chosen={part === "thinking" && !!was?.runs_on}
+          before={was && changed.length > 0 ? words(was) : null}
         />
       ))}
-      {shown.some(({ part }) => part === "when") && (
-        <>
-          <AskedRule rule={job.when.rule} />
-          <WhoseClock />
-        </>
-      )}
       <SkillNeeds skill={job.skill} />
       {changed.length > 0 && changed.length < PARTS.length && (
         <p className="text-muted-foreground">{t("jobs.other.rest")}</p>
@@ -147,7 +97,6 @@ export function JobAsk({ job, ...question }: QuestionProps & { job: HeinzelJob }
       no={t("jobs.other.no")}
     >
       <JobParts job={job} was={was} />
-      <JobCosts sessionId={question.ask.session_id} job={job} was={was} />
     </QuestionCard>
   );
 }

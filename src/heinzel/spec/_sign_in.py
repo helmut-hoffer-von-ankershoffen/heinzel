@@ -12,11 +12,11 @@ a process that held the published module serves that resident namespace.
 
 import re
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Literal, Protocol, Self, runtime_checkable
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from heinzel.spec._basic_lets import Let
 from heinzel.spec._capability_types import MODES, Mode
@@ -244,104 +244,6 @@ class SignInProvider(Protocol):
 
     def sign_out(self) -> str:
         """Remove the tool's sign-in through its own command; what happened, in plain words."""
-        ...
-
-
-class SignInAccount(BaseModel):
-    """One of the accounts a connector reads, as the person knows it."""
-
-    name: str = Field(description="What the person calls it, e.g. `Family`.")
-    account: str = Field(default="", description="Who it is, as the vendor names them; empty if unsaid.")
-    signed_in: bool | None = Field(default=None, description="Whether there is a sign-in; none if nothing says.")
-    first: bool = Field(default=False, description="Whether it is the connector's own, which can't be removed.")
-
-    @field_validator("name", "account")
-    @classmethod
-    def _clean(cls, value: str) -> str:
-        return _plain(value)
-
-
-@runtime_checkable
-class SeveralAccounts(Protocol):
-    """What the sign-in provider of a connector that reads several accounts at once has besides (ADR 0136).
-
-    Optional: a provider without it has its one account, as before. hz asks nothing here of the vendor.
-    """
-
-    def accounts(self) -> list[SignInAccount]:
-        """The connector's own account first, then those the person added, from local evidence."""
-        ...
-
-    def for_account(self, name: str) -> SignInProvider:
-        """The sign-in of the account the person calls `name`; of a new one if there is none.
-
-        A new account is there only once its sign-in succeeded. Its `status` lists every grant this account can have,
-        and no other is offered. Its `sign_out` removes it, except the connector's own, which it signs out.
-        """
-        ...
-
-    def rename_account(self, name: str, to: str) -> None:
-        """Call the account `name` `to`; a `HeinzelError` if there is none, or another is called so."""
-        ...
-
-
-class SignInField(BaseModel):
-    """One thing the person gives to sign in that the vendor's page does not ask for, such as an app password."""
-
-    id: str = Field(description="Its name, lowercase words joined by dashes, e.g. `app-password`.")
-    title: str = Field(description="What it is, for people, e.g. `App password`.")
-    hint: str = Field(default="", description="What to type, or where to get it, in a sentence; empty if plain.")
-    url: str = Field(default="", description="The vendor's https page where it is made; empty if there is none.")
-    file: bool = Field(default=False, description="Whether it is a small text file to choose, given as what it says.")
-    secret: bool = Field(default=False, description="Whether nobody may see it: it is hidden and never given back.")
-    optional: bool = Field(default=False, description="Whether it may stay empty.")
-    value: str = Field(default="", description="What is kept now, to change it; always empty for a secret.")
-
-    @field_validator("id")
-    @classmethod
-    def _name(cls, value: str) -> str:
-        if not NAME_PATTERN.fullmatch(value):
-            msg = f"Field {value!r} must be lowercase words joined by dashes, such as app-password"
-            raise ValueError(msg)
-        return value
-
-    @field_validator("title", "hint", "value")
-    @classmethod
-    def _clean(cls, value: str) -> str:
-        return _plain(value)
-
-    @field_validator("url")
-    @classmethod
-    def _page(cls, value: str) -> str:
-        value = value.strip()
-        return _https_page(value) if value else ""
-
-    @model_validator(mode="after")
-    def _hidden(self) -> Self:
-        if self.secret and self.value:
-            msg = f"Field {self.id!r} is secret, so it says only what to type, never what is kept"
-            raise ValueError(msg)
-        return self
-
-
-@runtime_checkable
-class SignInForm(Protocol):
-    """What a sign-in provider has that needs something from the person besides the vendor's page (ADR 0136).
-
-    Optional. Where a field is required, giving them is the whole sign-in, such as an address and an app password, and
-    `sign_in` only says where to type them. Where all are optional, the vendor's page follows: `sign_in_with` keeps
-    what it needs first, such as a key of the account's own. hz passes the values on once and keeps none of them.
-    """
-
-    def fields(self) -> list[SignInField]:
-        """What the person gives, in order."""
-        ...
-
-    def sign_in_with(self, values: Mapping[str, SecretStr]) -> SignInOutcome:
-        """Try `values`, by field, at the vendor; keep them only when it accepts them, a secret as a credential.
-
-        What stayed empty is left out. The message of a refusal says what to do, never what was typed.
-        """
         ...
 
 

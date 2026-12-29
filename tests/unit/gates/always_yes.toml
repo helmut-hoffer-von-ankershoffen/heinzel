@@ -80,18 +80,6 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 test = "unit/modules/autonomous_schedule_test.py::test_separate_consent_daemon_occurrence_dedup_and_pause"
 fails = "Failed: DID NOT RAISE HeinzelError"
 
-["src/heinzel/modules/heinzel/_between_chats.py:Chats._may"]
-test = "unit/modules/heinzel_between_chats_test.py::test_switched_off_there_the_next_request_is_refused_and_an_open_one_no_longer_stands"
-fails = "KeyError: 'code'"
-
-["src/heinzel/modules/heinzel/_between_chats.py:_may_say"]
-test = "unit/modules/heinzel_between_chats_test.py::test_a_word_about_signing_in_or_another_place_is_none_that_birch_can_say"
-fails = "KeyError: 'code'"
-
-["src/heinzel/modules/heinzel/_between_reach.py:refusal"]
-test = "unit/modules/heinzel_between_chats_test.py::test_nothing_slips_through_beside_an_allowed_name"
-fails = "AssertionError: assert None is not None"
-
 ["src/heinzel/modules/heinzel/_claude_verifier.py:ClaudeVerifier.verify"]
 test = "unit/modules/user_chat_test.py::test_the_turn_verifier_binds_the_observed_release"
 fails = "AssertionError: assert not True"
@@ -171,10 +159,6 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 ["src/heinzel/modules/system/lifecycle/_store.py:_verify_remaining_tree"]
 test = "integration/lifecycle_store_test.py::test_cleanup_refuses_unowned_or_changed_inventory_before_erasing_any_tree"
 fails = "Failed: DID NOT RAISE HeinzelError"
-
-["src/heinzel/modules/system/place/_answer.py:may_be_asked"]
-test = "unit/modules/system_place_online_test.py::test_an_address_or_what_is_no_name_never_goes_out"
-fails = "AssertionError: assert not True"
 
 ["src/heinzel/modules/system/plugin/_service.py:PluginService._verify_added"]
 test = "unit/modules/plugin_service_test.py::test_a_same_version_foreign_source_cannot_satisfy_a_pypi_add"

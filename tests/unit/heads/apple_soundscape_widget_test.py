@@ -147,7 +147,5 @@ def test_the_sound_sheet_marks_the_selected_track() -> None:
     assert ".accessibilityAddTraits(track.id == playback.selectedID ? .isSelected : [])" in picker
 
 
-def test_the_widgets_count_one_heinzel_in_the_singular() -> None:
-    """The words themselves are checked by `apple-widget-roster.swift`; here: no card counts on its own."""
-    assert SOURCE.count("ActivityWidgetData.waitingSummary(") == 2, "the list's headline and the Lock Screen"
-    assert "wait for you" not in SOURCE.replace("Nobody waits for you", "")
+def test_the_activity_widget_counts_one_heinzel_in_the_singular() -> None:
+    assert "Label(ActivityWidgetData.attentionSummary(snapshot.waiting)" in SOURCE

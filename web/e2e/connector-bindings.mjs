@@ -1,6 +1,6 @@
 // Settings → Connectors: bind every connector capability to one plugin's adapters, then switch mail, calendar,
 // documents and tracker to another plugin's and back; after each round a reload shows exactly what was saved.
-// Documents and mail take several connectors at once (ADR 0161): a switch per adapter, saved as a list.
+// Documents takes several connectors at once (ADR 0161): a switch per adapter, saved as a list.
 // The server refuses restarts (as `make web-dev` does), so each "Restart now" saves and says to restart.
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright-core";
@@ -22,11 +22,10 @@ const TITLES = {
   directory: "Directory",
 };
 const choice = (capability) => page.getByRole("combobox", { name: TITLES[capability], exact: true });
-const SEVERAL = ["documents", "mail"];
-/** What Settings calls the adapters of those; for documents one plugin brings two. */
-const NAMES = { bridge: "Bridge", "bridge-docs": "Bridge Docs", "bridge-wiki": "Bridge Wiki", other: "Other" };
-// The switches themselves, inside the row that is labelled the same.
-const switches = (capability) => page.locator(`fieldset[aria-label="${TITLES[capability]}"]`);
+/** What Settings calls the adapters of documents, where one plugin brings two and another one. */
+const NAMES = { "bridge-docs": "Bridge Docs", "bridge-wiki": "Bridge Wiki", other: "Other" };
+// The switches themselves, inside the row that is labelled Documents too.
+const documents = () => page.locator('fieldset[aria-label="Documents"]');
 
 async function openConnectors() {
   const connectors = new URL(url); // keeps the session token in the fragment
@@ -38,13 +37,13 @@ async function openConnectors() {
   const response = await page.goto(connectors.href);
   assert.ok(response, "Opening Connectors must load a fresh document, not navigate within the old page.");
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-  await switches("mail").waitFor({ timeout: 15000 });
+  await choice("mail").waitFor({ timeout: 15000 });
   await page.getByText("Loading choices…").first().waitFor({ state: "detached", timeout: 15000 });
 }
 
 /** Read the checked switches and their labels from the same render, in display order. */
-async function switchedOn(capability) {
-  return switches(capability).evaluate((row) =>
+async function documentsOn() {
+  return documents().evaluate((row) =>
     Array.from(row.querySelectorAll('input[type="checkbox"]:checked'), (box) =>
       (box.labels?.[0]?.textContent ?? "").trim(),
     ),
@@ -54,14 +53,13 @@ async function switchedOn(capability) {
 async function bind(capability, adapter) {
   const title = TITLES[capability];
   let row;
-  if (SEVERAL.includes(capability)) {
-    const several = switches(capability);
+  if (capability === "documents") {
     // Switch the wanted one on first, then the others off, so it is never none in between.
-    await several.getByRole("checkbox", { name: NAMES[adapter], exact: true }).check();
-    for (const other of await switchedOn(capability))
-      if (other !== NAMES[adapter]) await several.getByRole("checkbox", { name: other, exact: true }).uncheck();
-    assert.deepEqual(await switchedOn(capability), [NAMES[adapter]]);
-    row = page.locator("li").filter({ has: several });
+    await documents().getByRole("checkbox", { name: NAMES[adapter], exact: true }).check();
+    for (const other of await documentsOn())
+      if (other !== NAMES[adapter]) await documents().getByRole("checkbox", { name: other, exact: true }).uncheck();
+    assert.deepEqual(await documentsOn(), [NAMES[adapter]]);
+    row = page.locator("li").filter({ has: documents() });
   } else {
     await choice(capability).selectOption(adapter);
     // Staged, it shows as chosen until applied.
@@ -84,7 +82,7 @@ async function bind(capability, adapter) {
 async function expectBound(expected) {
   await openConnectors();
   for (const [capability, adapter] of Object.entries(expected))
-    if (SEVERAL.includes(capability)) assert.deepEqual(await switchedOn(capability), [NAMES[adapter]], capability);
+    if (capability === "documents") assert.deepEqual(await documentsOn(), [NAMES[adapter]], capability);
     else assert.equal(await choice(capability).inputValue(), adapter, capability);
 }
 
@@ -119,7 +117,7 @@ try {
   for (const [capability, adapter] of Object.entries(back)) await bind(capability, adapter);
   const final = { ...bridge, ...switched, ...back };
   await expectBound(final);
-  console.log(JSON.stringify({ ...final, documents: [final.documents], mail: [final.mail] }));
+  console.log(JSON.stringify({ ...final, documents: [final.documents] }));
 } catch (error) {
   if (shots) await page.screenshot({ path: `${shots}/connectors-${engine}-failed.png`, fullPage: true });
   throw error;

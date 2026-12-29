@@ -116,7 +116,7 @@ def _last_events(history: Path) -> Mapping[str, tuple[PluginEvent | None, Plugin
     if not history.is_file():
         return {}
     found: dict[str, tuple[PluginEvent | None, PluginEvent]] = {}
-    for text in filter(str.strip, history.read_text(encoding="utf-8").split("\n")):
+    for text in filter(str.strip, history.read_text(encoding="utf-8").splitlines()):
         event = PluginEvent.model_validate_json(text)
         if not event.distribution:
             continue

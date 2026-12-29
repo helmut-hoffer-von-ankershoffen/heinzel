@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { momentWords } from "@/heinzel/jobs/when";
 import { seen } from "@/heinzel/jobs/words";
 import { appearanceLook } from "@/heinzel/look";
-import { useNow } from "@/heinzel/news";
 import { t } from "@/i18n";
 import { viewportBounds } from "@/lib/viewport";
 import { type AlertView, type Answer, useAlerts, useAnswerAlerts, useEndAlertRight } from "./queries";
@@ -168,7 +167,6 @@ function Screen({ up }: { up: AlertView[] }) {
     navigate(alert.route);
   };
   const [first] = up;
-  const { name, look } = useNow(first?.session_id, { name: first?.name, look: first?.appearance });
   if (!first) return null;
   const alone = up.length === 1;
   return createPortal(
@@ -197,13 +195,11 @@ function Screen({ up }: { up: AlertView[] }) {
       >
         <div className="flex flex-col items-center gap-2 text-center">
           <HeinzelAvatar
-            {...appearanceLook(look)}
+            {...appearanceLook(first.appearance)}
             className={alone ? "h-36 w-auto shrink-0" : "h-20 w-auto shrink-0"}
           />
           <h2 id={title} className="text-ui font-medium">
-            {alone
-              ? t("alerts.label", { name: name ?? first.name })
-              : t("alerts.several", { count: String(up.length) })}
+            {alone ? t("alerts.label", { name: first.name }) : t("alerts.several", { count: String(up.length) })}
           </h2>
         </div>
         <ul className="-mx-1 flex min-h-0 flex-col divide-y divide-border overflow-y-auto px-1">

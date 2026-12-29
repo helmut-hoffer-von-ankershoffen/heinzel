@@ -125,10 +125,8 @@ describe("working location", () => {
     show(FIXTURE);
     await user.click(screen.getByRole("button", { name: "Set your working location for Thu 19 Nov" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
-    const sent = () =>
-      calls.filter((call) => new URL(call.url).pathname === "/api/stream/org/calendar-working-location");
-    await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(await sent()[0]?.json()).toEqual({ day: "2026-11-19", type: "home", label: null });
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    expect(await calls[0]?.json()).toEqual({ day: "2026-11-19", type: "home", label: null });
   });
 });
 

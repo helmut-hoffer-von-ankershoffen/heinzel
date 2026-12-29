@@ -71,7 +71,7 @@ export function MissionSection({ snapshot }: { snapshot: Snapshot }) {
       ) : (
         <p className="text-sm text-muted-foreground">{t("page.missionNone", { name: snapshot.name })}</p>
       )}
-      <div className="grid gap-3 @lg:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         <Group icon={CircleCheck} title={t("page.alone")} items={alone} />
         <Group icon={CircleHelp} title={t("page.asks")} items={[t("page.asks.others"), t("page.asks.schedule")]} />
         <Group icon={CircleX} title={t("page.never")} items={never} />

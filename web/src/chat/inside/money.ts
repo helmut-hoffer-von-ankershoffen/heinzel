@@ -1,8 +1,13 @@
-// Who pays for a chat, and the limits and times beside it. An amount is said by one function, `cents`.
+// Small money as people say it: "4 cents", "$1.30".
 import type { SchemaSessionMessage } from "@/api/schema";
 import { t } from "@/i18n";
 
-export { cents } from "@/lib/cost";
+export function cents(usd: number): string {
+  if (usd < 0.005) return t("inside.money.little");
+  if (usd >= 0.995) return `$${usd.toFixed(2)}`;
+  const count = Math.round(usd * 100);
+  return count === 1 ? t("inside.money.cent") : t("inside.money.cents", { count });
+}
 
 /** Who pays for its answers: a subscription, or the person by use. Before the first answer nobody knows. */
 export type Pays = "subscription" | "use" | null;

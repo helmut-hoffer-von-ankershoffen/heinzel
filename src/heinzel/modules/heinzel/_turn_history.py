@@ -13,8 +13,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_done",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._turn_talk",
     "heinzel.modules.heinzel._turn_words",
-    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._unanswered",
 ]
 
@@ -38,8 +38,8 @@ from heinzel.modules.heinzel._summed_ahead import THEIR_FILES, in_use
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_done import names_of
 from heinzel.modules.heinzel._turn_stop import STOP
+from heinzel.modules.heinzel._turn_talk import moment_said
 from heinzel.modules.heinzel._turn_words import plain, steps_of
-from heinzel.modules.heinzel._two_places import said_at
 from heinzel.modules.heinzel._unanswered import never_answered
 
 if TYPE_CHECKING:
@@ -145,7 +145,7 @@ def messages_before(events: list[SessionEvent], accepted: SessionEvent, owner: s
             if any(event.kind == "interactive.started" for event in of_it):
                 msg = "An earlier started turn has an uncertain outcome and must be inspected first"
             else:
-                msg = "An earlier message has no answer yet. Try it again or leave it, and this one goes on"
+                msg = "An earlier accepted message must finish or be resolved first"
             raise HeinzelError(msg)
         ordered.extend((incoming, prior_reply))
     return ordered
@@ -401,7 +401,7 @@ def _entry(crud: "SessionCrud", session_id: str, record: RecordIndex, event: Ses
     role = (
         {"user": RUN_BEGAN, "assistant": RUN_WROTE}.get(item.role, item.role) if _of_a_run(event, record) else item.role
     )
-    said = {"at": said_at(item.at, event.data)} if event.kind == "message.accepted" else {}
+    said = {"at": moment_said(item.at)} if event.kind == "message.accepted" else {}
     given: dict[str, Any] = {"things": item.attachment_ids} if item.attachment_ids else {}
     if event.kind == "message.accepted":
         given |= kept_beside(crud, session_id, record.keyed(beside_key(event.key or "")), event.key)
@@ -409,11 +409,6 @@ def _entry(crud: "SessionCrud", session_id: str, record: RecordIndex, event: Ses
     if pointed := getattr(item, "pointed", None):
         given["pointed"] = as_told(pointed)
     return {"role": role, **said, "text": item.text, **given, **_how_it_ended(item, record)}
-
-
-def entry_of(crud: "SessionCrud", session: str, record: RecordIndex, event: SessionEvent) -> dict[str, Any] | None:
-    """One message as a later turn is told of it, for a person who reads that."""
-    return _entry(crud, session, record, event)
 
 
 def _of_a_run(event: SessionEvent, record: RecordIndex) -> bool:

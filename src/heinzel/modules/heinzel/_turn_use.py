@@ -8,7 +8,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._notice_identity",
-    "heinzel.modules.heinzel._rule_marks",
 ]
 
 import logging
@@ -24,7 +23,6 @@ from heinzel import UsageEntry
 from heinzel.kernel import UsageCause
 from heinzel.kernel._logging import log_event
 from heinzel.modules.heinzel._notice_identity import notice_helper
-from heinzel.modules.heinzel._rule_marks import is_ruled
 from heinzel.spec._agent_models import Billing
 from heinzel.spec._model import BaseModel
 
@@ -63,11 +61,7 @@ class TurnMeter:
     """Hears what each request was worth, for the day's limit of a Heinzel's jobs (ADR 0203)."""
     asked: str | None = None
     """The model that was chosen of a plugin's; the one that answers may call itself otherwise."""
-    gone: str | None = field(default=None, init=False)
-    """The model that was asked for, once the AI has answered that there is none (ADR 0256)."""
     entries: list[UsageEntry] = field(default_factory=list[UsageEntry], init=False)
-    own: list[UsageEntry] = field(default_factory=list[UsageEntry], init=False)
-    """Those of the answer itself. A search runs on a small model of its own, so only these say which model answers."""
     read: int = field(default=0, init=False)
     """How many tokens the AI had before it when it answered last, whatever its cache held of them."""
     searches_usd: float = field(default=0.0, init=False)
@@ -76,13 +70,11 @@ class TurnMeter:
     def record(self, entry: UsageEntry, *, beside: bool = False) -> None:
         """Keep one request; a ledger that fails is logged, never a failed answer.
 
-        `beside`: it was not for the answer itself, such as a search the AI made, so it says nothing about `read`
-        and `own`.
+        `beside`: it was not for the answer itself, such as a search the AI made, so it says nothing about `read`.
         """
         entry = self._ours(entry)
         self.entries.append(entry)
         if not beside:
-            self.own.append(entry)
             self.read = entry.input_tokens + entry.cache_read_tokens + entry.cache_write_tokens
         self._write(entry)
         if self.counted is not None:
@@ -140,7 +132,7 @@ class TurnMeter:
             return None
         return TurnUse(
             requests=len(self.entries),
-            model=max(self.own, key=lambda entry: entry.output_tokens).model if self.own else None,
+            model=max(self.entries, key=lambda entry: entry.output_tokens).model,
             input_tokens=sum(entry.input_tokens for entry in self.entries),
             cache_read_tokens=sum(entry.cache_read_tokens for entry in self.entries),
             cache_write_tokens=sum(entry.cache_write_tokens for entry in self.entries),
@@ -185,8 +177,7 @@ def meter_of(  # noqa: PLR0913, PLR0917 - whose turn it is, and where its reques
     if job is not None:
         from heinzel.modules.heinzel._job_limit import keep_use  # noqa: PLC0415 - only a run counts for the day
 
-        # No title says that it was a task on a trigger: an agent then hears of no such run (`_usage.for_an_agent`).
-        meter.job, meter.job_title = job.job_id, None if is_ruled(crud, session, job.run_id) else job.title
+        meter.job, meter.job_title = job.job_id, job.title
         meter.counted = partial(keep_use, crud, session, job.job_id, job.run_id)
         job.meters.append(meter)
     return meter

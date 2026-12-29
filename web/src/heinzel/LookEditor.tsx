@@ -140,9 +140,7 @@ function Choices({ part, look, onLook }: { part: PartId; look: Look; onLook: (lo
   );
   switch (part) {
     case "hat":
-      return look.age === "baby" ? (
-        <p className="flex min-h-11 items-center text-sm">{t("meet.babyHat")}</p>
-      ) : (
+      return (
         <div className="flex flex-col gap-3">
           {radios(
             HAT_KINDS,
@@ -155,8 +153,7 @@ function Choices({ part, look, onLook }: { part: PartId; look: Look; onLook: (lo
             label={partLabel(part)}
             palette={HATS}
             value={look.hat ?? null}
-            // Who wants a blue hat wants to see one: a colour puts the usual hat back on, as in the chat.
-            onChange={(hat) => onLook({ ...look, hat, hat_kind: look.hat_kind === "none" ? null : look.hat_kind })}
+            onChange={(hat) => onLook({ ...look, hat })}
           />
         </div>
       );
@@ -170,13 +167,7 @@ function Choices({ part, look, onLook }: { part: PartId; look: Look; onLook: (lo
             (hair_style) => onLook({ ...look, hair_style }),
             t("personal.hairStyle"),
           )}
-          {radios(
-            ["usual", ...HAIR_NAMES],
-            { ...HAIR_LABEL, usual: "personal.usual" },
-            look.hair ?? "usual",
-            (hair) => onLook({ ...look, hair: hair === "usual" ? null : hair }),
-            t("personal.hair"),
-          )}
+          {radios(HAIR_NAMES, HAIR_LABEL, look.hair ?? null, (hair) => onLook({ ...look, hair }), t("personal.hair"))}
         </div>
       );
     case "trousers":
@@ -217,16 +208,10 @@ function Choices({ part, look, onLook }: { part: PartId; look: Look; onLook: (lo
     case "build":
       return radios(BUILDS, BUILD_LABEL, look.build, (build) => onLook({ ...look, build }));
     case "beard":
-      // Both in one place, so the choices are as high for a baby and nothing below them moves.
-      return (
-        <div className="grid *:col-start-1 *:row-start-1">
-          {look.age === "baby" && (
-            <p className="flex min-h-11 items-center self-start text-sm">{t("meet.babyBeard")}</p>
-          )}
-          <div className={cn(look.age === "baby" && "invisible")}>
-            {radios(BEARDS, BEARD_LABEL, look.beard ?? bornBeard(look.age), (beard) => onLook({ ...look, beard }))}
-          </div>
-        </div>
+      return look.age === "baby" ? (
+        <p className="flex min-h-11 items-center text-sm">{t("meet.babyBeard")}</p>
+      ) : (
+        radios(BEARDS, BEARD_LABEL, look.beard ?? bornBeard(look.age), (beard) => onLook({ ...look, beard }))
       );
     case "accessories":
       return (
@@ -371,7 +356,7 @@ export function LookParts({
             variant="ghost"
             onClick={() => onPart(id)}
             className={cn(
-              "h-11 rounded-b-none border-b-2 border-transparent px-2 font-normal @lg:px-3",
+              "h-11 rounded-b-none border-b-2 border-transparent px-2 font-normal sm:px-3",
               part === id && "border-primary font-medium",
             )}
           >

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, it } from "vitest";
-import { NoNotes, Tags } from "./Notes";
+import { Tags } from "./Notes";
 import type { NoteList } from "./queries";
 
 function Chosen({ list }: { list: NoteList }) {
@@ -25,12 +25,4 @@ it("filters by one tag at a time, and by none again", async () => {
   expect(screen.getAllByRole("radio", { checked: true })).toEqual([screen.getByRole("radio", { name: "#home 1" })]);
   await user.click(any);
   expect(any).toBeChecked();
-});
-
-it("names the files that count as no notes, and says why", () => {
-  const { container, rerender } = render(<NoNotes list={{ unread: [], called_as_lists: [] } as unknown as NoteList} />);
-  expect(container).toBeEmptyDOMElement();
-  const list = { unread: [], called_as_lists: ["larch/log.md", "larch/Trips/index.md"] };
-  rerender(<NoNotes list={list as unknown as NoteList} />);
-  expect(screen.getByText(/Give them another name.*: larch\/log\.md, larch\/Trips\/index\.md$/)).toBeVisible();
 });

@@ -11,7 +11,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._make_words",
     "heinzel.modules.heinzel._thing_fence",
     "heinzel.modules.heinzel._thing_models",
-    "heinzel.modules.heinzel._two_places",
 ]
 
 import re
@@ -29,7 +28,6 @@ from heinzel.modules.heinzel import _make_sheet as sheets
 from heinzel.modules.heinzel._make_words import clean, parts_of
 from heinzel.modules.heinzel._thing_fence import pdf_page
 from heinzel.modules.heinzel._thing_models import LOOKS
-from heinzel.modules.heinzel._two_places import person_zone
 from heinzel.spec._model import BaseModel
 
 TEXTS: Final = frozenset({"txt", "md", "csv", "html", "svg"})
@@ -112,7 +110,7 @@ def make(ending: str, name: str, asked: FileAsk, content: str | None) -> Made:  
         if not asked.events:
             msg = "A calendar file is made of `events`: each with title, start and end, such as 2027-03-26T19:30"
             raise HeinzelError(msg)
-        raw, told = dates.calendar_file([dates.Event.model_validate(each) for each in asked.events], person_zone())
+        raw, told = dates.calendar_file([dates.Event.model_validate(each) for each in asked.events])
         return Made(raw, said={"dates": list(told)})
     if asked.chart is not None and ending in {"svg", "png"}:
         svg, gone, size = drawings.chart_svg(drawings.Chart.model_validate(asked.chart)), list[str](), (1200.0, 750.0)

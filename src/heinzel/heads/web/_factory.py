@@ -20,16 +20,12 @@ from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
 from heinzel.heads.web._auto_update import Activity, as_work, counts_as_work
 from heinzel.heads.web._between import add_between
-from heinzel.heads.web._between_chats import add_chat_door, add_chats_there
-from heinzel.heads.web._browser_bridge import BridgeSlots
+from heinzel.heads.web._browser_bridge import BridgeSlots  # noqa: TC001 - get_type_hints resolves the string annotation
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._from_elsewhere import checked_headers, goes_on, opens_a_heinzel
-from heinzel.heads.web._named_places import add_named_places
-from heinzel.heads.web._news_header import NewsHeader, news_root
 from heinzel.heads.web._packed import PackedFiles
 from heinzel.heads.web._pictures import Pictures
-from heinzel.heads.web._place import add_place
 from heinzel.heads.web._ranges import FILMS, film_response
 from heinzel.heads.web._removed import DeviceStreams
 from heinzel.heads.web._shutdown import Stopping
@@ -265,17 +261,6 @@ def add_views(app: FastAPI, kernel: HeadKernel) -> None:
         return Response(content, media_type=media, headers={"Cache-Control": web.IMMUTABLE_PRIVATE})
 
 
-def _add_places(endpoints: FastAPI, kernel: HeadKernel, bridge_token: object) -> None:
-    """The doors through which a device says where it is, and that it came to a named place or left it.
-
-    `bridge_token`: the secret the Mac app gave its attach also shows that it is the app that says where this Mac is.
-    """
-    given = bridge_token.cookies if isinstance(bridge_token, BridgeSlots) else None
-    secret = given.current if given is not None else lambda: None
-    add_place(endpoints, kernel, secret)
-    add_named_places(endpoints, kernel, secret)
-
-
 def build(  # noqa: PLR0913 - all but the kernel by keyword
     kernel: HeadKernel,
     *,
@@ -361,8 +346,6 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     )
     app.state.lifecycle = endpoints.state.lifecycle
     web.add_recent_clients(endpoints)
-    _add_places(endpoints, kernel, bridge_token)  # (ADR 0251)
-    endpoints.add_middleware(NewsHeader, root=news_root(kernel))  # how new each answer is (ADR 0255)
     endpoints.state.chatgpt_sign_in.add_callback(app)
     agents = mcp_tokens or web.tokens_for_user()
     web.add_widget(app, endpoints, paired, kernel, sessions, agents)
@@ -371,17 +354,15 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     web.add_attention(app, paired, kernel)
     web.add_share(kernel)
     web.add_widget_cards(app, endpoints, paired, kernel)
-    web.add_widget_push(endpoints, kernel)
     web.add_device_actions(app, lambda: kernel.resolve(Notifications) if kernel.provides(Notifications) else None)
     web.add_public_workspace_version(app, kernel)  # before the mount: release and channel, without the token
-    add_chat_door(app, endpoints, kernel, port)  # and a chat with a Heinzel here, once the person let it in (ADR 0243)
-    add_chats_there(endpoints, kernel)  # the chats of this person's other workspaces, behind the API's token
     add_between(app, kernel)  # what another workspace of the person may ask, each request signed (ADR 0219)
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
     kernel.bind(UpdaterLooks, UpdaterLooks(app.state.auto_update.plugin_looks))  # this server's own, asked directly
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)
-    # Behind the same middleware: Host, Origin and the token.
-    web.add_stream(endpoints, kernel, stopping, facts=app.state.auto_update.facts)
+    web.add_stream(
+        endpoints, kernel, stopping, facts=app.state.auto_update.facts
+    )  # behind the same middleware: Host, Origin and the token
     mcp = web.McpEndpoint(kernel, agents, stopping)
     web.add_routes(
         endpoints, kernel, agents, mcp, sessions.device_of

@@ -3,34 +3,23 @@
 // second one: the later changes are named, and what will stand then.
 import { Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
-import { useThere } from "@/api/there";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
-import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { type HeinzelChange, useUndoChange } from "./changes";
 import { Part } from "./JobAsk";
+import { reasonOf } from "./JobAsks";
 import { lines, seen } from "./words";
 
-export function UndoChange({
-  sessionId,
-  change,
-  onUndone,
-}: {
-  sessionId: string;
-  change: HeinzelChange;
-  /** Where the keyboard goes, for a place that says itself that it was taken back. */
-  onUndone?: () => void;
-}) {
+export function UndoChange({ sessionId, change }: { sessionId: string; change: HeinzelChange }) {
   const undo = useUndoChange(sessionId);
   const [asking, setAsking] = useState(false);
-  const place = useThere(sessionId)?.workspace;
   const back = useRef<HTMLElement>(null);
   const done = useRef<HTMLParagraphElement>(null);
   const press = () =>
     undo.mutate(change, {
       // The button goes away with the change: the keyboard stays where it was.
-      onSuccess: onUndone ?? (() => requestAnimationFrame(() => done.current?.focus())),
+      onSuccess: () => requestAnimationFrame(() => done.current?.focus()),
       onSettled: () => setAsking(false),
     });
   if (change.undone)
@@ -39,7 +28,6 @@ export function UndoChange({
         {t("changes.undone")}
       </p>
     );
-  if (place) return <p className="text-xs text-muted-foreground">{t("there.undo", { place })}</p>;
   if (!change.undo)
     return change.no_undo ? (
       <p className="text-xs text-muted-foreground">{t("changes.no", { reason: change.no_undo })}</p>

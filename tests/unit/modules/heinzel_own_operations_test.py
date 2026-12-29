@@ -68,7 +68,7 @@ def test_its_person_keeps_pauses_resumes_and_removes_an_entry(house, call):
 @pytest.mark.parametrize(
     ("arguments", "why"),
     [
-        ({}, "Say when: every_minutes, at, once or rule"),
+        ({}, "Say when: every_minutes, at or once"),
         ({"once": "2027-01-04T09:00", "every_minutes": 60}, "once is one moment alone"),
         ({"every_minutes": 5}, "288 times in one day"),
         ({"at": ["09:00"], "of_month": ["fifth fri"]}, "should match pattern"),

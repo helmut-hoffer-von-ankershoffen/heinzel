@@ -233,7 +233,6 @@ class Room:
     cut: bool = True
     """Whether a longer page is read up to there; else it is not read at all, and hz says that it is too large."""
     accept: str = _HEADERS["Accept"]
-    agent: str = _HEADERS["User-Agent"]
 
 
 _PAGE: Final = Room()
@@ -252,8 +251,6 @@ class Brought:
     body: bytes = field(default=b"", repr=False)
     elsewhere: str = ""
     """The address it leads to, where hz did not go on by itself."""
-    wait: float = 0.0
-    """For how many seconds the site asked hz to stay away; 0 when it did not say."""
 
 
 class _DownError(Exception):
@@ -268,13 +265,10 @@ class _DownError(Exception):
 class _ClosedError(Exception):
     """The page answers, but hz can't read it; the text says why, in hz's words."""
 
-    def __init__(self, why: str, *, wait: float = 0.0, answered: bool = True, said: bool = True) -> None:
-        """`wait`: how long the site wants to be left alone; `answered`: False if it may be another who answers here.
-
-        `said`: False where the site gave no time and `wait` is hz's own.
-        """
+    def __init__(self, why: str, *, wait: float = 0.0, answered: bool = True) -> None:
+        """`wait`: how long the site wants to be left alone; `answered`: False if it may be another who answers here."""
         super().__init__(why)
-        self.wait, self.answered, self.said = wait, answered, said
+        self.wait, self.answered = wait, answered
 
 
 class _InsideError(_ClosedError):
@@ -486,10 +480,8 @@ def bring(
                 if stays() and _page_text.host_of(there) != _page_text.host_of(here):
                     return Brought(here, "it leads to another site", elsewhere=there)
                 here = there
-    except _ClosedError as exc:
-        return Brought(here, str(exc), wait=exc.wait if exc.said else 0.0)
-    except (_UnknownError, _DownError) as exc:
-        return Brought(here, str(exc), wait=exc.wait if isinstance(exc, _DownError) else 0.0)
+    except (_ClosedError, _UnknownError, _DownError) as exc:
+        return Brought(here, str(exc))
     except ValueError:
         return Brought(here, "it leads to something that is no web page")
     return Brought(here, "it leads from one address to the next without an end")
@@ -538,9 +530,9 @@ def _refuse(status: int, headers: dict[str, str], *, sure: bool) -> None:
     if status >= _SERVER_ERROR:
         msg = f"the server answered with an error of its own ({status})"
         raise _DownError(msg, answered=sure, wait=min(wait, _COME_BACK))
-    said = wait > 0
-    wait = min(wait or _COME_BACK, LONGEST_WAIT) if status == _TOO_OFTEN else 0.0
-    raise _ClosedError(_CLOSED.get(status, f"it answered with {status}"), wait=wait, said=said)
+    if status == _TOO_OFTEN:
+        wait = min(wait or _COME_BACK, LONGEST_WAIT)
+    raise _ClosedError(_CLOSED.get(status, f"it answered with {status}"), wait=wait if status == _TOO_OFTEN else 0.0)
 
 
 def _wait_of(asked: str) -> float:
@@ -567,7 +559,7 @@ def _ask(address: str, net: Net, clock: _Clock, room: Room = _PAGE) -> tuple[int
     try:
         connection = _connected(parts.scheme, str(parts.hostname), parts.port, net, clock)
         try:
-            connection.request("GET", path, headers=_HEADERS | {"Accept": room.accept, "User-Agent": room.agent})
+            connection.request("GET", path, headers=_HEADERS | {"Accept": room.accept})
             response = connection.getresponse()
             headers = {name.lower(): value for name, value in response.getheaders()}
             body = _body(response, clock, room) if response.status == _OK else b""

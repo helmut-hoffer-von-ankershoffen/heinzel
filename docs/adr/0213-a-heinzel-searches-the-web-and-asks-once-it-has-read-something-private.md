@@ -4,7 +4,7 @@ date: 2026-12-25
 implementation: partial
 decision-makers: owner (behaviour), architect (shape)
 amends: 0194
-amended-by: 0226, 0241, 0257
+amended-by: 0226, 0241
 amends-0194: searching the web is a kind of access of its own, which goes with data, with pages and with a folder
 related: 0159, 0180, 0193
 ---

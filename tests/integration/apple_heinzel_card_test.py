@@ -22,7 +22,6 @@ MODEL = [
 VIEWS = [f"apple/Widgets/HeinzelCardView{name}.swift" for name in ("", "Parts", "Chart", "Page")]
 FLOW = [
     *(f"apple/Shared/HeinzelCard{name}.swift" for name in ("Store", "Client", "Press", "Picker")),
-    "apple/Shared/WidgetRenewal.swift",
     *(
         f"apple/Shared/{name}.swift"
         for name in (
@@ -104,12 +103,7 @@ def test_only_the_app_signs_a_press_and_the_widget_has_no_key() -> None:
     widget = plistlib.loads((ROOT / "apple/Widgets/iOS-Info.plist").read_bytes())
     assert "HeinzelPushKeychainGroup" not in widget
     client = (ROOT / "apple/Shared/HeinzelCardClient.swift").read_text(encoding="utf-8")
-    renewal = client.split("func renew(_ body: Data)", 1)[1].split("\n    }\n", 1)[0]
-    assert "request(WidgetRenewal.route)" in renewal
-    assert client.count("httpMethod") == renewal.count("httpMethod") == 1, "it reads, and renews itself; nothing else"
-    source = (ROOT / "apple/Shared/WidgetRenewal.swift").read_text(encoding="utf-8")
-    assert 'static let route = "widget-renew"' in source
-    assert "httpMethod" not in source
+    assert "httpMethod" not in client, "the widget's credential only reads"
     host = (ROOT / "apple/App/HeinzelCardHost.swift").read_text(encoding="utf-8")
     assert "DeviceActionSigner.ready(workspace: activation.endpoint)" in host
 
@@ -129,11 +123,3 @@ def test_ending_a_pairing_ends_the_kept_cards() -> None:
     ended = data.split("static func didInvalidate()", 1)[1].split("\n    }", 1)[0]
     assert "removeItem(at: cards)" in ended
     assert "reloadTimelines(ofKind: cardsKind)" in data
-
-
-def test_a_widget_takes_up_its_renewal_before_it_looks_for_a_credential() -> None:
-    """With an answer lost until the old one ran out there is none to find; the renewal alone brings the new one."""
-    picker = (ROOT / "apple/Shared/HeinzelCardPicker.swift").read_text(encoding="utf-8")
-    update = picker.split("static func update(", 1)[1].split("\n    }\n", 1)[0]
-    assert update.index("await WidgetRenewal.keepUp()") < update.index("return") < update.index("ask(")
-    assert update.index("await WidgetRenewal.keepUp()") < update.index("capture()")

@@ -2,9 +2,8 @@
 // heading and the frame are theirs.
 import { Plus, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { useUnsaved } from "@/chat/inside/unsaved";
 import { Button } from "@/components/ui/button";
-import { reasonOf } from "@/heinzel/press";
+import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { inOrder, type TodoItem, useTodo } from "./useTodo";
@@ -24,7 +23,6 @@ function standing({ state, why, waits_for, waits_on }: TodoItem): string {
 export function TodoList({ sessionId, name }: Readonly<{ sessionId: string; name: string }>) {
   const { items, missing, failed, change } = useTodo(sessionId);
   const [words, setWords] = useState("");
-  useUnsaved(words.trim() !== "");
   // What waited for the person stays at the top once it is ticked: no row moves away under a finger.
   const [stood, setStood] = useState<readonly string[]>([]);
   const field = useRef<HTMLInputElement>(null);

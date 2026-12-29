@@ -1,5 +1,4 @@
 import UserNotifications
-import WidgetKit
 
 /// Opens each push with this device's key and shows the notice (ADR 0176). The system shows the relay's placeholder
 /// until this replaces it; when a push can't be opened, the placeholder stays: never the ciphertext.
@@ -12,14 +11,7 @@ final class NotificationService: UNNotificationServiceExtension {
     ) {
         deliver = contentHandler
         fallback = request.content
-        let content = Self.content(for: request.content)
-        // What is worth a notice is news for the cards too: a Heinzel asks, or is done. They ask hz themselves.
-        if content !== request.content {
-            for kind in ["HeinzelActivity", "HeinzelPinned", "HeinzelRoster", "HeinzelMusicChat"] {
-                WidgetCenter.shared.reloadTimelines(ofKind: kind)
-            }
-        }
-        contentHandler(content)
+        contentHandler(Self.content(for: request.content))
         deliver = nil
     }
 

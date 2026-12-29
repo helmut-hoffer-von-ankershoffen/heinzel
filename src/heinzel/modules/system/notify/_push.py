@@ -113,8 +113,6 @@ class PushDevice(BaseModel):
     action_key: str | None = Field(default=None, pattern=ACTION_KEY)
     """The device's Ed25519 public key for signed background actions (ADR 0181); None: it has none."""
     action_scopes: list[ActionScope] = Field(default_factory=list[ActionScope], max_length=5)
-    places: bool | None = None
-    """Whether the key may tell of named places (ADR 0181); None: the app or its page is from before that question."""
     parent: str | None = Field(default=None, max_length=64)
     """The paired device (ADR 0046) that registered it: unpaired, its pushes and its action key end.
 
@@ -411,7 +409,6 @@ class Pusher:
         replaceable: Callable[[PushDevice], bool] = lambda _: False,
         *,
         relay: bool = True,
-        places: bool | None = None,
     ) -> PushDevice:
         """Register a device, or rotate its token: the same device keeps its route.
 
@@ -420,26 +417,31 @@ class Pusher:
 
         Each registration replaces the action key: one without it leaves the device without one. `parent` is the
         paired device that sends the registration, None for any other caller (ADR 0181), which leaves a parent that
-        still stands in place. A key another caller registered is replaced only when `replaceable` says its parent no
-        longer stands. `places`: whether the key may tell of named places.
+        still stands in place. A key another caller
+        registered is replaced only when `replaceable` says its parent no longer stands.
 
         Raises:
             HeinzelError: If the registration is malformed, would take another paired device's key, or the relay
                 refused it.
         """
         _check(values)
-        _check_action(action_key, [*action_scopes, *(["place"] if places else [])], parent)
+        _check_action(action_key, action_scopes, parent)
         if self._refused(values["device"]):
             raise HeinzelError(REMOVED)
-        held = next((d for d in self.devices() if d.device == values["device"]), None)
+        known = {d.device: d for d in self.devices()}
+        held = known.get(values["device"])
         if held is not None and held.action_key is not None and held.parent != parent and not replaceable(held):
             msg = "Another paired device holds this device's action key: register from that device, or unpair it first"
             raise HeinzelError(msg)
-        route = held.route if held is not None else b64(secrets.token_bytes(18))
+        route = known[values["device"]].route if values["device"] in known else b64(secrets.token_bytes(18))
         values = _keep_push(values, held)
         action: dict[str, object] = {}
         if action_key is not None:
-            action = {"action_key": action_key, "action_scopes": sorted(set(action_scopes)), "places": places}
+            action = {
+                "action_key": action_key,
+                "action_scopes": sorted(set(action_scopes)),
+                "action_used": None,
+            }
         try:
             device = PushDevice.model_validate(
                 {**values, **action, "parent": self._parent(parent, held), "route": route, "registered": now}
@@ -597,10 +599,10 @@ class Pusher:
         update: dict[str, object] = (
             {"action_used": used}
             if used is not None
-            else {"action_key": None, "action_scopes": [], "places": None, "action_used": None}
+            else {"action_key": None, "action_scopes": [], "action_used": None}
         )
         with self.ledger.locked() as state:
-            if device in self.devices_in(state):  # as read, not as text: an older hz wrote fewer fields
+            if state["devices"].get(device.device) == device.model_dump_json():
                 state["devices"][device.device] = device.model_copy(update=update).model_dump_json()
 
     @staticmethod

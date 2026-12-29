@@ -13,7 +13,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._commands",
-    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._thing_folder",
@@ -32,7 +31,6 @@ from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 from heinzel import CurrentUser, HeinzelError, Kernel, Module, SessionEvent
 from heinzel.modules.heinzel import _thing_fence as fence
 from heinzel.modules.heinzel._commands import Commands
-from heinzel.modules.heinzel._move_marks import moved_at
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId, SessionMessage
@@ -99,11 +97,6 @@ class _Of:
     @property
     def file(self) -> tuple[str, str]:
         return self.line.folder, self.line.path
-
-    @property
-    def entry(self) -> int:
-        """The number of its entry in the journal."""
-        return int(self.id.partition("-")[0])
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,20 +233,17 @@ class MadeThings(ThingJournal):
 class _States:
     """What became of every file of a talk."""
 
-    moved: int
-    """The entry it moved to this workspace with; a file of before is on another computer. 0: it never did."""
-
     versions: dict[tuple[str, str], list[Version]]
     """One for each line that left a file; the same content twice in a row has the same number."""
     undone: set[str]
 
 
 def _states(lines: dict[str, list[_Of]], events: Sequence[SessionEvent]) -> _States:
-    states = _States(moved_at(events), {}, set())
+    states = _States({}, set())
     every = {each.id: each for of in lines.values() for each in of}
     starts = dict[int, list[_Of]]()
     for each in every.values():
-        starts.setdefault(each.entry, []).append(each)
+        starts.setdefault(int(each.id.partition("-")[0]), []).append(each)
     now = dict[tuple[str, str], int]()
     """The number of the version a file is now."""
     for event in events:
@@ -292,8 +282,7 @@ def _shown(of: tuple[_Of, _Of], here: dict[str, Added], states: _States) -> Made
     first, last = of
     every = states.versions.get(last.file, [])
     mine = [each for each in every if int(each.id.partition("-")[0]) <= int(last.id.partition("-")[0])]
-    kept = [each for each in every if each.thing in here and int(each.id.partition("-")[0]) > states.moved]
-    newest = {each.number: each for each in kept} if mine and mine[-1] == every[-1] else {}
+    newest = {each.number: each for each in every if each.thing in here} if mine and mine[-1] == every[-1] else {}
     above, _, name = first.line.path.rpartition("/")
     top = Path(first.line.folder).name if first.line.folder else FILES
     young = datetime.now(UTC) - first.at < timedelta(days=KEPT_DAYS)
@@ -303,7 +292,7 @@ def _shown(of: tuple[_Of, _Of], here: dict[str, Added], states: _States) -> Made
         where=" / ".join([top, *filter(None, above.split("/"))]),
         what="made" if first.line.what == "made" else "removed" if last.line.what == "removed" else "changed",
         thing=here.get(last.line.thing),
-        can_undo=first.line.what != "made" and first.line.before and young and first.entry > states.moved,
+        can_undo=first.line.what != "made" and first.line.before and young,
         undone=first.id in states.undone,
         version=mine[-1].number if mine else 1,
         versions=[MadeVersion(id=each.id, number=each.number, at=each.at, now=each.now) for each in newest.values()][
@@ -374,9 +363,6 @@ def _back(kernel: Kernel, crud: SessionCrud, session: str, made: str) -> MadeVer
     """
     things = MadeThings(crud, session)
     of = next((each for lines in things.lines().values() for each in lines if each.id == made), None)
-    if of is not None and of.entry <= moved_at(crud.repository.control_read(session).events):
-        msg = "This file is on the computer where this Heinzel lived before; you can save it from here"
-        raise HeinzelError(msg)
     if of is None or not of.line.thing or not Commands.its_owners(kernel, crud):
         msg = "This version is not kept"
         raise HeinzelError(msg)

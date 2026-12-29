@@ -11,7 +11,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._beside",
     "heinzel.modules.heinzel._senses",
-    "heinzel.modules.heinzel._this_mac",
 ]
 
 import json
@@ -28,7 +27,6 @@ from pydantic_ai.tools import ToolDefinition
 from heinzel.modules.heinzel._beside import with_time
 from heinzel.modules.heinzel._engine import TurnDeps
 from heinzel.modules.heinzel._senses import SENSED, matters_now, news
-from heinzel.modules.heinzel._this_mac import look_ahead
 
 if TYPE_CHECKING:
     from pydantic_ai.capabilities.abstract import ValidatedToolArgs
@@ -66,7 +64,6 @@ class SensesAtWork(AbstractCapability[TurnDeps]):
     ) -> Any:  # noqa: ANN401 - as above
         """The result, and behind it the line when there is one to say."""
         del ctx, call, tool_def, args
-        look_ahead()  # so that one who looks itself up after minutes of work still finds its Mac as it is now
         return f"{result}\n\n{line}" if isinstance(result, str) and (line := self.line()) else result
 
     def line(self) -> str:

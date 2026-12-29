@@ -8,7 +8,6 @@ import { t } from "@/i18n";
 import { dayHeading } from "@/lib/dayTime";
 import { NotYet } from "./Block";
 import { ADDED, ADDED_LETTERS, summaryLines } from "./room";
-import { useUnsaved } from "./unsaved";
 
 /** "Yesterday", or "Monday 21 December – Yesterday": the days a summary covers. */
 function daysOf(since: string, until: string): string {
@@ -22,7 +21,6 @@ export function Summary({ sessionId, name, at }: Readonly<Props>) {
   const client = useQueryClient();
   const field = useId();
   const [line, setLine] = useState("");
-  useUnsaved(line.trim() !== "");
   const read = useQuery({
     queryKey: keys.heinzel.room.summary(sessionId, at),
     queryFn: () => unwrap(api.GET("/heinzel/chat-summary", { params: { query: { session_id: sessionId } } })),

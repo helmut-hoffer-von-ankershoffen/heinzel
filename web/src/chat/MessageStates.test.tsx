@@ -421,22 +421,14 @@ describe("a message that hz was cut off in", () => {
     expect(composer(panel)).toHaveValue("");
   });
 
-  it("is not one that still runs: words written now go to that answer, and nothing is left", async () => {
-    const { launched, left } = journal([{ id: "old", text: first, status: "unresolved", running: true }]);
+  it.each([
+    ["one that still runs", "Thinking", { status: "unresolved" as const, running: true }],
+    ["one that was never begun", /^Not answered/, { status: "pending" as const }],
+  ])("is not %s: the next message waits for that", async (_which, said, state) => {
+    journal([{ id: "old", text: first, ...state }]);
     renderAt("/doctor");
     const panel = await chat();
-    expect(await panel.findByText("thinks …")).toBeInTheDocument();
-    await waitFor(() => expect(composer(panel)).toBeEnabled());
-    await userEvent.setup().type(composer(panel), "And then the letter{Enter}");
-    expect(await panel.findByText("Will be read at the next step")).toBeInTheDocument();
-    expect([...launched, ...left]).toHaveLength(0);
-  });
-
-  it("is not one that was never begun: the next message waits for that", async () => {
-    journal([{ id: "old", text: first, status: "pending" }]);
-    renderAt("/doctor");
-    const panel = await chat();
-    expect(await panel.findByText(/^Not answered/)).toBeInTheDocument();
+    expect(await panel.findByText(said)).toBeInTheDocument();
     expect(composer(panel)).toBeDisabled();
   });
 });
@@ -562,7 +554,7 @@ describe("after a reload", () => {
     ]);
     renderAt("/doctor");
     const panel = await chat();
-    expect(await panel.findByText("thinks …")).toBeInTheDocument();
+    expect(await panel.findByText("Thinking")).toBeInTheDocument();
     expect(panel.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     Object.assign(turns[0] as Turn, { status: "completed", running: false });
     expect(await panel.findByText("Answer to Check my notes", {}, { timeout: 5000 })).toBeInTheDocument();
@@ -578,7 +570,7 @@ describe("after a reload", () => {
     ]);
     renderAt("/doctor");
     const panel = await chat();
-    expect(await panel.findByText("thinks …")).toBeInTheDocument();
+    expect(await panel.findByText("Thinking")).toBeInTheDocument();
     expect(panel.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     Object.assign(turns[0] as Turn, { status: "completed" });
     expect(await panel.findByText("Answer to Check my notes", {}, { timeout: 5000 })).toBeInTheDocument();
@@ -591,7 +583,7 @@ describe("after a reload", () => {
     ]);
     renderAt("/doctor");
     const panel = await chat();
-    expect(await panel.findByText("thinks …")).toBeInTheDocument();
+    expect(await panel.findByText("Thinking")).toBeInTheDocument();
     expect(await panel.findByRole("button", { name: "Try again" }, { timeout: 8000 })).toBeInTheDocument();
     Object.assign(turns[0] as Turn, { status: "completed" });
     expect(await panel.findByText("Answer to Check my notes", {}, { timeout: 5000 })).toBeInTheDocument();
@@ -623,7 +615,7 @@ describe("the one server decides", () => {
     const again = await panel.findByRole("button", { name: "Try again" });
     Object.assign(turns[0] as Turn, { running: true });
     await userEvent.click(again);
-    await waitFor(() => expect(panel.getByText(/thinks …|still being answered/)).toBeInTheDocument());
+    await waitFor(() => expect(panel.getByText(/Thinking|still being answered/)).toBeInTheDocument());
     expect([...launched, ...left]).toHaveLength(0);
     expect(turns).toHaveLength(1);
   });
@@ -741,7 +733,7 @@ describe("a message another window sent", () => {
     journal([{ id: "menubar", text: "Summarise today", status: "pending", at: new Date().toISOString() }]);
     renderAt("/doctor");
     const panel = await chat();
-    expect(await panel.findByText("thinks …")).toBeInTheDocument();
+    expect(await panel.findByText("Thinking")).toBeInTheDocument();
     expect(panel.queryByRole("button", { name: "Leave it" })).not.toBeInTheDocument();
   });
 

@@ -128,7 +128,7 @@ class MoodTools(HandTools):
             msg = "Say in `why` what moves you"
             raise HeinzelError(msg)
         self._keep_thanks()  # what the person wrote came first; else it would count as something new
-        heard = self._heard_others()
+        heard = self._heard_a_stranger()
         crud, session = self._journal.crud, self._session
         why = asked.why
         if asked.step == "stay":  # it stays where it is, also where it moved itself before

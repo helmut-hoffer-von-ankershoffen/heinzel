@@ -71,7 +71,7 @@ function chat({
 
 const settings = `/heinzel/${pip}?settings=ai`;
 const codex = "Heinzels can't work through Codex yet. Choose another AI in Settings, AI.";
-const own = "Heinzels can't work through Codex yet. Choose another AI inside this Heinzel, under Customize.";
+const own = "Heinzels can't work through Codex yet. Choose another AI on this Heinzel's page.";
 const none = "No AI is chosen yet. Choose one in Settings, AI.";
 const spent = "This Heinzel has reached your limit of $10.00 a month. It goes on next month, or when you raise it.";
 const month = "heinzel.session_max_usd";
@@ -83,12 +83,7 @@ const waits = "Pip can’t answer yet: Keyed needs you to sign in.";
 it.each([
   [{ selected: "codex", problem: codex }, cannot, "Open Settings, AI", settings],
   [{ selected: null, problem: none }, "Pip has no AI to answer with yet.", "Open Settings, AI", settings],
-  [
-    { selected: "claude-code", provider: "codex", problem: own },
-    cannot,
-    "Choose another AI",
-    `/heinzel/${pip}?open=ai`,
-  ],
+  [{ selected: "claude-code", provider: "codex", problem: own }, cannot, "Choose another AI", `/heinzel/${pip}`],
   [{ selected: "keyed", problem: keyless }, waits, "Sign in", settings],
   [{ selected: "acme", provider: "keyed", problem: keyless }, waits, "Sign in", settings], // signed in to there
   [{ selected: "gone", problem: codex }, "Pip has no AI to answer with yet.", "Open Settings, AI", settings], // removed

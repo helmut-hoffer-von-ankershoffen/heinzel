@@ -1,19 +1,11 @@
 """An answer that was stopped names what it did, for its person and for the next answer: nothing is done twice."""
 
-import asyncio
-import json
 import time
 from collections.abc import Sequence
 
 import pytest
-from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from heinzel import CurrentUser
-from heinzel.modules.heinzel._data_rights import TurnDataRights
-from heinzel.modules.heinzel._engine import TurnLimits
-from heinzel.modules.heinzel._interactive_turn import InteractiveTurn, interactive_turn_id
-from heinzel.modules.heinzel._reply_stream import ReplyStream
-from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_done import MOST_NAMED, quoted, subject_of
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_progress import Titles, steps_of_turn
@@ -62,43 +54,6 @@ def test_a_stopped_answer_names_its_files_and_the_next_one_hears_them(pip):
     assert steps[0].title.endswith(": Files/s1.txt")
     told = str(pip.says("What is done already?")[0])
     assert '"made": ["Files/s1.txt", "Files/s2.txt"]' in told.replace("\\", "")
-
-
-@on_a_mac
-@pytest.mark.usefixtures("no_commands")
-def test_an_answer_stopped_in_the_middle_of_its_words_names_its_files(pip):
-    """The person presses Stop while they read: what stands there stays, and the files it had not come to are named."""
-    steps = [("file_make", {"name": f"s{number}.txt", "content": str(number)}) for number in (1, 2)]
-
-    async def stream(_messages, info):
-        if steps:
-            name, arguments = steps.pop(0)
-            yield {0: DeltaToolCall(name=name, json_args=json.dumps(arguments))}
-            return
-        yield {0: DeltaToolCall(name=info.output_tools[0].name, json_args='{"report": "Done", "summary": "There is ')}
-        yield {0: DeltaToolCall(json_args="s1.txt and")}
-        ask_to_stop(pip.crud.repository, pip.session, "words", "app")
-        await asyncio.Event().wait()
-
-    turn, repo = interactive_turn_id("words"), pip.crud.repository
-    with pip.user.local("web-session"):
-        pip.crud.accept(pip.session, MessageRequest(request_id="words", text="Make two files"))
-        message = asyncio.run(
-            InteractiveTurn(pip.crud).run(
-                pip.session,
-                "words",
-                FunctionModel(stream_function=stream),
-                limits=TurnLimits(total_tokens=None),
-                user_proposal_policy=lambda: True,
-                pace=pip.pace,
-                rights=TurnDataRights(pip.user, repo, pip.session, turn, attended=True, in_chat=False),
-                playbook_kernel=pip.kernel,
-                capabilities=[ReplyStream(lambda _kind, _data: None)],
-            )
-        )
-    assert message.ending == "stopped"
-    assert message.text == ("There is s1.txt and\n\nDone before it ended:\n\n- Made or changed a file: “Files/s2.txt”")
-    assert sorted(pip.there) == ["s1.txt", "s2.txt"]
 
 
 @on_a_mac

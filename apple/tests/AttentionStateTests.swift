@@ -364,8 +364,6 @@ struct AttentionStateTests {
             ("during a renewal, timeout", [[("a", .late, true)]], "unknown"),
             ("during a renewal, 503", [[("a", .status(503), true)]], "unknown"),
             ("hz took the new one, its answer was lost", [[("a", .status(401), true)]], "unknown"),
-            ("refused as its renewal began", [[("a", .status(401), false)], [("a", .status(401), true)]], "unknown"),
-            ("another one is renewed", [[("a", .status(401), false)], [("b", .status(401), true)]], "ended"),
             ("no sign-in, nobody knows why", [[]], "unknown"),
         ]
         for (name, looks, expected) in table {

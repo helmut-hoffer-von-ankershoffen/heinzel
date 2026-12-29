@@ -18,7 +18,6 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
-import { useNow } from "@/heinzel/news";
 import { t } from "@/i18n";
 import { useOpenChat } from "@/lib/chatIntent";
 import { cn } from "@/lib/utils";
@@ -63,7 +62,6 @@ function MadeMenu({ made, all }: { made: Made; all: Made[] }) {
         <AnchoredPopover
           anchor={anchor}
           onClose={() => setOpen(false)}
-          outsideCloses
           into="first"
           role="menu"
           aria-label={t("made.menu", { title: artifact.title })}
@@ -98,9 +96,8 @@ function MadeMenu({ made, all }: { made: Made; all: Made[] }) {
 }
 
 /** The Heinzel that made it; a press opens its chat. */
-export function MadeBy({ made: { session_id, after_reading, ...then } }: { made: Made }) {
+export function MadeBy({ made: { session_id, name, look, after_reading } }: { made: Made }) {
   const openChat = useOpenChat();
-  const { name = then.name, look } = useNow(session_id, { name: then.name, look: then.look ?? undefined });
   return (
     <Button
       variant="ghost"

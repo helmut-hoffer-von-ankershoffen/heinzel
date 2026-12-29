@@ -31,21 +31,13 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from heinzel.kernel import CurrentUser, HeinzelError, clean_text
 from heinzel.modules.system.client._state_directory import private_directory
-from heinzel.modules.system.client._widget_fence import FenceConflictError, FenceState, Receipt, Request, transition
-from heinzel.modules.system.client._widget_records import (
-    HEX_64_PATTERN,
-    ReplacedCredential,
-    WidgetCredential,
-    WidgetFence,
-    WidgetNotOpenedError,
-    WidgetReceipt,
-)
+from heinzel.modules.system.client._widget_fence import FenceState, Receipt, Request, transition
 from heinzel.services.core._paired_devices import (
     UNREADABLE,
     UNUSED_FOR,
@@ -61,16 +53,12 @@ MAX_DEVICES = 100
 MAX_STORE_BYTES = 256 * 1024
 NAME_LIMIT = 60
 LOOK_AGAIN = timedelta(days=1)
-RENEWED_FOR = timedelta(days=3)
-"""How long a widget credential lasts that the widget renewed itself."""
-RENEWED_FROM = timedelta(days=2)
-"""It is renewed once no more than this is left."""
-RENEWED_UNOPENED = timedelta(days=14)
-"""The page must have been open within this time: no renewed credential ends later than this after `last_used`."""
 TOUCH_EVERY = timedelta(hours=1)
 """`last_used` is written at most this often, so every request doesn't rewrite the file."""
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
+HEX_64_PATTERN = r"^[0-9a-f]{64}$"
+HEX_32_PATTERN = r"^[0-9a-f]{32}$"
 DEVICES_FILENAME = "devices.json"
 LINKS_FILENAME = "links-ended"
 MAX_EARLIER = 2
@@ -86,8 +74,8 @@ class Device(BaseModel):
     created: AwareDatetime = Field(description="When it was paired.")
     last_used: AwareDatetime = Field(description="When it was last used, to the hour.")
     sha256: str = Field(pattern=HEX_64_PATTERN, description="SHA-256 of the token; the token itself is never stored.")
-    widget: WidgetCredential | None = None
-    widget_fence: WidgetFence | None = None
+    widget: "WidgetCredential | None" = None
+    widget_fence: "WidgetFence | None" = None
     earlier: list[Annotated[str, Field(pattern=HEX_64_PATTERN)]] = Field(
         default_factory=list,
         max_length=MAX_EARLIER,
@@ -130,6 +118,39 @@ class Device(BaseModel):
             msg = "Inconsistent widget fence"
             raise ValueError(msg)
         return self
+
+
+class WidgetCredential(BaseModel):
+    """A single expiring widget credential belonging to this device."""
+
+    sha256: str = Field(pattern=HEX_64_PATTERN)
+    owner: str = Field(min_length=1, max_length=128)
+    workspace: str = Field(pattern=HEX_64_PATTERN)
+    expires: AwareDatetime
+
+
+class WidgetReceipt(BaseModel):
+    """The last committed fenced operation, with no raw credential."""
+
+    model_config = ConfigDict(extra="forbid")
+    attempt: str = Field(pattern=HEX_32_PATTERN)
+    operation: Literal["issue", "revoke"]
+    previous_revision: str = Field(pattern=HEX_32_PATTERN)
+    commitment: str | None = Field(default=None, pattern=HEX_64_PATTERN)
+    revision: str = Field(pattern=HEX_32_PATTERN)
+    expires: AwareDatetime | None = None
+
+
+class WidgetFence(BaseModel):
+    """Durable pairing incarnation and operation receipt."""
+
+    model_config = ConfigDict(extra="forbid")
+    epoch: str = Field(pattern=HEX_32_PATTERN)
+    revision: str = Field(pattern=HEX_32_PATTERN)
+    initial_revision: str = Field(pattern=HEX_32_PATTERN)
+    owner: str = Field(min_length=1, max_length=128)
+    workspace: str = Field(pattern=HEX_64_PATTERN)
+    receipt: WidgetReceipt | None = None
 
 
 _DEVICES = TypeAdapter(list[Device])
@@ -321,40 +342,27 @@ class Devices:
         Raises:
             HeinzelError: The private fence or workspace identity is damaged.
         """
-        with self._locked() as folder:
-            found = self._widget_holder(folder, self._read(folder), token, owner, workspace)
-            return found.id if found else None
-
-    def _widget_holder(
-        self, folder: int, devices: list[Device], token: str, owner: str, workspace: str
-    ) -> Device | None:
-        """The device whose widget reads with `token` now; the first use of a renewed one ends the one before.
-
-        Raises:
-            HeinzelError: The private fence or workspace identity is damaged.
-        """
         if not token.startswith("hzw_") or not re.fullmatch(r"[0-9a-f]{64}", workspace):
             return None
-        if not hmac.compare_digest(self._widget_workspace(folder, create=False), workspace):
-            return None
-        now, presented = self._clock(), digest(token)
-        for place, found in enumerate(devices):
-            device, widget = found, found.widget
-            if (
-                widget
-                and widget.owner == owner
-                and widget.workspace == workspace
-                and now - device.last_used <= UNUSED_FOR
-                and widget.opened_by(presented, now)
-            ):
-                if self._fence_marker(folder, device) != (device.widget_fence is not None):
-                    msg = "The widget fence is damaged"
-                    raise HeinzelError(msg)
-                if widget.replaced and hmac.compare_digest(widget.sha256, presented):
-                    alone = widget.model_copy(update={"replaced": None})
-                    devices[place] = device = found.model_copy(update={"widget": alone})
-                    self._write(folder, devices)
-                return device
+        with self._locked() as folder:
+            if not hmac.compare_digest(self._widget_workspace(folder, create=False), workspace):
+                return None
+            now = self._clock()
+            for device in self._read(folder):
+                widget = device.widget
+                if (
+                    widget
+                    and widget.owner == owner
+                    and widget.workspace == workspace
+                    and now < widget.expires
+                    and now - device.last_used <= UNUSED_FOR
+                    and hmac.compare_digest(widget.sha256, digest(token))
+                ):
+                    marked = self._fence_marker(folder, device)
+                    if marked != (device.widget_fence is not None):
+                        msg = "The widget fence is damaged"
+                        raise HeinzelError(msg)
+                    return device.id
         return None
 
     def widget_revoke(self, device_id: str, token: str | None = None) -> bool:
@@ -467,131 +475,50 @@ class Devices:
             device = self._widget_parent(devices, device_id, token)
             if device is None:
                 return None
-            return self._mutated(folder, devices, device, self._fence(folder, device, owner), request)
-
-    def widget_renewable(self, token: str, owner: str, workspace: str) -> tuple[WidgetFence, datetime] | None:
-        """The fence a renewal by the widget goes on from, and until when the page must have been open again.
-
-        None: `token` doesn't read here. Asking is no use of the pairing.
-
-        Raises:
-            WidgetNotOpenedError: If the page was not open for `RENEWED_UNOPENED`.
-            FenceConflictError: If the page never gave this device a credential this way.
-            HeinzelError: If the fence is damaged or belongs to another workspace.
-        """
-        with self._locked() as folder:
-            found = self._renewable(folder, self._read(folder), token, owner, workspace)
-            return found and (found[1], found[2])
-
-    def widget_renew(
-        self, token: str, owner: str, workspace: str, request: Request
-    ) -> tuple[WidgetFence, Receipt, datetime] | None:
-        """Renew the widget's credential for whoever holds it, `token`; the request names only the new one's digest.
-
-        Everything is read and written under one lock. The renewal is no use of the pairing: `last_used` stays, so
-        renewals alone never keep a device paired. hz alone sets the end: three days, and never later than
-        `RENEWED_UNOPENED` after the page was last open. The credential before reads on until the new one was used, for
-        an answer that got lost; it may only ask for that same renewal again. None: `token` doesn't read here.
-
-        Raises:
-            WidgetNotOpenedError: If the page was not open for `RENEWED_UNOPENED`.
-            FenceConflictError: If the request is no renewal, is stale, or comes before `RENEWED_FROM`.
-            HeinzelError: If the fence is damaged or belongs to another workspace.
-        """
-        with self._locked() as folder:
-            devices = self._read(folder)
-            found = self._renewable(folder, devices, token, owner, workspace)
-            if found is None:
-                return None
-            device, fence, opened_until = found
-            again = fence.receipt is not None and fence.receipt.attempt == request.attempt
-            if request.operation != "issue" or not (again or self._due(device, token)):
-                raise FenceConflictError
-            ends = min(self._clock() + RENEWED_FOR, opened_until)
-            return *self._mutated(folder, devices, device, fence, request, ends=ends), opened_until
-
-    def _due(self, device: Device, token: str) -> bool:
-        """Whether `token` may begin a renewal: only the newest credential, and only near its end."""
-        widget = device.widget
-        return (
-            widget is not None
-            and hmac.compare_digest(widget.sha256, digest(token))
-            and widget.expires - self._clock() <= RENEWED_FROM
-        )
-
-    def _renewable(
-        self, folder: int, devices: list[Device], token: str, owner: str, workspace: str
-    ) -> tuple[Device, WidgetFence, datetime] | None:
-        device = self._widget_holder(folder, devices, token, owner, workspace)
-        if device is None:
-            return None
-        opened_until = device.last_used + RENEWED_UNOPENED
-        if self._clock() >= opened_until:
-            msg = "Open Heinzel on this device once to keep its widgets up to date"
-            raise WidgetNotOpenedError(msg)
-        if device.widget_fence is None:
-            raise FenceConflictError
-        return device, self._fence(folder, device, owner), opened_until
-
-    def _fence(self, folder: int, device: Device, owner: str) -> WidgetFence:
-        fence = device.widget_fence
-        if fence is None or not self._fence_marker(folder, device):
-            msg = "The widget fence is unavailable"
-            raise HeinzelError(msg)
-        if fence.owner != owner or fence.workspace != self._widget_workspace(folder, create=False):
-            msg = "The widget fence belongs to another workspace"
-            raise HeinzelError(msg)
-        return fence
-
-    def _mutated(  # noqa: PLR0913 - one step of a store that is open and locked
-        self,
-        folder: int,
-        devices: list[Device],
-        device: Device,
-        fence: WidgetFence,
-        request: Request,
-        *,
-        ends: datetime | None = None,
-    ) -> tuple[WidgetFence, Receipt]:
-        """Commit `request`; `ends`: it is a renewal by the widget, which leaves the credential before until then."""
-        before = device.widget
-        receipt = Receipt(**fence.receipt.model_dump()) if fence.receipt else None
-        state = FenceState(
-            fence.epoch, fence.revision, before.sha256 if before else None, before.expires if before else None, receipt
-        )
-        result, saved = transition(state, request, self._clock(), ends=ends)
-        if result == state:
-            os.fsync(folder)
-            return fence, saved
-        updated_fence = WidgetFence(
-            epoch=result.epoch,
-            revision=result.revision,
-            initial_revision=fence.initial_revision,
-            owner=fence.owner,
-            workspace=fence.workspace,
-            receipt=WidgetReceipt.model_validate(asdict(saved)),
-        )
-        widget = (
-            WidgetCredential(
-                sha256=result.child_hash,
-                owner=fence.owner,
-                workspace=fence.workspace,
-                expires=result.child_expires,
-                replaced=ReplacedCredential(sha256=before.sha256, expires=before.expires) if before and ends else None,
+            fence = device.widget_fence
+            if fence is None or not self._fence_marker(folder, device):
+                msg = "The widget fence is unavailable"
+                raise HeinzelError(msg)
+            if fence.owner != owner or fence.workspace != self._widget_workspace(folder, create=False):
+                msg = "The widget fence belongs to another workspace"
+                raise HeinzelError(msg)
+            receipt = Receipt(**fence.receipt.model_dump()) if fence.receipt else None
+            state = FenceState(
+                fence.epoch,
+                fence.revision,
+                device.widget.sha256 if device.widget else None,
+                device.widget.expires if device.widget else None,
+                receipt,
             )
-            if result.child_hash and result.child_expires
-            else None
-        )
-        self._write(
-            folder,
-            [
-                d.model_copy(update={"widget": widget, "widget_fence": updated_fence})
-                if d.id == device.id and d.sha256 == device.sha256
-                else d
-                for d in devices
-            ],
-        )
-        return updated_fence, saved
+            result, saved = transition(state, request, self._clock())
+            if result == state:
+                os.fsync(folder)
+                return fence, saved
+            updated_fence = WidgetFence(
+                epoch=result.epoch,
+                revision=result.revision,
+                initial_revision=fence.initial_revision,
+                owner=owner,
+                workspace=fence.workspace,
+                receipt=WidgetReceipt.model_validate(asdict(saved)),
+            )
+            widget = (
+                WidgetCredential(
+                    sha256=result.child_hash, owner=owner, workspace=fence.workspace, expires=result.child_expires
+                )
+                if result.child_hash and result.child_expires
+                else None
+            )
+            self._write(
+                folder,
+                [
+                    d.model_copy(update={"widget": widget, "widget_fence": updated_fence})
+                    if d.id == device.id and d.sha256 == device.sha256
+                    else d
+                    for d in devices
+                ],
+            )
+            return updated_fence, saved
 
     def widget_workspace(self) -> str:
         """The id of this workspace as every widget knows it.

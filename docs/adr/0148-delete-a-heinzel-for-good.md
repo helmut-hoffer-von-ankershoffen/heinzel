@@ -60,9 +60,9 @@ catalog does not explain, so removing a folder by hand reads as tampering.
 Chosen option: **one press, one question**, because the person who asks has decided, and the question names what goes.
 It covers personal Heinzels only; a team Heinzel's state on `hz/state` (ADR 0049 §10) is out of scope.
 
-1. **Who can delete.** The owner, in the app: the chat's own menu and the view inside the Heinzel open the same question.
-   The operation is declared for the web head alone, never for MCP, the command line or the API; a test fails if
-   another head lists it. From another workspace ([0243](0243-a-chat-with-a-heinzel-on-another-own-computer-is-carried-through-the-connection.md)) it is not offered and refused. It refuses an agent, and a call that does not say `cannot_be_undone`. Not a boundary: an agent that
+1. **Who can delete.** The owner, in the app: the chat's own menu and the Heinzel's page open the same question. The
+   operation is declared for the web head alone, never for MCP, the command line or the API; a test fails if another
+   head lists it. It refuses an agent, and a call that does not say `cannot_be_undone`. Not a boundary: an agent that
    runs as the same operating-system user with a shell can obtain the app's token and call what the app calls. Only
    operating-system isolation keeps it out; the user guide says so.
 
@@ -97,8 +97,7 @@ It covers personal Heinzels only; a team Heinzel's state on `hz/state` (ADR 0049
    (session id; the record's time). In the owner-wide budget and subscription ledgers and draft-target fences:
    existing records naming the session id with amounts, token envelopes and digests, and no text. Ids without
    content may also stay in the calendar's Heinzel choice and the self-chat thread ledgers, which drop them on their
-   next use, and in the list of Claude's tasks that Heinzels took over (`claude-takeovers.json`), where a deleted one
-   counts as gone and its task can be taken over again. Not recalled, because they left hz: messages already sent to a chat or channel, notices already shown by
+   next use. Not recalled, because they left hz: messages already sent to a chat or channel, notices already shown by
    macOS Notification Center, and drafts already placed in a document. The user guide says so.
 
 4. **Channel copies.** hz no longer posts approval requests to channels, so deletion asks no plugin to forget
@@ -112,8 +111,7 @@ It covers personal Heinzels only; a team Heinzel's state on `hz/state` (ADR 0049
    unsettled document append refuses; it would fence that document for every Heinzel). Runner chats are removed under
    the runner's proposal lock and each chat's own lock, without waiting. Under the same locks everybody in
    `_chat_parts.HOLDS` is asked whether it can go now. One that is on its way to another workspace (ADR 0225) is held,
-   and the person hears what to do first; a move can't begin meanwhile, for it needs the same locks. A run of a job is
-   stopped from the moment it begins, also while a command that is asked first works in a folder (ADR 0224).
+   and the person hears what to do first; a move can't begin meanwhile, for it needs the same locks.
 
 6. **Order, crash safety and resume.** After `creation.deleting`, every read and write of the session is refused and
    it leaves every list. Finishing goes through the list first, then the channel-processing, control and main folders,
@@ -170,9 +168,7 @@ It covers personal Heinzels only; a team Heinzel's state on `hz/state` (ADR 0049
     computers may have a copy of its page: it goes with the next exchange, and when that computer isn't there now, the
     answer names it. One that is not connected any more may keep it, and the answer says that too, or that hz
     can't tell
-    (`_chat_parts.ELSEWHERE`). Of one that moved ([0225](0225-a-heinzel-moves-between-connected-workspaces.md)) the question says
-    more. Where it lives now, it says that the chat from before the move is still at the old home. At the old home it
-    says that the Heinzel goes on where it lives, and that only what is left here goes.
+    (`_chat_parts.ELSEWHERE`).
 
 11. **No undo, no content in logs.** There is no restore after delete, no trash and no grace period. Log lines
     about a deletion carry the session id at most.

@@ -1029,19 +1029,7 @@ def test_selected_inventory_matches_a_real_path_selected_run(focused_gate):
         "make setup (ubuntu-24.04-arm)",
         *(
             f"End-to-end {s} (ubuntu-24.04)"
-            for s in (
-                "supervised",
-                "cli",
-                "web-1",
-                "web-2",
-                "web-3",
-                "web-4",
-                "web-5",
-                "web-6",
-                "web-7",
-                "web-8",
-                "web-9",
-            )
+            for s in ("supervised", "cli", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6")
         ),
     }
     assert inventory["macOS tests"] == inventory["macOS apps and CLI end-to-end"] == "success"
@@ -1101,7 +1089,7 @@ def test_selected_inventory_follows_each_selector(focused_gate):
     assert ordinary["Upgrade in place (published to candidate, Linux)"] == "success"
     assert {name: result for name, result in ordinary.items() if name.startswith("Test (")} == {
         f"Test (ubuntu-24.04, Python 3.15, {level})": "success"
-        for level in (*(f"unit-{n}" for n in range(1, 7)), *(f"integration-{n}" for n in range(1, 7)))
+        for level in (*(f"unit-{n}" for n in range(1, 4)), *(f"integration-{n}" for n in range(1, 6)))
     }
     release = focused_gate.selected_pr_inventory({**SELECTED, "release": True, "upgrade": False})
     assert release == {**focused_gate.expected_jobs("pull_request"), "Release candidate source": "skipped"}

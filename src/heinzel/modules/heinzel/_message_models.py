@@ -76,12 +76,6 @@ class Mark(BaseModel):
         description="The company whose AI has seen that data. A Heinzel whose AI is another one's does not get the "
         "text. Null when hz can't tell; then none gets it.",
     )
-    connector: bool = Field(
-        default=False,
-        exclude_if=lambda value: not value,  # an hz from before trusts no message whose mark has a word it doesn't know
-        description="Whether a connector of your Claude account answered some of it: then no other server hears the "
-        "words without a press of yours.",
-    )
 
 
 class MessageChain(BaseModel):

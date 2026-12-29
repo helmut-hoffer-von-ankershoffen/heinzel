@@ -46,34 +46,6 @@ export function fullMoment(at: string, zone: string = ownZone()): string {
   return `${dayWords(dayKey(at, zone), "")}, ${timeOfDay(at, zone)}`;
 }
 
-const since = new Intl.RelativeTimeFormat("en-GB", { numeric: "auto" });
-const STEPS = [
-  ["minute", 60],
-  ["hour", 24],
-  ["day", 7],
-  ["week", 5],
-  ["month", 12],
-  ["year", Number.POSITIVE_INFINITY],
-] as const;
-/** How many of a step before it make one of it; a month and a year as long as they are on average. */
-const LENGTH = {
-  minute: 60_000,
-  hour: 3_600_000,
-  day: 86_400_000,
-  week: 604_800_000,
-  month: 2_629_800_000,
-  year: 31_557_600_000,
-};
-
-/** "A moment ago", "5 minutes ago", "2 hours ago", "Yesterday", "3 weeks ago": how long ago a moment was. */
-export function agoWords(at: string, now: Date = new Date()): string {
-  const gone = now.getTime() - Date.parse(at);
-  if (gone < LENGTH.minute) return t("oneChat.justNow"); // a clock that is behind gives less than nothing
-  const [unit] = STEPS.find(([step, many]) => Math.floor(gone / LENGTH[step]) < many) ?? STEPS[0];
-  const words = since.format(-Math.max(1, Math.floor(gone / LENGTH[unit])), unit);
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 /** Indexes whose message opens a new day: the first dated one, then each change of day against the last dated one. */
 export function dayStarts(ats: (string | undefined)[], zone: string = ownZone()): Set<number> {
   const starts = new Set<number>();

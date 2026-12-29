@@ -9,15 +9,12 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
-    "heinzel.modules.heinzel._at_work",
     "heinzel.modules.heinzel._call_id",
     "heinzel.modules.heinzel._done_copies",
     "heinzel.modules.heinzel._helper_run",
-    "heinzel.modules.heinzel._message_models",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
-    "heinzel.modules.heinzel._turn_tracked",
 ]
 
 import asyncio
@@ -31,23 +28,17 @@ from importlib import import_module
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Final
 
-from pydantic import JsonValue
-
 from heinzel import HeinzelError, Kernel
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel import _helper_record as record
-from heinzel.modules.heinzel._at_work import at_work
 from heinzel.modules.heinzel._call_id import call_id
 from heinzel.modules.heinzel._done_copies import calls_only
 from heinzel.modules.heinzel._helper_run import PACE, Asked, Caller, Done, Hears, work
-from heinzel.modules.heinzel._message_models import MAX_NEWS
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._turn_progress import Titles
 from heinzel.modules.heinzel._turn_stop import stop_wanted
-from heinzel.modules.heinzel._turn_tracked import helper_on
 from heinzel.services.core._error_kind import broke
-from heinzel.spec._place import who_asks
 from heinzel.spec._private_data import DataRights
 
 if TYPE_CHECKING:
@@ -60,8 +51,6 @@ STOP_WAIT: Final = 6.0
 """So long a Stop waits for the helper's end before it goes back without it."""
 _LOOK: Final = 0.1
 _NAME: Final = 60
-_MORE: Final = 200
-"""So many letters the line about what was cut takes at most."""
 _WAKES: Final = "heinzel.modules.heinzel._message_wakes"
 
 
@@ -84,25 +73,8 @@ class _Work:
     problem: str = ""
 
     def run(self) -> None:
-        """Do it and hand its answer over; until both are done its Heinzel does not move away from it.
-
-        Raises:
-            HeinzelError: If the end of one that was begun can't be written down.
-        """
-        crud = self.caller.chat._crud  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
-        try:
-            with at_work(crud, self.caller.session):
-                self._run(crud.repository)
-        except HeinzelError as exc:
-            if self.begun.is_set():
-                raise
-            self.problem = str(exc)
-        finally:
-            self.begun.set()
-            self.over.set()
-
-    def _run(self, repository: "SessionRepository") -> None:
         caller, asked = self.caller, self.asked
+        repository = caller.chat._crud.repository  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
         try:
             with record.place(caller.kernel.settings.state_dir, caller.session, asked.id):
                 self._write_start(repository)
@@ -118,7 +90,6 @@ class _Work:
                     outside=self.done.outside,
                     private=self.done.private,
                     spent=(self.done.cost_usd, self.done.billing),
-                    used=self.done.used,
                 )
         except HeinzelError as exc:  # no place for one more: it was never begun
             self.problem = str(exc)
@@ -179,18 +150,12 @@ class _Work:
         def began(model: str, effort: str) -> None:
             with repository.control_writer(session) as writer:
                 writer.append(
-                    "helper.ran",
-                    key=f"{asked.id}-ran",
-                    data={"id": asked.id, "model": model, "effort": effort, **on},
+                    "helper.ran", key=f"{asked.id}-ran", data={"id": asked.id, "model": model, "effort": effort}
                 )
-
-        on = dict[str, JsonValue]()
 
         rights = caller.rights if self.wait else self._own_rights()
         try:
-            doing = work(
-                caller, asked, rights, Hears(wanted_stop, step, began, keep, lambda runs: on.update(helper_on(runs)))
-            )
+            doing = work(caller, asked, rights, Hears(wanted_stop, step, began, keep))
             return asyncio.run(asyncio.wait_for(doing, PACE.seconds + 90))
         except HeinzelError as exc:
             return Done("failed", str(exc)[:300])
@@ -217,7 +182,6 @@ class _Work:
             f"{self.caller.turn}.{self.asked.id}",
             attended=False,
         )
-        rights.repeats = getattr(before, "repeats", None)
         # Its task is in the words of a turn that may have read private data or a stranger's words by now.
         if getattr(before, "has_read", lambda: True)():
             rights.note_read("heard")
@@ -231,26 +195,22 @@ class _Work:
         if done is None or find_spec(_WAKES) is None:
             return  # it is told with the next turn (`news`)
         wakes = caller.kernel.resolve(import_module(_WAKES).MessageWakes)
-        head = f"Your sub-Heinzel “{name_of(self.asked.task)}” has ended. {done.words}"
-        # As it is, links and all, like the answer of one it waited for. Keys are taken out where its person reads it
-        # (`messages_view`).
-        text = f"{head} {shown(done.answer, self.asked.id, most=MAX_NEWS - len(head) - _MORE)}".strip()
+        found = shown(done.answer, self.asked.id)
+        text = f"Your helper “{name_of(self.asked.task)}” has ended. {done.words} {found}".strip()
         try:
-            asker = who_asks()  # came along into this thread
-            outside = done.outside or (asker is not None and asker.outside)
-            wakes.ended(caller.session, text, outside=outside, private=done.private, mark=self.asked.id, wait=True)
+            wakes.ended(caller.session, text, outside=done.outside, private=done.private, mark=self.asked.id, wait=True)
         except (HeinzelError, TypeError) as exc:  # an older way of waking has no `wait`
             log_event(_EVENTS, "heinzel.helper.not_told", level=logging.WARNING, error=broke(exc))
             return
         _mark_told(caller.chat._crud.repository, caller.session, self.asked.id)  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
 
 
-def shown(answer: str, helper: str, *, start: int = 0, letters: int = 0, most: int = 0) -> str:
+def shown(answer: str, helper: str, *, start: int = 0, letters: int = 0) -> str:
     """What of an answer the Heinzel reads at once, from `start` on, and how it gets what follows.
 
-    `answer` may be only the first part of one that has `letters` letters. `most`: so many come at once.
+    `answer` may be only the first part of one that has `letters` letters.
     """
-    part = answer[start : start + (most or record.ANSWER)]
+    part = answer[start : start + record.ANSWER]
     upto, letters = start + len(part), max(letters, len(answer))
     if upto >= letters:
         return part
@@ -340,7 +300,7 @@ def stop(kernel: Kernel, session: str, helper: str) -> str:
     state = kernel.settings.state_dir
     known = {each.id: each for each in record.known(crud.repository, state, session)}
     if helper not in known:
-        msg = "There is no such sub-Heinzel"
+        msg = "There is no such helper"
         raise HeinzelError(msg)
     if known[helper].ended is not None:
         return known[helper].words

@@ -3,15 +3,10 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-import hashlib
 import json
-import os
 import sqlite3
-import stat
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
-
-from heinzel import HeinzelError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -145,28 +140,6 @@ def whose_of(said: str) -> tuple[Whose, ...]:
         return ()
 
 
-def to_replace(folder: int, name: str, over: str) -> int:
-    """The rights of a file that may be replaced now, for the new one.
-
-    Raises:
-        HeinzelError: If it is another file than the one that was read, or its person locked it.
-    """
-    try:
-        with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder), "rb") as file:
-            about = os.fstat(file.fileno())
-            same = stat.S_ISREG(about.st_mode) and hashlib.file_digest(file, "sha256").hexdigest() == over
-    except FileNotFoundError:
-        about = None
-        same = False
-    if about is None or not same:
-        msg = f"“{name}” was changed by somebody else since it was read, so nothing was written; read it again first"
-        raise HeinzelError(msg)
-    if not about.st_mode & stat.S_IWUSR:
-        msg = f"“{name}” is locked against changes, so nothing was written"
-        raise HeinzelError(msg)
-    return stat.S_IMODE(about.st_mode)
-
-
 __all__ = [
     "FITS",
     "OLDER",
@@ -183,6 +156,5 @@ __all__ = [
     "change_of",
     "fitting",
     "older",
-    "to_replace",
     "whose_of",
 ]

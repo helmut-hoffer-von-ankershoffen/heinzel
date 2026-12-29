@@ -10,9 +10,7 @@ import type { HeinzelJobs } from "./types";
 export function NoService({ jobs, wakes }: { jobs: HeinzelJobs; wakes: boolean }) {
   const here = isLocalServer();
   const status = useDaemonStatus(here);
-  const alone = jobs.jobs.some(
-    ({ job }) => job.when.times.length > 0 || job.when.every_minutes !== null || !!job.when.rule,
-  );
+  const alone = jobs.jobs.some(({ job }) => job.when.times.length > 0 || job.when.every_minutes !== null);
   const next = !status.data?.installed ? "install" : status.data.paused ? "resume" : "restart";
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-warn p-3 text-sm">

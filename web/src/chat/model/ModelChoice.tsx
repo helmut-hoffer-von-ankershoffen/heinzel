@@ -5,32 +5,24 @@ import { type KeyboardEvent, useId, useRef } from "react";
 import type { Pays } from "@/chat/inside/money";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented";
-import { Saving } from "@/heinzel/Saving";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { EFFORT_SIGN } from "./effort";
-import type { ChatModel, EffortId, ModelChange, ModelOffer } from "./useChatModel";
+import type { ChatModel, ModelOffer } from "./useChatModel";
 
-/** The rows and the efforts alone, for a chat and for a job. */
-export function ModelRows({
-  models,
-  model,
-  thinks,
-  labelledBy,
-  means,
-  onPick,
-}: Readonly<{
-  models: readonly ModelOffer[];
-  model: string | undefined;
-  thinks: EffortId | null;
-  labelledBy: string;
-  /** What effort means, in one sentence. */
-  means: string;
-  onPick: (what: ModelChange) => void;
-}>) {
+type Props = { of: ChatModel; labelledBy: string; pays: Pays };
+
+export function ModelChoice({ of, labelledBy, pays }: Readonly<Props>) {
   const effort = useId();
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
+  const { view, change } = of;
+  if (!view) return null;
+  const { models, next, usual, chosen } = view;
+  // A press is seen at once; what hz answers takes its place.
+  const asked = change.isPending ? change.variables : null;
+  const model = asked?.model === "" ? usual?.model : (asked?.model ?? next?.model);
   const shown = models.find((one) => one.model === model);
+  const thinks = asked?.effort ?? (asked?.model ? null : next?.effort) ?? null;
   const first = Math.max(
     0,
     models.findIndex((one) => one.model === model),
@@ -40,6 +32,9 @@ export function ModelRows({
     if (!step) return;
     event.preventDefault();
     rows.current[(index + step + models.length) % models.length]?.focus();
+  };
+  const pick = (one: ModelOffer) => {
+    if (one.usable && one.model !== model) of.choose({ model: one.model });
   };
   return (
     <>
@@ -58,9 +53,7 @@ export function ModelRows({
             aria-disabled={one.usable ? undefined : true}
             tabIndex={index === first ? 0 : -1}
             onKeyDown={(event) => move(event, index)}
-            onClick={() => {
-              if (one.usable && one.model !== model) onPick({ model: one.model });
-            }}
+            onClick={() => pick(one)}
             className={cn(
               "h-auto min-h-11 w-full justify-start gap-3 px-2 py-1.5 text-left font-normal whitespace-normal",
               !one.usable && "cursor-default text-muted-foreground hover:bg-transparent",
@@ -82,7 +75,6 @@ export function ModelRows({
           <SegmentedControl
             legend={t("model.effort")}
             labelledBy={effort}
-            byWords
             segments={shown.efforts.map((one) => ({
               value: one.effort,
               label: one.title,
@@ -90,38 +82,19 @@ export function ModelRows({
             }))}
             value={thinks}
             onSelect={(value) => {
-              if (value !== thinks) onPick({ effort: value });
+              if (value !== thinks) of.choose({ effort: value });
             }}
           />
-          <p className="text-xs text-muted-foreground">{means}</p>
+          <p className="text-xs text-muted-foreground">
+            {t(pays === "use" ? "model.effort.meansCost" : "model.effort.means")}
+          </p>
         </div>
       )}
-    </>
-  );
-}
-
-type Props = { of: ChatModel; labelledBy: string; pays: Pays };
-
-export function ModelChoice({ of, labelledBy, pays }: Readonly<Props>) {
-  const { view, change } = of;
-  if (!view) return null;
-  const { models, next, usual, chosen } = view;
-  return (
-    <>
-      <ModelRows
-        models={models}
-        model={next?.model}
-        thinks={next?.effort ?? null}
-        labelledBy={labelledBy}
-        means={t(pays === "use" ? "model.effort.meansCost" : "model.effort.means")}
-        onPick={of.choose}
-      />
       {of.during && (
         <p role="status" className="text-sm">
           {t("model.during")}
         </p>
       )}
-      <Saving of={change} />
       {change.isError && (
         <p role="alert" className="text-sm">
           {change.error.message}

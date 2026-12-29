@@ -72,16 +72,15 @@ SOURCE_JOB = "Release candidate source"
 # The macOS apps Publish promotes, each bound to the job attempt that uploaded it (scripts/release_apps.py).
 MAC_APPS = "macOS apps and CLI end-to-end"
 APP_ARTIFACTS = {"notifier": MAC_APPS, "release-desktop-macos-arm64": MAC_APPS}
-E2E_SUITES = ("supervised", "cli", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7", "web-8", "web-9")
+E2E_SUITES = ("supervised", "cli", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6")
 MAC_SUPERVISED = "macOS supervised and web end-to-end"
 MAC_UNITS = "macOS unit and integration tests"
 MAC_UNITS_SECOND = "macOS unit tests"
 MAC_JOBS = ("macOS tests", MAC_UNITS, MAC_UNITS_SECOND, "macOS web end-to-end", MAC_SUPERVISED, MAC_APPS)
-"""The six self-hosted Mac jobs: integration sessions 1, 3, 5 and 7 and the macOS-only tests; a quarter of the unit
-tests and integration sessions 2, 4 and 6; the other three quarters; web E2E 1, 3, 5, 6 and 8;
-supervised and web E2E 2, 4, 7 and 9;
+"""The six self-hosted Mac jobs: integration sessions 1 and 3 and the macOS-only tests; half of the unit tests and
+integration sessions 2 and 4; the other half of the unit tests; web E2E 1, 3, 5 and 6; supervised and web E2E 2 and 4;
 CLI E2E and the app builds. They run side by side, one VM each."""
-CONSUMERS_PLUGINS_REF = "4c58433e03e226c9a40d40180ee86cc36a86694a"
+CONSUMERS_PLUGINS_REF = "9d2436b93799cf5faca33f7aec9061b4865f87d3"
 """The heinzel-plugins commit whose `make plan` gives the Consumer matrix below: ci.yml's consumer-check checkout ref.
 Moving that pin can add or drop a plugin, so it moves here too, with CONSUMERS checked against that commit's plan. The
 job that runs the plugins' browser tests checks out the same commit."""
@@ -131,9 +130,9 @@ RELEASE_BUMP = frozenset({"pyproject.toml", "uv.lock"})
 RC_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)rc[1-9][0-9]*")
 WEB_TESTS = tuple(f"Web component tests ({part})" for part in ("1/2", "2/2"))
 """The two halves of the web app's Vitest suite (ci.yml `web-tests`)."""
-UNIT_LEVELS = tuple(f"unit-{lane}" for lane in range(1, 7))
-TEST_LEVELS = (*UNIT_LEVELS, *(f"integration-{lane}" for lane in range(1, 7)))
-"""The Linux test cells (ci.yml `test`): the unit level's six lanes and the integration level's six."""
+UNIT_LEVELS = ("unit-1", "unit-2", "unit-3")
+TEST_LEVELS = (*UNIT_LEVELS, "integration-1", "integration-2", "integration-3", "integration-4", "integration-5")
+"""The Linux test cells (ci.yml `test`): the unit level's three lanes and the integration level's five."""
 UNIT_CELLS = frozenset(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in UNIT_LEVELS)
 FOCUSED_SUCCESS = frozenset(
     {
@@ -170,8 +169,7 @@ FULL_MAIN_PUSH = frozenset(
         "Dependency audit",
         *(f"make setup ({runner})" for runner in ("ubuntu-24.04", "ubuntu-24.04-arm")),
         *(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in TEST_LEVELS),
-        "Coverage tests (unit-1)",
-        "Coverage tests (unit-2)",
+        "Coverage tests (unit)",
         "Coverage tests (integration-1)",
         "Coverage tests (integration-2)",
         "Coverage",
@@ -545,7 +543,7 @@ def record(root: Path) -> dict[str, Any]:
     }
 
 
-COVERAGE_PARTS = ("unit-1", "unit-2", "integration-1", "integration-2")
+COVERAGE_PARTS = ("unit", "integration-1", "integration-2")
 
 
 def expected_jobs(event: str) -> dict[str, str]:

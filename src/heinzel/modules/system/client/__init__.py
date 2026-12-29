@@ -11,7 +11,6 @@ __lazy_modules__ = [
     "heinzel.modules.system.client._recent",
     "heinzel.modules.system.client._state_directory",
     "heinzel.modules.system.client._widget_fence",
-    "heinzel.modules.system.client._widget_records",
     "heinzel.modules.system.client._workspace_version",
 ]
 
@@ -29,9 +28,7 @@ from heinzel.modules.system.client._mcp_tokens import (
 from heinzel.modules.system.client._recent import RecentClient, RecentUse, recent_clients
 from heinzel.modules.system.client._state_directory import open_updater_file, private_directory
 from heinzel.modules.system.client._widget_fence import FenceConflictError
-from heinzel.modules.system.client._widget_fence import Receipt as FenceReceipt
 from heinzel.modules.system.client._widget_fence import Request as FenceRequest
-from heinzel.modules.system.client._widget_records import WidgetFence, WidgetNotOpenedError
 from heinzel.modules.system.client._workspace_version import SlowWorkspaceFacts, WorkspaceVersion
 from heinzel.modules.system.client._workspace_version import observe as observe_workspace_version
 
@@ -44,7 +41,6 @@ __all__ = [
     "DeviceAccess",
     "Devices",
     "FenceConflictError",
-    "FenceReceipt",
     "FenceRequest",
     "McpToken",
     "McpTokens",
@@ -52,8 +48,6 @@ __all__ = [
     "RecentUse",
     "Removal",
     "SlowWorkspaceFacts",
-    "WidgetFence",
-    "WidgetNotOpenedError",
     "WorkspaceVersion",
     "observe_workspace_version",
     "open_updater_file",

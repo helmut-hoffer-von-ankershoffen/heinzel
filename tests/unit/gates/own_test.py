@@ -12,8 +12,6 @@ from heinzel.modules.heinzel._job_records import RETIRED
 from heinzel.modules.heinzel._own_end import refuse_to_end
 from heinzel.modules.heinzel._own_journal import OwnJournal, refuse_too_often
 from heinzel.modules.heinzel._own_models import OwnEntry, OwnPause, OwnWhen
-from heinzel.modules.heinzel._own_page_models import OwnPage
-from heinzel.modules.heinzel._own_pages import refuse_more_pages
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED, own_facts
 from heinzel.modules.heinzel._own_times import Kept
 from heinzel.modules.heinzel._own_tools import OwnTools
@@ -54,16 +52,6 @@ def ask_too_often(evidence, _world):
         others = [Kept.new(entry_of("own-2", evidence["beside"]), NOW)]
         entry = entry_of(minutes=evidence["minutes"], alone=evidence["alone"])
         refuse_too_often(entry, others, own_facts([]), NOW)
-    return "passed"
-
-
-def ask_more_pages(evidence, _world):
-    """An entry with a page beside others that have one."""
-    page = OwnPage(address="larch.net")
-    entry = entry_of(minutes=60)
-    watching = entry.model_copy(update={"when": entry.when.model_copy(update={"page": page})})
-    others = [Kept.new(watching, NOW)] * evidence["beside"]
-    refuse_more_pages(watching if evidence["page"] else entry, others)
     return "passed"
 
 
@@ -120,14 +108,6 @@ GATES = [
         },
         refusal=HeinzelError,
         crash="hz counts what it has read and checked itself",
-    ),
-    Gate(
-        function=refuse_more_pages,
-        ask=ask_more_pages,
-        good=lambda: Case(page=True, beside=4),
-        also={"hz looks at five for it already": (("beside",), 5)},
-        refusal=HeinzelError,
-        crash="hz counts the entries it has read itself",
     ),
     Gate(
         function=OwnJournal.refuse,

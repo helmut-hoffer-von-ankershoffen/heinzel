@@ -109,8 +109,6 @@ enum NativeRoute: Equatable {
     case chooseHeinzel
     case writePrompt
     case chat(workspace: String, id: String)
-    /// A message to this Heinzel: the field open, the keyboard up.
-    case write(workspace: String, id: String)
 
     var url: URL {
         let path: String
@@ -120,23 +118,17 @@ enum NativeRoute: Equatable {
         case .chooseHeinzel: path = "choose-heinzel"
         case .writePrompt: path = "write-prompt"
         case .chat(let workspace, let id): path = "chat/\(workspace)/\(id)"
-        case .write(let workspace, let id): path = "write/\(workspace)/\(id)"
         }
         return URL(string: "heinzel://app/\(path)")!
     }
 
     /// A chat link only for a well-formed workspace scope and session id; nil instead of a crash on anything else.
-    static func chatLink(workspace: String, id: String) -> URL? { link(to: "chat", workspace: workspace, id: id) }
-
-    /// The same for a message to that Heinzel.
-    static func writeLink(workspace: String, id: String) -> URL? { link(to: "write", workspace: workspace, id: id) }
-
-    private static func link(to place: String, workspace: String, id: String) -> URL? {
+    static func chatLink(workspace: String, id: String) -> URL? {
         guard workspace.wholeMatch(of: /[a-f0-9]{64}/) != nil, isSessionID(id) else { return nil }
         var parts = URLComponents()
         parts.scheme = "heinzel"
         parts.host = "app"
-        parts.path = "/\(place)/\(workspace)/\(id)"
+        parts.path = "/chat/\(workspace)/\(id)"
         return parts.url
     }
 
@@ -150,22 +142,11 @@ enum NativeRoute: Equatable {
         case "/choose-heinzel": self = .chooseHeinzel
         case "/write-prompt": self = .writePrompt
         default:
-            let path = parts.percentEncodedPath.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
-            guard path.count == 3, path[1].wholeMatch(of: /[a-f0-9]{64}/) != nil,
-                  Self.isSessionID(String(path[2])) else { return nil }
-            switch path[0] {
-            case "chat": self = .chat(workspace: String(path[1]), id: String(path[2]))
-            case "write": self = .write(workspace: String(path[1]), id: String(path[2]))
-            default: return nil
-            }
-        }
-    }
-
-    /// Whether it opens the sheet for a message.
-    var writes: Bool {
-        switch self {
-        case .writePrompt, .write: true
-        default: false
+            guard parts.percentEncodedPath.hasPrefix("/chat/") else { return nil }
+            let path = parts.percentEncodedPath.dropFirst(6).split(separator: "/", omittingEmptySubsequences: false)
+            guard path.count == 2, path[0].wholeMatch(of: /[a-f0-9]{64}/) != nil,
+                  Self.isSessionID(String(path[1])) else { return nil }
+            self = .chat(workspace: String(path[0]), id: String(path[1]))
         }
     }
 

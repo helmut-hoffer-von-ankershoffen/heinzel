@@ -76,36 +76,6 @@ sent. How does a person give a Heinzel a file, what does the AI get of it, and w
    so a later run that nobody watches and that hears the answer can carry nothing out.
 9. **A picture is not written into the record of a turn.** A word stands in its place, so the photo is gone when its
    file is. The words read from a file stand there like any other result of a tool, for as long as those are kept.
-10. **A given folder can say how work is done in it** (28 December 2026). hz takes `AGENTS.md` and `CLAUDE.md`, and `GEMINI.md`
-    where there is neither, from the top of the given folder down to the place that is worked in, and nothing above the
-    given folder. Two with the same text count once. A line `@file` takes in another file of the folder, up to five deep.
-    Links are not followed: hz looks where one leads and opens that file only if it is in the folder too. What looks like a
-    key is taken out. hz says of each file it does not take why.
-    - **When.** The talk names the files at the top of each folder, always in the same words. The text comes with the first
-      tool answer that has to do with the folder, once in each turn; a file further down when something below it is
-      touched. A call that would change something or run a command is not done yet: the model gets the text and is asked to
-      make the call again. So nothing changes before the instructions were heard. All files on one way have 32,000
-      letters, the nearest first. If hz can't read the files, or a list of who changed them, the call is done without
-      them: the model hears that once in the turn and is asked to tell the person. A tool that needs this very list for
-      its own work, as `file_read` does that of the given folder, refuses the call and says why.
-    - **What it counts for.** For how the work there is done, and for nothing else. It opens no data, place or tool, and is
-      no wish of the person's. The turn is marked for it exactly as for `file_read` of the same file (8), before the model
-      hears a word of it.
-    - **Whose text.** What the person changes counts at once. What a Heinzel or a command of its changed, or what the Mac
-      marks as downloaded, waits for the person's yes to exactly that text, and the one from before goes on counting. A
-      link that turns up in a folder where Heinzels worked waits too, for hz can't tell who made it; so does a file that
-      takes in another one through such a link. The same holds wherever hz can't tell: a look at the folder did not get
-      to the file, for it has more than 100,000; without copies, above 20,000 files, only the time of the last change on
-      the disk is new; a command gave the file a second name elsewhere (`ln`), and it was changed since; or the file is
-      among the notes or skills, which no list of changes covers. A folder in the shared `Files` is judged by the list
-      of `Files` as well. If the person brings back what a file was, whoever had made that counts: a text of a Heinzel
-      waits again. A file can stand in two lists, that of a given folder and that of `Files` or of a given folder around
-      it. If the one in which something was brought back does not say who had made that, and the other one ever noted a
-      Heinzel at this file, hz can't tell. A text that is only touched or saved again stays whose it was. What a command
-      removes is gone, a whole file or one that an `@file` took in: the rest counts as before, and no text of another
-      comes in by that. The control journal of the chat keeps each text once by its fingerprint, which one was taken when,
-      and what each answer had.
-    - The runs of jobs and sub-Heinzels have no given folders, so there is nothing for them.
 
 It is on for everybody since 28 December 2026, by the owner's decision, and the switch `heinzel_things` in Settings turns
 it off (ADR 0115). Until then it was behind a flag of that name.
@@ -127,14 +97,9 @@ making pictures, Office files, changing a PDF, sending a file away.
 ### Confirmation
 
 `tests/unit/modules/heinzel_thing_fence_test.py`, `tests/unit/modules/heinzel_thing_operations_test.py` and `tests/unit/modules/heinzel_thing_turn_test.py`.
-For the instructions of a folder: `heinzel_instructions_test.py` which files count, `heinzel_instructions_turn_test.py`
-when they are heard and that a hostile one gets no further than `file_read` of it, `heinzel_instructions_kept_test.py`
-what waits, `heinzel_instructions_makers_test.py` that a text waits as well where hz can't tell who wrote it.
 
 ## More Information
 
 `_thing_reader.py` and `_thing_fence.py` open files, `_thing_journal.py` keeps them, `_thing_folder.py` reads folders,
-`_thing_tools.py` is what the AI gets, `_thing_operations.py` what the page calls. `_instructions.py` finds the instruction
-files, `_instruction_turn.py` gives them to a turn, `_instruction_kept.py` says which text counts, `_file_makers.py` and
-`_space_maker.py` who made a file what it is. The fence is tried with a script that
+`_thing_tools.py` is what the AI gets, `_thing_operations.py` what the page calls. The fence is tried with a script that
 does what a broken picture could make the process do (`heinzel_thing_fence_test.py`).

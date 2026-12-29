@@ -78,11 +78,9 @@ async function secondStart(page) {
   await page.goto(new URL("/", url).href);
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
   const open = await page.getByRole("contentinfo").isVisible();
-  const waited = asked.some((path) => path !== "/api/lifecycle");
   release();
   await page.unroute(API);
-  // Reads take turns, so which ones are on their way says little; that some are, and are held, is what counts here.
-  return { first: asked[0], open, waited };
+  return { first: asked[0], open, waited: asked.includes("/api/system/theme/list") };
 }
 
 /** The splash, in a context of its own: its aborted requests are meant to fail, so they aren't the app's errors. A CSP

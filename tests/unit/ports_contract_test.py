@@ -300,11 +300,6 @@ def test_a_journal_reads_back_what_was_appended_in_order(state):
     assert list(state.journal("other")) == []
 
 
-def test_an_unusual_line_break_does_not_make_two_entries_of_one(state):
-    state.append("update", "moved /work/a\u2028b")
-    assert list(state.journal("update")) == ["moved /work/a\u2028b"]
-
-
 def test_a_lock_is_exclusive_between_threads(state):
     order: list[str] = []
     inside = threading.Event()

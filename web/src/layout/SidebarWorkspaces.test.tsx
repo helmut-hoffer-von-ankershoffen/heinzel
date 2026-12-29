@@ -25,7 +25,7 @@ it.each([
   await openProfile(platform === "iPhone");
   expect(screen.queryByRole("menuitem", { name: /Workspaces/ })).toBeNull();
   expect(screen.getByRole("menuitem", { name: /^Settings/ }).nextElementSibling).toBe(
-    screen.getByRole("menuitem", { name: "My profile" }),
+    screen.getByRole("menuitem", { name: "Profile" }),
   );
 });
 
@@ -52,7 +52,7 @@ it.each(["Mac", "iPhone"])(
     expect(await screen.findByText("River Studio")).toBeVisible();
     const item = await screen.findByRole("menuitem", { name: "Workspaces… River Studio" });
     expect(screen.getByRole("menuitem", { name: /^Settings/ }).nextElementSibling).toBe(item);
-    expect(item.nextElementSibling).toBe(screen.getByRole("menuitem", { name: "My profile" }));
+    expect(item.nextElementSibling).toBe(screen.getByRole("menuitem", { name: "Profile" }));
     await act(async () => resolveFirst("Previous workspace"));
     expect(item).toHaveAccessibleName("Workspaces… River Studio");
     item.focus();

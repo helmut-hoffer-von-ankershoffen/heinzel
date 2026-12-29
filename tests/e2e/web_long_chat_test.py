@@ -49,8 +49,8 @@ def test_a_long_chat_opens_at_its_end_and_keeps_a_new_answer(make_kernel, tmp_pa
     kernel = make_kernel(builtins=True, settings_=Settings(**folders), config=Config.load(tmp_path))
     crud = kernel.resolve(SessionCrud)
     with kernel.resolve(CurrentUser).local("cli"):
-        chats = [crud.new_chat(f"chat-{turns}", f"Chat {turns}").session_id for turns in (25, 90)]
-        for session, turns in zip(chats, (25, 90), strict=True):
+        chats = [crud.new_chat(f"chat-{turns}", f"Chat {turns}").session_id for turns in (25, 60)]
+        for session, turns in zip(chats, (25, 60), strict=True):
             asked(crud, session, range(turns))
     with MountedServer(kernel, monkeypatch) as served:
         command = [sys.executable, str(ROOT / "scripts/web_build.py"), "exec", "node", "e2e/long-chat.mjs"]

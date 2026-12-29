@@ -1,5 +1,5 @@
-// "Inside NAME" large (`/heinzel/:id`) against a real isolated `hz ui`: it opens beside the chat with focus on its
-// title, small goes back to large and keeps its place; a rename applies at once and Undo puts the name back; Pause stops the check-in at once and
+// The Heinzel's page (`/heinzel/:id`, bead agqz slice 7) against a real isolated `hz ui`: "All about Helmi" in its side panel opens it with
+// focus on its heading; a rename applies at once and Undo puts the name back; Pause stops the check-in at once and
 // Undo opens the resume as one whole item that runs only on the person's confirmation; Retire and Restore each
 // confirm first, and a restore brings the check-in back paused. argv: the app's URL, and an
 // optional folder for cropped desktop and phone screenshots.
@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { backToPage, chooseFirst, openAppWithSetupClosed, openDetails, openRetire, toPage } from "./chat-ready.mjs";
+import { backToPage, chooseFirst, openAppWithSetupClosed, openInside, openRetire, toPage } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const url = new URL(process.argv[2] ?? "");
@@ -83,12 +83,9 @@ try {
   const active = await schedule(session);
   assert.equal(active.status, "active", "setup activated the check-in");
 
-  // Made large, it stands beside the chat, once, open where it was; at its address it takes the focus on its title.
-  await openDetails(page, { show: "page" });
-  assert.equal(await page.locator("[data-inside-view]").count(), 1, "one view on the screen");
-  await page.getByRole("tab", { name: "Customize", selected: true }).waitFor();
-  await page.reload();
-  const heading = page.getByRole("heading", { level: 1, name: "Inside Helmi" });
+  // All about Helmi: the page opens beside the chat, focus on its heading.
+  await openInside(page, "All about Helmi", { waits: false });
+  const heading = page.getByRole("heading", { level: 1, name: "Helmi" });
   await heading.waitFor({ timeout: 30_000 });
   assert.equal(new URL(page.url()).pathname, `/heinzel/${session}`);
   await page.waitForFunction(() => document.activeElement?.tagName === "H1");
@@ -100,7 +97,7 @@ try {
   await main.getByRole("button", { name: "Change the name" }).click();
   await main.getByLabel("Name", { exact: true }).fill("Fritz");
   await main.getByRole("button", { name: "Save", exact: true }).click();
-  await main.getByRole("heading", { level: 1, name: "Inside Fritz" }).waitFor();
+  await main.getByRole("heading", { level: 1, name: "Fritz" }).waitFor();
   await chat.getByRole("button", { name: /^Fritz.*\. Switch Heinzel$/ }).waitFor();
   await main.getByRole("button", { name: "Undo" }).click();
   await main.getByText("Back as it was").waitFor();
@@ -108,13 +105,13 @@ try {
   await heading.waitFor();
 
   // Pause at once, then Undo: the resume is one whole item, and nothing runs until the person confirms it.
-  const { checkIn: lifecycle, retire: leaves } = await openRetire(page);
-  await lifecycle.getByText("Helmi looks in on this chat every so often.").waitFor();
+  const lifecycle = await openRetire(page);
+  await lifecycle.getByText("Running · on its schedule").waitFor();
   if (shots) {
     await page.screenshot({ path: join(shots, "desktop-page.png"), clip: { x: 0, y: 0, width: 1440, height: 900 } });
   }
   await lifecycle.getByRole("button", { name: "Pause" }).click();
-  await lifecycle.getByText("Helmi's check-in is paused. Its jobs have their own switches.").waitFor();
+  await lifecycle.getByText("Paused · nothing runs until you resume").waitFor();
   assert.equal((await schedule(session)).status, "paused", "Pause took effect at once");
   await lifecycle.getByRole("button", { name: "Undo" }).click();
   const resume = page.getByRole("alertdialog", { name: "Resume Helmi?" });
@@ -135,30 +132,28 @@ try {
   }
   await confirm.click();
   await resume.waitFor({ state: "hidden" });
-  await lifecycle.getByText("Helmi looks in on this chat every so often.").waitFor();
+  await lifecycle.getByText("Running · on its schedule").waitFor();
   const resumed = await schedule(session);
   assert.equal(resumed.status, "active", "the confirmed resume took effect");
   assert.equal(resumed.revision, active.revision + 2, "one pause and one resume");
 
   // Retire after its full confirmation, then bring it back: it comes back with its check-in paused, never running on its
   // own until the person resumes it.
-  await leaves.getByRole("button", { name: "Retire Helmi" }).click();
+  await lifecycle.getByRole("button", { name: "Retire Helmi" }).click();
   const retire = page.getByRole("alertdialog", { name: "Retire Helmi?" });
   await retire.getByText(/does nothing any more/).waitFor();
   await accessible('[role="alertdialog"]');
   await retire.getByRole("button", { name: "Retire Helmi" }).click();
-  // Said once: at the foot of the chat while that is on the screen, with the one press that brings it back.
-  const back = chat.getByRole("region", { name: "Bring Helmi back" });
-  await back.getByText("Helmi is retired. Everything Helmi did is still here.").waitFor();
-  assert.equal(await main.getByRole("button", { name: "Bring Helmi back" }).count(), 0, "and not a second time");
+  await main.getByText("Your Heinzel, retired: Helmi does nothing any more.").waitFor();
+  await chat.getByText("Retired · Bring it back on its page").waitFor();
   assert.equal(await chat.getByLabel("Message Helmi").count(), 0, "a retired Heinzel takes no message");
   await page.getByRole("region", { name: "Records" }).waitFor();
-  await back.getByRole("button", { name: "Bring Helmi back" }).click();
+  await lifecycle.getByRole("button", { name: "Bring Helmi back" }).click();
   const restore = page.getByRole("alertdialog", { name: "Bring Helmi back?" });
   await restore.getByText("What Helmi did by itself stays off until you switch it on.").waitFor();
   await accessible('[role="alertdialog"]');
   await restore.getByRole("button", { name: "Bring Helmi back" }).click();
-  await lifecycle.getByText("Helmi's check-in is paused. Its jobs have their own switches.").waitFor();
+  await lifecycle.getByText("Paused · nothing runs").waitFor();
   const restored = await schedule(session);
   assert.equal(restored.status, "paused", "a restore resumes nothing without its approval");
   await chat.getByLabel("Message Helmi").waitFor();

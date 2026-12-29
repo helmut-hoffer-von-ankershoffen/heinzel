@@ -12,7 +12,7 @@ import { createMenuBar, dockPolicy } from "../src/menu-bar.js";
 import { createLifecycleHandler } from "../src/lifecycle-ipc.js";
 import { createWorkspaceController, isPickerFrame, startupProblem } from "../src/workspace-controller.js";
 import { guardUiNavigation, openProductUi } from "../src/ui-navigation.js";
-import { hideWindows, quitLogLine, showWindows, stopWithReport } from "../src/shutdown.js";
+import { stopWithReport } from "../src/shutdown.js";
 import { createWorkspaceMonitor } from "../src/workspace-monitor.js";
 import { workspaceName } from "../src/workspace-directory.js";
 import { isOwnedMainFrame } from "../src/public-media.js";
@@ -176,8 +176,8 @@ async function fixture({ menuBar = false, startupFails = false, failSecondProbe 
     createMediaPlayer: (options) => createMediaPlayer({ ...options, createView: guestView }),
     createBrowserAgent: () => ({}), createCookieImport: () => ({}), withCookieImport: (agents) => agents, createBrowserBridge: (options) => (unknown = options.unknown, { start: () => events.push("bridge-start"), stop: () => events.push("bridge-stop") }),
     newBridgeToken: () => "bridge-secret", BRIDGE_TOKEN_ENV: "BRIDGE", createMcpOwner: () => ({ start: async () => false, quit: async () => ({ state: "owned-server-closed" }) }), installedCli: () => "/fixture/hz", createOwnedCli: cli,
-    installSignalQuit: () => ({ exitIfUnclean: () => false, received: () => false }), createAboutHandler: () => () => {}, createAboutLinkHandler: () => () => {},
-    createPublicMediaHandler: () => () => {}, appMenuTemplate, menuLogLine: () => "menu", stopWithReport, hideWindows, showWindows, quitLogLine,
+    installSignalQuit: () => ({}), createAboutHandler: () => () => {}, createAboutLinkHandler: () => () => {},
+    createPublicMediaHandler: () => () => {}, appMenuTemplate, menuLogLine: () => "menu", stopWithReport,
     developmentCli: () => "hz",
     createSettingsStore: () => ({ get: (key) => settingValues[key], set: (key, value) => { settingValues[key] = value; return true; } }),
     createMenuBar, dockPolicy, Tray, nativeImage: { createFromPath: () => ({ setTemplateImage() {} }) },
@@ -192,7 +192,7 @@ async function fixture({ menuBar = false, startupFails = false, failSecondProbe 
   };
   const request = (picker, value) => handlers.get("hz:workspace")({ sender: picker.webContents, senderFrame: picker.webContents.mainFrame }, value);
   const surface = (window, name, value) => handlers.get(name)({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, value);
-  return { app, menu: () => menu, trays, settingValues, windows, sessions, handlers, events, openPicker, request, surface, services: () => serviceCount,
+  return { menu: () => menu, trays, settingValues, windows, sessions, handlers, events, openPicker, request, surface, services: () => serviceCount,
     loseService: () => losses.at(-1)(), unknownToHz: () => unknown(),
     outage: (value) => { outage = value; }, reject: () => { rejected = true; }, stopLocal: () => { running = false; }, finishStartup, failStartup, finishLoad, failLoad,
     expireLoad: () => expireLoad() };
@@ -400,24 +400,6 @@ test("with the menu bar item on, closing the window keeps the workspace behind t
   const quitting = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
   product.emit("close", quitting);
   assert.equal(quitting.defaultPrevented, false);
-});
-
-test("a page that holds its unload stays open, but never keeps the app on after Quit hid its window", async () => {
-  const f = await fixture();
-  const picker = await f.openPicker();
-  await f.request(picker, remote);
-  const window = f.windows.at(-1);
-  const letThrough = () => {
-    let through = false;
-    window.webContents.emit("will-prevent-unload", { preventDefault: () => { through = true; } });
-    return through;
-  };
-  assert.equal(letThrough(), false);
-  f.app.emit("before-quit", { preventDefault() {} });
-  await flush();
-  assert.equal(window.isVisible(), false);
-  assert.equal(f.events.at(-1), "quit");
-  assert.equal(letThrough(), true);
 });
 
 test("a failed local startup leaves a usable picker and remote connection", async () => {

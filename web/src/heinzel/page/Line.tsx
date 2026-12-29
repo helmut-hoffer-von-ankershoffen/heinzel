@@ -1,6 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { toTop } from "@/chat/inside/holdPlace";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 /** A line that answers its question closed, and is changed open; without `children` there is nothing to open. */
@@ -17,13 +16,6 @@ export function Line({
 }) {
   const id = useId();
   const [open, setOpen] = useState(opened);
-  const row = useRef<HTMLLIElement>(null);
-  // A link leads here: it is open and in sight.
-  useEffect(() => {
-    if (!opened) return;
-    setOpen(true);
-    if (row.current) toTop(row.current);
-  }, [opened]);
   if (!children)
     return (
       <li className="flex min-h-12 items-center gap-3 px-3 py-2 [&_svg]:size-4 [&_svg]:shrink-0">
@@ -32,7 +24,7 @@ export function Line({
       </li>
     );
   return (
-    <li ref={row}>
+    <li>
       <h3>
         <Button
           type="button"
@@ -40,7 +32,7 @@ export function Line({
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen(!open)}
-          className="h-auto min-h-12 w-full justify-start gap-3 rounded-none px-3 py-2 text-left font-normal whitespace-normal @lg:text-base"
+          className="h-auto min-h-12 w-full justify-start gap-3 rounded-none px-3 py-2 text-left font-normal whitespace-normal sm:text-base"
         >
           {sign}
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{says}</span>

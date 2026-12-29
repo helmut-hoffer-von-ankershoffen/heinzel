@@ -321,7 +321,7 @@ jobs:
             echo "plugins=false" >> "$GITHUB_OUTPUT"
           fi
           if [ "$core_work" = true ] && { [ "$full_release" = true ] || [ "$EVENT" != pull_request ] || [ -z "$changed" ] \
-            || grep -qE '^(src/heinzel/modules/system/notify/macos/|src/heinzel/.*/main\.swift$|scripts/notifier\.py$|scripts/mac_helpers\.py$|scripts/tools\.toml$|Makefile$|pyproject\.toml$|\.github/workflows/ci\.yml$)' <<< "$changed"; }; then
+            || grep -qE '^(src/heinzel/modules/system/notify/macos/|scripts/notifier\.py$|scripts/tools\.toml$|Makefile$|pyproject\.toml$|\.github/workflows/ci\.yml$)' <<< "$changed"; }; then
             echo "notifier=true" >> "$GITHUB_OUTPUT"
           else
             echo "notifier=false" >> "$GITHUB_OUTPUT"
@@ -600,17 +600,17 @@ jobs:
     strategy:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
       matrix:
-        exclude: ${{ fromJSON(needs.changes.outputs.release_only == 'true' && '[{"levels":"integration-1"},{"levels":"integration-2"},{"levels":"integration-3"},{"levels":"integration-4"},{"levels":"integration-5"},{"levels":"integration-6"}]' || needs.changes.outputs.lane_exclude || '[]') }} # main lanes
+        exclude: ${{ fromJSON(needs.changes.outputs.release_only == 'true' && '[{"levels":"integration-1"},{"levels":"integration-2"},{"levels":"integration-3"},{"levels":"integration-4"},{"levels":"integration-5"}]' || needs.changes.outputs.lane_exclude || '[]') }} # main lanes
         os: [ubuntu-24.04]
         # Linux: oldest and newest Python on a pull request, every supported one on main, schedule and dispatch.
         python: ${{ fromJSON('["3.15"]') }}
         # One shard per level on Linux too: the whole suite ran 4m42-6m50 against the 420 s cap on 4 vCPU and hit it
         # under runner contention with every test passing (#585). The unit level alone then took 4 to 6.5 minutes and was
-        # cut off on a slow runner, later one of its two halves and two of its three lanes too: it is six. The integration
-        # level is six lanes (four, then two of five came close to the cap on a slow runner). A level's lanes have equal measured cost (tests/integration_lanes.py) and run side by side: in one job
+        # cut off on a slow runner, later one of its two halves too: it is three lanes. The integration level is five
+        # lanes (four reached the cap on a slow runner). A level's lanes have equal measured cost (tests/integration_lanes.py) and run side by side: in one job
         # the integration level took 8 to 15 minutes and was cut off at 15 with every test passing. Each shard keeps
         # that same cap; CI OK needs all of them.
-        levels: [unit-1, unit-2, unit-3, unit-4, unit-5, unit-6, integration-1, integration-2, integration-3, integration-4, integration-5, integration-6]
+        levels: [unit-1, unit-2, unit-3, integration-1, integration-2, integration-3, integration-4, integration-5]
     env:
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}" # hosted macOS runners are slower; Linux stays at 1
       # Unit-bearing cells need locked Node; integration-only dependency groups stay unchanged.
@@ -656,7 +656,7 @@ jobs:
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
         run: make test-parallel
 
-  # The measured suite of a full run, cut in four: two halves of the unit level (--unit-lane) and two of the integration level (--integration-half), each
+  # The measured suite of a full run, cut in three: unit tests and the two integration halves (--integration-half), each
   # two of the Mac jobs' four integration lanes (1+2, 3+4).
   # Each uploads its raw coverage data; the Coverage job combines them and alone judges the threshold.
   coverage-tests:
@@ -670,7 +670,7 @@ jobs:
     strategy:
       fail-fast: false # every red part shows in one run
       matrix:
-        part: [unit-1, unit-2, integration-1, integration-2]
+        part: [unit, integration-1, integration-2]
     env:
       UV_NO_SYNC: "1"
     steps:
@@ -717,7 +717,7 @@ jobs:
     needs: [changes, coverage-tests]
     if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' }} # Core candidate-only
     name: Coverage
-    # The verdict on the data of the four coverage-tests parts; a focused run measures its selected tests here.
+    # The verdict on the data of the three coverage-tests parts; a focused run measures its selected tests here.
     runs-on: ubuntu-24.04
     timeout-minutes: 26 # Dependency setup, a focused run's tests or the combine, and the report uploads.
     permissions:
@@ -751,7 +751,7 @@ jobs:
       - name: Judge the coverage of the changed source lines
         if: ${{ !cancelled() && needs.changes.outputs.affected == 'true' }}
         run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py coverage
-      - name: Download the coverage data of the four parts
+      - name: Download the coverage data of the three parts
         if: needs.changes.outputs.affected != 'true' # focused PR
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -887,8 +887,8 @@ jobs:
       matrix:
         exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
         os: [ubuntu-24.04]
-        # Core E2E lanes: supervised cold starts, tool-install/CLI, and nine browser shards; every lane blocks CI OK.
-        suite: [cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6, web-7, web-8, web-9]
+        # Core E2E lanes: supervised cold starts, tool-install/CLI, and six browser shards; every lane blocks CI OK.
+        suite: [cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6]
     steps:
       # focused PR: begin
       - name: Not affected by this pull request
@@ -1011,14 +1011,14 @@ jobs:
     permissions:
       actions: read # whether a Linux test of this run already failed
       contents: read
-    # Beside macos-units, which takes the unit tests and the other three integration sessions: in one job they were the tail
+    # Beside macos-units, which takes the unit tests and the other two integration sessions: in one job they were the tail
     # of every merge and every release candidate (23 minutes). CI OK and the release chain require each session in the
     # job that runs it.
     name: macOS tests
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 30 # setup, then four integration sessions and the macOS-only tests (tests/fixtures/ci/macos_sessions.toml)
+    timeout-minutes: 30 # setup, then two integration sessions and the macOS-only tests (tests/fixtures/ci/macos_sessions.toml)
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
       MAC_PYTHON: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') }}
@@ -1053,17 +1053,17 @@ jobs:
           UV_NO_SYNC: "1"
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           # Built only when one of these sessions uses it. Without the whole suite, every macOS-only test runs here.
-          INTEGRATION_SESSIONS: ${{ env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' && '1 3 5 7' || '1 2 3 4 5 6 7' }}
+          INTEGRATION_SESSIONS: ${{ env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' && '1 3' || '1 2 3 4' }}
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
-      - name: Integration tests, sessions 1, 3, 5 and 7 (4 workers, stop at the first failure)
+      - name: Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected != 'true' }}
         env:
           # The fixture reuses the prepared Debug app only after verifying it.
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           UV_NO_SYNC: "1"
           TEST_LEVELS: integration
-          INTEGRATION_SESSIONS: "1 3 5 7"
-          INTEGRATION_SHARDS: "7"
+          INTEGRATION_SESSIONS: "1 3"
+          INTEGRATION_SHARDS: "4"
           VERBOSE: "1"
         run: make test-parallel
       # A pull request runs the tests of only its Mac-relevant paths (scripts/ci_focus.py mac_relevant), even when Linux
@@ -1104,7 +1104,7 @@ jobs:
     # A focused pull request run is macos-tests alone: its selected tests run once, and this job takes no Mac.
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') && needs.changes.outputs.mac_affected != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 30 # setup, then a quarter of the unit tests and three integration sessions (tests/fixtures/ci/macos_sessions.toml)
+    timeout-minutes: 30 # setup, then half of the unit tests and two integration sessions (tests/fixtures/ci/macos_sessions.toml)
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
     steps:
@@ -1135,14 +1135,14 @@ jobs:
         env:
           UV_NO_SYNC: "1"
           APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
-          INTEGRATION_SESSIONS: "2 4 6" # built only when one of them uses it
+          INTEGRATION_SESSIONS: "2 4" # built only when one of them uses it
         run: make apple-integration-prepare APPLE_DEBUG_BUILD="$APPLE_DEBUG_BUILD"
-      - name: Unit tests, first quarter (4 workers, stop at the first failure)
+      - name: Unit tests, first half (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           UV_NO_SYNC: "1"
           TEST_LEVELS: unit-1
-          UNIT_SHARDS: "4"
+          UNIT_SHARDS: "2"
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
         run: make test-parallel
       - name: Stop when Linux refused this run meanwhile
@@ -1151,20 +1151,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/linux_refused.py || [ "$?" -ne 3 ]
-      - name: Integration tests, sessions 2, 4 and 6 (4 workers, stop at the first failure)
+      - name: Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.meanwhile.outcome != 'failure' }}
         env:
           # The fixture reuses the prepared Debug app only after verifying it.
           HZ_TEST_APPLE_DEBUG_BUILD: ${{ runner.temp }}/heinzel-apple-debug
           UV_NO_SYNC: "1"
           TEST_LEVELS: integration
-          INTEGRATION_SESSIONS: "2 4 6"
-          INTEGRATION_SHARDS: "7"
+          INTEGRATION_SESSIONS: "2 4"
+          INTEGRATION_SHARDS: "4"
           VERBOSE: "1"
         run: make test-parallel
 
-  # The other quarters of the unit tests, one session after another: on the slowest Mac all of them took longer than their
-  # one session may (27 December 2026), then one of two halves too (29 December: cut off with 63 % of its tests run).
+  # The other half of the unit tests: on the slowest Mac all of them took longer than their one session may (27 December
+  # 2026), and beside the integration sessions two did not fit into one job.
   macos-units-second:
     permissions:
       actions: read # whether a Linux test of this run already failed
@@ -1174,7 +1174,7 @@ jobs:
     # A focused pull request run is macos-tests alone: its selected tests run once, and this job takes no Mac.
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') && needs.changes.outputs.mac_affected != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 34 # setup, then three quarters of the unit tests, a session each (tests/fixtures/ci/macos_sessions.toml)
+    timeout-minutes: 20 # setup, then half of the unit tests (tests/fixtures/ci/macos_sessions.toml)
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
     steps:
@@ -1201,28 +1201,12 @@ jobs:
           echo 'DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer' >> "$GITHUB_ENV"
           DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -version
           DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun --sdk macosx --show-sdk-version
-      - name: Unit tests, second quarter (4 workers, stop at the first failure)
+      - name: Unit tests, second half (4 workers, stop at the first failure)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           UV_NO_SYNC: "1"
           TEST_LEVELS: unit-2
-          UNIT_SHARDS: "4"
-          VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
-        run: make test-parallel
-      - name: Unit tests, third quarter (4 workers, stop at the first failure)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        env:
-          UV_NO_SYNC: "1"
-          TEST_LEVELS: unit-3
-          UNIT_SHARDS: "4"
-          VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
-        run: make test-parallel
-      - name: Unit tests, fourth quarter (4 workers, stop at the first failure)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        env:
-          UV_NO_SYNC: "1"
-          TEST_LEVELS: unit-4
-          UNIT_SHARDS: "4"
+          UNIT_SHARDS: "2"
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
         run: make test-parallel
 
@@ -1234,7 +1218,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON(format('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || ''))) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 50 # setup, browsers and five web sessions (web-1, web-3, web-5, web-6, web-8), each with its own prepare, one after another
+    timeout-minutes: 50 # setup, browsers and four web sessions (web-1, web-3, web-5, web-6), each with its own prepare, one after another
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
       MAC_E2E: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
@@ -1295,13 +1279,6 @@ jobs:
           VERBOSE: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
           HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
-      - name: Run make test-e2e SUITE=web-8
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
-        run: make test-e2e SUITE=web-8
-        env:
-          VERBOSE: "1"
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
-          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
       - name: Keep the browser screenshots of a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1311,8 +1288,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The Mac end-to-end sessions run as three jobs side by side, each on its own VM: web-1, web-3, web-5, web-6 and web-8
-  # above, the supervised session with web-2, web-4, web-7 and web-9 here, and cli with the app builds in macos-apps. One after another
+  # The Mac end-to-end sessions run as three jobs side by side, each on its own VM: web-1, web-3, web-5 and web-6
+  # above, the supervised session with web-2 and web-4 here, and cli with the app builds in macos-apps. One after another
   # on two VMs they were the tail of every release candidate. CI OK and the release chain require each session in the job that runs it.
   macos-supervised:
     permissions:
@@ -1322,7 +1299,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON(format('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || '')) || fromJSON(format('["self-hosted","heinzel-mac-ci"{0}]', vars.MAC_ORDER_LABELS == 'on' && (github.event_name == 'schedule' && ',"heinzel-mac-later"' || startsWith(github.head_ref, 'batch/') && ',"heinzel-mac-batch"' || (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && ',"heinzel-mac-pr"') || ''))) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 40 # setup, browsers, the supervised session and four web sessions, each with its own prepare, one after another
+    timeout-minutes: 40 # setup, browsers, the supervised session and two web sessions, each with its own prepare, one after another
     env:
       HZ_TEST_TIMEOUT_SCALE: "3"
       MAC_E2E: ${{ needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true') }}
@@ -1372,20 +1349,6 @@ jobs:
       - name: Run make test-e2e SUITE=web-4
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
         run: make test-e2e SUITE=web-4
-        env:
-          VERBOSE: "1"
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
-          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
-      - name: Run make test-e2e SUITE=web-7
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
-        run: make test-e2e SUITE=web-7
-        env:
-          VERBOSE: "1"
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
-          HZ_SCREENSHOTS: ${{ runner.temp }}/e2e-screenshots
-      - name: Run make test-e2e SUITE=web-9
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && env.MAC_E2E == 'true' }}
-        run: make test-e2e SUITE=web-9
         env:
           VERBOSE: "1"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, as in the e2e job (ADR 0031)
@@ -1453,10 +1416,6 @@ jobs:
         id: notifier-build
         if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
         run: make notifier
-      - name: Build the small Mac programs
-        id: helpers-build
-        if: ${{ !cancelled() && steps.uv.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
-        run: make mac-helpers
       - name: Real launches leave no process behind (ADR 0043)
         id: notifier-test
         if: ${{ !cancelled() && steps.notifier-build.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
@@ -1464,7 +1423,7 @@ jobs:
       - name: Pack the app, keeping its executable bit and signature
         id: notifier-pack
         if: ${{ !cancelled() && steps.notifier-test.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
-        run: tar -czf notifier.tar.gz -C src -T <(uv run --quiet --script scripts/mac_helpers.py packed) heinzel/modules/system/notify/macos/HeinzelNotifier.app
+        run: tar -czf notifier.tar.gz -C src/heinzel/modules/system/notify/macos HeinzelNotifier.app
       - name: Upload Heinzel Notifier
         id: notifier-upload
         if: ${{ !cancelled() && steps.notifier-pack.outcome == 'success' && env.MAC_NOTIFIER == 'true' }}
@@ -1542,12 +1501,10 @@ jobs:
           bash scripts/bootstrap-pyyaml.sh
       - name: Build Heinzel Notifier for the real-launch tests
         run: make notifier
-      - name: Build the small Mac programs
-        run: make mac-helpers
       - name: The CLI starts, and the tests that only exercise macOS behaviour pass (serially)
         run: make test-macos-smoke
       - name: Pack Heinzel Notifier for the wheel
-        run: tar -czf notifier.tar.gz -C src -T <(uv run --quiet --script scripts/mac_helpers.py packed) heinzel/modules/system/notify/macos/HeinzelNotifier.app
+        run: tar -czf notifier.tar.gz -C src/heinzel/modules/system/notify/macos HeinzelNotifier.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notifier
@@ -1646,7 +1603,7 @@ jobs:
           name: notifier
       - name: Unpack Heinzel Notifier into the package
         if: needs.macos-apps.outputs.notifier == 'success' || needs.macos-smoke.result == 'success'
-        run: tar -xzf notifier.tar.gz -C src && rm notifier.tar.gz
+        run: tar -xzf notifier.tar.gz -C src/heinzel/modules/system/notify/macos && rm notifier.tar.gz
       - run: make build
       - name: Check the wheel ships the changelog
         run: unzip -l dist/heinzel-[0-9]*.whl | grep -q 'heinzel/CHANGELOG.md'
@@ -1657,9 +1614,6 @@ jobs:
       - name: Check the wheel ships Heinzel Notifier
         if: needs.macos-apps.outputs.notifier == 'success' || needs.macos-smoke.result == 'success'
         run: unzip -l dist/heinzel-[0-9]*.whl | grep -q 'HeinzelNotifier.app/Contents/MacOS/notifier'
-      - name: Check the wheel ships the small Mac programs
-        if: needs.macos-apps.outputs.notifier == 'success' || needs.macos-smoke.result == 'success'
-        run: make mac-helpers-shipped
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -1829,7 +1783,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: 4c58433e03e226c9a40d40180ee86cc36a86694a # heinzel-plugins main: a picture on the line of sm only where hz can open one
+          ref: 9d2436b93799cf5faca33f7aec9061b4865f87d3 # heinzel-plugins main: the phone walk takes a first chat that asks (#246)
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1866,7 +1820,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: 4c58433e03e226c9a40d40180ee86cc36a86694a # heinzel-plugins main: a picture on the line of sm only where hz can open one
+          ref: 9d2436b93799cf5faca33f7aec9061b4865f87d3 # heinzel-plugins main: the phone walk takes a first chat that asks (#246)
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1902,7 +1856,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helmut-hoffer-von-ankershoffen/heinzel-plugins
-          ref: 4c58433e03e226c9a40d40180ee86cc36a86694a # heinzel-plugins main: a picture on the line of sm only where hz can open one
+          ref: 9d2436b93799cf5faca33f7aec9061b4865f87d3 # heinzel-plugins main: the phone walk takes a first chat that asks (#246)
           path: .plugins
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

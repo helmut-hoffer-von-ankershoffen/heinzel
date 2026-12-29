@@ -60,34 +60,16 @@ struct HeinzelCardClient: Sendable {
     }
 
     private func get(_ name: String, _ query: [URLQueryItem], most: Int, tag: String?, version: Bool = true) async -> HeinzelCardAnswer {
-        let query = (version ? [URLQueryItem(name: "version", value: String(HeinzelCardReading.version))] : []) + query
-        guard var request = request(name, query) else { return .unreachable }
-        if let tag { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }
-        return await Self.send(request, most: most, protocolClasses: protocolClasses)
-    }
-
-    private func request(_ name: String, _ query: [URLQueryItem] = []) -> URLRequest? {
         guard let parts = URLComponents(string: credential.endpoint), parts.scheme == "https", parts.host?.isEmpty == false,
               parts.user == nil, parts.password == nil, parts.path.isEmpty, parts.query == nil, parts.fragment == nil,
-              let origin = parts.url else { return nil }
+              let origin = parts.url else { return .unreachable }
+        let query = (version ? [URLQueryItem(name: "version", value: String(HeinzelCardReading.version))] : []) + query
         var request = URLRequest(url: origin.appending(path: "api/_web/" + name).appending(queryItems: query),
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
         request.setValue("Bearer " + credential.token, forHTTPHeaderField: "Authorization")
         request.setValue(credential.workspaceID, forHTTPHeaderField: "X-Hz-Workspace-Id")
-        return request
-    }
-
-    /// A step of the renewal of this very credential (WidgetRenewal).
-    func renew(_ body: Data) async -> WidgetRenewal.Answer {
-        guard var request = request(WidgetRenewal.route) else { return .unreachable }
-        request.httpMethod = "POST"
-        request.httpBody = body
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        switch await Self.send(request, most: 4096, protocolClasses: protocolClasses) {
-        case .fresh(let data, _): return .yes(data)
-        case .unreachable: return .unreachable
-        default: return .no
-        }
+        if let tag { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }
+        return await Self.send(request, most: most, protocolClasses: protocolClasses)
     }
 
     private final class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {

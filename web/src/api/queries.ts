@@ -1,15 +1,11 @@
 // One query per operation the screens read; TanStack Query caches them, so screens share what they fetched.
-import { type QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { layOver, takeIn } from "@/api/overlay";
-import { forgetHearing } from "@/chat/voice/server";
-import { heinzelChanged, tellOtherWindows } from "@/heinzel/changed";
-import { usePress } from "@/heinzel/press";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isLocalServer } from "@/lib/browser";
 import { type Phase, parsePhase } from "@/lib/operationRun";
-import { tellTheApp } from "@/place/device";
 import { splash, unreachableError } from "@/splash/store";
 import { ApiError, api, authorityMiddleware, unwrap } from "./client";
 import { keys } from "./keys";
+import { inTurn, keepOwn, newestSeen } from "./ownRevisions";
 import type { components } from "./schema";
 import { stream } from "./stream";
 
@@ -23,20 +19,16 @@ export const askDoctorAgain = (client: QueryClient) =>
   void client.invalidateQueries({ queryKey: keys.system.doctor, exact: true });
 export const useConfig = () =>
   useQuery({ queryKey: keys.system.config.show, queryFn: () => unwrap(api.GET("/system/config/show")) });
-/** How that list is read, everywhere the same way. */
-export const sessionsOptions = queryOptions({
-  queryKey: keys.heinzel.sessions,
-  queryFn: () => unwrap(api.GET("/heinzel/sessions")),
-  retry: false,
-});
 /** `hz heinzel sessions`: your durable Heinzels, newest first; the chat's header and default Heinzel read it. */
 export const useHeinzelSessions = (
   enabled = true,
   pollMs: number | false | ((list: components["schemas"]["SessionList"] | undefined) => number) = false,
 ) =>
   useQuery({
-    ...sessionsOptions,
+    queryKey: keys.heinzel.sessions,
+    queryFn: () => unwrap(api.GET("/heinzel/sessions")),
     enabled,
+    retry: false,
     refetchInterval: typeof pollMs === "function" ? ({ state }) => pollMs(state.data) : pollMs,
   });
 /** `hz heinzel level`: a Heinzel's level, AI provider and exact model, and what a turn would run on now (ADR 0158). */
@@ -50,36 +42,33 @@ export const useHeinzelLevel = (sessionId: string) =>
 /** What `hz heinzel set-level` changes; a field left out stays, an empty `provider` or `model` clears it. */
 export type LevelChange = Pick<components["schemas"]["heinzel_set_level_Input"], "level" | "provider" | "model">;
 
-/** `hz heinzel set-level`: only what it names is changed, on what stands then; every call is a new request id. */
+/** `hz heinzel set-level`: saves against the profile revision last read; every call is a new request id. */
 export const useSetHeinzelLevel = (sessionId: string) => {
   const client = useQueryClient();
-  const level = keys.heinzel.level(sessionId);
-  return usePress<components["schemas"]["LevelView"], LevelChange>(
-    sessionId,
-    (change) => `level ${Object.keys(change).toSorted().join(" ")}`,
-    {
-      send: (change) => {
-        const body = { session_id: sessionId, request_id: crypto.randomUUID(), ...change };
-        const ask = () => api.POST("/heinzel/set-level", { body });
-        // No answer may be a lost one: hz counts the same request once, however often it comes.
-        return unwrap(ask().catch(ask));
-      },
-      shows: ({ level: next, provider, model }) =>
-        layOver<components["schemas"]["LevelView"]>(client, level, (now) => ({
-          ...now,
-          level: next ?? now.level,
-          provider: provider === undefined ? now.provider : provider || null,
-          model: model === undefined ? now.model : model || null,
-        })),
-      takes: async (view) => {
-        await takeIn(client, level, view);
-        // Another AI has another room, and another one pays for the next question.
-        void client.invalidateQueries({ queryKey: keys.heinzel.room.all(sessionId) });
-        void heinzelChanged(client, [sessionId], [level]);
-      },
-      refused: () => client.invalidateQueries({ queryKey: keys.heinzel.level(sessionId) }),
+  return useMutation({
+    scope: inTurn(sessionId),
+    networkMode: "always", // hz is on this computer: without the net, too, or every look after it would wait
+    mutationFn: async (variables: LevelChange & { expectedRevision: number }) => {
+      const view = await unwrap(
+        api.POST("/heinzel/set-level", {
+          body: {
+            session_id: sessionId,
+            // Its name and look count the same revision: a press there a moment ago is no change from elsewhere.
+            expected_revision: newestSeen(client, sessionId, variables.expectedRevision),
+            request_id: crypto.randomUUID(),
+            level: variables.level,
+            provider: variables.provider,
+            model: variables.model,
+          },
+        }),
+      );
+      keepOwn(client, sessionId, view.profile_revision);
+      return view;
     },
-  );
+    onSuccess: (view) => client.setQueryData(keys.heinzel.level(sessionId), view),
+    // A refused save (the profile moved on) is read again so the next try carries the new revision.
+    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.level(sessionId) }),
+  });
 };
 /**
  * `hz heinzel data-rights`: what a Heinzel may read of your data, and what it asks you now (ADR 0193). A chat names its
@@ -104,10 +93,7 @@ export const useAnswerDataQuestion = (sessionId: string) => {
   return useMutation({
     mutationFn: ({ question, answer }: { question: string; answer: DataAnswer }) =>
       unwrap(api.POST("/heinzel/answer-data-question", { body: { session_id: sessionId, question, answer } })),
-    onSettled: () => {
-      tellOtherWindows([sessionId]);
-      return client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) });
-    },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) }),
   });
 };
 /** `hz heinzel web-searches`: what its answers searched the web for, and the search that waits for you (ADR 0213). */
@@ -155,24 +141,13 @@ export const useWebSearchKey = () => {
     onSettled: () => askDoctorAgain(client),
   });
 };
-/** One paid search with fixed words, to see whether the kept key works (ADR 0226); only a press makes it. */
-export const useTryWebSearchKey = () => {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: () => unwrap(api.POST("/heinzel/try-web-search-key", { body: {} })),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.webSearchStanding }),
-  });
-};
 /** `hz heinzel take-back-data`: it ends for an answer that is being written, too. */
 export const useTakeBackData = (sessionId: string) => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (kind: components["schemas"]["DataRight"]["kind"]) =>
       unwrap(api.POST("/heinzel/take-back-data", { body: { session_id: sessionId, kind } })),
-    onSettled: () => {
-      tellOtherWindows([sessionId]);
-      return client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) });
-    },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.dataRights.all(sessionId) }),
   });
 };
 /** Whether the Heinzelmännchen play along: `hz system config set playful false` (Settings → General) turns them off. */
@@ -190,7 +165,7 @@ export const useHeinzelmaennchen = () =>
   useQuery({ queryKey: keys.heinzel.list, queryFn: () => unwrap(api.GET("/heinzel/list")) });
 export const useContracts = () =>
   useQuery({ queryKey: keys.heinzel.list, queryFn: () => unwrap(api.GET("/heinzel/list")) });
-/** Whether "Suggest a change" can be sent, where it goes, and else who could take it. */
+/** Whether "Suggest a change" can be offered, and where a suggestion goes. */
 export const usePointAnswer = () =>
   useQuery({
     queryKey: keys.suggest.ready,
@@ -297,15 +272,11 @@ export const useSetSetting = () => {
           ),
     onSettled: async (_data, _error, variables) => {
       askDoctorAgain(client);
-      // Another model, or more of the talk that goes along: the next question has another room and another price.
-      if (/^(heinzel|ai)\./.test(variables.key)) void client.invalidateQueries({ queryKey: keys.heinzel.roomAll });
-      // The microphone goes from the open chats, or comes back.
-      if (variables.key === "hz.heinzel_voice") forgetHearing();
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.system.config.show }),
         ...(variables.key.startsWith("org.") ? [client.invalidateQueries({ queryKey: keys.org.show })] : []),
-        // Another tracker chosen, or switched on or off: "Suggest a change" follows without waiting for the next look.
-        ...(variables.key.startsWith("suggest.") || variables.key === "hz.point_at_it"
+        // Another tracker chosen: "Suggest a change" is offered, or no longer, without waiting for the next look.
+        ...(variables.key.startsWith("suggest.")
           ? [keys.suggest.ready, keys.suggest.list].map((queryKey) => client.invalidateQueries({ queryKey }))
           : []),
         // A limit raised: the Heinzel that had reached it can be spoken to at once.
@@ -422,50 +393,6 @@ export const useFetchModel = () =>
 /** `hz ai remove-model`: stop its download, or give its space back. */
 export const useRemoveModel = () => useChangeModel<void>(() => unwrap(api.POST("/ai/remove-model")));
 
-/** hz has another place than before, or none (ADR 0251): the weather on screen is of the old one. */
-export const askAgainForThePlace = (client: QueryClient) => {
-  for (const queryKey of [keys.system.place, keys.ui.status, keys.ui.widgets, keys["view-data"].all])
-    void client.invalidateQueries({ queryKey });
-};
-/** `hz system place show`: where this device is and where the workspace runs, with both clocks. */
-export const usePlaces = () =>
-  useQuery({ queryKey: keys.system.place, queryFn: () => unwrap(api.GET("/system/place/show")), staleTime: 0 });
-type PlaceChange =
-  | { what: "switch"; know?: boolean; jobs?: boolean; device?: string }
-  | { what: "forget"; device?: string }
-  | { what: "tell-others"; tell: boolean };
-/** Change a switch, or forget a place, at once. */
-export const useChangePlaces = () => {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (change: PlaceChange) => {
-      if (change.what === "forget")
-        return unwrap(api.POST("/system/place/forget", { body: { device: change.device ?? null } }));
-      if (change.what === "tell-others")
-        return unwrap(api.POST("/system/place/tell-others", { body: { tell: change.tell } }));
-      const { know = null, jobs = null, device = null } = change;
-      return unwrap(api.POST("/system/place/switch", { body: { know, jobs, device } }));
-    },
-    onSuccess: (now) => {
-      client.setQueryData(keys.system.place, now);
-      askAgainForThePlace(client);
-      tellTheApp();
-    },
-  });
-};
-
-/** `hz system place look-up`: the town just set by hand, asked online where hz's list doesn't have it (5 s at most). */
-export const useLookUpTown = () => {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: () => unwrap(api.POST("/system/place/look-up")),
-    onSuccess: (now) => {
-      client.setQueryData(keys.system.place, now);
-      askAgainForThePlace(client);
-    },
-  });
-};
-
 /** `hz ai access use <name>`: the one choice, like the theme; it binds the runner the option names too. */
 export const useSetAiAccess = () => {
   const client = useQueryClient();
@@ -474,7 +401,6 @@ export const useSetAiAccess = () => {
     onSettled: () => {
       // Every Heinzel that has no AI of its own runs on it.
       void client.invalidateQueries({ queryKey: keys.heinzel.levels });
-      void client.invalidateQueries({ queryKey: keys.heinzel.roomAll });
       askDoctorAgain(client);
       return client.invalidateQueries({ queryKey: keys.ai.access.list });
     },
@@ -578,13 +504,13 @@ const SIGN_IN_ENDED = new Set(["succeeded", "failed", "cancelled", "timed-out"])
 export const signInFlowMissing = (error: unknown): boolean => error instanceof ApiError && error.status === 400;
 
 /** `hz system connector access`: which permissions a connector holds, needs or can ask for. */
-export const useConnectorAccess = (name: string | null, epoch: number, live = false, account = "") =>
+export const useConnectorAccess = (name: string | null, epoch: number, live = false) =>
   useQuery({
-    queryKey: keys.system.connector.access(name, epoch, live, account),
+    queryKey: keys.system.connector.access(name, epoch, live),
     queryFn: ({ signal }) =>
       unwrap(
         api.GET("/system/connector/access", {
-          params: { query: { name: name ?? "", ...(live && { live }), ...(account && { account }) } },
+          params: { query: live ? { name: name ?? "", live } : { name: name ?? "" } },
           middleware: authorityMiddleware(epoch),
           signal,
         }),

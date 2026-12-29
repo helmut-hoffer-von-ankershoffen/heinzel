@@ -1,16 +1,9 @@
 // On or off, at once: the switch of every setting. The words beside it name it (`labelledBy`).
 import { cn } from "@/lib/utils";
 
-type SwitchProps = {
-  id?: string;
-  labelledBy?: string;
-  describedBy?: string;
-  on: boolean;
-  disabled: boolean;
-  onToggle: () => void;
-};
+type SwitchProps = { id?: string; labelledBy?: string; on: boolean; disabled: boolean; onToggle: () => void };
 
-export function Switch({ id, labelledBy, describedBy, on, disabled, onToggle }: SwitchProps) {
+export function Switch({ id, labelledBy, on, disabled, onToggle }: SwitchProps) {
   return (
     <button
       id={id}
@@ -18,7 +11,6 @@ export function Switch({ id, labelledBy, describedBy, on, disabled, onToggle }: 
       role="switch"
       aria-checked={on}
       aria-labelledby={labelledBy}
-      aria-describedby={describedBy}
       disabled={disabled}
       onClick={onToggle}
       // On touch the hit area grows to 44 px around the same 40 x 24 switch; the row's layout stays.

@@ -1,7 +1,7 @@
 // A durable personal session has a different id and service from the legacy runner chat.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { chatKey, sendChat } from "@/api/chat";
@@ -19,7 +19,6 @@ import { useDaemonStatus } from "@/api/daemon";
 import { keys } from "@/api/keys";
 import { standing } from "@/api/standing";
 import { type StreamEvent, stream } from "@/api/stream";
-import { useThere } from "@/api/there";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { setFirst, thingIds, thingsOf, useThings } from "@/chat/add/things";
 import type { Thing } from "@/chat/add/types";
@@ -38,12 +37,10 @@ import {
   useDurableDraft,
   withoutWords,
 } from "@/chat/durableDraft";
-import { type Asked, withAsked, withTurn } from "@/chat/endedTurn";
+import { type Asked, withTurn } from "@/chat/endedTurn";
 import { FailureLine } from "@/chat/FailureLine";
 import { aboutAccess, type Ended, inShort, leaveTurn, reasonOf } from "@/chat/failedTurn";
 import { growingAnswer, useGrowing } from "@/chat/growingAnswer";
-import { takeCheckIn, useSayKnown } from "@/chat/inside/known";
-import { REVIEWS } from "@/chat/inside/parts";
 import { useInside } from "@/chat/inside/place";
 import { grownTokens, useRoom } from "@/chat/inside/useRoom";
 import { keepLeftReason, leftReason } from "@/chat/leftTurns";
@@ -52,26 +49,22 @@ import { useMeanwhile } from "@/chat/meanwhile";
 import { FromHereOn } from "@/chat/model/ModelWindow";
 import { useChatModel } from "@/chat/model/useChatModel";
 import { useConversationPages } from "@/chat/pages";
-import { useReadComparisons } from "@/chat/readComparisons";
 import { SessionCards } from "@/chat/SessionCards";
 import { SessionField } from "@/chat/SessionField";
 import { SessionHead } from "@/chat/SessionHead";
 import { SessionList } from "@/chat/SessionList";
-import { result, sessionOptions } from "@/chat/sessionQuery";
+import { readSession, result, sharedSession } from "@/chat/sessionQuery";
 import { showInChat } from "@/chat/showInChat";
 import { useLong, useStopTurn } from "@/chat/stopTurn";
-import { isAway, isKept, readChat, standsIn } from "@/chat/there/readThere";
-import { useThereNow } from "@/chat/there/ThereFoot";
-import { useSearchKey } from "@/chat/time/useSearchKey";
 import { useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { useCardInView } from "@/chat/useCardInView";
 import { type Work, workAfter, workOf } from "@/chat/WorkingLine";
-import { heinzelAnswered, heinzelChanged, heinzelIs } from "@/heinzel/changed";
 import { useChangesFollow } from "@/heinzel/jobs/changes";
 import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { appearanceLook } from "@/heinzel/look";
 import { useWrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
+import { useCalendarZone } from "@/layout/agenda";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
 import { cursorToEnd } from "@/lib/growingField";
@@ -92,13 +85,19 @@ const REVIEW_LINKS = [
   "connected-chat",
 ];
 
-/** The message an address leads to: by its number, or by the cursor of the page that begins with it (`useOpenChatAt`). */
-function conversationJump(state: unknown, sessionId: string): number | string | null {
+function conversationJump(state: unknown, sessionId: string): string | null {
   if (!state || typeof state !== "object" || !("conversationJump" in state)) return null;
   const jump = state.conversationJump;
-  if (!jump || typeof jump !== "object" || !("sessionId" in jump) || jump.sessionId !== sessionId) return null;
-  if ("place" in jump && Number.isSafeInteger(jump.place) && Number(jump.place) > 0) return Number(jump.place);
-  return "cursor" in jump && typeof jump.cursor === "string" && jump.cursor ? jump.cursor : null;
+  return jump &&
+    typeof jump === "object" &&
+    "sessionId" in jump &&
+    jump.sessionId === sessionId &&
+    "cursor" in jump &&
+    typeof jump.cursor === "string" &&
+    jump.cursor.length > 0 &&
+    jump.cursor.length <= 1024
+    ? jump.cursor
+    : null;
 }
 
 function requirePersonalChat(chat: SchemaChatSession, sessionId: string, chatId?: string): SchemaChatSession {
@@ -131,6 +130,7 @@ function revealNewest(box: HTMLElement | null, marker: HTMLElement | null) {
 }
 
 /** The review links whose panels live on the Heinzel's page (`/heinzel/:id`), not in the chat. */
+const PAGE_REVIEWS = ["contract-chat", "schedule-chat", "notification-chat", "connected-chat"] as const;
 
 /** One Heinzel's chat (ADR 0157): every chat is with a Heinzel, and Close collapses the panel. */
 /** How long after a message was accepted the chat keeps polling for a reply written elsewhere. */
@@ -221,11 +221,6 @@ export function DurableSession({ sessionId, onClose }: { sessionId: string; onCl
 
 const NO_MESSAGES: SchemaSessionMessage[] = [];
 
-/** How often a chat is read whose Heinzel lives on another computer: that one can't say by itself that it has news. */
-const THERE_MS = 5_000;
-/** The way to the other computer broke off while it answered: it works on, and its record says how that ends. */
-const cutOnTheWay = (reason: unknown) => isAway(reason) || (reason instanceof ApiError && reason.status === 502);
-
 /** What a chat knows and does; its four parts, each in a file of its own, draw it. */
 function useDurableChat({
   authority,
@@ -237,20 +232,12 @@ function useDurableChat({
   onClose: () => void;
 }) {
   const client = useQueryClient();
-  /** Set when its Heinzel lives on another computer (ADR 0243). */
-  const there = useThere(sessionId);
   const shareDecision = useRef<AbortController | null>(null);
   useEffect(() => () => shareDecision.current?.abort(), []);
   const [params, setParams] = useSearchParams();
   const { state: routeState } = useLocation();
-  // 0 while the search is closed; another number each time it is asked for.
-  const [searchOpen, setSearchOpen] = useState(0);
-  const searchFrom = useRef<HTMLElement | null>(null);
-  const openSearch = useCallback((from?: Element | null) => {
-    searchFrom.current = from instanceof HTMLElement ? from : null;
-    setSearchOpen((count) => count + 1);
-  }, []);
-  const inside = useInside(sessionId);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const inside = useInside();
   const [diagnostics, setDiagnostics] = useState<{ id: string; snapshot: Diagnostics }[]>([]);
   const pendingSearchJump = conversationJump(routeState, sessionId);
   const {
@@ -281,7 +268,9 @@ function useDurableChat({
   const [scheduleError, setScheduleError] = useState(false);
   const [scheduleErrorMessage, setScheduleErrorMessage] = useState<string | null>(null);
   const [intentNotice, setIntentNotice] = useState(false);
-  // Asked for inside the Heinzel. Once there is a schedule, or something about one is open, its card shows by itself.
+  const [activityLimit, setActivityLimit] = useState(20);
+  const [toolLogOpen, setToolLogOpen] = useState(false);
+  // Asked for in the side panel. Once there is a schedule, or something about one is open, its card shows by itself.
   const [checkInOpen, setCheckInOpen] = useState(false);
   const checkIn = useRef<HTMLElement>(null);
   const searchTarget = useRef<HTMLDivElement>(null);
@@ -300,7 +289,7 @@ function useDurableChat({
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [arrival] = useState(() => ({
-    review: REVIEWS.some((key) => params.has(key)),
+    review: PAGE_REVIEWS.some((key) => params.has(key)),
     pathname,
     search: params.toString(),
   }));
@@ -309,24 +298,20 @@ function useDurableChat({
     if (arrival.review && arrival.pathname !== page)
       navigate({ pathname: page, search: arrival.search }, { replace: true });
   }, [arrival, sessionId, navigate]);
-  // Escape or Close in the search field returns focus to the name, whose menu opened it.
-  const nameButton = useRef<HTMLButtonElement>(null);
-  const focusMore = () => nameButton.current?.focus();
-  // Closed, the keyboard goes on at the message that was found, or where it was before the search.
-  const closeSearch = (place?: number) => {
-    setSearchOpen(0);
-    const row = place === undefined ? null : document.getElementById(`message-${place}`);
-    const from = searchFrom.current;
-    if (row) row.focus({ preventScroll: true });
-    else if (from?.isConnected && from !== document.body) from.focus();
-    else focusMore();
+  // Escape or Close in the search field returns focus to "Look inside", whose panel opened it.
+  const focusMore = () => inside.button.current?.focus();
+  const closeSearch = () => {
+    setSearchOpen(false);
+    focusMore();
   };
-  // What was said elsewhere is searched where it is kept (ADR 0243).
-  useSearchKey(list, there ? null : openSearch);
   // A result opens its message here, or that Heinzel's chat at the message; the review links of this chat are dropped.
-  const openAt = (target: string, place: number) => {
+  const jumpTo = (target: string, cursor: string) => {
     if (!isDurableSession(target)) return;
-    setSearchOpen(0);
+    setSearchOpen(false);
+    if (target === sessionId) {
+      pages.jump(cursor);
+      return;
+    }
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -334,7 +319,7 @@ function useDurableChat({
         next.set("chat", target);
         return next;
       },
-      { state: { conversationJump: { sessionId: target, place } } },
+      { state: { conversationJump: { sessionId: target, cursor } } },
     );
   };
   const clearScheduleError = () => {
@@ -353,36 +338,34 @@ function useDurableChat({
   /** The answer this window asked for has not begun, for a run of the Heinzel's own comes first. */
   const behindRun = useRef(false);
   const query = useQuery({
-    ...sessionOptions(sessionId),
-    queryFn: () => readChat(client, sessionId),
+    queryKey: keys.heinzel.session(sessionId),
+    queryFn: () => readSession(sessionId),
+    structuralSharing: sharedSession,
+    retry: false,
     placeholderData: (previous) => previous,
     // A message another surface sent (the Mac menu bar's quick entry) may still be answering: keep the page fresh
     // until its reply lands, so opening the chat mid-turn shows it without a manual check.
-    refetchInterval: (current) =>
-      answeringElsewhere(current.state.data?.queue_head, pending?.request_id) || (there ? THERE_MS : false),
+    refetchInterval: (current) => answeringElsewhere(current.state.data?.queue_head, pending?.request_id),
   });
   const reading = standing(query);
   useChatFollowsRuns(sessionId);
   const pages = useConversationPages(sessionId, query.data, list);
-  const { jump: jumpTo, open: openPage } = pages;
-  const showFound = useCallback((place: number) => openPage({ place }, true), [openPage]);
+  const { jump } = pages;
   useEffect(() => {
     if (!pendingSearchJump) return;
-    if (typeof pendingSearchJump === "string") jumpTo(pendingSearchJump);
-    else showFound(pendingSearchJump);
+    jump(pendingSearchJump);
     setParams((current) => current, { replace: true, state: null });
-  }, [pendingSearchJump, setParams, showFound, jumpTo]);
+  }, [pendingSearchJump, setParams, jump]);
   // Each jump scrolls and focuses its message once; a refetch or poll never takes focus back from the composer.
   const { jumped } = pages;
   // Before the page is painted: the older place never stands there unscrolled, with the keyboard nowhere.
   useLayoutEffect(() => {
     if (jumped === undefined) return;
     searchTarget.current?.scrollIntoView?.({ block: "center" });
-    // Who goes from place to place in the search keeps the keyboard there.
-    if (!document.activeElement?.closest('[role="search"]')) searchTarget.current?.focus({ preventScroll: true });
+    searchTarget.current?.focus({ preventScroll: true });
   }, [jumped]);
-  // Days and times on this device's clock, as the Heinzel is told them (ADR 0251); not the calendar's zone.
-  const zone = ownZone();
+  // Days and times in the calendar's zone, so a conversation and the calendar agree on what "Today" is.
+  const zone = useCalendarZone();
   const days = pages.messages.map((message) => message.at);
   const dayStartAt = dayStarts(days, zone);
   // The one tab stop is the newest message that has a time row; a newest message without a time has none.
@@ -404,9 +387,7 @@ function useDurableChat({
     listEnd.current?.grown();
   };
   useEffect(() => {
-    if (!sending) return;
-    readAlong.current = false;
-    listEnd.current?.release();
+    if (sending) readAlong.current = false;
   }, [sending]);
   const { atEnd } = pages;
   const readsEnd = useRef(atEnd);
@@ -417,8 +398,7 @@ function useDurableChat({
   useEffect(() => {
     // Who read down to the newest message from an older place is there already: only something new moves them.
     if ((newestKey || sending) && readsEnd.current) {
-      // Who went up while the answer grew, or opened a step of it, stays there when its final message takes its place.
-      if (listEnd.current?.reads()) return;
+      // Who went up while the answer grew stays there when its final message takes its place.
       if (readAlong.current && listEnd.current?.follows() === false) return;
       revealNewest(list.current, newest.current);
       listEnd.current?.shown();
@@ -426,22 +406,42 @@ function useDurableChat({
   }, [newestKey, sending, endAsked]);
   const toNewest = () => {
     pages.toEnd();
-    listEnd.current?.release();
     setEndAsked((count) => count + 1);
   };
   const { cards, below } = useCardInView(sessionId, list, newest, newestKey, listEnd);
   const activity = useQuery({
-    queryKey: ["heinzel", "tool-activity", sessionId],
+    queryKey: ["heinzel", "tool-activity", sessionId, activityLimit],
     queryFn: async () => {
       const page = await result(
-        api.GET("/heinzel/tool-activity", { params: { query: { session_id: sessionId, limit: 20 } } }),
+        api.GET("/heinzel/tool-activity", { params: { query: { session_id: sessionId, limit: activityLimit } } }),
       );
       if (page.session_id !== sessionId) throw new Error("Unexpected activity session");
       return page;
     },
     retry: false,
   });
-  const inputSnapshots = useReadComparisons(sessionId);
+  const inputSnapshots = useQuery({
+    queryKey: ["heinzel", "input-snapshot-history", sessionId],
+    queryFn: async () => {
+      const page = await result(
+        api.GET("/heinzel/input-snapshot-history", { params: { query: { session_id: sessionId, limit: 20 } } }),
+      );
+      if (
+        page.session_id !== sessionId ||
+        page.items.length > 20 ||
+        page.items.some(
+          (item, index) =>
+            !Number.isInteger(item.seq) ||
+            item.seq <= (index === 0 ? 0 : (page.items[index - 1]?.seq ?? 0)) ||
+            !/^interactive-[0-9a-f]{64}$/.test(item.turn_id) ||
+            !["first", "unchanged", "changed"].includes(item.status),
+        )
+      )
+        throw new Error("Unexpected input history");
+      return page;
+    },
+    retry: false,
+  });
   const daemonStatus = useDaemonStatus(query.data?.schedule?.status === "active");
   const approvalChatId = params.get("approval-chat");
   const agentChatId = params.get("agent-chat");
@@ -531,16 +531,8 @@ function useDurableChat({
       .filter((message) => message.role === "assistant" && !message.took_in)
       .map((message) => message.seq),
   );
-  // The record tells of an answer at once, and how its turn stands is read a little later: from here on it is over, and
-  // the next message is one of its own.
-  const ownTurn = pending?.accepted && !busy ? turnState.data?.turn_id : undefined;
-  const ownRecorded =
-    !!ownTurn &&
-    !!query.data?.messages?.some(
-      (message) => message.role === "assistant" && message.turn_id === ownTurn && !message.took_in,
-    );
   const ownWaits =
-    !pending || sending || ownRecorded
+    !pending || sending
       ? null
       : pending.accepted
         ? waitsFor(turnState, error, tried, ownHead !== null && justSent(ownHead, turnState.dataUpdatedAt))
@@ -556,23 +548,18 @@ function useDurableChat({
     headWaits !== "failed" &&
     (foreignHead.origin === "daemon" ||
       !!query.data?.messages?.some((message) => message.id === foreignHead.id && message.job_run));
-  const headFirst = foreignHead !== null && !headCutOff && !ownRun;
-  // Another window or the phone waits for an answer: one writes and sends here as there, and hz takes it in or answers it
-  // next. Only a message that failed has to be settled first.
-  const headHolds = headFirst && headWaits === "failed";
-  /** How that one stands is still being read: a press on Send waits for it. */
-  const headUnread = headFirst && headWaits === null && !busy;
   const composerDisabled =
-    busy || (pending !== null && !ownCutOff) || agentPending !== null || !query.data || recoveryBlocked || headHolds;
+    busy ||
+    (pending !== null && !ownCutOff) ||
+    agentPending !== null ||
+    !query.data ||
+    recoveryBlocked ||
+    (foreignHead !== null && !headCutOff && !ownRun);
   // No message can be answered now: none is sent, and the words stay in the field.
   const wrongAi = useWrongAi(sessionId);
   // What was asked in another box of the app stands here before this conversation was read, and is sent once it was.
   const handedOver =
-    wrongAi ||
-    pending ||
-    agentPending ||
-    recoveryBlocked ||
-    (query.data ? composerDisabled || headFirst : query.isError)
+    wrongAi || pending || agentPending || recoveryBlocked || (query.data ? composerDisabled : query.isError)
       ? null
       : queuedDurableSend(sessionId, text);
   /** The person's words that the record doesn't show yet. */
@@ -582,6 +569,7 @@ function useDurableChat({
   const draft = handedOver ? "" : besideMessage(composer);
   // They count from the beginning of the kept text; an older version kept a message on its way in front of it.
   const signs = (draft === composer.text && composer.signs) || NO_SIGNS;
+  const fieldDisabled = composerDisabled && !sending && (busy || !pending || !draft);
   const headShown = !!foreignHead && pages.messages.some((message) => message.id === foreignHead.id);
   const approvalQuery = useQuery({
     queryKey: scopedChatKey(approvalChatId ?? ""),
@@ -686,20 +674,22 @@ function useDurableChat({
       return next;
     });
   }, [approvalActions, approvalChatId, approvalQuery.isError, approvalQuery.isPending, setParams]);
-  /** `answer`: what has just ended. The news say what a talk changed of any Heinzel; its other cards are read anew. */
-  const refreshConversation = async (answer?: SchemaSessionMessage) => {
-    const changed = answer ? heinzelAnswered(client, sessionId, answer.seq) : heinzelChanged(client);
-    const cards = [
+  const refreshConversation = async () => {
+    for (const kind of [
+      "session",
       "tool-activity",
       "input-snapshot-history",
       "notification-proposals",
       "agent-proposal",
+      "profile-proposal",
       "latest-schedule-suggestion",
       "latest-source-suggestion",
       "connected-read-set",
+      "level", // it may have reached a limit in dollars
       "records",
-    ].map((kind) => client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] }));
-    await Promise.all([changed, ...cards]);
+    ])
+      await client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] });
+    await client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // the word under the name
   };
   /**
    * `retry`: a message that got no answer, instead of what stands in the composer. `from`: "link-" for a text nobody
@@ -938,25 +928,6 @@ function useDurableChat({
       if (behindRun.current && acceptedConfirmed) {
         // Only the wait for a run came to an end, for example because hz restarts: nothing was wrong with the message.
         // hz has it and answers it by itself, and this page looks for that as after a reload.
-        await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
-        return;
-      }
-      if (there && isKept(reason)) {
-        // It waits in this hz, which sends it once: it stands above the field until then (`ThereFoot`).
-        dropPending(request.request_id);
-        void client.invalidateQueries({ queryKey: keys.heinzel.kept(there.connection, sessionId) });
-        void client.invalidateQueries({ queryKey: keys.heinzel.neighbours });
-        return;
-      }
-      if (there && acceptedConfirmed && cutOnTheWay(reason)) {
-        // The other computer has the message and answers it by itself, seen or not: its record is all there is to know.
-        const { seq } = sent.asked;
-        if (seq !== undefined)
-          client.setQueryData<SchemaSessionSnapshot>(
-            keys.heinzel.session(sessionId),
-            (now) => now && withAsked(now, { ...sent.asked, seq }),
-          );
-        dropPending(request.request_id);
         await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
         return;
       }
@@ -975,7 +946,7 @@ function useDurableChat({
         void client.invalidateQueries({ queryKey: keys.heinzel.levels });
         void client.invalidateQueries({ queryKey: keys.ai.access.list });
       }
-      await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
+      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
     } finally {
       sent.taken.resolve(null); // whoever waits for its place in the record waits no longer
       if (!sent.over) nothingRuns();
@@ -998,11 +969,9 @@ function useDurableChat({
 
   /** Sends what stands in the composer. Words that wait under their own bubble are not part of it. */
   const sendDraft = (from: "link-" | "" = "") => {
-    if (headUnread) return setHeld(draft.trim() !== "" || things.any);
     if (joinsIn)
       return void meanwhile.say(draft, (sending && onItsWay.current?.taken.promise) || Promise.resolve(null));
     if (stopping) return setHeld(draft.trim() !== "" || things.any); // it goes out by itself as soon as the stopped answer has its end
-    if (runsThere) return; // with something beside them the words stay in the field, as in the window that asked
     if (meanwhile.held.length && !composerDisabled && (draft.trim() || things.any)) {
       // What waits since a Stop goes first, and the words written now are read along with it.
       meanwhile.release();
@@ -1029,7 +998,7 @@ function useDurableChat({
     );
     dropPending(asked.id);
     if (stopped) meanwhile.hold(); // until the record is read, which says so too
-    void refreshConversation(answer);
+    void refreshConversation();
   }
   /**
    * Ends a turn that got no answer, then does what `done` says: a request it returns is sent. Nothing goes out while
@@ -1104,14 +1073,7 @@ function useDurableChat({
     if (foreignHead) void settle(foreignHead.id, true, beginHead, () => null);
   };
   // The answer came after all, while this chat was not looking: it only has to be read.
-  const answered = !!pending?.accepted && !busy && (ownRecorded || turnState.data?.status === "completed");
-  // It is said to have failed, and the record goes on: another window, or hz itself, may have had it answered.
-  const { refetch: lookAgain } = turnState;
-  const saysFailed = ownWaits === "failed" && !!pending?.accepted;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each new entry of the record
-  useEffect(() => {
-    if (saysFailed) void lookAgain();
-  }, [newestKey, saysFailed]);
+  const answered = !!pending?.accepted && !busy && turnState.data?.status === "completed";
   // An older hz took it and could never answer it: it is shown as not answered, and the chat goes on.
   const setAside = ownWaits !== null && turnState.data?.status === "pending" && left.has(pending?.request_id ?? "");
   const headAnswered = foreignHead !== null && headState.data?.status === "completed" ? foreignHead.id : null;
@@ -1141,25 +1103,13 @@ function useDurableChat({
         : null;
   // What is known of the running answer. On an older page the message says so itself.
   const told = ownWaits === "answering" ? turnState : headWaits === "answering" ? headState : null;
-  // hz says that it runs: words written now go to it from every window, also after a reload.
-  const runsThere = !sending && told?.data?.running === true && !ownRun && !agentPending && !recoveryBlocked;
-  const fieldDisabled = composerDisabled && !sending && !runsThere && (busy || !pending || !draft);
-  const seen = told?.data ? workOf(told.data, told.dataUpdatedAt) : null;
-  // hz says that it has ended, and the answer is still being read: what stands there stays until the answer takes its place.
-  const lastSeen = useRef<Work | null>(null);
-  if (seen) lastSeen.current = seen;
-  const id = lastSeen.current?.requestId;
-  const ends =
-    !!id &&
-    queued?.id === id &&
-    !query.isError &&
-    ((id === pending?.request_id && turnState.data?.status === "completed") ||
-      (id === foreignHead?.id && (!headState.data || headState.data.status === "completed")));
   const work = sending
     ? live
     : handedOver
       ? { requestId: "", turn: null, step: 0, title: t("durable.status.sending"), began: Date.parse(handedOver.at) }
-      : (seen ?? (ends ? lastSeen.current : null));
+      : told?.data
+        ? workOf(told.data, told.dataUpdatedAt)
+        : null;
   // While a run of the Heinzel's own comes first, Stop means that run, and stands there only when it takes long.
   const runFirst = work?.behind ?? (ownRun && !busy && !handedOver && work ? foreignHead?.id : undefined);
   const long = useLong(runFirst, work?.began ?? 0);
@@ -1190,26 +1140,22 @@ function useDurableChat({
   /** Words written while an answer comes go to that answer; with something beside them they wait for one of their own. */
   const alone = !things.any && !things.first && !pointedIn(draft, signs).pointed?.length;
   const joinsIn = !!answering && !stopping && !agentPending && alone && !storageError && draft.trim() !== "";
-  /** Beside a file they wait for one of their own as well, also when the answer is one of another window. */
-  const goesNext = !!answering && !sending && !pending && !stopping && !composerDisabled && things.ready && things.any;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, in the moment the stopped answer has its end
   useEffect(() => {
-    if (!held || headUnread || (answering && !joinsIn) || busy || !things.ready || meanwhile.next) return;
+    if (!held || answering || busy || !things.ready || meanwhile.next) return;
     setHeld(false);
     if (draft.trim() || things.any) sendDraft();
-  }, [held, headUnread, joinsIn, answering, busy, things.ready]);
+  }, [held, answering, busy, things.ready]);
   // An answer that hz was cut off in, and that had only looked, goes on as soon as hz is back (ADR 0157): asked for once
   // each time the page has read how the turn stands.
   const cut = busy || !query.data || (pending && !pending.accepted) ? null : pending ? turnState : headState;
   const goesOn = goesOnAs(cut?.data, tried);
-  const wentOn = useRef({ name: "", times: 0, read: 0 });
+  const wentOn = useRef({ name: "", times: 0 });
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each such reading
   useEffect(() => {
-    const at = cut?.dataUpdatedAt ?? 0;
-    const { name, times, read } = wentOn.current;
-    // The same reading shows again once the asking has ended, until the page has read anew: that is no second time.
-    if (!goesOn || (name === goesOn && read === at)) return;
-    wentOn.current = { name: goesOn, times: name === goesOn ? times + 1 : 1, read: at };
+    if (!goesOn) return;
+    const { name, times } = wentOn.current;
+    wentOn.current = { name: goesOn, times: name === goesOn ? times + 1 : 1 };
     if (wentOn.current.times > TRIES) return setTried(goesOn);
     if (pending) return void send({ ...pending, reason: undefined });
     const shown = foreignHead && query.data?.messages?.find((message) => message.id === foreignHead.id);
@@ -1238,7 +1184,7 @@ function useDurableChat({
   const working = atEnd && !recorded ? work : null; // the one line about it, under the newest message
 
   // Below an answer stands its one line. A check-in that runs, or waits for the person, stays below it; a new one is
-  // begun inside the Heinzel, under Customize.
+  // begun from the side panel.
   const checkInNeeded =
     approvalChatId !== null || scheduleBusy || scheduleError || intentNotice || checkInRequest !== null;
   const checkInShown = checkInNeeded || checkInOpen || (!working && !!query.data?.schedule);
@@ -1249,14 +1195,13 @@ function useDurableChat({
   };
   const closeCheckIn = () => {
     setCheckInOpen(false);
-    inside.button.current?.focus();
+    focusMore();
   };
-  const read = query.data !== undefined;
-  useSayKnown({ sessionId, room, work, stopping, turns: diagnostics, onCheckIn: read ? openCheckIn : undefined });
-  // Asked for inside the Heinzel while its chat was closed: here it is now.
-  useEffect(() => {
-    if (read && takeCheckIn(sessionId)) openCheckIn();
-  });
+  const answers = new Map(
+    pages.messages.flatMap((message) =>
+      message.role === "assistant" && message.turn_id ? [[message.turn_id, message.text] as const] : [],
+    ),
+  );
 
   const proposeCheckIn = async (): Promise<SchemaSessionSnapshot | null> => {
     if (scheduleBusy || !query.data || recoveryBlocked) return null;
@@ -1279,8 +1224,8 @@ function useDurableChat({
         }),
       );
       updateComposer({ checkInRequest: null });
-      heinzelIs(client, proposed);
-      await heinzelChanged(client, [sessionId]);
+      client.setQueryData(["heinzel", "session", sessionId], proposed);
+      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
       return proposed;
     } catch (reason) {
       setScheduleError(true);
@@ -1373,7 +1318,7 @@ function useDurableChat({
         // The stored proposal remains safe; a reload can inspect it from the chat list.
       }
     } finally {
-      await heinzelChanged(client);
+      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
       setScheduleBusy(false);
     }
   };
@@ -1386,7 +1331,7 @@ function useDurableChat({
         api.POST("/system/runner/chat/recover", { params: { query: { session: agentChat.id, action } } }),
       );
       rememberChat(updated, agentChat.id);
-      await heinzelChanged(client);
+      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
     } catch (reason) {
       setScheduleError(true);
       setScheduleErrorMessage(reason instanceof Error ? reason.message : null);
@@ -1434,7 +1379,7 @@ function useDurableChat({
       );
       rememberChat(updated, approvalChat.id);
       if (updated.actions?.find((item) => item.id === action)?.status === "done") forgetApprovalChat();
-      await heinzelChanged(client);
+      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
     } catch (reason) {
       setScheduleError(true);
       setScheduleErrorMessage(visibleScheduleError(reason));
@@ -1460,7 +1405,7 @@ function useDurableChat({
     agentChatUnavailable ||
     wrongAi !== null ||
     !query.data ||
-    (headHolds && !stopping);
+    (foreignHead !== null && !headCutOff && !ownRun && !stopping);
   const aiSettings = `?${new URLSearchParams([...[...params.entries()].filter(([key]) => key !== "settings"), ["settings", "ai"]])}`;
   /** The line under a message that waits: this tab's own one, or the earliest one sent elsewhere. */
   const waitingLine = (which: "own" | "head", own = true) => {
@@ -1520,7 +1465,7 @@ function useDurableChat({
   // The message box, a Shortcut or a chat link asked to send this text at once (ADR 0170): sent once the composer shows
   // it and can send. Only what the person typed goes out as their own words.
   useEffect(() => {
-    if (composerDisabled || headFirst || wrongAi) return;
+    if (composerDisabled || wrongAi) return;
     const take = () => {
       const from = takeDurableSend(sessionId, text);
       if (from) sendDraft(from === "link" ? "link-" : "");
@@ -1535,6 +1480,7 @@ function useDurableChat({
 
   return {
     activity,
+    activityLimit,
     agentActions,
     agentChat,
     agentChatId,
@@ -1544,6 +1490,7 @@ function useDurableChat({
     aiSettings,
     anew,
     answering,
+    answers,
     approvalChat,
     approvalChatId,
     approvalQuery,
@@ -1574,7 +1521,6 @@ function useDurableChat({
     finishing,
     foreignHead,
     forgetApprovalChat,
-    goesNext,
     grew,
     growing,
     handedOver,
@@ -1586,9 +1532,7 @@ function useDurableChat({
     inputSnapshots,
     inside,
     intentNotice,
-    openAt,
-    openSearch: there ? undefined : openSearch,
-    showFound,
+    jumpTo,
     lastMessage,
     lastReply,
     joinsIn,
@@ -1599,7 +1543,6 @@ function useDurableChat({
     look,
     meanwhile,
     navigate,
-    nameButton,
     newest,
     newestKey,
     newestTimed,
@@ -1620,7 +1563,6 @@ function useDurableChat({
     model,
     readScopedChat,
     reading,
-    refreshConversation,
     recoverAgentProposal,
     recoverSchedule,
     recoveryBlocked,
@@ -1640,10 +1582,13 @@ function useDurableChat({
     sendDraft,
     sending,
     sessionId,
+    setActivityLimit,
     setBusy,
     setError,
     setScheduleError,
     setScheduleErrorMessage,
+    setSearchOpen,
+    setToolLogOpen,
     shareDecision,
     showEnd: toNewest,
     staleApprovalActions,
@@ -1654,6 +1599,7 @@ function useDurableChat({
     storageError,
     signs,
     things,
+    toolLogOpen,
     uncertainAgentActions,
     uncertainApprovalActions,
     updateComposer,
@@ -1670,14 +1616,12 @@ export type DurableChat = ReturnType<typeof useDurableChat>;
 
 function DurableSessionView(props: Parameters<typeof useDurableChat>[0]) {
   const chat = useDurableChat(props);
-  // Its cards are pressed where they are kept: while that computer is away there is nothing to press and to read.
-  const away = useThereNow(props.sessionId)?.there === false || standsIn(chat.query.data);
   return (
     <div data-chat="" className="relative flex h-full flex-col" style={chat.inside.room}>
       <SessionHead chat={chat} />
       <SessionList chat={chat}>
         <FromHereOn of={chat.model} />
-        {!away && <SessionCards chat={chat} />}
+        <SessionCards chat={chat} />
       </SessionList>
       {/* One edge under the conversation, whichever sits below it: the composer, or a retired Heinzel's line. */}
       <SessionField chat={chat} />

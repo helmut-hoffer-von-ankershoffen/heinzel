@@ -48,10 +48,6 @@ list is short, and the list is short enough to be read.
 2. **Times are times** of the workspace's clock: weekdays and clock times, or every so many minutes, 5 at least. An
    interval that fits into the hour or the day stands on the clock, so every 60 minutes is the full hour, day and
    night. A Mac that slept runs the newest missed time once and says that it is late.
-   Days of the month (`1`, `last`, `last fri`, `first workday`) stand in place of weekdays; the background service
-   wakes such a job every day at its time, and hz itself sees whether it is one of its days, so no run is paid for that.
-   `not_after` is the latest useful start: a missed run that could begin only later is left out, and hz says so in the
-   chat.
 3. **What the person writes counts at once**: a job, a role, a pause, in the app, on the command line and over the API.
    An agent does not do it for them over MCP; one that types `hz` at a terminal counts as the person, in all of hz. In
    a chat its person watches, a Heinzel changes the words and times of its own jobs at once, and hz writes before
@@ -119,18 +115,7 @@ list is short, and the list is short enough to be read.
 11. **Who thinks is no part of a job.** It runs on every AI access a chat with a Heinzel runs on (ADR 0159). While
     another one is chosen, the Heinzel says so before anybody types, the first run that meets it says so once, and the
     jobs wait.
-12. **What stands fixed for the runs is set by hz and never by the model.** A job may carry a few names and values that
-    every command of its runs finds in its environment (`REHEARSAL=1`, `RUN={run}`), and one command that is asked
-    before the run starts, where the commands of the run work, without network and for a minute at most. Any other answer than its yes ends the run before an
-    AI is asked, with the reason in the chat (in a folder what it printed counts as a stranger's words, so it
-    stays in the list of commands); so does a Mac on which commands are off. The record itself refuses both
-    without the person's yes: a Heinzel proposes them on a card, a changed value is a new yes, and `hz` at a terminal asks
-    too, because an agent types there as well. An Undo that would change them is a press on its button in the app; said
-    in a chat or typed at a terminal, it takes back nothing. No name that hz sets itself is taken, nor many by which a
-    shell or a program would load something else, nor one that sounds like a secret: the values are plain text. They
-    tell the job's own programs what they may do; they are no fence, for a command line can set a name anew for what it
-    starts.
-13. **No preview flag** (ADR 0115): without a job nothing runs, and without a yes nothing is used.
+12. **No preview flag** (ADR 0115): without a job nothing runs, and without a yes nothing is used.
 
 ### Consequences
 

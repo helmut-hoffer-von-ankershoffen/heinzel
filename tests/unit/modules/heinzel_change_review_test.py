@@ -8,7 +8,6 @@ import json
 import random
 import signal
 from contextlib import nullcontext
-from datetime import timedelta
 
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
@@ -106,23 +105,6 @@ def test_an_old_press_sent_again_does_not_undo_what_the_person_brought_back(helg
     with pytest.raises(HeinzelError, match="not what you saw"):
         helga("undo-change", change_id=change.change_id, also=[], newest=change.change_id)
     assert helga.job().when.times == ["06:30"]
-
-
-def test_two_windows_undo_a_hat_and_a_name_at_the_same_time(helga):  # noqa: F811
-    """Neither has heard of the other yet, and they have nothing to do with each other."""
-    born = helga("session")
-    look = born.appearance.model_copy(update={"hat": "teal" if born.appearance.hat == "blue" else "blue"})
-    helga("profile", request_id="r-1", expected_revision=1, name=born.name, appearance=look, parts=["hat"])
-    helga.later += timedelta(hours=1)
-    helga("profile", request_id="r-2", expected_revision=2, name="Hella", appearance=look, parts=["name"])
-    named, hat = helga.changes()[:2]
-    helga("undo-change", change_id=named.change_id, also=[], newest=named.change_id)
-    helga("undo-change", change_id=hat.change_id, also=[], newest=named.change_id)
-    now = helga("session")
-    assert (now.name, now.appearance) == (born.name, born.appearance)
-    helga.undo(helga.changes()[0])  # it was meant to be blue after all
-    with pytest.raises(HeinzelError, match="not what you saw"):
-        helga("undo-change", change_id=hat.change_id, also=[], newest=named.change_id)
 
 
 def test_why_there_is_no_undo_is_true(helga):  # noqa: F811

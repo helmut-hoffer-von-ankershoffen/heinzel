@@ -22,8 +22,8 @@ def fg(monkeypatch):
     ("job", "suite"),
     [
         ("apps and CLI", "cli"),
-        *[("web", f"web-{n}") for n in (1, 3, 5, 6, 8)],
-        *[("supervised and web", suite) for suite in ("supervised", "web-2", "web-4", "web-7", "web-9")],
+        *[("web", f"web-{n}") for n in (1, 3, 5, 6)],
+        *[("supervised and web", suite) for suite in ("supervised", "web-2", "web-4")],
     ],
 )
 def test_recovered_mac_e2e_lane_requires_its_own_workload(fg, job, suite):
@@ -248,9 +248,9 @@ def test_a_recovered_mac_test_job_must_have_run_every_level(fg):
     names = ("macOS tests", "macOS unit and integration tests", "macOS unit tests")
     tests, units, second = (fg._RECOVERY_STEPS[name] for name in names)
     for steps, starts in (
-        (tests, ("Integration tests, sessions 1, 3, 5 and 7", "Tests that only exercise macOS behaviour")),
-        (units, ("Unit tests, first quarter", "Integration tests, sessions 2, 4 and 6")),
-        (second, tuple(f"Unit tests, {part} quarter" for part in ("second", "third", "fourth"))),
+        (tests, ("Integration tests, sessions 1 and 3", "Tests that only exercise macOS behaviour")),
+        (units, ("Unit tests, first half", "Integration tests, sessions 2 and 4")),
+        (second, ("Unit tests, second half",)),
     ):
         assert all(any(step.startswith(start) for step in steps) for start in starts), starts
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")

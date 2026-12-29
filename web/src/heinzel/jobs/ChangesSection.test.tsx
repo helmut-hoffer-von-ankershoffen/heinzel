@@ -5,7 +5,6 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { keys } from "@/api/keys";
-import { heardOf } from "@/api/there";
 import { dataRights } from "@/test/dataRights";
 import { shell } from "@/test/fixtures";
 import { posted, renderPage } from "@/test/heinzelPage";
@@ -53,7 +52,6 @@ const listed = (...changes: HeinzelChange[]): HeinzelChanges => ({
   more: false,
   elsewhere: [],
   offered: [],
-  news: null,
 });
 
 /** hz as it takes a change back: that one is undone, and the Undo is a change itself. */
@@ -238,7 +236,6 @@ const withButton = (one = button): HeinzelChanges => ({ ...listed(), offered: [o
 /** Two answers of a chat; the button belongs under the second. */
 function twoAnswers() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(keys.heinzel.jobs(pip), heinzelJobs()); // the chat has read it for its cards
   const answers = (newest: boolean) => (
     <QueryClientProvider client={client}>
       <TurnChanges sessionId={pip} turnId="turn-1" newest={false} />
@@ -248,21 +245,6 @@ function twoAnswers() {
   const shown = render(answers(true));
   return { ...shown, goesOn: () => shown.rerender(answers(false)) };
 }
-
-it("says where the one Undo is for a Heinzel on another computer, and has no button that is refused", async () => {
-  heardOf([
-    { id: pip, connection: "conn-1", workspace: "birch", chats: true } as Parameters<typeof heardOf>[0][number],
-  ]);
-  try {
-    mockApi({ [`/api/there/conn-1/${pip}/heinzel/changes`]: withButton() });
-    twoAnswers();
-    expect(await screen.findByText("Undo is on birch.")).toBeInTheDocument();
-    expect(screen.getByText(`${button.label}. ${button.will_be}`)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Undo/ })).not.toBeInTheDocument();
-  } finally {
-    heardOf([]);
-  }
-});
 
 it("has one Undo after somebody else's words, which says what it takes back and how it is then", async () => {
   const { calls } = mockApi({

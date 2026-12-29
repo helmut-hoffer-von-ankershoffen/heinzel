@@ -612,7 +612,7 @@ def test_rolling_proposal_refuses_an_active_turn_without_recording_authority(mak
     with current.local("cli"), kernel.resolve(ConnectedReadGrants).crud.repository.main_writer(session):
         blocked = client.post("/api/heinzel/propose-rolling-connected-read", headers=AUTH, json=body)
     assert blocked.status_code == 400
-    assert "busy with another answer" in blocked.json()["error"]
+    assert "another writer" in blocked.json()["error"]
     assert (
         client.get("/api/heinzel/connected-read-state", headers=AUTH, params={"session_id": session}).json()["status"]
         == "none"

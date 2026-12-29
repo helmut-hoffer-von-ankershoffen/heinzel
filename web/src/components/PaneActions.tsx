@@ -285,29 +285,20 @@ PaneAction.paneAction = true;
 
 /**
  * A container's title row: its words, then `chrome`, at most three ghost icon `PaneAction`s acting on the container
- * itself (Close, Dismiss, Collapse). A footer pane closes on its own; only for a finger on a small screen
- * does it carry a Close here.
+ * itself (Close, Dismiss, Collapse). Footer panes have no chrome: they close on their own.
  */
 export function PaneTitle({
   children,
   chrome,
   as: Heading = "p",
-  sticky = false,
 }: {
   children: ReactNode;
   chrome?: ReactNode;
-  /** Stays in view while its pane scrolls, as the action row does: its Close must stay in reach. */
-  sticky?: boolean;
   /** The element for the words: a panel's title is a heading. */
   as?: "p" | "h2" | "h3";
 }) {
   return (
-    <div
-      className={cn(
-        "flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 px-1.5",
-        sticky && "sticky top-0 z-10 bg-popover",
-      )}
-    >
+    <div className="flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 px-1.5">
       <Heading className="min-w-0 font-medium">{children}</Heading>
       {chrome && (
         <div data-pane-chrome="" className="flex shrink-0 items-center gap-1.5">

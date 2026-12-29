@@ -46,8 +46,7 @@ all is well, and one press when it is not.
    person types into it within five minutes.
 3. **The changes that are not undone, one after the other, make what counts.** Undo takes a change out of them, and
    Undo of an Undo puts back what that one took out. A later change of the same words goes with it, and whole, for half
-   of a change that the list calls undone must not stay. Of a look each part counts for itself: Undo of
-   the glasses leaves the blue shirt that came later. Before the press the person sees which changes go and what
+   of a change that the list calls undone must not stay. Before the press the person sees which changes go and what
    stands then. The press names those changes and the newest one of the list, and hz refuses it when the list has moved
    on, so a press that arrives late undoes nothing it did not show. Undo of a removed job brings it back as it was, on
    or paused; it runs from then on, not for the times it was not there.

@@ -9,53 +9,34 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
-    "heinzel.modules.heinzel._note_asked",
-    "heinzel.modules.heinzel._note_holds",
-    "heinzel.modules.heinzel._note_index",
-    "heinzel.modules.heinzel._note_said",
     "heinzel.modules.heinzel._note_tags",
     "heinzel.modules.heinzel._note_text",
-    "heinzel.modules.heinzel._profile_models",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._topic_alert",
     "heinzel.modules.heinzel._topics",
 ]
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from functools import partial
-from typing import TYPE_CHECKING, Final
+from datetime import datetime
+from typing import TYPE_CHECKING, Final, Literal
 
-from pydantic import JsonValue
+from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._change_models import Author
-from heinzel.modules.heinzel._note_asked import (
-    AskedDelete,
-    AskedFollow,
-    AskedJoin,
-    AskedNothing,
-    AskedRead,
-    AskedSearch,
-    AskedWrite,
-)
-from heinzel.modules.heinzel._note_holds import holds
-from heinzel.modules.heinzel._note_index import PERSON
-from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TITLE, PAGE, NoteMark, TagJoin, Whose, Written
-from heinzel.modules.heinzel._note_said import day, joined_line, lines, who
+from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TITLE, PAGE, YOU, NoteMark, TagJoin, Whose, Written
 from heinzel.modules.heinzel._note_tags import Tags
 from heinzel.modules.heinzel._note_text import flat, plain, root_of, same_thing, tags_of, words_of
-from heinzel.modules.heinzel._profile_models import NOT_HERE
-from heinzel.modules.heinzel._profile_models import PAGE as PROFILE_PAGE
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD
 from heinzel.modules.heinzel._topic_alert import alert_line
 from heinzel.modules.heinzel._topics import Topics
+from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._note_book import NoteBook, Open
     from heinzel.modules.heinzel._note_index import Hit, Indexed, Look
-    from heinzel.modules.heinzel._profile_talk import ProfileTalk
 
 READING: Final = frozenset({"note_read", "note_search", "tag_list"})
 WRITING: Final = frozenset({"note_write", "note_delete", "tag_join", "tag_follow"})
@@ -68,10 +49,99 @@ WHOLE: Final = 600
 _PASSAGES: Final = 3
 _TAGS: Final = 60
 _LINKS: Final = 40
-PROFILE: Final = "profile"
-"""What a Heinzel calls the profile of its person in `note`."""
-MY_PROFILE: Final = "My profile"
 NAME_IT: Final = "In your answer name each note you used, as a link: [its title](its `link`)."
+
+
+_LINES: Final[Mapping[str, tuple[str, str, str, str]]] = {
+    "": (
+        "Noted: {notes}.",
+        "Deleted: {notes}. In the trash for 30 days.",
+        "Back from the trash: {notes}.",
+        "Tag “{old}” is “{new}” now, in {count}.",
+    ),
+    "German": (
+        "Notiert: {notes}.",
+        "Gelöscht: {notes}. 30 Tage im Papierkorb.",
+        "Aus dem Papierkorb zurück: {notes}.",
+        "Das Schlagwort „{old}“ heißt jetzt „{new}“, in {count}.",
+    ),
+}
+"""hz's own words above an answer that noted something, by the language of the talk."""
+
+
+def lines(did: Sequence[Written], language: str) -> list[str]:
+    """What hz says above the answer about the notes this turn wrote, deleted and brought back."""
+    says, last = _LINES.get(language, _LINES[""]), {each.note: each for each in did}
+    found: dict[int, list[str]] = {0: [], 1: [], 2: []}
+    for each in last.values():
+        found[{"away": 1, "back": 2}.get(each.did, 0)].append(f"[{each.title}]({PAGE}{each.note})")
+    return [says[which].format(notes=", ".join(notes)) for which, notes in found.items() if notes]
+
+
+def joined_line(join: TagJoin, language: str) -> str:
+    """What hz says above the answer about two tags that this turn made one."""
+    count = len(join.notes) + len(join.both)
+    word = ("Notiz" if count == 1 else "Notizen") if language == "German" else "note" if count == 1 else "notes"
+    said = _LINES.get(language, _LINES[""])[3]
+    old, new = (join.new, join.old) if join.undone else (join.old, join.new)
+    return said.format(old=old, new=new, count=f"{count} {word}")
+
+
+class _Said(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _Place(_Said):
+    replace: str = Field(min_length=1, max_length=10_000)
+    by: str = Field(max_length=40_000)
+
+
+class _Write(_Said):
+    note: str = Field(default="", max_length=200)
+    title: str = Field(default="", max_length=300)
+    text: str | None = None
+    add: str = ""
+    changes: list[_Place] = Field(default_factory=list[_Place], max_length=20)
+    tags: list[str] | None = Field(default=None, max_length=MAX_TAGS)
+    source: str = Field(default="", max_length=500)
+    undo: bool = False
+    another: bool = False
+
+
+class _Read(_Said):
+    note: str = Field(min_length=1, max_length=200)
+    part: int = Field(default=1, ge=1)
+
+
+class _Search(_Said):
+    words: str = Field(default="", max_length=400)
+    tag: str = Field(default="", max_length=60)
+    near: str = Field(default="", max_length=200)
+    steps: int = Field(default=1, ge=1, le=2)
+    page: int = Field(default=1, ge=1)
+    trash: bool = False
+
+
+class _Delete(_Said):
+    note: str = Field(min_length=1, max_length=200)
+
+
+class _Join(_Said):
+    old: str = Field(min_length=1, max_length=60)
+    new: str = Field(default="", max_length=60)
+    undo: bool = False
+
+
+class _Follow(_Said):
+    tag: str = Field(min_length=1, max_length=60)
+    stop: bool = False
+    at_once: bool | None = None
+    tell: Literal["collected", "at once", "alert"] | None = None
+    who: list[str] = Field(default_factory=list[str], max_length=40)
+
+
+class _Nothing(_Said):
+    pass
 
 
 def _tool(
@@ -136,13 +206,11 @@ def schemas(*, writes: bool) -> list[dict[str, JsonValue]]:
             "thing or event, named after it: what is true of Nele goes into “Nele”, her visit into “Nele's visit in "
             "January 2027”, and the two link to each other. Search first; if there is a note about it, go on with that "
             "one (`note` with `add` or `changes`) instead of writing another. Write what your person said, not your "
-            "guesses, in their language. How your person wants things from everybody (taste, tone, length, what to "
-            "leave out) is no note: it goes into their profile, which every Heinzel goes by, with `note` “profile”, "
-            "one short line for each wish, and `your_person_said`. What is about you alone is what you are there for.",
+            "guesses, in their language.",
             {
                 "note": {
                     "type": "string",
-                    "description": "The one to go on with, by id or title; “profile”: your person's profile.",
+                    "description": "The one to go on with, by id or title.",
                 },
                 "title": {
                     "type": "string",
@@ -176,11 +244,6 @@ def schemas(*, writes: bool) -> list[dict[str, JsonValue]]:
                     "type": "boolean",
                     "description": "true, with `note` alone: take its last change "
                     "back, or bring it back from the trash.",
-                },
-                "your_person_said": {
-                    "type": "string",
-                    "description": "With “profile”: the piece your person typed in this chat that asks for it, letter "
-                    "for letter.",
                 },
                 "another": {
                     "type": "boolean",
@@ -227,10 +290,6 @@ def schemas(*, writes: bool) -> list[dict[str, JsonValue]]:
                     "“alert me”, “tell me when something new comes in there”. Do it before you ask others to write "
                     "there. “Stop alerting me” is `stop`.",
                 },
-                "with_sound": {
-                    "type": "boolean",
-                    "description": "With alert, only if they spoke of it: true makes a sound, false none.",
-                },
             },
             ["tag"],
         ),
@@ -251,7 +310,7 @@ class Turn:
     """Who writes now, and after having read what; None when this turn writes nothing."""
     heard_a_stranger: Callable[[], None] = lambda: None
     """Told before the model hears a note that may hold a stranger's words."""
-    heard_private: Callable[[Sequence[str]], None] = lambda _: None
+    heard_private: Callable[[], None] = lambda: None
     refuses: Callable[[NoteMark], str] = lambda _: ""
     """Why this turn can't hear a note with such a mark; empty when it can."""
     language: Callable[[], str] = lambda: ""
@@ -266,12 +325,8 @@ class Turn:
     """Whether the message the person has just typed asks for an alert to this topic."""
     stranger: Callable[[str], bool] = lambda _topic: True
     """Whether an alert to this topic may be somebody else's wish: their words are here, and the message has it not."""
-    may_sound: Callable[[], bool] = lambda: False
-    """Whether a sound with an alert is the person's own wish, and not one of words that somebody else wrote."""
     only_one: bool = False
     """Whether it writes one note at most, so that hz asks for no other."""
-    profile: "ProfileTalk | None" = None
-    """The profile of the person, where they talk with the Heinzel themselves."""
     steered: Callable[[], bool] = lambda: False
     """Whether this very turn has read a stranger's words, which could ask for a note to go."""
 
@@ -286,8 +341,8 @@ class NoteKit:
     """What this turn has written, for hz's line above the answer."""
     joined: list[TagJoin] = field(default_factory=list[TagJoin])
     """The tags this turn made one, or took back."""
-    alerts: "list[Callable[[str], str]]" = field(default_factory=list["Callable[[str], str]"])
-    """What hz says of the alerts this turn began or ended, in a language."""
+    alerts: list[str] = field(default_factory=list[str])
+    """What hz says of the alerts this turn began or ended."""
     _seen: dict[str, str] = field(default_factory=dict[str, str])
     """The version of each note the model has had before it whole."""
 
@@ -303,56 +358,26 @@ class NoteKit:
         """
         match name:
             case "note_search":
-                said = self._search(AskedSearch.model_validate(arguments))
+                said = self._search(_Search.model_validate(arguments))
             case "note_read":
-                said = self._read(AskedRead.model_validate(arguments))
+                said = self._read(_Read.model_validate(arguments))
             case "tag_list":
-                AskedNothing.model_validate(arguments)
+                _Nothing.model_validate(arguments)
                 said = self._tags()
             case "note_write":
-                said = self._write(AskedWrite.model_validate(arguments))
+                said = self._write(_Write.model_validate(arguments))
             case "note_delete":
-                said = self._delete(AskedDelete.model_validate(arguments))
+                said = self._delete(_Delete.model_validate(arguments))
             case "tag_join":
-                said = self._join(AskedJoin.model_validate(arguments))
+                said = self._join(_Join.model_validate(arguments))
             case "tag_follow":
-                said = self._follow(AskedFollow.model_validate(arguments))
+                said = self._follow(_Follow.model_validate(arguments))
             case _:
                 msg = "This turn has no such tool"
                 raise HeinzelError(msg)
         return json.dumps(said, ensure_ascii=False)
 
     # Read -------------------------------------------------------------------------------------------------------------
-
-    def picked(self, names: Sequence[str], tag: str, most: int) -> "list[Open]":
-        """The notes with these ids or titles and those with the tag, whole; the turn hears them as if it read each.
-
-        Raises:
-            HeinzelError: If one is not there, is the page of a Heinzel or can't be heard, or there are too many.
-        """
-        with self.book.looking() as look:
-            found = {(one := self.book.open(look, name)).note.id: one for name in names}
-            if tag.strip():
-                for hit in look.search(tag="-".join(tag.casefold().strip().lstrip("#").split()), pages=False)[1]:
-                    found.setdefault(hit.note.id, self.book.opened(hit.note))
-        if len(found) > most:
-            msg = f"These are {len(found)} notes; take {most} at most at once"
-            raise HeinzelError(msg)
-        for each in found.values():
-            if each.note.about:
-                what = "your person's profile" if each.note.about == PERSON else "the page of a Heinzel"
-                msg = f"“{each.note.title}” is {what}, which stays among the notes"
-                raise HeinzelError(msg)
-            self.hear(each.note.mark, each.note.title)
-        return [*found.values()]
-
-    def hear(self, mark: NoteMark, title: str) -> None:
-        """Let the turn know what it is about to hear.
-
-        Raises:
-            HeinzelError: If it can't hear that.
-        """
-        self._hear(mark, title)
 
     def _hear(self, mark: NoteMark, title: str) -> None:
         """Let the turn know what it is about to hear.
@@ -364,11 +389,11 @@ class NoteKit:
             msg = f"“{title}” {why}"
             raise HeinzelError(msg)
         if mark.private:
-            self.turn.heard_private(mark.private)
+            self.turn.heard_private()
         if mark.strangers:
             self.turn.heard_a_stranger()
 
-    def _deleted(self, asked: AskedSearch) -> dict[str, JsonValue]:
+    def _deleted(self, asked: _Search) -> dict[str, JsonValue]:
         """What lies in the trash, without its text: whoever wanted it forgotten does not hear it again by accident."""
         stems = [root_of(word) for word in words_of(asked.words)]
         found = list[tuple[int, dict[str, JsonValue]]]()
@@ -389,7 +414,7 @@ class NoteKit:
         }
         return said
 
-    def _search(self, asked: AskedSearch) -> dict[str, JsonValue]:
+    def _search(self, asked: _Search) -> dict[str, JsonValue]:
         if asked.trash:
             return self._deleted(asked)
         with self.book.looking() as look:
@@ -402,12 +427,11 @@ class NoteKit:
                 words,
                 tag=tag,
                 near=(near, asked.steps) if near is not None else None,
-                person=False,  # each turn that may hear the profile has it whole before the talk
                 pages=bool(words or tag or near),  # a plain list is of notes; hz makes a page for each Heinzel itself
                 begin=(asked.page - 1) * SHOWN,
                 limit=SHOWN,
             )
-            said: dict[str, JsonValue] = {"found": found, "notes": [self._shown(look, hit, words) for hit in hits]}
+            said: dict[str, JsonValue] = {"found": found, "notes": [self._shown(hit, words) for hit in hits]}
             page = "" if found and (words or tag or near) else self._own_page(look)
             if not found:
                 said["there_are"] = (
@@ -416,11 +440,7 @@ class NoteKit:
                     else f"no note yet{'' if page else '; say so'}"
                 )
                 if words:
-                    said["not_looked_in"] = (
-                        "the shared files. If you have file_find, look there with file `files` and these words, in "
-                        "English and also in your person's language if that is another one, before you say that there "
-                        "is nothing"
-                    )
+                    said["not_looked_in"] = "the shared files: file_find with file `files`, if you have it"
             elif asked.page * SHOWN < found:
                 said["more"] = f"page {asked.page + 1} goes on"
             elif not hits:
@@ -448,14 +468,14 @@ class NoteKit:
             f"note_read {page.note} shows it{empties}"
         )
 
-    def _shown(self, look: "Look", hit: "Hit", words: Sequence[str]) -> dict[str, JsonValue]:
+    def _shown(self, hit: "Hit", words: Sequence[str]) -> dict[str, JsonValue]:
         note = hit.note
         steps: dict[str, JsonValue] = {"steps": hit.steps} if hit.steps else {}
         if note.mark:
             why = "may hold a stranger's words" if note.mark.strangers else "may repeat your person's private data"
             fits: dict[str, JsonValue] = {"fits": list[JsonValue](sorted(hit.words))} if hit.words else {}
             return {"note": note.note, "not_shown": f"{why}; note_read shows it", **self._where(note), **fits, **steps}
-        opened, steps = self.book.opened(note), steps | holds(note, look.instead(note))
+        opened = self.book.opened(note)
         if whole := len(opened.text) <= WHOLE:
             self._seen[note.note] = opened.version
         text = opened.text if whole else passage(opened.text, words) or note.begins
@@ -476,12 +496,9 @@ class NoteKit:
             "at": day(note.at),
         }
 
-    def _read(self, asked: AskedRead) -> dict[str, JsonValue]:
+    def _read(self, asked: _Read) -> dict[str, JsonValue]:
         with self.book.looking() as look:
             opened = self.book.open(look, asked.note)
-            if opened.note.about == PERSON:
-                msg = "This is your person's profile. You have what you may hear of it before the talk already"
-                raise HeinzelError(msg)
             self._hear(opened.note.mark, opened.note.title)
             return self._whole(look, opened, asked.part)
 
@@ -493,7 +510,6 @@ class NoteKit:
         if parts == 1:
             self._seen[note.note] = opened.version
         said = self._named(note) | {"text": opened.text[(part - 1) * PART : part * PART]}
-        said |= holds(note, look.instead(note))
         if parts > 1:
             said["part"] = f"{part} of {parts}"
         to: list[JsonValue] = [
@@ -504,7 +520,7 @@ class NoteKit:
             if each.note.mark
             else {"note": each.note.note, "title": each.title, "says": each.around}
             for each in look.linked_from(note)[:_LINKS]
-            if each.note is not None and each.note.about != PERSON
+            if each.note is not None
         ]
         if to:
             said["links_to"] = to
@@ -560,12 +576,10 @@ class NoteKit:
             raise HeinzelError(msg)
         return self.turn.whose()
 
-    def _write(self, asked: AskedWrite) -> dict[str, JsonValue]:
+    def _write(self, asked: _Write) -> dict[str, JsonValue]:
         from heinzel.modules.heinzel._note_book import ChangedMeanwhileError, ThereAlreadyError  # noqa: PLC0415
 
         whose = self._whose()
-        if self.is_profile(asked.note or asked.title):
-            return self._profile(asked)
         try:
             if asked.undo:
                 return self._take_back(whose, asked.note or asked.title)
@@ -576,31 +590,6 @@ class NoteKit:
             return self._one_is_there(exc.note, str(exc))
         except ChangedMeanwhileError as exc:
             return self._one_is_there(exc.note, str(exc))
-
-    def is_profile(self, note: str) -> bool:
-        """Whether this names the profile of the person, by hz's word for it, its title or its id."""
-        called = note.strip().removeprefix("[[").removesuffix("]]")
-        if called.casefold() == PROFILE:
-            return True
-        with self.book.looking() as look:
-            found = look.by_id(called) or look.titled(called)
-        return found.about == PERSON if found is not None else called.casefold() == MY_PROFILE.casefold()
-
-    def _profile(self, asked: AskedWrite) -> dict[str, JsonValue]:
-        """Change the profile of the person, as far as this turn may.
-
-        Raises:
-            HeinzelError: If it may not, or more is asked for than its text.
-        """
-        if self.turn.profile is None:
-            raise HeinzelError(NOT_HERE)
-        if (asked.title and asked.note) or asked.tags or asked.source or asked.another:
-            msg = "The profile has only a text: take `add`, `changes`, `text` or `undo`, with `your_person_said`"
-            raise HeinzelError(msg)
-        changes = [(each.replace, each.by) for each in asked.changes]
-        return self.turn.profile.write(
-            text=asked.text, add=asked.add, changes=changes, undo=asked.undo, piece=asked.your_person_said
-        )
 
     def _take_back(self, whose: Whose, note: str) -> dict[str, JsonValue]:
         with self.book.looking() as look:
@@ -613,7 +602,7 @@ class NoteKit:
         self._named_by_the_person(gone.note, "brings back")
         return self._done(self.book.bring_back(whose, gone.note.note or gone.note.title))
 
-    def _new(self, whose: Whose, asked: AskedWrite) -> dict[str, JsonValue]:
+    def _new(self, whose: Whose, asked: _Write) -> dict[str, JsonValue]:
         text = asked.text if asked.text is not None else asked.add
         if not asked.title.strip() or not text.strip() or asked.changes:
             msg = "A new note needs `title` and `text`; to go on with one, name it in `note`"
@@ -626,7 +615,7 @@ class NoteKit:
                 return self._one_is_there(own[0], f"There is a note “{own[0].title}”, which sounds like the same")
         return self._done(self.book.make(whose, asked.title, text, asked.tags or (), source=asked.source))
 
-    def _go_on(self, whose: Whose, asked: AskedWrite) -> dict[str, JsonValue]:
+    def _go_on(self, whose: Whose, asked: _Write) -> dict[str, JsonValue]:
         with self.book.looking() as look:
             opened = self.book.open(look, asked.note)
         if opened.note.about not in {"", self.turn.session}:
@@ -635,7 +624,7 @@ class NoteKit:
         seen = self._seen.get(opened.note.note)
         if asked.text is not None and seen is None:
             return self._one_is_there(opened.note, "Nothing is written yet, for you had not read all of it")
-        from heinzel.modules.heinzel._note_change import Change  # noqa: PLC0415
+        from heinzel.modules.heinzel._note_book import Change  # noqa: PLC0415
 
         return self._done(
             self.book.go_on(
@@ -688,10 +677,9 @@ class NoteKit:
         """What hz says above the answer about all this turn did with notes and tags."""
         language = self.turn.language()
         joined = (joined_line(each, language) for each in self.joined)
-        profile = self.turn.profile.said() if self.turn.profile is not None else []
-        return [*lines(self.did, language), *profile, *joined, *dict.fromkeys(each(language) for each in self.alerts)]
+        return [*lines(self.did, language), *joined, *dict.fromkeys(self.alerts)]
 
-    def _join(self, asked: AskedJoin) -> dict[str, JsonValue]:
+    def _join(self, asked: _Join) -> dict[str, JsonValue]:
         whose, tags = self._whose(), Tags(self.book)
         said = {root_of(word) for word in words_of(self.turn.message)}
         if self.turn.steered() and not said & {root_of(word) for word in words_of(f"{asked.old} {asked.new}")}:
@@ -709,7 +697,7 @@ class NoteKit:
         self.joined.append(done)
         return {"hz_says": joined_line(done, self.turn.language()), "done": SAID_FOR_GOOD}
 
-    def _follow(self, asked: AskedFollow) -> dict[str, JsonValue]:
+    def _follow(self, asked: _Follow) -> dict[str, JsonValue]:
         self._whose()
         topics, those = Topics(self.book.kernel), self.turn.those(asked.who)
         if any(session != self.turn.session for session, _ in those) and self.turn.steered():
@@ -721,7 +709,7 @@ class NoteKit:
             was = topic in topics.alerts.of(session)
             follows = self._told_how(topics, session, asked)
             if (now := topics.alerts.right(session, topic)) is not None or was:
-                self.alerts.append(partial(alert_line, session, topic, right=now))
+                self.alerts.append(alert_line(session, topic, self.turn.language(), now))
             at_once = topics.at_once(session)
             said[f"{name} follows" if name else "you_follow"] = [
                 f"{each}, at once" if each in at_once else each for each in follows
@@ -729,10 +717,10 @@ class NoteKit:
             if alerts := topics.alerts.of(session):
                 said[f"hz alerts your person in the name of {name}" if name else "hz_alerts_your_person_to"] = [*alerts]
         if new := self.alerts[before:]:
-            return said | {"hz_says": " ".join(each(self.turn.language()) for each in new), "done": SAID_FOR_GOOD}
+            return said | {"hz_says": " ".join(new), "done": SAID_FOR_GOOD}
         return said | ({"how_to_say_it": how} if (how := self.turn.says_how().strip()) else {})
 
-    def _told_how(self, topics: Topics, session: str, asked: AskedFollow) -> list[str]:
+    def _told_how(self, topics: Topics, session: str, asked: _Follow) -> list[str]:
         """Follow it, or stop, as it was asked; what it follows itself then.
 
         Raises:
@@ -741,20 +729,16 @@ class NoteKit:
         topic, author = topics.named(asked.tag), Author("heinzel", turn=self._whose().by.turn or None)
         if asked.tell == "alert" and not asked.stop:
             theirs = {"watched": self.turn.watched(), "stranger": self.turn.stranger(topic)}
-            loud = asked.with_sound and (self.turn.may_sound() or None)
-            topics.alert(session, topic, **theirs, asks_now=self.turn.asks_alert(topic), with_sound=loud, author=author)
+            topics.alert(session, topic, **theirs, asks_now=self.turn.asks_alert(topic), author=author)
         elif asked.stop or asked.tell is not None or topic not in topics.alerts.of(session):
             at_once = asked.at_once if asked.tell is None else asked.tell == "at once"
             return topics.follow(session, topic, stop=asked.stop, at_once=at_once, ends_alert=author)
         return topics.follows(session)
 
-    def _delete(self, asked: AskedDelete) -> dict[str, JsonValue]:
+    def _delete(self, asked: _Delete) -> dict[str, JsonValue]:
         whose = self._whose()
         with self.book.looking() as look:
             note = self.book.open(look, asked.note).note
-        if note.about == PERSON:
-            msg = f"Your person's profile is not deleted from a chat; they can empty it on [its page]({PROFILE_PAGE})"
-            raise HeinzelError(msg)
         self._named_by_the_person(note, "deletes")
         return self._done(self.book.delete(whose, note.note))
 
@@ -773,6 +757,16 @@ class NoteKit:
                 f"They can do it themselves: [{'the note' if note.mark else note.title}]({PAGE}{note.note})"
             )
             raise HeinzelError(msg)
+
+
+def who(notes: "Iterable[Indexed]") -> list[str]:
+    """Who wrote these notes last, each once."""
+    return list(dict.fromkeys(note.by.name or YOU for note in notes))
+
+
+def day(at: datetime) -> str:
+    """The day something was written."""
+    return f"{at.astimezone():%Y-%m-%d}"
 
 
 def passage(text: str, words: Sequence[str]) -> str:

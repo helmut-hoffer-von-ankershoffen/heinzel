@@ -31,7 +31,7 @@ __lazy_modules__ = [
 ]
 
 import json
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from itertools import count
 from typing import Any, Final
@@ -48,7 +48,7 @@ from heinzel.modules.heinzel._data_journal import note_stranger
 from heinzel.modules.heinzel._engine import TurnDeps
 from heinzel.modules.heinzel._host_tools import HostToolCatalog, OperationFailedError, ToolPreview
 from heinzel.modules.heinzel._input_receipts import ApprovedInputSnapshots
-from heinzel.modules.heinzel._job_tools import JobTools
+from heinzel.modules.heinzel._job_tools import JobTools, no_such_tool
 from heinzel.modules.heinzel._model_grants import ModelGrant
 from heinzel.modules.heinzel._playbook_adoption import PlaybookDraftTools, playbook_tool_schemas
 from heinzel.modules.heinzel._schedule_suggestions import ScheduleSuggestionTools, schedule_suggestion_schemas
@@ -73,12 +73,6 @@ def _word_count(arguments: dict[str, JsonValue]) -> str:
         msg = "Invalid arguments for text.word_count"
         raise HeinzelError(msg)
     return str(len(arguments["text"].split()))
-
-
-def _no_such_tool(offered: Iterable[Mapping[str, object]]) -> str:
-    """What the model hears when `use_tool` names something that is not there: the turn goes on, nothing was done."""
-    names = ", ".join(str(each["name"]) for each in offered)
-    return f"Nothing was done: there is no such tool. use_tool takes these: {names or 'none'}."
 
 
 # Host-owned implementations only. External adapters require separately enforced grants before registration.
@@ -352,7 +346,7 @@ class TurnDispatch(TurnRecords):
                 )
             return "Proposal saved for human review; no action was executed."
         self._event(self.session_id, self.turn, calls, "unavailable", "denied")
-        return _no_such_tool(self.offered)
+        return no_such_tool(self.offered)
 
 
 __all__ = ["TurnDispatch"]

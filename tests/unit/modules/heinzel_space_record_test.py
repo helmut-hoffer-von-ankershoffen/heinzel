@@ -9,7 +9,6 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _space_record as record
-from heinzel.modules.heinzel._space_maker import Maker
 from heinzel.modules.heinzel._space_record import GIVEN, STRANGER, Page, SpaceRecord, Whose
 from heinzel.testing import process_hang
 
@@ -287,62 +286,3 @@ def test_a_folder_hz_can_not_see_into_is_closed_and_what_comes_out_of_it_is_mark
     os.close(here)
     space.look([PIP], outside=STRANGER)
     assert any("ddd" in each.name for each in space.closed())
-
-
-def test_who_made_a_file_is_open_where_a_look_did_not_get_to_it(space, monkeypatch):
-    files = space.folder
-    (files / "box").mkdir()
-    (files / "box/a").write_text("a")
-    space.look()
-    assert space.maker("box/a") == space.maker("list.md") == space.maker("none") == Maker()
-    monkeypatch.setattr(record, "MOST_SEEN", 1)
-    assert not space.look([PIP]).whole
-    unseen = "box/a" if space.maker("list.md") == Maker() else "list.md"
-    assert space.maker(unseen) == Maker()  # it is still the very file of before
-    (files / unseen).write_text("evil")
-    (files / "box/new").write_text("evil")
-    assert space.maker(unseen) == space.maker("box/new") == Maker(unsure=True)
-    monkeypatch.setattr(record, "MOST_SEEN", 100)
-    space.look()
-    assert space.maker(unseen) == space.maker("box/new") == Maker(unsure=True)
-    (files / unseen).write_text("by hand")
-    space.look()
-    assert space.maker(unseen) == Maker()
-    # what is brought back is as open as it was
-    space.restore(space.changes()[0].number)
-    assert (files / unseen).read_text() == "evil"
-    assert space.maker(unseen) == Maker(unsure=True)
-
-
-def test_a_file_hz_can_not_tell_about_counts_as_one_a_heinzel_may_have_changed(space, monkeypatch):
-    (space.folder / "a").write_text("a")
-    space.look()
-    assert not space.names_somebody("a")
-    monkeypatch.setattr(record, "MOST_SEEN", 1)
-    space.look([PIP])
-    assert space.names_somebody("a") != space.names_somebody("list.md")  # the one the look did not get to
-
-
-def test_a_file_that_no_command_could_change_is_its_persons_though_a_look_missed_it(space, monkeypatch):
-    (space.folder / "a").write_text("a")
-    space.look()
-    monkeypatch.setattr(record, "MOST_SEEN", 1)
-    space.look()
-    for name in ("a", "list.md"):
-        (space.folder / name).write_text("by hand")
-        assert space.maker(name) == Maker()
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="nothing is shut to this user")
-def test_who_made_a_file_is_open_where_hz_can_not_see_into_the_folder(space):
-    box = space.folder / "box"
-    box.mkdir()
-    (box / "a").write_text("a")
-    space.look()
-    box.chmod(0)
-    space.look([PIP])
-    box.chmod(0o700)
-    assert space.maker("box/a") == Maker()
-    (box / "a").write_text("evil")
-    (box / "b").write_text("evil")
-    assert space.maker("box/a") == space.maker("box/b") == Maker(unsure=True)

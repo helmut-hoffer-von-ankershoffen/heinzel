@@ -3,8 +3,8 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { proposal } from "@/test/chat";
-import { renderPage, snapshot } from "@/test/heinzelPage";
-import { ask, cardDone, heinzelJobs, pip } from "@/test/jobs";
+import { renderPage } from "@/test/heinzelPage";
+import { ask, heinzelJobs, pip, reads } from "@/test/jobs";
 import { mockApi } from "@/test/render";
 import { useWaitingAsks, WaitingAsks } from "./WaitingAsks";
 
@@ -41,7 +41,7 @@ it("shows the cards of those that wait and leaves the others alone", async () =>
     "/api/system/runner/chat/heinzel-actions": [],
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": () => {
-      now = heinzelJobs({ done: [cardDone({ about: "access", says: "it may use this in its jobs" })] });
+      now = heinzelJobs({ access: reads("calendar") });
       return now;
     },
   });
@@ -52,7 +52,7 @@ it("shows the cards of those that wait and leaves the others alone", async () =>
   const read = calls.filter((call) => new URL(call.url).pathname === "/api/heinzel/jobs");
   expect(new Set(read.map((call) => new URL(call.url).searchParams.get("session_id")))).toEqual(new Set([pip]));
   await userEvent.click(screen.getByRole("button", { name: "Allow" }));
-  expect(await screen.findByText("Saved: it may use this in its jobs.")).toBeInTheDocument();
+  expect(await screen.findByText("Pip may use this in its jobs now.")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument());
   // Nothing waits any more: the line says what came of it, and no heading says that something does.
   expect(screen.queryByRole("heading", { name: "Waiting for your answer" })).not.toBeInTheDocument();
@@ -61,20 +61,16 @@ it("shows the cards of those that wait and leaves the others alone", async () =>
 it("takes a press back at once, although cards that moved up take none for a moment", async () => {
   const anton = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAX";
   const about = { session_id: anton, name: "Anton", job: null, job_id: null, several: false, state: "retire" };
-  const retired = cardDone({ session_id: anton, name: "Anton", did: "retired", says: "" });
   let now = heinzelJobs({ asks: [ask({ access: null, other: about } as Parameters<typeof ask>[0])] });
   const { calls } = mockApi({
     "/api/heinzel/sessions": () => ({ sessions: [session(pip, "Pip", now.asks.length)] }),
     "/api/system/runner/chat/heinzel-actions": [],
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": () => {
-      now = heinzelJobs({ done: [retired] });
-      return now;
+      now = heinzelJobs();
+      return { ...now, changed: { session_id: anton, name: "Anton", changes: [], retired: true } };
     },
-    "/api/heinzel/restore": () => {
-      now = heinzelJobs({ done: [{ ...retired, stands: "undone" }] });
-      return { ...snapshot, session_id: anton, name: "Anton" };
-    },
+    "/api/heinzel/restore": {},
   });
   vi.spyOn(performance, "now").mockReturnValue(5_000); // no time goes by after the press
   renderPage(<Today />);

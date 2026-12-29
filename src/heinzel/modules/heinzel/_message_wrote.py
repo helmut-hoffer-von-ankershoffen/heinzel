@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Final
 
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._message_names import Names
-from heinzel.modules.heinzel._message_told import from_a_connector, may_read
+from heinzel.modules.heinzel._message_told import may_read
 from heinzel.modules.heinzel._message_wakes import MessageWakes
 from heinzel.modules.heinzel._session_crud import SessionCrud
 
@@ -46,8 +46,6 @@ class Wrote:
     """Its id."""
     private: bool
     """Whether it was written after private data was read, so that whoever hears its words has read some, too."""
-    connector: bool = False
-    """Whether a connector of the person's Claude account answered some of that."""
 
 
 def wrote(  # noqa: PLR0913 - who, when, and for whom it is told
@@ -72,7 +70,6 @@ def wrote(  # noqa: PLR0913 - who, when, and for whom it is told
             strangers=each.chain.outside,
             message=each.message_id,
             private=each.mark is not None,
-            connector=from_a_connector(each),
         )
         for each in reversed(messages[-MOST:])
     ]

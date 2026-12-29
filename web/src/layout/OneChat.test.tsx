@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { base, empty } from "@/test/chat";
-import { searchThisChat } from "@/test/lookInside";
+import { lookInside } from "@/test/lookInside";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -110,7 +110,7 @@ describe("one kind of chat", () => {
     expect(await (await panel()).findByRole("button", { name: /^Fritz.*\. Switch Heinzel$/ })).toBeInTheDocument();
   });
 
-  it("switches Heinzels from the name and offers the search, New Heinzel and deleting this one, nothing else", async () => {
+  it("switches Heinzels from the name and offers New Heinzel and deleting this one, nothing else", async () => {
     mockOneChat([
       summary(fritz),
       summary(helmi),
@@ -125,7 +125,6 @@ describe("one kind of chat", () => {
     expect(list.getAllByRole("button").map((button) => button.textContent)).toEqual([
       "FritzIdle",
       "HelmiIdle",
-      "Search this chat",
       "New Heinzel",
       "Delete Helmi for good…",
     ]);
@@ -141,7 +140,7 @@ describe("one kind of chat", () => {
     await waitFor(() => expect(localStorage.getItem("hz.chat.heinzel")).toBe(fritz));
   });
 
-  it("opens search from the menu at the name, and the view inside the Heinzel, which its button closes again", async () => {
+  it("opens search and the Heinzel's page from the side panel, which its button closes again", async () => {
     mockOneChat([summary(helmi)]);
     const user = userEvent.setup();
     renderAt("/doctor");
@@ -156,12 +155,12 @@ describe("one kind of chat", () => {
     await user.click(look); // the same button closes it
     expect(screen.queryByRole("complementary", { name: "Inside Helmi" })).not.toBeInTheDocument();
     expect(look).toHaveFocus();
-    await searchThisChat();
+    await lookInside("Search this chat");
     expect(await chat.findByRole("search", { name: "Search Heinzel chats" })).toBeInTheDocument();
-    // The picture leads to what can be changed about it, and the focus lands on its heading.
-    await user.click(chat.getByRole("button", { name: "Customize Helmi" }));
-    await waitFor(() => expect(document.activeElement).toHaveAttribute("data-part", "who"));
-    expect(document.activeElement).toHaveTextContent("Helmi");
+    await lookInside(/^All about Helmi$/);
+    // The page opens beside the chat, and focus lands on its heading.
+    const heading = await screen.findByRole("heading", { name: "Helmi", level: 1 });
+    await waitFor(() => expect(heading).toHaveFocus());
     expect(await chat.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ })).toBeInTheDocument();
     await expectAccessible(
       inside(chat.getByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ }), ".chat-panel-header"),
@@ -213,8 +212,7 @@ describe("one kind of chat", () => {
     await user.click(await chat.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ }));
     const list = await screen.findByRole("dialog", { name: "Your Heinzels" });
     await within(list).findByRole("button", { name: /^Helmi/ });
-    await user.tab(); // Helmi, Search this chat, New Heinzel, Delete Helmi for good, and out
-    await user.tab();
+    await user.tab(); // Helmi, New Heinzel, Delete Helmi for good, and out
     await user.tab();
     await user.tab();
     await user.tab();
@@ -244,10 +242,7 @@ describe("the state of each Heinzel in the header and the switcher", () => {
     const chat = await panel();
     const face = await chat.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ });
     await waitFor(() => expect(face).toHaveAccessibleName("Helmi, Works on a job. Switch Heinzel"));
-    expect(chat.getByRole("button", { name: "Customize Helmi" }).querySelector("svg")).toHaveAttribute(
-      "data-state",
-      "hammering",
-    );
+    expect(face.querySelector("svg")).toHaveAttribute("data-state", "hammering");
     await user.click(face);
     const list = await screen.findByRole("dialog", { name: "Your Heinzels" });
     const row = within(list).getByRole("button", { name: /Fritz/ });
@@ -262,10 +257,7 @@ describe("the state of each Heinzel in the header and the switcher", () => {
     renderAt(`/doctor?chat=${helmi}`);
     const chat = await panel();
     const face = await chat.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ });
-    expect(chat.getByRole("button", { name: "Customize Helmi" }).querySelector("svg")).toHaveAttribute(
-      "data-state",
-      "idle",
-    );
+    expect(face.querySelector("svg")).toHaveAttribute("data-state", "idle");
     await user.click(face);
     const list = await screen.findByRole("dialog", { name: "Your Heinzels" });
     expect(within(within(list).getByRole("button", { name: /Fritz/ })).getByText("Idle")).toBeInTheDocument();

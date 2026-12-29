@@ -7,7 +7,7 @@ import { useEffect } from "react";
 export const CLOSE_MS = 2_000;
 export const SEEN_MS = 30_000;
 export const UNSEEN_MS = 60_000;
-/** hz says something every two seconds, and the stream is another one after six: this is for when neither helps. */
+/** hz pings every 5 seconds, on a very busy computer within 16: a line silent for longer is dead, browser or not. */
 const SILENT_MS = 20_000;
 /** How long after a person's click the window follows closely: an installer and a restart fit into it. */
 const ASKED_MS = 120_000;

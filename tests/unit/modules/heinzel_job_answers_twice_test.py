@@ -9,7 +9,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 from heinzel import Config, CurrentUser, HeinzelError, OperationLet, Participant
 from heinzel.kernel import McpChatSessions
-from heinzel.modules.heinzel import _job_answers
+from heinzel.modules.heinzel._job_answers import RunAnswers
 from heinzel.modules.system.runner.chat import ChatService, _answered, _store
 from heinzel.services.core._identity import LOCAL_PERMISSIONS, CallIdentity
 from heinzel.spec._mail_signs import mail_sign
@@ -195,10 +195,10 @@ def test_two_calls_at_once_leave_one_answer(ada, post, monkeypatch):
     """A model may call one tool twice in one answer; hz runs both at the same time."""
     ada.allow(MAILS)
     both, box = threading.Barrier(2, timeout=scaled(0.5)), {"open": True}
-    real, first = _job_answers.whom_for, ada.model
+    real, first = RunAnswers._whom, ada.model
 
-    def slow(kernel, sign):  # the mailbox takes a moment
-        found = real(kernel, sign)
+    def slow(self, sign):  # the mailbox takes a moment
+        found = real(self, sign)
         with suppress(threading.BrokenBarrierError):
             both.wait()
         return found
@@ -210,7 +210,7 @@ def test_two_calls_at_once_leave_one_answer(ada, post, monkeypatch):
         return first(messages, info)
 
     ada.model = model
-    monkeypatch.setattr(_job_answers, "whom_for", slow)
+    monkeypatch.setattr(RunAnswers, "_whom", slow)
     ada.writes()
     assert [card.status for _, card in ada.cards()] == ["pending"]
 

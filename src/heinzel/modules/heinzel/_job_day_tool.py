@@ -9,13 +9,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_limit",
-    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
 ]
 
-from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
 
 from pydantic import ConfigDict, Field
@@ -23,14 +21,13 @@ from pydantic import ConfigDict, Field
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_limit import LEAST, ask_day, dollars, is_chosen, limit_of, set_limit
-from heinzel.modules.heinzel._job_model import one_of_both
 from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press, within
-from heinzel.modules.heinzel._said_language import language_of, say, spoken_as, times
+from heinzel.modules.heinzel._said_language import language_of, say, times
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
 
     from pydantic import JsonValue
 
@@ -50,15 +47,10 @@ NEW_THINKING: Final["JsonValue"] = {
 }
 
 
-OF_A_JOB: Final = ("title", "task", "tell", "today", "with_sound", "thinking", "skill", "ask_first", "fixed")
-"""What a wish says about a job, but for its times; the last two are one field of it (`_job_setup.with_setup`)."""
-
-
 def named_fields(said: "Mapping[str, JsonValue]", *names: str) -> dict[str, Any]:
-    """What `said` names of a job, or only these `names`; `auto` is no level, so hz chooses again; "" is no skill."""
-    fields = {name: said[name] for name in names or OF_A_JOB if name in said}
-    empty = {name: None for name, none in (("thinking", "auto"), ("skill", "")) if fields.get(name) == none}
-    return one_of_both(fields | empty)
+    """What `said` names of a job; `auto` is no level, so that hz chooses again; an empty skill is none."""
+    fields = {name: said[name] for name in names if name in said}
+    return fields | {name: None for name, none in (("thinking", "auto"), ("skill", "")) if fields.get(name) == none}
 
 
 class Day(BaseModel):
@@ -104,14 +96,8 @@ class DayTool:
         """Keep whose day it is."""
         self._crud, self._session = crud, session
         self._before: DayLimit | None = None
-        self._again: Callable[[str], str] | None = None
-        self._called = ""
         self.words = ""
         """What this turn changed, in hz's words; made with the change, for the end of an answer must not fail."""
-
-    def said(self, message: str) -> str:
-        """`words` in the language of the answer, once that is there; `message`: of the person, with it."""
-        return self._again(spoken_as(self._called, message)) if self._again is not None else self.words
 
     def stands(self) -> dict[str, Any]:
         """How the day stands, for the model."""
@@ -140,10 +126,9 @@ class DayTool:
             return f"This stands on a card right below your answer. {one_press(f'My jobs {will_be}')}", False
         self._before = self._before or before
         # Made before it is saved and with nothing read after it: what counts already is never called not done.
-        again = partial(_line, before=self._before, usd=lower, paused=before.counted_usd >= lower)
-        words = again(name)
+        words = _line(name, self._before, lower, paused=before.counted_usd >= lower)
         set_limit(self._crud, self._session, lower)
-        self.words, self._again, self._called = words, again, name
+        self.words = words
         used = f"Only you hear that about {dollars(before.used_usd)} is used today, at list prices."
         return f"Done, and it counts at once. {used} {words} {SAID_FOR_GOOD}", True
 

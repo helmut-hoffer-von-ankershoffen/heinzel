@@ -12,12 +12,9 @@ from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, model_validator
 
-from heinzel.modules.heinzel._job_model import JobModel, JobRunsOn
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen, OneLine, Tell
 from heinzel.modules.heinzel._one_day import apart
 from heinzel.modules.heinzel._own_months import MonthDay, is_one_of
-from heinzel.modules.heinzel._own_page_models import PAGE_EVERY, OwnPage
-from heinzel.modules.heinzel._rule_models import Rule
 from heinzel.modules.heinzel._senses_so import Condition
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.spec._model import BaseModel
@@ -55,16 +52,11 @@ class OwnWhen(JobWhen):
     it_is: Condition | None = Field(
         default=None, description="Only when this turns so; hz looks at each of the times, without any AI."
     )
-    page: OwnPage | None = Field(
-        default=None,
-        description="Only when this web page turns so; hz looks at each of the times, without any AI.",
-        exclude_if=lambda value: value is None,  # an older hz still reads every entry that has none
-    )
     starts: date | None = Field(default=None, description="Not before this day.")
     every_weeks: int | None = Field(
         default=None, ge=2, le=8, description="Only every so many weeks, counted from the week of `starts`."
     )
-    of_month: list[MonthDay] = Field(  # pyright: ignore[reportIncompatibleVariableOverride] - here it is never null
+    of_month: list[MonthDay] = Field(
         default_factory=list[MonthDay],
         max_length=31,
         description="Only on these days of each month: `1`, `last`, `last fri`, `first workday`. A month without a "
@@ -91,21 +83,15 @@ class OwnWhen(JobWhen):
         Raises:
             ValueError: If it doesn't.
         """
-        if self.rule is not None:
-            return self  # `one_side` has seen that no time stands beside it
         again = bool(self.times) or self.every_minutes is not None
         if self.once is None and not again:
-            msg = "Say when: every_minutes, at, once or rule"
+            msg = "Say when: every_minutes, at or once"
             raise ValueError(msg)
         if self.it_is is not None and self.every_minutes != LOOKS_EVERY:
             msg = "it_is stands instead of every_minutes, at and once"
             raise ValueError(msg)
         if self.once is not None and (again or self.days or self.count is not None or self.until is not None):
             msg = "once is one moment alone: leave out every_minutes, at, days, times and until"
-            raise ValueError(msg)
-        too_often = self.every_minutes is not None and self.every_minutes < PAGE_EVERY
-        if self.page is not None and (self.once is not None or self.it_is is not None or too_often):
-            msg = f"A page goes with every_minutes from {PAGE_EVERY} on, or with at, and with no it_is and no once"
             raise ValueError(msg)
         if self.of_month and (self.days or self.every_weeks is not None):
             msg = "of_month stands instead of days and every_weeks"
@@ -117,8 +103,8 @@ class OwnWhen(JobWhen):
 
     @property
     def clock(self) -> JobWhen:
-        """The same without its end and its days of the month: the times of a job."""
-        return JobWhen.model_validate(self.model_dump(include=set(JobWhen.model_fields) - {"of_month"}))
+        """The same without its end: the times of a job."""
+        return JobWhen.model_validate(self.model_dump(include=set(JobWhen.model_fields)))
 
 
 class OwnPause(BaseModel):
@@ -155,11 +141,6 @@ class OwnEntry(BaseModel):
         description="Where that notification comes: on the phone, here, or both; null: hz decides.",
         exclude_if=lambda value: value is None,  # an older hz still reads every entry that does not name one
     )
-    with_sound: bool = Field(
-        default=False,
-        description="Whether that notification comes with a sound, as its person asked for it.",
-        exclude_if=lambda value: value is False,  # as with `where`
-    )
     skill: str | None = Field(
         default=None, max_length=64, description="The skill whose steps it goes by then; null for none (ADR 0237)."
     )
@@ -168,11 +149,6 @@ class OwnEntry(BaseModel):
         max_length=MAX_WHAT,
         description="The end its person named that is no time, in their own words: “until the parcel is there”. Only "
         "then a run may end it.",
-    )
-    runs_on: JobModel | None = Field(
-        default=None,
-        description="The model and effort it wakes on, as the Heinzel judged it (ADR 0256); null: hz chooses.",
-        exclude_if=lambda value: value is None,
     )
     pause: OwnPause | None = Field(default=None, description="Its pause, if it has one.")
     after_reading: bool = Field(
@@ -201,14 +177,7 @@ class OwnEntry(BaseModel):
         when = self.when.clock if self.when.once is None else JobWhen()
         title = self.what[:1].upper() + self.what[1:]
         return HeinzelJob(
-            job_id=self.entry_id,
-            title=title,
-            task=self.prompt,
-            when=when,
-            tell=self.tell,
-            with_sound=self.with_sound,
-            skill=self.skill,
-            runs_on=self.runs_on,
+            job_id=self.entry_id, title=title, task=self.prompt, when=when, tell=self.tell, skill=self.skill
         )
 
 
@@ -225,9 +194,6 @@ class OwnTime(BaseModel):
         description="`waits` until tomorrow, for it woke as often today as it may; `missed`: its last time did not "
         "come, and none comes any more."
     )
-    runs_on: JobRunsOn | None = Field(
-        default=None, description="The model, its version and the effort it wakes on; null for what needs no AI."
-    )
     next_at: AwareDatetime | None = Field(default=None, description="When it comes next; null when it does not.")
     done: int = Field(default=0, description="How many times it came since its times were set.")
     by_person: bool = Field(default=False, description="Whether you paused it; then only you start it again.")
@@ -237,13 +203,6 @@ class OwnTime(BaseModel):
     standing: bool = Field(
         default=False,
         description="Whether hz set it for every Heinzel, like dreaming: you can pause it, not remove it.",
-    )
-    with_sound: bool | None = Field(
-        default=None, description="Whether its notification comes with a sound; null when it sends none."
-    )
-    rule: Rule | None = Field(default=None, description="Its trigger, when it runs on one; null: on a schedule.")
-    can_switch: bool = Field(
-        default=False, description="Whether its other side is known, so that one press switches it (`task-runs-on`)."
     )
 
 

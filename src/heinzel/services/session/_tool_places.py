@@ -12,16 +12,14 @@ from typing import Literal
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._sign_in import SignInLet
 
-State = Literal["ready", "signed-in", "unknown", "sign-in", "expired", "in-claude", "off", "not-possible"]
-"""What a place needs: nothing, nothing more, one press, one press again, one in Claude, to be switched on, or what hz
-can't do.
+State = Literal["ready", "signed-in", "unknown", "sign-in", "expired", "off", "not-possible"]
+"""What a place needs: nothing, nothing more, one press, one press again, to be switched on, or what hz can't do.
 
 `unknown` is one that never answered hz, so nobody knows whether it needs a sign-in.
 """
-Source = Literal["known", "claude", "codex", "added", "account"]
+Source = Literal["known", "claude", "codex", "added"]
 PLACE = "mcp-"
 """How the name of every place begins; no module of hz has such a name."""
-NO_PAGE = "Only a Mac has that page of System Settings"
 GONE = "There is no such place on your list any more; look at it again"
 
 
@@ -43,22 +41,6 @@ class McpPlace:
     last_used: str | None = None
     last_fault: tuple[str, str] | None = None
     """What went wrong the last time, in plain words, and when."""
-    link: str = ""
-    """The page where the person does what is needed, for one that is `in-claude`; empty if Claude did not reach it."""
-    needs_files: bool = False
-    """Whether macOS keeps it from what it reads until the person allows Full Disk Access."""
-
-
-@dataclass(frozen=True, slots=True)
-class AccountHere:
-    """How the person's Claude account stands, as a source of places."""
-
-    asking: bool = False
-    """Whether it is being asked right now."""
-    could: int = 0
-    """How many places work there and are off here."""
-    says: str = ""
-    """What keeps hz from using it, in one line; empty if nothing does."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,26 +89,6 @@ class McpPlaces:
         del place, on
         raise HeinzelError(GONE)
 
-    def account(self) -> AccountHere | None:
-        """How the person's Claude account stands; None where hz does not use it."""
-        return None
-
-    def use_account(self) -> None:
-        """Switch on every place that works in the person's Claude account.
-
-        Raises:
-            HeinzelError: If they can't be kept.
-        """
-        raise HeinzelError(GONE)
-
-    def open_files(self) -> None:
-        """Open the page of System Settings where the person allows Full Disk Access.
-
-        Raises:
-            HeinzelError: If this computer has none.
-        """
-        raise HeinzelError(NO_PAGE)
-
     def add(self, address: str, name: str | None) -> None:
         """Put a place on the list by its address.
 
@@ -169,15 +131,4 @@ class SignInsNow:
         return None
 
 
-__all__ = [
-    "GONE",
-    "NO_PAGE",
-    "PLACE",
-    "AccountHere",
-    "McpPlace",
-    "McpPlaces",
-    "Renewed",
-    "SignInsNow",
-    "Source",
-    "State",
-]
+__all__ = ["GONE", "PLACE", "McpPlace", "McpPlaces", "Renewed", "SignInsNow", "Source", "State"]

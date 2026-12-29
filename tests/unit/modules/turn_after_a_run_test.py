@@ -422,12 +422,11 @@ def test_however_a_check_in_ends_the_message_goes_on(home, ending):
 
 def test_the_longest_wait_ends_with_the_reason(home, monkeypatch):
     monkeypatch.setattr(_behind_a_run, "AT_MOST", 0.2)
-    monkeypatch.setattr(_behind_a_run, "LETS_GO", 0.2)
     run = home.begins()
     home.write("first")
     page = home.page("first")
     page.join(process_hang())
-    assert "Another message here is still being answered" in str(page.failed)
+    assert "another writer" in str(page.failed)
     home.goes_on.set()
     run.join(process_hang())
     home.is_over()

@@ -55,24 +55,8 @@ import UserNotifications
         print("PASS: a refusal ends the countdown, whoever hears it first")
     }
 
-    /// In front of the app only what the page asked it to sound for makes one; a push doesn't, the page is there.
-    static func onlyWhatThePageAskedForSoundsInFront() {
-        func options(_ info: [String: String]) -> UNNotificationPresentationOptions {
-            let content = UNMutableNotificationContent()
-            content.sound = .default
-            content.userInfo = info
-            return WorkspaceNotifications.presentation(of: content)
-        }
-        precondition(options(["workspace": "w", "path": "/", "sound": "1"]) == [.banner, .list, .sound])
-        precondition(options(["attention": "a"]) == [.banner, .list, .sound])
-        precondition(options(["workspace": "w", "path": "/"]) == [.banner, .list])
-        precondition(options(["notice": "n", "workspace": "w"]) == [.banner, .list])
-        print("PASS: only what the page asked for sounds in front")
-    }
-
     @MainActor static func main() async {
         placesAreKept()
-        onlyWhatThePageAskedForSoundsInFront()
         await aRefusalHeardElsewhereEndsTheCountdown()
         typealias Case = (UNAuthorizationStatus, UNNotificationSetting, UNNotificationSetting, Bool?,
                           WorkspaceAlertAccess, String)

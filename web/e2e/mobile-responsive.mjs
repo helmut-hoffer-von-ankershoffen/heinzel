@@ -1490,7 +1490,7 @@ try {
     // The composer is one row that fits the phone: the message field and Send side by side.
     await assertContained(page, page.getByLabel(/^Message /), `${spec.name}: Heinzel composer`);
     await assertContained(page, page.getByRole("button", { name: "Send" }), `${spec.name}: Heinzel send`);
-    // The suggestion waits inside the Heinzel, under "Customize"; Take it applies it at once, with Undo.
+    // The suggestion waits on the Heinzel's page; Take it applies it at once, with Undo.
     await openDetails(page, { show: "page" });
     const look = page.locator("main");
     const useSuggestion = look.getByRole("button", { name: "Take it" });
@@ -1500,7 +1500,7 @@ try {
     await look.getByRole("button", { name: /^Change .+ look$/ }).click();
     await look.getByRole("radio", { name: "Shirt", exact: true }).click();
     await assertContained(page, look.getByRole("radiogroup", { name: "Shirt" }), `${spec.name}: shirt colour swatches`);
-    await look.getByRole("heading", { level: 1, name: "Inside Mira" }).waitFor();
+    await look.getByRole("heading", { level: 1, name: "Mira" }).waitFor();
     await page.screenshot({ path: join(shots, `mobile-${spec.name}-suggested-identity.png`) });
     // A real visual viewport zoom exercises fixed panels independently of layout viewport size.
     await page.goto(`${url.split("#")[0]}?settings=hz${new URL(url).hash}`);

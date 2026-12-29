@@ -23,7 +23,7 @@ export function TurnChanges({
   const elsewhere = read.data?.elsewhere?.filter((one) => one.turn_id === turnId) ?? [];
   // Nor an older one of its one button after somebody else's words.
   const offer = read.data?.offered?.find((one) => one.turn_id === turnId);
-  const offered = <UndoOffered chat={sessionId} turnId={turnId} offer={offer} newest={newest} />;
+  const offered = <UndoOffered chat={sessionId} offer={offer} newest={newest} />;
   // The chat has scrolled to its newest answer by now: the button takes its place at once, not below the edge later.
   if (changes.length === 0 && elsewhere.length === 0 && !offer && read.isFetching && !read.isFetchedAfterMount)
     return (

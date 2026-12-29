@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import AwareDatetime, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import AwareDatetime, Field
 
 from heinzel import Check, Login
 from heinzel.kernel import FlowState, How, Mode, SignInProgress, SignInStatus
@@ -97,46 +97,11 @@ class ConnectorTest(BaseModel):
     checks: list[Check] = Field(description="The live checks: what was called and what came back.")
 
 
-class ConnectorAccount(BaseModel):
-    """One of the accounts a connector reads at once, such as Private and Family."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    name: str = Field(description="What you call it.")
-    account: str = Field(default="", description="Who it is, as the vendor names them; empty if unsaid.")
-    signed_in: bool | None = Field(default=None, description="Whether there is a sign-in; none if nothing says.")
-    first: bool = Field(default=False, description="Whether it is the connector's own, which can't be removed.")
-
-
-class ConnectorField(BaseModel):
-    """One thing you give to sign a connector in that its vendor's page does not ask for."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str = Field(description="What `enter` takes it as.")
-    title: str = Field(description="What it is, e.g. `App password`.")
-    hint: str = Field(default="", description="What to type, or where to get it; empty if plain.")
-    url: str = Field(default="", description="The vendor's page where it is made; empty if there is none.")
-    file: bool = Field(default=False, description="Whether it is a small text file to choose, given as what it says.")
-    secret: bool = Field(default=False, description="Whether it is hidden and never shown again.")
-    optional: bool = Field(default=False, description="Whether it may stay empty.")
-    value: str = Field(default="", description="What is kept now; always empty for a secret.")
-
-    @field_validator("value")
-    @classmethod
-    def _never_a_secret(cls, value: str, info: ValidationInfo) -> str:
-        """A connector with a class of its own for its fields gets no kept secret onto a page or a terminal either."""
-        return "" if info.data.get("secret", True) else value
-
-
 class SignInFlow(BaseModel):
     """A sign-in hz runs for the person through the vendor's tool; the consent click on the vendor's page is theirs."""
 
     id: str = Field(description="What `hz system connector flow`, `cancel` and `open` take.")
     connector: str = Field(description="Qualified name of the connector signing in.")
-    account_name: str = Field(
-        default="", description="Which of its accounts, by the name you gave it; empty for the connector's own."
-    )
     state: FlowState = Field(description="starting, waiting (for consent), succeeded, failed, cancelled, timed-out.")
     grants: list[str] = Field(description="Every grant asked for: what the sign-in holds once it succeeds.")
     progress: SignInProgress | None = Field(
@@ -173,12 +138,4 @@ class Access(BaseModel):
         default="", description="What the computer hz runs on is called: the sign-in finishes there; empty if unknown."
     )
     flow: SignInFlow | None = Field(default=None, description="Its sign-in running now or ended last; none.")
-    accounts: list[ConnectorAccount] = Field(
-        default_factory=list[ConnectorAccount],
-        description="The accounts it reads at once, its own first; empty when it can have only one.",
-    )
-    fields: list[ConnectorField] = Field(
-        default_factory=list[ConnectorField],
-        description="What you give to sign it in; when all of it is optional, the vendor's own page follows.",
-    )
     message: str = Field(default="", description="What the request did, such as signing out; empty if nothing.")

@@ -7,7 +7,6 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._alert_word",
     "heinzel.modules.heinzel._artifact_journal",
     "heinzel.modules.heinzel._artifact_memory",
     "heinzel.modules.heinzel._artifact_pages",
@@ -33,7 +32,6 @@ from typing import TYPE_CHECKING, Any, Final, Literal, cast, get_args
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._alert_word import asks_elsewhere, sound_said
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal, Kept
 from heinzel.modules.heinzel._artifact_memory import recall
 from heinzel.modules.heinzel._artifact_models import (
@@ -76,7 +74,7 @@ from heinzel.modules.heinzel._artifact_said import line_of, places_in_words, sta
 from heinzel.modules.heinzel._artifact_sentence import ask_back, heard_of_rules
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._native_tools import PLACE, NativeTools, schema_of_native, wish_of, with_waiting
+from heinzel.modules.heinzel._native_tools import PLACE, WAITS, NativeTools, schema_of_native, wish_of, with_waiting
 from heinzel.modules.heinzel._own_tools import moment
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.spec._contributions import Size
@@ -541,8 +539,7 @@ class ArtifactTools:
         kept = self._journal.make(self._session, artifact, self._author(wish))
         there = [own, *self._devices.stands(kept, [], wish.place)]
         if made is not None:
-            there += self._keeps(kept, made)
-            return self._stands(kept, made=made, wanted=wish.place, there=there)
+            return self._stands(kept, made=self._keeps(kept, made), wanted=wish.place, there=there)
         said = self._stands(kept, there=there)
         return f"{said} {_KEEPING}" if isinstance(shows, Given) else said
 
@@ -608,17 +605,14 @@ class ArtifactTools:
             raise HeinzelError(why)
         return made
 
-    def _keeps(self, artifact: Artifact, made: Made | None) -> list[str]:
-        """Keep what was read, let the background service know, and set the rights to alert: what to say of a sound."""
+    def _keeps(self, artifact: Artifact, made: Made | None) -> Made | None:
+        """Keep what was read, let the background service know, and bring the rights to alert in line."""
         if self._kernel is not None and isinstance(artifact.shows, Page):
             looks, told = (made.looks, made.told) if made is not None else (None, ())
             author = Author("heinzel", turn=self._turn)
             self._used |= {(rule.do, rule.limit): (rule.value, rule.way) for rule in told}
-            typed = self._said.message  # only what the person typed in this turn
-            loud, other = sound_said(typed), asks_elsewhere(typed)
-            here = (self._kernel, self._crud, self._session)
-            return keep_page(*here, artifact, looks, told, author, with_sound=loud, elsewhere=other)
-        return []
+            keep_page(self._kernel, self._crud, self._session, artifact, looks, told, author)
+        return made
 
     def _places(self, wish: Wish, shows: Shows, now: list[Place]) -> list[Place]:
         """Where it stands then. A page stays in its chat, and goes elsewhere only by the person's word."""
@@ -671,9 +665,9 @@ class ArtifactTools:
             native = fits.native
         native = self._devices.noted(native or meant.native, kept, made, self._said)
         after = self._journal.change(self._session, meant.artifact_id, change, self._author(wish))
-        sound = self._keeps(after, made)
+        self._keeps(after, made)
         untold = self._left_out(kept) and after.title == meant.title
-        there = [own, *self._devices.stands(after, meant.places, wish.place), *sound]
+        there = [own, *self._devices.stands(after, meant.places, wish.place)]
         return self._stands(after, untold=untold, made=made, wanted=wish.place, there=there)
 
     def _end(self, move: str) -> float:
@@ -713,8 +707,8 @@ class ArtifactTools:
         """Whether its words are none for this chat."""
         return kept.repeats and not self._hears_all
 
+    @staticmethod
     def _stands(
-        self,
         artifact: Artifact,
         *,
         untold: bool = False,
@@ -751,7 +745,7 @@ class ArtifactTools:
         parts += heard_of_rules(made.page, made.reworded) if made is not None else []
         if made is not None and made.asks:
             says = (
-                self._devices.waits()
+                WAITS
                 if "device" in artifact.places
                 else "This waits for your person's press on the card below your answer"
             )

@@ -143,8 +143,6 @@ describe("a text that waits", () => {
 
   it("is written anew on a word, and the new text needs its own yes", async () => {
     const { calls } = hz({ anew: "Dear Emma, yes." });
-    const otherWindow = new BroadcastChannel("hz.heinzel");
-    const heard = new Promise((tell) => otherWindow.addEventListener("message", ({ data }) => tell(data)));
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Amend this text for emma@example.com" }));
     const field = screen.getByRole("textbox", { name: "What should be different?" });
@@ -165,8 +163,6 @@ describe("a text that waits", () => {
     });
     expect(calls.filter((call) => path(call).endsWith("/confirm"))).toEqual([]);
     expect(screen.getByRole("button", { name: /^Approve/ })).toBeEnabled();
-    expect(await heard).toEqual({ ids: null }); // a word to it can change its look or its name, as in every talk
-    otherWindow.close();
   });
 
   it("puts a text written anew where the one before it stood", async () => {

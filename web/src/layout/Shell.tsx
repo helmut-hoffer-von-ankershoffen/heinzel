@@ -8,10 +8,7 @@ import { type MenuAction, onMenuAction } from "@/about/menu";
 import { AlertScreen } from "@/alerts/AlertScreen";
 import { useConfig } from "@/api/queries";
 import { AudioVisualizer } from "@/audio/AudioVisualizer";
-import { InsideHost } from "@/chat/inside/InsideHost";
-import { isQuiet } from "@/chat/inside/parts";
 import { CHAT_LEAST, type ChatPlace, ChatPlaceContext, INSIDE, setInside, useInsideShown } from "@/chat/inside/place";
-import { useSlot } from "@/chat/inside/slots";
 import { AvatarThemeProvider } from "@/components/AvatarTheme";
 import { FOOTER_RELOCATED } from "@/components/FooterLayout";
 import { OperationDialog } from "@/components/OperationDialog";
@@ -20,7 +17,6 @@ import { PointHost, pointOffered, startPointing } from "@/features/point/entry";
 import { t } from "@/i18n";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { keepPlace } from "@/lib/keyboardPlace";
-import { placeNotices } from "@/lib/noticePlace";
 import { useOperationRun } from "@/lib/operationRun";
 import { OverlayTarget } from "@/lib/overlayTarget";
 import { PageReads } from "@/lib/pageReads";
@@ -426,11 +422,9 @@ function Layout() {
   const route = location.pathname;
   const previousRoute = useRef(route);
   useEffect(() => {
-    // From one Heinzel's chat to the next the page goes along behind it, and the chat stays in front.
-    const front = (location.state as { front?: string } | null)?.front;
-    if (previousRoute.current !== route && !beside && front !== "chat") setActivePanel("page");
+    if (previousRoute.current !== route && !beside) setActivePanel("page");
     previousRoute.current = route;
-  }, [route, beside, location.state]);
+  }, [route, beside]);
   // A page opens at its top: the scroll containers outlive the route, so Today's offset would carry into a card's page.
   // A layout effect, so it precedes a page's own scroll to a part of itself and the scroll to a workspace panel.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the route is what triggers it
@@ -444,40 +438,31 @@ function Layout() {
   const flowingWorkspace = !beside && !full && !chatAlone;
   const sidebarLimit = sidebarMax(windowWidth, areaWidth);
   const sidebarShown = clampSidebar(sidebarWidth, windowWidth, areaWidth);
-  // From left to right: the page, the chat, and small at its right what is inside the Heinzel. The page gets narrower
-  // for it, and steps aside where it would keep less than its least, and for a finger always.
+  // The chat's side panel stands to the left of it and the chat stays where it is: the page gets narrower for it, or
+  // makes place where it would keep less than its least, and for a finger always.
   const touch = useMedia("(pointer: coarse)");
   const pageWidth = areaWidth - sidebarShown;
-  const panel = beside || areaWidth >= CHAT_LEAST + INSIDE ? "right" : "sheet";
-  // Large, it has the page's place, and there is no second one at the chat.
-  const inPage = useSlot("page")?.sessionId ?? null;
-  const pageSeen = !chatAlone && !full;
-  const large = pageSeen ? inPage : null;
-  const chatSeen = chatOpen && selectedPanel === "chat" && (beside || chatAlone);
-  const insideRoom = beside && insideShown && large === null && selectedPanel === "chat" ? INSIDE : 0;
-  const pageGone = insideRoom > 0 && (touch || pageWidth - INSIDE < CONTENT_MIN);
-  // Pulled wider beside the small view, the chat leaves the page its least all the same.
-  const chatLimit =
-    insideRoom > 0 && !pageGone ? Math.min(sidebarLimit, areaWidth - INSIDE - CONTENT_MIN) : sidebarLimit;
+  const panel = beside
+    ? !touch && pageWidth - INSIDE >= CONTENT_MIN
+      ? "left"
+      : "page"
+    : areaWidth >= CHAT_LEAST + INSIDE
+      ? "right"
+      : "sheet";
+  const insideWidth = panel === "page" ? pageWidth : INSIDE;
+  const insideRoom = beside && insideShown && selectedPanel === "chat" ? insideWidth : 0;
+  const pageGone = insideRoom > 0 && panel === "page";
   const chatPlace = useMemo<ChatPlace>(
-    () => ({ back: chatAlone ? () => setActivePanel("page") : undefined, panel, width: INSIDE, large }),
-    [chatAlone, panel, large],
+    () => ({ back: chatAlone ? () => setActivePanel("page") : undefined, panel, width: insideWidth }),
+    [chatAlone, panel, insideWidth],
   );
-  // Whoever goes to another page wants to see it, unless they have just put the view beside the chat.
+  // Whoever goes to another page wants to see it.
   const insideOver = useRef(false);
-  insideOver.current = pageGone && (location.state as { inside?: string } | null)?.inside !== "beside";
+  insideOver.current = pageGone;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the route is what triggers it
   useLayoutEffect(() => {
     if (insideOver.current) setInside(false);
   }, [route]);
-  // What comes by itself, such as an update that is about to begin, never covers what one writes or reads in the chat.
-  useLayoutEffect(() => {
-    const page = beside ? mainContent.current : scroller.current;
-    if (pageSeen && !pageGone && page) placeNotices({ box: page, at: "page" });
-    else if ((chatAlone || pageGone) && workspace.current) placeNotices({ box: workspace.current, at: "chat" });
-    else placeNotices(null);
-    return () => placeNotices(null);
-  }, [beside, pageSeen, pageGone, chatAlone]);
   const pageTop = useRef(0);
   useLayoutEffect(() => {
     if (!chatAlone) return;
@@ -561,11 +546,8 @@ function Layout() {
   // A link to one conversation (?chat=) on a narrow screen opens its Chat tab instead of leaving the person on the page.
   // Declared after the navigation effect above, which drops any scroll request when the address changes.
   const chatParam = params.get("chat");
-  // A chat that only got its address, for it was made a moment ago, brings nobody back who has left it since.
-  const quietly = useRef(false);
-  quietly.current = isQuiet(location.state) && (location.state as { front?: string }).front !== "chat";
   useEffect(() => {
-    if (!chatParam || window.innerWidth >= 1024 || quietly.current) return;
+    if (!chatParam || window.innerWidth >= 1024) return;
     setActivePanel("chat");
     // The workspace sits below the page there: bring the conversation into view, as choosing its tab does.
     requestScroll("chat");
@@ -813,7 +795,7 @@ function Layout() {
   useEffect(
     () =>
       onMenuAction(["suggest"], (_, event) => {
-        // The Mac app's Help menu asks too. Only once it is switched off here does the app open the public issues.
+        // The Mac app's Help menu asks too, also when nothing takes a suggestion: it then opens the public issues.
         if (!pointOffered()) return;
         event.preventDefault();
         closeNavigation();
@@ -960,11 +942,9 @@ function Layout() {
               data-chat-alone={chatAlone || undefined}
               style={{
                 ...(pageHold !== null && selectedPanel === "page" ? { minHeight: pageHold } : undefined),
-                // Where the page steps aside, it keeps its width below the chat.
+                // Where the panel takes the page's place, the page keeps its width below it.
                 ...(beside && !full
-                  ? pageGone
-                    ? { width: areaWidth, marginLeft: -pageWidth }
-                    : { width: sidebarShown + insideRoom }
+                  ? { width: sidebarShown + insideRoom, marginLeft: pageGone ? -insideRoom : undefined }
                   : undefined),
               }}
               className={cn(
@@ -983,16 +963,19 @@ function Layout() {
                       : "absolute inset-x-0 top-12 bottom-0 border-t border-border",
               )}
             >
-              {beside && !full && !pageGone && (
-                <SidebarResizer
-                  width={sidebarShown}
-                  max={chatLimit}
-                  onChange={(next, final) => {
-                    const clamped = Math.min(clampSidebar(next, window.innerWidth, areaWidth), chatLimit);
-                    setSidebarWidth(clamped);
-                    if (final) writeSidebarWidth(clamped);
-                  }}
-                />
+              {beside && !full && (
+                // At the chat's own edge, also with its panel before it.
+                <div className="absolute inset-y-0" style={{ left: insideRoom }}>
+                  <SidebarResizer
+                    width={sidebarShown}
+                    max={sidebarLimit}
+                    onChange={(next, final) => {
+                      const clamped = clampSidebar(next, window.innerWidth, areaWidth);
+                      setSidebarWidth(clamped);
+                      if (final) writeSidebarWidth(clamped);
+                    }}
+                  />
+                </div>
               )}
               <WorkspacePanels
                 flowing={flowingWorkspace}
@@ -1149,7 +1132,6 @@ function Layout() {
         />
       )}
       {showAudioVisualizer && createPortal(<AudioVisualizer compact={audioInBar} />, audioHost)}
-      <InsideHost beside={beside} pageSeen={pageSeen} chatSeen={chatSeen} sheet={panel === "sheet"} />
       {params.get("panel") === "notifications" && (
         <NotificationPanel
           navOpen={!compact && navOpen}

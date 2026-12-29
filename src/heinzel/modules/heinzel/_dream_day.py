@@ -40,8 +40,8 @@ ROOM: Final = 36_000
 LONGEST_MESSAGE: Final = 1_500
 DREAMED: Final = "dream.ended"
 """A night is over: `until` is the last place it looked at, unless it broke off (`failed`)."""
-LATE: Final = timedelta(hours=20)
-"""A Mac that slept or ran on its battery makes up for the last night, once, when it has power and nobody works."""
+LATE: Final = timedelta(hours=12)
+"""A Mac that slept dreams when it wakes."""
 _KEY: Final = re.compile(
     r"-----BEGIN[^-]*-----.*?(?:-----END[^-]*-----|\Z)"
     r"|(?<=://)[^/@\s]+@"
@@ -74,8 +74,6 @@ class Day:
     left_out: int = 0
     too_much: int = 0
     """Older messages that did not fit."""
-    since: int = 0
-    """The last place an earlier night has looked at."""
 
     @property
     def is_empty(self) -> bool:
@@ -85,10 +83,6 @@ class Day:
     def named(self, places: Iterable[int]) -> list[str]:
         """The names of these places in the transcript, for whoever reads them later."""
         return [entry.where for place in dict.fromkeys(places) if (entry := self.at(place)) is not None]
-
-    def new_places(self) -> set[str]:
-        """The places no earlier night has read. A “no” stands at the message before it, which one may have read."""
-        return {entry.where for entry in self.entries if int(entry.where.removeprefix("p") or 0) > self.since}
 
     def at(self, place: int) -> Entry | None:
         """What stands at this place, if the night has read it."""
@@ -107,17 +101,6 @@ def dreamed_until(events: Sequence[SessionEvent]) -> int:
     """The last place an earlier night has looked at; one that broke off does not count."""
     seen = (event.data.get("until") for event in events if event.kind == DREAMED and not event.data.get("failed"))
     return max((place for place in seen if isinstance(place, int)), default=0)
-
-
-TRIES: Final = 2
-"""So often a night breaks off over the same talk; after that it waits until the person says something new."""
-
-
-def broke_off(events: Sequence[SessionEvent]) -> int:
-    """How many nights have broken off over the talk as it stands: since the person's last words."""
-    said = max((e.seq for e in events if e.kind == "message.accepted" and own_words(e, "yes")), default=0)
-    failed = (event.data.get("until") for event in events if event.kind == DREAMED and event.data.get("failed"))
-    return sum(isinstance(place, int) and place >= said for place in failed)
 
 
 def day_of(crud: "SessionCrud", session: str, events: Sequence[SessionEvent], since: int | None = None) -> Day:
@@ -144,7 +127,7 @@ def day_of(crud: "SessionCrud", session: str, events: Sequence[SessionEvent], si
         kept.append(entry)
     until = events[-1].seq if events else 0
     entries = tuple(replace(entry, place=number) for number, entry in enumerate(reversed(kept), start=1))
-    return Day(entries, until, left_out, len(found) - len(kept), since)
+    return Day(entries, until, left_out, len(found) - len(kept))
 
 
 def _not_theirs(line: Line) -> bool:

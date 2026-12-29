@@ -1,13 +1,12 @@
 // "When it comes": all that brings a Heinzel by itself in one list, its jobs and its own schedule together. A person who
 // asked to be reminded does not know which of the two it became. The soonest first; what hz has every Heinzel do at
 // night last and quiet. That there is nothing is said only once both were read and hold nothing.
-import { AlarmClock, CalendarClock, type LucideIcon, Moon, Zap } from "lucide-react";
+import { AlarmClock, CalendarClock, type LucideIcon, Moon } from "lucide-react";
 import { NotYet, Row } from "@/chat/inside/Block";
 import { useHeinzelJobs } from "@/heinzel/jobs/queries";
 import type { JobView } from "@/heinzel/jobs/types";
-import { jobWhen, momentWords } from "@/heinzel/jobs/when";
+import { momentWords } from "@/heinzel/jobs/when";
 import { seen } from "@/heinzel/jobs/words";
-import { lineWords } from "@/heinzel/rule/words";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { stands } from "./OwnSchedule";
@@ -20,8 +19,6 @@ export type Coming = {
   title: string;
   note: string | null;
   next: string | null;
-  /** It runs on a trigger, not at times. */
-  trigger: boolean;
   /** Every Heinzel does it, nobody asked for it. */
   standing: boolean;
 };
@@ -32,7 +29,6 @@ function jobSays(view: JobView, zone: string): string {
     return view.paused_until
       ? t("inside.jobs.pausedUntil", { when: momentWords(view.paused_until, zone) })
       : t("inside.jobs.paused");
-  if (view.job.when.rule) return jobWhen(view.job);
   return view.next_run ? t("inside.jobs.next", { when: momentWords(view.next_run, zone) }) : t("inside.jobs.rests");
 }
 
@@ -48,24 +44,22 @@ export function comings(jobs: readonly JobView[], entries: readonly OwnTime[], z
       title: seen(view.job.title),
       note: jobSays(view, zone ?? "UTC"),
       next: view.state === "paused" ? null : view.next_run,
-      trigger: !!view.job.when.rule,
       standing: false,
     })),
     ...entries.map((entry) => ({
       kind: "own" as const,
       id: entry.entry_id,
-      title: lineWords(entry),
+      title: seen(entry.line),
       note: stands(entry, zone),
       next: entry.next_at,
-      trigger: !!entry.rule,
       standing: entry.standing,
     })),
   ];
   return all.sort((one, other) => Number(one.standing) - Number(other.standing) || moment(one) - moment(other));
 }
 
-const iconOf = ({ kind, standing, trigger }: Coming): LucideIcon =>
-  standing ? Moon : trigger ? Zap : kind === "own" ? AlarmClock : CalendarClock;
+const iconOf = ({ kind, standing }: Coming): LucideIcon =>
+  standing ? Moon : kind === "own" ? AlarmClock : CalendarClock;
 
 export function WhenItComes({ sessionId, onOpen }: Readonly<{ sessionId: string; onOpen: (row: Coming) => void }>) {
   const jobs = useHeinzelJobs(sessionId);

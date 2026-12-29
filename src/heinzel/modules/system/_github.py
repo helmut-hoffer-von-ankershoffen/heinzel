@@ -28,7 +28,7 @@ MAX_BYTES = 1_000_000
 
 
 _CONDITIONAL: dict[str, tuple[str, bytes]] = {}
-"""The last ETag and body per request. With a token a repeat answered 304 is free; without one it counts too."""
+"""The last ETag and body per request, so a repeat asks "changed?" and a 304 costs no rate limit."""
 _CONDITIONAL_LIMIT = 256
 
 

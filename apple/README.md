@@ -31,25 +31,18 @@ In the local Mac app, turn on private sharing and choose **Copy app link** in th
 
 The Swift shell uses the same title-bar layout and Browser panel as Electron. The Browser panel uses a separate WebKit session. The browser uses an authenticated loopback HTTPS proxy with public-only DNS resolution and no direct fallback. The guest enables WebKit Lockdown Mode to disable peer connections. Mac, iPhone simulator, and iPad simulator probes confirmed that public HTTPS works through the proxy, loopback HTTP and WebRTC STUN are blocked, and closing the proxy stops public navigation. Lockdown Mode may limit some websites. See [ADR 0140](../docs/adr/0140-isolate-sidebar-browser-content-in-the-desktop.md).
 
-Add **Your Heinzels**, **Write to a Heinzel**, **One Heinzel**, **Who Needs You**, **Heinzel Picker** or **Workspace** from the **Heinzelmännchen** entry in the widget gallery. The cards put who waits for you first and say for what: what hz asks you, else the question the Heinzel asked, else what it does, else what was said last. A tap on a Heinzel opens its chat; a small card opens the chat of the one it shows. Hold **One Heinzel** and choose **Edit Widget** to pin a Heinzel; until then it shows the one that needs you most. A state older than five minutes carries its time ("as of 08:12"), and after 24 hours the card is empty. On the iPhone and iPad Lock Screen, add **Who Needs You** (how many wait and who, never a word of a chat), **Write to a Heinzel**, **Workspace** or **Connection Help**. `uv run python tests/apple_widget_gallery.py OUT` draws every card in every size and state without a simulator. In Shortcuts, use **Open Workspace**, **Open Connection Help**, or **Ask Heinzel**, including with the Action Button on supported iPhones. **Ask Heinzel** opens Write to a Heinzel: enter your message and tap **Send**.
+Add **Workspace**, **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, or **Heinzel Roster** from the **Heinzelmännchen** entry in the widget gallery. Edit the Status widget to pin a Heinzel. Its status always includes the snapshot age; open asks and future scheduled wakes appear only while the snapshot is fresh. Launcher widgets name the action rather than repeating app branding. Tap a roster entry to open its chat. Activity and roster widgets put Heinzels needing attention first, show the snapshot age, and label expired statuses as last known. Tap a row to open its chat and refresh through the app. On the iPhone and iPad Lock Screen, add **Workspace** or **Connection Help**. In Shortcuts, use **Open Workspace**, **Open Connection Help**, or **Ask Heinzel**, including with the Action Button on supported iPhones. **Ask Heinzel** opens Write a Prompt, where you choose a Heinzel, enter your question, and tap **Send Prompt**.
 
 **From my Heinzels** shows what a Heinzel made for you: a number, a chart, a list, a countdown, days, a picture. Add it once to the Home Screen, the Lock Screen or the Mac’s desktop and pick a card, or **Let my Heinzels choose**; from then on a Heinzel can make and change what stands there without a new app.
 
 - hz sends data only: a finished tree of parts (`apple/Shared/HeinzelCard.swift`). The app checks all of it again, draws it and runs nothing. An unknown part shows its own words or the note “Update the app to see all of this”.
 - A face has at most 100 parts in 5 levels, no list or grid inside another, and only small things inside a button or link. With that every random card in the tests stays far below the memory a widget gets.
-- The last good card stays when hz cannot be reached, with its age. A card that was taken away says so. On iPhone and iPad the widget renews the credential it reads with by itself (`WidgetRenewal.swift`, hz’s `widget-renew`): for three days at a time, and never past the 14th day after the app was last opened. From three days before that it says “Open Heinzel to keep this up to date”. Each time the app is opened, its page gives a new credential, which ends the one before.
+- The last good card stays when hz cannot be reached, with its age. A card that was taken away says so. On iPhone and iPad the reading credential lives a day; after that the card asks to open the app once.
 - Private parts are left out on the Lock Screen, on a resting screen, in StandBy and in a car, and end a day after hz was last heard. With them go the face’s own colours, which could tell what the part does not. Beside a locked iPhone, the Today view follows the person’s own setting (**Settings → Face ID & Passcode → Allow Access When Locked**).
 - A button only changes the card’s own small memory in hz. On iPhone and iPad the app signs the press with the device’s action key ([ADR 0181](../docs/adr/0181-a-paired-devices-action-key-signs-background-actions.md)); a Mac’s widget has no network, so it asks the running app, which also fetches its cards. A press that did not arrive shows **Not counted** and is never sent later by itself.
 - A tap on an address hands the app a mark, not the address; the app opens only what the card it keeps really has.
 
 Draw every sample card without a simulator (one sheet each, light, dark, tinted and Lock Screen): build `apple/tests/HeinzelCardDrawing.swift` with the model and view files as `tests/integration/apple_heinzel_card_test.py` does, then run `cards sheet apple/tests/fixtures/heinzel-cards OUT`.
-
-**Places you name** ([ADR 0264](../docs/adr/0264-a-task-runs-on-a-schedule-or-on-a-trigger-that-hz-checks-without-ai.md)): a Heinzel can wake when you come home, leave work or cross any other distance around a place you named. The app keeps the exact middle of each place on this device alone and tells hz only on which side of a line you are, when you crossed it, and where you are to about a kilometre.
-
-- hz names places and lines by ids. An iPhone or iPad has the system watch the 20 nearest lines of all its workspaces (`PlaceWatch.swift`); a Mac measures about every five minutes, on battery about every fifteen, and takes a crossing only from two looks that agree.
-- After you named the first place the app asks once for **Always**. Without it, crossings are noticed only while the app is open, and one found on opening is marked as late.
-- Crossings wait on the device, up to 200, until hz has them. A place you forget goes with its lines at once and with its middle after a day, for Undo; signing out of a workspace removes all of it.
-- To try it in a simulator without hz: run `python3 apple/tests/places_stand_in.py 8931`, launch a Debug build with `-HeinzelDemoPlaces http://127.0.0.1:8931`, set the simulator to Lisbon (`xcrun simctl location DEVICE set 38.72231,-9.13934`), then `curl -X POST http://127.0.0.1:8931/here/lisbon`. Move it to Porto and read `http://127.0.0.1:8931/`. A simulator shows neither the battery it costs nor how late a real phone notices a line.
 
 **Live Activities** (iPhone and iPad, [ADR 0182](../docs/adr/0182-live-activities-show-the-next-meeting-and-a-heinzel-at-work-sealed.md)) are dark behind the feature `live_activities`: the views exist, and no release build starts one. To see them from a Debug build, launch it with `-HeinzelDemoActivity meeting` or `work`; add `-HeinzelDemoPhase now`, `generic`, `done`, `waiting` or `end` for another state, and `-HeinzelDemoStartIn 60` to schedule the start on iOS 26 or newer.
 
@@ -132,13 +125,6 @@ the Mac verifiers require both. Nothing is pushed until the workspace switches o
 Create the App IDs, the Push capability and the App Store profiles with `scripts/apple_push_profiles.py`, then refresh
 the Developer ID profiles with `scripts/apple_devid_profiles.py`.
 
-### One AI key on several Macs
-
-`App/SharedKeys.swift` hands an AI's key to the person's other Macs through iCloud Keychain (ADR 0212). It needs the
-iCloud-capable Mac app: `App/MacCloudSignIn.entitlements` adds the Keychain group `team.heinzel.ai-key`, the Mac verifiers
-require it, and no extension, iPhone app or Heinzel Dev has it. `tests/SharedKeysTests.swift` runs it on made-up Macs;
-real ones need a signed build on each and a made-up key.
-
 ### Share extension provisioning (Send to Heinzel)
 
 `scripts/apple_push_profiles.py OUT --only team.heinzel.apple.share` registers the App ID, switches App Groups on and
@@ -160,15 +146,13 @@ With YES the verifiers require the extension (`Share/Info.plist`, `Share/Share.e
 platform filter; on Mac `Share/MacShareCloud.entitlements`, sandboxed with network client access). The Mac Services
 entry is in `App/Info.plist` regardless of the switch; it refuses while the workspace's hz has `share_to_heinzel` off.
 
-### Meeting countdown
+### Meeting countdown (preview, `attention_countdown`)
 
-On for everybody. **Meeting countdown** in Settings, You, under the same heading as its other choices, switches it off
-(`[hz] attention_countdown`); hz reads it afresh, so no restart is needed. A calendar must be connected, else nothing
-shows. While an app reads the countdown, hz gives no calendar reminder beside it; with only a browser open, or 2.5
-minutes after the last app stopped asking, the reminders come as set.
+Off by default. Switch it on in Settings under the feature flags (`[hz] features`), like every preview feature; hz
+reads it afresh, so no restart is needed. A calendar must be connected.
 
 - **Mac:** the window and the menu bar time need the local or selected workspace open in the app. The app asks hz,
-  without a credential, whether the countdown is on (404 off, 401 on). Only then the paired page issues the widget
+  without a credential, whether the feature is on (404 off, 401 on). Only then the paired page issues the widget
   read credential, which the app keeps in memory.
 - **iPhone:** the countdown is read with the widgets' credential (a signed build and an https workspace), on
   foreground, on each poll, on leaving the app and on a background push. Without a relay it can lag until the app
@@ -178,12 +162,11 @@ minutes after the last app stopped asking, the reminders come as set.
   once: the Lock Screen card, planned and shown reminders, the widgets' data and the kept copy. No answer, or a 503,
   changes nothing. Pushes end too: the device forgets its push key for the workspace, so it can open none any more, and
   hz is told to forget its address, later if there is no network now. Signing in again brings them back.
-- **Buttons** are signed with the device's action key (ADR 0181). While the countdown is on, a paired page asks
+- **Buttons** are signed with the device's action key (ADR 0181). With `attention_countdown` on, a paired page asks
   the app for the key alone (bridge action `key`) and registers it with its paired device token: no push build,
   `push_notices`, notification permission, APNs token or **Push to this device** is needed, and nothing goes to the
   push relay. The key carries only the countdown scope (`attention`, and `share.send` while sharing is on), never a
-  notice scope. The page adds that it may tell of the places the person named (`places`), which hz gives while **Places
-  you name** is on and one is named, also with the countdown off. It ends with the paired device, after 30 days unused, or when nothing it may do is left switched on. It
+  notice scope. It ends with the paired device, after 30 days unused, or when the feature is switched off. It
   needs the build's push keychain group; a build without it shows the countdown but cannot answer it. The Mac window
   works out before any click whether it can answer. While the page has not registered the key yet it says
   "Getting ready to answer…"; if the key is still missing after a few seconds, or hz refuses it (401 or 403), one
@@ -231,7 +214,7 @@ minutes after the last app stopped asking, the reminders come as set.
   the connected mail (message) or calendar (decline, accept) serves writes. "Sent" and "declined" are taken from hz's
   answer alone; if it failed, the draft stays.
 
-- **Pushed steps** are a preview of their own and off by default: with `push_notices`, `[system.notify] push` and this iPhone's **Push to this device** also on,
+- **Pushed steps:** with `push_notices`, `[system.notify] push` and this iPhone's **Push to this device** also on,
   the computer whose hz holds the calendar pushes the same steps (background service, never early, nothing for muted,
   skipped, quiet or finished countdowns, at most 20 an hour). The scheduled notification and the push claim each step in
   the shared Keychain; the extension shows a step already claimed, or one more than 90 seconds late, without sound, so
@@ -243,7 +226,7 @@ Its probes are `tests/AttentionStateTests.swift` and `tests/CountdownPanelTests.
 The same kind of window shows what a Heinzel was asked to alert to ([ADR 0245](../docs/adr/0245-a-heinzel-brings-an-alert-up-only-at-its-persons-word.md),
 `App/AlertPanel.swift`, Mac only), with the probe `tests/AlertPanelTests.swift` in the same test file.
 
-On the Mac, system audio uses a private Core Audio tap and macOS audio recording permission, for the workspace on this Mac and for those reached over the network, on your other computers. The app asks in its own window once for each workspace, by name and address; a yes to one is none to another, and only a workspace with a yes is restored at the next start. **Connection Help** takes a yes back, as does signing out of the workspace, removing it, or its refusal of a sign-in. The capture ends when the window closes, you switch workspaces or the page loads anew. For a page reached over the network it also ends when the window is minimised, the app hidden or the screen locked, and starts again only by a press; another Space and full screen do not end it. The page of the hz on this Mac reads samples (`heinzelDesktop.nativeAudio`). A page over https, also this Mac's own private address, gets no samples but `heinzelDesktop.systemLevels`: ten small numbers, the loudness and the bass about 15 times a second in 32 steps and the balance of eight octaves once a second in 16 steps, under 200 bits a second ([ADR 0147](../docs/adr/0147-use-a-swift-shell-for-apple-workspaces.md)). An hz from before this has no such page and says that system audio works only in the desktop app. `apple/tests/SystemAudioConsentTests.swift` checks the yes, the ends and the numbers without opening a tap. On iOS/iPadOS 27 or later, it uses the system ScreenCaptureKit picker where available. iOS Simulator builds omit system audio because their SDK does not expose ScreenCaptureKit. The microphone uses WebKit’s permission prompt in the workspace. The camera, for **Take a photo** in a chat, uses the same prompt on the Mac; on iPhone and iPad the page's file field opens the system's own camera and photo library. An app whose plist has `NSCameraUsageDescription` says `heinzelDesktop.camera: true`; the signed Mac app needs `com.apple.security.device.camera` too, and the release checks require both. An older app without them offers no camera, and on iPhone and iPad it opens Files, not the photo library, whose menu has the camera too: taking a photo would end it. No page gets camera and microphone at once, nor does a page inside the workspace or in the app's browser. A file field opens the Mac's file panel. The page reads `heinzelDesktop.addFiles` to know an app that can do this. A chat's Screenshot (`heinzelDesktop.screenshot`, [ADR 0233](../docs/adr/0233-a-screenshot-goes-into-the-message-by-one-press.md)) starts the Mac's `screencapture` and needs Screen & System Audio Recording for an area; a window from the system's picker needs no permission, nor does Apple's picker of screenshots on iPhone and iPad.
+In the local macOS workspace, system audio uses a private Core Audio tap and macOS audio recording permission. On iOS/iPadOS 27 or later, it uses the system ScreenCaptureKit picker where available. iOS Simulator builds omit system audio because their SDK does not expose ScreenCaptureKit. The microphone uses WebKit’s permission prompt in the workspace. The camera, for **Take a photo** in a chat, uses the same prompt on the Mac; on iPhone and iPad the page's file field opens the system's own camera and photo library. An app whose plist has `NSCameraUsageDescription` says `heinzelDesktop.camera: true`; the signed Mac app needs `com.apple.security.device.camera` too, and the release checks require both. An older app without them offers no camera, and on iPhone and iPad it opens Files, not the photo library, whose menu has the camera too: taking a photo would end it. No page gets camera and microphone at once, nor does a page inside the workspace or in the app's browser. A file field opens the Mac's file panel. The page reads `heinzelDesktop.addFiles` to know an app that can do this. A chat's Screenshot (`heinzelDesktop.screenshot`, [ADR 0233](../docs/adr/0233-a-screenshot-goes-into-the-message-by-one-press.md)) starts the Mac's `screencapture` and needs Screen & System Audio Recording for an area; a window from the system's picker needs no permission, nor does Apple's picker of screenshots on iPhone and iPad.
 
 **Workspace audio**, which the Electron app offers, is not available here. In a macOS 27.0.1 playback probe,
 a standard WebKit workspace view and a separate nonpersistent Browser view in Lockdown Mode used the same Core Audio
@@ -284,11 +267,10 @@ fresh signed installation. The
 fallback page reads the workspace address from the URL fragment, which keeps it
 out of the page request.
 
-The **Write to a Heinzel** widget opens a native composer with the keyboard up. The message goes to the Heinzel you
-wrote to last; a tap on another face in the medium card, or on the name in the composer, picks another. A widget cannot
-contain a text editor. Sending uses the signed-in workspace and the existing durable chat API, and waits for the
-workspace's page when you were faster. Once the message is in the Heinzel's inbox the app goes to its chat.
-Unconfirmed sends keep a private copy on this device and retry with the same request ID,
+The **Write a Prompt** Home Screen or desktop widget opens a native composer. Choose a Heinzel, write the prompt,
+then select **Send Prompt**. A widget cannot contain a text editor. Sending uses the signed-in workspace and
+the existing durable chat API; the regular web interface is unchanged. A confirmed receipt opens the exact chat
+to follow the response. Unconfirmed sends keep a private copy on this device and retry with the same request ID,
 so a lost acknowledgement does not duplicate the prompt. **Discard** removes that retry copy but does not cancel
 work the host may already have accepted. Prompt text is never saved in shared widget storage or widget links.
 

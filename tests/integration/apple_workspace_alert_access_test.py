@@ -49,5 +49,4 @@ def test_workspace_alert_access(tmp_path: Path) -> None:
     )
     said = subprocess.run([str(binary)], check=True, capture_output=True, text=True, timeout=process_hang()).stdout
     assert "PASS: a page made anew keeps its place" in said
-    assert "PASS: only what the page asked for sounds in front" in said
     assert "PASS: a refusal ends the countdown, whoever hears it first" in said

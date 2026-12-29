@@ -164,12 +164,6 @@ shows the message as sent, and one line says "Bruno is finishing something, then
 Considered: letting a run hear the person as an answer does (rejected: a run works with the rights of its job, and what
 it reports is not an answer) and cutting the run off (rejected: what it had begun would be lost or done twice).
 
-**Amendment: two windows may send at once.** A computer and a phone that sent in the same moment got "Not answered" for one
-message, and its field took no more words. Now each window can send while another one's answer runs, and hz answers in the
-order of the record: the request for a later message waits for the earlier one, that nobody asks for only for five
-seconds, and tries again for ten while the conversation is being let go. A message that was sent and that no answer
-ever began for still holds the field, with "Try again" and "Leave it".
-
 **Amendment: an answer that had only looked goes on by itself.** "A turn that began is never run again" was too careful
 for a turn whose tools had all only read: nothing of it can happen twice, and still a restart of hz left "Not answered"
 under a question about the calendar. Such a turn now goes on from its last kept step, at most five times and within a

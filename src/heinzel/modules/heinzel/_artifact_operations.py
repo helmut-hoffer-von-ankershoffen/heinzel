@@ -59,20 +59,14 @@ def register_artifact_operations(module: Module) -> None:  # noqa: C901 - one sh
     """Declare the list and the two changes by hand; no agent has them."""
 
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render)
-    def artifacts(
-        service: SessionCrud,
-        current: CurrentUser,
-        session_id: Annotated[
-            Identity | None, Field(description="Only what this Heinzel made; without it all.")
-        ] = None,
-    ) -> Artifacts:
+    def artifacts(service: SessionCrud, current: CurrentUser) -> Artifacts:
         """List what your Heinzels made for you, such as widgets on Today, with what each shows now.
 
         Raises:
             HeinzelError: If an agent asks.
         """
         person_only(current)
-        return artifacts_of(service, only=session_id)
+        return artifacts_of(service)
 
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render_value)
     def artifact_value(

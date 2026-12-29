@@ -264,10 +264,3 @@ checks the layouts. The rules for screens are in the [design guide](../design/RE
 
 A browser tab or installed web app shows notices only while it runs. The iPhone, iPad and Mac apps can also receive them
 as pushes, a preview ([ADR 0176](adr/0176-push-notices-through-a-heinzel-relay-end-to-end-encrypted.md)).
-
-The widgets of the iPhone and iPad ask hz themselves, with a credential of their own that reads what the cards
-show and nothing else. When hz does not answer, they keep the last state for at most 24 hours
-and say its time ("as of 08:12"). It is stored on the device, protected until the first unlock after a restart, and
-emptied at once when hz refuses the credential or the app removes the workspace. **A phone you unpaired while it is
-offline still shows names and last words, until it is online again or the 24 hours are over.** On the Lock Screen and in
-StandBy a widget says how many wait and who, never a word of a chat ([ADR 0194](adr/0194-a-heinzel-has-jobs-and-you-approve-what-it-may-use.md)).

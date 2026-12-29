@@ -91,21 +91,17 @@ _HISTORICAL = (
     "_SHOWN",
     "_WEB",
     "_checked",
-    "_failures",
     "_gather",
     "_idle",
-    "_ids",
     "_interleaved",
     "_labelled",
     "_link_host",
-    "_named",
     "_names",
     "_opaque",
     "_options",
     "_reason",
     "_refs",
     "_taken",
-    "_told_apart",
     "_wrap",
     "cast",
     "clean_text",
@@ -174,21 +170,17 @@ _SCHEME = _export("_SCHEME")
 _SHOWN = _export("_SHOWN")
 _WEB = _export("_WEB")
 _checked = _export("_checked")
-_failures = _export("_failures")
 _gather = _export("_gather")
 _idle = _export("_idle")
-_ids = _export("_ids")
 _interleaved = _export("_interleaved")
 _labelled = _export("_labelled")
 _link_host = _export("_link_host")
-_named = _export("_named")
 _names = _export("_names")
 _opaque = _export("_opaque")
 _options = _export("_options")
 _reason = _export("_reason")
 _refs = _export("_refs")
 _taken = _export("_taken")
-_told_apart = _export("_told_apart")
 _wrap = _export("_wrap")
 cast = _export("cast")
 clean_text = _export("clean_text")

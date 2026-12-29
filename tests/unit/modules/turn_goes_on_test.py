@@ -3,26 +3,23 @@
 import asyncio
 import json
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from functools import partial
 from types import SimpleNamespace
-from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic_ai.messages import ModelMessage, UserPromptPart
 
 from heinzel import CurrentUser, HeinzelError
-from heinzel.modules.heinzel import _few_tools, _left_turns, _steer, _taken_up, _two_places
+from heinzel.modules.heinzel import _few_tools, _left_turns, _steer, _taken_up
 from heinzel.modules.heinzel._data_journal import note_read
 from heinzel.modules.heinzel._direct_tools import OWN_READS
 from heinzel.modules.heinzel._go_on import TIMES, WENT_ON, WITHIN, goes_on, know_again
-from heinzel.modules.heinzel._runs_on import BEGINS
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_stop import STOP
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
-from heinzel.spec._place import BothPlaces, Place
 from heinzel.testing import scaled
 from tests.unit.modules.long_turn_test import changes, desk, look, results, say, size  # noqa: F401 - fixtures
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude, setup_chat
@@ -84,8 +81,7 @@ def test_it_goes_on_where_it_was_and_repeats_nothing(desk):  # noqa: F811
     first = desk.sent[-1]  # the first request after the restart has what was read before it
     assert [answer.split("x")[0].strip('" ') for answer in results(first)] == ["page 1", "page 2"]
     assert [each["role"] for each in said_to(first)][-1] == "system"
-    assert "hz was restarted" in said_to(first)[-2]["text"]
-    assert said_to(first)[-1]["text"].startswith(BEGINS)  # what goes on now may be another model
+    assert "hz was restarted" in said_to(first)[-1]["text"]
     assert sum(each["text"] == "Sort my week" for each in said_to(first)) == 1
     assert len(desk.events("interactive.started")) == len(desk.events(WENT_ON)) == 1
     assert (state(desk).status, state(desk).goes_on) == ("completed", None)
@@ -303,34 +299,3 @@ def test_it_stays_bound_by_what_it_had_read():
     ]
     know_again(rights, events, "mine")  # type: ignore[arg-type]
     assert noted == [("read", "mail"), ("heard", "page")]
-
-
-def test_no_file_keeps_where_the_person_or_the_workspace_is(desk, settings, monkeypatch):  # noqa: F811
-    """The line of a question goes out with it and into no file, also not into the copy a turn is taken up from."""
-    lisbon = Place(town="Lisbon", country="Portugal", latitude=38.72, longitude=-9.14, at=datetime.now(UTC))
-    porto = Place(town="Porto", country="Portugal", latitude=41.15, longitude=-8.61, at=datetime.now(UTC))
-    known = SimpleNamespace(
-        both=lambda: BothPlaces(person=lisbon, workspace=porto),
-        person_clock=lambda: ZoneInfo("Europe/Lisbon"),
-        workspace_clock=lambda: ZoneInfo("Europe/Lisbon"),
-    )
-    monkeypatch.setattr(_two_places, "remember", lambda _kernel: known)
-
-    def told() -> str:
-        parts = [part for message in desk.sent[-1] for part in message.parts]
-        return "".join(str(part.content) for part in parts if isinstance(part, UserPromptPart))
-
-    def kept_files() -> list[str]:
-        found = [path for path in settings.state_dir.parent.rglob("*") if path.is_file()]
-        assert any(path.name.startswith("turn-checkpoint-") for path in found)
-        words = ("Lisbon", "Porto,", "sunrise", "YOUR PERSON:")
-        return [path.name for path in found if any(word.encode() in path.read_bytes() for word in words)]
-
-    write(desk)
-    crashes(desk, after=2)
-    assert "sunrise" in told()
-    assert kept_files() == []
-    finishes(desk)
-    assert "hz was restarted" in told()
-    assert told().count("YOUR PERSON: in Lisbon") == 1  # a fresh line, once
-    assert kept_files() == []

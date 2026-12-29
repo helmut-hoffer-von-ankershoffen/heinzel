@@ -1,8 +1,6 @@
-// While the app is open: follow the notice stream, one for all windows of this browser (`oneStream.ts`), tell the app's
-// notification center, and pop up due notices when allowed (ADR 0043). Every notice that arrives is dispatched as a
-// window event `hz:notice` (its JSON as `detail`), and a change of the list as `hz:notices`, so any screen can refresh
-// without its own stream; what changed of the Heinzels comes as `hz:heinzels` (`followHeinzels`), with null when this
-// window has missed some of it.
+// While the app is open: follow the notice stream, tell the app's notification center, and pop up due notices when
+// allowed (ADR 0043). Every notice that arrives is dispatched as a window event `hz:notice` (its JSON as `detail`), and
+// a change of the list as `hz:notices`, so any screen can refresh without its own stream.
 // The Apple shell posts a system notification. The browser uses its service worker or Notification API. Clicking
 // opens the associated route, and acknowledging a notice that was posted prevents duplicate daemon delivery.
 import { useEffect, useSyncExternalStore } from "react";
@@ -10,16 +8,10 @@ import { type NavigateFunction, useNavigate } from "react-router";
 import { api, type SchemaNotice } from "@/api/client";
 import { subscribeAuthority, token } from "@/api/token";
 import { updateLine } from "@/features/runtime/updates/updateLine";
-import { newsNumber } from "@/heinzel/news";
 import { workerRegistration } from "@/pwa/register";
 import { appRoute, nativeNotices, useDesktopState } from "./desktop";
-import { followTogether } from "./oneStream";
-import { dingForStreamEvent, unlockNotificationSound } from "./sound";
-import type { StreamEvent } from "./stream";
-
-/** What `hz:heinzels` says; null when something was missed, and hz has to be asked for it. */
-export type HeinzelsHeard = Omit<Extract<StreamEvent, { event: "heinzels" }>, "event"> | null;
-const tell = (detail: HeinzelsHeard) => window.dispatchEvent(new CustomEvent("hz:heinzels", { detail }));
+import { dingForStreamEvent, notificationSoundEnabled, primeNotificationSound } from "./sound";
+import { follow } from "./stream";
 
 /** The notice's screen with its id, so the app opens on it (`?event=<id>`). */
 export function noticePath(notice: Pick<SchemaNotice, "id" | "route">): string {
@@ -27,15 +19,11 @@ export function noticePath(notice: Pick<SchemaNotice, "id" | "route">): string {
   return `${route}${route.includes("?") ? "&" : "?"}event=${encodeURIComponent(notice.id)}`;
 }
 
-/**
- * Pop up a notification through the service worker, else from the page; whether it was shown. `sound`: the Apple app
- * makes the sound its person asked for, as the page could not (`dingForNotice`).
- */
+/** Pop up a notification through the service worker, else from the page; whether it was shown. */
 export async function popUp(
   notice: Pick<SchemaNotice, "id" | "title" | "body" | "route" | "expires">,
   navigate: NavigateFunction,
   registration: () => Promise<ServiceWorkerRegistration | null> = workerRegistration,
-  sound = false,
 ): Promise<boolean> {
   const path = noticePath(notice);
   const options = {
@@ -50,8 +38,10 @@ export async function popUp(
     if (native) {
       const expires = notice.expires ? Date.parse(notice.expires) : null;
       if (expires !== null && !(Date.now() < expires)) return false;
-      const { id, title, body } = notice;
-      return (await native({ action: "show", id, title, body, path, expires, ...(sound && { sound }) })) === true;
+      return (
+        (await native({ action: "show", id: notice.id, title: notice.title, body: notice.body, path, expires })) ===
+        true
+      );
     }
     const worker = await registration();
     // A suspended tab or delayed service worker must not present a meeting after its boundary.
@@ -105,10 +95,10 @@ export function useNoticeStream() {
     return () => worker?.removeEventListener("message", onMessage);
   }, [navigate]);
   useEffect(() => {
-    // Under browser autoplay policy the first user gesture unlocks Web Audio: for a saved preference, which survives
-    // reloads, and for a notice somebody asked a sound for.
+    // A saved preference survives reloads; the first user gesture resumes Web Audio under browser autoplay policy.
     const prime = () => {
-      void unlockNotificationSound().then((ready) => {
+      if (!notificationSoundEnabled()) return;
+      void primeNotificationSound().then((ready) => {
         if (ready) {
           window.removeEventListener("pointerdown", prime);
           window.removeEventListener("keydown", prime);
@@ -127,33 +117,23 @@ export function useNoticeStream() {
   useEffect(() => {
     void authority;
     const controller = new AbortController();
-    void followTogether(
-      {
-        event: (event, mine) => {
-          if (event.event === "again") return;
-          if (event.event === "update") return updateLine.told();
-          if (event.event === "heinzels") return void tell({ news: event.news, since: event.since });
-          // Only the window that pops it up can have the app make the sound; any other one makes it itself or none.
-          const native = mine && nativeNotices() !== undefined;
-          const ding = dingForStreamEvent(event, native);
-          if (event.event === "changed") {
-            window.dispatchEvent(new CustomEvent("hz:notices", { detail: { latest: event.latest } }));
-            return;
-          }
-          window.dispatchEvent(new CustomEvent("hz:notice", { detail: event.notice }));
-          if (!mine) return; // one window pops it up
-          // Only in the app the notice waits for the page's sound, for the app makes the one the page could not.
-          const show = (by: boolean | "app") => popUp(event.notice, navigate, workerRegistration, by === "app");
-          void (native && event.notice.with_sound ? ding.then(show) : show(false)).then((shown) => {
-            if (shown) void api.POST("/system/notify/ack", { params: { query: { ids: event.notice.id } } });
-          });
-        },
-        heard: updateLine.heard,
-        lost: updateLine.lost,
-        number: newsNumber,
-        missed: () => tell(null),
+    void follow(
+      (event) => {
+        if (event.event === "update") {
+          updateLine.told();
+          return;
+        }
+        void dingForStreamEvent(event);
+        if (event.event === "changed") {
+          window.dispatchEvent(new CustomEvent("hz:notices", { detail: { latest: event.latest } }));
+          return;
+        }
+        window.dispatchEvent(new CustomEvent("hz:notice", { detail: event.notice }));
+        void popUp(event.notice, navigate).then((shown) => {
+          if (shown) void api.POST("/system/notify/ack", { params: { query: { ids: event.notice.id } } });
+        });
       },
-      { popups: desktop === "on", signal: controller.signal },
+      { popups: desktop === "on", signal: controller.signal, heard: updateLine.heard, lost: updateLine.lost },
     );
     return () => controller.abort();
   }, [authority, desktop, navigate]);

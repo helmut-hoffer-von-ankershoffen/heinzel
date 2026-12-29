@@ -36,7 +36,6 @@ describe("useExpert", () => {
 describe("useSetSetting", () => {
   it.each([
     ["suggest.tracker", true],
-    ["hz.point_at_it", true],
     ["org.name", false],
   ])("after a change of %s, what is known about suggestions is asked again: %s", async (key, again) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({})));

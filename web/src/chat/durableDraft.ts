@@ -46,9 +46,8 @@ export type DurableRequest = {
   reason?: string;
 };
 
-/** What the person types is at most this, as much as hz takes as one message; what is put together from several texts
- *  may be longer and is never cut. */
-export const COMPOSER_LENGTH = 32_000;
+/** What the person types is at most this; what is put together from several texts may be longer and is never cut. */
+export const COMPOSER_LENGTH = 4000;
 /** The longest text kept in this tab: twice what hz accepts as one message, so that joining two never loses one. */
 const MAX_KEPT = 64_000;
 export type DurableComposerState = {
@@ -349,8 +348,12 @@ export function useDurableDraft(sessionId: string) {
     () =>
       registerReloadHold(() => {
         const current = stateRef.current;
-        if (!locked.current && current.text.trim() !== "") return "words";
-        return current.pending !== null || current.agentPending !== null || !!current.meanwhile?.length;
+        return (
+          (!locked.current && current.text.trim() !== "") ||
+          current.pending !== null ||
+          current.agentPending !== null ||
+          !!current.meanwhile?.length
+        );
       }),
     [],
   );

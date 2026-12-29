@@ -90,10 +90,8 @@ async function written(words = "Larger letters. I sit far away.") {
   return field;
 }
 
-it("is offered nowhere once it is switched off", async () => {
-  const { calls } = mockApi(
-    answers({ "/api/suggest/ready": { ready: false, reason: "Switched off", settings: null } }),
-  );
+it("is offered nowhere while no tracker takes it", async () => {
+  const { calls } = mockApi(answers({ "/api/suggest/ready": { ready: false, reason: "No tracker" } }));
   renderAt("/");
   await waitFor(() => expect(calls.some((call) => call.url.endsWith("/api/suggest/ready"))).toBe(true));
   await userEvent.keyboard("{Control>}{Shift>}U{/Shift}{/Control}");
@@ -142,7 +140,7 @@ it("says in the list what to choose while nothing can be sent, and offers it as 
       },
     }),
   );
-  const { client, router } = renderAt("/?panel=suggestions");
+  const { router } = renderAt("/?panel=suggestions");
   const list = await screen.findByRole("dialog", { name: "Your suggestions" });
   expect(await within(list).findByRole("listitem")).toHaveTextContent(/^Larger letters/); // what was sent before stays
   expect(within(list).getByRole("status").textContent).toBe(reason);
@@ -152,10 +150,7 @@ it("says in the list what to choose while nothing can be sent, and offers it as 
   await userEvent.click(within(list).getByRole("link", { name: "Open Settings" }));
   expect(router.state.location.search).toBe("?settings=suggest");
   await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Tracker" }), "Issues");
-  await waitFor(() => expect(client.getQueryData(keys.suggest.ready)).toMatchObject({ ready: true }));
   await screen.findByRole("button", { name: "Suggest a change", hidden: true }); // in the footer, without a restart
-  act(startPointing);
-  expect(point().stage).toBe("pick"); // nothing is left to ask
   const saved = calls.find((call) => call.url.includes("/api/system/config/set"));
   expect(saved?.url).toContain("key=suggest.tracker&value=issues");
 });
@@ -314,7 +309,7 @@ it("sends the words and all that goes along, and says where the issue is", async
   expect(short.closest("details")).not.toHaveAttribute("open");
   expect(within(dialog).getByText("Title").nextSibling).toHaveTextContent(/^Larger letters$/);
   const goes = within(dialog).getByText(
-    "It goes to ACME Tracker and nowhere else. The bell tells you when it is done or declined.",
+    "It goes to ACME Tracker and nowhere else: the makers of this app take their work from there. The bell tells you when it is done or declined.",
   );
   expect(goes).toBeVisible(); // beside Send, without opening anything
   await userEvent.click(within(dialog).getByRole("radio", { name: "Bug" }));

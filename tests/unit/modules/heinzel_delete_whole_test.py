@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel import CurrentUser, HeinzelError, UsageEntry, UsageLog
-from heinzel.modules.heinzel import _chat_parts, _heinzel_delete, _helper_record, _note_index, _note_profile
+from heinzel.modules.heinzel import _chat_parts, _heinzel_delete, _helper_record, _note_profile
 from heinzel.modules.heinzel._alert_board import AlertBoard
 from heinzel.modules.heinzel._alert_models import Alert
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
@@ -118,19 +118,6 @@ def names_it(whole: Whole, *words: str) -> set[str]:
     }
 
 
-def test_its_name_leaves_the_index_with_the_list_of_what_changed(whole, monkeypatch):
-    """The index keeps how that list begins, where the newest notes stand: here it begins with all of them."""
-    monkeypatch.setattr(_note_index, "_BEGINS", 10_000)
-    name = "Quillfeather"
-    session = whole.crud.new_chat("create-quill", name, initial_message="Hello").session_id
-    whole.book.make(Whose(NoteBy(heinzel=session, name=name)), f"Diary of {name}, December 2026", "Jam.", kind=DIARY)
-    index = whole.book.own / "index.sqlite"
-    whole.left()  # a look
-    assert name.encode() in index.read_bytes()
-    assert whole.deletion.delete(session).deleted_at
-    assert name.encode() not in index.read_bytes()
-
-
 def test_its_name_is_nowhere_in_the_folder_of_hz_any_more(whole):
     name, job = "Quillfeather", "Marmalade at dawn"
     session = whole.crud.new_chat("create-quill", name, initial_message=f"Hello, I am {name}").session_id
@@ -147,11 +134,9 @@ def test_its_name_is_nowhere_in_the_folder_of_hz_any_more(whole):
     assert names_it(whole, name, job) == set()
     used(whole, session, name, job="jam", job_title=job)  # an answer that ends only now
     assert names_it(whole, name, job) == set()
-    # Its number alone stays: in the line that a Heinzel was deleted, in the name of an empty lock, and for a day in
-    # what tells the other windows that it is gone.
+    # Its number alone stays: in the line that a Heinzel was deleted, and in the name of an empty lock.
     kept = {each.split("/", 3)[-1] for each in names_it(whole, session)}
-    news = "heinzel-news.json"
-    assert kept == {"catalog/creations/session.jsonl", "catalog/index.sqlite", f"notes/nights/{session}.lock", news}
+    assert kept == {"catalog/creations/session.jsonl", "catalog/index.sqlite", f"notes/nights/{session}.lock"}
 
 
 def bos_alone(whole: Whole) -> dict[str, set[str]]:

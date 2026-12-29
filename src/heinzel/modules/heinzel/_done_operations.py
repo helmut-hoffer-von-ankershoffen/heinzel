@@ -15,7 +15,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._done_work",
     "heinzel.modules.heinzel._job_operations",
     "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._step_ends",
     "heinzel.modules.heinzel._turn_progress",
 ]
 
@@ -29,11 +28,10 @@ from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._done_files import Files
 from heinzel.modules.heinzel._done_models import Before, DoneCalls, DoneFiles, DoneWorks, Words
-from heinzel.modules.heinzel._done_work import Works
+from heinzel.modules.heinzel._done_work import Works, failed_of
 from heinzel.modules.heinzel._job_operations import owner_only
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
-from heinzel.modules.heinzel._step_ends import commands_as
 from heinzel.modules.heinzel._turn_progress import Titles
 
 HEADS: Final = frozenset({"cli", "web", "api-private"})
@@ -108,7 +106,7 @@ def register_done_operations(module: Module) -> None:
             files = Files(service, session_id, Commands(kernel, service, session_id), works.commands)
             opened = opened.model_copy(update={"files": files.page(command=open, most=_ALL_FILES).files})
         else:
-            steps = Calls(service, session_id, Titles(kernel), commands_as(works.commands)).of_helper(open)
+            steps = Calls(service, session_id, Titles(kernel), failed_of(works.commands)).of_helper(open)
             opened = opened.model_copy(update={"steps": steps})
         return DoneWorks(opened=opened)
 
@@ -125,21 +123,13 @@ def register_done_operations(module: Module) -> None:
         open: Annotated[  # noqa: A002 - as the page and the terminal call it
             int, Field(ge=0, description="Show this one instead: what went in and what came back.")
         ] = 0,
-        turn: Annotated[
-            str, Field(max_length=100, description="Every call of this one answer instead, by the turn it names.")
-        ] = "",
-        all: Annotated[  # noqa: A002 - as the page and the terminal call it
-            bool, Field(description="With `open`: all of it, up to a million letters.")
-        ] = False,
     ) -> DoneCalls:
         """List every call a Heinzel made of a tool, under the answer it was for, the newest first."""
         _person_only(current)
         works = _works(kernel, service, session_id)
-        calls = Calls(service, session_id, Titles(kernel), commands_as(works.commands))
+        calls = Calls(service, session_id, Titles(kernel), failed_of(works.commands))
         if open:
-            return DoneCalls(opened=calls.opened(open, whole=all))
-        if turn:
-            return calls.of_answer(turn)
+            return DoneCalls(opened=calls.opened(open))
         return calls.page(before=before, words=words, tool=tool, failed=failed)
 
 

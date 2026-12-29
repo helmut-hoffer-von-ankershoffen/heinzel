@@ -167,21 +167,13 @@ def takes(offer: ModelOffer, effort: Effort) -> None:
     raise HeinzelError(msg)
 
 
-def with_effort(
-    picked: LevelChoice, wanted: Wanted, offers: Mapping[str, ModelOffer], *, run: bool = False
-) -> LevelChoice:
+def with_effort(picked: LevelChoice, wanted: Wanted, offers: Mapping[str, ModelOffer]) -> LevelChoice:
     """What the level or the exact model brought, with the effort that was chosen.
-
-    `run`: nobody is there to choose again, so a run of a job takes the nearest effort below instead.
 
     Raises:
         HeinzelError: If the model doesn't take it.
     """
     if wanted.effort is None or picked.model is None or (offer := offers.get(picked.model)) is None:
         return picked
-    if run:
-        from heinzel.modules.heinzel._job_model import nearest_effort  # noqa: PLC0415 - it imports from here
-
-        return replace(picked, effort=nearest_effort(offer, wanted.effort))
     takes(offer, wanted.effort)
     return replace(picked, effort=wanted.effort)

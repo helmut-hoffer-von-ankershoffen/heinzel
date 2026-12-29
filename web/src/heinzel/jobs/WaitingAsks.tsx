@@ -7,7 +7,6 @@ import { useHeinzelSessions } from "@/api/queries";
 import { cardKey, useSteadyCards } from "@/chat/firstClick";
 import { HeinzelActions, readActions, waits } from "@/chat/HeinzelActions";
 import { appearanceLook } from "@/heinzel/look";
-import { standsOpen, useNow } from "@/heinzel/news";
 import { t } from "@/i18n";
 import { JobAsks } from "./JobAsks";
 import { readJobs } from "./queries";
@@ -23,12 +22,10 @@ export function useWaitingAsks() {
   const jobs = useQueries({ queries: read.map(({ session_id: id }) => readJobs(id)) });
   const actions = useQueries({ queries: read.map((each) => readActions(each.session_id, sinceWhen(each))) });
   const cards = actions.map(({ data }) => data?.flatMap((chat) => chat.actions ?? []).filter(waits).length ?? 0);
-  useNow(null, {}); // hears the news that a card is answered in another window
-  const open = jobs.map(({ data }) => (data?.asks ?? []).filter((ask) => standsOpen(ask.session_id, ask.ask_id)));
-  const asks = open.map(({ length }) => length);
+  const asks = jobs.map(({ data }) => data?.asks.length ?? 0);
   // One that is answered moves up what stands below it, also what another Heinzel asks.
   const steady = useSteadyCards([
-    ...open.flat().map((ask) => ask.ask_id),
+    ...jobs.flatMap(({ data }) => data?.asks.map((ask) => ask.ask_id) ?? []),
     ...actions.flatMap(({ data }) =>
       (data ?? []).flatMap((chat) => (chat.actions ?? []).filter(waits).map((action) => cardKey(chat.id, action))),
     ),

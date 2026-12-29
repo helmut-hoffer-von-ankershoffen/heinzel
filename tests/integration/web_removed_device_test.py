@@ -20,7 +20,6 @@ from heinzel.heads.web._pairing import end_unused
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.kernel import CurrentUser
 from heinzel.modules.system.client import Devices, McpTokens
-from heinzel.services.core import _heinzel_news
 from heinzel.services.core._paired_devices import DevicesUnavailableError
 from heinzel.testing import scaled
 from heinzel.testing.transports import CliHarness, WebHarness
@@ -161,31 +160,6 @@ def test_a_removed_devices_event_stream_ends_at_once(world, method, path):
         elsewhere.revoke(lost.id)
         assert ended["lost"].wait(AT_ONCE)
         assert not ended["kept"].is_set()
-
-
-def test_a_removed_device_hears_nothing_more_of_the_heinzels(world, make_kernel):
-    """The news carry names and looks now: they end with the stream, however often something changes."""
-    app, devices, elsewhere, finish = world
-    lost, lost_token = devices.pair("Lost phone")
-    root, heard = make_kernel(builtins=True).resolve(CurrentUser).directory.parent, dict[str, str]()
-    ended = {name: threading.Event() for name in ("lost", "mine")}
-
-    def read(client: TestClient, name: str, token: str) -> None:
-        heard[name] = client.get("/api/system/notify/stream", headers=bearer(token)).text
-        ended[name].set()
-
-    with TestClient(app) as client, readers(finish) as start:
-        for name, token in (("lost", lost_token), ("mine", TOKEN)):
-            start(read, client, name, token)
-        assert not ended["lost"].wait(scaled(1))
-        before = _heinzel_news.tell(root, "", "notes")
-        assert not ended["lost"].wait(scaled(1))
-        elsewhere.revoke(lost.id)
-        assert ended["lost"].wait(AT_ONCE)
-        after = _heinzel_news.tell(root, "", "notes")
-        assert not ended["mine"].wait(scaled(1))
-    assert f'"mark":"{before}"' in heard["lost"]
-    assert f'"mark":"{after}"' not in heard["lost"]
 
 
 def bearer(token: str) -> dict[str, str]:

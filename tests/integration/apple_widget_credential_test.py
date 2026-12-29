@@ -33,19 +33,3 @@ def test_a_renewal_keeps_the_old_credential_until_the_new_one_is_there(tmp_path:
     done = subprocess.run([str(probe)], capture_output=True, text=True, check=False, timeout=process_hang())
     assert done.returncode == 0, done.stderr
     assert "PASS: widget credential fencing and retry" in done.stdout
-
-
-@pytest.mark.parametrize("probe", ["WidgetTimelineRefreshTests", "WidgetSnapshotTests"])
-def test_a_card_keeps_the_last_state_and_its_faces_but_nothing_of_a_refused_sign_in(tmp_path: Path, probe: str) -> None:
-    shared = [
-        *SOURCES[:5],
-        "apple/Shared/WidgetEnrollmentTransport.swift",
-        "apple/Shared/WidgetSnapshotClient.swift",
-        f"apple/tests/{probe}.swift",
-    ]
-    program = tmp_path / probe
-    command = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", *shared, "-o", str(program)]
-    subprocess.run(command, cwd=ROOT, check=True, timeout=scaled(120))
-    done = subprocess.run([str(program)], capture_output=True, text=True, check=False, timeout=process_hang())
-    assert done.returncode == 0, done.stderr
-    assert "PASS: " in done.stdout

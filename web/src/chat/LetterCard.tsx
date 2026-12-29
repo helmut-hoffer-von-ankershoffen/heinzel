@@ -1,7 +1,6 @@
 // A text a Heinzel wrote that would go to somebody, whole, as it goes out (ADR 0197): for whom, about what, when it
 // leaves. Approve is a yes to exactly this text. Amend tells the Heinzel in a word what should be different: it writes
 // a new text, on a card of its own that needs its own yes, and this card is gone.
-
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, PencilLine, X } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
@@ -13,7 +12,6 @@ import { onFirstClick } from "@/chat/firstClick";
 import type { HeinzelLook } from "@/components/heinzel";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
-import { heinzelChanged } from "@/heinzel/changed";
 import { CARD, CardHead } from "@/heinzel/jobs/QuestionCard";
 import { t } from "@/i18n";
 import { sendQuickEntry } from "@/layout/quickEntryModel";
@@ -80,7 +78,7 @@ export function LetterCard({
       about: `${chat}/${action.id}`,
       onDelivered: () => void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) }),
     });
-    void heinzelChanged(client); // what was said to the letter's Heinzel is a talk like any other
+    void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
     if (outcome === "replied") await card?.refetch(); // with a new text this card is gone before the next line counts
     setAmending(
       outcome === "replied" || outcome === "working"

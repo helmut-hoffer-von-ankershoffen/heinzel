@@ -14,23 +14,11 @@ export const EMPTY_JOB: HeinzelJob = {
   job_id: "",
   title: "",
   task: "",
-  when: {
-    times: ["07:00"],
-    days: [],
-    every_minutes: null,
-    first: null,
-    last: null,
-    but: null,
-    of_month: null,
-    not_after: null,
-  },
+  when: { times: ["07:00"], days: [], every_minutes: null, first: null, last: null, but: null },
   tell: "every-time",
   today: false,
-  with_sound: false,
   thinking: null,
-  runs_on: null,
   skill: null,
-  setup: null,
 };
 
 const example = (key: "day" | "thought" | "dinners" | "week", time: string, ...days: Weekday[]): Example => ({

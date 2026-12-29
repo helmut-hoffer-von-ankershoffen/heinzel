@@ -11,14 +11,11 @@ struct WidgetCredential: Codable, Equatable {
     let expiresAt: Date
     var pendingAttempt: String? = nil
 
-    /// hz gives a day through the open page and three days to the app alone (WidgetRenewal); an hour for its clock.
-    static let longest: TimeInterval = 73 * 60 * 60
-
     func valid(at now: Date) -> Bool {
         token.wholeMatch(of: /hzw_[A-Za-z0-9_-]{32,128}/) != nil &&
         workspaceID.wholeMatch(of: /[a-f0-9]{64}/) != nil &&
         UUID(uuidString: generation) != nil && expiresAt > now &&
-        expiresAt.timeIntervalSince(now) <= Self.longest &&
+        expiresAt.timeIntervalSince(now) <= 25 * 60 * 60 &&
         (pendingAttempt.map { $0.wholeMatch(of: /[a-f0-9]{32}/) != nil } ?? true)
     }
 }

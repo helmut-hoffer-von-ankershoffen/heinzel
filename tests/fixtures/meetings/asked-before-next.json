@@ -116,7 +116,6 @@
         "rooms": [
           "Spree, 4th floor"
         ],
-        "series": null,
         "start": "2026-12-07T13:26:00Z",
         "status": "confirmed",
         "timezone": null,
@@ -227,7 +226,6 @@
         "rooms": [
           "Spree, 4th floor"
         ],
-        "series": null,
         "start": "2026-12-07T14:00:00Z",
         "status": "confirmed",
         "timezone": null,
@@ -330,7 +328,6 @@
         "rooms": [
           "Havel"
         ],
-        "series": null,
         "start": "2026-12-07T16:30:00Z",
         "status": "confirmed",
         "timezone": null,

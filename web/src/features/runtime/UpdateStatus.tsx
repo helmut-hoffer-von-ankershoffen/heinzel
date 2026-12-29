@@ -41,7 +41,6 @@ import { type Checked, describe, partSegments, whenText } from "@/features/runti
 import { type Mode, target } from "@/features/runtime/updates/updateTarget";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
-import { useNoticePlace } from "@/lib/noticePlace";
 import { type Phase, requestDrivenOperation, startOperation, useOperationRun } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
 import { zoneDateTime } from "@/lib/zoneTime";
@@ -683,13 +682,11 @@ export function UpdateStatus() {
       </div>
     </FooterItem>
   );
-  const countdownPlace = useNoticePlace(countdown.seconds !== null);
   return (
     <>
       {countdown.seconds !== null && (
         <section
           aria-label={t("updates.desktopRestartTitle")}
-          style={countdownPlace}
           className="fixed top-16 right-4 z-[calc(var(--layer-modal,60)_+_10)] w-[min(24rem,calc(var(--hz-viewport-width,100vw)_-_2rem))] space-y-2 rounded-xl border border-foreground/20 bg-background p-4 text-sm text-foreground shadow-lg"
         >
           <h2 className="font-medium">{t("updates.desktopRestartTitle")}</h2>

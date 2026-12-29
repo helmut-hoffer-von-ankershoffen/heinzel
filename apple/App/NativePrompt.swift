@@ -65,8 +65,6 @@ enum NativePromptOutcome: Equatable {
 final class NativePromptComposer {
     var recipientID = ""
     var text = ""
-    /// The Heinzel a link named is not here any more: the person says who gets the message, not a guess.
-    private(set) var mustChoose = false
     var roster: [WidgetHeinzel] = []
     var search = ""
     var page = 0
@@ -83,7 +81,6 @@ final class NativePromptComposer {
     private(set) var message: String?
     @ObservationIgnored weak var navigation: Navigation?
     @ObservationIgnored private var sendTask: Task<Void, Never>?
-    @ObservationIgnored private var sends = 0
 
     @ObservationIgnored private let storageRoot: URL?
     typealias StagedDelivery = @MainActor (NativePromptRequest, @escaping @MainActor () -> Void) async -> NativePromptOutcome
@@ -118,7 +115,6 @@ final class NativePromptComposer {
         scope = newScope
         pending = nil
         recipientID = ""
-        mustChoose = false
         text = ""
         message = nil
         accepted = false
@@ -166,45 +162,21 @@ final class NativePromptComposer {
         catalogAvailable = true
     }
 
-    /// Whom the next message goes to, for the sheet a widget opens. A message that arrived is done with; a text not sent
-    /// yet stays, and one that waits for its confirmation keeps its Heinzel.
-    func address(_ id: String?) {
-        if accepted || delivered { handOver() }
-        guard pending == nil, !sending else { return }
-        recipientID = id ?? ""
-        mustChoose = id == nil
-    }
-
-    /// The Heinzel written to last, until the person or a link names one.
-    func addressIfOpen(_ id: String?) {
-        guard recipientID.isEmpty, !mustChoose, pending == nil, !sending, let id else { return }
-        recipientID = id
-    }
-
     func startSend() {
         guard sendTask == nil, canSend else { return }
-        sends += 1
-        let number = sends
         // The composer outlives the sheet, so closing it does not cancel an accepted turn.
         sendTask = Task { [self] in
             await send()
-            if number == sends { sendTask = nil }
+            sendTask = nil
         }
-    }
-
-    /// The message is in the Heinzel's inbox and its chat shows the answer: the next one can be written at once. The
-    /// task that waits for the answer runs on, and what it reports is of no use here any more.
-    func handOver() {
-        guard accepted || delivered, accepted || removePendingFile() else { return }
-        sends += 1
-        sendTask = nil
-        sending = false
-        clear()
     }
 
     private func send() async {
         guard !sending, !accepted else { return }
-        guard canSend, let scope else { return }
+        guard canSend, let scope, navigation != nil || deliver != nil else {
+            message = "Open the workspace and sign in before sending. Your prompt is still here."
+            return
+        }
         let request = pending ?? NativePromptRequest(
             workspaceScope: scope, recipientID: recipientID,
             recipientName: roster.first { $0.id == recipientID }?.name ?? "Heinzel",
@@ -235,7 +207,8 @@ final class NativePromptComposer {
         }
         let outcome: NativePromptOutcome
         if let deliver { outcome = await deliver(request, inbox) }
-        else { outcome = await sendOnceReady(request, onDelivered: inbox) }
+        else if let navigation { outcome = await navigation.sendPrompt(request, onDelivered: inbox) }
+        else { outcome = .unavailable }
         // A delayed transport result must only finish the request it started.
         guard self.scope == request.workspaceScope, pending == request else { return }
         sending = false
@@ -263,19 +236,6 @@ final class NativePromptComposer {
                 message = "The host rejected this prompt. Check the recipient and text, then send again."
             }
         }
-    }
-
-    /// From a widget the person has often written before the page is up. `unavailable` means that nothing left the app.
-    private func sendOnceReady(_ request: NativePromptRequest,
-                               onDelivered: @escaping @MainActor () -> Void) async -> NativePromptOutcome {
-        for _ in 0..<40 {
-            if let navigation {
-                let outcome = await navigation.sendPrompt(request, onDelivered: onDelivered)
-                if outcome != .unavailable { return outcome }
-            }
-            do { try await Task.sleep(for: .milliseconds(500)) } catch { break }
-        }
-        return .unavailable
     }
 
     func discardPending() {
@@ -306,10 +266,6 @@ final class NativePromptComposer {
         guard accepted || delivered, !sending else { return }
         // A delivered request is in the Heinzel's inbox; the chat recovers its reply, so no retry copy is kept.
         if !accepted, !removePendingFile() { return }
-        clear()
-    }
-
-    private func clear() {
         let previousScope = scope
         scope = nil
         accepted = false

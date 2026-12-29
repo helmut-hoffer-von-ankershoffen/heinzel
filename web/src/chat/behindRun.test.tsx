@@ -138,7 +138,7 @@ describe("a message written into a run", () => {
     expect(stop()).toBeNull();
     await expectAccessible(document.querySelector("[data-chat]") as HTMLElement);
     await hz.runEnds();
-    await waitFor(() => expect(line()).toBe("thinks …"));
+    await waitFor(() => expect(line()).toBe("Thinking"));
     expect(stop()).not.toBeNull();
     await hz.answers();
     expect(await screen.findByText("Answered.")).toBeInTheDocument();
@@ -154,7 +154,7 @@ describe("a message written into a run", () => {
     fireEvent.click(stop() as HTMLElement);
     await waitFor(() => expect(hz.stops).toEqual([run]));
     await hz.runEnds();
-    await waitFor(() => expect(line()).toBe("thinks …"));
+    await waitFor(() => expect(line()).toBe("Thinking"));
     await hz.answers();
     expect(await screen.findByText("Answered.")).toBeInTheDocument();
     expect(document.querySelector('[data-message-state="held"]')).toBeNull();

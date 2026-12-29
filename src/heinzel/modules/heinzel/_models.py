@@ -539,28 +539,10 @@ class HeinzelSettings(ModuleSettings):
         allow_inf_nan=False,
         title="Most per day for a Heinzel's jobs",
         description="The most the jobs of one Heinzel may use in a day in US dollars at list prices, on a plan too, "
-        "unless you choose another amount inside it, under Customize. "
+        "unless you choose another amount on its page. "
         "Then none of them starts by itself until tomorrow, or until you raise this. One that has begun is finished, "
         "so a day may pass this a little; Try it now still works.",
         json_schema_extra={"x-unit": "usd", "x-live": True},  # read again before every run
-    )
-
-    dreaming: bool = Field(
-        default=True,
-        title="Dreaming at night",
-        description="Once a night each Heinzel you talked with thinks back on its day: it keeps what matters in its "
-        "notes, tidies them and goes on with the story of its life. It uses the small model of your AI, where it names "
-        "one, and never starts on battery or while you work. Off, no Heinzel does; for a single one, pause it on its "
-        "page.",
-        json_schema_extra={"x-live": True},  # read again each time a night is due, and before each of its steps
-    )
-
-    learn_skills: bool = Field(
-        default=True,
-        title="Make skills from what you say",
-        description="When you correct a Heinzel or show it how something is done, it writes that down as a skill, or "
-        "changes the one that is there. Its answer says so, with Undo. Off, it does so only when you ask.",
-        json_schema_extra={"x-live": True},  # read again before every answer, and each time a skill is written
     )
 
     searches_month_max: int = Field(
@@ -581,17 +563,6 @@ class HeinzelSettings(ModuleSettings):
         "Heinzel's AI. Switched off, a topic from your mail or calendar can be among them; a number, an address or a "
         "key that you did not type still waits for your yes. A job and a helper always ask.",
         json_schema_extra={"x-live": True},  # read again before every search
-    )
-
-    pictures_max_mb: int = Field(
-        default=200,
-        ge=0,
-        le=10_000,
-        title="Most pictures from the web in one chat",
-        description="A Heinzel shows pictures from the web in its answers, and hz keeps them with the chat. This is "
-        "how much they may take in one chat, in megabytes: 200 are about 1,000 pictures. After that it answers with "
-        "links. 0 switches pictures from the web off.",
-        json_schema_extra={"x-live": True},  # read again with every chat turn
     )
 
     subscription_budget_mode: Literal["usd-cap", "plan-unknown"] = Field(
@@ -648,15 +619,6 @@ class HeinzelSettings(ModuleSettings):
         json_schema_extra={"x-live": True},
     )
 
-    note_lists: bool = Field(
-        default=True,
-        title="Lists in the folder of your notes",
-        description="A list of your notes and a log of what changed on which day, as files beside the notes, so that "
-        "other programs find their way in the folder. What you write in them yourself stays. Switched off, hz takes "
-        "its part out again when a note changes next.",
-        json_schema_extra={"x-live": True},
-    )
-
     outside_agents: bool = Field(
         default=True,
         title="Agents on this computer may work with your Heinzels",
@@ -676,7 +638,6 @@ class HeinzelSettings(ModuleSettings):
             "outside_agents",
             "outside_agents_over_http",
             "shared_folder",
-            "note_lists",
             "user_dir",
             "schedule_team",
             "max_usd",
@@ -684,11 +645,8 @@ class HeinzelSettings(ModuleSettings):
             "session_max_usd",
             "message_max_usd",
             "jobs_day_max_usd",
-            "dreaming",
-            "learn_skills",
             "searches_month_max",
             "searches_ask_first",
-            "pictures_max_mb",
             "subscription_budget_mode",
             "chat_requests",
             "chat_minutes",

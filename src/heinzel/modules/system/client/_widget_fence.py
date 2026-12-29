@@ -65,12 +65,8 @@ class FenceState:
         return cls(epoch=secrets.token_hex(16), revision=secrets.token_hex(16))
 
 
-def transition(
-    state: FenceState, request: Request, now: datetime, *, ends: datetime | None = None
-) -> tuple[FenceState, Receipt]:
+def transition(state: FenceState, request: Request, now: datetime) -> tuple[FenceState, Receipt]:
     """Return the next state and receipt, or replay only an identical operation.
-
-    `ends`: when an issued credential ends; a day from `now` unless the caller decided otherwise.
 
     Raises:
         FenceConflictError: The operation is malformed, stale or conflicts with a receipt.
@@ -94,6 +90,6 @@ def transition(
     if request.revision != state.revision:
         raise FenceConflictError
     new_revision = secrets.token_hex(16)
-    expires = (ends or now + timedelta(hours=24)) if request.operation == "issue" else None
+    expires = now + timedelta(hours=24) if request.operation == "issue" else None
     receipt = Receipt(request.attempt, request.operation, request.revision, request.commitment, new_revision, expires)
     return FenceState(state.epoch, new_revision, request.commitment, expires, receipt), receipt

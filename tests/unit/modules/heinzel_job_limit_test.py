@@ -24,9 +24,8 @@ from heinzel.modules.heinzel._job_limit import (
     open_day_ask,
     set_limit,
 )
-from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen
+from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import ENDED, open_asks
-from heinzel.modules.heinzel._job_runs_on import RunsOn
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._said_changes import NAMELESS
 from heinzel.modules.heinzel._turn_pace import TurnPace
@@ -323,7 +322,7 @@ def test_a_run_that_ends_with_hz_is_counted(dear, monkeypatch):
     monkeypatch.setattr(dear.runs._journal, "end_run", ends)
     left = RunFile(dear.kernel.settings.state_dir, dear.session, run)
     left._said |= {"pid": 2**22 + 1, "born": "long ago"}
-    left.write()
+    left._write()
     assert dear.runs.tidy() == 1
     assert (dear.last().outcome, dear.last().cost_usd) == ("failed", 0.6)
     assert dear.day.used_usd == 0.6
@@ -361,8 +360,7 @@ def test_the_page_says_when_a_held_job_runs_again(dear):
     dear.due()
     standing = dear.journal.standing(dear.session)
     day = limit_of(dear.crud, dear.session)
-    on = RunsOn(dear.chat, dear.crud, dear.session, Access())
-    view = _job_operations._view(dear.journal, dear.session, standing.jobs[0], on, retired=False, held_until=day.until)
+    view = _job_operations._view(dear.journal, dear.session, standing.jobs[0], retired=False, held_until=day.until)
     assert view.next_run == day.until  # the full hour at midnight
 
 

@@ -6,7 +6,6 @@ import pytest
 from pydantic import BaseModel, Field
 
 from heinzel import Config, Kernel, Module, ModuleSettings, OptionsLet
-from heinzel.kernel import CapabilityView
 from heinzel.modules.system.config import ConfigService
 from heinzel.modules.system.config import _options as options
 from heinzel.testing import scaled
@@ -164,14 +163,9 @@ def test_a_slow_service_lookup_does_not_starve_one_that_needs_no_service(make_ke
     def in_memory(kernel: Kernel) -> list[str]:
         return ["sweet"]
 
-    @module.options("pick.words")
-    def of_what_is_installed(kernel: Kernel, view: CapabilityView) -> list[str]:
-        return ["Read"]
-
     kernel = make_kernel(pick=module)
     try:
-        found = options.lookup(kernel, budget=scaled(0.5))
-        assert found == {"pick.flavour": (["sweet"], {}), "pick.words": (["Read"], {})}
+        assert options.lookup(kernel, budget=scaled(0.5)) == {"pick.flavour": (["sweet"], {})}
     finally:
         release.set()
 

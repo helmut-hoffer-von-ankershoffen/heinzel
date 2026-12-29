@@ -63,7 +63,6 @@
         "rooms": [
           "Spree, 4th floor"
         ],
-        "series": null,
         "description": "Bring the numbers.",
         "private": false,
         "kind": "default",
@@ -200,7 +199,6 @@
         "rooms": [
           "Havel"
         ],
-        "series": null,
         "description": "Bring the numbers.",
         "private": false,
         "kind": "default",
@@ -295,7 +293,6 @@
         "rooms": [
           "Spree, 4th floor"
         ],
-        "series": null,
         "description": "Bring the numbers.",
         "private": false,
         "kind": "default",

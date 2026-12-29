@@ -74,9 +74,8 @@ text can imitate.
    and no change; a helper that such an answer waits for reads with it, one that goes on alone doesn't. The journal
    keeps when it began and ends, what AI the question was asked for, which company gets the text, and which connectors
    could serve the kind then: another AI, another company or a connector that came later asks anew, and so does a clock
-   that stands before the press. An account that came later inside the same connector is a new source too (ADR 0200,
-   point 6). It ends early when the person takes it back on the page, says so in the chat, or retires the Heinzel. It is
-   looked up at every read, as *Always* is.
+   that stands before the press. A second account inside the same connector is no new source. It ends early when the person takes it back on the page, says so in the chat, or retires the
+   Heinzel. It is looked up at every read, as *Always* is.
 7. **Always is shown and taken back on the Heinzel's page**, with its date. The right is looked up at every call and once
    more before the result is handed over, so taking it back also ends it for a running turn. What the model has read by
    then stays read. Retiring the Heinzel ends *Always* too, as it ends the approval of its schedules; once restored it

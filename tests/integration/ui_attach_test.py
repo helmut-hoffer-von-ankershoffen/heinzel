@@ -96,9 +96,8 @@ def test_cli_attach_prints_one_link_and_never_serves(make_kernel, monkeypatch):
         ("--bridge-token-stdin", f"{BRIDGE}\nproven\n", f"proven:{BRIDGE}"),
         ("--bridge-token-stdin", f"{BRIDGE}\n", BRIDGE),  # an app from before the proof
         ("--bridge-token-stdin", "\nproven\n", None),
-        ("--tabs-bridge-token-stdin", "\n", None),
     ],
-    ids=["Mac app", "desktop app", "older desktop app", "no token", "no token for tabs"],
+    ids=["Mac app", "desktop app", "older desktop app", "no token"],
 )
 def test_cli_attach_registers_each_apps_token_for_its_own_slot(make_kernel, monkeypatch, option, given, registered):
     # The Mac app's bridge serves the person's cookie import alone (ADR 0189), so the desktop app keeps the browser. The
@@ -116,30 +115,6 @@ def test_cli_attach_registers_each_apps_token_for_its_own_slot(make_kernel, monk
     result = CliRunner().invoke(build(kernel), ["ui", "attach", option], input=given)
     assert result.exit_code == 0, result.output
     assert calls == [registered]
-
-
-@pytest.mark.parametrize("kept", [False, True], ids=["free", "the desktop app has the tabs"])
-def test_cli_attach_registers_the_mac_apps_two_tokens_and_says_when_the_tabs_stay_with_the_desktop_app(
-    make_kernel, monkeypatch, kept
-):
-    kernel = make_kernel(builtins=True)
-    calls, link, tabs = [], "http://127.0.0.1:8737/#token=x", "t" * 43
-
-    def attach(_port, bridge):
-        calls.append(bridge)
-        if kept and bridge.startswith("app-tabs:"):
-            raise BridgeRefusedError(link)
-        return link
-
-    kernel.bind(PersistentWeb, PersistentWeb(open_local=lambda: None, attach=attach))
-    options = ["--cookie-bridge-token-stdin", "--tabs-bridge-token-stdin"]
-    result = CliRunner().invoke(build(kernel), ["ui", "attach", *options], input=f"{BRIDGE}\n{tabs}\n")
-    assert result.exit_code == 0, result.output
-    assert calls == [f"cookies:{BRIDGE}", f"app-tabs:{tabs}"]
-    assert result.stdout == link + "\n"
-    # Not the words the Mac app takes for a refused import, or it would not connect that one either.
-    assert result.stderr == ("The desktop app keeps the browser agents use.\n" if kept else "")
-    assert "holds the browser bridge" in BRIDGE_REFUSED
 
 
 def test_an_unknown_attach_option_is_a_usage_error_the_mac_app_can_tell(make_kernel):

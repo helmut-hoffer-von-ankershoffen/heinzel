@@ -4,7 +4,7 @@ The web app's "Suggest a change" sends what it pointed at with a picture; `hz su
 terminal. Core knows no tracker: the issue goes to the connector named in `suggest.tracker` (ADR 0141), and nowhere
 else. The tracker bound for your work is not asked, and while the setting is empty nothing is sent.
 What was sent stands in a list (`hz suggest list`), and a notice says when one is done or closed otherwise.
-On for everybody; the setting `hz.point_at_it` switches it off (ADR 0115).
+Preview, off until the feature `point_at_it` is switched on (ADR 0115).
 """
 
 __lazy_modules__ = ["heinzel.modules.suggest._service"]
@@ -44,15 +44,14 @@ from heinzel.modules.suggest._models import (
     Suggested,
     SuggestionList,
     SuggestSettings,
-    TrackerChoice,
 )
 from heinzel.modules.suggest._picture import ENCODED_LIMIT, decoded_picture, picture_file
 from heinzel.modules.suggest._service import body_of, file_suggestion, one_line, title_of
 from heinzel.services.core._user_features import users_feature_enabled
 
 FEATURE = "point_at_it"
-OFF_IN_THE_APP = "Suggesting a change is switched off. Switch on “Suggest a change” under System in Settings."
-OFF = f"{OFF_IN_THE_APP[:-1]}, or run `hz system config set hz.{FEATURE} true`."
+OFF_IN_THE_APP = f"Suggesting a change is a preview and switched off. Add {FEATURE} to Preview features in Settings."
+OFF = f"{OFF_IN_THE_APP[:-1]}, or run `hz system config set hz.features '[\"{FEATURE}\"]'`."
 TRACKER_READ = Requirement.parse("tracker:read")
 TRACKER_WRITE = Requirement.parse("tracker:write")
 TEXT_LENGTH = 8000
@@ -63,13 +62,13 @@ module = Module("suggest", "Suggest a change to Heinzel: it becomes an issue in 
 module.settings(SuggestSettings)
 
 
-class _Switched(TypedDict, total=False):
+class _Preview(TypedDict, total=False):
     health_feature: str
 
 
-# A computer without a tracker is no Doctor finding: the app asks for one when it is first needed. An hz from before
+# A computer without a tracker is no Doctor finding: the app then offers no "Suggest a change". An hz from before
 # 0.9.72 that updates itself loads this new file while its own `operation`, still in memory, lacks the argument.
-SWITCHED: _Switched = {"health_feature": FEATURE} if "health_feature" in signature(module.operation).parameters else {}
+PREVIEW: _Preview = {"health_feature": FEATURE} if "health_feature" in signature(module.operation).parameters else {}
 # An hz from before `suggest.tracker` that updates itself would hand out the tracker bound for the person's work.
 OWN_TRACKER = "module" in signature(CapabilityView.serves).parameters
 RESTART = "Heinzel was updated: restart it, then suggest a change."
@@ -85,8 +84,6 @@ class _Missing(NamedTuple):
     app: str
     settings: str | None = None
     """The page of Settings that puts it right."""
-    unusable: str | None = None
-    """What is wrong with the one that was chosen, alone; none if none was."""
 
 
 def _taker(view: CapabilityView, settings: SuggestSettings, need: Requirement) -> str | _Missing:
@@ -107,8 +104,7 @@ def _taker(view: CapabilityView, settings: SuggestSettings, need: Requirement) -
         why = "can only be read" if "write" in need.modes else "can't be read"
     else:
         why = "comes from several plugins" if name in view.installed(need.capability) else "is not installed"
-    unusable = f"The tracker chosen for your suggestions, {name}, {why}."
-    return _Missing(terminal, f"{unusable} {do}", page, unusable)
+    return _Missing(terminal, f"The tracker chosen for your suggestions, {name}, {why}. {do}", page)
 
 
 def _asked(view: CapabilityView, settings: SuggestSettings) -> str | _Missing:
@@ -158,15 +154,7 @@ def ready(kernel: Kernel, view: CapabilityView, settings: SuggestSettings) -> Re
         return Readiness(ready=False, reason=OFF_IN_THE_APP)
     adapter = _taker(view, settings, TRACKER_WRITE)
     if isinstance(adapter, _Missing):
-        # An older hz in memory names no page of Settings: its view can't say either which trackers take one.
-        offered = _trackers(kernel, view) if adapter.settings else {}
-        return Readiness(
-            ready=False,
-            reason=adapter.app,
-            settings=adapter.settings,
-            choices=[TrackerChoice(name=name, label=label) for name, label in offered.items()],
-            unusable=adapter.unusable,
-        )
+        return Readiness(ready=False, reason=adapter.app, settings=adapter.settings)
     return Readiness(ready=True, tracker=_shown_name(kernel, adapter), adapter=adapter, project=settings.project)
 
 
@@ -178,7 +166,7 @@ def ready(kernel: Kernel, view: CapabilityView, settings: SuggestSettings) -> Re
     heads={"cli", "web"},
     agents="never",
     requires=["tracker:write"],
-    **SWITCHED,
+    **PREVIEW,
     request_body_limit=BODY_LIMIT,
 )
 def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person sends
@@ -217,7 +205,7 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
     """File a suggestion about Heinzel as an issue in the tracker you chose, with its place and a picture.
 
     Raises:
-        HeinzelError: If it is switched off, no tracker is chosen, it would go elsewhere than the page said, the text
+        HeinzelError: If the preview is off, no tracker is chosen, it would go elsewhere than the page said, the text
             or the picture can't be used, or the tracker refused the issue.
     """
     caller = user.context()
@@ -260,7 +248,7 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
     heads={"cli", "web"},
     requires=["tracker:read"],
     optional=True,
-    **SWITCHED,
+    **PREVIEW,
     render=render_list,
 )
 def list_(  # noqa: PLR0913, PLR0917 - the injected lets
@@ -297,7 +285,7 @@ def _moved(kernel: Kernel, trackers: list[str]) -> str:
     return f"{len(trackers)} of these went to {names}, which {are} not chosen any more: this is how {stands} before."
 
 
-@module.operation(name="look", private=True, heads=set(), requires=["tracker:read"], optional=True, **SWITCHED)
+@module.operation(name="look", private=True, heads=set(), requires=["tracker:read"], optional=True, **PREVIEW)
 def look_now(
     settings: SuggestSettings,  # before the tracker they name (`_asked`)
     tracker: Tracker,

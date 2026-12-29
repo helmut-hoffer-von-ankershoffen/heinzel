@@ -12,10 +12,8 @@ enum HeinzelCardShown {
 enum HeinzelCardNote {
     /// The last content, no longer fresh: its age stands with it.
     case old
-    /// The app must be opened before hz can be asked again: the age, and the line that says so.
+    /// hz could not be asked for so long that the app must be opened once.
     case open
-    /// Still fresh, but the app was not opened for so long that this ends in a few days: that line alone.
-    case soon
     /// A press did not reach hz.
     case notCounted
 }
@@ -145,9 +143,8 @@ struct HeinzelCardFooter: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             if update { Text(verbatim: look.says("Update the app to see all of this")).fontWeight(.medium) }
-            if asksToOpen, !low { open.fontWeight(.medium) }
             HStack(spacing: 4) {
-                if asksToOpen, low { open } else { Text(verbatim: HeinzelCardPage.from(card)).truncationMode(.tail) }
+                Text(verbatim: HeinzelCardPage.from(card)).truncationMode(.tail)
                 Spacer(minLength: shared ? 66 : 2)
                 trailing.layoutPriority(1)
             }
@@ -160,22 +157,15 @@ struct HeinzelCardFooter: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var asksToOpen: Bool { note == .open || note == .soon }
-    /// On the Lock Screen there is room for one line only.
-    private var low: Bool { look.size == .rectangular }
-
-    private var open: some View {
-        ViewThatFits(in: .horizontal) {
-            Text(verbatim: look.says("Open Heinzel to keep this up to date"))
-            Text(verbatim: look.says("Open Heinzel to go on"))
-            Text(verbatim: look.says("Open Heinzel"))
-        }
-    }
-
     @ViewBuilder private var trailing: some View {
         switch note {
-        case nil, .soon?: EmptyView()
-        case .old?, .open?: age
+        case nil: EmptyView()
+        case .old?: age
+        case .open?:
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 3) { age; Text(verbatim: "· " + look.says("open Heinzel once")) }
+                age
+            }
         case .notCounted?: Label(look.says("Not counted"), systemImage: "exclamationmark.circle").labelStyle(.titleAndIcon)
         }
     }

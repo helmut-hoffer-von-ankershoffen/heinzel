@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_a_click_whose_read_fails_once_is_refused_and_the_next_click_tells_once(monkeypatch):
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", svc.FEATURE)
     monkeypatch.setattr(svc, "clock", lambda: NOW)
     events = [
         meeting("x1", "Standup", -25, 5, guests=((ME, "accepted"), ("bo@example.com", "accepted"))),

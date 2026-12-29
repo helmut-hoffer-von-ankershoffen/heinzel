@@ -101,15 +101,6 @@ class ToolWords:
         ]
 
     @property
-    def arguments(self) -> list[tuple[str, str, bool, str]]:
-        """Each argument: its name, its kind, whether a call needs it, and what there is to say about it."""
-        needed = set(cast("list[str]", self.schema.get("required") or []))
-        return [
-            (name, _kind(field, self._shared, 0), name in needed, str(field.get("description") or ""))
-            for name, field in _properties(self.schema).items()
-        ]
-
-    @property
     def whole(self) -> str:
         """Everything about the tool."""
         return "\n".join([self.line, *self.details])

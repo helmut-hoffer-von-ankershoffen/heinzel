@@ -17,7 +17,18 @@ from heinzel.kernel._captured_write import (
     CapturedWriteService,
     CapturedWriteTarget,
 )
-from heinzel.kernel._channel_exports import *  # noqa: F403
+from heinzel.kernel._channels import (
+    ApprovalChannel,
+    ChannelApprovalReply,
+    ChannelApprovalRequest,
+    ChannelNotice,
+    ChannelReceipt,
+    ChannelReplyConsumer,
+    ChannelReplySource,
+    ChannelTarget,
+    NotificationChannel,
+    VerifiedChannelReply,
+)
 from heinzel.kernel._config import (
     FILENAME,
     KERNEL_SECTION,

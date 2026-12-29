@@ -1,14 +1,10 @@
 // The typed client: paths and models come from web/openapi.json, which `make fix` regenerates from the operations.
 import createClient, { type Middleware } from "openapi-fetch";
-import { deviceHeaders } from "@/place/device";
-import { freshPlace } from "@/place/where";
 import { afresh } from "./afresh";
 import { readDeadline } from "./deadline";
 import { dropRefusedDevice } from "./device";
-import { numbered } from "./numbers";
-import { readInTurn } from "./readTurns";
 import type { paths } from "./schema";
-import { sendWhereItBelongs } from "./there";
+import { screen } from "./screen";
 import { authorityEpoch, deviceToken, sessionToken, token } from "./token";
 
 export type * from "./schema";
@@ -24,15 +20,11 @@ export class ApiError extends Error {
   }
 }
 
-/** What a person writes: the place of the question is that of the device now, not of half an hour ago (ADR 0251). */
-const WRITES = /\/heinzel\/(?:chat|new-chat)$/;
-
 const bearer: Middleware = {
-  async onRequest({ request }) {
-    if (request.method === "POST" && WRITES.test(new URL(request.url).pathname)) await freshPlace();
-    for (const [name, word] of Object.entries(deviceHeaders())) request.headers.set(name, word);
+  onRequest({ request }) {
     const value = token();
     if (value) request.headers.set("Authorization", `Bearer ${value}`);
+    if (request.method === "POST") request.headers.set("X-Heinzel-Screen", screen());
     if (request.method === "GET") for (const [name, word] of Object.entries(afresh())) request.headers.set(name, word);
     return request;
   },
@@ -60,16 +52,15 @@ export async function fetchWorkspace(request: Request): Promise<Response> {
   const sent = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? null;
   const paired = ordinaryRead && sent && sent === sessionToken() ? deviceToken() : null;
   try {
-    let response = await readInTurn(request, () =>
-      sendWhereItBelongs(request, ordinaryRead ? { signal: readDeadline(request.signal) } : undefined),
-    );
+    const deadline = ordinaryRead ? { signal: readDeadline(request.signal) } : undefined;
+    let response = await globalThis.fetch(request, deadline);
     if (response.status === 401) {
       await dropRefusedDevice(401, sent);
       if (paired && !sessionToken() && token() === paired && !request.signal.aborted) {
         const revision = authorityEpoch();
         const headers = new Headers(request.headers);
         headers.set("Authorization", `Bearer ${paired}`);
-        response = await sendWhereItBelongs(
+        response = await globalThis.fetch(
           new Request(request, { headers, mode: "same-origin", redirect: "error", cache: "no-store" }),
         );
         if (revision !== authorityEpoch()) throw new Error("Browser authority changed");
@@ -124,7 +115,7 @@ export function problem(status: number, body: unknown): ApiError {
 /** The data of a call, or an ApiError. A 503 with a body is a result whose exit code is non-zero (doctor DOWN). */
 export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
-  if (data !== undefined) return numbered(data, response);
+  if (data !== undefined) return data;
   if (response.status === 503 && error && typeof error === "object" && !("error" in error)) return error as T;
   const failure = problem(response.status, error);
   if (readResponses.has(response)) readFailures.add(failure);

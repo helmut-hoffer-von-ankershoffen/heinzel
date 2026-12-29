@@ -7,8 +7,7 @@ import { NotYet, Row } from "../Block";
 import { cents } from "../money";
 import { CallList } from "./CallRow";
 import { FileRow } from "./FileRow";
-import { Quiet, Under } from "./Pieces";
-import { Printed } from "./Printed";
+import { Kept, Older, Quiet, Under } from "./Pieces";
 import { useWork } from "./read";
 import { facts, forWhat, lasted, when } from "./words";
 
@@ -21,8 +20,13 @@ function cost({ kind, billing, cost_usd }: SchemaDoneWork): string {
 
 function Opened({ sessionId, work, retired }: Readonly<{ sessionId: string; work: SchemaDoneWork; retired: boolean }>) {
   const read = useWork(sessionId, work.id);
-  const last = read.data?.pages[0]?.opened;
+  const parts = (read.data?.pages ?? []).flatMap(({ opened }) => opened ?? []);
+  const [last] = parts;
   const helper = work.kind === "helper";
+  const text = parts
+    .map((part) => part.text)
+    .reverse()
+    .join("\n");
   const [files, steps] = [last?.files ?? [], last?.steps ?? []];
   return (
     <Under>
@@ -37,7 +41,22 @@ function Opened({ sessionId, work, retired }: Readonly<{ sessionId: string; work
       {work.ended && work.state !== "done" && <Quiet>{work.words}</Quiet>}
       {last ? (
         <>
-          <Printed read={read} helper={helper} />
+          {last.line && (
+            <Kept title={t(helper ? "done.work.task" : "done.work.line")} mono={!helper}>
+              {last.line}
+            </Kept>
+          )}
+          {last.outside && <Quiet>{t("done.outside")}</Quiet>}
+          <Older read={read} label={t("done.work.earlier")} />
+          {text ? (
+            <Kept title={t(helper ? "done.work.answer" : "done.work.output")} mono={!helper}>
+              {text}
+            </Kept>
+          ) : (
+            work.ended && <Quiet>{t(helper ? "done.work.noAnswer" : "done.work.silent")}</Quiet>
+          )}
+          {!last.whole && <Quiet>{t("done.cut")}</Quiet>}
+          {parts.some(({ hidden }) => hidden) && <Quiet>{t("done.hidden")}</Quiet>}
           {files.length > 0 && (
             <div className="flex min-w-0 flex-col gap-1">
               <p className="text-xs font-medium text-muted-foreground">{t("done.work.files")}</p>

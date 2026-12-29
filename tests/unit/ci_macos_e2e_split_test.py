@@ -31,8 +31,8 @@ def test_every_e2e_suite_runs_exactly_once_on_the_mac():
 
 def test_no_mac_job_collects_the_sessions_again():
     assert {job: _suites(job) for job in E2E_JOBS} == {
-        "macos-web": ["web-1", "web-3", "web-5", "web-6", "web-8"],
-        "macos-supervised": ["supervised", "web-2", "web-4", "web-7", "web-9"],
+        "macos-web": ["web-1", "web-3", "web-5", "web-6"],
+        "macos-supervised": ["supervised", "web-2", "web-4"],
         "macos-apps": ["cli"],  # first, in the untouched environment, then the app builds
     }
     first = next(step for step in JOBS["macos-apps"]["steps"] if step.get("run", "").startswith("make "))
@@ -80,5 +80,5 @@ def test_the_release_policies_require_the_new_job_and_its_sessions():
     schedule = json.loads((REPO / "scripts/main_schedule_policy.json").read_text(encoding="utf-8"))
     assert schedule["job_ids"][name] == "macos-supervised"
     assert [s for s in schedule["required_jobs"][name] if s.startswith("Run make test-e2e")] == [
-        f"Run make test-e2e SUITE={suite}" for suite in ("supervised", "web-2", "web-4", "web-7", "web-9")
+        f"Run make test-e2e SUITE={suite}" for suite in ("supervised", "web-2", "web-4")
     ]

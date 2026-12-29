@@ -654,9 +654,9 @@ def test_a_person_can_pause_and_resume_one_schedule_through_chat_confirmation(ke
     original_snapshot = service.snapshot
     interrupted = False
 
-    def lose_pause_acknowledgement(session: str, **page):
+    def lose_pause_acknowledgement(session: str, *, cursor: str | None = None, limit: int = 50):
         nonlocal interrupted
-        result = original_snapshot(session, **page)
+        result = original_snapshot(session, cursor=cursor, limit=limit)
         if not interrupted and result.schedule is not None and result.schedule.status == "paused":
             interrupted = True
             msg = "synthetic lost acknowledgement after pause commit"
@@ -1041,7 +1041,7 @@ def test_stdio_mcp_can_require_direct_human_terminal_approval_without_a_bearer( 
 
     foreign = CurrentUser(tmp_path / "foreign-owner" / "identity")
     with foreign.local("cli"):
-        foreign_crud = _crud(foreign, kernel)
+        foreign_crud = _crud(foreign)
         foreign_created = foreign_crud.new_chat("foreign-mcp-create", "Foreign helper")
         foreign_proposal = foreign_crud.propose_check_in(foreign_created.session_id, "foreign-mcp-proposal", "UTC")
     assert foreign_proposal.schedule is not None
@@ -1106,7 +1106,7 @@ def _assert_mcp_schedule_retry_reconciles(kernel, arguments, monkeypatch) -> Non
 def test_mcp_exact_schedule_retry_reconciliation_is_owner_scoped(kernel, make_kernel, tmp_path, monkeypatch):
     owner = kernel.resolve(CurrentUser)
     with owner.local("cli"):
-        crud = _crud(owner, kernel)
+        crud = _crud(owner)
         created = crud.new_chat("mcp-owner-reconcile-create", "Owner only")
         proposed = crud.propose_check_in(created.session_id, "mcp-owner-reconcile-proposal", "UTC")
         assert proposed.schedule is not None
@@ -1149,7 +1149,7 @@ def test_mcp_exact_schedule_retry_reconciliation_is_owner_scoped(kernel, make_ke
     assert result.is_error
     assert prompts == []
     with foreign.local("cli"):
-        assert _crud(foreign, foreign_kernel).listing().sessions == []
+        assert _crud(foreign).listing().sessions == []
 
 
 def test_mcp_handoff_crashes_fail_closed_before_and_after_the_schedule_commit(kernel, tmp_path, monkeypatch):
@@ -2073,7 +2073,7 @@ def test_owner_confirms_exact_notification_once_and_mcp_cannot_self_authorize(ke
     ]
     current = kernel.resolve(CurrentUser)
     with current.local("cli"):
-        crud = _crud(current, kernel)
+        crud = _crud(current)
         proposal = NotificationProposal(
             session_id=session, request_id="notice", topic="general", title="Hello", body="Private notice"
         )

@@ -159,7 +159,7 @@ writes light and dark image snapshots of each state, and drives real key events:
 sends to the default Heinzel, Escape closes. Use a new, nonexistent output directory:
 
 ```sh
-xcrun swiftc -parse-as-library -swift-version 6 apple/App/NativePrompt.swift apple/App/MenuBarQuickEntryModel.swift apple/App/MenuBarFeatures.swift apple/App/MenuBarPanelFrame.swift apple/App/MenuBarPageHealth.swift apple/App/MenuBarPanel.swift apple/App/MenuBarContextMenu.swift apple/App/MenuBarSettings.swift apple/App/MenuPreferences.swift apple/tests/MenuBarPageReopen.swift apple/tests/MenuBarPanelHarness.swift -o apple/.build/menubar-panel-harness
+xcrun swiftc -parse-as-library -swift-version 6 apple/App/NativePrompt.swift apple/App/MenuBarQuickEntryModel.swift apple/App/MenuBarFeatures.swift apple/App/MenuBarPanelFrame.swift apple/App/MenuBarPanel.swift apple/App/MenuBarContextMenu.swift apple/App/MenuBarSettings.swift apple/App/MenuPreferences.swift apple/tests/MenuBarPanelHarness.swift -o apple/.build/menubar-panel-harness
 apple/.build/menubar-panel-harness "${TMPDIR:-/tmp}/menubar-snapshots-$(uuidgen)"
 ```
 

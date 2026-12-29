@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from contextlib import nullcontext
 from datetime import timedelta
 from functools import partial
 from types import SimpleNamespace
@@ -16,7 +15,7 @@ from pydantic_ai.providers.anthropic import AnthropicProvider
 
 from heinzel import CallIdentity, HeinzelError
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel import _search, _search_journal, _search_try, _search_ways, _web_fetch
+from heinzel.modules.heinzel import _search, _search_journal, _search_ways, _web_fetch
 from heinzel.modules.heinzel._data_journal import ASKED as DATA_ASKED
 from heinzel.modules.heinzel._data_journal import note, note_read, turns_that_heard_a_stranger
 from heinzel.modules.heinzel._job_records import open_asks
@@ -26,8 +25,6 @@ from heinzel.modules.heinzel._search_journal import ASKED, DONE, follow_up_id, o
 from heinzel.modules.heinzel._search_source import Found, PluginSearch
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
-from heinzel.modules.heinzel._turn_did import did_so_far
-from heinzel.modules.heinzel._turn_progress import Titles
 from tests.unit.modules.heinzel_job_runs_test import House
 from tests.unit.modules.heinzel_search_test import SITE, Web, found_page
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin
@@ -101,18 +98,6 @@ def test_a_chat_searches_opens_a_page_and_shows_both(house, monkeypatch):
     assert done.at is not None
     assert turn in turns_that_heard_a_stranger(journal(house))
     assert open_question(house.crud, house.session) is None
-
-
-def test_while_a_result_is_opened_by_its_number_the_chat_names_its_site(house, monkeypatch):
-    seen = []
-
-    def bring(address, *_, **__):
-        seen.append(did_so_far(house.crud, house.session, interactive_turn_id("asked"), Titles(None)).now)
-        return Brought(address, media="text/plain", body=b"The words")
-
-    monkeypatch.setattr(_web_fetch, "bring", bring)
-    says(house, "When?", "asked", ("web_search", {"words": WORDS}), ("web_fetch", {"address": 2}))
-    assert [(now.kind, now.where) for now in seen] == [("page", "trains.fixture.net")]
 
 
 def test_no_word_of_a_search_stands_in_the_journal_itself(house):
@@ -355,27 +340,6 @@ def test_only_the_person_s_own_press_in_the_app_sends_the_words(make_kernel, aut
             assert run(kernel, "answer-web-search", **pressed).message == f"Yes, search the web for “{WORDS}”."
     with user.local("cli"):
         assert (run(kernel, "web-searches", session_id=session).question is None) is counts
-
-
-@pytest.mark.parametrize(
-    ("authentication", "caller", "may"),
-    [
-        ("web-session", Caller("person", "web-session", attended=True), True),
-        ("web-session", Caller("agent", "web-session", attended=True), False),
-        ("cli", None, False),
-        ("api-bearer", None, False),
-    ],
-)
-def test_only_the_person_s_own_press_tries_the_key(make_kernel, monkeypatch, authentication, caller, may):
-    from heinzel import CurrentUser
-
-    kernel = make_kernel(builtins=True)
-    monkeypatch.setattr(_search_try, "bound", lambda _kernel: None)
-    user = kernel.resolve(CurrentUser)
-    at = CallIdentity(user.owner(), authentication, "browser", "hz-web", ALL)
-    said = "There is no search service to try" if may else "Only you decide|only ever a press"
-    with user.using(at), calling(caller) if caller else nullcontext(), pytest.raises(HeinzelError, match=said):
-        run(kernel, "try-web-search-key")
 
 
 # The search a plugin's model brings -----------------------------------------------------------------------------------

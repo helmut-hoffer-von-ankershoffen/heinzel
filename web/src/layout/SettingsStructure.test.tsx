@@ -212,16 +212,11 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
   it("switches off what a Heinzel can do on a page of its own, which the search finds by everyday words", async () => {
     const user = userEvent.setup();
     const can = [
-      ["heinzel_steps", "Steps while a Heinzel works"],
       ["heinzel_things", "Files and photos in a chat"],
       ["heinzel_hands", "Commands on this Mac"],
       ["heinzel_hands_network", "Web access for commands"],
-      ["heinzel_voice", "Speak instead of typing"],
       ["native_widgets", "Widgets from your Heinzels"],
-      ["wake_rules", "Tasks that run on a trigger"],
-      ["home_and_work", "Places you name"],
       ["work_sessions", "Work sessions"],
-      ["heinzel_profile", "Heinzels go by my profile"],
     ].map(([key = "", title]) => ({
       ...{ section: "hz", key, value: true, default: true, source: "default", env: `HZ_${key.toUpperCase()}` },
       ...{ description: "What it is.", json_schema: { type: "boolean", title, default: true, "x-live": true } },
@@ -240,66 +235,13 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
     expect(new URL(calls.filter((call) => call.url.includes("/config/set")).at(-1)?.url ?? "").search).toContain(
       "hz.heinzel_hands",
     );
-    for (const word of ["screenshot", "photos", "shell", "commands", "microphone", "voice", "speak"]) {
+    for (const word of ["screenshot", "photos", "shell", "commands"]) {
       const search = screen.getByRole("searchbox");
       await user.clear(search);
       await user.type(search, word);
       // Once in the list of pages, once in what was found.
       await waitFor(() => expect(screen.getAllByRole("button", { name: "Heinzels" })).toHaveLength(2));
     }
-  });
-
-  it("lets a person say on the page of the Heinzels that they learn no skills by themselves", async () => {
-    const user = userEvent.setup();
-    const learn = {
-      ...{ section: "heinzel", section_title: "Contracts", key: "learn_skills", value: true, default: true },
-      ...{ source: "default", env: "HZ_HEINZEL__LEARN_SKILLS", description: "What it is." },
-      json_schema: { type: "boolean", title: "Make skills from what you say", default: true, "x-live": true },
-    };
-    const { calls } = mockApi({
-      ...answers,
-      "/api/system/config/show": { ...report, settings: [...report.settings, learn] },
-    });
-    renderAt("/doctor?settings=heinzels");
-    const group = await screen.findByRole("region", { name: "Skills" });
-    const its = within(group).getByRole("switch", { name: "Make skills from what you say" });
-    expect(its).toBeChecked();
-    expect(screen.queryByRole("region", { name: "Contracts" })).toBeNull();
-    await user.click(its);
-    await waitFor(() => expect(lastSet(calls)).toBe("false"));
-  });
-
-  it("has one switch for the meeting countdown, first among its other choices and below who you are", async () => {
-    const user = userEvent.setup();
-    const setting = (section: string, key: string, title: string, section_title?: string) => ({
-      ...{ section, key, value: true, default: true, source: "default", env: "HZ", section_title },
-      ...{ description: "What it is.", json_schema: { type: "boolean", title, default: true, "x-live": true } },
-    });
-    const { calls } = mockApi({
-      ...answers,
-      "/api/system/config/show": {
-        ...report,
-        settings: [
-          ...report.settings,
-          setting("hz", "attention_countdown", "Meeting countdown"),
-          setting("org.countdown", "hide_titles", "Hide titles in the pop-up", "Meeting countdown"),
-        ],
-      },
-    });
-    const { container } = renderAt("/doctor?settings=you");
-    const countdown = await screen.findByRole("region", { name: "Meeting countdown" });
-    expect(within(countdown).getAllByRole("switch")).toEqual([
-      within(countdown).getByRole("switch", { name: "Meeting countdown" }),
-      within(countdown).getByRole("switch", { name: "Hide titles in the pop-up" }),
-    ]);
-    const profile = screen.getByRole("region", { name: "Org" });
-    expect(profile.compareDocumentPosition(countdown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await expectAccessible(container);
-    await user.click(within(countdown).getByRole("switch", { name: "Meeting countdown" }));
-    await waitFor(() => expect(lastSet(calls)).toBe("false"));
-    expect(new URL(calls.filter((call) => call.url.includes("/config/set")).at(-1)?.url ?? "").search).toContain(
-      "hz.attention_countdown",
-    );
   });
 
   it("lists every module with settings under Preferences, and connectors and plugins under What Heinzels use", async () => {
@@ -312,7 +254,6 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
       "World clock",
       "Notifications",
       "AI",
-      "Heinzels",
       "Connectors",
       "Plugins",
       "Skills",
@@ -1019,7 +960,6 @@ describe("Where settings live", () => {
     expect(displayName("mcp")).toBe("MCP");
     expect(displayName("cli")).toBe("CLI");
     expect(displayName("github")).toBe("GitHub");
-    expect(displayName("heinzel-imap", "Mailboxes with IMAP.")).toBe("Mailbox");
     expect(displayName("ai-access")).toBe("AI Access");
     expect(inWords("ui_port")).toBe("UI port");
     expect(inWords("api_allowed_hosts")).toBe("API allowed hosts");
@@ -1195,7 +1135,6 @@ describe("Where settings live", () => {
     for (const [section, page] of [
       ["system.runner.chat", "ai"],
       ["ai.access", "ai"],
-      ["heinzel.dreaming", "heinzels"],
       ["system.sound", "appearance"],
       ["system.notify", "notifications"],
       ["org", "you"],

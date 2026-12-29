@@ -67,8 +67,7 @@ it("shows every connector in its group, what waits for the person first", async 
   expect((await group("Active")).getByText("Trains")).toBeInTheDocument();
   expect((await group("You could connect")).getByText("Mailbox")).toBeInTheDocument();
   expect((await group("Off")).getByText("House")).toBeInTheDocument();
-  expect((await group("Needs another way")).getByText("Bank")).toBeInTheDocument();
-  expect(screen.getByText("Its maker lets in only apps it knows.")).toBeInTheDocument();
+  expect((await group("Not possible yet")).getByText("Bank")).toBeInTheDocument();
   const [first, second] = screen.getAllByRole("region");
   expect([first, second].map((region) => within(region as HTMLElement).getByRole("heading").textContent)).toEqual([
     "Needs attention",
@@ -77,33 +76,6 @@ it("shows every connector in its group, what waits for the person first", async 
   expect(screen.getByText(/^Papers stopped\. \(/)).toBeInTheDocument();
   expect(screen.getByText("hz has your mail already.")).toBeInTheDocument();
   await expectAccessible(document.body);
-});
-
-it("switches on all of the Claude account with one press, and says what keeps hz from it", async () => {
-  const mail = place("Letters", "off", { source: "account" });
-  const account = { asking: false, could: 25, says: "" };
-  const list = { places: [mail], hidden: [], machine: "Mac mini", here: true, account };
-  const on = { ...list, places: [{ ...mail, state: "signed-in" }], account: { ...account, could: 0 } };
-  let now: object = list;
-  const { user } = show("/", "", {
-    "/api/heinzel/tool-places": () => now,
-    "/api/heinzel/use-account": () => {
-      now = on;
-      return on;
-    },
-  });
-  await user.click(await screen.findByRole("button", { name: "Use the 25 connected in your Claude account" }));
-  expect(await screen.findByRole("switch", { name: "Letters" })).toBeChecked();
-  expect(screen.queryByRole("button", { name: /Claude account/ })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Details of Letters" }));
-  expect(screen.getByText(/^It is connected in your Claude account/)).toBeInTheDocument();
-  await expectAccessible(document.body);
-});
-
-it("says in one line why the Claude account can’t be used", async () => {
-  const account = { asking: false, could: 0, says: "Sign in to Claude on this Mac." };
-  show("/", "", { "/api/heinzel/tool-places": { places: [], hidden: [], machine: "", here: true, account } });
-  expect(await screen.findByText("Sign in to Claude on this Mac.")).toBeInTheDocument();
 });
 
 it("leaves a group out that has nothing in it, and finds by words", async () => {

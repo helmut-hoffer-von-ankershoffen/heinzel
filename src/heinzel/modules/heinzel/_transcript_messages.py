@@ -50,7 +50,6 @@ def _line(journal: MessageJournal, facts: MessageFacts, written: Written, sessio
         written.event,
         "heinzel" if written.by is not None else "person",
         private=private,
-        places=("",) if written.mark is not None and written.mark.connector else (),
         stranger=written.chain.outside or not (mine or written.by is None),
         message=written.key,
         between=f"from {_name(written.by)} to {', '.join(_name(each) for each in written.to)}",

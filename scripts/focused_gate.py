@@ -935,25 +935,21 @@ _NOTIFIER_BUILD_STEPS = {
 }
 _RECOVERY_STEPS = {
     "macOS unit and integration tests": {
-        "Unit tests, first quarter (4 workers, stop at the first failure)",
-        "Integration tests, sessions 2, 4 and 6 (4 workers, stop at the first failure)",
+        "Unit tests, first half (4 workers, stop at the first failure)",
+        "Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)",
     },
-    "macOS unit tests": {
-        f"Unit tests, {part} quarter (4 workers, stop at the first failure)" for part in ("second", "third", "fourth")
-    },
+    "macOS unit tests": {"Unit tests, second half (4 workers, stop at the first failure)"},
     "macOS tests": {
-        "Integration tests, sessions 1, 3, 5 and 7 (4 workers, stop at the first failure)",
+        "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)",
         "Tests that only exercise macOS behaviour (marker macos_specific)",
     },
     "macOS web end-to-end": {"Install browser runtimes and host dependencies"}
-    | {f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5, 6, 8)},
+    | {f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5, 6)},
     "macOS supervised and web end-to-end": {
         "Install browser runtimes and host dependencies",
         "Run make test-e2e SUITE=supervised",
         "Run make test-e2e SUITE=web-2",
         "Run make test-e2e SUITE=web-4",
-        "Run make test-e2e SUITE=web-7",
-        "Run make test-e2e SUITE=web-9",
     },
     "macOS apps and CLI end-to-end": {
         "Run make test-e2e SUITE=cli",

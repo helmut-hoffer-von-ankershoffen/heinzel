@@ -1,19 +1,11 @@
 """Fixtures shared by the tests of modules."""
 
 import errno
-import sys
 from pathlib import Path
 
 import pytest
 
 from heinzel.services.core import _durable_state as durable
-
-
-@pytest.fixture(autouse=True)
-def _no_places_of_the_test_before():
-    """A process knows one hz and its two places; a test must not inherit those of another one."""
-    if (places := sys.modules.get("heinzel.modules.heinzel._two_places")) is not None:
-        places._known.clear()
 
 
 @pytest.fixture

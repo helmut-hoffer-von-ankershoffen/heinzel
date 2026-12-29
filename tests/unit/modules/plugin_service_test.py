@@ -21,7 +21,6 @@ from heinzel.kernel import DEFAULT_THEME, HeadRefresh, Installation, Origin, Web
 from heinzel.kernel._logging import record_fields
 from heinzel.modules.system import doctor
 from heinzel.modules.system.plugin import _change_guards, _receipts, _service, _sources
-from heinzel.modules.system.plugin._follow import _last_events
 from heinzel.modules.system.plugin._models import PluginCandidate, PluginInfo, PluginSettings
 from heinzel.modules.system.plugin._receipts import PluginReceipts
 from heinzel.modules.system.plugin._service import PluginService, distributions_in_spec
@@ -2849,23 +2848,6 @@ def test_the_history_folds_into_the_recorded_set_last_add_wins_and_a_remove_dele
     service._record("disable", "heinzel-crm")
     service._record("unpin", "heinzel-crm", requirement="heinzel-crm")
     assert service.recorded() == {"heinzel-crm": "heinzel-crm"}
-
-
-def test_half_a_line_cut_inside_a_letter_costs_that_line_and_not_the_plugin_history(make_kernel, tmp_path):
-    service = service_for(make_kernel, tmp_path)
-    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.0.0")
-    with service._history_path().open("ab") as file:
-        file.write('{"action": "develop", "requirement": "/work/\u00fc'.encode()[:-1])
-    assert [event.distribution for event in service.history()] == ["heinzel-crm"]
-
-
-def test_a_folder_with_an_unusual_line_break_in_its_name_keeps_the_history_readable(make_kernel, tmp_path):
-    service = service_for(make_kernel, tmp_path)
-    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.0.0")
-    service._record("develop", "heinzel-maps", requirement="/work/a\u2028b")
-    assert [event.distribution for event in service.history()] == ["heinzel-crm", "heinzel-maps"]
-    assert (service.recorded() or {})["heinzel-crm"] == "heinzel-crm==1.0.0"
-    assert set(_last_events(service._history_path())) == {"heinzel-crm", "heinzel-maps"}
 
 
 def test_a_history_that_cant_be_parsed_skips_the_check(make_kernel, tmp_path):

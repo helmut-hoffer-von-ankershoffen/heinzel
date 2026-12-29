@@ -3,11 +3,7 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._artifact_pages",
-    "heinzel.modules.heinzel._native_tools",
-    "heinzel.modules.heinzel._two_places",
-]
+__lazy_modules__ = ["heinzel.modules.heinzel._artifact_pages", "heinzel.modules.heinzel._native_tools"]
 
 from typing import TYPE_CHECKING, Final, get_args
 
@@ -29,7 +25,6 @@ from heinzel.modules.heinzel._artifact_models import (
 )
 from heinzel.modules.heinzel._artifact_pages import goes_on
 from heinzel.modules.heinzel._native_tools import native_in_words
-from heinzel.modules.heinzel._two_places import day_and_clock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -45,7 +40,8 @@ def shows_in_words(shows: Shows) -> str:  # noqa: C901, PLR0911 - one for each k
         case RandomNumber(low=low, high=high):
             return f"a random number from {low} to {high}"
         case Countdown():
-            return f"the time left until {day_and_clock(shows.until)}"
+            at = shows.until.astimezone()
+            return f"the time left until {at.day} {at:%B %Y, %H:%M}"
         case Notes(tag=tag):
             which = f" with #{tag.lstrip('#')}" if tag else ""
             of = {"count": "how many notes there are", "latest": f"the latest {min(shows.many, 8)} notes"}
@@ -64,8 +60,9 @@ def shows_in_words(shows: Shows) -> str:  # noqa: C901, PLR0911 - one for each k
             return f"a list of {len(lines)}"
         case Page():
             goes = goes_on(shows)
-            what = ", ".join(each.name for each in shows.data) or "no data"
-            return f"a page with {what}" + (f" ({goes})" if goes else "")
+            return f"a page with {', '.join(each.name for each in shows.data) or 'no data'}" + (
+                f" ({goes})" if goes else ""
+            )
         case GivenLine(points=points):
             return f"a line of {len(points)} values, the last {points[-1].value:g}"
 

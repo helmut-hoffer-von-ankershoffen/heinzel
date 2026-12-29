@@ -3,8 +3,7 @@
 Every answer of a tool passes through `TurnToolbox.pydantic_tools` or `TurnDispatch.dispatch`, and both ask here. A
 tool is named below: either its answer is in hz's own words, or the tool marks the turn itself when somebody else's are
 in it. A tool that is not named counts as a stranger's words. So a new way that nobody thought about costs a card and
-never lets a page, a plugin or a file give orders. A tool that looks into the person's files
-is named, too, and always counts as a stranger's words: what stands there may come from anybody (ADR 0248).
+never lets a page, a plugin or a file give orders.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -30,19 +29,17 @@ _OWN_OPERATIONS: Final = (
 _BROWSER_PARTS: Final = "click close key navigate open read screenshot scroll tabs text type"
 
 _OWN_TOOLS: Final = (
-    "access_ask date_count day_limit deeds_list heinzel_change heinzel_make heinzel_propose job_change job_list "
-    "job_model job_tell mail_answer mood_set named_place note_delete notification_send playbook_list playbook_preview "
-    "playbook_propose role_change skill_retire skill_write schedule_current schedule_propose source-set_current "
-    "source-set_propose source_current "
-    "source_propose tag_follow tag_join text.word_count think_change todo wake_me workspace_list "
+    "access_ask date_count day_limit heinzel_change heinzel_make heinzel_propose job_change job_list job_tell "
+    "mail_answer mood_set note_delete notification_send playbook_list playbook_preview playbook_propose role_change "
+    "skill_retire skill_write schedule_current schedule_propose source-set_current source-set_propose source_current "
+    "source_propose tag_follow tag_join text.word_count think_change todo wake_me "
 )
 _SELF_TOOLS: Final = (
-    "answer_of answer_talk bundle_look bundle_write calendar_cancel calendar_change calendar_free calendar_put "
-    "code_change code_commit code_copy code_send connected_read connected_read_set draft_key drive_change drive_make "
-    "file_find file_make file_read file_work heinzel_list heinzel_read known_about_person mail_post_answer "
-    "message_list message_send note_read note_search note_write own_file picture_change place_change place_look "
-    "place_tools processes run shared_notes skill_open tag_list take_back transcript_read transcript_search "
-    "transcript_timeline turns_compare web_fetch web_pictures web_search widget "
+    "answer_of answer_talk code_change code_commit code_copy code_send connected_read connected_read_set draft_key "
+    "file_find file_make file_read file_work "
+    "heinzel_list heinzel_read mail_post_answer message_list message_send note_read note_search note_write "
+    "picture_change place_change place_look place_tools processes run skill_open tag_list transcript_read "
+    "transcript_search transcript_timeline web_fetch web_search widget "
 )
 
 OWN_WORDS: Final = frozenset([*(_OPERATIONS + name for name in _OWN_OPERATIONS.split()), *_OWN_TOOLS.split()])
@@ -57,9 +54,6 @@ SAYS_ITSELF: Final = frozenset(
 )
 """Tools that mark the turn themselves when somebody else's words are in their answer."""
 
-THEIR_WORDS: Final = frozenset({"drive_find", "drive_read"})
-"""Tools whose answer always counts as somebody else's words, whatever it holds this time."""
-
 _OUTSIDE: Final = "mcp__external__"
 """The tools of a server outside hz; each call marks the turn."""
 
@@ -67,12 +61,12 @@ _OUTSIDE: Final = "mcp__external__"
 def is_named(name: str) -> bool:
     """Whether somebody has said whose words this tool's answer is."""
     plain = name.replace(":", "_")
-    return plain.startswith(_OUTSIDE) or plain in OWN_WORDS or plain in SAYS_ITSELF or plain in THEIR_WORDS
+    return plain.startswith(_OUTSIDE) or plain in OWN_WORDS or plain in SAYS_ITSELF
 
 
 def heard(name: str, rights: object) -> bool:
-    """Mark `rights` before the model gets a stranger's answer, or one nobody has named; whether it was one."""
-    if is_named(name) and name not in THEIR_WORDS:
+    """Mark `rights` before the model gets the answer of a tool nobody has named; whether it was one."""
+    if is_named(name):
         return False
     note_stranger(rights, "tool")
     return True
@@ -88,4 +82,4 @@ def repeated(rights: object, repository: "SessionRepository", session: str, turn
         _data_journal.note_stranger(repository, session, turn, "tool")
 
 
-__all__ = ["OWN_WORDS", "SAYS_ITSELF", "THEIR_WORDS", "heard", "is_named", "repeated"]
+__all__ = ["OWN_WORDS", "SAYS_ITSELF", "heard", "is_named", "repeated"]

@@ -5,23 +5,22 @@ of theirs. A folder hz did not make waits for the person's yes, and so does one 
 text must not become a skill by lying in the right place. Who wrote what, every version, every use and for whom a
 skill is off is kept beside it, in hz's own folder.
 
-From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
+A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._news_parts",
     "heinzel.modules.heinzel._shared_space",
-    "heinzel.modules.heinzel._skill_laid",
-    "heinzel.modules.heinzel._skill_list",
-    "heinzel.modules.heinzel._skill_lock",
     "heinzel.modules.heinzel._skill_text",
 ]
 
 import contextlib
+import fcntl
 import json
+import os
 import secrets
 import shutil
 import sqlite3
+import time
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -30,15 +29,15 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from pydantic import ValidationError
 
 from heinzel import CurrentUser, HeinzelError
-from heinzel.modules.heinzel._news_parts import shelf_sign, tell_shelf
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._shared_space import SKILLS, shared_folder
-from heinzel.modules.heinzel._skill_folder import Contents, SkillFolder
-from heinzel.modules.heinzel._skill_laid import LAID, laid_out
-from heinzel.modules.heinzel._skill_list import alone
-from heinzel.modules.heinzel._skill_lock import nudge, stands
-from heinzel.modules.heinzel._skill_models import MAX_WHY, SkillState, SkillUse, Went
-from heinzel.modules.heinzel._skill_reason import NO_REASON, Reason
+from heinzel.modules.heinzel._skill_folder import Contents, SkillFolder, away
+from heinzel.modules.heinzel._skill_models import (
+    MAX_WHY,
+    SkillState,
+    SkillUse,
+    Went,
+)
 from heinzel.modules.heinzel._skill_records import (
     ChangedMeanwhileError,
     Kept,
@@ -58,8 +57,10 @@ from heinzel.modules.heinzel._skill_text import (
     taken_apart,
     with_needs,
 )
-from heinzel.services.core._private_control import private_write
-from heinzel.spec._skill_declarations import SKILL_FILE
+from heinzel.services.core._private_control import private_directory, private_write
+from heinzel.spec._skill_declarations import (
+    SKILL_FILE,
+)
 
 if TYPE_CHECKING:
     from heinzel import Kernel
@@ -68,8 +69,19 @@ IN_TRASH: Final = timedelta(days=30)
 """So long a retired skill can come back."""
 MAX_VERSIONS: Final = 100
 _USES_KEPT: Final = 500
-_SINCE: Final = "“{name}” has changed since, so nothing was taken back; look at it again"
-_ROWS: Final = "SELECT *, (SELECT mac FROM came WHERE skill = skills.id) AS mac FROM skills"
+_WAIT: Final = 15.0
+_LAID: Final = "as-they-count"
+_TABLES: Final = """
+CREATE TABLE IF NOT EXISTS skills (id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT NOT NULL,
+  version INTEGER NOT NULL, print TEXT NOT NULL, seen TEXT NOT NULL, about TEXT NOT NULL, writer TEXT NOT NULL,
+  at TEXT NOT NULL, source TEXT NOT NULL, gone TEXT, was TEXT NOT NULL DEFAULT 'on');
+CREATE TABLE IF NOT EXISTS off (skill TEXT NOT NULL, heinzel TEXT NOT NULL, PRIMARY KEY (skill, heinzel));
+CREATE TABLE IF NOT EXISTS uses (number INTEGER PRIMARY KEY AUTOINCREMENT, skill TEXT NOT NULL, heinzel TEXT NOT NULL,
+  name TEXT NOT NULL, at TEXT NOT NULL, version INTEGER NOT NULL, turn TEXT NOT NULL, job TEXT NOT NULL,
+  run TEXT NOT NULL, went TEXT NOT NULL, why TEXT NOT NULL, UNIQUE (skill, turn));
+CREATE TABLE IF NOT EXISTS once_called (name TEXT PRIMARY KEY, skill TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS uses_of ON uses (skill, number);
+"""
 
 
 class SkillShelf:
@@ -77,7 +89,6 @@ class SkillShelf:
 
     def __init__(self, kernel: "Kernel") -> None:
         """Look up where they are; somebody else who signs in to this hz has a folder of their own."""
-        self._kernel = kernel
         current, settings = kernel.resolve(CurrentUser), kernel.settings
         person = current.principal()
         self.own = current.directory.parent / "heinzel-sessions" / person.id / "skills"
@@ -97,24 +108,34 @@ class SkillShelf:
         Raises:
             HeinzelError: If somebody else is in there for too long, or the list can't be read.
         """
-        before, signs = list[tuple[object, ...]](), list[tuple[object, ...]]()
-
-        def settle(db: sqlite3.Connection) -> None:
-            before.extend(stands(db))
-            signs.append(shelf_sign(db))
-            self._settle(db)
-
-        with alone(self.own, settle) as db:
-            yield db
-            changed, shown = before != stands(db), signs != [shelf_sign(db)]
-        if shown:
-            tell_shelf(self.own.parents[2])
-        if changed:
-            self._changed()
-
-    def _changed(self) -> None:
-        """Something is different here now; the lock is given back already."""
-        nudge(self._kernel)
+        private_directory(self.own)
+        lock = os.open(self.own / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            until = time.monotonic() + _WAIT
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() > until:
+                        msg = "Somebody else is writing skills right now; try again"
+                        raise HeinzelError(msg) from None
+                    time.sleep(0.02)
+            db = sqlite3.connect(self.own / "shelf.sqlite")
+            try:
+                db.row_factory = sqlite3.Row
+                db.executescript(_TABLES)
+                self._settle(db)
+                db.commit()
+                yield db
+                db.commit()
+            except sqlite3.Error as exc:
+                msg = f"The list of the skills can't be used: {exc}"
+                raise HeinzelError(msg) from None
+            finally:
+                db.close()
+        finally:
+            os.close(lock)
 
     def _settle(self, db: sqlite3.Connection) -> None:
         """Find what somebody did in the folder since the last look, and what has been in the trash for too long."""
@@ -183,26 +204,26 @@ class SkillShelf:
             text = taken_apart(found.texts[SKILL_FILE])
         except (HeinzelError, OSError):
             return  # it stays as it was until it can be read again; `problems` names it
-        marked = json.loads(held["about"])["after_reading"]
-        about = about_of(text, found, marked=marked)
+        about = about_of(text, found, marked=json.loads(held["about"])["after_reading"])
         if print_of(found.texts) == held["print"]:
             db.execute("UPDATE skills SET seen = ?, about = ? WHERE id = ?", (seen, about, held["id"]))
             return
         number = held["version"] + 1
         before = self._version(held["id"], held["version"])
-        kept = self._version(held["id"], number)  # what hz was about to write when it ended
-        if kept is None or kept.files != found.texts:
-            marked = marked or before is None or before.after_reading
-            files, name = found.texts, held["name"]
-            kept = Kept(
-                number=number, name=name, files=files, by=NoteBy(), at=now, what="by-hand", after_reading=marked
-            )
-            self._keep(held["id"], kept)
-        about = about_of(text, found, marked=marked or kept.after_reading)
+        kept = Kept(
+            number=number,
+            name=held["name"],
+            files=found.texts,
+            by=NoteBy(),
+            at=now,
+            what="by-hand",
+            after_reading=before is None or before.after_reading,
+        )
+        self._keep(held["id"], kept)
         db.execute(
             "UPDATE skills SET seen = ?, about = ?, print = ?, version = ?, writer = ?, at = ?, state = ? WHERE id = ?",
             (
-                *(seen, about, print_of(found.texts), number, kept.by.model_dump_json(), kept.at.isoformat()),
+                *(seen, about, print_of(found.texts), number, NoteBy().model_dump_json(), now.isoformat()),
                 "waits" if found.outside else held["state"],
                 held["id"],
             ),
@@ -239,7 +260,7 @@ class SkillShelf:
         Raises:
             HeinzelError: If somebody deleted it meanwhile.
         """
-        row = cast("sqlite3.Row | None", db.execute(f"{_ROWS} WHERE id = ?", (skill,)).fetchone())
+        row = cast("sqlite3.Row | None", db.execute("SELECT * FROM skills WHERE id = ?", (skill,)).fetchone())
         if row is None:
             msg = "This skill is gone for good"
             raise HeinzelError(msg)
@@ -268,11 +289,6 @@ class SkillShelf:
         found = [self._version(known.id, number) for number in range(known.version, 0, -1)]
         return [each for each in found if each is not None]
 
-    def first_and_last(self, known: Known) -> tuple[Kept | None, Kept | None]:
-        """The version it began with, and the one that counts; None for one that can't be read."""
-        last = self._version(known.id, known.version)
-        return last if known.version == 1 else self._version(known.id, 1), last
-
     # Reading ----------------------------------------------------------------------------------------------------------
 
     def all(self) -> list[Known]:
@@ -280,7 +296,7 @@ class SkillShelf:
         if not self.own.is_dir() and not self.folder.names():
             return []  # nobody has any yet, so nothing is made for them
         with self._alone() as db:
-            return [known_of(row) for row in db.execute(f"{_ROWS} ORDER BY name, gone DESC")]
+            return [known_of(row) for row in db.execute("SELECT * FROM skills ORDER BY name, gone DESC")]
 
     def problems(self) -> list[str]:
         """The folders beside the skills that are none hz can read, and why."""
@@ -378,7 +394,6 @@ class SkillShelf:
         needs: Sequence[str] = (),
         why: str = "",
         after_reading: bool = False,
-        reason: Reason = NO_REASON,
     ) -> Known:
         """Write a new skill. `after_reading`: its writer had read something private or from outside.
 
@@ -395,7 +410,6 @@ class SkillShelf:
             what="made",
             why=why,
             after_reading=after_reading,
-            reason=reason,
         )
 
     @staticmethod
@@ -426,12 +440,11 @@ class SkillShelf:
         source: str = "",
         left_out: Sequence[str] = (),
         after_reading: bool = False,
-        reason: Reason = NO_REASON,
     ) -> Known:
         files = checked(files)
         text = taken_apart(files[SKILL_FILE])
         with self._alone() as db:
-            there = db.execute(f"{_ROWS} WHERE name = ? AND state != 'retired'", (name,)).fetchone()
+            there = db.execute("SELECT * FROM skills WHERE name = ? AND state != 'retired'", (name,)).fetchone()
             if there is not None:
                 raise ThereAlreadyError(known_of(there))
             if self.folder.there(name):
@@ -447,9 +460,6 @@ class SkillShelf:
                 what=what,
                 why=why[:MAX_WHY],
                 after_reading=after_reading,
-                how=reason.how,
-                yes=reason.yes,
-                said=list(reason.said),
             )
             self.folder.write(name, files)
             about = about_of(text, Contents(files, list(left_out)), marked=after_reading)
@@ -469,7 +479,6 @@ class SkillShelf:
         saw: str = "",
         why: str = "",
         after_reading: bool = False,
-        reason: Reason = NO_REASON,
     ) -> Known:
         """Write the next version of a skill. `files`: those that differ, None for one that goes. `saw`: its `print`.
 
@@ -489,7 +498,7 @@ class SkillShelf:
             wanted = checked({p: t for p, t in {**opened.texts, **(files or {})}.items() if t is not None})
             next_ = {SKILL_FILE: as_file(to, text), **wanted}
             marked = after_reading or now.after_reading  # what was repeated once may stand there still
-            return self._next(db, now, by, to, next_, what="changed", why=why, after_reading=marked, reason=reason)
+            return self._next(db, now, by, to, next_, what="changed", why=why, after_reading=marked)
 
     def _still(self, db: sqlite3.Connection, known: Known, saw: str) -> Known:
         row = self._row(db, known.id)
@@ -513,8 +522,6 @@ class SkillShelf:
         why: str = "",
         undoes: int | None = None,
         after_reading: bool = False,
-        reason: Reason = NO_REASON,
-        at: datetime | None = None,
     ) -> Known:
         files = checked(files)
         text = taken_apart(files[SKILL_FILE])
@@ -528,7 +535,7 @@ class SkillShelf:
             self._is_free(db, name, now.id)
             self.folder.rename(now.name, name)
             self._goes_along(db, now.name, name, now.id)
-        at, number = at or datetime.now(UTC), now.version + 1
+        at, number = datetime.now(UTC), now.version + 1
         kept = Kept(
             number=number,
             name=name,
@@ -539,9 +546,6 @@ class SkillShelf:
             why=why[:MAX_WHY],
             undoes=undoes,
             after_reading=after_reading,
-            how=reason.how,
-            yes=reason.yes,
-            said=list(reason.said),
         )
         self._keep(now.id, kept)
         gone = {path: None for path in now.files if path not in files}
@@ -556,18 +560,16 @@ class SkillShelf:
         )
         return known_of(self._row(db, now.id))
 
-    def undo(self, by: NoteBy, known: Known, version: int = 0) -> Known:
+    def undo(self, by: NoteBy, known: Known) -> Known:
         """Take the last change back, and with the next one the change before it; the first one puts it in the trash.
 
-        `version`: the one that is meant; 0: whichever counts.
-
         Raises:
-            HeinzelError: If there is nothing to take back, or another version counts than the one that is meant.
+            HeinzelError: If there is nothing to take back.
         """
         if known.state == "retired":
-            return self.bring_back(by, known, version)
+            return self.bring_back(by, known)
         with self._alone() as db:
-            now = self._meant(db, known, version)
+            now = self._still(db, known, "")
             stands = {each.number: each for each in self.versions(now)}
             at = now.version
             while (each := stands.get(at)) is not None and each.undoes is not None:
@@ -580,19 +582,7 @@ class SkillShelf:
             if at > 1:
                 msg = "The version before this one is not kept any more"
                 raise HeinzelError(msg)
-        return self.retire(by, known, version)
-
-    def _meant(self, db: sqlite3.Connection, known: Known, version: int) -> Known:
-        """The skill as it is now, for whoever takes back or puts away the version they saw.
-
-        Raises:
-            HeinzelError: If another one counts by now.
-        """
-        now = self._still(db, known, "")
-        if version and version != now.version:
-            msg = _SINCE.format(name=now.name)
-            raise HeinzelError(msg)
-        return now
+        return self.retire(by, known)
 
     def back_to(self, by: NoteBy, known: Known, number: int) -> Known:
         """Make an older version the one that counts; it becomes the newest.
@@ -608,18 +598,18 @@ class SkillShelf:
                 raise HeinzelError(msg)
             return self._next(db, now, by, old.name, old.files, what="back", after_reading=old.after_reading)
 
-    def retire(self, by: NoteBy, known: Known, version: int = 0) -> Known:
+    def retire(self, by: NoteBy, known: Known) -> Known:
         """Put a skill into the trash: nobody finds it any more, and it can come back for 30 days."""
         with self._alone() as db:
-            return self._throw(db, self._meant(db, known, version), by)
+            now = self._still(db, known, "")
+            self.folder.throw_away(now.name, now.id)
+            db.execute(
+                "UPDATE skills SET was = state, state = 'retired', gone = ?, writer = ? WHERE id = ?",
+                (datetime.now(UTC).isoformat(), by.model_dump_json(), now.id),
+            )
+            return known_of(self._row(db, now.id))
 
-    def _throw(self, db: sqlite3.Connection, now: Known, by: NoteBy) -> Known:
-        self.folder.throw_away(now.name, now.id)
-        gone = (datetime.now(UTC).isoformat(), by.model_dump_json(), now.id)
-        db.execute("UPDATE skills SET was = state, state = 'retired', gone = ?, writer = ? WHERE id = ?", gone)
-        return known_of(self._row(db, now.id))
-
-    def bring_back(self, by: NoteBy, known: Known, version: int = 0) -> Known:
+    def bring_back(self, by: NoteBy, known: Known) -> Known:
         """Take a skill out of the trash, as what it was before: one that waited waits again.
 
         Raises:
@@ -627,9 +617,6 @@ class SkillShelf:
         """
         with self._alone() as db:
             now = known_of(self._row(db, known.id))
-            if version and (now.state != "retired" or version != now.version):
-                msg = _SINCE.format(name=now.name)
-                raise HeinzelError(msg)
             if now.state != "retired":
                 return now
             if by.heinzel and now.was != "on":
@@ -675,16 +662,15 @@ class SkillShelf:
     def _forget(self, db: sqlite3.Connection, skill: str) -> None:
         self.folder.drop(skill)
         shutil.rmtree(self.own / "versions" / skill, ignore_errors=True)
-        db.execute("DELETE FROM skills WHERE id = ?", (skill,))
-        for table in ("off", "uses", "once_called", "came", "leaves", "shared"):
-            db.execute(f"DELETE FROM {table} WHERE skill = ?", (skill,))  # noqa: S608 - names of our own
+        for table, column in (("skills", "id"), ("off", "skill"), ("uses", "skill"), ("once_called", "skill")):
+            db.execute(f"DELETE FROM {table} WHERE {column} = ?", (skill,))  # noqa: S608 - names of our own
 
     # For programs, which read files -----------------------------------------------------------------------------------
 
     @property
     def laid(self) -> Path:
         """Where hz lays out what counts, a folder for each skill."""
-        return self.own / LAID
+        return self.own / _LAID
 
     def lay_out(self) -> dict[str, Path]:
         """A copy of every skill that counts, by name, made by hz from the version that has the yes.
@@ -696,7 +682,39 @@ class SkillShelf:
             return {}
         with self._alone() as db:
             rows = db.execute("SELECT id, name, version, print FROM skills WHERE state = 'on'").fetchall()
-            return laid_out(self.own, rows, self._version)
+            wanted = {str(row["name"]): f"{row['id']} {row['version']} {row['print']}" for row in rows}
+            stands = self.own / f"{_LAID}.json"
+            try:
+                before = cast("dict[str, str]", json.loads(stands.read_bytes()))
+            except (OSError, ValueError):
+                before = {}
+            private_directory(self.laid)
+            there = {name: mark for name, mark in before.items() if (self.laid / name).is_dir()}
+            if there == wanted:
+                return {name: self.laid / name for name in wanted}
+            private_write(stands, "{}")  # when hz ends in the middle of it, all is laid out anew
+            for each in list(self.laid.iterdir()):
+                if there.get(each.name) != wanted.get(each.name):
+                    away(each)
+            laid = dict[str, str]()
+            for row in rows:
+                name = str(row["name"])
+                if there.get(name) != wanted[name]:
+                    kept = self._version(row["id"], row["version"])
+                    if kept is None:
+                        continue  # nobody can say what had the yes
+                    self._lay(name, kept.files)
+                laid[name] = wanted[name]
+            private_write(stands, json.dumps(laid))
+            return {name: self.laid / name for name in laid}
+
+    def _lay(self, name: str, files: Mapping[str, str]) -> None:
+        """Make one copy beside and put it in its place whole."""
+        beside = SkillFolder(self.own / f".{_LAID}-new")
+        away(beside.root)
+        beside.write(name, files)
+        (beside.root / name).rename(self.laid / name)
+        away(beside.root)
 
     # For whom, and how it went ----------------------------------------------------------------------------------------
 
@@ -723,15 +741,6 @@ class SkillShelf:
             return []
         off = self.off()
         return [each for each in found if heinzel not in off.get(each.id, ())]
-
-    def used_in(self, turn: str) -> list[Known]:
-        """The skills an answer or a run went by."""
-        if not turn or not self.own.is_dir():
-            return []
-        with self._alone() as db:
-            rows = db.execute("SELECT skill FROM uses WHERE turn = ? ORDER BY number", (turn,)).fetchall()
-            found = [db.execute(f"{_ROWS} WHERE id = ?", (row["skill"],)).fetchone() for row in rows]
-            return [known_of(row) for row in found if row is not None]
 
     def used(self, known: Known, use: SkillUse) -> None:
         """Note that a Heinzel opened a skill; in one answer it counts once."""

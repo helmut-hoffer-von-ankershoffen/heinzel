@@ -48,9 +48,9 @@ from heinzel.kernel import (
 from heinzel.modules.org._calendar_merge import Copy, merge_copies
 from heinzel.modules.org._calendar_round import CalendarRound
 from heinzel.modules.org._discovery import local_timezone
+from heinzel.services.core._attention import unsettled
 from heinzel.services.core._meeting_events import is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
-from heinzel.services.core._meeting_unsettled import unsettled
 from heinzel.services.core._reminder_look import Around
 from heinzel.spec._model import BaseModel
 
@@ -366,7 +366,7 @@ class CalendarWeek(BaseModel):
     sources_note: str | None = Field(
         default=None,
         description="Why there are no calendars to choose from: the bound adapter can't list them, so only its main "
-        "calendar is read, and an update may bring a version that can; none when it lists them.",
+        "calendar is read, and the command that may bring a version that can; none when it lists them.",
     )
     problem: str | None = Field(default=None, description="Why the calendar could not be read, if unavailable.")
     fix: str | None = Field(default=None, description="A command to connect a calendar, if available.")
@@ -434,8 +434,12 @@ def _web_problem(link: str) -> str | None:
     return link_problem(link) or (None if link.startswith("https://") else f"{link[:40]!r} isn't an https link")
 
 
-SINGLE_SOURCE = "Only your main calendar is read so far. An update may bring the others."
-"""Said of an adapter that lists no calendars, so that its main one stands for all; a page adds the button (k5azd)."""
+def single_source_note(adapter: str) -> str:
+    """Why only one calendar is read: the adapter lists none, so its main calendar stands for all of them (k5azd)."""
+    return (
+        f"The {adapter} calendar connector can't list your calendars, so only its main calendar is read. "
+        "A newer version may: hz system update"
+    )
 
 
 def week_window(now: datetime, offset: int = 0) -> Window:
@@ -506,7 +510,7 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
         adapter=adapter,
         excluded=used.excluded,
         warnings=warnings,
-        sources_note=None if sources is not None else SINGLE_SOURCE,
+        sources_note=None if sources is not None else single_source_note(adapter),
         web=read_web(calendar, [since.date() + timedelta(days=n) for n in range(7)]),
         has_working_locations=has_locations(calendar),
         events=sorted(

@@ -2,38 +2,9 @@
 // next press closes it. Closed over a resting pointer it stays closed until that pointer has left the line.
 import { type PointerEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { focusReturns } from "./paneFocus";
-import { useMedia } from "./useMedia";
 
 /** Closed a moment after the pointer leaves, so that it can cross the gap to the pane and its buttons. */
 const CLOSE_DELAY = 200;
-
-/** A finger on a small screen: the pane then carries its own Close, since nothing points away from it. */
-export const useFingerPane = () =>
-  useMedia("(pointer: coarse) and (max-width: 639px), (pointer: coarse) and (max-height: 480px)");
-
-/** How far a finger may wander and still have tapped. */
-const TAP_SLOP = 10;
-
-/** How long the frames stay deaf after a tap closed a pane: Chromium aims the tap's click only after the release. */
-const TAP_HOLD = 300;
-
-let lift: number | undefined;
-let holder: object | undefined;
-
-function holdFrames(by: object) {
-  window.clearTimeout(lift);
-  holder = by;
-  document.body.setAttribute("data-pane-closing", "");
-  lift = window.setTimeout(freeFrames, TAP_HOLD);
-}
-
-/** `by`: only if that pane's tap is the one they are held for. */
-function freeFrames(by?: object) {
-  if (by && by !== holder) return;
-  window.clearTimeout(lift);
-  holder = undefined;
-  document.body.removeAttribute("data-pane-closing");
-}
 
 export function usePreviewPane({
   shown = true,
@@ -70,49 +41,13 @@ export function usePreviewPane({
     setFocused(false);
     setPinned(false);
   }, [shown]);
-  const shut = useRef(close);
-  shut.current = close;
-  const self = useRef({});
-  useEffect(() => () => freeFrames(self.current), []);
   useEffect(() => {
     if (!pinned) return;
-    // A kept pane guards the frames itself, and those inside it take presses.
-    freeFrames();
-    const beside = (target: EventTarget | null) => !own.current.some((part) => part.current?.contains(target as Node));
     const outside = (event: MouseEvent) => {
-      if (beside(event.target)) setPinned(false);
-    };
-    // A finger's tap beside it closes it, whatever held the focus: a touch browser need not send a mouse's events, and
-    // the focus that went into the pane would keep it open. A scroll is cancelled by the browser and closes nothing.
-    let down: { id: number; x: number; y: number } | null = null;
-    const press = (event: globalThis.PointerEvent) => {
-      if (event.pointerType === "mouse" || !event.isPrimary) return;
-      // A dialog over the page, one the pane itself may have opened, is not "beside" it.
-      const dialog = (event.target as Element).closest?.('dialog, [role="dialog"], [role="alertdialog"]');
-      const over = dialog && !own.current.some((part) => part.current && dialog.contains(part.current));
-      down = beside(event.target) && !over ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
-    };
-    const release = (event: globalThis.PointerEvent) => {
-      if (!down || event.pointerId !== down.id) return;
-      if (Math.hypot(event.clientX - down.x, event.clientY - down.y) <= TAP_SLOP) {
-        holdFrames(self.current);
-        shut.current();
-      }
-      down = null;
-    };
-    const cancel = () => {
-      down = null;
+      if (!own.current.some((part) => part.current?.contains(event.target as Node))) setPinned(false);
     };
     window.addEventListener("mousedown", outside);
-    window.addEventListener("pointerdown", press, true);
-    window.addEventListener("pointerup", release, true);
-    window.addEventListener("pointercancel", cancel, true);
-    return () => {
-      window.removeEventListener("mousedown", outside);
-      window.removeEventListener("pointerdown", press, true);
-      window.removeEventListener("pointerup", release, true);
-      window.removeEventListener("pointercancel", cancel, true);
-    };
+    return () => window.removeEventListener("mousedown", outside);
   }, [pinned]);
 
   return {

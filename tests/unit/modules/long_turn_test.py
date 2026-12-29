@@ -16,7 +16,6 @@ from heinzel import CurrentUser, HeinzelError, Module
 from heinzel.modules.heinzel._autonomous_schedule import ScheduleBinding
 from heinzel.modules.heinzel._claude_subscription_model import CONTRACT_OPTIONS
 from heinzel.modules.heinzel._direct_tools import turn_toolbox, what_it_did
-from heinzel.modules.heinzel._long_turn import LongTurn, answer_text
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
@@ -268,31 +267,6 @@ def test_the_closing_answer_is_asked_for_in_the_language_of_the_persons_message(
     closing = next(part for part in desk.sent[-1][-1].parts if isinstance(part, UserPromptPart))
     assert "the language of this turn's message" in str(closing.content)
     assert "language of the conversation" not in str(closing.content)
-
-
-def test_an_answer_stopped_in_the_middle_of_its_words_still_names_what_is_there():
-    """Half a sentence said nothing of the files, and nobody knew that they were made."""
-    names = {"file:make": ["Files/s1.txt", "Files/s2.txt"], "note:write": ["n-1"]}
-    steps = [("file:make", "completed")] * 2 + [("note:write", "completed")]
-
-    def ends(written: str) -> str:
-        turn = LongTurn(None, "stopped", written=written)
-        return answer_text(turn, TurnPace(), TurnWork(), steps, names=names)
-
-    assert ends("Your files are") == (
-        "Your files are\n\nDone before it ended:\n\n- Made or changed a file: “Files/s1.txt”, “Files/s2.txt”"
-    )
-    assert ends("There is s1.txt and").endswith("\n\n- Made or changed a file: “Files/s2.txt”")
-    assert ends("s1.txt and s2.txt are") == "s1.txt and s2.txt are"
-    assert ends("There are “s1.txt”, Files/s2.txt.") == "There are “s1.txt”, Files/s2.txt."
-    for other in ("my-s1.txt", "s1.txt.zip", "s1.txt-old"):
-        assert ends(f"s2.txt and {other} are").endswith("\n\n- Made or changed a file: “Files/s1.txt”")
-    names = {"file:make": ["Files/s1.txt", "Files/my s1.txt"]}
-    assert ends("my s1.txt is").endswith("\n\n- Made or changed a file: “Files/s1.txt”")
-    names = {"file:make": ["A/x.txt", "B/x.txt", "_y.txt"]}
-    for said in ("A/x.txt and B/x.txt and _y.txt are", "_x.txt_ and ___y.txt__ are", "**x.txt**, __x.txt__, _y.txt"):
-        assert ends(said) == said
-    assert ends("_x.txt and y.txt are").count("x.txt”") == 2
 
 
 def test_hz_writes_the_closing_answer_when_the_model_gives_no_valid_one(desk):

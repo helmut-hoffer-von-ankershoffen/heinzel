@@ -10,8 +10,6 @@ export const notify = {
   "audio.visualizerHelpMicrophone": "Nothing is recorded or uploaded. The microphone hears the room.",
   "audio.visualizerHelpSystem":
     "Nothing is recorded or uploaded. Heinzel listens to system audio after you allow it; the Mac app remembers your choice.",
-  "audio.visualizerHelpLevels":
-    "This hz is reached over the network. It gets only how loud your Mac plays and a coarse picture of low and high tones, no sound. It ends when you minimise or hide the window or lock the screen. The Mac app asks once for this workspace; take it back in its Connection Help.",
   "audio.visualizerHelpShared": "Nothing is recorded or uploaded. Sharing a tab shows your browser's sharing bar.",
   "audio.visualizerHelpOwn": "Nothing is recorded or uploaded. This browser shows Heinzel's own sound only.",
   "sound.title": "Sound",
@@ -159,7 +157,7 @@ export const notify = {
   "notify.state.unsupported": "This browser can't show them. Read them inside this app.",
   "notify.state.install": IOS_INSTALL,
   "notify.sound.toggle": "Play a sound for new notifications",
-  "notify.sound.help": "If off, only what you asked for with a sound makes one.",
+  "notify.sound.help": "A short ding while this app is open, apart from your music.",
   "notify.sound.gesture": "Audio couldn't start. Click or tap the page, then try again.",
   "notify.sound.unsupported": "This browser doesn't support notification sounds.",
   "push.title": "Also on your devices",

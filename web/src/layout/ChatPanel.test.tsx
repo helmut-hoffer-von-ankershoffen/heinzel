@@ -1,17 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { keys } from "@/api/keys";
+import { afterEach, describe, expect, it } from "vitest";
 import { parseEvents } from "@/api/stream";
-import { takeNews } from "@/heinzel/news";
 import { base, empty } from "@/test/chat";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
-afterEach(() => {
-  sessionStorage.clear();
-  vi.unstubAllGlobals();
-});
+afterEach(() => sessionStorage.clear());
 
 describe("ChatPanel", () => {
   it("clears the prior agent links when creating another Heinzel from the switcher", async () => {
@@ -114,7 +109,7 @@ describe("ChatPanel", () => {
     const press = new MutationObserver(() => {
       for (const button of document.querySelectorAll<HTMLButtonElement>("button")) {
         const name = button.getAttribute("aria-label") ?? button.textContent ?? "";
-        const next = pressed.size ? /^Make it large$/ : /^Look inside$/;
+        const next = pressed.size ? /^All about / : /^Look inside$/;
         if (pressed.size < 2 && next.test(name)) {
           pressed.add(name);
           button.click();
@@ -128,50 +123,7 @@ describe("ChatPanel", () => {
     expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(helmi);
   });
 
-  it("leaves somebody on the page who went back to it before hz had confirmed the new Heinzel", async () => {
-    vi.stubGlobal("innerWidth", 390);
-    const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
-    let confirm = () => {};
-    const confirmed = new Promise<void>((resolve) => {
-      confirm = resolve;
-    });
-    let created = false;
-    mockApi({
-      ...base,
-      "/api/heinzel/new-chat": () => {
-        created = true;
-        return { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] };
-      },
-      "/api/heinzel/sessions": () => ({
-        sessions: created ? [{ session_id: helmi, name: "Helmi", state: "awake", last_seq: 0 }] : [],
-      }),
-      "/api/heinzel/session": { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] },
-      "/api/heinzel/set-role": async () => {
-        await confirmed;
-        return { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] };
-      },
-    });
-    const user = userEvent.setup();
-    const { router, client } = renderAt("/doctor");
-    await user.click(await screen.findByRole("tab", { name: "Chat" }));
-    await user.click(await screen.findByRole("button", { name: "Choose a name and a look first" }));
-    await user.type(screen.getByLabelText("What is it there for?"), "The garden");
-    await user.click(screen.getByRole("button", { name: "Start" }));
-    await waitFor(() => expect(created).toBe(true));
-    // hz tells every window of the new one, before the press on Start has all its answers.
-    await act(() => client.invalidateQueries({ queryKey: keys.heinzel.sessions }));
-    await screen.findByLabelText("Message Helmi");
-    await user.click(screen.getByRole("button", { name: "Back to the page" }));
-    await act(() => router.navigate("/doctor?inside=done", { replace: true }));
-    expect(new URLSearchParams(router.state.location.search).has("chat"), "not confirmed yet").toBe(false);
-    await act(async () => confirm());
-    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(helmi));
-    expect(new URLSearchParams(router.state.location.search).get("inside")).toBe("done");
-    expect(screen.queryByRole("button", { name: "Back to the page" })).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Page" })).toHaveAttribute("aria-selected", "true");
-  });
-
-  it("opens the Heinzel that is open large, not the one talked to before", async () => {
+  it("opens the Heinzel whose page is open, not the one talked to before", async () => {
     const karl = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
     const lotte = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW";
     const names: Record<string, string> = { [karl]: "Karl", [lotte]: "Lotte" };
@@ -190,48 +142,10 @@ describe("ChatPanel", () => {
     expect(await screen.findByLabelText("Message Lotte")).toBeInTheDocument();
     expect(screen.queryByLabelText("Message Karl")).toBeNull();
     first.unmount();
-    // The chat and the large view beside it are about the same one, whatever chat a link names.
-    const { router } = renderAt(`/heinzel/${lotte}?chat=${karl}`);
-    expect(await screen.findByLabelText("Message Lotte")).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(`/heinzel/${lotte}`);
-    expect(screen.queryByLabelText("Message Karl")).toBeNull();
+    // Somebody chosen on purpose stays, also beside another one's page.
+    renderAt(`/heinzel/${lotte}?chat=${karl}`);
+    expect(await screen.findByLabelText("Message Karl")).toBeInTheDocument();
     localStorage.clear();
-  });
-
-  it("keeps the chat of a deleted Heinzel until what came of it is read, though the list has it no more", async () => {
-    const desk = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
-    const keeper = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW";
-    const names: Record<string, string> = { [desk]: "Desk", [keeper]: "Keeper" };
-    const state = (id: string) => (id === desk ? "retired" : "awake");
-    mockApi({
-      ...base,
-      "/api/heinzel/session": (request: Request) => {
-        const id = new URL(request.url).searchParams.get("session_id") ?? "";
-        return { session_id: id, heinzel_id: id, name: names[id], state: state(id), messages: [] };
-      },
-      "/api/heinzel/sessions": {
-        sessions: [desk, keeper].map((id) => ({ session_id: id, name: names[id], state: state(id) })),
-      },
-      "/api/heinzel/deletion-preview": { jobs: [], files: 0 },
-      "/api/heinzel/delete-for-good": {
-        session_id: desk,
-        unclear_chats: [{ name: "0123456789abcdef", changed: "2026-11-14T09:00:00Z" }],
-      },
-    });
-    const user = userEvent.setup();
-    const { client } = renderAt(`/heinzel/${desk}`);
-    await user.click(await screen.findByRole("button", { name: "Delete Desk for good…" }));
-    const sure = await screen.findByRole("button", { name: "Delete for good" });
-    await waitFor(() => expect(sure).toBeEnabled());
-    await user.click(sure);
-    await screen.findByRole("alertdialog", { name: "Desk is deleted" });
-    act(() => takeNews(client, { number: 1001, all: false, heinzels: [], gone: [desk], shared: [] }, 1000));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    const after = within(screen.getByRole("alertdialog", { name: "Desk is deleted" }));
-    expect(after.getByRole("button", { name: "Delete that chat, too" })).toBeEnabled();
-    await user.click(after.getByRole("button", { name: "Close" }));
-    const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    expect(await panel.findByRole("button", { name: /^Keeper.*\. Switch Heinzel$/ })).toBeInTheDocument();
   });
 
   it("keeps the open chat and what is typed in it when a refresh of the list fails", async () => {

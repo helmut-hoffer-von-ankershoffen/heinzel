@@ -1,7 +1,6 @@
 // A dropdown that stays usable in the visible phone viewport, including inside scrolling dialogs and panels. With
 // `onClose` it takes the focus, Escape closes it and the focus goes back to its anchor (lib/paneFocus.ts).
-// With `outsideCloses` a press outside it closes it too.
-import { type ComponentPropsWithoutRef, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentPropsWithoutRef, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
@@ -15,11 +14,6 @@ type Props = Omit<ComponentPropsWithoutRef<"div">, "style"> & {
   align?: "start";
   /** Closes it. Without it the list belongs to a field, which keeps the focus and the keys. */
   onClose?: () => void;
-  /**
-   * A press outside it and its anchor calls `onClose`, and still does what it lands on. The anchor toggles by itself.
-   * Not for a menu with a second one beside it, nor where a preview or a field decides.
-   */
-  outsideCloses?: boolean;
   /** Where the focus goes as it opens: the pane, its first control, or none while it is only a preview. */
   into?: "first" | "pane" | "none";
   contentRef?: RefObject<HTMLDivElement | null>;
@@ -30,7 +24,6 @@ export function AnchoredPopover({
   side = "below",
   align,
   onClose,
-  outsideCloses = false,
   into,
   contentRef,
   className,
@@ -87,18 +80,6 @@ export function AnchoredPopover({
     onClose: () => onClose?.(),
     into,
   });
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    if (!outsideCloses) return;
-    const press = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!pane.current?.contains(target) && !anchor.current?.contains(target)) close.current?.();
-    };
-    // On the way down, so that nothing on the page can keep the press from here.
-    window.addEventListener("pointerdown", press, true);
-    return () => window.removeEventListener("pointerdown", press, true);
-  }, [outsideCloses, anchor]);
   return (
     <div
       {...props}

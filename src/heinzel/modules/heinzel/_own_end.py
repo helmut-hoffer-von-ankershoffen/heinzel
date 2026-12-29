@@ -16,7 +16,6 @@ __lazy_modules__ = [
 
 import re
 from datetime import datetime
-from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
@@ -74,7 +73,7 @@ def named_end(crud: "SessionCrud", session: str, said: str) -> str | None:
     """
     if not (words := _plain(said)):
         return None
-    if not any(words in _plain(each) for each in typed_here(crud, session, anywhere=True)[:_RECENT]):
+    if not any(words in _plain(each) for each in typed_here(crud, session)[:_RECENT]):
         msg = (
             "Not kept: ends_when is only for the end your person named, in the very words they typed in this chat. "
             "Repeat those, or leave ends_when out: then it goes on until they stop it"
@@ -170,7 +169,7 @@ class Endings:
 
     def _line(self, entry: OwnEntry, now: datetime) -> str:
         language = language_of(called(self._crud, self._session))
-        what = f"{in_plain_words(entry.what)}, {when_of(entry.when, now, partial(times, language), language)}"
+        what = f"{in_plain_words(entry.what)}, {times(language, when_of(entry.when, now))}"
         line = say(language, "This has ended and does not come again: {what}.", what=what)
         if not entry.ends_when:
             return line

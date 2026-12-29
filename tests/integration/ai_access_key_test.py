@@ -9,9 +9,8 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
-from heinzel import CredentialLet, Credentials, HeinzelError, ModelOffer, Module
+from heinzel import CredentialLet, Credentials, ModelOffer, Module
 from heinzel.heads import api
-from heinzel.modules.ai import access
 from heinzel.testing import MemoryBackend
 
 pytestmark = pytest.mark.integration
@@ -193,47 +192,3 @@ def test_a_plugin_that_fails_or_takes_no_key_answers_without_the_key(plugin_web,
         assert answer.status_code >= 400
         assert SECRET not in answer.text
     assert SECRET not in "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
-
-
-def place_of(kernel, option: str) -> dict[str, object]:
-    return kernel.call(access.key_place, option=option).model_dump()
-
-
-def test_the_mac_app_learns_where_a_plugins_key_is_kept_and_nothing_of_the_key(make_kernel, plugin_web):
-    kernel = make_kernel(builtins=True, keyed=keyed)
-    backend = MemoryBackend()
-    kernel.bind(Credentials, Credentials(backend, [(r.qualname, let) for r, let in kernel.lets(CredentialLet)]))
-    backend.set("keyed", "api-key", SECRET)
-    told = place_of(kernel, "keyed-models")
-    assert told == {
-        "option": "keyed-models",
-        "title": "Keyed models",
-        "service": "keyed",
-        "name": "api-key",
-        "keychain": False,
-    }
-    with pytest.raises(HeinzelError):
-        place_of(kernel, "nobody")
-    client, _backend = plugin_web(keyed)
-    assert client.get("/ai/access/key-place", headers=HEADERS, params={"option": "keyed-models"}).status_code == 404
-
-
-def test_only_the_usual_entries_of_the_os_keychain_are_for_the_mac_app(make_kernel, monkeypatch):
-    kernel = make_kernel(builtins=True, keyed=keyed)
-    backend = MemoryBackend()
-    monkeypatch.setattr(backend, "os_keychain", True, raising=False)
-    kernel.bind(Credentials, Credentials(backend, [(r.qualname, let) for r, let in kernel.lets(CredentialLet)]))
-    monkeypatch.delenv("HZ_KEYCHAIN_NAME", raising=False)
-    assert place_of(kernel, "keyed-models")["keychain"] is True
-    monkeypatch.setenv("HZ_KEYCHAIN_NAME", "heinzel-try-out")  # its entries begin with that, not with heinzel/
-    assert place_of(kernel, "keyed-models")["keychain"] is False
-
-
-def test_a_module_with_a_second_credential_names_neither(make_kernel):
-    two = Module("two", "A made-up plugin with a key and another secret.")
-    two.credential("api-key", purpose="The made-up key.", required=False)
-    two.credential("other", purpose="Something else.", required=False)
-    two.provides("ai-models", modes={"read"}, hosts=["ai.example.invalid"], name="two-models")(KeyedModels)
-    kernel = make_kernel(builtins=True, two=two)
-    with pytest.raises(HeinzelError, match="together with others"):
-        place_of(kernel, "two-models")

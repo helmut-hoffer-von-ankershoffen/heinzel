@@ -13,7 +13,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._context_meter",
     "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._reply_shown",
-    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._steer",
     "heinzel.modules.heinzel._summed_ahead",
@@ -38,7 +37,6 @@ from heinzel.modules.heinzel._context_meter import ContextMeter
 from heinzel.modules.heinzel._engine import EngineResult, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._never_answered import answerable
 from heinzel.modules.heinzel._reply_shown import ReplyShown
-from heinzel.modules.heinzel._rewind import known_by
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._steer import Steer
 from heinzel.modules.heinzel._summed_ahead import AGAIN_AFTER, AHEAD, prepared
@@ -47,8 +45,6 @@ from heinzel.modules.heinzel._turn_history import SUMMARY, Summary, Told, charac
 from heinzel.modules.heinzel._turn_stop import TurnWork
 
 if TYPE_CHECKING:
-    from pydantic import JsonValue
-
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 LONGEST = 6000
@@ -141,11 +137,7 @@ async def sum_up(  # noqa: PLR0913 - the turn's own inputs
             writer.append(SUMMARY, key=f"summary-{deps.turn_id}", turn=deps.turn_id, data={"failed": True})
             return SummedUp(told, spent, tokens)
         body = immutable_body(writer, "conversation-summary", summary.body(), control=True)
-        kept: dict[str, JsonValue] = {
-            **body.model_dump(mode="json"),
-            **({AHEAD: True} if ahead else {}),
-            **known_by(events),
-        }
+        kept = {**body.model_dump(mode="json"), **({AHEAD: True} if ahead else {})}
         writer.append(SUMMARY, key=f"summary-{deps.turn_id}", turn=deps.turn_id, data=kept)
     return SummedUp(newest_that_fit(crud, deps.session_id, events, earlier, room, summary), spent, tokens)
 

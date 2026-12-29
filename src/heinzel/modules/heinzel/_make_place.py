@@ -109,35 +109,6 @@ class Places:
         """What this turn has made, by its place."""
         self._lock = threading.Lock()
 
-    def looks_into(self) -> list[tuple[str, GivenFolder]]:
-        """The folders this turn may look into, each as it can name it, and `Files` last."""
-        given, here = folders_of(self._crud, self._session), {each.path for each in self._things.here.values()}
-        found = [
-            (_called(each, given), GivenFolder(str(each.path)))
-            for each in given
-            if not each.why and (self._things.hears_all or str(each.path) in here)
-        ]
-        return [*found, *([(FILES, SharedFolder(self._hands.files()))] if self._things.hears_all else [])]
-
-    def folder(self, said: str) -> tuple[str, str, GivenFolder]:
-        """The folder these words name, to look into: the given one it is in, empty for `Files`, and the way in it.
-
-        Raises:
-            HeinzelError: If it was not given, or this turn goes without it.
-        """
-        top, below = self._folder(said)
-        if ".." in below.split("/"):
-            msg = "Your person has not given you this folder"
-            raise HeinzelError(msg)
-        if not self._things.hears_all and top not in {each.path for each in self._things.here.values()}:
-            msg = "You go without your earlier answers here, so name a folder that came with this message"
-            raise HeinzelError(msg)
-        return top, below, GivenFolder(top) if top else SharedFolder(self._hands.files())
-
-    def record(self, folder: str) -> "SpaceRecord":
-        """What hz knows of the files in a given folder, or in `Files`."""
-        return self._record(folder)
-
     def to_change(self) -> list[str]:
         """The folders of its person in which it may change something, as it can name them."""
         given = folders_of(self._crud, self._session)
@@ -424,4 +395,4 @@ def name_for(said: str, ending: str = "") -> str:
     return f"{stem.strip()}.{own}" if own else stem.strip()
 
 
-__all__ = ["SHARED", "Places", "Saved", "Source", "name_for"]
+__all__ = ["Places", "Saved", "Source", "name_for"]

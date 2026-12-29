@@ -61,7 +61,7 @@ WRITES = Writes(mail=True, calendar=True, notify=True)
 
 @pytest.fixture
 def desk(monkeypatch, failing) -> Desk:
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", service.FEATURE)
     monkeypatch.setattr(service, "clock", lambda: NOW)
     monkeypatch.setattr(_attention_done, "SAVE_FOR", 0.05)
     return Desk(failing)

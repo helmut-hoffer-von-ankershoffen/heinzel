@@ -3,12 +3,9 @@
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 from heinzel.testing import scaled
 
-OFFLINE = Path(__file__).parent / "fixtures/github_offline"
-"""Keeps these processes from asking api.github.com: `hz system channel` used up to five of the 60 questions an hour."""
 PLUGIN = """
 import importlib
 from pathlib import Path
@@ -35,7 +32,7 @@ class Site:
             **{key: value for key, value in os.environ.items() if not key.startswith(("HZ_", "HEINZEL_"))},
             **{f"HZ_{name}_DIR": str(root / name.lower()) for name in ("CONFIG", "DATA", "STATE", "CACHE", "LOG")},
             "HOME": str(self.home),
-            "PYTHONPATH": f"{self.site}{os.pathsep}{OFFLINE}",
+            "PYTHONPATH": str(self.site),
             "HZ_UPDATE_CHECK": "false",
         }
 

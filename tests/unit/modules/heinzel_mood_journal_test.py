@@ -338,19 +338,18 @@ def asked(day: Day, request: str, entries: list[dict[str, Any]]) -> tuple[list[s
 def test_an_answer_hears_its_mood_with_the_message_and_it_stays_there(day):
     """What went out with a question is in every later turn as it was, so the AI's cache holds the talk (ADR 0203)."""
     day.ran()
-    (*before, look, mood, language), behind = asked(day, "one", [{"role": "user", "text": "Hello"}])
+    (*before, mood, language), behind = asked(day, "one", [{"role": "user", "text": "Hello"}])
     assert language.startswith("Write your answer in the language")
     assert before == ["first", "Hello", "How are you?"]
-    assert "] How you look: " in look
     assert re.match(r"\[\w{3} [\d-]{10} \d\d:\d\d\] How you are: ", mood)  # an old line is never taken for the present
     assert behind == ["a note"]
     with day.helga.user.local("cli"):
         events = day.crud.repository.control_read(day.session).events
         kept = kept_beside(day.crud, day.session, events, "message-one")
-    assert kept == {"beside": [look, mood, language]}
+    assert kept == {"beside": [mood, language]}
     earlier = {"role": "user", "text": "How are you?", **kept}
-    said = ["first", "How are you?", look, mood, language, "How are you?"]
-    assert asked(day, "two", [earlier])[0] == [*said, language]  # nothing is new of its look or its mood
+    said = ["first", "How are you?", mood, language, "How are you?"]
+    assert asked(day, "two", [earlier])[0] == [*said, language]  # nothing is new of its mood
     day.ran("failed", problem="No answer came.")
     *same, new, last = asked(day, "three", [earlier])[0]
     assert (same, last) == (said, language)
@@ -359,9 +358,8 @@ def test_an_answer_hears_its_mood_with_the_message_and_it_stays_there(day):
 
 
 def test_one_to_whom_nothing_has_happened_hears_nothing_of_its_mood(day):
-    (*said, look, language), behind = asked(day, "one", [])
+    (*said, language), behind = asked(day, "one", [])
     assert (said, behind) == (["first", "How are you?"], ["a note"])
-    assert "How you are: " not in look
     assert language.startswith("Write your answer in the language")
 
 

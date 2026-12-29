@@ -5,7 +5,6 @@ The verifier is a trusted host boundary, not an assertion from the CLI, model, u
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._claude_beside",
     "heinzel.modules.heinzel._claude_pieces",
     "heinzel.modules.heinzel._cut_off",
     "heinzel.modules.heinzel._subscription_slots",
@@ -78,7 +77,6 @@ from heinzel.kernel._claude_code import (
     valid_version,
 )
 from heinzel.kernel._logging import log_event
-from heinzel.modules.heinzel._claude_beside import beside, is_sentence, written_out
 from heinzel.modules.heinzel._claude_pieces import (
     MAX_PIECES,
     PIECES_ENVIRONMENT,
@@ -108,6 +106,8 @@ _MAX_RESPONSE = 128 * 1024
 _MAX_REQUESTS = 100
 _TOOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 """What the name of a tool looks like, here or behind `use_tool`; anything else is no answer in the agreed form."""
+_FENCE = "```"
+_OBJECT = re.compile(r'\{\s*"')
 _MAX_SECONDS = 7200
 __all__ = [
     "COMMAND_FLAGS",
@@ -388,28 +388,27 @@ def _usage(use: ClaudeUse | None) -> RequestUsage:
     )
 
 
-def _actions(wires: list[Any], names: list[str], outputs: list[ToolDefinition]) -> list[TextPart | ToolCallPart]:
+def _actions(wires: list[Any], names: list[str], outputs: list[ToolDefinition]) -> list[ToolCallPart]:
     """Every action among several answers to one request, as an API's model may ask for several at once.
 
     An output among them waits: it was written before the actions had a result, and the next request asks for it. A
-    sentence beside an action goes in front of it, as an API's model writes it; one that is JSON is none.
+    sentence beside an action is for nobody, as when it comes alone.
 
     Raises:
         SubscriptionDeniedError: If one names no tool at all.
     """
     delivered = {tool.name for tool in outputs}
-    found, calls = list[TextPart | ToolCallPart](), list[tuple[str, object]]()
+    found: list[ToolCallPart] = []
     for wire in wires:
         if (
             wire.kind == "tool"
             and wire.name is not None
             and wire.name not in delivered
-            and (wire.arguments or not wire.text or is_sentence(wire.text))
+            and (wire.arguments or not wire.text)
         ):
             call = _called(wire.name, wire.arguments or {}, [name for name in names if name not in delivered])
-            if (call.tool_name, call.args) not in calls:
-                calls.append((call.tool_name, call.args))
-                found += [*beside(wire.text), call]
+            if all((call.tool_name, call.args) != (other.tool_name, other.args) for other in found):
+                found.append(call)
     return found
 
 
@@ -433,6 +432,24 @@ def _main(outputs: list[ToolDefinition]) -> str | None:
     return needed[0] if len(needed) == 1 and _letters(fields.get(needed[0])) else None
 
 
+def _written_out(text: str) -> dict[str, Any] | None:
+    """The JSON object `text` is, also in a code fence; empty for one that is broken, None when it is anything else.
+
+    An object with words behind it is an example in an answer.
+    """
+    bare = text.strip()
+    opening, _, inside = bare.partition("\n")
+    if opening.rstrip() in {_FENCE, f"{_FENCE}json"} and inside.endswith(_FENCE):
+        bare = inside.removesuffix(_FENCE).strip()
+    if _OBJECT.match(bare) is None:
+        return None
+    try:
+        found, end = json.JSONDecoder().raw_decode(bare)
+    except ValueError:
+        return {}
+    return cast("dict[str, Any]", found) if end == len(bare) else None
+
+
 def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
     """An answer in words where the turn wants its output tool: the same as naming that tool with these words.
 
@@ -442,7 +459,7 @@ def _said(text: str, outputs: list[ToolDefinition]) -> TextPart | ToolCallPart:
     broken or has a sentence in it is not what a person reads, and the model is asked once more. In a code fence, or
     with nothing but values, it may be what they wanted.
     """
-    whole = written_out(text) if len(outputs) == 1 else None
+    whole = _written_out(text) if len(outputs) == 1 else None
     if whole is not None:
         schema = outputs[0].parameters_json_schema
         fits = {name: value for name, value in whole.items() if name in schema.get("properties", {})}
@@ -741,12 +758,10 @@ class ClaudeSubscriptionModel(Model):
             # The smallest model says `text` when it fills in the output, for its answer is a text.
             delivers = wire.kind == "tool" or name in {tool.name for tool in outputs}
             arguments, text = _filled(name, wire.arguments, wire.text, outputs)
-            acts = delivers and name not in {tool.name for tool in outputs}
-            if delivers and name is not None and (arguments or text is None or (acts and is_sentence(text))):
+            if delivers and name is not None and (arguments or text is None):
                 # Without arguments it is the call with none, as from a form that came back empty: the tool or the
-                # engine says what is missing, and the model is asked again. A sentence beside an action goes along;
-                # one beside the output is no use.
-                parts = [*(beside(text) if acts else []), _called(name, arguments or {}, names)]
+                # engine says what is missing, and the model is asked again. A sentence beside one is no use.
+                parts = [_called(name, arguments or {}, names)]
             elif text and not arguments and _in_words(wire.kind, wire.name, outputs):
                 parts = [TextPart(text) if asked.allow_text_output else _said(text, outputs)]
             elif wire.kind == "text" and text is None and not arguments:

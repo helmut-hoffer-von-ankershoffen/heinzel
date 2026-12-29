@@ -57,10 +57,6 @@ Only the latest release receives security fixes while the project is on 0.x; upd
   in CI. `hz system config set hz.update_check false` or `HZ_UPDATE_CHECK=false` turns it off
   ([ADR 0031](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0031-update-check.md)).
   Every other request, and what each host learns, is in the [privacy notice](https://heinzel.team/privacy/).
-- **A town hz doesn't know is asked online**, from Photon, a free service of komoot with the map of OpenStreetMap: the
-  name you typed, or, once you let hz know where you are, the place to about a kilometre, when its own list of towns has
-  none there. `hz system config set system.place.ask_online false` turns it off
-  ([ADR 0251](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0251-two-places-and-two-clocks-the-persons-and-the-workspaces.md)).
 - **The running web app installs updates by itself** unless you turn that off with
   `hz system config set hz.auto_update false`. It warns for 30 seconds first, and on Stable it waits 6 hours after a
   release of hz (24 for a plugin), so a broken or hijacked release can be withdrawn before it arrives.

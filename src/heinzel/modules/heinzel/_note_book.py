@@ -8,56 +8,45 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._news_parts",
-    "heinzel.modules.heinzel._note_change",
-    "heinzel.modules.heinzel._note_fit",
     "heinzel.modules.heinzel._note_folder",
-    "heinzel.modules.heinzel._note_lock",
-    "heinzel.modules.heinzel._note_names",
     "heinzel.modules.heinzel._note_text",
-    "heinzel.modules.heinzel._note_versions",
-    "heinzel.modules.heinzel._okf_lists",
-    "heinzel.modules.heinzel._shared_lists",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._this_workspace",
-    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
 import fcntl
 import os
+import re
 import secrets
-from collections.abc import Callable, Collection, Generator, Iterable, Sequence
+import time
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from importlib import import_module
 from typing import TYPE_CHECKING, Any, Final
 
-from heinzel import CurrentUser, HeinzelError
-from heinzel.modules.heinzel._news_parts import tell_pages
-from heinzel.modules.heinzel._note_change import Change, new_id, with_changes, with_more, with_source
-from heinzel.modules.heinzel._note_fit import fit
-from heinzel.modules.heinzel._note_folder import ENDING, TRASH, NoteFolder, free_name, is_kept_name
-from heinzel.modules.heinzel._note_head import Head, as_file, by_hand, print_of, taken_off, with_checks, without_check
-from heinzel.modules.heinzel._note_index import PERSON, Indexed, Look, NoteIndex
-from heinzel.modules.heinzel._note_lock import ChangedMeanwhileError, ThereAlreadyError, alone
-from heinzel.modules.heinzel._note_models import Did, NoteBy, NoteMark, Whose, Written
-from heinzel.modules.heinzel._note_names import number_them, title_again
+from pydantic import JsonValue
+
+from heinzel import CurrentUser, HeinzelError, clean_text
+from heinzel.modules.heinzel._note_folder import ENDING, TRASH, NoteFolder
+from heinzel.modules.heinzel._note_head import Head, as_file, by_hand, print_of, taken_off
+from heinzel.modules.heinzel._note_index import Indexed, Look, NoteIndex
+from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TEXT, Did, NoteBy, NoteMark, Whose, Written
 from heinzel.modules.heinzel._note_text import (
+    Link,
     key_of,
     links_in,
     news_in,
     title_of,
     with_new_title,
+    with_ways,
 )
-from heinzel.modules.heinzel._note_versions import Kept, Versions, not_taken_back, since_when
-from heinzel.modules.heinzel._okf_lists import MOST_LISTED, take_lists_back, write_lists
-from heinzel.modules.heinzel._shared_lists import lists_wanted
+from heinzel.modules.heinzel._note_versions import Kept, Versions
 from heinzel.modules.heinzel._shared_space import NOTES, shared_folder
 from heinzel.modules.heinzel._this_workspace import workspace_name
-from heinzel.modules.heinzel._two_places import theirs
 from heinzel.services.core._private_control import private_directory
+from heinzel.spec._unseen import without_unseen
 
 if TYPE_CHECKING:
     from heinzel import Kernel
@@ -69,7 +58,39 @@ IN_TRASH: Final = timedelta(days=30)
 """So long a deleted note can be brought back."""
 _WAIT: Final = 15.0
 _ALIASES: Final = 5
+_SOURCES: Final = 10
+_ADDRESS: Final = 500
+_ALPHABET: Final = "0123456789abcdefghijklmnopqrstuvwxyz"
+_POINT: Final = re.compile(r"\s*(?:[-*+]|\d{1,9}[.)])\s")
 _MARK_OF_TEXT: Final = "x-heinzel-text: "
+
+
+type Retag = Callable[[list[str]], list[str]]
+"""How the tags of a note become other ones."""
+
+
+class ThereAlreadyError(HeinzelError):
+    """A note with this title is there, so the writer goes on with that one."""
+
+    def __init__(self, note: Indexed) -> None:
+        super().__init__(f"There is a note “{note.title}” already")
+        self.note = note
+
+
+class ChangedMeanwhileError(HeinzelError):
+    """The text is another one than its writer had before them."""
+
+    def __init__(self, note: Indexed) -> None:
+        super().__init__(f"Somebody changed “{note.title}” in the meantime, so nothing was written over")
+        self.note = note
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+    """A place in a text, and what shall stand there."""
+
+    replace: str
+    by: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,12 +105,6 @@ class Open:
     def version(self) -> str:
         """The text in a few letters."""
         return print_of(self.text)
-
-    @property
-    def count(self) -> int:
-        """How often the profile of the person was written, on any of their Macs; by hand is once more."""
-        said = self.head.facts.get("count")
-        return (said if isinstance(said, int) and said > 0 else 0) + by_hand(self.head, self.text)
 
 
 def between(kernel: "Kernel") -> Any:  # noqa: ANN401 - the service of ADR 0219, which this branch does not have yet
@@ -106,6 +121,19 @@ def _trusts(kernel: "Kernel") -> Callable[[str], bool]:
         return lambda _: False
     trusts: Callable[[str], bool] = there.of_the_crew
     return trusts
+
+
+def _with_more(text: str, add: str) -> str:
+    """The text with something at its end; one more point of a list stands right below the others."""
+    text, add = text.rstrip(), add.strip()
+    if not text or not add:
+        return text or add
+    in_a_list = _POINT.match(text.rpartition("\n")[2]) and _POINT.match(add)
+    return f"{text}\n{add}" if in_a_list else f"{text}\n\n{add}"
+
+
+def _new_id() -> str:
+    return "n-" + "".join(secrets.choice(_ALPHABET) for _ in range(10))
 
 
 class NoteBook:
@@ -125,11 +153,6 @@ class NoteBook:
         self.folder = NoteFolder(root, workspace_name(settings.state_dir))
         self.index = NoteIndex(self.folder, self.own / "index.sqlite", _trusts(kernel))
         self.versions = Versions(self.own / "versions")
-        self._writes = False
-        self._same = False
-        """Whether whoever writes found that all of it stands there already, so that nobody is told."""
-        self._pages = set[str]()
-        """The Heinzels whose pages say something else now, for the news about them."""
 
     @contextlib.contextmanager
     def writing(self) -> Generator[None]:
@@ -142,52 +165,24 @@ class NoteBook:
             HeinzelError: If somebody else writes for too long.
         """
         private_directory(self.own)
-        before, wrote = self.folder.changes, False
-        self._same, self._pages = False, set[str]()
+        before = self.folder.changes
+        descriptor = os.open(self.own / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
-            with alone(self.own, _WAIT):
-                self._writes = True
+            until = time.monotonic() + _WAIT
+            while True:
                 try:
-                    yield
-                    wrote = not self._same
-                finally:
-                    self._writes = False
-                    if self.folder.changes != before:
-                        self._list()
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() > until:
+                        msg = "Somebody else is writing notes right now; try again"
+                        raise HeinzelError(msg) from None
+                    time.sleep(0.02)
+            yield
         finally:
-            if wrote or self.folder.changes != before:
-                tell_pages(self.kernel.resolve(CurrentUser).directory.parent, self._pages)
+            os.close(descriptor)
             if self.folder.changes != before:
                 self._nudge()
-
-    def _list(self) -> None:
-        """Bring the lists beside the notes up to date; that it can't be done never costs a note."""
-        with contextlib.suppress(HeinzelError, OSError):
-            self.index.moved = False
-            if not lists_wanted():
-                take_lists_back(self.folder)
-                return
-            with self.index.looking() as look:
-                notes, kept = look.newest(MOST_LISTED)
-            self.index.moved = False
-            write_lists(self.folder, notes, kept)
-
-    def _by_the_way(self, do: Callable[[], None]) -> None:
-        """Do this for a look that found files somebody else changed; whoever writes now does it instead."""
-        if self._writes:
-            do()
-            return
-        with contextlib.suppress(OSError):
-            descriptor = os.open(self.own / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                do()
-            finally:
-                os.close(descriptor)
-
-    def tells_of(self, heinzel: str) -> None:
-        """Whoever writes changed the page of this one, too; "" is no page."""
-        self._pages |= {heinzel} - {""}
 
     def _nudge(self) -> None:
         """Have what changed go to the other workspaces now; that it can't never costs a note (ADR 0246)."""
@@ -197,24 +192,9 @@ class NoteBook:
 
     # Read -------------------------------------------------------------------------------------------------------------
 
-    @contextlib.contextmanager
-    def looking(self) -> Generator[Look]:
-        """The notes as they are now, to search in and to walk along.
-
-        Yields:
-            What can be asked.
-        """
-        for first in (True, False):
-            with self.index.looking() as look:
-                if first and (called := look.called_as_lists()):
-                    before = self.folder.changes
-                    self._by_the_way(partial(number_them, self, called))
-                    if self.folder.changes != before:
-                        continue  # they are found under their new names
-                yield look
-            break
-        if self.index.moved and not self._writes:
-            self._by_the_way(self._list)
+    def looking(self) -> contextlib.AbstractContextManager[Look]:
+        """The notes as they are now, to search in and to walk along."""
+        return self.index.looking()
 
     def open(self, look: Look, note: str) -> Open:
         """A note with its text, by its id or its title.
@@ -227,7 +207,7 @@ class NoteBook:
             gone = self.deleted(note)
             when = ""
             if gone is not None and gone.head.away is not None:
-                at, by = theirs(gone.head.away), gone.head.away_by or "your person"
+                at, by = gone.head.away.astimezone(), gone.head.away_by or "your person"
                 when = f" any more: {by} deleted it on {at:%d %B %Y at %H:%M}. It is in the trash and can come back"
             elif gone is not None:
                 when = " any more: it lies in the trash and can come back"
@@ -251,9 +231,9 @@ class NoteBook:
             ThereAlreadyError: If there is one with this title here.
             HeinzelError: If the title or the text is none.
         """
-        title = free_name(title_of(title))
+        title = title_of(title)
         with self.writing(), self.looking() as look:
-            text = fit(text, look, self.folder.own)
+            text = _fit(text, look, self.folder.own)
             there = look.titled(title)
             if there is not None and there.workspace == self.folder.own and key_of(there.title) == key_of(title):
                 raise ThereAlreadyError(there)
@@ -262,8 +242,8 @@ class NoteBook:
                 msg = f"A file “{title}{ENDING}” is there already and can't be read as a note; take another title"
                 raise HeinzelError(msg)
             its, new_tags = self._meant(tags, look)
-            head = Head(note=new_id(), tags=its, kind=kind, mark=whose.mark)
-            head = replace(head, more=with_source({}, source))
+            head = Head(note=_new_id(), tags=its, kind=kind, mark=whose.mark)
+            head = replace(head, more=_with_source({}, source))
             self._put(path, title, head, text, whose, before=None)
             made = self._written(look, head.note, title, path, "made", text)
         news = news_in("", text) or title
@@ -286,8 +266,7 @@ class NoteBook:
         """Write the next version of a note: its whole text, or a few places of it, or something at its end.
 
         `seen`: the version the writer had before them (`Open.version`); None when they add only. `checked`: a person
-        has read it and stands for it, so it no longer counts as holding a stranger's words. That it may repeat private
-        data stays: a text that is right is no less private.
+        has read it, so it no longer counts as holding a stranger's words or private data.
 
         Raises:
             ChangedMeanwhileError: If the text is another one by now.
@@ -297,43 +276,24 @@ class NoteBook:
             before = self._mine(look, note)
             if seen is not None and seen != before.version:
                 raise ChangedMeanwhileError(before.note)
-            said = with_more(with_changes(before.text if text is None else text, changes), add)
-            as_hz_wrote_it, now = not by_hand(before.head, before.text), before.text
-            if not as_hz_wrote_it or said.strip("\n") != now:
-                now = fit(said, look, before.note.folder)
-            stands = checked or before.text not in {said.strip("\n"), now}
+            now = _with_changes(before.text if text is None else text, changes)
+            now = _fit(_with_more(now, add), look, before.note.folder)
             new_title = title_of(title) if title.strip() else before.note.title
-            if new_title != before.note.title:
-                free_name(new_title)
             if before.note.about and new_title != before.note.title:
-                if before.note.about == PERSON:
-                    msg = "Your profile keeps its name: by that hz and your other Macs know it"
-                    raise HeinzelError(msg)
                 msg = f"This page is called as its Heinzel; give {before.note.title} another name instead"
                 raise HeinzelError(msg)
             its, new_tags = (before.head.tags, ()) if tags is None else self._meant(tags, look)
-            lifts = checked and before.note.mark.strangers
             if checked:
-                mark = NoteMark(private=before.head.mark.private)
-                before = replace(before, head=replace(before.head, mark=mark))
+                before = replace(before, head=replace(before.head, mark=NoteMark()))
             same = (new_title, now, its) == (before.note.title, before.text, before.head.tags)
-            if same and checked and as_hz_wrote_it and not lifts and not before.note.about:
-                return self._confirmed(look, before)
-            if same and not lifts:
-                self._same = True
+            if same and not (checked and before.note.mark):
                 return self._written(look, before.note.note, new_title, before.note.path, "nothing", now)
             if source:
-                before = replace(before, head=replace(before.head, more=with_source(before.head.more, source)))
-            did = self._next(look, before, whose, new_title, now, its, stands=stands)
+                before = replace(before, head=replace(before.head, more=_with_source(before.head.more, source)))
+            did = self._next(look, before, whose, new_title, now, its)
         did = replace(did, new_tags=new_tags)
         news = news_in(before.text, now) or (f"It is called “{new_title}” now" if did.did == "renamed" else "")
         return self._after(whose, did, news, {*before.head.tags, *its}, before.note.mark.with_(whose.mark))
-
-    def _confirmed(self, look: Look, before: Open) -> Written:
-        """Keep that the person said it is right as it stands; the text is the one it was, so it is no new version."""
-        more = with_checks(before.head.more, datetime.now(UTC), person=True, same_text=True)
-        self.folder.write(before.note.path, as_file(before.note.title, replace(before.head, more=more), before.text))
-        return self._written(look, before.note.note, before.note.title, before.note.path, "nothing", before.text)
 
     def _next(  # noqa: PLR0913, PLR0917 - all of a version
         self,
@@ -346,11 +306,8 @@ class NoteBook:
         *,
         undoes: int | None = None,
         aliases: list[str] | None = None,
-        stands: bool = True,
     ) -> Written:
         """Write the next version of `before`, under the lock; with a new title its links in other notes go along.
-
-        `stands`: the text is the writer's, or they said that it is right; not so when only a tag or the title changes.
 
         Raises:
             ThereAlreadyError: If another note has the title.
@@ -372,21 +329,13 @@ class NoteBook:
         linking = [each.note for each in look.linked_from(before.note) if each.note] if title != old else []
         if path != before.note.path and self.folder.same_file(path, before.note.path):
             self.folder.rename(before.note.path, path)
-        over = self._over(look) if before.note.about == PERSON else None
-        self._put(path, title, head, text, whose, before=before, over=over, undoes=undoes, stands=stands)
+        self._put(path, title, head, text, whose, before=before, undoes=undoes)
         if path != before.note.path and not self.folder.same_file(path, before.note.path):
             self.folder.take_away(before.note.path)
         for other in linking:
-            mended += self.mend(other, before.note.path, path)
+            mended += self._mend(other, before.note.path, path)
         did: Did = "undone" if undoes is not None else "renamed" if title != old else "changed"
         return replace(self._written(look, head.note, title, path, did, text), mended=mended)
-
-    def _over(self, look: Look) -> Open | None:
-        """The profile of the person as another of their Macs wrote it, while that is the one that counts."""
-        from heinzel.modules.heinzel._person_profile import standing  # noqa: PLC0415 - it needs the notes itself
-
-        found = standing(self, look)
-        return found[0] if found and found[0].note.workspace != self.folder.own else None
 
     def _put(  # noqa: PLR0913 - the file, and what was there before it
         self,
@@ -397,14 +346,9 @@ class NoteBook:
         whose: Whose,
         *,
         before: Open | None,
-        over: Open | None = None,
         undoes: int | None = None,
-        stands: bool = True,
     ) -> None:
-        """Keep what stood there and what stands there now as versions, then write the file.
-
-        `over`: the text of another Mac that stops counting with this; it is kept as well, for Undo has to find it.
-        """
+        """Keep what stood there and what stands there now as versions, then write the file."""
         kept, now = self.versions.all(head.note), whose.at or datetime.now(UTC)
         number = max([head.version, *(each.number for each in kept)], default=0)
         if before is not None and (not kept or by_hand(before.head, before.text) or kept[-1].text != before.text):
@@ -420,48 +364,18 @@ class NoteBook:
                     by=NoteBy() if hand else before.head.by,
                     at=before.note.at,
                     mark=before.head.mark,
-                    found=hand and before.note.about == PERSON,
                 ),
             )
-        if over is not None:
-            number += 1
-            theirs = Kept(
-                number=number,
-                title=title,
-                tags=over.head.tags,
-                text=over.text,
-                by=over.note.by,
-                at=over.note.at,
-                mark=over.head.mark,
-                found=True,
-            )
-            self.versions.add(head.note, theirs)
         mark = head.mark.with_(whose.mark)
         version = Kept(
             number=number + 1, title=title, tags=head.tags, text=text, by=whose.by, at=now, undoes=undoes, mark=mark
         )
         self.versions.add(head.note, version)
-        # Who writes a note themselves stands for it. A press on Undo says nothing about what comes back, and hz writes
-        # on the page of a Heinzel without keeping a version, so nobody has confirmed all that is there. Another tag or
-        # title from the person, or taking one back, leaves the text its writer's, with its day and its earlier checks.
-        person = whose.by == NoteBy() and head.kind != PAGE_OF
-        same = person and before is not None and before.text == text and not by_hand(before.head, before.text)
-        by, at = (head.by, head.at or now) if same else (whose.by, now)
-        more = head.more
-        if undoes is not None:
-            more = without_check(more, next(each.at for each in kept if each.number == undoes))
-            if same and (first := since_when(kept, text)) is not None:
-                by, at = first.by, first.at
-        more = with_checks(more, now, person=person and stands and undoes is None, same_text=same)
-        if head.facts.get(PERSON) is True:  # whichever Mac wrote it last has the highest count
-            said = head.facts.get("count")
-            counts = [each.count for each in (before, over) if each is not None]
-            known = max([*counts, said if isinstance(said, int) else 0])
-            head = replace(head, facts={**head.facts, "count": known + 1})
-        head = replace(head, version=version.number, by=by, at=at, mark=mark, away=None, more=more)
+        more = {key: value for key, value in head.more.items() if key != "verified"}  # nobody has seen this text yet
+        head = replace(head, version=version.number, by=whose.by, at=now, mark=mark, away=None, more=more)
         self.folder.write(path, as_file(title, head, text))
 
-    def mend(self, other: Indexed, old: str, new: str) -> bool:
+    def _mend(self, other: Indexed, old: str, new: str) -> bool:
         """Let the links of another note lead to the new file; what is not written here stays as it is."""
         if other.workspace != self.folder.own:
             return False
@@ -489,7 +403,6 @@ class NoteBook:
                 "new into a note of this workspace with the same title: both are found together"
             )
             raise HeinzelError(msg)
-        self._pages |= {found.note.about} - {""}
         return found
 
     def _written(  # noqa: PLR0913, PLR0917 - all a writer hears
@@ -524,16 +437,13 @@ class NoteBook:
             found = look.page_of(session)
             title = self._free(look, name, found)
             before = self.opened(found) if found is not None else None
-            old = before.head if before is not None else Head(note=new_id(), kind=PAGE_OF, facts={"profile": session})
+            old = before.head if before is not None else Head(note=_new_id(), kind=PAGE_OF, facts={"profile": session})
             head, text = make(old, before.text if before is not None else "")
             path = found.path if found is not None else f"{self.folder.own}/{PAGES}/{title}{ENDING}"
-            text = fit(text, look, path.rpartition("/")[0])
+            text = _fit(text, look, path.rpartition("/")[0])
             head = replace(head, mark=head.mark.with_(whose.mark))
             if before is not None and (title, text, head) == (before.note.title, before.text, before.head):
-                self._same = True
                 return before  # nearly always: it is asked for at the beginning of each answer
-            if before is None or (title, text, head.tags) != (before.note.title, before.text, before.head.tags):
-                self._pages.add(session)  # not for what hz knows of it, as its look, which its journal has told
             if before is None:
                 self._put(path, title, head, text, whose, before=None)
             elif title != before.note.title:
@@ -550,32 +460,9 @@ class NoteBook:
                 raise HeinzelError(msg)
             return self.opened(now)
 
-    def person(
-        self,
-        whose: Whose,
-        title: str,
-        make: Callable[[Look], tuple[Open | None, Head, str]],
-        *,
-        undoes: int | None = None,
-    ) -> Written:
-        """Write the profile of the person (`_person_profile`); nobody who follows a tag is told.
-
-        `make` gives the file that stands here, the head and the text of the new one, while nobody else writes.
-        """
-        with self.writing(), self.looking() as look:
-            before, head, text = make(look)
-            title = before.note.title if before is not None else title
-            path = before.note.path if before is not None else f"{self.folder.own}/{title}{ENDING}"
-            head = replace(head, note=head.note or (before.note.note if before is not None else new_id()))
-            self._put(path, title, head, text, whose, before=before, over=self._over(look), undoes=undoes)
-            did: Did = "undone" if undoes is not None else "changed" if before is not None else "made"
-            return self._written(look, head.note, title, path, did, text)
-
     def _free(self, look: Look, name: str, page: Indexed | None) -> str:
         """The name of a Heinzel as the title of its page; with a number while something else is called so."""
         title, number = title_of(name), 1
-        if is_kept_name(title):
-            title, number = f"{title} 2", 2
         while (there := look.titled(title)) is not None and there.workspace == self.folder.own:
             if page is not None and there.id == page.id and key_of(there.title) == key_of(title):
                 break
@@ -585,6 +472,33 @@ class NoteBook:
             title = f"{title_of(name)} {number}"
         return title
 
+    # Tags of many notes -----------------------------------------------------------------------------------------------
+
+    def each_with_tag(self, tag: str) -> list[tuple[str, list[str]]]:
+        """The notes and pages of this workspace with a tag, each with all its tags."""
+        with self.looking() as look:
+            notes = look.tags().get(tag, [])
+        return [(note.note, note.tags) for note in notes if note.workspace == self.folder.own]
+
+    def retag(self, changes: Mapping[str, Retag]) -> int:
+        """Give many notes other tags at once; no text changes, so no version is kept. How many were changed."""
+        done = 0
+        with self.writing(), self.looking() as look:
+            for note, how in changes.items():
+                found = look.by_id(note)
+                if found is None or found.workspace != self.folder.own:
+                    continue
+                opened = self.opened(found)
+                tags = how(opened.head.tags)[:MAX_TAGS]
+                if tags == opened.head.tags or opened.head.broken:
+                    continue
+                head = replace(opened.head, tags=tags, note=found.note)
+                if by_hand(opened.head, opened.text):  # it stays the person's text
+                    head = replace(head, by=NoteBy(), at=found.at)
+                self.folder.write(found.path, as_file(found.title, head, opened.text))
+                done += 1
+        return done
+
     # Take back --------------------------------------------------------------------------------------------------------
 
     def undo(self, whose: Whose, note: str) -> Written:
@@ -593,31 +507,23 @@ class NoteBook:
         Raises:
             HeinzelError: If there is nothing to take back.
         """
-        with self.looking() as look:
-            found = self.open(look, note)
-        # What stood before the last change of the profile may be the text of another Mac.
-        if found.note.about == PERSON and found.note.workspace == self.folder.own:
-            from heinzel.modules.heinzel._person_profile import undo_profile  # noqa: PLC0415 - as in `_over`
-
-            return undo_profile(self, whose.by, found.version)
         with self.writing(), self.looking() as look:
             now = self._mine(look, note)
             kept = self.versions.all(now.head.note)
             if not now.head.note or not kept or by_hand(now.head, now.text):
                 msg = f"“{now.note.title}” was written with an editor last; take that back there"
                 raise HeinzelError(msg)
-            stands = not_taken_back(kept)
+            stands = _standing(kept)
             if len(stands) == 1:
                 did, news = self._away(now, whose), "It was deleted"
             else:
                 last, target = stands[-1], stands[-2]
-                # A stranger's words that come back are a stranger's again, also when a person has cleared others since.
-                now = replace(now, head=replace(now.head, mark=now.head.mark.with_(target.mark)))
-                title = title_again(self, look, now, target.title)
-                again = [name for name in now.head.aliases if key_of(name) != key_of(title)]
-                did = self._next(look, now, whose, title, target.text, target.tags, undoes=last.number, aliases=again)
+                again = [name for name in now.head.aliases if key_of(name) != key_of(target.title)]
+                did = self._next(
+                    look, now, whose, target.title, target.text, target.tags, undoes=last.number, aliases=again
+                )
                 news = news_in(now.text, target.text) and "Its last change was taken back"
-        return self._after(whose, did, news, now.head.tags, now.note.mark.with_(now.head.mark))
+        return self._after(whose, did, news, now.head.tags, now.note.mark)
 
     # Delete -----------------------------------------------------------------------------------------------------------
 
@@ -629,45 +535,11 @@ class NoteBook:
         """
         with self.writing(), self.looking() as look:
             found = self._mine(look, note)
-            if found.note.about not in {"", PERSON}:
+            if found.note.about:
                 msg = f"This is the page of {found.note.title}; it goes when {found.note.title} is retired"
                 raise HeinzelError(msg)
             did = self._away(found, whose)
         return self._after(whose, did, "It was deleted", found.head.tags, found.note.mark)
-
-    def texts(self, note: str) -> list[tuple[str, NoteMark]]:
-        """What stands in every file of this note here, in the folder and in the trash, as it is on the disk now.
-
-        With each text comes what it was written after: what its head says, and what hz knows of it. A head that can't
-        be read may have said anything.
-
-        Raises:
-            HeinzelError: If one can't be read now.
-        """
-        with self.looking() as look:
-            here = [each for each in look.all() if each.note == note and each.workspace == self.folder.own]
-        there = [(each.path, each.mark) for each in here]
-        there += [(path, gone.note.mark) for path, gone in self.trash() if gone.note.note == note]
-        found = list[tuple[str, NoteMark]]()
-        for path, known in there:
-            head, text = taken_off(self.folder.read(path))
-            found.append((text, known.with_(head.mark).with_(NoteMark(strangers=head.broken))))
-        return found
-
-    def leave(self, note: str, known: Collection[str]) -> bool:
-        """Take the page or the diary of a Heinzel that moved out of this workspace, with every version of it.
-
-        It is the same note there. Lying in the trash here, it would outlast being deleted for good where it lives.
-        False when something stands there that is not `known` to its caller: then nothing goes.
-        """
-        with self.writing(), self.looking() as look:
-            if any(text not in known for text, _ in self.texts(note)):
-                return False
-            here = [each.path for each in look.all() if each.note == note and each.workspace == self.folder.own]
-            for path in (*here, *(path for path, gone in self.trash() if gone.note.note == note)):
-                self.folder.take_away(path)
-            self.versions.drop(note)
-        return True
 
     def _meant(self, tags: Iterable[str], look: Look) -> tuple[list[str], tuple[str, ...]]:
         """The tags for these words, and the ones among them that are new."""
@@ -743,11 +615,7 @@ class NoteBook:
                 msg = "This note is not in the trash; after 30 days it is gone"
                 raise HeinzelError(msg)
             title, number = found.note.title, 1
-            while (
-                is_kept_name(title)
-                or look.titled(title) is not None
-                or self.folder.there(f"{self.folder.own}/{title}{ENDING}")
-            ):
+            while look.titled(title) is not None or self.folder.there(target := f"{self.folder.own}/{title}{ENDING}"):
                 number += 1
                 title = f"{found.note.title} {number}"
             head = replace(
@@ -755,46 +623,95 @@ class NoteBook:
                 away=None,
                 away_by="",
                 away_heinzel="",
-                note=found.note.note or new_id(),
+                note=found.note.note or _new_id(),
                 aliases=found.head.aliases[1:],
             )
             spare(self, head.note)  # before the file is back: what is called off too early harms nobody
-            target = f"{self.folder.own}/{title}{ENDING}"
             self.folder.write(target, as_file(title, head, found.text))
             self.folder.take_away(path)
             did = self._written(look, head.note, title, target, "back", found.text)
         return self._after(whose, did, "It is back from the trash", head.tags, head.mark)
 
     def drop(self, note: str) -> None:
-        """Delete one note of the trash for good, its versions too unless it is in the folder; only a person does that.
+        """Delete one note of the trash for good, with all its versions; only a person does that.
 
         Raises:
             HeinzelError: If it is not in the trash.
         """
-        from heinzel.modules.heinzel._note_erase import drop_file  # noqa: PLC0415 - it needs the notes itself
-
         with self.writing():
             path = next((path for path, each in self.trash() if each.note.note == note), None)
             if path is None:
                 msg = "This note is not in the trash"
                 raise HeinzelError(msg)
-            drop_file(self, path, note)
+            self.folder.take_away(path)
+            self.versions.drop(note)
 
     def tidy(self, now: datetime | None = None) -> int:
-        """Delete for good what has been in the trash for 30 days, and its versions with its last file; how many went.
+        """Delete for good what has been in the trash for 30 days, with all its versions; how many notes went.
 
         So do the copies from other workspaces, which have no versions here. What hz did not put there has no such
-        moment in its head: it is the person's, and stays. While nobody can tell if a note has another file, it waits.
+        moment in its head: it is the person's, and stays.
         """
-        from heinzel.modules.heinzel._note_erase import drop_file  # noqa: PLC0415 - it needs the notes itself
-
         gone, until = 0, (now or datetime.now(UTC)) - IN_TRASH
         for path, each in self.trash():
             if each.head.away is not None and each.head.away < until:
-                with contextlib.suppress(HeinzelError):
-                    drop_file(self, path, each.note.note)
-                    gone += 1
+                self.folder.take_away(path)
+                if each.note.note:
+                    self.versions.drop(each.note.note)
+                gone += 1
         return gone + self.folder.tidy_copies(until)
 
 
-__all__ = ["IN_TRASH", "PAGES", "PAGE_OF", "ChangedMeanwhileError", "NoteBook", "Open", "ThereAlreadyError", "between"]
+def _with_source(more: Mapping[str, JsonValue], source: str) -> dict[str, JsonValue]:
+    """What stands in the head, with one more place the text is from."""
+    if not (said := clean_text(source).strip()[:_ADDRESS]):
+        return dict(more)
+    there = more.get("sources")
+    there = there if isinstance(there, list) else []
+    new: JsonValue = {"resource": said}
+    all_: list[JsonValue] = [*(each for each in there if each != new), new]
+    return {**more, "sources": all_[-_SOURCES:]}
+
+
+def _standing(kept: Sequence[Kept]) -> list[Kept]:
+    """The versions that are not taken back: each Undo takes the one it names and itself out."""
+    gone = {each.undoes for each in kept if each.undoes is not None}
+    return [each for each in kept if each.undoes is None and each.number not in gone]
+
+
+def _fit(text: str, look: Look, folder: str) -> str:
+    """A text as it is kept in a note of `folder`, with links every editor can follow.
+
+    Raises:
+        HeinzelError: If there is none, or too much.
+    """
+
+    def lead(link: Link) -> str:
+        whole = f"{link.folder} {link.title}" if link.folder and not link.way else link.title  # as in “AC/DC”
+        found = look.titled(link.title, folder=link.folder or folder) or look.titled(whole, folder=folder)
+        if found is not None:
+            return found.path
+        return f"{link.folder if link.way else folder}/{title_of(whole)}{ENDING}"
+
+    said = with_ways(str(without_unseen(taken_off(text)[1])), folder, lead).strip("\n")
+    if not said.strip():
+        msg = "A note needs a text"
+        raise HeinzelError(msg)
+    if len(said) > MAX_TEXT:
+        msg = f"A note has {MAX_TEXT:,} characters at most; make two of it and link them"
+        raise HeinzelError(msg)
+    return said
+
+
+def _with_changes(text: str, changes: Sequence[Change]) -> str:
+    """The text with a few places replaced.
+
+    Raises:
+        HeinzelError: If a place is not there exactly once.
+    """
+    for change in changes:
+        if (times := text.count(change.replace)) != 1:
+            msg = f"“{change.replace[:80]}” stands there {times} times; name a place that stands there once"
+            raise HeinzelError(msg)
+        text = text.replace(change.replace, change.by)
+    return text

@@ -40,7 +40,7 @@ class FromRun:
     """Where a change comes from that waits for a press."""
 
     run: str
-    """The job and its run, as JOB/RUN; empty for an answer to a mail written in the chat."""
+    """The job and its run, as JOB/RUN."""
     place: str
     """The place whose tool it is, as on the person's card."""
     stamp: str = ""
@@ -71,7 +71,7 @@ class Card:
     run: str
     """The job and its run that prepared it, as JOB/RUN; empty for a turn in the chat."""
     place: str
-    """The place whose tool it is, such as `mcp:library`; empty for a turn in the chat, but for its answer to a mail."""
+    """The place whose tool it is, such as `mcp:library`; empty for a turn in the chat."""
     what: str
     """What it would do, in the words of the card, such as: use “reserve book” of the connected server “Library”."""
     act: Act
@@ -89,8 +89,6 @@ class Card:
     """Whether that look answered something else than the one before the change; None when it failed or was cut."""
     looked_with: str = ""
     """The tool it looked with, as its place names it."""
-    module: str = ""
-    """Whose operation a press runs: a module of hz or of a plugin, or `mcp:` and a server."""
     letter: str = ""
     """For a letter that a task of an outside agent prepared: a digest of all but its text, the same when that is
     written again."""

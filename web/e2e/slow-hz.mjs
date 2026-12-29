@@ -21,8 +21,6 @@ const films = [];
 const LATE = 700;
 /** How late hz is now, in milliseconds; 0 while the app opens. `refuse`: hz takes no message. */
 const hz = { late: 0, refuse: false };
-/** What hz was asked and has not begun to answer: a failure says whether hz stood still or the page did. */
-const unanswered = new Set();
 
 const proxy = http.createServer((request, response) => {
   const target = url.host;
@@ -38,14 +36,10 @@ const proxy = http.createServer((request, response) => {
     return;
   }
   const late = chat ? hz.late : 0;
-  const question = { path: pathname };
-  unanswered.add(question);
-  response.on("close", () => unanswered.delete(question));
   setTimeout(() => {
     const onward = http.request(
       { host: url.hostname, port: url.port, method: request.method, path: request.url, headers },
       (answer) => {
-        unanswered.delete(question);
         response.writeHead(answer.statusCode, answer.headers);
         answer.on("data", (part) => response.write(part));
         // The answer is told, and yet the connection stays open.
@@ -148,21 +142,11 @@ async function journey(size, session) {
     await openAppWithSetupClosed(page, at);
   };
   const ready = () =>
-    page
-      .waitForFunction(
-        () => window.film.result && document.querySelector(".chat-panel-composer textarea")?.disabled === false,
-        null,
-        { timeout: scaled(40000) },
-      )
-      .catch(async (error) => {
-        // What was filmed says whether the words were never sent, never answered, or answered without being seen.
-        const { press, result, frames } = await page.evaluate(() => window.film);
-        const about = JSON.stringify({
-          ...{ press, result, frames: frames.slice(-3), path: new URL(page.url()).pathname },
-          unanswered: [...unanswered].map(({ path }) => path),
-        });
-        throw new Error(`${error.message}\nfilmed: ${about}`);
-      });
+    page.waitForFunction(
+      () => window.film.result && document.querySelector(".chat-panel-composer textarea")?.disabled === false,
+      null,
+      { timeout: scaled(40000) },
+    );
 
   /** What the film shows of one turn; `question` is what was sent, `where` names the turn. */
   const judge = async (question, where, frames = 1) => {

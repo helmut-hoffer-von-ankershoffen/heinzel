@@ -87,9 +87,8 @@ jobs:
         with:
           enable-cache: false # this builds a release artifact (zizmor)
       - run: make notifier
-      - run: make mac-helpers
       - name: Pack the notifier with its executable bits and signature
-        run: tar -czf notifier.tar.gz -C src -T <(uv run --quiet --script scripts/mac_helpers.py packed) heinzel/modules/system/notify/macos/HeinzelNotifier.app
+        run: tar -czf notifier.tar.gz -C src/heinzel/modules/system/notify/macos HeinzelNotifier.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dev-notifier
@@ -124,7 +123,7 @@ jobs:
         with:
           name: dev-notifier
       - name: Restore the notifier
-        run: tar -xzf notifier.tar.gz -C src && rm notifier.tar.gz
+        run: tar -xzf notifier.tar.gz -C src/heinzel/modules/system/notify/macos && rm notifier.tar.gz
       - name: Write the notes, everything since the last release
         run: |
           cliff="$(sed -n '/^name = "git-cliff"$/{n;s/version = "\(.*\)"/\1/p;}' uv.lock)" # the locked version, without building
@@ -145,7 +144,6 @@ jobs:
           test "$(ls dist)" = "heinzel-$VERSION-py3-none-any.whl"
           unzip -p "dist/heinzel-$VERSION-py3-none-any.whl" "heinzel-$VERSION.dist-info/METADATA" | grep -qx "Version: $VERSION"
           unzip -l "dist/heinzel-$VERSION-py3-none-any.whl" | grep -q 'HeinzelNotifier.app/Contents/MacOS/notifier'
-          make mac-helpers-shipped
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dev-build

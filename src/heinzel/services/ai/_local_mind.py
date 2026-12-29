@@ -43,8 +43,6 @@ _REST: Final = 60.0
 """After "busy" the model is left alone for so long."""
 _STATE_SECONDS: Final = 300.0
 """So long what Apple's model said of itself is believed; an open one is asked each time, for a download moves on."""
-ONE_OF_LETTERS: Final = 2_000
-"""So much of a text `one_of` looks at."""
 _LANGUAGES: Final = {"de": "German", "en": "English"}
 
 _LIKE: Final = {
@@ -109,16 +107,6 @@ class Guess[T]:
 
     value: T
     by: By
-
-
-@dataclass(frozen=True, slots=True)
-class OneWord:
-    """The word a model chose, or one word for why there is none; no rule ever answers in its place."""
-
-    word: str = ""
-    problem: str = ""
-    """Empty; or `refused`, `too-long`, `no-language`, `shape` or `empty`, which are about this text; or a reason why
-    the model answers nobody now."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,21 +297,6 @@ class LocalMind:
                 first, told = state, True
         return None, first
 
-    def own(self) -> tuple[Way | None, MindState]:
-        """The model that answers now, of those hz itself brings: only of them it knows that no text leaves this Mac."""
-        if not self._on():
-            return None, MindState(ready=False, says=WHY["off"], reason="off")
-        own = [way for way in self._ways() if way.plugin in {"", OWN_PLUGIN}]
-        states = list[MindState]()
-        for way in [way for way in own if self._choice() in {"auto", way.name}] or own:
-            states.append(self._look(way))
-            if states[-1].ready:
-                return way, states[-1]
-        # A download that the person can press, or that is on its way, is worth telling first.
-        open_one = next((state for state in states if state.way == "open"), None)
-        none = MindState(ready=False, says=WHY["no-way"], reason="no-way")
-        return None, open_one or next(iter(states), none)
-
     def state(self) -> MindState:
         """Whether a model answers here; may take a second the first time."""
         return self.way()[1]
@@ -448,36 +421,6 @@ class LocalMind:
             lambda: rules.fits(given, text),
         )
 
-    def one_of(self, ask: str, words: Sequence[str], text: str) -> OneWord:
-        """The one of these words that answers a question about the text, by a model that hz itself brings, or none.
-
-        It says why when there is none: nobody guesses here, and no other maker's model sees the text.
-        """
-        way, state = self.own()
-        if way is None:
-            return OneWord(problem=state.reason or "failed")
-        if not any(letter.isalnum() for letter in text):
-            return OneWord(problem="empty")
-        named = ", ".join(json.dumps(word, ensure_ascii=False) for word in words)
-        question = json.dumps(ask, ensure_ascii=False)
-        how = (
-            f"You answer one question about a text with one word out of a list. The question: {question} The words: "
-            f"{named}. Choose the word that fits the text best. {_DATA}"
-        )
-        shape = _object(word=("The word that fits best", {"kind": "choice", "of": list(words)}))
-        then = f"Now answer about the text above: {question}"
-        asked = _Question(how, _framed(_cut(text, ONE_OF_LETTERS), then), shape, 40)
-        key = self._key("one_of", (ask, list(words), text))
-        with self._shared.one:
-            if (known := self._shared.kept.get(key)) is not None:
-                return OneWord(str(known.value))
-            said, problem = self._said(way, asked)
-            word = said.get("word") if said is not None else None
-            if not isinstance(word, str) or word not in words:
-                return OneWord(problem=problem or "shape")
-            self._shared.kept.put(key, Guess(word, way.name))
-            return OneWord(word)
-
     def short(self, text: str, words: int) -> Guess[str]:
         """What the text says, in at most `words` words."""
         most = max(1, words)
@@ -528,17 +471,8 @@ class LocalMind:
 
     def _model[T](self, way: Way, question: _Question, read: Callable[[dict[str, Any]], T | None]) -> T | None:
         """Ask the model once; None when it gave nothing that holds to the form."""
-        said = self._said(way, question)[0]
-        try:
-            found = read(said) if said is not None else None
-        except (ValueError, TypeError, KeyError):
-            return None
-        return None if found == "" else found
-
-    def _said(self, way: Way, question: _Question) -> tuple[dict[str, Any] | None, str]:
-        """What the model said to one question, or one word for why it said nothing."""
         if time.monotonic() < self._shared.rests_until:
-            return None, "busy"
+            return None
         said = way.program.ask(
             "ask", seconds=SECONDS, how=question.how, text=question.text, shape=question.shape, most=question.most
         )
@@ -547,12 +481,13 @@ class LocalMind:
                 self._shared.rests_until = time.monotonic() + _REST
             elif why not in {"refused", "too-long", "no-language", "shape", "slow"}:
                 self._shared.apple = None  # look again before the next question
-            return None, why
+            return None
         try:
             answer: object = json.loads(str(said.get("text", "")))
-        except ValueError:
-            return None, "shape"
-        return (cast("dict[str, Any]", answer), "") if isinstance(answer, dict) else (None, "shape")
+            found = read(cast("dict[str, Any]", answer)) if isinstance(answer, dict) else None
+        except (ValueError, TypeError, KeyError):
+            return None
+        return None if found == "" else found
 
 
-__all__ = ["APPLE_ALONE", "READY", "SAME", "WHY", "Choice", "Guess", "LocalMind", "MindState", "OneWord"]
+__all__ = ["APPLE_ALONE", "READY", "SAME", "WHY", "Choice", "Guess", "LocalMind", "MindState"]

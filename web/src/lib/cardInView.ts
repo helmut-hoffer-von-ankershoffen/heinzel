@@ -1,9 +1,7 @@
 /**
  * A card that waits for the person stands below the newest message: when it comes, bring it into view as far as its
- * buttons, or its beginning where it is taller than the list. Where only a little is missing, that little goes at its
- * top: its buttons are what the person needs. Never while the person scrolls or types (it comes once
- * they pause), and not at all while they read further up, or a step of an answer that they opened: that one stays where
- * it is, and the card is counted.
+ * buttons, or its beginning where it is taller than the list. Never while the person scrolls or types (it comes once
+ * they pause), and not at all while they read further up.
  *
  * One card at a time: while one is before the person, nothing that comes or grows around it moves it. What waits out of
  * sight is only counted (`told`), and comes into view once the one before it is answered.
@@ -14,14 +12,8 @@ import { ASKS, CARD_THAT_ASKS } from "@/lib/steadyPress";
 const SLACK = 24;
 /** The room left under the card. */
 const ROOM = 12;
-/** How much may be missing for its buttons to come before its top: the room above it, and 36 px of the card itself. */
-const TOP = 48;
 /** How long after the last scroll or letter a person counts as done with it. */
 const PAUSE_MS = 2000;
-/** What grows so soon after a press or a key was opened with it. */
-const OPENS_MS = 1000;
-
-const isEmpty = (field: EventTarget | null) => field instanceof HTMLTextAreaElement && field.value === "";
 
 /** How many cards lie below what is shown, and whether another one is in view. */
 export type Below = { count: number; more: boolean };
@@ -37,7 +29,6 @@ export type CardInView = {
 /**
  * `list` scrolls, `end` marks the end of its messages, `card` holds what waits; what is typed beside it counts too.
  * `follows` says that the person has not left the end: an answer's last lines may come after the list was moved there.
- * `reads` says that they opened something to read, and have not gone back to the end since.
  */
 export function cardInView(
   list: HTMLElement,
@@ -45,21 +36,15 @@ export function cardInView(
   card: HTMLElement,
   follows: () => boolean = () => false,
   told: (below: Below) => void = () => {},
-  reads: () => boolean = () => false,
 ): CardInView {
   let waiting = false;
   let quietAt = 0;
-  /** The field that was typed in last; once it is empty the message is sent, and nobody types any more. */
-  let field: EventTarget | null = null;
-  let touchedAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Where the list stood when the card was brought into view; null once the person did something themselves. */
   let placed: number | null = null;
   /** The card before the person, and where its beginning stands in the list's view. */
   let front: Element | null = null;
   let stands = 0;
-  /** The card whose top went for its buttons; null once the person did something themselves. */
-  let cut: Element | null = null;
   /** Whether its buttons were in view. */
   let could = false;
   let height = list.clientHeight;
@@ -71,18 +56,12 @@ export function cardInView(
     const [mine, all] = [one.getBoundingClientRect(), list.getBoundingClientRect()];
     return { top: mine.top - all.top, bottom: mine.bottom - all.top, view: all.height };
   };
-  /** How far down its buttons go, with the room under them. The folded details may stand below that. */
-  const foot = (one: Element) => {
-    const { bottom } = within(one);
-    const last = [...one.querySelectorAll("button")].filter((each) => !each.closest("details")).at(-1);
-    if (!last) return bottom;
-    return Math.min(bottom, last.getBoundingClientRect().bottom - list.getBoundingClientRect().top + ROOM);
-  };
   const inView = (one: Element) => {
     const { top, bottom, view } = within(one);
     return bottom > SLACK && top < view - SLACK;
   };
-  const canPress = (one: Element) => foot(one) > SLACK && foot(one) <= within(one).view;
+  /** The buttons stand at its end. */
+  const canPress = (one: Element) => within(one).bottom > SLACK && within(one).bottom <= within(one).view;
   const count = () => {
     const all = cards();
     const now = {
@@ -105,23 +84,16 @@ export function cardInView(
   };
   const place = (one: Element) => {
     const { top, bottom, view } = within(one);
-    const buttons = foot(one);
-    /** What its buttons lack when its beginning is shown. */
-    const over = buttons - top + ROOM - view;
-    const slightly = over > 0 && over <= TOP;
-    // Whole pixels, for WebKit drops the rest, and the buttons' edge with it.
-    const down = slightly ? Math.ceil(buttons - view) : Math.min(bottom - view + ROOM, top - ROOM);
-    // One that has become too tall for that shows its beginning again.
-    if (down > 0 || (cut === one && !slightly)) list.scrollTop += down;
-    cut = slightly ? one : null;
+    const down = Math.min(bottom - view + ROOM, top - ROOM);
+    if (down > 0) list.scrollTop += down;
     placed = list.scrollTop;
     front = one;
     note();
   };
   const bring = () => {
-    if (!waiting || list.clientHeight === 0 || reads()) return;
+    if (!waiting || list.clientHeight === 0) return;
     const left = quietAt - Date.now();
-    if (left > 0 && !isEmpty(field)) {
+    if (left > 0) {
       clearTimeout(timer);
       timer = setTimeout(bring, left);
       return;
@@ -134,7 +106,7 @@ export function cardInView(
   };
   /** What came above the card before the person moves everything but that card. */
   const hold = () => {
-    if (!front?.isConnected || list.clientHeight === 0 || reads()) return;
+    if (!front?.isConnected || list.clientHeight === 0) return;
     const by = within(front).top - stands;
     if (Math.abs(by) >= 1) list.scrollTop += by;
   };
@@ -150,7 +122,6 @@ export function cardInView(
       front = null;
       waiting ||= cards().length > 0;
     }
-    if (reads()) return note();
     if (waiting) bring();
     else if (front && (wrapped || (turned && could && !canPress(front))))
       place(front); // turned, the lines wrap anew and the chat goes to its end: the card goes along
@@ -158,13 +129,7 @@ export function cardInView(
       place(front); // the list went to the end of its messages, and that may hide a tall one
     else if (front && placed !== null && Math.abs(list.scrollTop - placed) <= 1 && cards().length === 1)
       place(front); // its last lines load after it: as long as nobody touched anything, its buttons stay in view
-    else if (!turned) {
-      hold();
-      // A line more in the card, such as that its question has changed: its buttons stay in view. Not when the person has
-      // just opened something in it.
-      const alone = Math.max(quietAt, touchedAt + OPENS_MS) < Date.now();
-      if (front && could && alone && !canPress(front)) place(front);
-    }
+    else if (!turned) hold();
     note();
   };
   const observer = new ResizeObserver(moved);
@@ -185,28 +150,20 @@ export function cardInView(
   };
   const busy = () => {
     quietAt = Date.now() + PAUSE_MS;
-    field = null;
     placed = null;
-    cut = null;
-  };
-  const typed = (event: Event) => {
-    busy();
-    field = event.target;
   };
   const touched = () => {
-    touchedAt = Date.now();
     placed = null;
-    cut = null;
   };
   const scrolled = () => {
     // Turned: the lines have wrapped anew, and the observer is about to see it and to put the card where it belongs.
     if (list.clientWidth === width) note();
   };
   const panel = list.parentElement ?? list;
-  const listeners: [HTMLElement, keyof HTMLElementEventMap, (event: Event) => void][] = [
+  const listeners: [HTMLElement, keyof HTMLElementEventMap, () => void][] = [
     [list, "wheel", busy],
     [list, "touchmove", busy],
-    [panel, "input", typed],
+    [panel, "input", busy],
     [list, "pointerdown", touched],
     [list, "keydown", touched],
     [list, "scroll", scrolled],

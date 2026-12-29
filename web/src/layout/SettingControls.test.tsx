@@ -10,13 +10,10 @@ import { controlFor, unwrap } from "./settingSchema";
 
 const mutate = vi.fn();
 const batch = vi.fn();
-const lookUp = vi.fn();
 const capabilities = vi.hoisted(() => ({ pending: false }));
 vi.mock("@/api/queries", () => ({
   useSetSetting: () => ({ mutate, mutateAsync: vi.fn(), isPending: false }),
   useSetSettings: () => ({ mutateAsync: batch, error: null }),
-  useLookUpTown: () => ({ mutate: lookUp, isPending: false }),
-  usePlaces: () => ({ data: undefined }),
   usePluginsPending: () => ({ data: undefined }),
   useCapabilities: () => ({
     data: capabilities.pending
@@ -256,28 +253,6 @@ describe("Schema setting metadata", () => {
     expect(batch).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(screen.getByRole("combobox", { name: "Calendar" })).toHaveValue("");
-  });
-
-  it("looks a town up once it is saved, and not while somebody types or when the save fails", async () => {
-    mutate.mockReset();
-    const place = {
-      ...setting("user"),
-      section: "system.place",
-      key: "workspace",
-      value: "",
-      default: "",
-      json_schema: { type: "string", "x-live": true },
-    };
-    render(<SettingRow setting={place} />);
-    await userEvent.type(screen.getByRole("textbox"), "Vilar Velho");
-    expect(mutate).not.toHaveBeenCalled();
-    await userEvent.keyboard("{Enter}");
-    expect(mutate).toHaveBeenCalledOnce();
-    const [saved, then] = mutate.mock.calls[0] as [object, { onSuccess: () => void }];
-    expect(saved).toEqual({ key: "system.place.workspace", value: "Vilar Velho" });
-    expect(lookUp).not.toHaveBeenCalled(); // it isn't saved yet
-    then.onSuccess();
-    expect(lookUp).toHaveBeenCalledOnce();
   });
 
   it("drops a staged change and says so when the value changed elsewhere meanwhile", async () => {
@@ -673,28 +648,6 @@ describe("Safe generic setting edits", () => {
     render(<Row setting={setting("env")} />);
     expect(screen.getByLabelText("Limit")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
-  });
-
-  it("follows a value that changed elsewhere, and leaves what somebody is typing", async () => {
-    const limit = (value: number): SchemaSettingInfo => ({
-      ...setting("user"),
-      section: "heinzel",
-      key: "message_max_usd",
-      value,
-      default: 1,
-      json_schema: { title: "Most per message", type: "number", "x-live": true },
-    });
-    const shown = render(<SettingRow setting={limit(1)} />);
-    const field = screen.getByLabelText("Most per message");
-    shown.rerender(<SettingRow setting={limit(2)} />);
-    expect(field).toHaveValue(2);
-    await userEvent.type(field, "5");
-    shown.rerender(<SettingRow setting={limit(3)} />);
-    expect(field).toHaveValue(25);
-    await userEvent.type(field, "{Enter}");
-    shown.rerender(<SettingRow setting={limit(25)} />);
-    shown.rerender(<SettingRow setting={limit(4)} />);
-    expect(field).toHaveValue(4);
   });
 
   it("shows the declared numeric unit beside its editor", () => {

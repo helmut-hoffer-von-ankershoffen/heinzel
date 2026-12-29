@@ -24,9 +24,6 @@ const washing = (more: Partial<OwnTime> = {}): OwnTime => ({
   by_person: false,
   after_reading: false,
   standing: false,
-  ...{ rule: null, can_switch: false },
-  with_sound: false,
-  runs_on: null,
   ...more,
 });
 
@@ -71,26 +68,7 @@ it("says each entry in a line with its next time, and opens to the words it wake
 
 it("says that nothing comes by itself only once both were read and hold nothing", async () => {
   show(hz());
-  expect(
-    await screen.findByText("Nothing yet. Helga only answers when you write. Try one, or tell Helga in the chat:"),
-  ).toBeVisible();
-});
-
-it("still offers something to begin with beside what every Heinzel does at night, and not beside a reminder", async () => {
-  const night = washing({ entry_id: "own-hz-dream", line: "Dreams, every day at 03:10", standing: true });
-  const jobs = heinzelJobs({ jobs: [] });
-  const begin = <Timetable sessionId={pip} name="Helga" jobs={jobs} onExample={vi.fn()} />;
-  mockApi(hz(night));
-  const { unmount } = renderPage(begin);
-  expect(await screen.findByText(night.line)).toBeVisible();
-  const examples = screen.getByRole("list", { name: /^You have not given Helga anything to do by itself yet\./ });
-  expect(within(examples).getAllByRole("button")).toHaveLength(3);
-  expect(screen.queryByText(/only answers when you write/)).toBeNull();
-  unmount();
-  mockApi(hz(night, washing()));
-  renderPage(begin);
-  expect(await screen.findByText(LINE)).toBeVisible();
-  expect(screen.queryByText(/^You have not given/)).toBeNull();
+  expect(await screen.findByText("Nothing yet. Helga only answers when you write.")).toBeVisible();
 });
 
 it("puts jobs and reminders in one list, the soonest first and what every Heinzel does at night last", async () => {
@@ -126,43 +104,13 @@ it("pauses an entry and lets it go on, and says who alone can do that", async ()
   });
 });
 
-it("lets a reminder come with a sound, and takes that back; without a notification there is nothing to choose", async () => {
-  const night = washing({
-    entry_id: "own-hz-dream",
-    line: "Dreams, every day at 03:10",
-    standing: true,
-    with_sound: null,
-  });
-  let now = [washing({ with_sound: true }), night];
-  const answer = () => ({ session_id: pip, entries: now, today: 2, a_day: 48, last_run: "", works: false });
-  const { calls } = show({
-    ...hz(),
-    "/api/heinzel/own-schedule": answer,
-    "/api/heinzel/sound-own-entry": async (request: Request) => {
-      const { on } = (await request.clone().json()) as { on: boolean };
-      now = [washing({ with_sound: on }), night];
-      return answer();
-    },
-  });
-  await userEvent.click(await screen.findByText(LINE));
-  const loud = screen.getByRole("switch", { name: "Tell me with a sound" }); // one, so none at the night's work
-  expect(loud).toBeChecked();
-  await userEvent.click(loud);
-  await waitFor(() => expect(loud).not.toBeChecked());
-  await userEvent.click(loud);
-  await waitFor(() => expect(loud).toBeChecked());
-  expect(calls.filter(({ url }) => url.includes("sound-own-entry"))).toHaveLength(2);
-});
-
 it("removes an entry after one question, and the keyboard goes on at the heading", async () => {
   show(hz(washing()));
   await userEvent.click(await screen.findByText(LINE));
   await userEvent.click(screen.getByRole("button", { name: `Remove: ${LINE}` }));
   const asked = await screen.findByRole("alertdialog", { name: "Remove this from its schedule?" });
   await userEvent.click(within(asked).getByRole("button", { name: "Remove" }));
-  expect(
-    await screen.findByText("Nothing yet. Helga only answers when you write. Try one, or tell Helga in the chat:"),
-  ).toBeVisible();
+  expect(await screen.findByText("Nothing yet. Helga only answers when you write.")).toBeVisible();
   expect(screen.queryByText(LINE)).toBeNull();
   await waitFor(() => expect(screen.getByRole("heading", { name: "What Helga does by itself" })).toHaveFocus());
 });

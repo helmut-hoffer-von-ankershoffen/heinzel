@@ -19,7 +19,6 @@ from typing import Literal
 from heinzel import HeinzelError
 from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as say
-from heinzel.services.core import _signed_app
 
 _CODESIGN = "/usr/bin/codesign"
 _XATTR = "/usr/bin/xattr"
@@ -31,8 +30,13 @@ _OUR_MARK = f"0081;00000000;{AGENT};"
 _TIMEOUT = 120
 _UNREAD = ("Permission denied", "Input/output error", "cannot be read by the verifier")
 """What codesign says with the exit status of a refusal when it could not read a file of the app."""
-TEAM = _signed_app.TEAM
-_SIGNED_BY_US = _signed_app.SIGNED_BY_US
+TEAM = "FTG4WSW86A"
+"""The project's team at Apple, as every published app names it. Nothing a user sets changes it."""
+_SIGNED_BY_US = (
+    "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+    f' and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "{TEAM}"'
+)
+"""Apple's rule for a Developer ID application, with our team."""
 
 type QuarantineState = Literal["none", "ours", "other"]
 

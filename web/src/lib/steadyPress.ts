@@ -3,8 +3,6 @@
  * down meets the words it was sent for, or nothing. Another question that comes, an answer that grows above, or a list
  * that goes to its end can each put a "yes" where something else was. What the person scrolls themselves is no surprise,
  * and a key or a screen reader presses the button it stands on, wherever that is: both always count.
- *
- * A button that rests looks like it (`RESTS`, in `index.css`), so nobody presses one and waits for what never comes.
  */
 
 /** What waits for the person's answer now. */
@@ -14,8 +12,6 @@ export const CARD_THAT_ASKS = `${ASKS},[data-card]`;
 
 /** How long a button rests: long enough to see that something moved. */
 export const RESTS_MS = 500;
-/** On a button as long as it takes no press. */
-export const RESTS = "data-rests";
 /** How often the buttons are looked at while there are any. */
 export const LOOK_MS = 100;
 /** How far a button may shift and still be under the same finger. */
@@ -23,8 +19,7 @@ const SLIP = 8;
 /** How long a scroll goes on after the person's last push. */
 const COASTS_MS = 1000;
 
-/** `came`: when it was first seen; `since`: when it last moved by itself. */
-type Place = { left: number; top: number; inside: number; came: number; since: number };
+type Place = { left: number; top: number; inside: number; since: number };
 
 /** The list a button scrolls in; the page itself when there is none. */
 function scrollerOf(button: Element): Element | null {
@@ -41,11 +36,6 @@ export function steadyPress(page: Document = document): () => void {
   let timer: ReturnType<typeof setInterval> | undefined;
   const cards = () => page.querySelectorAll(CARD_THAT_ASKS);
 
-  const marked = (button: Element, place: Place, now: number): Place => {
-    const rests = now - place.since < RESTS_MS;
-    if (button.hasAttribute(RESTS) !== rests) button.toggleAttribute(RESTS, rests);
-    return place;
-  };
   const see = (button: Element, now: number): Place => {
     const { left, top } = button.getBoundingClientRect();
     const known = places.get(button);
@@ -54,12 +44,11 @@ export function steadyPress(page: Document = document): () => void {
     /** Where it stands in all that the list holds: no scroll changes it. */
     const inside = top + (list ? list.scrollTop - list.getBoundingClientRect().top : 0);
     const moved = !known || Math.abs(top - known.top) > SLIP || Math.abs(left - known.left) > SLIP;
-    if (known && !moved) return marked(button, known, now);
+    if (known && !moved) return known;
     const theirs = known && now - pushed < COASTS_MS && Math.abs(inside - known.inside) <= SLIP;
-    // They have put it there themselves, whatever the chat did right before.
-    const place = { left, top, inside, came: known?.came ?? now, since: theirs ? known.came : now };
+    const place = { left, top, inside, since: theirs ? known.since : now };
     places.set(button, place);
-    return marked(button, place, now);
+    return place;
   };
   /** `fresh` looks only at buttons it has never seen. */
   const look = (fresh = false) => {

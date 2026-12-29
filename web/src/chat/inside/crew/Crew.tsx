@@ -5,14 +5,13 @@ import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import { NavRow } from "@/components/ui/nav-row";
 import { namesOf } from "@/crew/words";
+import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { when } from "@/heinzel/page/when";
-import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { useFollow } from "@/topics/queries";
 import { topicAt } from "@/topics/Topics";
 import { Block, NotYet } from "../Block";
 import type { PartProps } from "../parts";
-import { useUnsaved } from "../unsaved";
 import { nameOn, type TopicsOf, useTopicsOf } from "./net";
 import { Talks } from "./Talks";
 
@@ -75,7 +74,6 @@ function Stop({ topic, sessionId }: Readonly<{ topic: string; sessionId: string 
 
 function FollowOne({ sessionId }: Readonly<{ sessionId: string }>) {
   const [words, setWords] = useState("");
-  useUnsaved(words.trim() !== "");
   const topic = words.trim().replace(/^#+/, "");
   const follow = useFollow(topic);
   const id = useId();
@@ -110,10 +108,7 @@ function FollowOne({ sessionId }: Readonly<{ sessionId: string }>) {
   );
 }
 
-export default function Crew({ sessionId, name, size: given, newest, retired, leave, toAll }: Readonly<PartProps>) {
-  // The picture of who talks with whom needs room: all of it makes the view large, or unfolds where that can't be.
-  const [unfolded, setUnfolded] = useState(false);
-  const size = unfolded ? "page" : given;
+export default function Crew({ sessionId, name, size, newest, retired, leave, toAll }: Readonly<PartProps>) {
   const navigate = useNavigate();
   const read = useTopicsOf(sessionId);
   const few = <T,>(all: T[]) => (size === "beside" ? all.slice(0, FEW) : all);
@@ -121,15 +116,7 @@ export default function Crew({ sessionId, name, size: given, newest, retired, le
   const topics = read.data;
   return (
     <>
-      <p className="border-b border-border px-4 py-3 text-sm text-muted-foreground">
-        {t("insideCrew.means", { name })}
-      </p>
-      <Talks
-        heinzel={{ sessionId, name }}
-        size={size}
-        newest={newest}
-        toAll={size === "page" ? null : (toAll ?? (() => setUnfolded(true)))}
-      />
+      <Talks heinzel={{ sessionId, name }} size={size} newest={newest} toAll={toAll} />
       {!read.missing && (
         <>
           <Block title={t("insideCrew.follows")}>
@@ -139,7 +126,7 @@ export default function Crew({ sessionId, name, size: given, newest, retired, le
               <p className="text-sm text-muted-foreground">{t("insideCrew.followsNone", { name })}</p>
             ) : (
               <ul>
-                {few(topics.follows).map(({ topic, since, at_once: atOnce, alert, last }) => {
+                {few(topics.follows).map(({ topic, since, at_once: atOnce, last }) => {
                   const began = when(since);
                   return (
                     <TopicRow
@@ -148,7 +135,7 @@ export default function Crew({ sessionId, name, size: given, newest, retired, le
                       onOpen={open(topic)}
                       note={[
                         began && t("insideCrew.since", { when: began }),
-                        t(alert ? "insideCrew.alerts" : atOnce ? "insideCrew.atOnce" : "insideCrew.collected"),
+                        t(atOnce ? "insideCrew.atOnce" : "insideCrew.collected"),
                       ]
                         .filter(Boolean)
                         .join(" · ")}

@@ -8,9 +8,9 @@ import { Button } from "@/components/ui/button";
 import { MoreLine, NavRow } from "@/components/ui/nav-row";
 import { SearchField } from "@/components/ui/search-field";
 import { SegmentedControl } from "@/components/ui/segmented";
+import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
 import { when } from "@/heinzel/page/when";
-import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useTopics } from "@/topics/queries";
@@ -142,22 +142,6 @@ export function Tags({ list, tag, onTag }: Readonly<{ list: NoteList; tag: strin
         </Button>
       )}
     </fieldset>
-  );
-}
-
-/** The files in the folder that count as no notes, and why. */
-export function NoNotes({ list }: Readonly<{ list: NoteList }>) {
-  const lines = [
-    ["notes.unread", list.unread],
-    ["notes.calledAsLists", list.called_as_lists],
-  ] as const;
-  return lines.map(
-    ([says, files]) =>
-      files.length > 0 && (
-        <p key={says} className="break-words text-sm text-muted-foreground">
-          {t(says, { files: files.join(", ") })}
-        </p>
-      ),
   );
 }
 
@@ -293,7 +277,11 @@ function TheNotes() {
                 )}
               </section>
             )}
-            <NoNotes list={list} />
+            {list.unread.length > 0 && (
+              <p className="break-words text-sm text-muted-foreground">
+                {t("notes.unread", { files: list.unread.join(", ") })}
+              </p>
+            )}
             {!away && (
               <Button
                 type="button"

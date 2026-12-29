@@ -9,7 +9,7 @@ Heinzelmännchen runs on your Mac. The app shows it on your iPhone or iPad. You 
 
 - your chats, calendar and settings
 - widgets for the Home Screen and the Lock Screen
-- a meeting countdown
+- a meeting countdown (preview)
 - notices when the app is closed (preview)
 
 ## Get the app
@@ -41,31 +41,24 @@ or photos** offers your photo library, the camera and Files. If you said no, all
 
 ## Add widgets
 
-- **Heinzels:** **Your Heinzels**, **One Heinzel**, **Who Needs You**, **Heinzel Picker**
-- **Quick start:** **Write to a Heinzel**, **Workspace**
+- **Heinzels:** **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, **Heinzel Roster**
+- **Quick start:** **Workspace**, **Write a Prompt**
 - **Music:** **Soundscape**, **Music and Chat**
-- **Lock Screen:** **Who Needs You**, **Write to a Heinzel**, **Workspace**, **Connection Help**
-- **From my Heinzels:** a widget you asked a Heinzel for
+- **Lock Screen:** **Workspace**, **Connection Help**
 
-A tap on a Heinzel opens its chat. A tap on **Write to a Heinzel** opens the message field with the keyboard up, for the
-Heinzel you see there; nothing is sent until you tap **Send**. The Lock Screen shows how many wait and who, never what
-they said.
+Open the app once a day. Widgets and the countdown lose their access after 24 hours.
 
-**From my Heinzels** shows new values for up to two weeks without you opening the app, and keeps the other widgets
-going too. Without it, open the app once a day: the widgets and the countdown lose their access after 24 hours. When
-your Mac does not answer, the widgets show the last state with its time, for a day at most.
+## Turn on the previews
 
-## Turn on the preview
-
-Notices when the app is closed are a preview: off at first, and they may still change.
+Previews may still change.
 
 1. On the Mac, open **Settings → This computer → Configuration files**.
-2. Under **Preview features**, turn on **Push notices**.
+2. Under **Preview features**, turn on **Attention countdown**, **Push notices** or both.
 3. Choose **Restart now**.
 
 ## The meeting countdown
 
-It is on by itself and needs a [connected calendar](calendar-and-meetings.md).
+It needs a [connected calendar](calendar-and-meetings.md).
 
 1. Open the app in the last 10 minutes before a meeting starts or ends. The countdown cannot start without it.
 2. Allow notifications when iOS asks.

@@ -9,10 +9,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
-    "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
-    "heinzel.modules.heinzel._step_kinds",
     "heinzel.modules.heinzel._turn_activity",
 ]
 
@@ -28,12 +26,10 @@ from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._data_journal import note_stranger, questions
-from heinzel.modules.heinzel._rewind import said_still
 from heinzel.modules.heinzel._search_models import Kind, PageRead, Searched, SearchQuestion
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest
-from heinzel.modules.heinzel._step_kinds import of_this_call
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
 if TYPE_CHECKING:
@@ -51,13 +47,11 @@ _YES: Final = {
     "search": "Yes, search the web for “{words}”.",
     "page": "Yes, open {words}.",
     "pages": "Yes, search again for “{words}” and open the pages you need.",
-    "pictures": "Yes, show me these pictures:\n{words}",
 }
 _NO: Final = {
     "search": "No, please don't search the web for that.",
     "page": "No, please don't open that page.",
     "pages": "No, please don't open those pages.",
-    "pictures": "No, please don't look for those pictures.",
 }
 BY_PRESS: Final = "message-search-answer-"
 """How the key of a message begins that hz wrote for such a press: its words are the Heinzel's, never the person's."""
@@ -92,7 +86,7 @@ def note_asked(  # noqa: PLR0913, PLR0917 - whose turn, and what stands on the c
             return False
         asked: dict[str, JsonValue] = {"words": words, "goes_to": goes_to}
         body = immutable_body(writer, "search", asked if kind == "search" else asked | {"kind": kind}, control=True)
-        writer.append(ASKED, key=key, turn=turn, data=body.model_dump(mode="json") | of_this_call())
+        writer.append(ASKED, key=key, turn=turn, data=body.model_dump(mode="json"))
     return True
 
 
@@ -117,11 +111,8 @@ def note_done(crud: SessionCrud, session: str, turn: str, number: str, searched:
 
 
 def _still_open(events: Sequence[SessionEvent], asked: SessionEvent) -> bool:
-    """Whether the turn that asked has its answer, for a day; what the person writes since then closes nothing.
-
-    An answer its person went back from is none any more: the Heinzel no longer knows what it asked.
-    """
-    answered = any(event.kind == "message.replied" and event.key == asked.turn for event in said_still(events))
+    """Whether the turn that asked has its answer, for a day; what the person writes since then closes nothing."""
+    answered = any(event.kind == "message.replied" and event.key == asked.turn for event in events)
     return answered and datetime.now(UTC) - asked.ts < _OPEN_FOR
 
 

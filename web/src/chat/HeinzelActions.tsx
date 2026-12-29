@@ -1,12 +1,9 @@
 // What a Heinzel's turn proposed with its tools, as cards in its chat: each runs only on Do it (ADR 0045, 0162).
-
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, CircleAlert, CircleCheck, CircleSlash, Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { ApiError, api, problem, type SchemaChatAction, type SchemaChatSession } from "@/api/client";
 import { keys } from "@/api/keys";
-import { takeInAll } from "@/api/overlay";
-import { staysThere, useThere } from "@/api/there";
 import { ActionCard, Values } from "@/chat/ActionCard";
 import { actOf, wishOf } from "@/chat/acts";
 import { cardKey, useSteadyCards } from "@/chat/firstClick";
@@ -14,7 +11,6 @@ import { LetterCard } from "@/chat/LetterCard";
 import { UnsureCard } from "@/chat/UnsureCard";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
-import { heinzelChanged } from "@/heinzel/changed";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -179,7 +175,6 @@ type ActionsProps = {
 
 export function HeinzelActions({ sessionId, name, look, refresh, until = refresh, onTell, onSay }: ActionsProps) {
   const client = useQueryClient();
-  const place = useThere(sessionId)?.workspace;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // The text the person asked to be written anew: the one that takes its place gets the focus.
@@ -203,9 +198,7 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
       .filter(({ chat, action }) => !isEnded(chat.id, action.id))
       .map(({ chat, action }) => cardKey(chat.id, action)),
   );
-  // While it is read again these words stay: gone for a moment, they would move the cards under a finger.
-  if (chats.isError || (chats.errorUpdateCount > 0 && !chats.data))
-    return <p role="alert">{t("durable.heinzelActionsUnavailable")}</p>;
+  if (chats.isError) return <p role="alert">{t("durable.heinzelActionsUnavailable")}</p>;
   if (shown.length === 0 && lapsed.length === 0 && !ended) return null;
   return (
     <section aria-label={t("durable.heinzelActionsTitle")} className="space-y-2 text-sm">
@@ -256,10 +249,6 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
                   JSON.stringify(recorded.arguments) !== JSON.stringify(action.arguments)
                 )
                   throw new Error("The response did not match the reviewed action.");
-                // A read from before the press must not put the card there again.
-                await takeInAll<NonNullable<typeof chats.data>>(client, heinzelActionsKey(sessionId), (all) =>
-                  all.map((one) => (one.id === updated.id ? updated : one)),
-                );
                 setLast({ action: recorded, chat: chat.id, press, until });
               } catch (cause) {
                 // What hz refuses it says itself; without its word nobody knows what became of the press.
@@ -268,11 +257,7 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
               } finally {
                 setBusy(false);
                 void client.invalidateQueries({ queryKey: heinzelActionsKey(sessionId) });
-                // What the press did in the calendar or the files stands below the answer, with its Undo.
-                void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
-                void client.invalidateQueries({ queryKey: keys.heinzel.hands(sessionId) });
-                void client.invalidateQueries({ queryKey: keys.org.everyWeek });
-                void heinzelChanged(client); // a card can change any Heinzel, also when its answer was lost
+                void client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // how many wait
               }
             })();
           };
@@ -294,7 +279,6 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
                 action={action}
                 look={look}
                 busy={busy}
-                place={staysThere(action.module) ? place : undefined}
                 reads={[chats]}
                 pressed={decided?.action.id === action.id}
                 onLook={() => decide("look")}
@@ -314,14 +298,7 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
               look={look}
             />
           ) : (
-            <ActionCard
-              key={key}
-              {...card}
-              name={name}
-              look={look}
-              onTell={onTell}
-              place={staysThere(action.module) ? place : undefined}
-            />
+            <ActionCard key={key} {...card} name={name} look={look} onTell={onTell} />
           );
         })}
       </ol>

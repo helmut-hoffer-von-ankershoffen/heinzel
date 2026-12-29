@@ -17,7 +17,6 @@
       "activity": "",
       "asks": 0,
       "artwork": {"age": "old", "beard": "long", "hat": "tricorn", "shirt": "slate", "build": "round",
-                  "hat_kind": "helmet", "hair": "grey", "boots": "<script>",
                   "accessories": ["umbrella", "monocle"]}
     },
     {
@@ -35,8 +34,7 @@
       "activity": "",
       "asks": 0,
       "artwork": {"age": "young", "beard": "none", "hat": "teal", "shirt": "blue", "build": "slim",
-                  "hat_kind": "cap", "hair": "ginger", "hair_style": "braids", "pattern": "dots", "trousers": "red",
-                  "boots": "black", "accessories": ["scarf", "glasses", "scarf", "bowler", "feather"]}
+                  "accessories": ["scarf", "scarf", "bowler"]}
     }
   ]
 }

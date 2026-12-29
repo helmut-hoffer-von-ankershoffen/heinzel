@@ -10,10 +10,9 @@ from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CurrentUser
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel._data_journal import of_a_connector, turns_that_heard_a_stranger, turns_that_read
+from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger, turns_that_read
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._note_book import NoteBook
-from heinzel.modules.heinzel._note_folder import RESERVED
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_told import MOST_BYTES
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -21,7 +20,6 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from tests.unit.modules.heinzel_job_cases_test import Life
-from tests.unit.modules.heinzel_judged import judged
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -69,16 +67,8 @@ class Chats:
 
     def say(self, session: str, text: str, *steps: tuple[str, dict]) -> str:
         """One message and its answer."""
-        self.count += 1
-        request = MessageRequest(request_id=f"request-{self.count}", text=text)
-        with self.user.local("web-session"):
-            self.crud.accept(session, request)
-        return self.answer(session, request.request_id, *steps)
-
-    def answer(self, session: str, request: str, *steps: tuple[str, dict]) -> str:
-        """The answer to a message that is in the conversation already, as a press on a card leaves one."""
-        self.steps = [(tool, judged(tool, arguments)) for tool, arguments in steps]
-        self.heard, self.back = [], []
+        self.steps, self.heard, self.back, self.count = list(steps), [], [], self.count + 1
+        request = f"request-{self.count}"
         chat = UserChatService(
             self.crud,
             self.user,
@@ -89,6 +79,7 @@ class Chats:
             tools_kernel=self.kernel,
         )
         with self.user.local("web-session"), calling(Caller("person", "web-session", attended=True)):
+            self.crud.accept(session, MessageRequest(request_id=request, text=text))
             asyncio.run(chat.answer(session, request))
             return self.crud.snapshot(session).messages[-1].text
 
@@ -120,8 +111,10 @@ def test_what_one_heinzel_notes_another_one_knows(chats, book):
     nele, visit = (each["note"] for each in chats.back)
     links = f"[Nele](/heinzel/note/{nele}), [Nele's visit in January 2027](/heinzel/note/{visit})"
     assert said == f"Noted: {links}.\n\nAll is well."
-    files = {path.name for path in (book.folder.root / book.folder.own).glob("*.md")}
-    assert files - RESERVED == {"Nele's visit in January 2027.md", "Nele.md"}
+    assert sorted(path.name for path in (book.folder.root / book.folder.own).glob("*.md")) == [
+        "Nele's visit in January 2027.md",
+        "Nele.md",
+    ]
     assert (
         "[Nele](Nele.md) visits" in (book.folder.root / book.folder.own / "Nele's visit in January 2027.md").read_text()
     )
@@ -255,13 +248,6 @@ def test_a_note_after_private_data_makes_the_turn_that_reads_it_private(chats, b
     note = book.make(Whose(HELMI.by, NoteMark(private=["mail"])), "Clinic", "At eight.").note
     chats.say(helmi, "When is the clinic?", ("note_read", {"note": note}))
     assert turns_that_read(chats.events(helmi))
-
-
-def test_a_note_after_a_connector_s_answer_says_so_to_the_turn_that_reads_it(chats, book):
-    helmi = chats.new("Helmi")
-    note = book.make(Whose(HELMI.by, NoteMark(private=["place"])), "Clinic", "At eight.").note
-    chats.say(helmi, "When is the clinic?", ("note_read", {"note": note}))
-    assert of_a_connector(chats.events(helmi))
 
 
 def test_new_tags_come_with_those_there_are(chats, book):

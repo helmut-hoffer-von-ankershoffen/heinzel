@@ -1,10 +1,9 @@
 // Settings → Connectors, the MCP servers: what one press can connect stands first, then what works, then what is off or
-// needs another way. The rows are those behind the plus of a chat; what only Settings says stands under each of them.
+// not possible yet. The rows are those behind the plus of a chat; what only Settings says stands under each of them.
 import { Plus, RotateCcw } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
-import { AccountLine } from "@/heinzel/places/AccountLine";
 import { PlaceRow } from "@/heinzel/places/PlaceRow";
 import { found, grouped, isOff, type ToolPlace, useChangePlaces, useToolPlaces } from "@/heinzel/places/places";
 import { t } from "@/i18n";
@@ -130,14 +129,11 @@ export function McpConnectors({ words, already }: Readonly<Props>) {
         </p>
       ) : (
         <>
-          {!words && <AccountLine account={data?.account} />}
           <Group title={t("places.attention")}>{rows([...expired, ...usable.filter(broke)])}</Group>
           <Group title={t("places.active")}>{rows(usable.filter((place) => !broke(place)))}</Group>
-          <Group title={t("places.could")}>
-            {rows(open.filter(({ state }) => state === "sign-in" || state === "in-claude"))}
-          </Group>
+          <Group title={t("places.could")}>{rows(open.filter(({ state }) => state === "sign-in"))}</Group>
           <Group title={t("places.off")}>{rows(open.filter(isOff))}</Group>
-          <Group title={t("places.otherWay")}>{rows(rest)}</Group>
+          <Group title={t("places.later")}>{rows(rest)}</Group>
         </>
       )}
       {adds ? (

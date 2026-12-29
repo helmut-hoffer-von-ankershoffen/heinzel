@@ -14,7 +14,7 @@ class ProfileChangedError(HeinzelError):
     code: Final = "profile_changed"
 
 
-def require_newest(seen: int | None, newest: int, *, before: str) -> None:
+def require_newest(seen: int, newest: int, *, before: str) -> None:
     """Let a change through only over the `newest` revision; `before` says what has to wait until it was read.
 
     Raises:

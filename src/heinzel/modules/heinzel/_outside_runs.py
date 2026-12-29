@@ -22,12 +22,9 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_places",
     "heinzel.modules.heinzel._outside_room",
     "heinzel.modules.heinzel._outside_same",
-    "heinzel.modules.heinzel._outside_shut",
     "heinzel.modules.heinzel._outside_switch",
     "heinzel.modules.heinzel._outside_turn",
     "heinzel.modules.heinzel._own_ask",
-    "heinzel.modules.heinzel._rule_marks",
-    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._taken_up",
     "heinzel.modules.heinzel._turn_activity",
@@ -52,9 +49,9 @@ from typing import TYPE_CHECKING, Any, Final
 
 from heinzel import CurrentUser, HeinzelError, NothingDue, Notifications, clean_text
 from heinzel.modules.heinzel._about_itself import withheld
-from heinzel.modules.heinzel._data_journal import note_heard, note_stranger
+from heinzel.modules.heinzel._data_journal import note_read, note_stranger
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_left import RunFile, folder_of, left_runs
+from heinzel.modules.heinzel._job_left import RunFile, folder_of
 from heinzel.modules.heinzel._job_limit import day_limit, limit_of, tell_if_held
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_reads import reads_by_name
@@ -69,7 +66,6 @@ from heinzel.modules.heinzel._outside_journal import Known, OutsideJournal
 from heinzel.modules.heinzel._outside_places import ASKED, LOST, left_by, not_made, placed, pressed_at
 from heinzel.modules.heinzel._outside_room import REFUSED, on_no_card
 from heinzel.modules.heinzel._outside_same import Suggested
-from heinzel.modules.heinzel._outside_shut import shut_out
 from heinzel.modules.heinzel._outside_switch import lets_in
 from heinzel.modules.heinzel._outside_turn import (
     MINUTES,
@@ -82,8 +78,6 @@ from heinzel.modules.heinzel._outside_turn import (
     said_to,
 )
 from heinzel.modules.heinzel._own_ask import own_asked
-from heinzel.modules.heinzel._rule_marks import runs_by_rule_now
-from heinzel.modules.heinzel._rule_sides import for_others, title_for_others
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionMessage
 from heinzel.modules.heinzel._taken_up import TakenUp
@@ -189,8 +183,8 @@ class OutsideTasks(JobRuns):
         return OutsideJournal(self._crud)
 
     def is_busy(self, session: str) -> bool:
-        """Whether it is in the middle of something, for an agent: not that a task on a trigger runs right now."""
-        return self._answers_now(session) and not runs_by_rule_now(self._crud, session)
+        """Whether it is in the middle of something."""
+        return self._answers_now(session)
 
     # Beginning --------------------------------------------------------------------------------------------------------
 
@@ -220,10 +214,8 @@ class OutsideTasks(JobRuns):
                 log_event(logger, "heinzel.task.broke", level=logging.ERROR, error=broke(exc))
 
     def _next(self, heinzel: str) -> Known | None:
-        """The oldest that waits; one whose agent is not let in comes last, so that it holds up nobody else's."""
         waiting = [each for each in self.journal.all().values() if each.heinzel == heinzel and each.waits]
-        out = shut_out(waiting)
-        return min(waiting, key=lambda each: (each.key in out, each.changed or each.given.ts), default=None)
+        return min(waiting, key=lambda each: each.changed or each.given.ts, default=None)
 
     def _why_not(self, session: str, by: "Agent", *, at_most: bool = False) -> str:
         """Why it can't begin now, for the agent; empty when it can."""
@@ -451,7 +443,7 @@ class OutsideTasks(JobRuns):
         # The answer repeats the agent's words in the chat: whoever hears it there has heard a stranger.
         note_stranger(repository, session, interactive_turn_id(work.run_id), "agent")
         if work.task.kinds:  # it hears the answers before this one, and may say again what stands there
-            note_heard(repository, session, interactive_turn_id(work.run_id))
+            note_read(repository, session, interactive_turn_id(work.run_id), "heard")
         line = f"{job.title}, {run.started_at.astimezone():%H:%M}"
         self._crud.accept(session, MessageRequest(request_id=work.run_id, text=line))
 
@@ -502,14 +494,10 @@ class OutsideTasks(JobRuns):
         return thread
 
     def forget_before(self) -> None:
-        """Take away the files of the runs that are over, for the background service, which else does it, may not run.
+        """Take away the files of the runs this process had begun before an update replaced it in place.
 
-        Those whose process is gone are, and those this process had begun before an update replaced it in place: its
-        number and the moment it was born stay the same then, so nobody else can tell.
+        Its number and the moment it was born stay the same then, so nobody else can tell that these runs are over.
         """
-        for left in left_runs(self._kernel.settings.state_dir):
-            if left.run_id.startswith(_RUN):
-                left.path.unlink(missing_ok=True)
         this = (os.getpid(), born(os.getpid()))
         for path in folder_of(self._kernel.settings.state_dir).glob(f"{_RUN}*.json"):
             if path.stem in _mine:
@@ -527,9 +515,9 @@ def _why_failed(said: SessionMessage, tools: OutsideTools) -> str:
     """Why a run that came to its end did not do its task; one word is an answer here, for the agent can ask back."""
     if said.ending is None and not tools.unread.nothing() and clean_text(tools.report).strip():
         return ""
-    from heinzel.modules.heinzel._run_end import not_done  # noqa: PLC0415 - ends like a run
+    from heinzel.modules.heinzel._job_runs import _not_done  # noqa: PLC0415 # pyright: ignore[reportPrivateUsage] - ends like a run
 
-    return not_done(said, tools)
+    return _not_done(said, tools)
 
 
 def share_used(crud: "SessionCrud", session: str, *, at_most: bool = False) -> bool:
@@ -556,11 +544,7 @@ def crew_heard(crud: "SessionCrud", session: str) -> str:
                 "you": each.session == session,
                 "role": role_outside(journal, each),
                 "jobs": [
-                    {
-                        "job_id": one.job.job_id,
-                        "title": title_for_others(one.job),
-                        "when": for_others(one.job.when, when_in_words),
-                    }
+                    {"job_id": one.job.job_id, "title": one.job.title, "when": when_in_words(one.job.when)}
                     for one in others.told(each)
                 ],
             }
@@ -581,7 +565,7 @@ def pressed(events: "Iterable[SessionEvent]", cards: "Collection[str]") -> dict[
     return {
         event.key: (event.data.get("yes") is True, event.ts)
         for event in events
-        if event.kind == ANSWERED and event.key and event.key in cards and not event.data.get("withdrawn")
+        if event.kind == ANSWERED and event.key and event.key in cards
     }
 
 

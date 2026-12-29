@@ -74,7 +74,7 @@ struct WidgetRosterTests {
             snapshot.rosterCount = 9
             let large = WidgetChatPanel(snapshot: snapshot, fresh: true, signedOut: false,
                                         limit: WidgetChatPanel.rowLimit(wide: false))
-            precondition(large.state == .chats && large.rows.map(\.id) == ["c", "e", "b", "a"] && large.remaining == 5)
+            precondition(large.state == .chats && large.rows.map(\.id) == ["c", "e", "b"] && large.remaining == 6)
             let wide = WidgetChatPanel(snapshot: snapshot, fresh: false, signedOut: false,
                                        limit: WidgetChatPanel.rowLimit(wide: true))
             precondition(wide.rows.map(\.id) == ["c", "e", "b", "a", "d"] && wide.remaining == 4)
@@ -96,9 +96,8 @@ struct WidgetRosterTests {
         testMusicChatPanelStatesOrderAndBounds()
         testOnlyAWakeStillAheadIsScheduled()
         testDownloadPhasesReadAsWords()
-        precondition(ActivityWidgetData.waitingSummary([]) == nil)
-        precondition(ActivityWidgetData.waitingSummary(["Mika"]) == "Mika waits for you")
-        precondition(ActivityWidgetData.waitingSummary(["Mika", "Lea"]) == "2 wait for you")
+        precondition(ActivityWidgetData.attentionSummary(1) == "1 needs attention")
+        precondition(ActivityWidgetData.attentionSummary(2) == "2 need attention")
         testLowerThanDeliveredTotalAcrossFittingAlternatives()
         testExtraLargeBoundsAndOverflow()
         testFallbackCountsActualVisibleRows()

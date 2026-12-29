@@ -116,9 +116,6 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
   per outage and at most once an hour, whichever process asks: "Your calendar can't be read since 09:54. I go on with
   what I know." The card has the same line. What was kept is still never
   evidence: an approval or a message to others has a stricter rule of its own.
-- **On for everybody, and nobody loses a reminder** (owner, 28 December 2026): the setting `attention_countdown` switches
-  the countdown off (ADR 0115). A calendar reminder is silent only while an app has read the countdown within the last
-  2.5 minutes the computer was awake, and for a meeting already answered on a card; a browser alone keeps the reminder.
 - **Focus time** is started, never counted down to; only its end, once started here, is one soft line.
 - **Meetings of 15 minutes or less** show their end in the last 5.
 - **Ended early** is said once, for half a minute (`saved`): minutes given back, and to how many people.

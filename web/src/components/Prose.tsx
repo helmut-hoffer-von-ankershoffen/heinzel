@@ -3,27 +3,23 @@
 // the changelog and help all use it. No raw HTML is rendered; links go only to http(s), mailto or a screen of the app;
 // images are not loaded (the CSP and your privacy), they show as a link with their alt text, as a terminal would. The
 // one exception: a change-log screenshot this app ships itself under /changelog-media/ (same origin, `img-src 'self'`),
-// with alt text, shown as a thumbnail that enlarges in a dialog. A fenced block of Mermaid is drawn (./diagram). A
-// picture that hz keeps for a chat (`picture:`) is drawn by an answer alone (`chat/answer/Picture`).
+// with alt text, shown as a thumbnail that enlarges in a dialog.
 import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, SquareTerminal, X } from "lucide-react";
 import {
   type ComponentProps,
-  createContext,
   isValidElement,
   memo,
   type ReactNode,
   type RefObject,
-  useContext,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import Markdown, { type Components, defaultUrlTransform } from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { runSuggested, suggestedAction } from "@/components/CommandActions";
-import { Diagram } from "@/components/diagram/Diagram";
 import { growingText, pieces } from "@/components/growingText";
 import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { useSettingsTarget } from "@/components/SettingsShortcut";
@@ -176,9 +172,6 @@ function Table({ children }: { children?: ReactNode }) {
   );
 }
 
-/** Whether these words were written on this computer: a command from another one is not offered to this terminal. */
-export const WrittenHere = createContext(true);
-
 /**
  * A fenced code block: monospace, scrolling sideways, with Copy and, for a one-line shell command, a button. A model or
  * somebody outside wrote the text, so only a command known to only read runs at once; any other is put into the
@@ -190,8 +183,7 @@ export function CodeBlock({ code, language, state = "whole" }: { code: string; l
   const box = useRef<HTMLPreElement>(null);
   const { wide } = useWide(box);
   const command = code.trim().replace(/^\$ /, "");
-  const here = useContext(WrittenHere);
-  const line = here && SHELLS.has(language) && command !== "" && !command.includes("\n");
+  const line = SHELLS.has(language) && command !== "" && !command.includes("\n");
   const runnable = line && state === "whole";
   const action = suggestedAction(command);
   const label = action === "put" ? undefined : RUN_LABELS[action];
@@ -362,31 +354,9 @@ function languageOf(children: ReactNode): string {
   return /language-([\w-]+)/.exec(className)?.[1]?.toLowerCase() ?? "";
 }
 
-/** Whether a fenced block still waits for its last line, as `openBlocks` found. */
-const isOpen = (children: ReactNode): boolean => {
-  const child = Array.isArray(children) ? children[0] : children;
-  return isValidElement<{ "data-open"?: string }>(child) && child.props["data-open"] !== undefined;
-};
-
-/** A fenced block of a text in this state: a diagram is drawn as soon as it is whole, everything else is code. */
-const fenced =
-  (state: ProseState): Components["pre"] =>
-  ({ children }) => {
-    const language = languageOf(children);
-    const block = <CodeBlock state={state} code={textOf(children)} language={language} />;
-    return language === "mermaid" ? (
-      <Diagram text={textOf(children)} open={isOpen(children)}>
-        {block}
-      </Diagram>
-    ) : (
-      block
-    );
-  };
-
 /** A link as every text of the app has it: into the app, outside it, or only its words. */
 function PlainLink({ href = "", children }: { href?: string; children?: ReactNode }) {
   if (speaks(href)) return <span>{children}</span>;
-  if (href.startsWith("#user-content-fnref-")) return null; // the arrow from a footnote back up: it leads nowhere here
   if (OUTSIDE.test(href)) return <Outside href={href}>{children}</Outside>;
   if (!href.startsWith("/") || href.startsWith("//")) return <span>{children}</span>;
   return <Inside href={href}>{children}</Inside>;
@@ -400,7 +370,7 @@ const components: Components = {
     const label = t("prose.image", { alt: alt || t("prose.untitled") });
     return typeof src === "string" && OUTSIDE.test(src) ? <Outside href={src}>{label}</Outside> : <span>{label}</span>;
   },
-  pre: fenced("whole"),
+  pre: ({ children }) => <CodeBlock code={textOf(children)} language={languageOf(children)} />,
   table: Table,
   input: ({ checked }: ComponentProps<"input">) => (
     <input
@@ -420,13 +390,13 @@ const growing: Components = {
     <span className={speaks(href) ? undefined : "text-primary underline"}>{children}</span>
   ),
   img: ({ alt }) => <span>{t("prose.image", { alt: alt || t("prose.untitled") })}</span>,
-  pre: fenced("writing"),
+  pre: ({ children }) => <CodeBlock state="writing" code={textOf(children)} language={languageOf(children)} />,
 };
 
 /** An answer that was cut off: its last command may be half of one, so none of them is run from here. */
 const cut: Components = {
   ...components,
-  pre: fenced("cut"),
+  pre: ({ children }) => <CodeBlock state="cut" code={textOf(children)} language={languageOf(children)} />,
 };
 const IN_STATE: Record<ProseState, Components> = { whole: components, writing: growing, cut };
 
@@ -452,31 +422,14 @@ function PlacedLink({ href = "", children }: { href?: string; children?: ReactNo
   );
 }
 
-/** What any text shows for a picture: its words, or the link to it. */
-export const PlainImage = components.img as (props: ComponentProps<"img">) => ReactNode;
-
-/** For a text on a card: its headings are lines of the card, no outline of their own, and code is only text, but a
- * diagram is drawn. */
+/** For a text on a card: its headings are lines of the card, no outline of their own, and code is only text. */
 const small: Components = {
   ...components,
   a: PlacedLink,
-  pre: ({ children }) =>
-    languageOf(children) === "mermaid" ? (
-      <Diagram text={textOf(children)} open={isOpen(children)}>
-        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{textOf(children).trim()}</p>
-      </Diagram>
-    ) : (
-      children
-    ),
   ...Object.fromEntries(["h1", "h2", "h3", "h4", "h5", "h6"].map((name) => [name, Subheading])),
 };
 const SMALL =
-  "a blockquote br code del em h1 h2 h3 h4 h5 h6 hr input li ol p pre strong table tbody td th thead tr ul".split(" ");
-
-/** For a file somebody opens: read as Markdown, with nothing in it to run and no link into hz. */
-export const OF_A_FILE: Record<ProseState, Components> = Object.fromEntries(
-  (["whole", "writing", "cut"] as const).map((state) => [state, { ...cut, a: PlacedLink }]),
-) as Record<ProseState, Components>;
+  "a blockquote br code del em h1 h2 h3 h4 h5 h6 hr input li ol p strong table tbody td th thead tr ul".split(" ");
 
 /** An outside link in an answer: its words, the sign that it leaves hz, and the place, unless its words say it. */
 function AnswerLink({ href = "", children }: { href?: string; children?: ReactNode }) {
@@ -515,55 +468,27 @@ function AnswerLinkToBe({ href = "", children }: { href?: string; children?: Rea
   );
 }
 
-/** The line below a picture in an answer: the site it is from, as a link in the text. */
-export const PictureSource = ({ href, label, children }: { href: string; label: string; children: string }) => (
-  <Outside href={href} label={label} className="underline hover:text-foreground">
-    {children}
-    <Leaves />
-  </Outside>
-);
-
 /** What an answer draws in place of a fenced block that names it, such as `chart`; `null`: it is only text after all. */
 export type Fences = Readonly<Record<string, (props: { text: string; state: ProseState }) => ReactNode>>;
 
 /** How an answer of a Heinzel is drawn in each state: as Markdown, with its links' places, its lists and its `fences`. */
-export function answerComponents(
-  fences: Fences,
-  item: Components["li"],
-  image: (state: ProseState) => Components["img"],
-): Record<ProseState, Components> {
+export function answerComponents(fences: Fences, item: Components["li"]): Record<ProseState, Components> {
   const block =
     (state: ProseState): Components["pre"] =>
-    (props) => {
-      const Drawn = fences[languageOf(props.children)];
-      const Fenced = fenced(state) as (props: ComponentProps<"pre">) => ReactNode;
-      return Drawn ? <Drawn text={textOf(props.children)} state={state} /> : Fenced(props);
+    ({ children }) => {
+      const language = languageOf(children);
+      const Drawn = fences[language];
+      const text = textOf(children);
+      return Drawn ? <Drawn text={text} state={state} /> : <CodeBlock state={state} code={text} language={language} />;
     };
   return {
-    whole: { ...components, a: AnswerLink, li: item, img: image("whole"), pre: block("whole") },
-    writing: { ...growing, a: AnswerLinkToBe, li: item, img: image("writing"), pre: block("writing") },
-    cut: { ...cut, a: AnswerLink, li: item, img: image("cut"), pre: block("cut") },
+    whole: { ...components, a: AnswerLink, li: item, pre: block("whole") },
+    writing: { ...growing, a: AnswerLinkToBe, li: item, pre: block("writing") },
+    cut: { ...cut, a: AnswerLink, li: item, pre: block("cut") },
   };
 }
 
-type MarkdownNode = {
-  type: string;
-  value?: string;
-  children?: MarkdownNode[];
-  position?: { start: { offset?: number }; end: { offset?: number } };
-  data?: { hProperties?: Record<string, string> };
-};
-const LAST_LINE = /\n[ \t>]*(?:`{3,}|~{3,})[ \t]*$/;
-/** Marks each fenced block whose last line is missing: one that is being written, or was cut off. */
-const openBlocks = () => (tree: MarkdownNode, file: { toString: () => string }) => {
-  const visit = (node: MarkdownNode) => {
-    const { position } = node;
-    if (node.type === "code" && !LAST_LINE.test(String(file).slice(position?.start.offset, position?.end.offset)))
-      node.data = { hProperties: { "data-open": "" } };
-    node.children?.forEach(visit);
-  };
-  visit(tree);
-};
+type MarkdownNode = { type: string; value?: string; children?: MarkdownNode[] };
 /** A report is a letter: a new line in it is a new line, where Markdown alone would run "18:00 ..." and "20:00 ..."
  * together into one paragraph. */
 const keepLines = () => (tree: MarkdownNode) => {
@@ -581,17 +506,12 @@ const keepLines = () => (tree: MarkdownNode) => {
 const PLUGINS = [remarkGfm];
 const REPORT_PLUGINS = [remarkGfm, keepLines];
 
-/** Every address as react-markdown takes it, and the one that names a picture hz keeps; nothing loads by it. */
-const address = (url: string, name: string) =>
-  name === "src" && url.startsWith("picture:f-") ? url : defaultUrlTransform(url);
-
-type PieceProps = { children: string; onCard: boolean; grows: boolean; drawn: Components };
+type PieceProps = { children: string; onCard: boolean; drawn: Components };
 /** One stretch of the text, read once: what was written before the newest words is not read again with them. */
-const Piece = memo(({ children, onCard, grows, drawn }: PieceProps) => (
+const Piece = memo(({ children, onCard, drawn }: PieceProps) => (
   <Markdown
-    remarkPlugins={[...(onCard ? REPORT_PLUGINS : PLUGINS), ...(grows ? [openBlocks] : [])]}
+    remarkPlugins={onCard ? REPORT_PLUGINS : PLUGINS}
     components={drawn}
-    urlTransform={address}
     allowedElements={onCard ? SMALL : undefined}
     unwrapDisallowed={onCard}
     skipHtml
@@ -625,7 +545,7 @@ export const Prose = memo(function Prose({
     <div className={cn(STYLE, onCard && "[&>:first-child]:mt-0 [&>:last-child]:mb-0", className)}>
       {texts.map((text, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: a stretch is its place in the text, and only the last one grows
-        <Piece key={at} onCard={onCard} grows={state !== "whole"} drawn={onCard ? small : drawn[state]}>
+        <Piece key={at} onCard={onCard} drawn={onCard ? small : drawn[state]}>
           {text}
         </Piece>
       ))}

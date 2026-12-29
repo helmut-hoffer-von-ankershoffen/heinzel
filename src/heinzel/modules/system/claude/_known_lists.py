@@ -182,7 +182,4 @@ def _write(path: Path, data: bytes) -> None:
         temporary.unlink(missing_ok=True)
 
 
-read_owned, write_owned = _bytes, _write
-"""The same for another list of names that is longer than a note."""
-
-__all__ = ["Known", "KnownLists", "read_owned", "write_owned"]
+__all__ = ["Known", "KnownLists"]

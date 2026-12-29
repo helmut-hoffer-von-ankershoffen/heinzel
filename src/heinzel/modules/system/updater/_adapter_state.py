@@ -125,8 +125,7 @@ class FileInstallationState:
             text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return iter(())
-        # An entry may hold other line breaks as they are.
-        return iter(text.removesuffix("\n").split("\n") if text else ())
+        return iter(text.splitlines())
 
     def home_file(self, relative: str) -> str | None:
         """The text of `relative` under the home folder; None if it is missing, unreadable or names a path outside.

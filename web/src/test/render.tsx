@@ -5,11 +5,8 @@ import { expect, vi } from "vitest";
 export type Answer = { status?: number; body: unknown };
 type AnswerSource = unknown | Answer | ((request: Request) => unknown | Answer | Promise<unknown | Answer>);
 
-/**
- * Answer `fetch` by path (`/api/system/doctor`): a body for 200, or `{status, body}`; anything else is a 404. `number`:
- * up to where hz has told its news; as there, a read says the one from before it began, and a press the one after it.
- */
-export function mockApi(answers: Record<string, AnswerSource>, number?: () => number): { calls: Request[] } {
+/** Answer `fetch` by path (`/api/system/doctor`): a body for 200, or `{status, body}`; anything else is a 404. */
+export function mockApi(answers: Record<string, AnswerSource>): { calls: Request[] } {
   const calls: Request[] = [];
   vi.stubGlobal(
     "fetch",
@@ -28,7 +25,6 @@ export function mockApi(answers: Record<string, AnswerSource>, number?: () => nu
         : request;
       calls.push(input);
       const path = new URL(input.url).pathname;
-      const before = number?.();
       let answer = answers[path];
       if (typeof answer === "function") answer = await answer(input);
       let response: Response;
@@ -37,9 +33,7 @@ export function mockApi(answers: Record<string, AnswerSource>, number?: () => nu
       else {
         const { status, body } =
           answer && typeof answer === "object" && "body" in answer ? (answer as Answer) : { status: 200, body: answer };
-        const told = input.method === "GET" ? before : number?.();
-        const headers = told ? { "X-Heinzel-News": String(told) } : undefined;
-        response = Response.json(body, { status: status ?? 200, headers });
+        response = Response.json(body, { status: status ?? 200 });
       }
       return streamed ? asStream(response) : response;
     }),

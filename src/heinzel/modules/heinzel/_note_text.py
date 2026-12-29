@@ -157,10 +157,8 @@ def way_to(path: str, here: str) -> str:
     return _IN_SIGNS.sub(lambda sign: quote(sign[0], safe=""), relpath(f"/{path}", f"/{here}"))
 
 
-def with_ways(text: str, here: str, lead: Callable[[Link], str | None], there: str | None = None) -> str:
+def with_ways(text: str, here: str, lead: Callable[[Link], str]) -> str:
     """The text with each link to a note as a Markdown link; `lead` gives the path of the file a link leads to.
-
-    With None from `lead` only the words of the link stay. `there`: the folder the text goes to, if it is another one.
 
     A picture or a note that is shown inside another one stays as it is, for only some editors know that.
     """
@@ -170,8 +168,7 @@ def with_ways(text: str, here: str, lead: Callable[[Link], str | None], there: s
             return match[0]
         said = match["said"] or (match["words"] or "")[1:].strip() or " ".join(match["title"].split())
         place = match["place"] or _IN_SIGNS.sub(lambda sign: quote(sign[0], safe=""), match["part"] or "")
-        path = lead(link)
-        return said if path is None else f"[{said}]({way_to(path, here if there is None else there)}{place})"
+        return f"[{said}]({way_to(lead(link), here)}{place})"
 
     return _with(text, here, one)
 

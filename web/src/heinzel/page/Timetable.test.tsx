@@ -2,7 +2,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useHeinzelJobs } from "@/heinzel/jobs/queries";
 import type { HeinzelJobs } from "@/heinzel/jobs/types";
 import { renderPage, sessionId } from "@/test/heinzelPage";
 import { heinzelJobs, morning, run, view } from "@/test/jobs";
@@ -11,39 +10,19 @@ import { Timetable } from "./Timetable";
 
 const NOW = new Date("2026-12-26T12:00:00+01:00");
 const DAILY = morning({
-  when: {
-    times: ["09:00"],
-    days: [],
-    every_minutes: null,
-    first: null,
-    last: null,
-    but: null,
-    of_month: null,
-    not_after: null,
-  },
+  when: { times: ["09:00"], days: [], every_minutes: null, first: null, last: null, but: null },
 });
 const on = (more: object = {}) => view({ job: DAILY, next_run: "2026-12-27T09:00:00+01:00", last_run: null, ...more });
 
 beforeEach(() => void vi.useFakeTimers({ now: NOW, toFake: ["Date"] }));
 afterEach(() => void vi.useRealTimers());
 
-function Page({ first, retired }: { first: HeinzelJobs; retired: boolean }) {
-  const jobs = useHeinzelJobs(sessionId).data ?? first;
-  return <Timetable sessionId={sessionId} name="Helmi" jobs={jobs} retired={retired} />;
-}
-
 /** The table over an hz that keeps what is posted; `sent` is every change it was asked for. */
 function shown(jobs: HeinzelJobs["jobs"], more: Partial<HeinzelJobs> = {}, retired = false) {
-  let now = heinzelJobs({ session_id: sessionId, jobs, zone: "Europe/Berlin", ...more });
+  const now = heinzelJobs({ session_id: sessionId, jobs, zone: "Europe/Berlin", ...more });
   const sent: Record<string, unknown>[] = [];
   const keep = async (request: Request) => {
-    const body = await request.clone().json();
-    sent.push(body);
-    const its = (one: HeinzelJobs["jobs"][number]) =>
-      body.at && one.job.job_id === body.job_id
-        ? { ...one, job: { ...one.job, when: { ...one.job.when, times: body.at } } }
-        : one;
-    now = { ...now, jobs: now.jobs.map(its) };
+    sent.push(await request.clone().json());
     return now;
   };
   mockApi({
@@ -55,13 +34,13 @@ function shown(jobs: HeinzelJobs["jobs"], more: Partial<HeinzelJobs> = {}, retir
       last_run: "",
       works: false,
     },
-    "/api/heinzel/jobs": () => now,
+    "/api/heinzel/jobs": now,
     "/api/heinzel/job-runs": [],
     "/api/heinzel/save-job": keep,
     "/api/heinzel/pause-job": keep,
     "/api/heinzel/resume-job": keep,
   });
-  const page = renderPage(<Page first={now} retired={retired} />);
+  const page = renderPage(<Timetable sessionId={sessionId} name="Helmi" jobs={now} retired={retired} />);
   return { sent, ...page };
 }
 
@@ -70,7 +49,7 @@ describe("what comes when", () => {
     const other = view({ job: { ...DAILY, job_id: "job-2", title: "Dinners" }, last_run: null });
     const now = heinzelJobs({ session_id: sessionId, jobs: [on(), other], zone: "Europe/Berlin" });
     mockApi({ "/api/heinzel/jobs": now, "/api/heinzel/job-runs": [] });
-    renderPage(<Timetable sessionId={sessionId} name="Helmi" jobs={now} wanted="job-2" />);
+    renderPage(<Timetable sessionId={sessionId} name="Helmi" jobs={now} />, `/heinzel/${sessionId}?open=job-2`);
     expect(screen.getByRole("button", { name: /^Dinners/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: new RegExp(`^${DAILY.title}`) })).toHaveAttribute(
       "aria-expanded",
@@ -94,25 +73,6 @@ describe("what comes when", () => {
     expect(row).toHaveTextContent("Every day · next: tomorrow at 09:00");
     expect(row).toHaveTextContent("Yesterday at 09:00 Helmi wrote: “Two things today: the dentist, and dinner.”");
     await expectAccessible(container);
-  });
-
-  it("says that it tells with a sound, and takes that back with its switch", async () => {
-    const { sent } = shown([on({ job: { ...DAILY, tell: "every-time", with_sound: true } })]);
-    const row = screen.getByRole("listitem");
-    expect(row).toHaveTextContent("Every day · next: tomorrow at 09:00 · with a sound");
-    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${DAILY.title}`) }));
-    const loud = screen.getByRole("switch", { name: "Tell me with a sound" });
-    expect(loud).toBeChecked();
-    await userEvent.click(loud);
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ job_id: DAILY.job_id, with_sound: false });
-  });
-
-  it("says nothing of a sound for a job that sends no notifications", async () => {
-    shown([on({ job: { ...DAILY, tell: "never", with_sound: true } })]);
-    expect(screen.getByRole("listitem")).not.toHaveTextContent("with a sound");
-    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${DAILY.title}`) }));
-    expect(screen.queryByRole("switch", { name: "Tell me with a sound" })).toBeNull();
   });
 
   it("says the one day that is different", () => {
@@ -164,10 +124,8 @@ describe("what comes when", () => {
   it("takes one written by hand, and nothing without words", async () => {
     const user = userEvent.setup();
     const { sent } = shown([]);
-    expect(
-      await screen.findByText("Nothing yet. Helmi only answers when you write. Try one, or tell Helmi in the chat:"),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add one" }));
+    expect(await screen.findByText("Nothing yet. Helmi only answers when you write.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add with a form" }));
     await user.click(screen.getByRole("button", { name: "Switch it on" }));
     expect(sent).toHaveLength(0);
     await user.type(screen.getByRole("textbox", { name: "What should Helmi do?" }), "Water the plants");

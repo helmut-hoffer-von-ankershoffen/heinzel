@@ -25,11 +25,11 @@ _NAMES: Final = {
 
 
 def no_chat_access(access: str | None, runner: str | None, *, own: bool = False) -> str:
-    """Which AI is chosen, and where to choose another: inside the Heinzel when the AI is its `own`."""
+    """Which AI is chosen, and where to choose another: on the Heinzel's page when the AI is its `own`."""
     chosen = access if access != CLAUDE_CODE else runner
     if not chosen:
         return "No AI is chosen yet. Choose one in Settings, AI."
-    where = "inside this Heinzel, under Customize" if own else "in Settings, AI"
+    where = "on this Heinzel's page" if own else "in Settings, AI"
     if chosen not in _NAMES:  # every built-in one has its name here, so a plugin brought it
         return (
             f"The plugin that brings the AI {chosen} is not installed or is off. Add it again in Settings, Plugins, "

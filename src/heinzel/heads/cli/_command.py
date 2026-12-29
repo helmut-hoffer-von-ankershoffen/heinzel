@@ -12,17 +12,7 @@ from types import UnionType
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Union, cast, get_args, get_origin
 
 import typer
-from pydantic import (
-    AwareDatetime,
-    BaseModel,
-    FutureDate,
-    FutureDatetime,
-    NaiveDatetime,
-    PastDate,
-    PastDatetime,
-    TypeAdapter,
-    ValidationError,
-)
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 from rich.console import Console
 from rich.text import Text
@@ -298,11 +288,7 @@ def _cli_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
     return parameter.replace(annotation=Annotated[_as_text(annotation), info], kind=inspect.Parameter.KEYWORD_ONLY)
 
 
-TEMPORAL = cast(
-    "tuple[type, ...]",
-    (datetime, date, time, AwareDatetime, NaiveDatetime, PastDatetime, FutureDatetime, PastDate, FutureDate),
-)
-"""Pydantic's own are classes beside `datetime`, not below it, and only a new Typer reads them by itself."""
+TEMPORAL = (datetime, date, time)
 MAX_JSON_FILE = 256 * 1024
 """Bytes of JSON a parameter may take from a file or from standard input."""
 

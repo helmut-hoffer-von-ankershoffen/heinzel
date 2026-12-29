@@ -362,7 +362,6 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
             healing(lambda: heal_command(kernel), lambda: bool(server.started), lambda: change_left(kernel)),
             web.ending_unused(kernel, web.device_access(devices, tokens), sign_ins),
             visiting(kernel, lambda: bool(server.started)),
-            web.telling_widgets(kernel),
         ):
             server.run(sockets=[sock])
     finally:

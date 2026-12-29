@@ -13,7 +13,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._data_hour",
     "heinzel.modules.heinzel._turn_activity",
-    "heinzel.modules.heinzel._two_places",
 ]
 
 from typing import TYPE_CHECKING, Final
@@ -22,7 +21,6 @@ from heinzel.modules.heinzel import _data_journal as data
 from heinzel.modules.heinzel import _search_journal as search
 from heinzel.modules.heinzel._data_hour import clock_words, until
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
-from heinzel.modules.heinzel._two_places import differ_at
 from heinzel.spec._private_data import DATA_KINDS
 
 if TYPE_CHECKING:
@@ -41,7 +39,6 @@ _THE_WEB: Final = {
     "search": "you may search the web now for exactly the words in their message",
     "page": "you may open exactly the address in their message now",
     "pages": "you may search again now for exactly the words in their message and open the pages you need",
-    "pictures": "you may look for exactly the pictures in their message now: call web_pictures with the same list",
 }
 _OF_THE_WEB: Final = "you may do now what their message names"
 
@@ -68,8 +65,7 @@ def _yes_to(crud: "SessionCrud", session: str, turn: str, event: "SessionEvent")
         card = search.approved(crud, session, turn)
         return _THE_WEB[card.kind] if card is not None else _OF_THE_WEB
     answer, ends = event.data.get("answer"), until(event.data)
-    whose = " on their clock" if ends is not None and differ_at(ends) is not None else ""
-    how_long = f", in this chat until {clock_words(ends)}{whose}" if answer == "hour" and ends is not None else ""
+    how_long = f", in this chat until {clock_words(ends)}" if answer == "hour" and ends is not None else ""
     return f"you may read their {_what(event)} now{how_long or _FOR_NOW.get(str(answer), '')}"
 
 

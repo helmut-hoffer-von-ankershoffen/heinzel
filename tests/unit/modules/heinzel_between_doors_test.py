@@ -18,8 +18,6 @@ BODIES = {
     "message": record().model_dump_json().encode(),
     "notes": b"{}",
     "note": json.dumps({"want": ["0" * 64]}).encode(),
-    "skills": b"{}",
-    "skill": json.dumps({"name": "water-the-plants", "stamp": "0" * 16}).encode(),
     "cut": b"{}",
 }
 
@@ -64,10 +62,7 @@ def test_the_same_request_counts_once(two: Two, door):  # noqa: F811
     two.connect()
     body = BODIES[door]
     headers = signed(two.birch, door, body)
-    if door in {"skills", "skill"}:  # there is no folder of skills in this test
-        two.larch.between.allow(two.larch.connection.id, "skills", on=False)
-    answered = 403 if door in {"skills", "skill"} else 200
-    assert two.larch.between.knock(door, headers, body).status == answered
+    assert two.larch.between.knock(door, headers, body).status == 200
     assert two.larch.between.knock(door, headers, body).status == 401
 
 
@@ -101,7 +96,7 @@ def test_there_is_no_other_door(two: Two, door):  # noqa: F811
     assert two.larch.between.knock(door, headers, b"{}").status == 404
 
 
-@pytest.mark.parametrize("door", ["message", "notes", "note", "skills", "skill"])
+@pytest.mark.parametrize("door", ["message", "notes", "note"])
 def test_before_the_press_only_the_name_is_told(two: Two, door):  # noqa: F811
     two.larch.heinzel("Helmi")
     two.larch.note("Garden.md", "Beans\n")

@@ -649,68 +649,6 @@ def test_with_the_mac_app_alone_an_agents_tab_still_needs_the_desktop_app(two, b
         assert outcome["error"].code == "unavailable"
 
 
-def test_the_mac_app_runs_the_tabs_of_agents_when_no_desktop_app_has_them(two, bridge):
-    slots, cookies, client = two
-    assert slots.register(f"app-tabs:{TOKEN}") is True
-    assert slots.register(f"cookies:{COOKIES}") is True
-    with connect(client) as old:
-        old.send_text(json.dumps(HELLO))  # its token is proven, never sent
-        with pytest.raises(WebSocketDisconnect):
-            old.receive_text()
-    with connect(client) as mac:
-        assert proven(mac, TOKEN, place="tabs")["ready"] is True
-        assert (bridge.available, cookies.available) == (True, False)
-        thread, outcome = ask(bridge)
-        mac.send_text(json.dumps({"id": json.loads(mac.receive_text())["id"], "ok": True, "result": {"tabs": []}}))
-        thread.join(scaled(5))
-        assert outcome["result"] == {"tabs": []}
-        assert slots.register(f"proven:{OTHER}") is False, "a desktop app that comes later finds the place taken"
-    wait_until(lambda: not slots.tabs.connected)
-    assert slots.register(f"app-tabs:{OTHER}") is True, "the Mac app again, with the token of its next attach"
-    assert slots.register(f"proven:{TOKEN}") is True, "and a desktop app may have the place now"
-
-
-@pytest.mark.parametrize("mark", ["", "proven:"])
-def test_the_mac_app_leaves_the_tabs_to_a_desktop_app_that_is_only_away_for_a_moment(two, bridge, monkeypatch, mark):
-    slots, _, client = two
-    clock = [1000.0]
-    monkeypatch.setattr(_browser_bridge.time, "monotonic", lambda: clock[0])
-    assert slots.register(mark + TOKEN) is True
-    assert slots.register(f"app-tabs:{OTHER}") is False, "it attached and is about to connect"
-    clock[0] += 3600
-    with connect(client) as desktop:
-        if mark:
-            assert proven(desktop, TOKEN, place="tabs")["ready"] is True
-        else:
-            desktop.send_text(json.dumps(HELLO))
-            assert json.loads(desktop.receive_text()) == READY
-        assert slots.register(f"app-tabs:{OTHER}") is False
-    # monotonic stands still, so nothing here waits on it.
-    for _ in range(500):
-        if not slots.tabs.connected:
-            break
-        time.sleep(scaled(0.01))
-    after = _browser_bridge.BridgeSlots(SESSION, slots.current())
-    for held in (slots, after):
-        clock[0] = 4600.0 + _browser_bridge.DESKTOP_RETURNS - 1
-        assert held.register(f"app-tabs:{OTHER}") is False
-        assert held.tabs.current() == TOKEN
-        clock[0] += 2
-        assert held.register(f"app-tabs:{OTHER}") is True, "that app was quit"
-        assert (held.app, held.proven, held.tabs.current()) == (True, True, OTHER)
-
-
-@pytest.mark.parametrize("same_port", [True, False])
-def test_a_restart_hands_the_mac_apps_place_for_tabs_on(same_port):
-    before = _browser_bridge.BridgeSlots(SESSION, None)
-    assert before.register(f"app-tabs:{TOKEN}")
-    assert before.register(f"cookies:{COOKIES}")
-    after = _browser_bridge.BridgeSlots(SESSION, before.current(), same_port=same_port)
-    assert (after.app, after.proven) == (True, True)
-    assert (after.tabs.current(), after.cookies.current()) == ((TOKEN, COOKIES) if same_port else (None, None))
-    assert after.register(f"app-tabs:{OTHER}") is True, "the place was its own: it need not wait"
-
-
 def test_the_mac_apps_token_never_moves_to_a_newly_taken_port():
     before = _browser_bridge.BridgeSlots(SESSION, None)
     assert before.register(TOKEN)

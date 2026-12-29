@@ -7,7 +7,6 @@ the public session identity, pending decisions or contract versions.
 __lazy_modules__ = [
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._message_run",
-    "heinzel.modules.heinzel._skill_draft_files",
 ]
 
 import json
@@ -25,12 +24,9 @@ from heinzel.modules.heinzel._message_run import MessageJobRun
 from heinzel.modules.heinzel._model_names import RanOn
 from heinzel.modules.heinzel._mood import HeinzelMood
 from heinzel.modules.heinzel._point_models import Pointed, checked
-from heinzel.modules.heinzel._rewind_models import RewoundTalk
-from heinzel.modules.heinzel._skill_draft_files import check_draft_files
-from heinzel.modules.heinzel._step_kinds import Did
 from heinzel.modules.heinzel._thing_models import Added, MadeFile
 from heinzel.modules.heinzel._turn_use import TurnUse
-from heinzel.modules.heinzel._turn_words import ReachedOut, TurnEnding
+from heinzel.modules.heinzel._turn_words import TurnEnding
 from heinzel.spec._model import BaseModel
 
 SessionId = Annotated[str, Field(pattern=r"^hz-[0-9A-HJKMNP-TV-Z]{26}$")]
@@ -40,6 +36,9 @@ BackendMode = Literal["api", "cli-model", "native-cli"]
 MessageOrigin = Literal["unknown", "cli", "mcp-stdio", "daemon", "api-bearer", "web-session", "web-device", "self-chat"]
 QUESTION_ASKED = "question.asked"
 """The control event after a reply that asks the owner something: chat may ask it too (ADR 0160)."""
+MAX_DRAFT_FILES = 16
+MAX_DRAFT_PATH = 160
+MAX_DRAFT_FILE_BYTES = 24 * 1024
 MAX_DRAFT_BYTES = 48 * 1024
 
 
@@ -198,6 +197,33 @@ class PersonalArtifacts(BaseModel):
     )
 
 
+def _validate_skill_draft_files(files: dict[str, str]) -> None:
+    if not 1 <= len(files) <= MAX_DRAFT_FILES or not files.get("SKILL.md"):
+        msg = "Supply a nonempty SKILL.md and at most 16 files"
+        raise ValueError(msg)
+    seen: set[str] = set()
+    for path, content in files.items():
+        script = re.fullmatch(r"scripts/(?:[A-Za-z0-9_-]+/){0,2}[A-Za-z0-9_-]+\.py", path)
+        supporting = re.fullmatch(
+            r"(?:references|templates|assets)/(?:[A-Za-z0-9_-]+/){0,2}[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?", path
+        )
+        if path != "SKILL.md" and not (script or supporting):
+            msg = "Use safe paths for supporting text or Python scripts"
+            raise ValueError(msg)
+        if path.casefold() in seen or len(path) > MAX_DRAFT_PATH or "\x00" in content:
+            msg = "Draft files contain duplicate or invalid paths or content"
+            raise ValueError(msg)
+        seen.add(path.casefold())
+        try:
+            size = len(content.encode("utf-8"))
+        except UnicodeError:
+            msg = "Draft files must be valid UTF-8 text"
+            raise ValueError(msg) from None
+        if size > MAX_DRAFT_FILE_BYTES:
+            msg = "Each draft file must be at most 24 KiB"
+            raise ValueError(msg)
+
+
 class SkillDraft(BaseModel):
     """Private inert text and requested sharing intent; readiness, publication and grants are not verified."""
 
@@ -230,7 +256,7 @@ class SkillDraft(BaseModel):
         if (self.requested_scope == "personal") != (self.scope_ref is None):
             msg = "Shared scopes require a target reference; personal drafts do not"
             raise ValueError(msg)
-        check_draft_files(self.files)
+        _validate_skill_draft_files(self.files)
         try:
             size = len(json.dumps(self.model_dump(mode="json"), ensure_ascii=False, sort_keys=True).encode("utf-8"))
         except UnicodeError:
@@ -298,7 +324,6 @@ class SessionMessage(BaseModel):
         default_factory=list[MadeFile],
         exclude_if=lambda value: not value,
     )
-    did: Did = None
     at: datetime = Field(description="When the message was durably recorded.")
     status: Literal["pending", "completed", "failed", "interrupted", "expired", "timeout", "budget"] = Field(
         default="completed", description="The persisted state of this message or its expired body."
@@ -333,17 +358,6 @@ class SessionMessage(BaseModel):
         ge=0,
         allow_inf_nan=False,
     )
-    first_word_seconds: float | None = Field(
-        default=None,
-        ge=0,
-        description="How long that turn worked until its first word was on the screen; absent when nobody read along.",
-        exclude_if=lambda value: value is None,
-    )
-    hz_version: str | None = Field(
-        default=None,
-        description="The version of hz that wrote this reply, if recorded.",
-        exclude_if=lambda value: value is None,
-    )
     used: TurnUse | None = Field(default=None, description="What the AI read and wrote for this reply, if recorded.")
     ran_on: RanOn | None = Field(
         default=None,
@@ -357,13 +371,6 @@ class SessionMessage(BaseModel):
         default=False,
         description="Whether the Heinzel changed itself or its jobs in the turn of this answer; `changes` says what.",
     )
-    noticed: list[str] = Field(
-        default_factory=list[str],
-        description="The changed instruction files this answer was the first to meet, by the fingerprints of their "
-        "texts; `goes-by` says which of them still wait for a yes. Absent when there are none.",
-        exclude_if=lambda value: not value,
-    )
-    reached_out: ReachedOut = None
 
 
 class RecipientPreview(BaseModel):
@@ -626,12 +633,6 @@ class SessionSnapshot(BaseModel):
     earlier_cursor: str | None = Field(
         description="Opaque cursor for the page before this one; absent at the start.", default=None, max_length=1024
     )
-    rewound: RewoundTalk | None = Field(
-        default=None,
-        description="What of the talk its person went back from; absent while all of it counts.",
-        exclude_if=lambda value: value is None,
-    )
-    place: int | None = Field(default=None, ge=1, description="The message asked for.", exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def one_identity(self) -> "SessionSnapshot":
@@ -767,9 +768,12 @@ def a_message(
     if not text.strip() and not things:
         msg = "Say something, or add a file"
         raise HeinzelError(msg)
-    points = checked(text, pointed)
     return MessageRequest(
-        request_id=request_id, text=text, when_busy=when_busy, attachment_ids=things or [], pointed=points
+        request_id=request_id,
+        text=text,
+        when_busy=when_busy,
+        attachment_ids=things or [],
+        pointed=checked(text, pointed),
     )
 
 

@@ -118,71 +118,23 @@ describe("IntelligenceSection", () => {
     await expectAccessible(container);
   });
 
-  it("saves a level at once, whatever else changed meanwhile, and Undo puts it back", async () => {
+  it("saves a level at once against the revision it read, and Undo puts it back", async () => {
     const server = serve(view("medium"));
     show();
     await screen.findByRole("radiogroup", { name: "How hard it thinks" });
     fireEvent.click(within(levels()).getByRole("radio", { name: "Thoroughly" }));
     expect(await screen.findByText("From now on: Thoroughly.")).toBeInTheDocument();
-    expect(server.saved[0]).toMatchObject({ session_id: id, level: "high" });
-    // It names no revision: a look saved in the chat beside it is no reason to refuse it.
-    expect(server.saved[0]).not.toHaveProperty("expected_revision");
+    expect(server.saved[0]).toMatchObject({ session_id: id, level: "high", expected_revision: 3 });
     expect(typeof server.saved[0]?.request_id).toBe("string");
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(server.saved).toHaveLength(2));
-    expect(server.saved[1]).toMatchObject({ level: "medium" });
+    expect(server.saved[1]).toMatchObject({ level: "medium", expected_revision: 4 });
     expect(server.saved[1]?.request_id).not.toBe(server.saved[0]?.request_id);
     await waitFor(() =>
       expect(within(levels()).getByRole("radio", { name: "Normally" })).toHaveAttribute("aria-checked", "true"),
     );
     expect(screen.getByText("Back as it was.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-  });
-
-  it("takes a press while the one before is being saved: the newest wins", async () => {
-    const server = serve(view("medium"));
-    show();
-    await screen.findByRole("radiogroup", { name: "How hard it thinks" });
-    const press = (name: string) => fireEvent.click(within(levels()).getByRole("radio", { name }));
-    press("Thoroughly");
-    await waitFor(() =>
-      expect(within(levels()).getByRole("radio", { name: "Thoroughly" })).toHaveAttribute("aria-checked", "true"),
-    );
-    press("Normally");
-    await waitFor(() => expect(server.saved).toHaveLength(2));
-    expect(server.saved[1]).toMatchObject({ level: "medium" });
-    expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
-    expect(within(levels()).getByRole("radio", { name: "Normally" })).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("goes over a save whose answer was lost: hz counts the same request once, and the newest wins", async () => {
-    let stored = view("medium");
-    const counted = new Map<unknown, number>();
-    const sent: Saved[] = [];
-    mockApi({
-      "/api/heinzel/level": () => stored,
-      "/api/ai/access/list": access,
-      "/api/heinzel/set-level": async (request: Request) => {
-        const body = (await request.json()) as Saved;
-        sent.push(body);
-        if (!counted.has(body.request_id)) {
-          const level = body.level as SchemaLevelView["level"];
-          stored = { ...stored, level, profile_revision: stored.profile_revision + 1 };
-          counted.set(body.request_id, stored.profile_revision);
-        }
-        if (sent.length === 1) throw new TypeError("Load failed"); // hz has saved it; its answer never arrives
-        return stored;
-      },
-    });
-    show();
-    await screen.findByRole("radiogroup", { name: "How hard it thinks" });
-    const press = (name: string) => fireEvent.click(within(levels()).getByRole("radio", { name }));
-    press("Quickly");
-    press("Thoroughly");
-    expect(await screen.findByText("From now on: Thoroughly.")).toBeInTheDocument();
-    expect(stored).toMatchObject({ level: "high", profile_revision: 5 });
-    expect(sent[1]).toEqual(sent[0]);
-    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("moves and saves with the arrow keys", async () => {

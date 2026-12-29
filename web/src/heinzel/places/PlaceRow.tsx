@@ -6,16 +6,12 @@ import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { Saving } from "@/heinzel/Saving";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
 import { cn } from "@/lib/utils";
 import { checking, isOff, type PlaceChange, type ToolPlace, usable, useChangePlaces, useSignIn } from "./places";
 
 const ACTION = "h-8 shrink-0 rounded-full px-3 text-sm pointer-coarse:h-11 pointer-coarse:px-4";
-
-/** What one can't switch on here says at once what to do instead. */
-const SAYS_WHY: ReadonlySet<ToolPlace["state"]> = new Set(["sign-in", "in-claude", "not-possible"]);
 
 type Change = ReturnType<typeof useChangePlaces>;
 
@@ -33,7 +29,8 @@ function PlaceSwitch({
   change: Change;
 }) {
   const label = useId();
-  const on = usable(place);
+  const asked = change.isPending && change.variables.does === "switch-place" ? change.variables.on : null;
+  const on = asked ?? usable(place);
   return (
     <span className="flex items-center gap-2 pr-1 text-muted-foreground text-xs">
       {session && (
@@ -47,7 +44,7 @@ function PlaceSwitch({
       <Switch
         labelledBy={session ? `${named} ${label}` : named}
         on={on}
-        disabled={false}
+        disabled={change.isPending}
         onToggle={() =>
           change.mutate({
             does: "switch-place",
@@ -70,8 +67,7 @@ function More({ place, change }: { place: ToolPlace; change: Change }) {
   const lines: { sign: LucideIcon; words: string; change: PlaceChange }[] = [];
   if (usable(place))
     lines.push({ sign: RefreshCw, words: t("places.refresh"), change: { does: "refresh-place", place: id } });
-  // What the Claude account has is disconnected there; here it is switched off.
-  if ((state === "signed-in" || state === "expired") && place.source !== "account")
+  if (state === "signed-in" || state === "expired")
     lines.push({ sign: Unplug, words: t("places.disconnect"), change: { does: "disconnect", place: id } });
   lines.push({ sign: Trash2, words: t("places.remove"), change: { does: "remove-place", place: id } });
   return (
@@ -99,7 +95,6 @@ function More({ place, change }: { place: ToolPlace; change: Change }) {
           aria-label={t("places.more", { name: place.name })}
           className="w-52"
           onClose={() => setOpen(false)}
-          outsideCloses
         >
           {lines.map(({ sign: Sign, words, change: wanted }) => (
             <Button
@@ -168,7 +163,8 @@ export function PlaceRow({
     cancel,
   } = useSignIn(place);
   const change = useChangePlaces();
-  const [went, setWent] = useState(false);
+  const [why, setWhy] = useState(false);
+  const whyId = useId();
   const nameId = useId();
   const { name, state } = place;
   const works = usable(place);
@@ -176,8 +172,6 @@ export function PlaceRow({
   const tools =
     count && place.tools ? t(place.tools === 1 ? "places.tool" : "places.tools", { count: place.tools }) : "";
   const about = tools ? [place.about.replace(/\.$/, ""), tools].filter(Boolean).join(" · ") : place.about;
-  // Its program ended because macOS lets it read nothing: the way out stands beside what went wrong.
-  const files = !busy && place.needs_files ? (place.last_fault?.text ?? "") : "";
   const connects = !works && (busy || state === "sign-in" || state === "expired");
   // On the Mac hz runs on the page has opened by itself; elsewhere the words name that Mac, or the page opens here.
   const answers = !waiting
@@ -194,8 +188,11 @@ export function PlaceRow({
     : problem ||
       (state === "expired"
         ? t("places.expired", { name })
-        : failed || said || (SAYS_WHY.has(state) ? place.why : "")) ||
-      files ||
+        : state === "sign-in" || (state === "not-possible" && why)
+          ? place.why
+          : "") ||
+      failed ||
+      said ||
       (state === "unknown" ? (place.last_fault?.text ?? "") : "");
 
   const face = (
@@ -263,36 +260,22 @@ export function PlaceRow({
             >
               {t(busy ? "places.cancel" : "places.connect")}
             </Button>
-          ) : state === "in-claude" && (went || !place.link) ? (
-            // Claude has its page open, or could not reach it: hz looks there again when the person says so.
+          ) : (
             <Button
               type="button"
-              variant="outline"
-              className={ACTION}
-              disabled={change.isPending}
-              onClick={() => change.mutate({ does: "refresh-place", place: place.place })}
+              variant="ghost"
+              className={cn(ACTION, "font-normal text-muted-foreground text-xs")}
+              aria-expanded={why}
+              aria-controls={whyId}
+              onClick={() => setWhy((shown) => !shown)}
             >
-              {t(place.link ? "places.lookAgain" : "places.again")}
+              {t("places.later")}
             </Button>
-          ) : place.link ? (
-            // In the person's own browser, where they are signed in to Claude; hz's built-in one may not be.
-            <Button
-              type="button"
-              variant="outline"
-              className={ACTION}
-              aria-label={t("places.inClaudeName", { name })}
-              onClick={() => {
-                window.open(place.link, "_blank", "noopener,noreferrer");
-                setWent(true);
-              }}
-            >
-              {t("places.inClaude")}
-            </Button>
-          ) : null}
+          )}
           <More place={place} change={change} />
         </div>
       </div>
-      <div className="pr-2 pl-14 text-muted-foreground text-xs empty:hidden">
+      <div id={whyId} className="pr-2 pl-14 text-muted-foreground text-xs empty:hidden">
         {busy && (
           <div role="status" className="flex flex-wrap items-center gap-2 pb-2">
             {waiting && first ? (
@@ -324,22 +307,7 @@ export function PlaceRow({
             {line}
           </p>
         )}
-        {files &&
-          (here ? (
-            <Button
-              type="button"
-              variant="outline"
-              className={cn(ACTION, "mb-2")}
-              disabled={change.isPending}
-              onClick={() => change.mutate({ does: "open-file-access" })}
-            >
-              {t("places.files")}
-            </Button>
-          ) : (
-            <p className="pb-2">{t("places.filesThere", { machine: machine || t("places.itsMac") })}</p>
-          ))}
       </div>
-      <Saving of={change} />
       {children}
     </div>
   );

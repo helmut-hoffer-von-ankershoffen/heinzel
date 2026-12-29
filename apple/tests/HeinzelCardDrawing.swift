@@ -23,7 +23,7 @@ struct HeinzelCardDrawing {
     @MainActor static func main() throws {
         let words = CommandLine.arguments.dropFirst()
         switch words.first {
-        case "sheet": try sheets(from: URL(filePath: words[2]), to: URL(filePath: words[3]), note: words.last == "soon" ? .soon : words.last == "open" ? .open : nil)
+        case "sheet": try sheets(from: URL(filePath: words[2]), to: URL(filePath: words[3]))
         case "fuzz": try fuzz(words.count > 1 ? Int(words[2])! : 2000)
         case "file": try weigh(card: HeinzelCardReading.card(Data(contentsOf: URL(filePath: words[2])), now: now), 0)
         case "weigh": try weigh(Int(words[2])!, deepest: Int(words[3])!, parts: Int(words[4])!)
@@ -63,7 +63,7 @@ struct HeinzelCardDrawing {
         try data.write(to: file)
     }
 
-    @MainActor static func sheets(from folder: URL, to out: URL, note always: HeinzelCardNote? = nil) throws {
+    @MainActor static func sheets(from folder: URL, to out: URL) throws {
         var pictures: [String: Image] = [:]
         for file in try FileManager.default.contentsOfDirectory(at: folder.appending(path: "pictures"), includingPropertiesForKeys: nil) {
             pictures[file.deletingPathExtension().lastPathComponent] = NSImage(contentsOf: file).map(Image.init(nsImage:))
@@ -77,7 +77,7 @@ struct HeinzelCardDrawing {
                                 press: { _, view in view }, link: { _, view in view })
             }
             func one(_ look: HeinzelCardLook, _ note: HeinzelCardNote? = nil) -> some View {
-                widget(.card(card, faces: card.faces, seen: card.generatedAt, note: always ?? note), look)
+                widget(.card(card, faces: card.faces, seen: card.generatedAt, note: note), look)
             }
             try write(HStack(alignment: .top, spacing: 14) {
                 ForEach([false, true], id: \.self) { dark in

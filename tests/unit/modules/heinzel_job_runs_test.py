@@ -20,7 +20,7 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from heinzel import CallIdentity, Config, CurrentUser, HeinzelError, JobInactive, Notifications
 from heinzel.kernel import CapabilityView, Progress
-from heinzel.modules.heinzel import _heinzel_delete, _job_runs, _two_places
+from heinzel.modules.heinzel import _heinzel_delete, _job_runs
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
@@ -42,7 +42,6 @@ from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.services.core._notifications import HeinzelNoticeRemoval
 from heinzel.services.session._chat_services import PersonalChatRemoval
 from heinzel.spec._ai_model_types import PluginModelError
-from heinzel.spec._place import BothPlaces, Place, Places
 from heinzel.testing import scaled
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings, service
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude, setup_chat
@@ -71,10 +70,9 @@ class Notices:
     def switched_off(self, _kind) -> bool:
         return self.off
 
-    def emit_once(self, _kind, title, body, *, order=None, where=None, with_sound=False, **more) -> bool:
+    def emit_once(self, _kind, title, body, *, order=None, where=None, **more) -> bool:
         self.sent.append((title, body))
-        asked = ({"where": where} if where else {}) | ({"with_sound": True} if with_sound else {})
-        self.more.append(more | {"order": order} | asked)
+        self.more.append(more | {"order": order} | ({"where": where} if where else {}))
         return True
 
 
@@ -175,29 +173,6 @@ def test_a_due_job_has_its_turn_and_its_report_stands_in_the_chat(house):
     assert "What to do: Say whether the blog is well." in house.prompts[0]
     assert house.prompts[0].endswith("the language of this sentence: “Say whether the blog is well.”")
     assert not list(folder_of(house.kernel.settings.state_dir).glob("*"))
-
-
-def test_a_run_hears_where_its_person_is_and_where_it_is_itself(house, monkeypatch):
-    """Else a brief at seven tells the weather of the wrong place (ADR 0251)."""
-
-    class Known(Places):
-        def both(self) -> BothPlaces:
-            lisbon, porto = (
-                Place(town="Lisbon", latitude=38, longitude=-9),
-                Place(town="Porto", latitude=41, longitude=-8),
-            )
-            return BothPlaces(person=lisbon, workspace=porto)
-
-        def person_clock(self):
-            return UTC
-
-        workspace_clock = person_clock
-
-    monkeypatch.setattr(_two_places, "_known", [Known()])
-    house.job()
-    house.due()
-    assert house.prompts[0].startswith("Right now. YOUR PERSON: in Lisbon. YOU: on a Mac in Porto. It is ")
-    assert "What to do: Say whether the blog is well." in house.prompts[0]
 
 
 def test_a_run_hears_nothing_of_the_chat_and_of_the_runs_before(house):
@@ -637,7 +612,7 @@ def cut_off(house, sleeper, *, moment: str | None = None) -> JobRun:
     file.began("Look 1", sleeper.pid)
     if moment is not None:
         file._said["group_born"] = moment
-        file.write()
+        file._write()
     return run
 
 
@@ -975,7 +950,7 @@ def test_what_it_may_use_is_a_question_too(house):
     assert house.journal.access(house.session) == Access()
 
 
-def test_a_chat_knows_whose_clock_a_time_is_on(house, monkeypatch):
+def test_a_chat_knows_the_time_where_its_person_is(house, monkeypatch):
     monkeypatch.setenv("TZ", "Asia/Tokyo")
     time.tzset()
     try:
@@ -983,9 +958,8 @@ def test_a_chat_knows_whose_clock_a_time_is_on(house, monkeypatch):
     finally:
         monkeypatch.undo()
         time.tzset()
-    # This message names no device: its time is that of the workspace's clock, and a mark says so (ADR 0251).
-    assert re.search(rf'"at": "{datetime.now(ZoneInfo("Asia/Tokyo")):%a %Y-%m-%d} \d\d:\d\d\*"', house.prompts[0])
-    assert "with a * it is the workspace's" in house.prompts[0]
+    assert f'"at": "{datetime.now(ZoneInfo("Asia/Tokyo")):%a %Y-%m-%d }' in house.prompts[0]
+    assert "(Asia/Tokyo)" in house.prompts[0]
 
 
 def test_the_list_says_what_the_heinzel_has(house):

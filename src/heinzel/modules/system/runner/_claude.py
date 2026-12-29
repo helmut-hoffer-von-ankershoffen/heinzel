@@ -254,7 +254,7 @@ class Relay:
 
 def interpret(outcome: Outcome, timeout: timedelta, duration: float) -> AgentResult:
     """The result of a finished, failed or stopped `claude` process."""
-    result = parse_events(outcome.stdout.split("\n"), duration)  # a text in it may hold other line breaks as they are
+    result = parse_events(outcome.stdout.splitlines(), duration)
     if outcome.timed_out:
         detail = f"stopped after {timeout}, the run's timeout"
         return result.model_copy(update={"status": "timeout", "draft": "", "detail": detail})
@@ -288,7 +288,7 @@ def _events(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
 
 def _no_api_key(stdout: str) -> bool:
     """Whether Claude Code's init event says the run used no API key (`apiKeySource` is `none`)."""
-    return any(e.get("type") == "system" and e.get("apiKeySource") == "none" for e in _events(stdout.split("\n")))
+    return any(e.get("type") == "system" and e.get("apiKeySource") == "none" for e in _events(stdout.splitlines()))
 
 
 def parse_events(lines: Iterable[str], duration: float) -> AgentResult:

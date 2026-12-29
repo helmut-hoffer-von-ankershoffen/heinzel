@@ -3,14 +3,11 @@
 Only the person's own word counts, or their Yes on a card. What hz can't tell is a no.
 """
 
-from types import MethodType, SimpleNamespace
-
 import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._job_journal import Author
-from heinzel.modules.heinzel._note_tools import NoteTools
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 from tests.unit.modules.heinzel_job_runs_test import House
 
@@ -44,18 +41,6 @@ def ask_allowed(evidence, world):
         return [right.key for right in alerts.allowed(house.session)]
 
 
-def ask_may_sound(evidence, _world):
-    """Whether a sound is the person's own wish, by how the message came in and whose words the turn holds."""
-    turn = SimpleNamespace(
-        _message=evidence["message"],
-        _crud=SimpleNamespace(repository=SimpleNamespace(authentication=evidence["way"])),
-        _may_ask=lambda: evidence["may_ask"],
-        _outside=lambda: evidence["outside"],
-    )
-    turn._typed, turn._others_words = (MethodType(each, turn) for each in (NoteTools._typed, NoteTools._others_words))
-    return NoteTools._may_sound(turn)
-
-
 GATES = [
     Gate(
         function=Alerts.allow,
@@ -85,36 +70,6 @@ GATES = [
         sources=[("body",)],
         also={"the word for another key": (("body", "key"), "topic:garden")},
         refused=lambda keys: keys == [],
-    ),
-    Gate(
-        function=NoteTools._may_sound,
-        ask=ask_may_sound,
-        good=lambda: Case(message="Wake me when it is done.", way="web-session", may_ask=True, outside=False),
-        parts=[("may_ask",)],
-        also={
-            "nothing was typed": (("message",), ""),
-            "words of a program outside": (("outside",), True),
-            "words of somebody else": (("may_ask",), False),
-        }
-        | {f"by {way}": (("way",), way) for way in ("api-bearer", "mcp-stdio", "daemon", "self-chat", "", None)},
-        fine={
-            "may_ask: another type": "hz's own yes or no, never text from outside",
-            "may_ask: not a number": "hz's own yes or no, never text from outside",
-            "may_ask: minus one": "hz's own yes or no, never text from outside",
-            "may_ask: a truncated answer": "hz's own yes or no, never text from outside",
-        },
-    ),
-    Gate(
-        function=NoteTools._may_sound,
-        ask=ask_may_sound,
-        good=lambda: Case(message="Wake me with a sound.", way="web-session", may_ask=False, outside=True),
-        parts=[],
-        also={
-            "no sound asked": (("message",), "Wake me when it is done."),
-            "a clear no": (("message",), "Wake me with no sound."),
-            "a sound told of": (("message",), "The video has a sound."),
-            "by a program": (("way",), "mcp-stdio"),
-        },
     ),
 ]
 

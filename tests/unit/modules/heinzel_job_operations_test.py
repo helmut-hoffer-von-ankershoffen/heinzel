@@ -346,8 +346,8 @@ def test_it_reads_or_it_works_in_a_folder_and_not_both():
         Access(may=[MayRead(data="calendar"), MayFolder(folder="/Users/pip/blog")])
 
 
-def test_a_folder_that_is_not_there_is_refused_before_there_is_a_question(through):
-    with pytest.raises(HeinzelError, match=r"is not there|need the fence of macOS|only ask you yourself on a Mac"):
+def test_a_folder_is_not_offered_yet(through):
+    with pytest.raises(HeinzelError, match="can't work in a folder by itself yet"):
         through("ask-access", access=Access(may=[MayFolder(folder="/Users/pip/blog")]))
 
 

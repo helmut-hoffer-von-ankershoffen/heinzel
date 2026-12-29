@@ -1,18 +1,11 @@
 """Private per-principal session namespaces and the durable creation reservation catalog."""
 
-__lazy_modules__ = [
-    "heinzel.modules.heinzel._left_writer",
-    "heinzel.modules.heinzel._news_parts",
-]
-
-import hashlib
 import os
 import secrets
 import stat
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from functools import partial
 from typing import Literal
 
 from pydantic import JsonValue, TypeAdapter
@@ -28,8 +21,6 @@ from heinzel import (
     SessionWriter,
 )
 from heinzel.kernel import Authentication
-from heinzel.modules.heinzel._left_writer import LeftWriter
-from heinzel.modules.heinzel._news_parts import QUIET_STORES, tell_gone, tell_record
 from heinzel.modules.heinzel._session_models import Digest, RequestId, SessionId
 
 _SESSION = TypeAdapter(SessionId)
@@ -89,19 +80,12 @@ class PersonalSessionRepository:
 
     def _store(self, namespace: str) -> SessionStore:
         root = self.current.directory.parent / "heinzel-sessions" / self.principal_id / namespace
-        return self._told(SessionStore(root, clock=self.clock), namespace)
-
-    def _told(self, store: SessionStore, namespace: str) -> SessionStore:
-        """Have every record of this store told to the windows (`_heinzel_news`); what only counts is not."""
-        if namespace not in QUIET_STORES:
-            store.told = partial(tell_record, self.current.directory.parent)
-        return store
+        return SessionStore(root, clock=self.clock)
 
     def owner_store(self, namespace: str, project: SessionProjector, version: str) -> SessionStore:
         """A store of this owner that belongs to no one Heinzel, with a running projection of its own."""
         root = self._store(namespace).root
-        store = SessionStore(root, clock=self.clock, project=project, projection_version=version)
-        return self._told(store, namespace)
+        return SessionStore(root, clock=self.clock, project=project, projection_version=version)
 
     def _catalog(self) -> SessionRead:
         try:
@@ -114,10 +98,6 @@ class PersonalSessionRepository:
         if session_id not in self.reserved_session_ids():
             msg = "No such personal Heinzel for the authenticated owner"
             raise HeinzelError(msg)
-
-    def was_deleted(self, session_id: str) -> bool:
-        """Whether this id is one that was deleted for good here, or is being deleted."""
-        return self._gone(session_id)
 
     def _gone(self, session_id: str) -> bool:
         return session_id in _sessions_of(self._catalog().events, {_DELETING, _DELETED})
@@ -221,7 +201,6 @@ class PersonalSessionRepository:
         data: dict[str, JsonValue] = {"session_id": session_id}
         with catalog.writer("creations", wait=True) as writer:
             writer.append(_DELETING, key=f"delete:{session_id}", data=data)
-        tell_gone(self.current.directory.parent, session_id)
 
     def remove_session_store(self, namespace: str, session_id: str) -> None:
         """Remove one per-Heinzel folder of a session marked for deletion; an absent folder is already done.
@@ -247,7 +226,6 @@ class PersonalSessionRepository:
         catalog = self._store("catalog")
         with catalog.writer("creations", wait=True) as writer:
             writer.append(_DELETED, key=f"deleted:{session_id}", data={"session_id": session_id})
-        tell_gone(self.current.directory.parent, session_id)
 
     def reserve(self, request_id: str, payload_hash: str) -> str:
         """Reserve a stable identity before initialization; replay repairs an interrupted creation.
@@ -275,28 +253,6 @@ class PersonalSessionRepository:
                 "creation.reserved", key=request_id, data={"session_id": session_id, "payload_hash": payload_hash}
             )
             return session_id
-
-    def take_in(self, session_id: str, request_id: str) -> None:
-        """Let a Heinzel that another workspace made belong to this owner, by the id it has; again changes nothing.
-
-        Raises:
-            HeinzelError: If the id is none, it was deleted for good here, or the catalog is damaged.
-        """
-        _SESSION.validate_python(session_id)
-        _REQUEST.validate_python(request_id)
-        catalog = self._store("catalog")
-        with catalog.writer("creations", wait=True) as writer:
-            try:
-                events = _verified(catalog.read("creations")).events
-            except FileNotFoundError:
-                events = []
-            if session_id in _sessions_of(events, {_DELETING, _DELETED}):
-                msg = "This Heinzel was deleted for good here, so it can't come back"
-                raise HeinzelError(msg)
-            if not any(e.kind == "creation.reserved" and e.data.get("session_id") == session_id for e in events):
-                digest = hashlib.sha256(request_id.encode()).hexdigest()
-                data: dict[str, JsonValue] = {"session_id": session_id, "payload_hash": digest}
-                writer.append("creation.reserved", key=request_id, data=data)
 
     def reserved(self, request_id: str) -> str | None:
         """The session this creation request has reserved, without reserving one."""
@@ -543,18 +499,10 @@ class PersonalSessionRepository:
         """One long turn writer, acquired before the short control writer if both are needed.
 
         Yields:
-            The owner's active main writer; it adds nothing for one that has left by a move.
+            The owner's active main writer.
         """
-        with self._writer("main", session_id, wait=wait) as writer, self._asking(writer) as asking:
-            yield asking
-
-    @contextmanager
-    def _asking(self, writer: SessionWriter) -> Generator[SessionWriter]:
-        asking = LeftWriter(writer, self._store("control").root / writer.session / "session.jsonl")
-        try:
-            yield asking
-        finally:
-            asking.active = False
+        with self._writer("main", session_id, wait=wait) as writer:
+            yield writer
 
     def is_main_writer(self, session_id: str, writer: SessionWriter) -> bool:
         """Check the scoped active owner/session writer before dispatching a granted operation."""
@@ -564,16 +512,6 @@ class PersonalSessionRepository:
     @contextmanager
     def control_writer(self, session_id: str) -> Generator[SessionWriter]:
         """Wait only for this short control journal, never for a main turn writer.
-
-        Yields:
-            The owner's short control writer; it adds nothing for one that has left by a move.
-        """
-        with self._writer("control", session_id, wait=True) as writer, self._asking(writer) as asking:
-            yield asking
-
-    @contextmanager
-    def mover_writer(self, session_id: str) -> Generator[SessionWriter]:
-        """As `control_writer`, for the move itself: it alone writes where a Heinzel has left or comes in.
 
         Yields:
             The owner's short control writer.

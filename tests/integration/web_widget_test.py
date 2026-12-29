@@ -216,31 +216,6 @@ def test_version_two_conditional_snapshot_is_bound_to_the_authorized_projection(
     assert client.get(path, headers={**widget, "If-None-Match": "*"}).status_code == 401
 
 
-def test_the_phone_the_ipad_and_the_mac_get_every_part_of_a_look_that_was_chosen(make_kernel, tmp_path):
-    devices = Devices(tmp_path / "devices")
-    client = TestClient(
-        web.build(make_kernel(builtins=True), port=8000, token=TOKEN, devices=devices, static=None),
-        base_url="http://127.0.0.1:8000",
-    )
-    paired = client.post("/api/_web/device", headers={"Authorization": f"Bearer {TOKEN}"}, json={}).json()
-    device = {"Authorization": f"Bearer {paired['token']}"}
-    issued = client.post("/api/_web/widget-credential", headers=device).json()
-    widget = {"Authorization": "Bearer " + issued["token"], "X-Hz-Workspace-Id": issued["workspace_id"]}
-
-    def drawn() -> dict[str, object]:
-        [row] = client.get("/api/_web/widget-snapshot?version=2", headers=widget).json()["roster"]
-        return row["artwork"]
-
-    made = client.post("/api/heinzel/new-chat", headers=device, json={"request_id": "somebody"}).json()
-    assert not {"hat_kind", "hair", "trousers"} & set(drawn())  # what nobody chose is not sent
-    chosen = {"hat": "blue", "hat_kind": "cap", "hair": "ginger", "hair_style": "braids", "pattern": "dots"}
-    chosen |= {"trousers": "red", "boots": "black", "accessories": ["glasses"]}
-    body = {"session_id": made["session_id"], "request_id": "another-look", "appearance": chosen}
-    body |= {"expected_revision": made["profile_revision"]}
-    assert client.post("/api/heinzel/profile", headers=device, json=body).status_code == 200
-    assert chosen.items() <= drawn().items()
-
-
 def test_widget_bearer_is_rejected_by_other_transports(make_kernel, tmp_path, monkeypatch):
     config_home = tmp_path / "config"
     config_home.mkdir()

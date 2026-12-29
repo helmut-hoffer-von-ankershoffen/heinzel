@@ -1,16 +1,14 @@
 // "Helps with my day, the choir": what it is there for, in the person's words. It gives no right to anything (ADR 0194).
 import { Check, PencilLine, X } from "lucide-react";
-import { type FormEvent, useId, useRef } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { useUnsaved } from "@/chat/inside/unsaved";
 import { StableTextarea } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
+import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { useSetRole } from "@/heinzel/jobs/queries";
 import { MAX_ROLE } from "@/heinzel/jobs/types";
-import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
-import { useField } from "./useField";
 
 /** "My day, the choir" goes on after "Helps with" with a small letter; "Tells you the time." is a sentence of its own. */
 function afterHelps(role: string): string | null {
@@ -32,31 +30,30 @@ export function HelpsWith({
   fixed: boolean;
 }) {
   const id = useId();
-  const { open: editing, typed, text: words, begin, type, close } = useField(role);
-  useUnsaved(editing && words !== role);
+  const [draft, setDraft] = useState<string | null>(null);
   const saw = useRef(role);
   const save = useSetRole(sessionId);
   const field = useRef<HTMLTextAreaElement>(null);
   const pane = useRef<HTMLFormElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  usePaneFocus({ open: editing, pane, opener, onClose: close, into: "none" });
+  usePaneFocus({ open: draft !== null, pane, opener, onClose: () => setDraft(null), into: "none" });
   const label = (
-    <span id={id} className="text-sm text-foreground/80 @lg:text-base">
+    <span id={id} className="text-sm text-foreground/80 sm:text-base">
       {t(fixed ? "page.helped" : "page.helps")}
     </span>
   );
   const goesOn = afterHelps(role);
   const open = () => {
     save.reset();
-    flushSync(begin);
+    saw.current = role;
+    flushSync(() => setDraft(role));
     field.current?.focus();
   };
-  if (!editing)
+  if (draft === null)
     return role ? (
       <div className="flex items-start gap-1">
         <p className="min-w-0 py-1 text-base whitespace-pre-wrap [overflow-wrap:anywhere] pointer-coarse:py-2.5">
-          {goesOn && <>{label} </>}
-          {goesOn ?? role}
+          {goesOn ? label : null} {goesOn ?? role}
         </p>
         {!fixed && (
           <Button
@@ -84,13 +81,13 @@ export function HelpsWith({
         {t("page.helps.say", { name })}
       </Button>
     );
+  const words = draft;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending) return;
-    if (words === role) return close();
     save.mutate(
       { role: words.trim(), saw: save.isError ? role : saw.current }, // a refusal has shown the words of now
-      { onSuccess: close },
+      { onSuccess: () => setDraft(null) },
     );
   };
   return (
@@ -105,10 +102,7 @@ export function HelpsWith({
           rows={1}
           grows
           placeholder={t("page.helps.hint")}
-          onValue={(next) => {
-            if (!typed) saw.current = role; // the words on the screen when somebody begins are what they write over
-            type(next);
-          }}
+          onValue={setDraft}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
@@ -135,7 +129,7 @@ export function HelpsWith({
           className="size-11 shrink-0"
           aria-label={t("page.cancel")}
           title={t("page.cancel")}
-          onClick={close}
+          onClick={() => setDraft(null)}
         >
           <X aria-hidden />
         </Button>

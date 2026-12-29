@@ -43,9 +43,8 @@ def picture_refusal(method: str, path: str) -> str | None:
     """Why a picture's session may not make this request; None for a read.
 
     The notice stream is refused too: a page that hears from it may claim a notice, and the person never sees it then.
-    So is a chat with a Heinzel on another computer: it looks at what is here.
     """
-    looks = method in {"GET", "HEAD"} and not path.rstrip("/").endswith(NOTICE_STREAM) and "/there/" not in path
+    looks = method in {"GET", "HEAD"} and not path.rstrip("/").endswith(NOTICE_STREAM)
     return None if looks else ONLY_LOOKS
 
 

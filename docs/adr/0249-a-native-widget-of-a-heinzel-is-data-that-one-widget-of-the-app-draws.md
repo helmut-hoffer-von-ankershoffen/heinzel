@@ -93,11 +93,6 @@ widget is only new data, and everything clever stays in hz.
 - **Reading** has the credential of the widget snapshot, which only reads, or, for the Mac's app, the sign-in of its page
   at paths of its own. An answer has an ETag made with that credential. The revision of a card is made with a secret of
   this installation, so that it tells nothing of a value.
-- **On for everybody.** The setting `native_widgets` ("Widgets from your Heinzels", on Settings' page "Heinzels") is on
-  unless its person switches it off (owner, 28 December 2026). A project's `hz.toml` can't set it.
-- **The reading credential renews itself.** With the one it holds the widget asks hz for the next, so it goes on reading
-  without the app being opened; hz sets the end, never later than 14 days after the page was last open, there are never
-  more than two, and what the page took back can't be renewed.
 - **Freshness.** Each card says until when it is fresh and when to look again, and brings along how it will look later
   when hz already knows, such as when a date is over.
 

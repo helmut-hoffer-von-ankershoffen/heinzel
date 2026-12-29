@@ -3,7 +3,6 @@
 // from it and the clock, and runs the countdown's actions (the app's host handler, or the signed-in web session).
 //
 // The types below are the generated answer (`SchemaMeetingCards`) with its optional lists filled in by `normalise`.
-
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { afresh } from "@/api/afresh";
@@ -21,7 +20,6 @@ import type {
   SchemaSaved,
 } from "@/api/client";
 import { keys } from "@/api/keys";
-import { readInTurn } from "@/api/readTurns";
 import { ReadError, standing } from "@/api/standing";
 import { token } from "@/api/token";
 import { t } from "@/i18n";
@@ -164,7 +162,7 @@ async function readMeetings(signal: AbortSignal): Promise<MeetingCards> {
   signal.addEventListener("abort", stop);
   let response: Response;
   try {
-    response = await readInTurn(
+    response = await fetch(
       new Request(new URL("/api/org/meetings", window.location.origin), {
         signal: late.signal,
         cache: "no-store",

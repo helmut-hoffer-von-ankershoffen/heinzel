@@ -29,16 +29,13 @@ from heinzel.heads import (
     install,
 )
 from heinzel.heads.cli import _playful, _setup, factory_playful_allowed
-from heinzel.heads.web import _device_action, _factory, _removed, _resume, _sign_ins, _widget_renew
+from heinzel.heads.web import _device_action, _factory, _removed, _resume, _sign_ins
 from heinzel.kernel import Module
 from heinzel.kernel._source_loading import SealedRuntime
 from heinzel.modules import org, suggest, telemetry
 from heinzel.modules.ai.access import _configured
 from heinzel.modules.heinzel import (
     _about_a_card,
-    _between_chats,
-    _between_reach,
-    _between_store,
     _claude_subscription_model,
     _claude_verifier,
     _connected_read_set_inputs,
@@ -47,7 +44,6 @@ from heinzel.modules.heinzel import (
     _history_fts,
     _item_evidence,
     _job_look_again,
-    _job_sources,
     _local_model,
     _model_policy_operations,
     _model_ready,
@@ -58,10 +54,8 @@ from heinzel.modules.heinzel import (
     _outside_runs,
     _own_files,
     _render,
-    _rule_values,
     _session_crud,
     _session_operations,
-    _skill_wish,
     _unanswered,
 )
 from heinzel.modules.heinzel import _connected_read_operations as _read_operations
@@ -71,8 +65,6 @@ from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._crew import Crew
-from heinzel.modules.heinzel._done_calls import Calls
-from heinzel.modules.heinzel._dream_ask import Asking
 from heinzel.modules.heinzel._skill_shared import SharedSkills
 from heinzel.modules.org import _attention_effects, _reminder_maintenance
 from heinzel.modules.system import _listed_releases, _startup_adoption, daemon, plugin, write
@@ -86,7 +78,6 @@ from heinzel.modules.system.lifecycle import _service as _web
 from heinzel.modules.system.notify import _action_port, _push
 from heinzel.modules.system.notify import _removal as _notice_removal
 from heinzel.modules.system.notify._device_action import DeviceActionCheck
-from heinzel.modules.system.place import _answer as _town_answer
 from heinzel.modules.system.plugin import _service as _plugins
 from heinzel.modules.system.runner import chat
 from heinzel.modules.system.runner.chat import _policy as _chat_rules
@@ -139,22 +130,15 @@ from tests.unit.gates import (
     crew_test,
     data_test,
     dream_test,
-    hands_test,
-    hearing_test,
     install_test,
-    job_folder_test,
     job_places_test,
     job_test,
     live_page_test,
     look_test,
     make_test,
     own_test,
-    place_test,
-    profile_test,
     promote_test,
     release_test,
-    rule_test,
-    rule_values_test,
     search_test,
     skill_test,
     stores_test,
@@ -175,17 +159,10 @@ TABLES = (
     crew_test,
     data_test,
     dream_test,
-    hands_test,
-    hearing_test,
     job_test,
-    job_folder_test,
     job_places_test,
     make_test,
     own_test,
-    place_test,
-    rule_test,
-    rule_values_test,
-    profile_test,
     search_test,
     skill_test,
     stores_test,
@@ -240,7 +217,6 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         _desktop_seal.gatekeeper_verdict,
         _desktop_update._refuse,
         _device_action._refuse,
-        _widget_renew._refusal,
         _render._ready,
         SharedSkills.ready,
         _playbook_service._approve,
@@ -302,7 +278,6 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         _action_port.DeviceActionPort.trust_paired,
         Notifications.trust_paired,
         _push.Pusher.allow,
-        _between_store.Store.allow,
         _writes.WriteLog._ready,
         _uninstall_recovery.publish_gate,
         _removal_journal.RemovalJournal._gate,
@@ -312,9 +287,6 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
 OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
     "checks a document, a picture, a tool or a limit": (
         _never_answered.refuse_too_long,
-        Asking._may_write,  # how long an answer may be; whether the question is asked at all is said by `_room`
-        _rule_values.refuse_a_clock,  # whether a rule compares like with like; the look itself opens nothing
-        _rule_values.refuse_unlike,
         script("changelog_combines")._refuse_combine_lines,
         script("check_docs").allowed,
         script("notifier")._svg_ready,
@@ -358,7 +330,6 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         _team._refuse_existing,
         _team._refuse_duplicate,
         Crew.refuse_taken,
-        _job_sources._may,  # which accounts a card names, and what it says is wrong; reading asks the connector
         _one_day.refuse_a_pause_for_one_day,  # points the model to one day; no words, nothing to point out
         _schedule_retry._network_ready,
         plugin._refuse_restart,
@@ -366,10 +337,8 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         inner(_resident.ResidentService._wait, "ready"),
         _claude.ClaudeService._require_store,
         LocalMind.ready,  # whether a model or a rule answers; an answer is a guess either way
-        _skill_wish._may_ask,  # what only may ask for a skill is a card, never one that counts at once
         _local_model.ready,  # why a helper can't have it; asked there, it says so again
         suggest.ready,  # whether the entry is shown: `suggest.send` asks the feature and the tracker itself
-        Calls._may_come,  # whether a step still waits for its copy; what stands in it is asked in `_may_be_foreign`
     ),
     "a lock or a state this process holds itself": (
         _scheduler.Scheduler.admit_again,
@@ -522,22 +491,6 @@ WHOLE = (
         "unit/modules/heinzel_unanswered_test.py::test_a_message_from_an_outside_agent_is_refused_and_nothing_is_kept",
     ),
     Shown(
-        _between_chats.Chats._may,
-        "unit/modules/heinzel_between_chats_test.py::"
-        "test_switched_off_there_the_next_request_is_refused_and_an_open_one_no_longer_stands",
-    ),
-    Shown(
-        _between_chats._may_say,
-        "unit/modules/heinzel_between_chats_test.py::"
-        "test_a_word_about_signing_in_or_another_place_is_none_that_birch_can_say",
-        yes="return True",
-    ),
-    Shown(
-        _between_reach.refusal,
-        "unit/modules/heinzel_between_chats_test.py::test_nothing_slips_through_beside_an_allowed_name",
-        yes="return None",
-    ),
-    Shown(
         _outside_agents.OutsideAgents.require_let_in,
         "unit/modules/heinzel_outside_ask_test.py::test_an_agent_that_was_sent_away_does_nothing_until_it_is_let_in_again",
     ),
@@ -561,11 +514,6 @@ WHOLE = (
     Shown(
         _claude_verifier.ClaudeVerifier.verify,
         "unit/modules/user_chat_test.py::test_the_turn_verifier_binds_the_observed_release",
-        yes="return True",
-    ),
-    Shown(
-        _town_answer.may_be_asked,
-        "unit/modules/system_place_online_test.py::test_an_address_or_what_is_no_name_never_goes_out",
         yes="return True",
     ),
     Shown(_writes.WriteLog.allow, "unit/modules/agent_writes_log_test.py::test_allowing_names_a_plugin_that_asks"),

@@ -28,14 +28,7 @@ export class Relay {
       const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
       const answer = await handle(
         new Request(request.url, { method: request.method, headers, body }),
-        {
-          store: this.store,
-          now: this.now,
-          apns: this.apns,
-          client,
-          topic: this.env.APNS_TOPIC,
-          widgets: this.env.WIDGET_PUSHES === "1",
-        },
+        { store: this.store, now: this.now, apns: this.apns, client, topic: this.env.APNS_TOPIC },
       );
       await this.#schedulePrune();
       return answer;

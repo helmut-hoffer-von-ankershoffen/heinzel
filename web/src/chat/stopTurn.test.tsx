@@ -6,12 +6,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { base } from "@/test/chat";
 import { dataRights } from "@/test/dataRights";
+import { lookInside } from "@/test/lookInside";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
 const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const at = "2026-11-14T09:00:00Z";
-const sonnet = { model: "claude-sonnet-5-6", title: "Sonnet 5.6", effort: "low", effort_title: "Low" };
 
 type Row = { id: string; role: string; text: string; ending?: string; status?: string; origin?: string };
 
@@ -52,19 +52,6 @@ function server({
     ...base,
     "/api/system/runner/chat/heinzel-actions": () => [],
     ...dataRights(helmi),
-    "/api/heinzel/chat-model": {
-      ...{ session_id: helmi, chosen: null, next: sonnet, usual: sonnet, problem: null, limit: null },
-      models: [
-        {
-          usable: true,
-          why_not: "",
-          usual_effort: "low",
-          ...sonnet,
-          line: "",
-          efforts: [{ effort: "low", title: "Low" }],
-        },
-      ],
-    },
     "/api/heinzel/sessions": {
       sessions: [{ session_id: helmi, name: "Helmi", state: "awake", last_seq: 1, updated_at: at }],
     },
@@ -185,12 +172,12 @@ describe("stopping an answer", () => {
     const panel = await chat();
     await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());
     await user.type(panel.getByLabelText("Message Helmi"), "Sort my week");
-    await user.click(await panel.findByRole("button", { name: /what Helmi answers with$/ }));
+    await lookInside("Everything it did here");
     // The answer begins behind the open pane, as when a Shortcut sends the text (ADR 0170).
     (panel.getByLabelText("Message Helmi").closest("form") as HTMLFormElement).requestSubmit();
     await waitFor(() => expect(panel.getByRole("button", { name: "Stop", hidden: true })).toBeEnabled());
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("complementary", { name: "What Helmi answers with" })).toBeNull());
+    await waitFor(() => expect(panel.queryByRole("region", { name: "What the tools did" })).toBeNull());
     expect(stops).toEqual([]);
     await user.keyboard("{Escape}");
     await ending("Stopped by you");

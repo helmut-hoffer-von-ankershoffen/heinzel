@@ -22,7 +22,7 @@ from heinzel.kernel import CapabilityView
 from heinzel.modules import org
 from heinzel.modules.org import _agenda, _meetings_cache, _steady
 from heinzel.modules.org._attention_drafts import Writes
-from heinzel.modules.org._attention_service import push_due, serve_read
+from heinzel.modules.org._attention_service import FEATURE, push_due, serve_read
 from heinzel.modules.org._steady import LastGood
 from heinzel.modules.system.notify._action_port import DeviceActionPort
 from heinzel.services.core._attention import CalendarEvents, CountdownAlert
@@ -50,7 +50,7 @@ class Phone(Notifications):
 
 @pytest.fixture
 def day(make_kernel, monkeypatch) -> World:
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     found = World(make_kernel, monkeypatch, writes=True)
     found.register()
     return found
@@ -335,7 +335,7 @@ def test_one_read_without_the_next_meeting_never_takes_back_what_was_said(day: W
 
 def test_a_failing_calendar_keeps_its_last_events(make_kernel, monkeypatch: pytest.MonkeyPatch) -> None:
     """Two calendars; the one with the next meeting fails for a while after On my way."""
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
     world.register()
     three(world)
@@ -649,7 +649,7 @@ def _rung(source: Callable[[], CalendarEvents], world: World, writes: Writes, st
 def test_what_a_click_is_worth_against_the_calendar(
     make_kernel, monkeypatch: pytest.MonkeyPatch, click: str, reads: str
 ) -> None:
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
     world.register()
     before = "pending" if click in {"Accept", "Maybe"} or click.endswith("and accept") else "accepted"
@@ -722,7 +722,7 @@ def test_accepted_again_after_a_decline_in_the_calendar_is_written(day: World) -
 def test_the_end_and_the_next_start_are_pushed_while_the_calendar_fails(
     make_kernel, monkeypatch: pytest.MonkeyPatch, raw: bool
 ) -> None:
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
     world.register()
     world.events = [_meeting("current", -60, 0), _meeting("next", 10, 60)]
@@ -748,7 +748,7 @@ def test_the_end_and_the_next_start_are_pushed_while_the_calendar_fails(
 @pytest.fixture
 def two(make_kernel, monkeypatch: pytest.MonkeyPatch) -> World:
     """A person's own calendar `work` and a shared one, `team`."""
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
     world.register()
     return world
@@ -871,7 +871,7 @@ def test_what_is_kept_is_gone_after_twelve_hours_and_at_once_without_a_calendar(
             if gone == "disconnected":
                 patch.setattr(CapabilityView, "serves", lambda *_: (None, "not connected"))
             elif gone == "off":
-                patch.setenv("HZ_ATTENTION_COUNTDOWN", "false")
+                patch.setenv("HZ_FEATURES", "")
             else:
                 patch.setattr(_steady, "_signed_out", lambda *_: True)
                 two.failing = {"work", "team"}
@@ -953,7 +953,7 @@ def test_a_meeting_from_an_old_read_says_so_wherever_it_is_shown(two: World) -> 
 def test_a_read_that_began_first_and_fails_last_never_wipes_the_good_one(
     make_kernel, monkeypatch: pytest.MonkeyPatch, settings, calendars: tuple[str, ...]
 ) -> None:
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
     world = World(make_kernel, monkeypatch, writes=True, calendars=calendars)
     world.register()
     world.events, world.held = [_meeting("current", -60, 0), _meeting("next", 10, 60)], {"next": "team"}
@@ -1449,7 +1449,7 @@ def test_an_act_from_a_card_read_now_is_never_refused(
     make_kernel, monkeypatch: pytest.MonkeyPatch, why: str, name: str
 ) -> None:
     """The cards know the person's zone and address as the countdown does: else its revision or its meeting differs."""
-    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
 
     def with_me(*, config: Config, **modules: object):
         return make_kernel(config=Config(files=(), data={**config.data, "org": {"email": "me@example.com"}}), **modules)

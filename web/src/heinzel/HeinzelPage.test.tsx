@@ -1,5 +1,4 @@
-// The address of a Heinzel, /heinzel/:id: "Inside NAME" large, open at "Customize", with everything that can be changed in
-// one order in each state, and the focus on its heading.
+// The Heinzel's page at /heinzel/:id: what stands on it and in which order in each state, and the focus on its heading.
 
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -43,7 +42,7 @@ const FILE = {
 describe("the Heinzel's page", () => {
   const headings = () => screen.getAllByRole("heading", { level: 2 }).map((item) => item.textContent);
 
-  it("says who it is, what it does by itself and what it works with, in one order; retiring it comes last", async () => {
+  it("says who it is, takes words for its chat, and shows what comes when; the rest is a press away", async () => {
     mockApi({
       "/api/heinzel/session": snapshot,
       "/api/heinzel/sessions": sessions,
@@ -69,20 +68,12 @@ describe("the Heinzel's page", () => {
       },
     });
     const { container } = renderPage(<HeinzelPage />);
-    const heading = await screen.findByRole("heading", { name: "Inside Helmi", level: 1 });
+    const heading = await screen.findByRole("heading", { name: "Helmi", level: 1 });
     await waitFor(() => expect(heading).toHaveFocus());
-    await screen.findByRole("heading", { name: "What Helmi does by itself" });
-    expect(headings()).toEqual([
-      "Helmi",
-      "What Helmi does by itself",
-      "Helmi's check-in",
-      "What Helmi goes by",
-      "What Helmi works with",
-      "Retire",
-    ]);
-    expect(screen.queryByRole("textbox"), "one writes in the chat").not.toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "Tell Helmi what to change" })).toBeVisible();
+    expect(headings()).toEqual(["What Helmi does by itself", "Inside Helmi", "Older arrangements", "Older records"]);
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(TABS.map((tab) => t(`inside.tab.${tab}`)));
-    expect(screen.getByRole("button", { name: "Retire Helmi" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Retire/ })).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent("c".repeat(16));
     await expectAccessible(container);
   });
@@ -123,7 +114,6 @@ describe("the Heinzel's page", () => {
       "/api/heinzel/sessions": sessions,
       "/api/heinzel/jobs": () => now,
       "/api/heinzel/changes": () => ({ session_id: sessionId, changes, more: false }),
-      "/api/heinzel/own-schedule": { session_id: sessionId, today: 0, a_day: 48, entries: [] },
       "/api/heinzel/save-job": async (request: Request) => {
         const { title, task, at, days, tell } = await request.clone().json();
         expect({ title, at, days, tell }).toEqual({
@@ -132,16 +122,7 @@ describe("the Heinzel's page", () => {
           days: [],
           tell: "every-time",
         });
-        const when = {
-          times: at,
-          days,
-          every_minutes: null,
-          first: null,
-          last: null,
-          but: null,
-          of_month: null,
-          not_after: null,
-        };
+        const when = { times: at, days, every_minutes: null, first: null, last: null, but: null };
         now = { ...now, jobs: [view({ job: job({ job_id: "job-new", title, task, when }), last_run: null })] };
         changes = [
           {
@@ -169,10 +150,11 @@ describe("the Heinzel's page", () => {
     });
     const user = userEvent.setup();
     const { container } = renderPage(<HeinzelPage />);
-    const nothing = "Nothing yet. Helmi only answers when you write. Try one, or tell Helmi in the chat:";
-    const list = await screen.findByRole("list", { name: nothing });
+    expect(await screen.findByRole("textbox", { name: "What should Helmi do for you?" })).toBeVisible();
+    const list = screen.getByRole("list", { name: "Or press one, and Helmi does it from then on:" });
     expect(within(list).getAllByRole("button")).toHaveLength(3);
-    expect(screen.getByRole("button", { name: "Look in on this chat every five minutes" })).toBeVisible();
+    expect(headings()[0]).toBe("What Helmi does by itself");
+    expect(headings()).not.toContain("Older arrangements");
     expect(container).not.toHaveTextContent(/no schedule|use a tool you did not approve|no terms/i);
     await user.click(within(list).getByRole("button", { name: "Every morning at 7: what is on today" }));
     expect(await screen.findByText("Helmi does this from now on.")).toHaveAttribute("role", "status");
@@ -183,12 +165,27 @@ describe("the Heinzel's page", () => {
     expect(posted(calls, "/heinzel/chat")).toHaveLength(0);
     await expectAccessible(container);
     await user.click(await screen.findByRole("button", { name: /^Undo: New: / }));
-    expect(await screen.findByRole("list", { name: nothing })).toBeVisible();
+    expect(await screen.findByRole("list", { name: /^Or press one/ })).toBeVisible();
     await waitFor(() => expect(screen.getByRole("heading", { name: "What Helmi does by itself" })).toHaveFocus());
     expect(posted(calls, "/heinzel/save-job")).toHaveLength(1);
   });
 
-  it("says once that its AI doesn't answer, and that its times wait for it", async () => {
+  it("puts what should change into the box of its chat, and sends nothing", async () => {
+    const { calls } = mockApi({
+      "/api/heinzel/session": snapshot,
+      "/api/heinzel/sessions": sessions,
+      "/api/heinzel/jobs": heinzelJobs({ jobs: [view()] }),
+    });
+    renderPage(<HeinzelPage />);
+    const box = await screen.findByRole("textbox", { name: "Tell Helmi what to change" });
+    await userEvent.type(box, "Write at eight");
+    await userEvent.click(screen.getByRole("button", { name: "To the chat" }));
+    expect(box).toHaveValue("");
+    expect(sessionStorage.getItem(`hz.durable.composer.${sessionId}`)).toContain("Write at eight");
+    expect(posted(calls, "/heinzel/chat")).toHaveLength(0);
+  });
+
+  it("says once that its AI doesn't answer, and takes no words that nobody would answer", async () => {
     const problem = "Claude isn't signed in on this computer.";
     mockApi({
       "/api/heinzel/session": { ...snapshot, schedule: null },
@@ -197,7 +194,8 @@ describe("the Heinzel's page", () => {
     });
     renderPage(<HeinzelPage />);
     expect(await screen.findAllByText(new RegExp(problem))).toHaveLength(1);
-    expect(await screen.findByRole("heading", { name: "What Helmi does by itself" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What Helmi does by itself" })).toBeInTheDocument();
     expect(screen.queryByText(/next:/)).not.toBeInTheDocument();
     expect(screen.getByText(/^Waits until Helmi's AI works again · /)).toBeVisible();
     expect(screen.queryByText("On", { exact: true })).not.toBeInTheDocument();
@@ -307,7 +305,7 @@ describe("the Heinzel's page", () => {
     const item = menu.appendChild(document.createElement("button"));
     item.focus();
     renderPage(<HeinzelPage />);
-    await screen.findByRole("heading", { name: "Inside Helmi", level: 1 });
+    await screen.findByRole("heading", { name: "Helmi", level: 1 });
     expect(item).toHaveFocus();
     menu.remove();
   });
@@ -352,7 +350,7 @@ describe("the Heinzel's page", () => {
   it.each([
     ["its files", [FILE], 1],
     ["nothing where it left nothing", [], 0],
-  ])("shows of a retired Heinzel only what it did, and keeps %s", async (_, artifacts, records) => {
+  ])("says Retired for a retired Heinzel and keeps %s", async (_, artifacts, records) => {
     mockApi({
       "/api/heinzel/session": { ...snapshot, state: "retired" },
       "/api/heinzel/sessions": {
@@ -361,11 +359,10 @@ describe("the Heinzel's page", () => {
       "/api/heinzel/personal-artifacts": { session_id: sessionId, artifacts },
     });
     renderPage(<HeinzelPage />);
-    expect(await screen.findByText("Helmi is retired. Everything Helmi did is still here.")).toBeInTheDocument();
+    expect(await screen.findByText("Your Heinzel, retired: Helmi does nothing any more.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Bring Helmi back" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: /^Change / })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: /^(Name|What should)/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /look|name/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.queryAllByRole("region", { name: "Records" })).toHaveLength(records));
     expect(screen.queryByRole("region", { name: "Older records" })).not.toBeInTheDocument();
     expect(screen.queryByText("Scheduled Heinzel terms")).not.toBeInTheDocument();
