@@ -398,6 +398,27 @@ it.each([
   expect(screen.queryByRole("progressbar")).toBeNull();
 });
 
+it("stops waiting too when a look on focus is the first to come back from an hz that started anew", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    reads.mockReturnValue(["de"]);
+    hearing.mockResolvedValue(english);
+    get.mockResolvedValue(getting(0));
+    show();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    fireEvent.click(screen.getByRole("button", { name: "Speak" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get German" }));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    fireEvent.focus(window);
+    await act(() => vi.advanceTimersByTimeAsync(10)); // the page has drawn that answer before it asks again
+    await act(() => vi.advanceTimersByTimeAsync(3_200));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("alert")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("goes on waiting while hz has not yet taken up the download", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

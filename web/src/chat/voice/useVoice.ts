@@ -100,6 +100,12 @@ export function useVoice({
   const uncertain = useRef<string | undefined>(undefined);
   /** Counts what makes the answer to "Get" old news: Stop, or a recording. */
   const moved = useRef(0);
+  /** The download hz has spoken of since "Get": an answer without it then means hz started anew. */
+  const told = useRef<Language | null>(null);
+  const take = useCallback((answer: Hearing) => {
+    if (answer.getting) told.current = answer.getting.language;
+    setMac(answer);
+  }, []);
   const write = useRef(onValue);
   write.current = onValue;
   const active = state.at === "asking" || state.at === "listening" || state.at === "working";
@@ -129,7 +135,7 @@ export function useVoice({
       hearing(afresh).then(
         (answer) => {
           if (mine !== latest || answer.unsure) return; // hz could not look: what was known holds
-          setMac(answer);
+          take(answer);
           if (!answer.ready) discard(); // switched off: nothing listens on, and nothing waits unseen
         },
         () => {}, // no answer, no microphone
@@ -145,7 +151,7 @@ export function useVoice({
       off();
       window.removeEventListener("focus", back);
     };
-  }, [discard]);
+  }, [discard, take]);
 
   const land = useCallback(
     (words: string) => {
@@ -239,13 +245,14 @@ export function useVoice({
   const get = useCallback(
     (language: Language) => {
       setState({ at: "getting", language, part: 0 });
+      told.current = null;
       const mine = moved.current;
       getLanguage(language).then(
-        (answer) => mine === moved.current && setMac(answer),
+        (answer) => mine === moved.current && take(answer),
         () => mine === moved.current && noGet(language),
       );
     },
-    [noGet],
+    [noGet, take],
   );
   /** Without the language after all: what was said is offered as it came out, or there is nothing left to do. */
   const without = useCallback(
@@ -258,14 +265,15 @@ export function useVoice({
   const stopGet = useCallback(() => {
     if (!getting) return;
     moved.current += 1;
+    told.current = null;
     without(getting);
     // What hz said before is of a download that is over now.
     setMac((now) => now && { ...now, getting: null });
     void stopGetting().then(
-      (answer) => answer.unsure || setMac(answer),
+      (answer) => answer.unsure || take(answer),
       () => {},
     );
-  }, [getting, without]);
+  }, [getting, without, take]);
 
   const hearKept = useCallback(() => {
     const sound = kept.current;
@@ -284,16 +292,15 @@ export function useVoice({
     setLanded(true);
     land(state.words);
   }, [state, listen, discard, land]);
-  /** hz has said that it is getting it: an answer without the download then means hz started anew. */
-  const under = mac?.getting?.language === getting && !mac?.getting?.over;
   useEffect(() => {
     if (!getting) return;
     let here = true;
     const timer = setInterval(() => {
+      const under = told.current === getting; // as it was when asked: an older answer can't know of it
       void hearing(true).then(
         (answer) => {
           if (!here || answer.unsure) return;
-          setMac(answer);
+          take(answer);
           const now = answer.getting;
           const lost = !now && under;
           if (!lost && (!now || now.language !== getting)) return;
@@ -311,7 +318,7 @@ export function useVoice({
       here = false;
       clearInterval(timer);
     };
-  }, [getting, under, hearKept, without, noGet]);
+  }, [getting, take, hearKept, without, noGet]);
 
   // Two minutes at most: what was said until then becomes words.
   const since = state.at === "listening" ? state.since : null;
