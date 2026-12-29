@@ -203,7 +203,9 @@ export function HeinzelActions({ sessionId, name, look, refresh, until = refresh
       .filter(({ chat, action }) => !isEnded(chat.id, action.id))
       .map(({ chat, action }) => cardKey(chat.id, action)),
   );
-  if (chats.isError) return <p role="alert">{t("durable.heinzelActionsUnavailable")}</p>;
+  // While it is read again these words stay: gone for a moment, they would move the cards under a finger.
+  if (chats.isError || (chats.errorUpdateCount > 0 && !chats.data))
+    return <p role="alert">{t("durable.heinzelActionsUnavailable")}</p>;
   if (shown.length === 0 && lapsed.length === 0 && !ended) return null;
   return (
     <section aria-label={t("durable.heinzelActionsTitle")} className="space-y-2 text-sm">

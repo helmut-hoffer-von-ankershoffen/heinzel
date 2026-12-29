@@ -1,5 +1,5 @@
 // Beside Send: what the next answer runs on, "Sonnet 5.6 · Medium". In a narrow chat the name without its number and the
-// effort as bars, so that the box keeps its room. A press opens the choice.
+// effort as bars, so that its row keeps its room; a long name gets shorter first. A press opens the choice.
 import { useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { EFFORT_SIGN, runsOnWords, shortTitle } from "./effort";
 import type { ChatModel } from "./useChatModel";
 
-/** From this width of the chat on, all its words have room beside what one writes. */
+/** From this width of the chat on, all its words have room in the row under what one writes. */
 const WORDS = 560;
 
 export function ModelButton({ of, name }: Readonly<{ of: ChatModel; name: string }>) {
@@ -33,7 +33,7 @@ export function ModelButton({ of, name }: Readonly<{ of: ChatModel; name: string
       aria-expanded={of.open}
       onClick={of.toggle}
       className={cn(
-        "h-11 max-w-44 shrink-0 gap-1 rounded-full px-2 text-xs font-normal text-muted-foreground",
+        "h-11 min-w-11 max-w-44 gap-1 rounded-full px-2 text-xs font-normal text-muted-foreground",
         of.open && "bg-accent text-foreground",
       )}
     >
