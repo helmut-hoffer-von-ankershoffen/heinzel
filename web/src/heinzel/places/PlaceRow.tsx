@@ -99,6 +99,7 @@ function More({ place, change }: { place: ToolPlace; change: Change }) {
           aria-label={t("places.more", { name: place.name })}
           className="w-52"
           onClose={() => setOpen(false)}
+          outsideCloses
         >
           {lines.map(({ sign: Sign, words, change: wanted }) => (
             <Button

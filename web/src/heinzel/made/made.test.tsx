@@ -111,6 +111,23 @@ describe("a widget a Heinzel made", () => {
     await waitFor(() => expect(screen.queryByText("Random number")).toBeNull());
   });
 
+  it.each([
+    ["on Today", MadeCards, "Change Random number", "menu"],
+    ["in the top bar", MadeInBar, "Random number", "dialog"],
+  ] as const)("closes what was opened %s with a press outside it", async (_, What, name, role) => {
+    if (What === MadeInBar) made = [card("00000001", { places: ["top"] })];
+    show(<What />);
+    const opener = await screen.findByRole("button", { name });
+    await userEvent.click(opener);
+    expect(screen.getByRole(role)).toBeVisible();
+    await userEvent.click(document.body);
+    expect(screen.queryByRole(role)).toBeNull();
+    await userEvent.click(opener);
+    await userEvent.click(opener);
+    expect(screen.queryByRole(role)).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+
   it("goes to the front of its neighbour", async () => {
     made = [card("00000003", { title: "First" }), card("00000004", { title: "Second" })];
     show(<MadeCards />);

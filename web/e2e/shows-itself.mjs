@@ -358,7 +358,56 @@ async function phone() {
   await context.close();
 }
 
+/** The menu of a widget a Heinzel made, on Today: a press anywhere outside closes it, with a mouse and with a finger. */
+async function menu(finger) {
+  const hz = madeUpHz("three");
+  const artifact = {
+    ...{ artifact_id: "art-00000001", kind: "widget", title: "Random number", places: ["today"], size: "small" },
+    ...{ shows: { kind: "random", low: 1, high: 100 }, order: 0, made_at: at() },
+  };
+  hz.answers["/api/heinzel/artifacts"] = () => ({
+    artifacts: [
+      {
+        ...{ artifact, session_id: helmi, name: hz.now.name, look: hz.now.look, version: 1, saved_at: at() },
+        ...{ makes_itself: true, after_reading: false },
+      },
+    ],
+  });
+  const context = await browser.newContext({
+    ...{ viewport: finger ? { width: 390, height: 844 } : { width: 1280, height: 900 }, hasTouch: finger },
+    ...(finger && engine === "chromium" ? { isMobile: true } : {}),
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(String(error)));
+  page.setDefaultTimeout(scaled(20_000));
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    (route) => {
+      const url = new URL(route.request().url());
+      const answer = hz.answers[url.pathname]?.(null, url.searchParams);
+      return answer === undefined ? route.fulfill({ status: 404, json: {} }) : route.fulfill({ json: answer });
+    },
+  );
+  await show(page, "/");
+  const dots = page.getByRole("button", { name: "Change Random number" });
+  const list = page.getByRole("menu", { name: "Change Random number" });
+  const use = (on, options) => (finger ? on.tap(options) : on.click(options));
+  await use(dots);
+  await list.waitFor();
+  // The page's own margin: no control, and nothing that takes the focus.
+  await use(page.locator("main"), { position: { x: 16, y: 400 } });
+  await list.waitFor({ state: "detached" });
+  assert.equal(await dots.evaluate((button) => button === document.activeElement), false, "no jump back to the dots");
+  await use(dots);
+  await list.waitFor();
+  await use(dots);
+  await list.waitFor({ state: "detached" });
+  await context.close();
+}
+
 try {
+  await menu(false);
+  await menu(true);
   await desk();
   await phone();
 } catch (error) {
