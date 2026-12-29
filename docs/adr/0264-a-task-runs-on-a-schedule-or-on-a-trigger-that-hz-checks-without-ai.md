@@ -87,6 +87,18 @@ Chosen option: **an expression as data, that hz checks in its background service
     was missed.
 17. The weather of a place is asked by a point with one decimal (about 10 km) and never with its name, through
     `WeatherAt`, which a plugin gives. With an older plugin a far place is “not known” and says why.
+18. Files and the answers of tools have one reader: a way of names and positions, rows whose columns equal something,
+    and count, sum, least, most, average, first or last. No pattern, no formula, no code. A cell that is no number, a
+    half-written file and a cut answer give “not known”, never a part. YAML with aliases is refused.
+19. hz reads a file only where the Heinzel may look anyway, asked anew at each look, up to 1 MB, only when size, time or
+    file changed and after two still seconds. What a run wrote is read right after it and wakes nobody.
+20. hz asks a tool by itself only if it reads and needs no card: hz's own and those of plugins, private data only with
+    the person's Always, a server only at a place with their yes and with the same program behind it. At most every
+    five minutes, one call for all rules of a Heinzel that ask the same, 20 seconds, 600 calls a day, and after a
+    failure 10, 20, 40, then 60 minutes later. No mark says that a tool costs AI: such ones are refused by name, and a
+    test fails until somebody has looked at a new one.
+21. Of programs hz takes the name, the number, the processor and the memory, of the same user only and never what they
+    were started with. A variable is refused when its name or value looks like a key, and hz never lists them.
 
 ### Consequences
 
@@ -101,7 +113,12 @@ Chosen option: **an expression as data, that hz checks in its background service
 `tests/unit/modules/heinzel_rule_test.py` holds the logic, `heinzel_rule_task_test.py` whole tasks from the rule to the
 run in a made-up world, `heinzel_rule_operations_test.py` the operations and the service. 50 rules of one Heinzel, with
 places, weather, the state of the Mac and made-up files, need 9.7 ms for each look every 30 seconds on a MacBook Air:
-0.03 % of one core (measured on 29 December 2026; the limit is 1 %). Real files and tools come on top.
+0.03 % of one core (measured on 29 December 2026; the limit is 1 %). 50 rules on real files and programs, among them a
+CSV of 490 KB, need 36 ms for each look while nothing changes and 121 ms when every file changed: 0.12 % and 0.4 % of
+one core (the same day, on a Mac mini Pro). hz waits for slow tools 25 seconds a look at most.
 
-Built are the engine and the properties hz knows itself. Values out of files, tools and processes, the judgement of a
+`heinzel_rule_values_test.py` holds the reader, `heinzel_rule_files_test.py` rules on files, tools and programs down to
+the run, `heinzel_rule_tools_test.py` what hz asks by itself on a whole kernel.
+
+Built are the engine, the properties hz knows itself, and values out of files, tools and processes. The judgement of a
 local model, the places in the apps and the web page follow in their own changes.

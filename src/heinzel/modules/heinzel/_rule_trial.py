@@ -144,7 +144,9 @@ def _agreed(look: Look, each: Comparison) -> Comparison:
     if each.at is not None and source.place == "none":
         msg = f"{kind} has no place: leave out at"
         raise HeinzelError(msg)
-    return source.agreed(look, each)
+    kept = source.agreed(look, each)
+    source.fits(look, kept)
+    return kept
 
 
 def _already(rule: Rule, outcome: bool | None) -> list[str]:

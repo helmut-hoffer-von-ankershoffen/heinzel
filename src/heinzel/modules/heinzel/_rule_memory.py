@@ -130,6 +130,8 @@ class SessionSeen(_Kept):
 
     tasks: dict[str, TaskSeen] = Field(default_factory=dict[str, TaskSeen])
     looked: AwareDatetime | None = None
+    used: dict[str, Any] = Field(default_factory=dict[str, Any])
+    """What its sources count, such as the calls of a day (`Look.used`)."""
     ran: str = ""
     """The run of this Heinzel that ended last: after it, what a run can change is read anew and wakes nobody."""
 

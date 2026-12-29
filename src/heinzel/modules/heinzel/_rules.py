@@ -81,6 +81,7 @@ class Known:
 
     kept: dict[str, tuple[datetime, Value]] = field(default_factory=dict)  # pyright: ignore[reportUnknownVariableType]
     weather: dict[str, tuple[datetime, Any]] = field(default_factory=dict[str, tuple[datetime, Any]])
+    answers: dict[str, tuple[datetime, Any]] = field(default_factory=dict[str, tuple[datetime, Any]])
 
 
 def ruled(crud: "SessionCrud", session: str, now: datetime, events: "list[SessionEvent] | None" = None) -> list[Ruled]:
@@ -143,7 +144,7 @@ class Rules:
             for each in tasks:
                 if each.rests:
                     continue
-                one = _OneRule(self._at(now), each, low=low, names=names)
+                one = _OneRule(self._at(now, seen.used), each, low=low, names=names)
                 task = seen.tasks[each.task] = one.begin(seen.tasks.get(each.task))
                 if ran != seen.ran and seen.ran and not goes_on:
                     one.after_a_run(task)
@@ -153,8 +154,10 @@ class Rules:
             seen.looked = now
             return bool(self._ready(seen, tasks, events, now))
 
-    def _at(self, now: datetime) -> Look:
-        return Look(self._kernel, self._crud, self._session, now, self._known.kept, self._known.weather)
+    def _at(self, now: datetime, used: dict[str, Any]) -> Look:
+        known = self._known
+        look = Look(self._kernel, self._crud, self._session, now, known.kept, known.weather)
+        return replace(look, answers=known.answers, used=used)
 
     def _settle(self, seen: SessionSeen, events: "list[SessionEvent]", now: datetime) -> None:
         """Note how the runs that heard of changes came out; one that failed gives its changes back."""
@@ -258,9 +261,11 @@ class _OneRule:
         mine = [at for at, source in enumerate(self._sources) if source is not None and source.own_work]
         if not mine:
             return
+        before, look = self._quiet, self._look
+        self._look = replace(look, kept={}, ended=True)
         for at in mine:
             self._ask(task, at)
-        before, self._quiet = self._quiet, self._quiet or "a run of this Heinzel changed it itself"
+        self._look, self._quiet = look, self._quiet or "a run of this Heinzel changed it itself"
         self._outcome(task, self._look.now)
         self._quiet = before
 

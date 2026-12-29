@@ -107,6 +107,12 @@ class Look:
     """The weather by point: the kind and the degrees come with one answer."""
     trial: bool = False
     """Whether a rule is only tried before it is set: nothing is kept then."""
+    answers: dict[str, tuple[datetime, Any]] = field(default_factory=dict[str, tuple[datetime, Any]])
+    """What a source read a moment ago, whole: rules that ask other parts of the same are served by one reading."""
+    used: dict[str, Any] = field(default_factory=dict[str, Any])
+    """What a source counts for one Heinzel and keeps over a restart, as JSON; it may change it."""
+    ended: bool = False
+    """Whether a run of this Heinzel has just ended: what it wrote is read at once, however new it is."""
 
 
 class Source:
@@ -146,6 +152,13 @@ class Source:
         del look
         return each
 
+    def fits(self, look: Look, each: Comparison) -> None:
+        """Asked when a rule is set, after `agreed`: whether what is there now can be compared so at all.
+
+        Raises:
+            HeinzelError: If it can't; the text is for the Heinzel, and says how it is right.
+        """
+
     def now(self, look: Look, each: Comparison, keep: dict[str, Any]) -> Value:
         """The value at `look.now`. `keep`: what this source remembers for this comparison, as JSON; it may change it.
 
@@ -166,6 +179,11 @@ class Source:
             NotImplementedError: Here; each source says it.
         """
         raise NotImplementedError
+
+    def named(self, each: Comparison) -> str:
+        """What is looked at, as the expression shows it; empty: hz writes the words of its object one by one."""
+        del each
+        return ""
 
     def clause(self, each: Comparison, place: str, language: Language) -> str:
         """The whole comparison as part of a sentence; empty: hz makes it from `subject` (`_rule_words`)."""
