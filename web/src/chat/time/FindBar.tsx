@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, List, SlidersHorizontal, X } from "lucide-react
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useHeinzelSessions } from "@/api/queries";
 import { Button } from "@/components/ui/button";
+import { NavRow } from "@/components/ui/nav-row";
 import { t } from "@/i18n";
 import { timeOfDay, useNow } from "@/lib/dayTime";
 import { cn } from "@/lib/utils";
@@ -39,14 +40,15 @@ function Marked({ text, marks }: Pick<Hit, "text" | "marks">) {
 
 function Pick({ on, onPress, children }: { on: boolean; onPress: () => void; children: ReactNode }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
       aria-pressed={on}
       onClick={onPress}
-      className="min-h-9 rounded-full border border-border px-3 text-xs aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-accent-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+      className="h-auto min-h-9 rounded-full border border-border px-3 text-xs font-normal aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-accent-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -235,15 +237,14 @@ export function FindBar({
         <ol className="max-h-[45dvh] overflow-y-auto overscroll-contain">
           {found?.hits.map((hit) => (
             <li key={`${hit.session_id}:${hit.place}`}>
-              <button
-                type="button"
+              <NavRow
                 aria-current={hit.place === find.place && !asked.all ? "location" : undefined}
                 onClick={() => {
                   setListed(false); // it covers half of a phone, and now the talk is what one wants to see
                   onHit(hit);
                 }}
                 className={cn(
-                  "block min-h-11 w-full rounded-lg px-2 py-1.5 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "block w-full py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   hit.place === find.place && !asked.all && "bg-accent",
                 )}
               >
@@ -254,7 +255,7 @@ export function FindBar({
                 <span className="line-clamp-2 [overflow-wrap:anywhere]">
                   <Marked text={hit.text} marks={hit.marks} />
                 </span>
-              </button>
+              </NavRow>
             </li>
           ))}
           {total > (found?.hits.length ?? 0) && (

@@ -7,6 +7,7 @@ import { keys } from "@/api/keys";
 import type { SchemaChatSection } from "@/api/schema";
 import { result } from "@/chat/sessionQuery";
 import { Button } from "@/components/ui/button";
+import { NavRow } from "@/components/ui/nav-row";
 import { t } from "@/i18n";
 import { dayHeading, dayOf, timeOfDay } from "@/lib/dayTime";
 import { cn } from "@/lib/utils";
@@ -136,11 +137,10 @@ export function Contents({
                   index === here && "bg-accent",
                 )}
               >
-                <button
-                  type="button"
+                <NavRow
                   aria-current={index === here ? "location" : undefined}
                   onClick={() => onGo(index)}
-                  className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg px-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="min-w-0 flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <time dateTime={section.at} className="shrink-0 text-xs text-muted-foreground tabular-nums">
                     {timeOfDay(section.at, zone)}
@@ -148,7 +148,7 @@ export function Contents({
                   <span className={cn("min-w-0 truncate", section.kind === "runs" && "text-muted-foreground")}>
                     {nameOf(section)}
                   </span>
-                </button>
+                </NavRow>
                 {section.kind === "talk" && (
                   <Button
                     type="button"
@@ -156,6 +156,7 @@ export function Contents({
                     size="icon"
                     className="size-11 shrink-0 text-icon pointer-fine:opacity-0 pointer-fine:group-hover/entry:opacity-100 pointer-fine:focus-visible:opacity-100"
                     aria-label={t("chatTime.rename", { name: nameOf(section) })}
+                    title={t("chatTime.rename", { name: nameOf(section) })}
                     onClick={(event) => {
                       pencil.current = event.currentTarget;
                       setRenames(index);
