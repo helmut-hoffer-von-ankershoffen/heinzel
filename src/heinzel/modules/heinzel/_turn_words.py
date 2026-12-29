@@ -87,6 +87,8 @@ _SAID: Mapping[str, tuple[str, str]] = {
     "message:send": ("Wrote to another Heinzel", "Write to another Heinzel"),
     "run": ("Ran commands on this Mac", "Run commands on this Mac"),
     "order:again": ("Was asked once more to do it", "Be asked once more to do it"),
+    "named:place": ("Saw to the places you named", "See to the places you named"),
+    "own:file": ("Saw to a text file of a task", "See to a text file of a task"),
     "note:delete": ("Deleted a note", "Delete a note"),
     "note:read": ("Read a note", "Read a note"),
     "note:search": ("Looked through the notes", "Look through the notes"),

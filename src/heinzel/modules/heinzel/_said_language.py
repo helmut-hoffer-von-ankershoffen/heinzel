@@ -208,6 +208,8 @@ _STEPS: Final = {
     "Look at the tags": "Die Tags ansehen",
     "See to its checklist": "Die eigene Checkliste pflegen",
     "See to its own schedule": "Den eigenen Zeitplan pflegen",
+    "See to the places you named": "Sich um die Orte kümmern, die du benannt hast",
+    "See to a text file of a task": "Sich um eine Textdatei einer Aufgabe kümmern",
     "Read what was said there": "Nachlesen, was dort gesagt wurde",
     "Look up what was said": "Nachschlagen, was gesagt wurde",
     "Look back on its life": "Auf das eigene Leben zurückblicken",
@@ -434,6 +436,9 @@ _OPERATIONS: Final = {
     ),
     "Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures": (
         "Vergleichen, wie die Antworten eines Heinzels liefen"
+    ),
+    "Show the trigger of a task: its rule, what each part says now, and why it did or didn't run": (
+        "Den Auslöser einer Aufgabe ansehen und warum sie lief oder nicht"
     ),
 }
 """The operations of hz itself that a Heinzel uses as steps, by the first line of each: every one for everyday use."""
