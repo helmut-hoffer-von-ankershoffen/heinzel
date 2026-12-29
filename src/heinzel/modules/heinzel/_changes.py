@@ -4,11 +4,8 @@ There is no second list of changes that could say something else than what count
 stand in a record of the control journal, and the record before it is what was there before. An Undo writes such a
 record too, with the old words in it, so it is a change like any other and can be undone. It brings back only what that
 change made different; later changes of the same words go with it whole, and the press must name each of them.
-
-So one thing always holds: the changes that are not undone, one after the other, make what counts today.
-
-What a Heinzel may use is no part of this: its records are neither listed nor written here, so no Undo gives any of it
-back. A file of its own, which no published hz has loaded (ADR 0180).
+So the changes that are not undone, one after the other, always make what counts today.
+What a Heinzel may use is no part of this: no Undo gives any of it back. A file of its own (ADR 0180).
 """
 
 __lazy_modules__ = [
@@ -550,7 +547,10 @@ class Changes:
                 raise HeinzelError(_NOT_LISTED)
             undone = _undone(steps)
             if change_id not in undone:
-                if newest and any(each.thing == steps[at].thing and _later(each, newest) for each in steps[at:]):
+                since = [each for each in steps[at:] if each.thing == steps[at].thing and _later(each, newest)]
+                if steps[at].thing[0] == "profile":  # a hat and a shirt are no matter of each other
+                    since = [each for each in since if self._read(each).touches & self._read(steps[at]).touches]
+                if newest and since:
                     raise HeinzelError(_LOOK_AGAIN)
                 plan = self._plan(steps, at, undone, now)
                 if not isinstance(plan, _Plan):

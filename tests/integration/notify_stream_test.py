@@ -364,6 +364,29 @@ def test_a_stream_begins_with_what_was_just_before_and_then_says_each_change_at_
     assert [each["now"]["name"] for each in second["heinzels"]] == ["Emma"]
 
 
+def test_the_second_event_of_a_stream_has_only_what_came_after_the_first(client, kernel, monkeypatch):
+    monkeypatch.setattr(_stream, "GATHER_SECONDS", 0.0)
+    both = [
+        press(client, "new-chat", request_id=f"request-{at}", name=name)[0] for at, name in enumerate(["Pip", "Emma"])
+    ]
+
+    async def run() -> list[list[str]]:
+        with kernel.resolve(CurrentUser).using(identity(kernel)):
+            said_ = _stream._heinzels(StreamNews(kernel), None)
+        names = list[list[str]]()
+        for at in range(3):
+            [(_, data)] = events(await anext(said_))
+            names.append([each["now"]["name"] for each in data["heinzels"]])
+            if at < 2:
+                body = {"session_id": both[at]["session_id"], "expected_revision": 1, "name": ["Nele", "Odo"][at]}
+                await asyncio.to_thread(press, client, "profile", request_id=f"request-1{at}", **body)
+        await said_.aclose()
+        return names
+
+    names = asyncio.run(asyncio.wait_for(run(), scaled(20)))
+    assert names == [["Pip", "Emma"], ["Nele"], ["Odo"]]
+
+
 def test_a_new_page_hears_how_those_stand_that_changed_in_the_last_minute(client, kernel, monkeypatch):
     """Its first reads can begin before a change and end after it; by the number alone it would read all once more."""
     clock, real = [0], _heinzel_news._now

@@ -564,9 +564,12 @@ def test_what_changes_nothing_is_not_told(hands):
 def test_a_heinzel_deleted_for_good_is_told_as_gone_and_never_again_as_one_that_stands(hands):
     """Without that word every other window would list it until its next look, and offer a chat that is gone."""
     before = news.number(hands.root)
-    hands.of("delete-for-good", cannot_be_undone=True)
+    with news.told_here() as said:
+        hands.of("delete-for-good", cannot_be_undone=True)
     now = hands("news", since=before)
     assert (now.gone, now.heinzels, now.all) == ([hands.pip], [], False)
+    words = [word for word in said if word.session == hands.pip and word.parts == ("self", "crew")]
+    assert len(words) == 2, "once when it begins, so nobody opens it any more, and once when nothing is left to read"
 
 
 def test_a_new_look_reads_no_page_anew_and_a_new_word_on_it_does(hands):

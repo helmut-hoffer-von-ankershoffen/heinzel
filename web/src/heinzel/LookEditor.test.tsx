@@ -2,15 +2,15 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
-import { LookParts } from "@/heinzel/LookEditor";
+import { LookParts, type PartId } from "@/heinzel/LookEditor";
 import type { Look } from "@/heinzel/surprise";
 
 let worn: Look;
 
-function Editor({ look: first }: Readonly<{ look: Look }>) {
+function Editor({ look: first, part = "hat" }: Readonly<{ look: Look; part?: PartId }>) {
   const [look, setLook] = useState(first);
   worn = look;
-  return <LookParts part="hat" onPart={() => {}} look={look} onLook={setLook} />;
+  return <LookParts part={part} onPart={() => {}} look={look} onLook={setLook} />;
 }
 
 const colours = () => screen.queryByRole("radiogroup", { name: "Hat" });
@@ -37,4 +37,14 @@ describe("the hat of the look editor", () => {
     fireEvent.click(within(colours() as HTMLElement).getByRole("radio", { name: "Teal" }));
     expect([worn.hat, worn.hat_kind]).toEqual(["teal", "straw"]);
   });
+});
+
+it("says of hair nobody has chosen that it is as usual, and goes back to that", () => {
+  render(<Editor part="hair" look={{ age: "grown", build: "regular" }} />);
+  const usual = screen.getByRole("radio", { name: "As usual" });
+  expect(usual).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: "Brown" }));
+  expect(worn.hair).toBe("brown");
+  fireEvent.click(usual);
+  expect(worn.hair).toBeNull();
 });

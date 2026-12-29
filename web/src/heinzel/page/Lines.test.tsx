@@ -226,3 +226,17 @@ describe("the lines of a Heinzel's page", () => {
     expect(await screen.findByRole("button", { name: "Retire Helmi" })).toBeVisible();
   });
 });
+
+it("says nothing of its AI and of what it cost before hz has said it", async () => {
+  mockApi({
+    "/api/heinzel/data-rights": {
+      ...{ session_id: sessionId, ai: "", allowed: [], hours: [], questions: [], missed: [], kept_in: null },
+    },
+    "/api/heinzel/level": () => new Promise(() => {}),
+    "/api/ai/usage": () => new Promise(() => {}),
+  });
+  renderPage(<Lines snapshot={snapshot} jobs={heinzelJobs({ session_id: sessionId })} />);
+  expect(await screen.findByText(/retire/i)).toBeInTheDocument();
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  expect(screen.queryByText(/nothing this month|no AI|cost/i)).toBeNull();
+});

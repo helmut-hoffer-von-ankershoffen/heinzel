@@ -170,7 +170,13 @@ function Choices({ part, look, onLook }: { part: PartId; look: Look; onLook: (lo
             (hair_style) => onLook({ ...look, hair_style }),
             t("personal.hairStyle"),
           )}
-          {radios(HAIR_NAMES, HAIR_LABEL, look.hair ?? null, (hair) => onLook({ ...look, hair }), t("personal.hair"))}
+          {radios(
+            ["usual", ...HAIR_NAMES],
+            { ...HAIR_LABEL, usual: "personal.usual" },
+            look.hair ?? "usual",
+            (hair) => onLook({ ...look, hair: hair === "usual" ? null : hair }),
+            t("personal.hair"),
+          )}
         </div>
       );
     case "trousers":

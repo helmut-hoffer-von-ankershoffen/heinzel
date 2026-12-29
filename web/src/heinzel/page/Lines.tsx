@@ -72,13 +72,15 @@ export function useSeesWords(sessionId: string, name: string, jobs: HeinzelJobs 
   return sentence(kinds) ?? t("page.sees.nothing", { name });
 }
 
-/** Which AI it thinks with, and who pays for that: the subscription, or what it cost this month. */
-function useAiWords(sessionId: string, name: string): { thinks: string; pays: string } {
-  const ai = aiOf(useHeinzelLevel(sessionId).data, useAiAccess().data);
+/** Which AI it thinks with, and who pays for that: the subscription, or what it cost this month. Null while hz has not said. */
+function useAiWords(sessionId: string, name: string): { thinks: string | null; pays: string | null } {
+  const [level, access] = [useHeinzelLevel(sessionId), useAiAccess()];
+  const ai = aiOf(level.data, access.data);
+  const none = level.isPending || access.isPending ? null : t("page.thinks.none", { name });
   const chosen = useChosenAi();
   const billing = ai && chosen?.access === ai.access ? chosen.billing : null;
   return {
-    thinks: ai ? t("page.thinks", { name, ai: ai.name }) : t("page.thinks.none", { name }),
+    thinks: ai ? t("page.thinks", { name, ai: ai.name }) : none,
     pays: useMonthWords(sessionId, name, billing, ai?.name ?? ""),
   };
 }
@@ -153,12 +155,16 @@ export function Lines({ snapshot, jobs }: { snapshot: Snapshot; jobs: HeinzelJob
       </Line>
       <SkillsLine sessionId={sessionId} name={name} />
       <AlertsLine sessionId={sessionId} name={name} />
-      <Line sign={<Brain aria-hidden />} says={thinks}>
-        <IntelligenceSection sessionId={sessionId} />
-      </Line>
-      <Line sign={<Coins aria-hidden />} says={pays}>
-        <CostSection sessionId={sessionId} name={name} />
-      </Line>
+      {thinks && (
+        <Line sign={<Brain aria-hidden />} says={thinks}>
+          <IntelligenceSection sessionId={sessionId} />
+        </Line>
+      )}
+      {pays && (
+        <Line sign={<Coins aria-hidden />} says={pays}>
+          <CostSection sessionId={sessionId} name={name} />
+        </Line>
+      )}
       {changes && (
         <Line sign={<History aria-hidden />} says={historyWords(changes, jobs)}>
           {changes.length > 0 && (
