@@ -17,8 +17,8 @@ import gzip
 import importlib
 import importlib.util
 import runpy
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 
@@ -345,6 +345,40 @@ def swap_problems(old: Published, tree: Tree | SourceTree) -> dict[str, list[str
     return _swap(old, tree)[0]
 
 
+class _Naming(Tree):
+    """The current tree, where only a file that names one of `held` imports something; the others are never parsed."""
+
+    def __init__(self, root: Path, held: Iterable[str]) -> None:
+        super().__init__(root)
+        self.texts = {module: path.read_text(encoding="utf-8") for module, path in self.modules.paths.items()}
+        words = {module.rpartition(".")[2] for module in held}
+        self.naming = {module for module, text in self.texts.items() if any(word in text for word in words)}
+
+    def top_level_imports(self, module: str) -> Iterator["Import"]:
+        return super().top_level_imports(module) if module in self.naming else iter(())
+
+    def loadable(self, module: str, resident: Mapping[str, set[str]]) -> bool:
+        """Whether a process with `resident` in memory may load the file: a package, or one that a new file names."""
+        word = module.rpartition(".")[2]
+        return self.modules.paths[module].stem == "__init__" or any(
+            word in text for name, text in self.texts.items() if name != module and name not in resident
+        )
+
+
+def swap_problems_of_few(old: Published, root: Path = SOURCE) -> dict[str, list[str]]:
+    """`swap_problems` for an `old` with few modules in memory, without parsing the whole tree.
+
+    Only a file that names a module in memory can ask it for something. Each of them is looked at, whether the imports
+    of `old` lead to it or not, so this finds all that `swap_problems` finds. A problem of a file that only modules
+    in memory name is none: they are the older ones, and nothing loads that file.
+    """
+    tree = _Naming(root, old.resident)
+    asked = {target for _, target, _ in old.lazy}
+    anywhere = [("", module, list[str]()) for module in sorted(tree.naming - old.resident.keys() - asked)]
+    found = swap_problems(replace(old, lazy=[*old.lazy, *anywhere]), tree)
+    return {target: lines for target, lines in found.items() if target in asked or tree.loadable(target, old.resident)}
+
+
 def swap_fresh_loads(old: Published, tree: Tree | SourceTree) -> dict[str, set[str]]:
     """Per import a published process makes after a swap: the files of the new tree it loads fresh."""
     return _swap(old, tree)[1]
@@ -456,6 +490,19 @@ def test_words_taken_from_the_older_checklist_after_the_install_are_found(versio
     tree.modules[render] = (ast.Module(body=[*file.body, *taken], type_ignores=[]), package)
     found = swap_problems(published(version), tree)["heinzel.modules.system._render"]
     assert found == [f"{render} needs {UPDATER}._update_steps.{word}"]
+
+
+@pytest.mark.parametrize("lost", ["", "Searched", "MOST_READ", "TurnSearches"])
+def test_the_look_at_few_modules_finds_what_the_look_at_the_whole_tree_finds(
+    lost: str, source_tree: SourceTree
+) -> None:
+    models, operations = "heinzel.modules.heinzel._search_models", "heinzel.modules.heinzel._search_operations"
+    names = {name for name in source_tree.modules[models][0] if name != lost}
+    old = Published(resident={models: names}, lazy=[(operations, operations, ["register_search_operations"])])
+    whole = {line for lines in swap_problems(old, source_tree).values() for line in lines}
+    few = {line for lines in swap_problems_of_few(old).values() for line in lines}
+    assert whole <= few
+    assert bool(whole) == bool(few) == bool(lost)
 
 
 def _found_by_discovery(old: Published, tree: Tree | SourceTree) -> dict[str, list[str]]:
