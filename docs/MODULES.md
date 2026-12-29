@@ -738,6 +738,7 @@ Where you are and where this workspace runs, for the weather, the time and your 
 | Find the town set by hand, online when hz's own list doesn't have it; takes 5 seconds at most. | `hz system place look-up` | — | — | `POST /api/system/place/look-up` | yes |  |
 | Change whether other programs, such as an agent over MCP, may hear the workspace's town. | `hz system place tell-others` | — | — | `POST /api/system/place/tell-others` | yes |  |
 | List the places you named, whether you are there, and which device tells it. | `hz system place named` | — | — | `GET /api/system/place/named` |  |  |
+| Name the place where you are now; one that has this name already moves here. | `hz system place name-here` | — | — | `POST /api/system/place/name-here` | yes |  |
 | Call a place you named something else, or change how near counts as being there. | `hz system place change-named` | — | — | `POST /api/system/place/change-named` | yes |  |
 | Forget a place you named. | `hz system place forget-named` | — | — | `POST /api/system/place/forget-named` | yes |  |
 | Undo: bring a place back that you forgot, within a day. | `hz system place restore-named` | — | — | `POST /api/system/place/restore-named` | yes |  |

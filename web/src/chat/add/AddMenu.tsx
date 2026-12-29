@@ -1,13 +1,13 @@
-// The menu of the plus: a screenshot, files and photos, a folder, the camera, and the connectors. The second menu stands beside the
-// first where there is room, and takes its place on a phone. The camera's file field stays after the menu closed, for an
-// iPhone hands over what was taken only to a field that still stands in the page.
+// The menu of the plus: a screenshot, files and photos, a folder, the camera, where one is, and the connectors.
+// The second menu, of the place or of the connectors, stands beside the first where there is room, and takes its place on
+// a phone. The camera's file field stays after the menu closed, for an iPhone hands over what was taken only to a field
+// that still stands in the page.
 import {
   Blocks,
   Camera,
   ChevronLeft,
   ChevronRight,
   Folder,
-  type LucideIcon,
   Mic,
   Paperclip,
   SquareDashedMousePointer,
@@ -15,7 +15,6 @@ import {
 import {
   type KeyboardEvent,
   lazy,
-  type ReactNode,
   type RefObject,
   Suspense,
   useEffect,
@@ -23,12 +22,16 @@ import {
   useRef,
   useState,
 } from "react";
+import { usePlaces } from "@/api/queries";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { Button } from "@/components/ui/button";
 import { type ToolPlace, usable, useToolPlaces } from "@/heinzel/places/places";
 import { t } from "@/i18n";
 import { ConnectorList } from "./ConnectorList";
 import { filesAlone, hasCamera, oldApp, screenshotBy, takesWithSystemCamera } from "./device";
+import { MenuLine } from "./MenuLine";
+import { PlaceLine } from "./PlaceLine";
+import { PlacePage } from "./PlacePage";
 import { adding } from "./server";
 import type { Adding } from "./types";
 
@@ -39,6 +42,7 @@ const FolderPicker = lazy(() => import("./FolderPicker"));
 const KNOW_MS = 300;
 /** From this width on the second menu stands beside the first. */
 const BESIDE = 700;
+type Second = "connectors" | "place";
 const STOPS = 'button:not(:disabled), a[href], input:not([type="file"])';
 
 /** The arrow keys go through a menu, and a letter goes to the next line that begins with it. */
@@ -63,28 +67,6 @@ function byKeys(event: KeyboardEvent<HTMLElement>, search?: HTMLInputElement | n
   if (!next) return;
   event.preventDefault();
   next.focus();
-}
-
-function Line({
-  sign: Sign,
-  aside,
-  children,
-  ...props
-}: { sign: LucideIcon; aside?: ReactNode; children: string } & React.ComponentProps<"button">) {
-  return (
-    <Button
-      type="button"
-      role="menuitem"
-      variant="ghost"
-      data-find={children}
-      className="h-11 w-full justify-start gap-3 px-3 text-base font-normal aria-expanded:bg-accent sm:h-10 sm:text-sm pointer-coarse:h-11 [&_svg]:size-5 [&_svg]:text-icon"
-      {...props}
-    >
-      <Sign aria-hidden="true" />
-      <span className="flex-1 text-left">{children}</span>
-      {aside}
-    </Button>
-  );
 }
 
 const Key = ({ mac, other }: { mac: string; other: string }) => (
@@ -125,18 +107,22 @@ export default function AddMenu({
 }) {
   const [known, setKnown] = useState<{ takes: Adding | null; camera: boolean } | null>(null);
   const [view, setView] = useState<"camera" | "folder" | null>(null);
-  const [connectors, setConnectors] = useState(false);
+  const [second, setSecond] = useState<Second | null>(null);
   const camera = useRef<HTMLInputElement>(null);
   const line = useRef<HTMLButtonElement>(null);
+  const placeLine = useRef<HTMLButtonElement>(null);
+  const lineOf = { connectors: line, place: placeLine };
   const search = useRef<HTMLInputElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const places = useToolPlaces(sessionId, open);
+  const { refetch: whereNow } = usePlaces(open);
   useEffect(() => {
-    if (!open) return setConnectors(false);
+    if (!open) return setSecond(null);
     let here = true;
     const takes = adding(sessionId).catch(() => null);
     const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), KNOW_MS));
-    void Promise.all([Promise.race([takes, late]), Promise.race([hasCamera(), late])]).then(([answer, has]) => {
+    const where = Promise.race([whereNow({ cancelRefetch: false }), late]);
+    void Promise.all([Promise.race([takes, late]), Promise.race([hasCamera(), late]), where]).then(([answer, has]) => {
       if (here) setKnown({ takes: answer, camera: has === true });
       // A slow hz: the menu is open without knowing, and learns it as soon as it is said.
       if (!answer) void takes.then((said) => here && said && setKnown({ takes: said, camera: has === true }));
@@ -144,17 +130,17 @@ export default function AddMenu({
     return () => {
       here = false;
     };
-  }, [open, sessionId]);
+  }, [open, sessionId, whereNow]);
 
   const beside = window.innerWidth >= BESIDE;
   // On a phone the second menu takes the place of the first, and the focus goes along, there and back.
-  const [slid, setSlid] = useState(false);
+  const [slid, setSlid] = useState<Second | null>(null);
   useLayoutEffect(() => {
-    if (!open || beside) return setSlid(false);
-    if (connectors) setSlid(true);
-    if (connectors) inner.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
-    else if (slid) line.current?.focus({ preventScroll: true });
-  }, [open, beside, connectors, slid]);
+    if (!open || beside) return setSlid(null);
+    if (second) setSlid(second);
+    if (second) inner.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    else if (slid) (slid === "place" ? placeLine : line).current?.focus({ preventScroll: true });
+  }, [open, beside, second, slid]);
 
   const old = oldApp();
   const shot = screenshotBy();
@@ -172,39 +158,42 @@ export default function AddMenu({
     takes?.folders === false && takes.folders_why,
   ]);
   why.delete(false);
-  const list = (
-    <ConnectorList
-      sessionId={sessionId}
-      picked={picked}
-      search={search}
-      back={
-        beside ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            className="h-11 w-full justify-start gap-2 px-2 font-medium text-base"
-            onClick={() => setConnectors(false)}
-          >
-            <ChevronLeft aria-hidden="true" />
-            <span className="sr-only">{t("add.con.back")}: </span>
-            {t("places.title")}
-          </Button>
-        )
-      }
-      onLeave={onClose}
-      onPick={(place) => {
-        onPick(place);
-        onClose();
-        onDone();
-      }}
-      onConnected={(place) => {
-        // Back in the chat with what is new, ready to ask.
-        onPick(place, true);
-        onClose();
-        onDone();
-      }}
-    />
+  const title = t(second === "place" ? "add.place.on" : "places.title");
+  const back = beside ? null : (
+    <Button
+      type="button"
+      variant="ghost"
+      className="h-11 w-full justify-start gap-2 px-2 font-medium text-base"
+      onClick={() => setSecond(null)}
+    >
+      <ChevronLeft aria-hidden="true" />
+      <span className="sr-only">{t("add.con.back")}: </span>
+      {title}
+    </Button>
   );
+  const list =
+    second === "place" ? (
+      <PlacePage back={back} onStopped={() => setSecond(null)} />
+    ) : (
+      <ConnectorList
+        sessionId={sessionId}
+        picked={picked}
+        search={search}
+        back={back}
+        onLeave={onClose}
+        onPick={(place) => {
+          onPick(place);
+          onClose();
+          onDone();
+        }}
+        onConnected={(place) => {
+          // Back in the chat with what is new, ready to ask.
+          onPick(place, true);
+          onClose();
+          onDone();
+        }}
+      />
+    );
   return (
     <>
       <input
@@ -235,24 +224,30 @@ export default function AddMenu({
           side="above"
           align="start"
           into="first"
-          role={connectors && !beside ? "dialog" : "menu"}
-          aria-label={t(connectors && !beside ? "places.title" : "add.menu")}
-          className={connectors && !beside ? "w-[min(26rem,calc(100vw-1rem))] scroll-pt-28" : "w-72"}
-          onClose={() => (connectors ? setConnectors(false) : onClose())}
+          role={second && !beside ? "dialog" : "menu"}
+          aria-label={second && !beside ? title : t("add.menu")}
+          className={second && !beside ? "w-[min(26rem,calc(100vw-1rem))] scroll-pt-28" : "w-72"}
+          onClose={() => (second ? setSecond(null) : onClose())}
           onKeyDown={(event) => {
-            if (event.key === "Tab" && !connectors) return onClose();
-            if (event.key === "ArrowRight" && document.activeElement === line.current) return setConnectors(true);
-            byKeys(event, connectors && !beside ? search.current : null);
+            if (event.key === "Tab" && !second) return onClose();
+            if (event.key === "ArrowRight" && document.activeElement === line.current) return setSecond("connectors");
+            if (
+              event.key === "ArrowRight" &&
+              document.activeElement === placeLine.current &&
+              placeLine.current?.ariaHasPopup
+            )
+              return setSecond("place");
+            byKeys(event, second && !beside ? search.current : null);
           }}
         >
-          {connectors && !beside ? (
+          {second && !beside ? (
             <div ref={inner} className="motion-safe:animate-in motion-safe:slide-in-from-right-4">
               {list}
             </div>
           ) : (
             <>
               {shot && pictures && (
-                <Line
+                <MenuLine
                   sign={SquareDashedMousePointer}
                   aside={shot === "phone" ? null : <Key mac="⇧⌘S" other="Ctrl Shift S" />}
                   onClick={() => {
@@ -261,10 +256,10 @@ export default function AddMenu({
                   }}
                 >
                   {t(shot === "phone" ? "add.shot.phone" : "add.shot")}
-                </Line>
+                </MenuLine>
               )}
               {old !== "mac" && takes && !nothing && (
-                <Line
+                <MenuLine
                   sign={Paperclip}
                   aside={takesWithSystemCamera() ? null : <Key mac="⌘U" other="Ctrl U" />}
                   onClick={() => {
@@ -273,10 +268,10 @@ export default function AddMenu({
                   }}
                 >
                   {t(filesAlone() ? "add.files.alone" : "add.files")}
-                </Line>
+                </MenuLine>
               )}
               {takes?.folders && (
-                <Line
+                <MenuLine
                   sign={Folder}
                   onClick={() => {
                     onClose();
@@ -284,10 +279,10 @@ export default function AddMenu({
                   }}
                 >
                   {t("add.folder")}
-                </Line>
+                </MenuLine>
               )}
               {known.camera && pictures && (
-                <Line
+                <MenuLine
                   sign={Camera}
                   onClick={() => {
                     onClose();
@@ -297,10 +292,10 @@ export default function AddMenu({
                   }}
                 >
                   {t("add.camera")}
-                </Line>
+                </MenuLine>
               )}
               {onSpeak && (
-                <Line
+                <MenuLine
                   sign={Mic}
                   onClick={() => {
                     onClose();
@@ -308,14 +303,19 @@ export default function AddMenu({
                   }}
                 >
                   {t("voice.speak")}
-                </Line>
+                </MenuLine>
               )}
+              <PlaceLine
+                line={placeLine}
+                open={second === "place"}
+                onOpen={() => setSecond((shown) => (shown === "place" ? null : "place"))}
+              />
               {!places.isError && (
-                <Line
+                <MenuLine
                   ref={line}
                   sign={Blocks}
                   aria-haspopup="dialog"
-                  aria-expanded={connectors}
+                  aria-expanded={second === "connectors"}
                   aside={
                     <>
                       {ready ? (
@@ -326,10 +326,10 @@ export default function AddMenu({
                       <ChevronRight aria-hidden="true" />
                     </>
                   }
-                  onClick={() => setConnectors((shown) => !shown)}
+                  onClick={() => setSecond((shown) => (shown === "connectors" ? null : "connectors"))}
                 >
                   {t("places.title")}
-                </Line>
+                </MenuLine>
               )}
               {[...why].map((words) => (
                 <p key={String(words)} className="max-w-64 px-3 py-2 text-muted-foreground text-xs">
@@ -340,18 +340,19 @@ export default function AddMenu({
           )}
         </AnchoredPopover>
       )}
-      {open && known && connectors && beside && (
+      {open && known && second && beside && (
         <AnchoredPopover
-          anchor={line}
+          key={second}
+          anchor={lineOf[second]}
           side="right"
           into="first"
           role="dialog"
-          aria-label={t("places.title")}
+          aria-label={title}
           className="w-[min(26rem,calc(100vw-1rem))] scroll-pt-14"
-          onClose={() => setConnectors(false)}
+          onClose={() => setSecond(null)}
           onKeyDown={(event) => {
             const typing = document.activeElement instanceof HTMLInputElement;
-            if (event.key === "ArrowLeft" && !typing) return setConnectors(false);
+            if (event.key === "ArrowLeft" && !typing) return setSecond(null);
             byKeys(event, search.current);
           }}
         >

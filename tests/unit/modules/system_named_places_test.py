@@ -155,6 +155,28 @@ def test_where_the_page_knows_nothing_the_iphone_says_where_here_is(places) -> N
         assert places.set_here("home").where == "Lisbon, Portugal"
 
 
+def test_the_person_reads_why_their_own_press_set_nothing_and_what_to_press(places, clock) -> None:
+    page = Asker("a-browser", screen="browser", zone="Europe/Lisbon")
+    with asking(page), pytest.raises(HeinzelError) as refused:
+        places.name_here("home")
+    assert str(refused.value) == (
+        "Nothing was set, for hz doesn't know where you are now: no device has told it in the last half hour. "
+        "Press “Use where I am” in Settings > Places. Then say it once more"
+    )
+    phone = App(places)
+    phone.says(fix={"latitude": 38.72, "longitude": -9.14, "accuracy": 3000, "at": "2026-12-28T12:00:00Z"})
+    with places._devices.change(clock()) as known:
+        fix = Measured(latitude=38.72, longitude=-9.14, accuracy=3000, at=clock(), zone="Europe/Lisbon")
+        known.devices[phone.key] = Device(screen="iphone-app", seen=clock(), fix=fix)
+    with phone.asks(), pytest.raises(HeinzelError, match=r"measured it only roughly\. Switch on Precise Location"):
+        places.name_here("home")
+    clock.wait(minutes=1)
+    phone.says()
+    with phone.asks(), pytest.raises(HeinzelError, match="the place needs another name"):
+        places.name_here("here")
+    assert places.all() == []
+
+
 def test_an_old_or_a_rough_fix_sets_nothing(places, phone, clock) -> None:
     clock.wait(minutes=31)
     with phone.asks(), pytest.raises(HeinzelError, match="hz doesn't know where your person is now"):

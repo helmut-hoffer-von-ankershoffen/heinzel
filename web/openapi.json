@@ -56599,6 +56599,23 @@
         "title": "system_place_look_up_Input",
         "type": "object"
       },
+      "system_place_name_here_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "What you call it: home, work or any other.",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "system_place_name_here_Input",
+        "type": "object"
+      },
       "system_place_restore_named_Input": {
         "additionalProperties": false,
         "properties": {
@@ -75639,6 +75656,48 @@
           }
         },
         "summary": "Find the town set by hand, online when hz's own list doesn't have it; takes 5 seconds at most.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/name-here": {
+      "post": {
+        "description": "Name the place where you are now; one that has this name already moves here.",
+        "operationId": "system_place_name_here",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_name_here_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedPlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Name the place where you are now; one that has this name already moves here.",
         "tags": [
           "system"
         ]

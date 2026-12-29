@@ -107,6 +107,14 @@ Chosen option: **both places, each from its own device, the person's bound to th
     Only one that was removed and made anew begins without it; an Undo that brings old words back brings it back too.
     What waits on a card and the person approves is theirs and has no mark, unless the job had it before.
 
+**From the chat**
+
+The menu of the plus at the message field has a line for the person's place. “Share where I am” is the same press as
+“Use where I am” in Settings: one function (`useSharing`) serves both. Once shared, the line names the town and opens a
+page with “Stop sharing from this device”, which is the switch “Know where I am”. While no place is known now, a Heinzel
+hears behind its line how the person shares it. It hears that only when its person wrote on a page or in an app: no
+helper, no run, no outside agent and no terminal hears it.
+
 **Times**
 
 12. hz converts, never the AI. A time the person says for one moment is on their clock, and that moment never moves.
