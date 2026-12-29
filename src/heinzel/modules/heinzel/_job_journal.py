@@ -32,6 +32,7 @@ from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._change_models import MAX_WHY, THE_PERSON, Author
+from heinzel.modules.heinzel._job_end import write_end
 from heinzel.modules.heinzel._job_fields import (
     ChangedMeanwhileError,
     as_read,
@@ -681,7 +682,7 @@ class JobJournal:
             if not busy:
                 return job
             skipped = {"outcome": "skipped", "reason": "The run before it was still going."}
-            _end(writer, run.model_copy(update=skipped))
+            write_end(writer, run.model_copy(update=skipped))
             return None
 
     def cut_off(self, session: str, run_id: str) -> tuple[JobRun, HeinzelJob | None]:
@@ -713,7 +714,7 @@ class JobJournal:
         with self.crud.repository.control_writer(session) as writer:
             if any(e.kind == ENDED and e.key == run.run_id for e in self._events(session)):
                 return
-            _end(writer, run)
+            write_end(writer, run)
 
     def runs(
         self, session: str, job_id: str | None = None, limit: int = 1, *, events: list[SessionEvent] | None = None
@@ -770,22 +771,6 @@ class JobJournal:
         except (FileNotFoundError, ValidationError):
             gone = "The report of this run is not kept any more."
             return run.model_copy(update={"outcome": ended.data.get("outcome", "failed"), "reason": gone})
-
-
-def _end(writer: SessionWriter, run: JobRun) -> None:
-    """Keep the end; `partly` is a word 0.9.99rc74 does not know, so for it the run is done and its report readable."""
-    partly = run.outcome == "partly"
-    kept = run.model_copy(update={"outcome": "done"}) if partly else run
-    body = immutable_body(writer, "job-run", kept.model_dump(mode="json"), control=True)
-    data = {
-        **body.model_dump(mode="json"),
-        "job_id": run.job_id,
-        "outcome": kept.outcome,
-        "read": cast("JsonValue", run.read),
-        **({"partly": True} if partly else {}),
-        "cost_usd": run.cost_usd,
-    }
-    writer.append(ENDED, key=run.run_id, data=data)
 
 
 __all__ = [

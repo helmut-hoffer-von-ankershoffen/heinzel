@@ -84,6 +84,7 @@ from heinzel.modules.system.lifecycle import _service as _web
 from heinzel.modules.system.notify import _action_port, _push
 from heinzel.modules.system.notify import _removal as _notice_removal
 from heinzel.modules.system.notify._device_action import DeviceActionCheck
+from heinzel.modules.system.place import _answer as _town_answer
 from heinzel.modules.system.plugin import _service as _plugins
 from heinzel.modules.system.runner import chat
 from heinzel.modules.system.runner.chat import _policy as _chat_rules
@@ -539,6 +540,11 @@ WHOLE = (
     Shown(
         _claude_verifier.ClaudeVerifier.verify,
         "unit/modules/user_chat_test.py::test_the_turn_verifier_binds_the_observed_release",
+        yes="return True",
+    ),
+    Shown(
+        _town_answer.may_be_asked,
+        "unit/modules/system_place_online_test.py::test_an_address_or_what_is_no_name_never_goes_out",
         yes="return True",
     ),
     Shown(_writes.WriteLog.allow, "unit/modules/agent_writes_log_test.py::test_allowing_names_a_plugin_that_asks"),

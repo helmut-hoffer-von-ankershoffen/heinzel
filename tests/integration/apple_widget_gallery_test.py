@@ -10,7 +10,6 @@ import pytest
 from heinzel.testing import scaled
 
 pytestmark = [
-    pytest.mark.real_system,
     pytest.mark.integration,
     pytest.mark.macos_specific,
     pytest.mark.skipif(sys.platform != "darwin", reason="The widgets are compiled with Xcode's toolchain"),

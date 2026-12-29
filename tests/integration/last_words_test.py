@@ -5,18 +5,16 @@ import time
 from datetime import UTC, datetime
 
 import pytest
-from fastapi.testclient import TestClient
 
 from heinzel import Config, CurrentUser, HeinzelError, OperationLet
-from heinzel.heads import web
 from heinzel.modules.heinzel._job_models import DayAsk, HeinzelAsk
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._last_words import ASKED, ROOM, _asked, first_words, question_in
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, MessageRequest, SessionMessage
-from heinzel.modules.system.client._devices import Devices
 from heinzel.testing import scaled
+from heinzel.testing.transports import WebHarness
 
 pytestmark = pytest.mark.integration
 TOKEN = "last-words-session"
@@ -77,11 +75,8 @@ def kernel(make_kernel, monkeypatch):
 
 
 @pytest.fixture
-def phone(kernel, tmp_path):
-    client = TestClient(
-        web.build(kernel, port=8000, token=TOKEN, devices=Devices(tmp_path / "devices"), static=None),
-        base_url="http://127.0.0.1:8000",
-    )
+def phone(kernel):
+    client = WebHarness(kernel, port=8000, token=TOKEN).client()
     session = {"Authorization": f"Bearer {TOKEN}"}
     paired = client.post("/api/_web/device", headers=session, json={"name": "phone"}).json()
     device = {"Authorization": f"Bearer {paired['token']}"}
