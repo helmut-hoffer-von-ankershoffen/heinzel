@@ -14,6 +14,7 @@ import { linked, noteAt } from "./links";
 import { NoteEditor } from "./NoteEditor";
 import { origin, writer } from "./Notes";
 import { type Note, type NoteLink, useBringBack, useDeleteNote, useNote, useSaveNote, useUndoNote } from "./queries";
+import { Sources, Standing } from "./Standing";
 
 function Links({ title, links }: Readonly<{ title: string; links: NoteLink[] }>) {
   const navigate = useNavigate();
@@ -119,6 +120,7 @@ function TheNote({ note }: Readonly<{ note: Note }>) {
           )}
         </div>
       )}
+      <Standing note={note} />
       {note.text.trim() ? (
         // What a stranger may have written leads nowhere in hz, and no command of a note can be run from here.
         <Prose small={row.mark.strangers} state="cut">
@@ -143,6 +145,20 @@ function TheNote({ note }: Readonly<{ note: Note }>) {
               <PaneAction icon={Pencil} disabled={busy} onClick={() => setEditing(true)}>
                 {t("note.edit")}
               </PaneAction>
+              {row.kind === "Note" &&
+                row.by.name !== "" &&
+                !row.mark.strangers &&
+                note.standing.tier !== "human-reviewed" && (
+                  <PaneAction
+                    icon={Check}
+                    disabled={busy}
+                    onClick={() =>
+                      save.mutate({ note: row.note, text: note.text, version: note.version, checked: true })
+                    }
+                  >
+                    {t("note.right")}
+                  </PaneAction>
+                )}
               <PaneAction icon={Trash2} disabled={busy} onClick={() => remove.mutate(row.note)}>
                 {t("note.delete")}
               </PaneAction>
@@ -155,6 +171,7 @@ function TheNote({ note }: Readonly<{ note: Note }>) {
           )}
         </PaneActions>
       )}
+      <Sources note={note} />
       <Links title={t("note.linksTo")} links={note.links_to} />
       <Links title={t("note.linkedFrom")} links={note.linked_from} />
       {note.versions.length > 1 && (

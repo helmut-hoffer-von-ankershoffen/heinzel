@@ -69,6 +69,28 @@ HZ: Final = NoteBy(name="hz")
 """hz itself, which writes what it knows of a Heinzel on its page."""
 
 
+class Standing(BaseModel):
+    """What the head of a note says about how far it holds, as the index keeps it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    description: str = ""
+    status: str = ""
+    """Empty as long as it is `stable`."""
+    stale_after: str = ""
+    superseded_by: str = ""
+    version: int = 0
+
+    @property
+    def current(self) -> bool:
+        """Whether it counts as what holds now: neither retired nor in a state nobody knows."""
+        return self.status in {"", "draft"}
+
+
+STANDS: Final = Standing()
+"""A note whose head says nothing about it."""
+
+
 class NoteRow(BaseModel):
     """A note in a list."""
 
@@ -128,6 +150,9 @@ class NoteList(BaseModel):
     tags: list[NoteTag] = Field(description="The tags there are, the most used first.")
     workspaces: list[NotePlace] = Field(description="The workspaces there are notes of.")
     unread: list[str] = Field(description="Files that can't be read as a note, by their path in the folder.")
+    called_as_lists: list[str] = Field(
+        description="Files a person wrote as `index.md` or `log.md`, the names of lists: they count as no notes."
+    )
     joins: list[TagJoin] = Field(description="Tags that were made one, the newest first; each can be taken back.")
 
 
@@ -139,6 +164,41 @@ class NoteLink(BaseModel):
     deleted: AwareDatetime | None = Field(default=None, description="Since when the other one is in the trash.")
     workspace: str = Field(default="", description="Its workspace.")
     around: str = Field(default="", description="The line the link stands in, without Markdown.")
+
+
+class NoteSource(BaseModel):
+    """What a note is made from."""
+
+    resource: str = Field(description="Its address, its file, or words for what can't be opened.")
+    id: str = Field(default="", description="How a footnote in the text names it.")
+    title: str = Field(default="", description="What it is called.")
+    author: str = Field(default="", description="Who made it.")
+    last_modified: str = Field(default="", description="When it changed last, as it was written down.")
+
+
+class NoteCheck(BaseModel):
+    """Somebody confirmed a note."""
+
+    by: str = Field(description="Who, as the head of the file has it.")
+    person: bool = Field(description="Whether that is a person.")
+    at: AwareDatetime = Field(description="When.")
+    current: bool = Field(description="Whether the text is still the one they confirmed.")
+
+
+class NoteStanding(BaseModel):
+    """How far a note holds, by what the head of its file says."""
+
+    status: str = Field(description="`stable`, `draft`, `deprecated`, or a word hz does not know.")
+    fresh: Literal["", "fresh", "stale", "unclear"] = Field(
+        description="Whether it is to be looked at again: `stale` since that day, `unclear` if the day can't be read."
+    )
+    stale_after: str = Field(description="From when on somebody shall look at it again; empty if nobody said.")
+    instead: "NoteLink | None" = Field(description="The note that takes its place.")
+    tier: Literal["unverified", "machine-confirmed", "human-reviewed"] = Field(
+        description="How far the text was confirmed as it is now."
+    )
+    checks: list[NoteCheck] = Field(description="Who confirmed it, the newest first.")
+    sources: list[NoteSource] = Field(description="What it is made from.")
 
 
 class NoteSection(BaseModel):
@@ -167,6 +227,7 @@ class Note(BaseModel):
     version: str = Field(description="What the text is now, in a word: `note-save` wants it back.")
     text: str = Field(description="Its text in Markdown, without the head of the file.")
     head: dict[str, str] = Field(description="What else stands in the head of its file, each as text.")
+    standing: NoteStanding = Field(description="How far it holds, and what it is made from.")
     links_to: list[NoteLink] = Field(description="The notes it links to, in the order of the text.")
     linked_from: list[NoteLink] = Field(description="The notes that link to it, the newest first.")
     versions: list[NoteVersion] = Field(description="Its versions, the newest first; none for a copy.")

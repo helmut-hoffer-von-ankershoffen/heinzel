@@ -208,7 +208,7 @@ def woken(monkeypatch):
 def test_a_command_in_the_background_ends_after_the_answer_and_wakes_its_heinzel_once(pip, woken):
     (pip.notes / "tea.md").write_text("green tea")
     began = time.monotonic()
-    said = pip.run(one('sleep 2; cat "$NOTES"/*.md | wc -w', "Count the words", background=True))
+    said = pip.run(one('sleep 2; cat "$NOTES"/tea.md | wc -w', "Count the words", background=True))
     assert time.monotonic() - began < 1.9
     assert "runs in the background, at most 1 h. hz wakes you" in said
     [command] = ids(said)

@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_folder",
     "heinzel.modules.heinzel._note_head",
     "heinzel.modules.heinzel._note_index",
+    "heinzel.modules.heinzel._note_versions",
 ]
 
 import logging
@@ -26,11 +27,12 @@ from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._done_hidden import hidden
-from heinzel.modules.heinzel._note_book import NoteBook, Open, still_standing
+from heinzel.modules.heinzel._note_book import NoteBook, Open
 from heinzel.modules.heinzel._note_folder import ENDING
 from heinzel.modules.heinzel._note_head import Head, by_hand, taken_off
 from heinzel.modules.heinzel._note_index import PERSON
 from heinzel.modules.heinzel._note_models import NO_MARK, NoteBy, Whose, Written
+from heinzel.modules.heinzel._note_versions import not_taken_back
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 from heinzel.services.core._user_features import users_feature_enabled
@@ -279,7 +281,7 @@ def last_change(book: NoteBook, have: "Look | None" = None) -> LastChange | None
         found, own = standing(book, look), own_profile(book, look)
     if own is None or not found or found[0].note.id != own.note.id or by_hand(own.head, own.text):
         return None
-    stands = still_standing(book.versions.all(own.note.note))
+    stands = not_taken_back(book.versions.all(own.note.note))
     if not stands or stands[-1].found or (len(stands) > 1 and stands[-2].mark.strangers):
         return None
     return LastChange(stands[-1].number, stands[-1].by, stands[-2].text.strip() if len(stands) > 1 else "")

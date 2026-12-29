@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._note_folder",
     "heinzel.modules.heinzel._this_workspace",
 ]
 
@@ -25,6 +26,7 @@ from typing import Final
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._between_models import MOST_NOTE, MOST_NOTES, NoteName
+from heinzel.modules.heinzel._note_folder import RESERVED
 from heinzel.modules.heinzel._this_workspace import same_name
 from heinzel.spec._text import clean_text
 
@@ -131,7 +133,7 @@ class NoteFiles:
         deeper = list[str]()
         with self._inside(folders) as inside:
             for name in sorted(os.listdir(inside)):  # noqa: PTH208 - of the folder that is open
-                if not plain(name):
+                if not plain(name) or name in RESERVED:  # each workspace makes its own lists
                     continue
                 info = os.stat(name, dir_fd=inside, follow_symlinks=False)
                 if stat.S_ISDIR(info.st_mode):

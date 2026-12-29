@@ -239,7 +239,7 @@ def _with(text: str, add: str, changes: "Sequence[tuple[str, str]]") -> str:
     Raises:
         HeinzelError: If a place is not there exactly once.
     """
-    from heinzel.modules.heinzel._note_book import Change, with_changes, with_more  # noqa: PLC0415 - only to write
+    from heinzel.modules.heinzel._note_change import Change, with_changes, with_more  # noqa: PLC0415 - only to write
 
     return with_more(with_changes(text, [Change(*each) for each in changes]), add)
 

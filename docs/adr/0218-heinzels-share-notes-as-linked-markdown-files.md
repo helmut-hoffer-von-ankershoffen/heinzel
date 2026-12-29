@@ -103,7 +103,8 @@ the person corrects by hand is what the Heinzels read next.
     connection counts from the next one on.
 13. **A turn that has read a stranger's words deletes, brings back and joins only what the person named in their
     own message.**
-14. **Only the person takes such a mark off**, after they read the note.
+14. **Only the person takes such a mark off**, after they read the note. “It is fine” and “It is right” take off that it
+    may hold a stranger's words. That it may repeat private data stays, for a text that is right is no less private.
 15. **A command that searches the folder goes past `note_read`.** `closed_notes` names what it must not see in a turn
     that is not marked for it.
 16. **A Heinzel that a message woke may read notes, and writes one only when that passes on the person's own order**
@@ -169,6 +170,40 @@ the person corrects by hand is what the Heinzels read next.
     ticks what all shall know. It also offers the text of a `CLAUDE.md` or `AGENTS.md` in their home folder, read only
     when they press for it and saved only when they save.
 
+**Open to other programs: the Open Knowledge Format 0.3** (amended on 28 December 2026)
+
+30. **The folder of the notes is a bundle of that format.** `index.md` at the top names the version and the workspaces;
+    each workspace keeps `larch/index.md`, the list of its own notes, and `larch/log.md`, what changed by day. hz makes
+    its part of them from the index and writes only between two lines of its own; what a person adds stays letter for
+    letter. A note with a mark is counted there and never named, a deleted one neither, and the profile (point 27) is not
+    listed: a command may read these files. No workspace sends them to another one. The setting `note_lists` takes hz's
+    part out again; a file goes only when every letter in it is hz's.
+31. **`index.md` and `log.md` are never notes**, in no folder. Nobody can give a note such a title. One of hz that had
+    it gets a number behind it, in whatever folder it is; it goes by its old name as well, and the links to it follow.
+    An Undo back to such a title leaves the number there.
+    A file somebody wrote by hand under such a name stays as it is, for another program may write on in it: it counts as
+    no note any more, hz begins no list in it, and the page of the notes names it and says what to do.
+32. **`verified` says `human:` only when the person wrote the text in the app or pressed “It is right”.** Another tag or
+    title from the person confirms nothing: the text stays its writer's, with its day and its earlier checks. Who asks a
+    Heinzel to say so gets nothing but text. A later change of a Heinzel leaves the entry as what was, and it no longer
+    counts. An Undo confirms nothing; where only a tag or the title goes back, the text stays its writer's as well, and
+    what was confirmed together with the change is taken back with it.
+33. **`status`, `superseded_by`, `stale_after`, `sources` and footnotes** are kept, and shown on the page of the note
+    where they say something. Of a retired note a turn hears the one that took its place; of a stale one it hears that
+    somebody has to look at it again.
+34. **A Heinzel reads somebody else's bundle with `bundle_look`**: by its list, types, tags and links, with who
+    confirmed each concept and whether it is still fresh, worked out by the rules for readers. The tool is there only
+    when a folder the person gave, or one in `Files`, holds a bundle. What it reads marks the turn as any file there
+    does, also when only a type or a title in it is told. A path that leads out of the bundle is never opened.
+35. **A Heinzel writes one with `bundle_write`**: of notes with a tag, or concept by concept, in a folder of its own in
+    `Files` or in one it may change. It goes through the same door as every file a Heinzel makes (ADR 0236), so
+    each version is kept and can be undone. Only the keys it names are changed; where another key repeats one of them
+    (an anchor in YAML), hz changes nothing, in none of the files. The answer of the tool says what the
+    check found.
+36. **hz runs no attested computation.** It shows what one lacks and says of all of them that they are not checked.
+37. **`hz heinzel bundle-check` is for the person alone**, for any folder hz opens for them. It is no MCP tool: with it an
+    agent could look into folders nobody gave it.
+
 ### Consequences
 
 - Good: the folder opens in Obsidian or any editor, can be copied, searched and kept without hz, and a correction needs
@@ -182,12 +217,17 @@ the person corrects by hand is what the Heinzels read next.
 - Bad: what a person changes with an editor is found at the next look, but tells nobody who follows its tag.
 - Bad: what goes out is held against the profile by six words in a row, an email address or a long number. The same said
   in other words passes, and nobody looks at what a command of a Heinzel sends.
+- Good: any program that reads the Open Knowledge Format finds its way in the notes, and a Heinzel in what others made.
+- Bad: the lists are two more files in each folder, which an editor shows among the notes.
+- Bad: whoever kept a note of their own as `index.md` or `log.md` has to give it another name before a Heinzel finds it.
+- Bad: a bundle can hold a stranger's words without saying so. hz then takes it for a file its person gave.
 - Bad: names of files are titles, so the title of a note can be read by whoever sees the folder.
 
 ### Confirmation
 
 The unit tests of the notes hold each point, those about marks and about the limit of the line in whole turns with a
 scripted model. A notes folder outside the data folder of an hz that is only tried out fails a test of its own.
+Each rule the Open Knowledge Format has for readers has a test in `heinzel_okf_read_test.py`.
 
 Measured on 26 December 2026 with made-up notes of about 180 words and two links each, on a Mac with other work:
 

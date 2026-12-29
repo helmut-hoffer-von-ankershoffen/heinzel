@@ -379,6 +379,7 @@ const fenced =
 /** A link as every text of the app has it: into the app, outside it, or only its words. */
 function PlainLink({ href = "", children }: { href?: string; children?: ReactNode }) {
   if (speaks(href)) return <span>{children}</span>;
+  if (href.startsWith("#user-content-fnref-")) return null; // the arrow from a footnote back up: it leads nowhere here
   if (OUTSIDE.test(href)) return <Outside href={href}>{children}</Outside>;
   if (!href.startsWith("/") || href.startsWith("//")) return <span>{children}</span>;
   return <Inside href={href}>{children}</Inside>;

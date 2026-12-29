@@ -11,7 +11,7 @@ import pytest
 from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel import _message_tools, _message_wakes, _note_profile
+from heinzel.modules.heinzel import _message_tools, _message_wakes, _note_book, _note_profile
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._change_models import THE_PERSON
 from heinzel.modules.heinzel._message_journal import MessageJournal
@@ -664,6 +664,7 @@ def test_listing_the_topics_and_writing_a_note_do_not_build_more_as_they_grow(ch
         what()
         return dict(built)
 
+    monkeypatch.setattr(_note_book, "lists_wanted", lambda: False)  # the list of all notes names each of them
     with choir.user.local("cli"):
         book = NoteBook(choir.kernel)
         few_topics = work(lambda: Topics(choir.kernel).all())
@@ -673,3 +674,8 @@ def test_listing_the_topics_and_writing_a_note_do_not_build_more_as_they_grow(ch
             book.make(YOU, f"Note {number}", "A line.")
         assert work(lambda: Topics(choir.kernel).all()) == few_topics, "each page once, whatever the topics"
         assert work(lambda: book.make(YOU, "Last", "A line.")) == few_notes, "no note is built for the others"
+        monkeypatch.setattr(_note_book, "lists_wanted", lambda: True)
+        with book.looking() as look:
+            there = look.kept + 1
+        listed = work(lambda: book.make(YOU, "Listed", "A line."))
+        assert listed["notes"] <= few_notes["notes"] + there, "the list builds each note once"

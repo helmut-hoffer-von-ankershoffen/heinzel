@@ -249,8 +249,10 @@ def is_here(info: os.stat_result) -> bool:
     return _is_here(info)
 
 
-def _files(top: Path, parts: tuple[str, ...], until: float, most: int = MOST_COUNTED) -> Iterator[File]:
-    """The plain files below a folder.
+def _files(
+    top: Path, parts: tuple[str, ...], until: float, most: int = MOST_COUNTED, deepest: int = DEEPEST
+) -> Iterator[File]:
+    """The plain files below a folder, and in the folders of it down to `deepest`.
 
     Yields:
         Each by its path from there.
@@ -267,7 +269,7 @@ def _files(top: Path, parts: tuple[str, ...], until: float, most: int = MOST_COU
                 for each in found:
                     if _hidden(each.name) or not each.name.isprintable():
                         continue
-                    if each.is_dir(follow_symlinks=False) and deep < DEEPEST:
+                    if each.is_dir(follow_symlinks=False) and deep < deepest:
                         open_ones.append(((*below, each.name), deep + 1))
                     elif each.is_file(follow_symlinks=False):
                         info = each.stat(follow_symlinks=False)
@@ -326,6 +328,18 @@ class GivenFolder:
         """
         try:
             return [each[:3] for each in _files(self._top, self._given, time.monotonic() + seconds)]
+        except OSError:
+            msg = "This folder can't be read any more: it was moved or closed"
+            raise HeinzelError(msg) from None
+
+    def top(self, most: int = 1_000, seconds: float = 0.5) -> list[File]:
+        """Its plain files at the top and in the folders right below it: a first look that costs next to nothing.
+
+        Raises:
+            HeinzelError: If the folder can't be read any more.
+        """
+        try:
+            return list(_files(self._top, self._given, time.monotonic() + seconds, most, 1))
         except OSError:
             msg = "This folder can't be read any more: it was moved or closed"
             raise HeinzelError(msg) from None

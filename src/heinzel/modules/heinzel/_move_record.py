@@ -124,7 +124,7 @@ STAYS: Final = {
     "a yes, a proposal for one, or what was done with it": """
         agent.proposed agent.schedule-declined agent.schedule-paused agent.schedule-proposed approval.issued
         check-in.declined connected.proposed connected.revoked connected-set.proposed connected-set.reviewed
-        connected-set.revoked contract.proposed draft.* interactive.proposed job.folder-told
+        connected-set.revoked contract.proposed draft.* interactive.proposed job.folder-told job.model.asked
         model.grant-proposed notification.* outside.asked playbook.draft-requested
         playbook.previewed profile.asked profile.proposed schedule.*
         schedule-suggestion.proposed scheduled-notification.* skill.asked skill.sharing

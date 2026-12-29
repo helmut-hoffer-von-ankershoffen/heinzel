@@ -13,6 +13,7 @@ from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger, turns_that_read
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._note_book import NoteBook
+from heinzel.modules.heinzel._note_folder import RESERVED
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_told import MOST_BYTES
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -111,10 +112,8 @@ def test_what_one_heinzel_notes_another_one_knows(chats, book):
     nele, visit = (each["note"] for each in chats.back)
     links = f"[Nele](/heinzel/note/{nele}), [Nele's visit in January 2027](/heinzel/note/{visit})"
     assert said == f"Noted: {links}.\n\nAll is well."
-    assert sorted(path.name for path in (book.folder.root / book.folder.own).glob("*.md")) == [
-        "Nele's visit in January 2027.md",
-        "Nele.md",
-    ]
+    files = {path.name for path in (book.folder.root / book.folder.own).glob("*.md")}
+    assert files - RESERVED == {"Nele's visit in January 2027.md", "Nele.md"}
     assert (
         "[Nele](Nele.md) visits" in (book.folder.root / book.folder.own / "Nele's visit in January 2027.md").read_text()
     )

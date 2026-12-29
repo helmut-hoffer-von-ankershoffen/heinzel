@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._note_text",
+    "heinzel.modules.heinzel._okf_head",
 ]
 
 import hashlib
@@ -16,18 +17,23 @@ import json
 import re
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Final, cast
 
 import yaml
 from pydantic import AwareDatetime, JsonValue, TypeAdapter, ValidationError
 
 from heinzel import __version__
-from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
+from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Standing
 from heinzel.modules.heinzel._note_text import tags_in
+from heinzel.modules.heinzel._okf_head import Facts, facts_of, listed, moment_of
 
 MAX_HEAD: Final = 8_000
 """Characters of a head; what is longer is no head for hz."""
+PERSON: Final = "human:owner"
+"""How the person whose hz it is stands in a head: never by their name."""
+_CHECKS: Final = 5
+"""So many earlier checks stay in a head."""
 _FENCE: Final = "---"
 _HZ: Final = "x-heinzel-"
 _ID: Final = re.compile(r"n-[0-9a-z]{10}")
@@ -240,8 +246,8 @@ def by_hand(head: Head, text: str) -> bool:
 
 def as_file(title: str, head: Head, text: str) -> str:
     """The whole file. Every value stands as JSON, which YAML reads alike: no title turns into a number or a date."""
-    at = (head.at or datetime.now(UTC)).astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-    made = f"heinzel/{__version__}" if head.by.name else "human:owner"
+    at = moment_said(head.at or datetime.now(UTC))
+    made = f"heinzel/{__version__}" if head.by.name else PERSON
     fields: dict[str, JsonValue] = {
         "type": head.kind,
         "title": title,
@@ -270,9 +276,67 @@ def as_file(title: str, head: Head, text: str) -> str:
     return "\n".join([_FENCE, *lines, _FENCE, "", text.strip("\n"), ""])
 
 
+def moment_said(at: datetime) -> str:
+    """A moment as the head has it, whole seconds in UTC."""
+    return at.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def facts_in(head: Head, by_hand: datetime | None = None) -> Facts:
+    """What the head says by the rules of the format. `by_hand`: when somebody wrote the text below it since then."""
+    fields: dict[str, JsonValue] = {**head.more, "type": head.kind}
+    if head.note and (at := head.at if by_hand is None else by_hand + timedelta(seconds=1)):
+        # by hand within the second of a check: that may be another text than the one that was checked
+        by = f"heinzel/{__version__}" if head.by.name and by_hand is None else PERSON
+        fields["generated"] = {"by": by, "at": moment_said(at)}
+    return facts_of(fields)
+
+
+def standing_in(head: Head, *, by_hand: bool) -> Standing:
+    """What the index keeps of it; a file with nothing of that costs nothing."""
+    if not head.more.keys() & {"description", "status", "stale_after", "superseded_by"}:
+        return Standing(version=0 if by_hand else head.version)
+    facts = facts_of(head.more)
+    return Standing(
+        description=facts.description,
+        status="" if facts.status == "stable" else facts.status,
+        stale_after=facts.stale_after,
+        superseded_by=facts.superseded_by,
+        version=0 if by_hand else head.version,
+    )
+
+
+def with_checks(more: Mapping[str, JsonValue], now: datetime, *, person: bool, same_text: bool) -> dict[str, JsonValue]:
+    """What stands in the head once a text is written or confirmed at `now`: who confirmed it, and nobody else.
+
+    Earlier checks stay as what was, for only one that is not older than the text counts. One that says it is from now
+    or later could be taken for one of this text, so it goes when the text is another. `person`: they wrote it or said
+    that it is right; hz never says that for them, whatever a Heinzel claims.
+    """
+    begin = now.replace(microsecond=0)
+
+    def before(event: JsonValue) -> bool:
+        at = moment_of(str(event.get("at") or "")) if isinstance(event, dict) else None
+        return same_text or (at is not None and at < begin)
+
+    kept = [each for each in listed(more.get("verified")) if before(each)][-_CHECKS:]
+    if person:
+        kept.append({"by": PERSON, "at": moment_said(now)})
+    rest = {key: value for key, value in more.items() if key != "verified"}
+    return {**rest, "verified": kept} if kept else rest
+
+
+def without_check(more: Mapping[str, JsonValue], at: datetime) -> dict[str, JsonValue]:
+    """The same without what the person confirmed with the change of that moment, for it is taken back."""
+    gone = {"by": PERSON, "at": moment_said(at)}
+    kept = [each for each in listed(more.get("verified")) if each != gone]
+    rest = {key: value for key, value in more.items() if key != "verified"}
+    return {**rest, "verified": kept} if kept else rest
+
+
 def said_beside(head: Head) -> dict[str, str]:
     """What else stands in a head, each value as text."""
     return {
         key: value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
         for key, value in (head.more | head.facts).items()
+        if key != "verified"  # `standing_in` and the page of the note have that
     }

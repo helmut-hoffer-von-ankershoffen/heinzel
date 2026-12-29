@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._note_profile",
     "heinzel.modules.heinzel._note_told",
+    "heinzel.modules.heinzel._okf_tools",
     "heinzel.modules.heinzel._profile_ask",
     "heinzel.modules.heinzel._profile_talk",
     "heinzel.modules.heinzel._said_changes",
@@ -37,6 +38,7 @@ from heinzel.modules.heinzel._note_kit import READING, WRITING, NoteKit, Turn, s
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_profile import Profiles
 from heinzel.modules.heinzel._note_told import told
+from heinzel.modules.heinzel._okf_tools import BundleTools
 from heinzel.modules.heinzel._pointing import PointedThings
 from heinzel.modules.heinzel._profile_ask import ask_for_profile
 from heinzel.modules.heinzel._profile_talk import NEWEST, ProfileTalk
@@ -148,6 +150,7 @@ class NoteTools(ThingTools):
         super().__init__(things, *args, **kwargs)
         self._notes_of = things
         things.kit = self._kit
+        self._bundles = BundleTools(self._make.places, lambda: self._kit, self._sees, things.about)
 
     @cached_property
     def _kit(self) -> NoteKit | None:
@@ -249,17 +252,20 @@ class NoteTools(ThingTools):
     @override
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
-        return super().names | (READING | WRITING if self._kit is not None else frozenset[str]())
+        return super().names | self._bundles.names | (READING | WRITING if self._kit is not None else frozenset[str]())
 
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
-        return [*super().schemas(), *(schemas(writes=True) if self._kit is not None else [])]
+        noted = schemas(writes=True) if self._kit is not None else []
+        return [*super().schemas(), *noted, *self._bundles.schemas()]
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
         if self._kit is not None and name in READING | WRITING:
             return self._kit.do(name, arguments)
+        if name in self._bundles.names:
+            return self._things.said.keep(self._bundles.dispatch(name, arguments), arguments)
         return super()._do(name, arguments)
 
     @override

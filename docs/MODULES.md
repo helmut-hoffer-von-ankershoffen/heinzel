@@ -256,6 +256,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Take the last change of your profile back. | `hz heinzel person-profile-undo` | — | — | `POST /api/heinzel/person-profile-undo` | yes |  |
 | List what your Heinzels noted about you, each on its own page. | `hz heinzel person-profile-lines` | — | — | `GET /api/heinzel/person-profile-lines` |  |  |
 | Say whether Claude Code or Codex has a file of what you want of it, without reading one. | `hz heinzel person-profile-found` | — | — | `GET /api/heinzel/person-profile-found` |  |  |
+| Check whether a folder follows the Open Knowledge Format, and name what to mend. | `hz heinzel bundle-check` | — | — | `GET /api/heinzel/bundle-check` |  |  |
 | List the skills of your Heinzels: what each is for, who uses it, when, and how it went. | `hz heinzel skills` | — | — | `GET /api/heinzel/skills` |  |  |
 | Show one skill: its steps, its files, its versions and when it was used. | `hz heinzel skill` | — | — | `GET /api/heinzel/skill` |  |  |
 | Write a skill, or the next version of one. | `hz heinzel skill-save` | — | — | `POST /api/heinzel/skill-save` | yes |  |

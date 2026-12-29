@@ -10,6 +10,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._note_head",
     "heinzel.modules.heinzel._note_text",
+    "heinzel.modules.heinzel._okf_links",
+    "heinzel.modules.heinzel._okf_lists",
 ]
 
 import contextlib
@@ -27,9 +29,9 @@ from pathlib import Path
 from typing import Final, cast
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._note_folder import ENDING, NoteFolder, Seen
-from heinzel.modules.heinzel._note_head import by_hand, said_beside, taken_off
-from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
+from heinzel.modules.heinzel._note_folder import ENDING, NoteFolder, Seen, is_a_list
+from heinzel.modules.heinzel._note_head import by_hand, said_beside, standing_in, taken_off
+from heinzel.modules.heinzel._note_models import STANDS, NoteBy, NoteMark, Standing
 from heinzel.modules.heinzel._note_text import (
     around,
     flat,
@@ -41,9 +43,11 @@ from heinzel.modules.heinzel._note_text import (
     stem,
     words_of,
 )
+from heinzel.modules.heinzel._okf_links import leads
+from heinzel.modules.heinzel._okf_lists import is_theirs
 from heinzel.services.core._private_control import private_write
 
-_VERSION: Final = 5
+_VERSION: Final = 7
 """Another number makes every index anew."""
 PERSON: Final = "person"
 """What the profile of the person is about (`_person_profile`); its head says it with the same word."""
@@ -55,7 +59,7 @@ CREATE TABLE notes(
   note TEXT NOT NULL, workspace TEXT NOT NULL, folder TEXT NOT NULL, title TEXT NOT NULL,
   key TEXT NOT NULL, at REAL NOT NULL, by TEXT NOT NULL, mark TEXT NOT NULL, tags TEXT NOT NULL,
   begins TEXT NOT NULL, unread INTEGER NOT NULL, length INTEGER NOT NULL, kind TEXT NOT NULL,
-  about TEXT NOT NULL);
+  about TEXT NOT NULL, standing TEXT NOT NULL);
 CREATE INDEX by_note ON notes(note);
 CREATE INDEX by_about ON notes(about);
 CREATE TABLE names(key TEXT NOT NULL, id INTEGER NOT NULL, other INTEGER NOT NULL);
@@ -70,6 +74,9 @@ CREATE INDEX links_of ON links(id);
 CREATE INDEX links_to ON links(key);
 CREATE VIRTUAL TABLE words USING fts5(title, tags, text, tokenize = 'unicode61', prefix = '4 5 6');
 """
+_UNREAD, _THEIR_LIST, _NOTE_AS_LIST, _LIST = 1, 2, 3, 4
+"""What `unread` says of a file that is no note: it can't be read, or it is called as a list: by hand, by an hz from
+before these names were kept, or as the list of hz it is."""
 _ALPHABET: Final = "0123456789abcdefghijklmnopqrstuvwxyz"
 _TITLE: Final = 3.0
 _TAG: Final = 2.0
@@ -98,6 +105,8 @@ class Indexed:
     kind: str
     about: str = ""
     """The Heinzel whose page it is; `person` for the profile of the person."""
+    standing: Standing = STANDS
+    """How far it holds."""
 
     @property
     def folder(self) -> str:
@@ -162,6 +171,8 @@ class NoteIndex:
         only their own mark holds. It is asked at each look, for the answer changes while the files stay the same.
         """
         self._folder, self._file, self._trusted = folder, file, trusted
+        self.moved = False
+        """Whether a file of this workspace was different at a look, so that the lists beside the notes are old."""
 
     @contextlib.contextmanager
     def looking(self) -> Generator["Look"]:
@@ -270,7 +281,7 @@ class NoteIndex:
         with self._one_at_a_time():
             self._know_the_folder()
         try:
-            there = {each.path: each for each in self._folder.files()}
+            there = {each.path: each for each in self._folder.every()}
         except OSError:
             raise FolderGoneError(self._folder.root) from None
         asked = "SELECT path, changed, size FROM notes"
@@ -285,6 +296,10 @@ class NoteIndex:
             for each in news:
                 self._add(db, each)
             _one_id_each(db, self._folder.own)
+        own = f"{self._folder.own}/"
+        self.moved |= any(
+            path.startswith(own) and not is_a_list(path) for path in (*gone, *(each.path for each in news))
+        )
 
     def _know_the_folder(self) -> None:
         """Remember which folder this is, and go on in it when the workspace got another name.
@@ -346,29 +361,39 @@ class NoteIndex:
         own = workspace == self._folder.own
         at = datetime.fromtimestamp(seen.changed / 1e9, UTC) if written or head.at is None else head.at
         by = NoteBy() if written else head.by
+        listed = is_a_list(seen.path)
+        no_note = _UNREAD if unread else 0
+        if listed:
+            no_note = _NOTE_AS_LIST if head.note else _THEIR_LIST if is_theirs(text) or unread else _LIST
         row = db.execute(
             "INSERT INTO notes(path, changed, size, note, workspace, folder, title, key, at, by, mark, tags, begins, "
-            "unread, length, kind, about) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "unread, length, kind, about, standing) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 seen.path,
                 seen.changed,
                 seen.size,
-                head.note or made_up_id(seen.path),
+                made_up_id(seen.path) if listed or not head.note else head.note,
                 workspace,
                 folder,
                 title,
                 key_of(title),
                 at.timestamp(),
                 by.model_dump_json(),
-                (head.mark.with_(NoteMark(strangers=True)) if unread and not own else head.mark).model_dump_json(),
+                (
+                    head.mark.with_(NoteMark(strangers=True)) if unread and (listed or not own) else head.mark
+                ).model_dump_json(),
                 json.dumps(head.tags, ensure_ascii=False),
                 plain(text[: 8 * _BEGINS])[:_BEGINS],
-                unread,
+                no_note,
                 len(text),
                 head.kind,
                 str(head.facts.get("profile") or (PERSON if head.facts.get(PERSON) is True else "")),
+                standing_in(head, by_hand=written).model_dump_json(exclude_defaults=True),
             ),
         ).lastrowid
+        if listed:
+            return
         db.executemany("INSERT INTO tags VALUES(?, ?)", [(tag, row) for tag in head.tags])
         names = [(key_of(title), row, 0), *((key_of(name), row, 1) for name in head.aliases)]
         db.executemany("INSERT INTO names VALUES(?, ?, ?)", names)
@@ -486,6 +511,7 @@ class Look:
             begins=held["begins"],
             kind=held["kind"],
             about=held["about"],
+            standing=Standing.model_validate_json(held["standing"]),
         )
 
     # One note ---------------------------------------------------------------------------------------------------------
@@ -494,13 +520,45 @@ class Look:
         """Every note that can be read, the newest first."""
         return list(map(self._row, self._db.execute("SELECT * FROM notes WHERE NOT unread ORDER BY at DESC, path")))
 
+    def newest(self, most: int) -> tuple[list[Indexed], int]:
+        """The newest notes and pages of this workspace, `most` at most, and how many it has.
+
+        The profile of the person is none of them: a command may read the lists made from this, and never that.
+        """
+        held, whose = "FROM notes WHERE workspace = ? AND about != ? AND NOT unread", (self._own, PERSON)
+        rows = self._db.execute(f"SELECT * {held} ORDER BY at DESC, path LIMIT ?", (*whose, most))
+        return list(map(self._row, rows)), self._db.execute(f"SELECT count(*) {held}", whose).fetchone()[0]
+
+    def at_path(self, path: str) -> Indexed | None:
+        """The note in this file, which counts from the folder of all notes on."""
+        row = self._db.execute("SELECT * FROM notes WHERE path = ? AND NOT unread", (path,)).fetchone()
+        return self._row(row) if row is not None else None
+
+    def instead(self, note: Indexed) -> Indexed | None:
+        """The note that takes the place of a retired one, however often that was done; None if none does."""
+        seen, now = {note.id}, note
+        while now.standing.status == "deprecated" and now.standing.superseded_by:
+            way = leads(now.standing.superseded_by, now.folder)
+            there = self.at_path(way.path) if way.kind == "inside" else None
+            if there is None or there.id in seen:
+                break
+            seen.add(there.id)
+            now = there
+        return now if now is not note else None
+
     def unread(self) -> list[str]:
         """The files that can't be read as a note."""
-        return [row["path"] for row in self._db.execute("SELECT path FROM notes WHERE unread ORDER BY path")]
+        return [row["path"] for row in self._db.execute("SELECT path FROM notes WHERE unread = 1 ORDER BY path")]
+
+    def called_as_lists(self, *, by_hand: bool = False) -> list[str]:
+        """The notes of this workspace called as a list; `by_hand`: those somebody else than hz wrote."""
+        asked = "SELECT path FROM notes WHERE unread = ? AND workspace = ? ORDER BY path"
+        rows = self._db.execute(asked, (_THEIR_LIST if by_hand else _NOTE_AS_LIST, self._own))
+        return [row["path"] for row in rows]
 
     def closed(self) -> list[str]:
         """The files that hold a mark of their own or the profile of the person, or can't be read as a note."""
-        asked = "SELECT path FROM notes WHERE unread OR mark != ? OR about = ? ORDER BY path"
+        asked = "SELECT path FROM notes WHERE unread = 1 OR mark != ? OR about = ? ORDER BY path"
         return [row["path"] for row in self._db.execute(asked, (NoteMark().model_dump_json(), PERSON))]
 
     @cached_property
