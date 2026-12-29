@@ -63,6 +63,7 @@ function MadeMenu({ made, all }: { made: Made; all: Made[] }) {
         <AnchoredPopover
           anchor={anchor}
           onClose={() => setOpen(false)}
+          outsideCloses
           into="first"
           role="menu"
           aria-label={t("made.menu", { title: artifact.title })}

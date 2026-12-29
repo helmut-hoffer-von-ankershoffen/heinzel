@@ -286,7 +286,14 @@ export function TimeLayer({
             <div className="min-h-0 overflow-y-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{panel}</div>
           </Frame>
         ) : (
-          <AnchoredPopover anchor={button} onClose={close} role="dialog" aria-label={label} className="w-80">
+          <AnchoredPopover
+            anchor={button}
+            onClose={close}
+            outsideCloses
+            role="dialog"
+            aria-label={label}
+            className="w-80"
+          >
             {panel}
           </AnchoredPopover>
         ))}

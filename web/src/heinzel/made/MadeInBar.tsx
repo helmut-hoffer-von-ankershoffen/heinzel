@@ -66,6 +66,7 @@ function BarItem({ made }: { made: Made }) {
         <AnchoredPopover
           anchor={anchor}
           onClose={() => setOpen(false)}
+          outsideCloses
           role="dialog"
           aria-label={artifact.title}
           className="w-72 max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-popover p-3 text-sm text-foreground shadow-lg"
