@@ -224,6 +224,16 @@ def test_half_a_card_cut_inside_a_letter_does_not_close_the_chat(store):
     assert [action.id for action in store.load(chat).actions] == ["a1"]
 
 
+@pytest.mark.parametrize("cut", ['{"id": "a2", "does": "\u00fc'.encode()[:-1], b'{"id": "a2", "does": "u'])
+def test_the_next_card_behind_half_a_card_shows(store, cut):
+    chat = store.create(None).id
+    store.propose(replace(call(), session=chat))  # type: ignore[arg-type]
+    with (store.root / chat / "proposals.jsonl").open("ab") as file:
+        file.write(cut)
+    ids = [store.propose(replace(call(), session=chat)) for _ in range(2)]  # type: ignore[arg-type]
+    assert [action.id for action in store.load(chat).actions] == ["a1", *ids] == ["a1", "a3", "a4"]
+
+
 def test_a_card_with_unusual_line_breaks_in_all_its_texts_is_read_back_whole(store):
     chat, text = store.create(None).id, "One\u2028two\u2029three\u0085four"
     value = ActionValue(name=text, value=text)
