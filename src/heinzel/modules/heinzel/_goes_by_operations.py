@@ -20,11 +20,17 @@ from heinzel.modules.heinzel._goes_by import GoesBy, GoesByReader, InstructionCh
 from heinzel.modules.heinzel._job_operations import owner_only
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
+from heinzel.services.core._heinzel_news import tell
 
 HEADS: Final = frozenset({"web"})
 Identity = Annotated[SessionId, Field(description="The Heinzel.")]
 FolderPath = Annotated[str, Field(min_length=1, max_length=2000, description="The folder, as `goes-by` names it.")]
 FilePath = Annotated[str, Field(min_length=1, max_length=1000, description="The file, from that folder on.")]
+
+
+def _tell(current: CurrentUser) -> None:
+    """Say to every window that a Heinzel goes by something else now: that stands beside the notes, in no journal."""
+    tell(current.directory.parent, "", "mind")
 
 
 def _person_only(current: CurrentUser) -> None:
@@ -77,6 +83,7 @@ def register_goes_by_operations(module: Module) -> None:
         reader = GoesByReader(kernel, service, session_id)
         top, _ = reader.one(folder, path)
         reader.instructions.book().switch(top, path, on=on)
+        _tell(current)
         return GoesByReader(kernel, service, session_id).all()
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
@@ -94,6 +101,7 @@ def register_goes_by_operations(module: Module) -> None:
         reader = GoesByReader(kernel, service, session_id)
         top, each = reader.one(folder, path)
         reader.instructions.book().says_yes(top, each.file, digest)
+        _tell(current)
         return GoesByReader(kernel, service, session_id).all()
 
 

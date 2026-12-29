@@ -141,7 +141,7 @@ def _snapshot_response(
             calendar_heinzel=_calendar_heinzel(kernel),
         )
         for row, item in zip(roster, active[:40], strict=True):
-            artwork = item.appearance.model_dump(include={"age", "beard", "hat", "shirt", "build"})
+            artwork = item.appearance.model_dump(exclude={"accessories"})
             artwork["accessories"] = list(dict.fromkeys(item.appearance.accessories))
             row.update(
                 updated_at=item.updated_at.isoformat(),

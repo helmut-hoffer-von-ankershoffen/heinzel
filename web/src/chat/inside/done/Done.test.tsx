@@ -247,6 +247,24 @@ it("shows what went into a call and what came back, and asks for what failed", a
   );
 });
 
+it("says of a call that changed nothing whether it was so already, can't be done or was refused", async () => {
+  const ended = (status: string, number: number) => call(number, { title: "Change a Heinzel", about: "", status });
+  lists({
+    "/api/heinzel/done-calls": {
+      answers: [{ why, calls: [ended("unchanged", 1), ended("impossible", 2), ended("denied", 3)] }],
+      ...{ tools: [], before: "", looked_to: null },
+    },
+  });
+  show();
+  const calls = await block("Tool calls");
+  const rows = await within(calls).findAllByRole("button", { name: /Change a Heinzel/ });
+  expect(rows.map((row) => /Nothing to change|Not possible|Not done/.exec(row.textContent ?? "")?.[0])).toEqual([
+    "Nothing to change",
+    "Not possible",
+    "Not done",
+  ]);
+});
+
 it("says in one sentence that there is nothing yet, and nothing at all of an older hz", async () => {
   lists({
     "/api/heinzel/done-files": { able: true, files: [], before: "" },

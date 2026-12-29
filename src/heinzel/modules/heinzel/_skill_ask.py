@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._older_in_memory",
+    "heinzel.modules.heinzel._one_answer",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._skill_shelf",
 ]
@@ -25,6 +26,7 @@ from heinzel.modules.heinzel._job_models import HeinzelAsk
 from heinzel.modules.heinzel._job_records import ANSWERED
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._older_in_memory import profile_of
+from heinzel.modules.heinzel._one_answer import one_answer
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._skill_models import SkillAsk
 from heinzel.modules.heinzel._skill_reason import MOST_SAID, NO_REASON, Reason, SkillHow, SkillSaid
@@ -137,6 +139,13 @@ def answer_skill(  # noqa: PLR0913 - which question, what was seen, and the answ
     Raises:
         HeinzelError: If it is not open any more, the person saw another text, or the skill changed since.
     """
+    with one_answer(crud):
+        return _answer(kernel, crud, session, ask_id, digest, yes=yes)
+
+
+def _answer(  # noqa: PLR0913 - as `answer_skill`
+    kernel: "Kernel", crud: "SessionCrud", session: str, ask_id: str, digest: str, *, yes: bool
+) -> bool:
     events = crud.repository.control_read(session).events
     asked = next((event for event in events if (event.kind, event.key) == (ASKED, ask_id)), None)
     if asked is None:

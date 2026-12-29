@@ -10,7 +10,7 @@ import { JobAsks } from "@/heinzel/jobs/JobAsks";
 import type { HeinzelAsk } from "@/heinzel/jobs/types";
 import { DRAFT_PREFIX } from "@/lib/keptDrafts";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, pip } from "@/test/jobs";
+import { ask, cardDone, heinzelJobs, pip } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import type { HeinzelSkills as List, Skill, SkillRow, SkillUser, SkillVersion } from "./queries";
 import { SkillPage } from "./SkillPage";
@@ -309,7 +309,7 @@ it("asks for a skill with all of it on the card, and says what it asks for", asy
   mockApi({
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": () => {
-      now = heinzelJobs();
+      now = heinzelJobs({ done: [cardDone({ about: "skill", says: "the skill “water-the-plants”" })] });
       return now;
     },
   });
@@ -318,9 +318,7 @@ it("asks for a skill with all of it on the card, and says what it asks for", asy
   expect(card).toHaveTextContent("1. Look. 2. Water.");
   expect(card).toHaveTextContent("A skill gives no right");
   await userEvent.click(within(card).getByRole("button", { name: "Yes" }));
-  expect(
-    await screen.findByText("Done. You find it inside Pip, under Customize, and on the page Skills."),
-  ).toBeVisible();
+  expect(await screen.findByText("Saved: the skill “water-the-plants”.")).toBeVisible();
 });
 
 it("says after a yes to the trash that it is there, and not where to find it", async () => {
@@ -328,13 +326,14 @@ it("says after a yes to the trash that it is there, and not where to find it", a
   mockApi({
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": () => {
-      now = heinzelJobs();
+      const says = "the skill “bake” is in the trash for 30 days";
+      now = heinzelJobs({ done: [cardDone({ ...{ ask_id: card("retire", "bake").ask_id, about: "skill" }, says })] });
       return now;
     },
   });
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
   await userEvent.click(await screen.findByRole("button", { name: "Yes" }));
-  expect(await screen.findByText("Done. It is in the trash for 30 days.")).toBeVisible();
+  expect(await screen.findByText("Saved: the skill “bake” is in the trash for 30 days.")).toBeVisible();
   expect(screen.queryByText(/You find it/)).toBeNull();
 });
 

@@ -2,9 +2,9 @@
 // from the job itself, as in the chat. What is done stays done, and the run says that it was stopped.
 import { Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { folderIn } from "./Folder";
-import { reasonOf } from "./JobAsks";
 import { useStopRun } from "./queries";
 import type { HeinzelJobs, JobView } from "./types";
 

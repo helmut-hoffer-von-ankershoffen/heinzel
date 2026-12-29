@@ -1,7 +1,7 @@
 // A Heinzel's suggestion among the entries of its day: dotted, because it is not in the calendar (ADR 0248).
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { from, type Suggestion, until, useAnswerSuggestion } from "./suggestions";
 

@@ -1,7 +1,7 @@
 """Owner-private operations that read and set a Heinzel's intelligence level (ADR 0158).
 
-Not on MCP: a model can't change its own level. Setting goes through the profile's exact revision and an idempotent
-request id, like the name and the look.
+Not on MCP: a model can't change its own level. Setting goes through the profile and an idempotent request id, like the
+name and the look, and over the exact revision if it names one.
 """
 
 __lazy_modules__ = [
@@ -28,6 +28,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._turn_ahead import is_in_the_app, load_ahead
 from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.services.core import _jobs_changed
 from heinzel.spec._model import BaseModel
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
@@ -110,11 +111,18 @@ def register_level_operations(module: Module) -> None:
     def set_level(  # noqa: PLR0913, PLR0917 - flat private body binds request identity and profile revision
         chat: UserChatService,
         service: SessionCrud,
+        kernel: Kernel,
         session_id: Identity,
         request_id: Request,
         expected_revision: Annotated[
-            int, Field(description="The exact profile_revision you last read.", strict=True, ge=1)
-        ],
+            int | None,
+            Field(
+                description="The exact profile_revision you last read: another one by now refuses this. Left out: only "
+                "what you name here is changed, on top of how it stands now.",
+                strict=True,
+                ge=1,
+            ),
+        ] = None,
         level: Annotated[
             Level | None, Field(description="auto, low, medium or high; null leaves it unchanged.")
         ] = None,
@@ -129,7 +137,8 @@ def register_level_operations(module: Module) -> None:
             Field(description="An exact model id; empty clears it; null leaves it unchanged.", max_length=200),
         ] = None,
     ) -> LevelView:
-        """Set this Heinzel's level, provider or exact model against the exact profile revision you saw."""
+        """Set this Heinzel's level, provider or exact model."""
         change = LevelChange(level=level, provider=provider, model=model)
         service.profile(session_id, request_id, expected_revision, level=change)
+        _jobs_changed.tell(kernel.settings.state_dir)
         return level_view(chat, service, session_id)

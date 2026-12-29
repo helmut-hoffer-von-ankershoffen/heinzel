@@ -1,6 +1,8 @@
-// While the app is open: follow the notice stream, tell the app's notification center, and pop up due notices when
-// allowed (ADR 0043). Every notice that arrives is dispatched as a window event `hz:notice` (its JSON as `detail`), and
-// a change of the list as `hz:notices`, so any screen can refresh without its own stream.
+// While the app is open: follow the notice stream, one for all windows of this browser (`oneStream.ts`), tell the app's
+// notification center, and pop up due notices when allowed (ADR 0043). Every notice that arrives is dispatched as a
+// window event `hz:notice` (its JSON as `detail`), and a change of the list as `hz:notices`, so any screen can refresh
+// without its own stream; what changed of the Heinzels comes as `hz:heinzels` (`followHeinzels`), with null when this
+// window has missed some of it.
 // The Apple shell posts a system notification. The browser uses its service worker or Notification API. Clicking
 // opens the associated route, and acknowledging a notice that was posted prevents duplicate daemon delivery.
 import { useEffect, useSyncExternalStore } from "react";
@@ -8,10 +10,16 @@ import { type NavigateFunction, useNavigate } from "react-router";
 import { api, type SchemaNotice } from "@/api/client";
 import { subscribeAuthority, token } from "@/api/token";
 import { updateLine } from "@/features/runtime/updates/updateLine";
+import { newsNumber } from "@/heinzel/news";
 import { workerRegistration } from "@/pwa/register";
 import { appRoute, nativeNotices, useDesktopState } from "./desktop";
+import { followTogether } from "./oneStream";
 import { dingForStreamEvent, unlockNotificationSound } from "./sound";
-import { follow } from "./stream";
+import type { StreamEvent } from "./stream";
+
+/** What `hz:heinzels` says; null when something was missed, and hz has to be asked for it. */
+export type HeinzelsHeard = Omit<Extract<StreamEvent, { event: "heinzels" }>, "event"> | null;
+const tell = (detail: HeinzelsHeard) => window.dispatchEvent(new CustomEvent("hz:heinzels", { detail }));
 
 /** The notice's screen with its id, so the app opens on it (`?event=<id>`). */
 export function noticePath(notice: Pick<SchemaNotice, "id" | "route">): string {
@@ -119,26 +127,33 @@ export function useNoticeStream() {
   useEffect(() => {
     void authority;
     const controller = new AbortController();
-    void follow(
-      (event) => {
-        if (event.event === "update") {
-          updateLine.told();
-          return;
-        }
-        const native = nativeNotices() !== undefined;
-        const ding = dingForStreamEvent(event, native);
-        if (event.event === "changed") {
-          window.dispatchEvent(new CustomEvent("hz:notices", { detail: { latest: event.latest } }));
-          return;
-        }
-        window.dispatchEvent(new CustomEvent("hz:notice", { detail: event.notice }));
-        // Only in the app the notice waits for the page's sound, for the app makes the one the page could not.
-        const show = (by: boolean | "app") => popUp(event.notice, navigate, workerRegistration, by === "app");
-        void (native && event.notice.with_sound ? ding.then(show) : show(false)).then((shown) => {
-          if (shown) void api.POST("/system/notify/ack", { params: { query: { ids: event.notice.id } } });
-        });
+    void followTogether(
+      {
+        event: (event, mine) => {
+          if (event.event === "again") return;
+          if (event.event === "update") return updateLine.told();
+          if (event.event === "heinzels") return void tell({ news: event.news, since: event.since });
+          // Only the window that pops it up can have the app make the sound; any other one makes it itself or none.
+          const native = mine && nativeNotices() !== undefined;
+          const ding = dingForStreamEvent(event, native);
+          if (event.event === "changed") {
+            window.dispatchEvent(new CustomEvent("hz:notices", { detail: { latest: event.latest } }));
+            return;
+          }
+          window.dispatchEvent(new CustomEvent("hz:notice", { detail: event.notice }));
+          if (!mine) return; // one window pops it up
+          // Only in the app the notice waits for the page's sound, for the app makes the one the page could not.
+          const show = (by: boolean | "app") => popUp(event.notice, navigate, workerRegistration, by === "app");
+          void (native && event.notice.with_sound ? ding.then(show) : show(false)).then((shown) => {
+            if (shown) void api.POST("/system/notify/ack", { params: { query: { ids: event.notice.id } } });
+          });
+        },
+        heard: updateLine.heard,
+        lost: updateLine.lost,
+        number: newsNumber,
+        missed: () => tell(null),
       },
-      { popups: desktop === "on", signal: controller.signal, heard: updateLine.heard, lost: updateLine.lost },
+      { popups: desktop === "on", signal: controller.signal },
     );
     return () => controller.abort();
   }, [authority, desktop, navigate]);

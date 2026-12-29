@@ -4,9 +4,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
 import { beforeEach, expect, it } from "vitest";
-import { posted, renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, job, pip, unsaid } from "@/test/jobs";
+import { posted, renderPage, snapshot } from "@/test/heinzelPage";
+import { ask, cardDone, heinzelJobs, job, pip, unsaid } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
+import type { HeinzelChange } from "./changes";
 import { JobAsks } from "./JobAsks";
 import type { HeinzelAsk, HeinzelJobs, JobWhen } from "./types";
 
@@ -44,16 +45,27 @@ const wish = (other: Partial<NonNullable<HeinzelAsk["other"]>>, more: Partial<He
 const slower = (more: Partial<HeinzelAsk> = {}) =>
   wish({ job: { ...clock, when: often(120, "08:00", "22:00") }, job_id: clock.job_id }, { was: clock, ...more });
 
+const nothing = cardDone({ yes: false, did: "nothing", says: "", session_id: anton, name: "Anton" });
+type Did = { retired: boolean };
+/** What hz keeps of the yes. */
+const cameOf = ({ retired }: Did, change: HeinzelChange) =>
+  cardDone({
+    session_id: anton,
+    name: "Anton",
+    did: retired ? "retired" : "changed",
+    says: retired ? "" : change.line,
+    changes: retired ? [] : [change],
+  });
+
 /** hz: the open question, and what a press on it does to Anton. */
 function hz(
   open: HeinzelAsk,
-  changed: object | null,
+  changed: Did | null,
   more: Record<string, unknown> = {},
   saved = "every 2 hours from 08:00 to 22:00",
-  what: "when" | "title" = "when",
 ) {
   let now: HeinzelJobs = heinzelJobs({ asks: [open] });
-  const change = {
+  const change: HeinzelChange = {
     change_id: "change-9",
     at: "2026-03-04T06:25:00Z",
     by: "person",
@@ -61,35 +73,37 @@ function hz(
     after_reading: false,
     why: "",
     turn_id: null,
+    through: "",
+    entry_id: null,
     kind: "changed",
     job_id: clock.job_id,
     title: clock.title,
-    line: `“The time”: ${what === "when" ? `runs ${saved}` : saved}`,
-    parts: [{ what, was: "every hour", now: saved }],
+    line: `“The time”: runs ${saved}`,
+    parts: [{ what: "when", was: "every hour", now: saved }],
     undoes: [],
     undone: false,
-    undo: { also: [], result: [{ what, was: saved, now: "every hour" }] },
+    undo: { also: [], result: [{ what: "when", was: saved, now: "every hour" }] },
     no_undo: "",
   };
   const { calls } = mockApi({
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": () => {
-      now = heinzelJobs();
+      now = heinzelJobs({ done: changed ? [cameOf(changed, change)] : [nothing] });
       return { ...now, created: null, changed };
     },
     "/api/heinzel/changes": { session_id: anton, changes: [change], more: false },
-    "/api/heinzel/undo-change": {
-      session_id: anton,
-      changes: [
-        {
-          ...change,
-          change_id: "change-10",
-          parts: [{ what, was: saved, now: "every hour" }],
-          undoes: [change.change_id],
-        },
-        { ...change, undone: true, undo: null },
-      ],
-      more: false,
+    "/api/heinzel/undo-change": () => {
+      const gone = { ...change, undone: true, undo: null };
+      const back = {
+        ...change,
+        change_id: "change-10",
+        line: "“The time”: runs every hour",
+        parts: [{ what: "when" as const, was: saved, now: "every hour" }],
+        undoes: [change.change_id],
+      };
+      const before = cameOf({ retired: false }, gone);
+      now = heinzelJobs({ done: [{ ...before, stands: "undone", says: back.line }] });
+      return { session_id: anton, changes: [back, gone], more: false };
     },
     ...more,
   });
@@ -101,7 +115,7 @@ function Page() {
   const { pathname } = useLocation();
   return pathname.endsWith(pip) ? <JobAsks sessionId={pip} name="Pip" look={{}} /> : <p>At {pathname}</p>;
 }
-const did = { session_id: anton, name: "Anton", changes: ["change-9"], retired: false };
+const did = { retired: false };
 
 beforeEach(() => sessionStorage.setItem("hz.token", "test-token"));
 
@@ -113,8 +127,8 @@ it("says how often Anton would come and how often he comes, and one press change
   await userEvent.click(within(card).getByRole("button", { name: "Change Anton" }));
   // The card stays whole: its name, that it is saved, and below that the way back and the way to Anton side by side.
   const undo = await screen.findByRole("button", { name: /^Undo/ });
-  const done = screen.getByRole("region", { name: "Anton: every 2 hours from 08:00 to 22:00" });
-  expect(within(done).getByText("Saved")).toBeVisible();
+  const done = screen.getByRole("region", { name: "Anton" });
+  expect(done).toHaveTextContent("Saved: “The time”: runs every 2 hours from 08:00 to 22:00.");
   expect(done).toContainElement(undo);
   await expectAccessible(done);
   expect(await posted(calls, "/heinzel/answer-ask")[0]?.json()).toMatchObject({ session_id: pip, yes: true });
@@ -122,9 +136,9 @@ it("says how often Anton would come and how often he comes, and one press change
   expect(open).toHaveTextContent("Open Anton"); // words, not an arrow that leaves the person guessing
   expect(open.parentElement).toContainElement(undo);
   await userEvent.click(undo);
-  const back = await screen.findByRole("region", { name: "Anton: every hour" });
-  expect(within(back).getByText("Undone")).toBeVisible();
-  expect(within(back).queryByText("Saved")).toBeNull();
+  await waitFor(() => expect(done).toHaveTextContent("Undone: “The time”: runs every hour."));
+  expect(done).not.toHaveTextContent("Saved");
+  expect(within(done).queryByRole("button", { name: /^Undo/ })).toBeNull();
   expect(await posted(calls, "/undo-change")[0]?.json()).toMatchObject({ session_id: anton, change_id: "change-9" });
 });
 
@@ -141,22 +155,16 @@ it("names the job where Anton has more than one, before the press and after it",
   const title = "Anton, “The time”: every 2 hours from 08:00 to 22:00";
   const card = await screen.findByRole("region", { name: title });
   await userEvent.click(within(card).getByRole("button", { name: "Change Anton" }));
-  expect(await screen.findByText("Saved")).toBeVisible();
-  expect(await screen.findByRole("region", { name: title })).toHaveTextContent("Saved");
+  expect(await screen.findByRole("region", { name: "Anton" })).toHaveTextContent("Saved: “The time”:");
 });
 
 it("says what was saved, not what the card asked", async () => {
   hz(slower(), did, {}, "every 3 hours");
   await userEvent.click(await screen.findByRole("button", { name: "Change Anton" }));
-  expect(await screen.findByRole("region", { name: "Anton: every 3 hours" })).toHaveTextContent("Saved");
+  expect(await screen.findByRole("region", { name: "Anton" })).toHaveTextContent(
+    "Saved: “The time”: runs every 3 hours.",
+  );
   expect(screen.queryByText(/every 2 hours/)).toBeNull();
-});
-
-it("says every other change in hz's words, below the name", async () => {
-  hz(slower(), did, {}, "Clock", "title");
-  await userEvent.click(await screen.findByRole("button", { name: "Change Anton" }));
-  const done = await screen.findByRole("region", { name: "Anton" });
-  await waitFor(() => expect(done).toHaveTextContent("“The time”: Clock"));
 });
 
 it("shows other words beside those of today", async () => {
@@ -183,7 +191,7 @@ it.each([
   const card = await screen.findByRole("region", { name: title });
   expect(within(card).getByRole("region", { name: label })).toHaveTextContent("Every hour, on the hour, day and night");
   await userEvent.click(within(card).getByRole("button", { name: yes }));
-  expect(await screen.findByText("Saved")).toBeVisible();
+  expect(await screen.findByText(/^Saved: /)).toBeVisible();
 });
 
 it("says when a pause ends by itself, and nothing of it where it has no end", async () => {
@@ -196,13 +204,18 @@ it("says when a pause ends by itself, and nothing of it where it has no end", as
 });
 
 it("retires Anton on a red card, and brings him back with one press", async () => {
-  const calls = hz(wish({ state: "retire" }), { ...did, changes: [], retired: true }, { "/api/heinzel/restore": {} });
+  const calls = hz(
+    wish({ state: "retire" }),
+    { retired: true },
+    {
+      "/api/heinzel/restore": { ...snapshot, session_id: anton, name: "Anton" },
+    },
+  );
   const card = await screen.findByRole("region", { name: "Retire Anton?" });
   expect(card).toHaveClass("border-bad");
   expect(card).toHaveTextContent("you can bring it back");
   await userEvent.click(within(card).getByRole("button", { name: "Retire Anton" }));
   const retired = await screen.findByRole("region", { name: "Anton is retired" });
-  expect(retired).toHaveTextContent("Saved");
   expect(within(retired).getByRole("button", { name: "Open Anton" })).toBeVisible();
   await userEvent.click(within(retired).getByRole("button", { name: "Undo" }));
   expect(await screen.findByRole("region", { name: "Anton is back" })).toHaveTextContent(
@@ -218,7 +231,7 @@ it("has only the no where a yes would do nothing any more", async () => {
   expect(within(card).getByRole("alert")).toHaveTextContent(problem);
   expect(within(card).getAllByRole("button")).toHaveLength(1);
   await userEvent.click(within(card).getByRole("button", { name: "Not now" }));
-  expect(await screen.findByText("All right. Nothing changed.")).toBeVisible();
+  expect(await screen.findByText("Nothing was changed.")).toBeVisible();
 });
 
 it("keeps the card with the new times when a pause of the same job comes beside it", async () => {

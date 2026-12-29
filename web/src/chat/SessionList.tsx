@@ -45,6 +45,7 @@ import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
 import { useCrew } from "@/crew/useCrew";
 import { Noticed } from "@/heinzel/goes-by/Noticed";
+import { CardResults } from "@/heinzel/jobs/CardResults";
 import { RunLine } from "@/heinzel/jobs/RunLine";
 import { TurnChanges } from "@/heinzel/jobs/TurnChanges";
 import { TurnHands } from "@/heinzel/jobs/TurnHands";
@@ -576,6 +577,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                   {message.reached_out && message.turn_id && (
                     <TurnHands sessionId={sessionId} turnId={message.turn_id} />
                   )}
+                  {!own && message.turn_id && <CardResults sessionId={sessionId} turnId={message.turn_id} />}
                   {message.role === "user" && message.origin === "self-chat" && <AnsweredInChat />}
                   {message.role === "user" && message.origin === "daemon" && !(isHead && headWaits) && !isLeft && (
                     <DaemonTurnInspection

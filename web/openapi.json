@@ -2702,6 +2702,14 @@
             "description": "The Heinzel a yes has made; null otherwise.",
             "title": "Created"
           },
+          "done": {
+            "description": "What came of its latest cards and Undo buttons, the oldest first; only you see it.",
+            "items": {
+              "$ref": "#/components/schemas/CardDone"
+            },
+            "title": "Done",
+            "type": "array"
+          },
           "folders": {
             "default": false,
             "description": "Whether a Heinzel can be given a folder to work in here now.",
@@ -2724,6 +2732,17 @@
           "limit": {
             "$ref": "#/components/schemas/DayLimit",
             "description": "What its jobs may use in a day, and what they used today."
+          },
+          "news": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelNews"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every Heinzel this press changed, as it stands now."
           },
           "problem": {
             "anyOf": [
@@ -5450,6 +5469,139 @@
         "title": "CapabilityUse",
         "type": "object"
       },
+      "CardDone": {
+        "description": "The result of one press: what it did, and whether that still stands.",
+        "properties": {
+          "about": {
+            "description": "What it was about.",
+            "enum": [
+              "heinzel",
+              "job",
+              "role",
+              "other",
+              "wake",
+              "talk",
+              "day",
+              "access",
+              "skill",
+              "hears",
+              "profile",
+              "undo"
+            ],
+            "title": "About",
+            "type": "string"
+          },
+          "ask_id": {
+            "description": "The question that was answered, or the Undo button that was pressed.",
+            "title": "Ask Id",
+            "type": "string"
+          },
+          "at": {
+            "description": "When it was pressed.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "changes": {
+            "description": "Its changes as `changes` of that Heinzel has them, each with its Undo.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "did": {
+            "description": "What the press did.",
+            "enum": [
+              "made",
+              "changed",
+              "retired",
+              "nothing"
+            ],
+            "title": "Did",
+            "type": "string"
+          },
+          "kind": {
+            "description": "card: a question; undo: the Undo button hz put under an answer.",
+            "enum": [
+              "card",
+              "undo"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelAppearance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it looks today; null when that can't be read, and then nobody draws one."
+          },
+          "name": {
+            "description": "Its name today.",
+            "title": "Name",
+            "type": "string"
+          },
+          "says": {
+            "default": "",
+            "description": "What it did, in hz's own words: of a card without a full stop, of the Undo button a sentence. Of one that was undone since, what is so again.",
+            "title": "Says",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel that was changed or made, else the one that asked.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stands": {
+            "description": "so: it still counts; undone: it was taken back; changed: the same thing was changed again since; gone: that Heinzel was retired since; deleted: it was deleted for good since.",
+            "enum": [
+              "so",
+              "undone",
+              "changed",
+              "gone",
+              "deleted"
+            ],
+            "title": "Stands",
+            "type": "string"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The answer it stands under; null for a question you wrote on the Heinzel's page.",
+            "title": "Turn Id"
+          },
+          "yes": {
+            "description": "Yes, or no.",
+            "title": "Yes",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ask_id",
+          "kind",
+          "at",
+          "yes",
+          "about",
+          "session_id",
+          "name",
+          "did",
+          "stands"
+        ],
+        "title": "CardDone",
+        "type": "object"
+      },
       "CardLine": {
         "description": "One card in the list that a device offers.",
         "properties": {
@@ -5839,6 +5991,7 @@
               "role",
               "name",
               "look",
+              "tags",
               "title",
               "task",
               "when",
@@ -13695,7 +13848,7 @@
             "title": "Seconds"
           },
           "status": {
-            "description": "How it ended, as its commands or its sub-Heinzel did; proposed waits for your yes, dropped was begun when the answer ended.",
+            "description": "How it ended, as its commands or its sub-Heinzel did; proposed waits for your yes, unchanged was so already, impossible is nothing it can do, dropped was begun when the answer ended.",
             "enum": [
               "running",
               "completed",
@@ -13703,6 +13856,8 @@
               "proposed",
               "failed",
               "denied",
+              "unchanged",
+              "impossible",
               "dropped"
             ],
             "title": "Status",
@@ -18957,7 +19112,7 @@
         "type": "object"
       },
       "HeinzelChange": {
-        "description": "One change of what a Heinzel is there for, its name, its look or one of its jobs.",
+        "description": "One change of what a Heinzel is there for, its name, its look, its tags or one of its jobs.",
         "properties": {
           "after_reading": {
             "default": false,
@@ -19136,6 +19291,17 @@
             "title": "More",
             "type": "boolean"
           },
+          "news": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeinzelNews"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "After an Undo: every Heinzel it changed, as it stands now. Null for a mere look."
+          },
           "offered": {
             "description": "The Undo button hz put under an answer of this chat, if any.",
             "items": {
@@ -19310,6 +19476,52 @@
         "title": "HeinzelHome",
         "type": "object"
       },
+      "HeinzelIntelligence": {
+        "additionalProperties": false,
+        "description": "What a Heinzel's profile stores about its intelligence; the default is left out of the stored profile.",
+        "properties": {
+          "level": {
+            "default": "auto",
+            "description": "How hard this Heinzel thinks: auto, low, medium or high.",
+            "enum": [
+              "auto",
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An exact model id, an advanced choice that wins over the level; none for none.",
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AI access option it runs on; none for the configured AI access.",
+            "title": "Provider"
+          }
+        },
+        "title": "HeinzelIntelligence",
+        "type": "object"
+      },
       "HeinzelJob": {
         "additionalProperties": false,
         "description": "What a Heinzel does for its person: a prompt in plain words, and a time.",
@@ -19437,6 +19649,14 @@
               "$ref": "#/components/schemas/HeinzelAsk"
             },
             "title": "Asks",
+            "type": "array"
+          },
+          "done": {
+            "description": "What came of its latest cards and Undo buttons, the oldest first; only you see it.",
+            "items": {
+              "$ref": "#/components/schemas/CardDone"
+            },
+            "title": "Done",
             "type": "array"
           },
           "folders": {
@@ -20122,6 +20342,144 @@
           "moved_in"
         ],
         "title": "HeinzelMove",
+        "type": "object"
+      },
+      "HeinzelNews": {
+        "description": "What changed since a number: every Heinzel once, as it stands now.",
+        "properties": {
+          "all": {
+            "default": false,
+            "description": "hz can't say what was missed: everything that is on the screen is read anew.",
+            "title": "All",
+            "type": "boolean"
+          },
+          "gone": {
+            "description": "The Heinzels that were deleted for good, by their ids.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Gone",
+            "type": "array"
+          },
+          "heinzels": {
+            "description": "The Heinzels that changed, the one that changed last at the end.",
+            "items": {
+              "$ref": "#/components/schemas/HeinzelNow"
+            },
+            "title": "Heinzels",
+            "type": "array"
+          },
+          "number": {
+            "description": "Everything up to here is in this; 0 in the answer of a press, which has only its own.",
+            "minimum": 0.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "shared": {
+            "description": "What changed that belongs to no one Heinzel, such as the notes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared",
+            "type": "array"
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "title": "HeinzelNews",
+        "type": "object"
+      },
+      "HeinzelNow": {
+        "description": "One Heinzel as it stands, and what about it was told.",
+        "properties": {
+          "asks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The questions that are open now, by their ids; null as for the role.",
+            "title": "Asks"
+          },
+          "intelligence": {
+            "$ref": "#/components/schemas/HeinzelIntelligence",
+            "description": "Its level, provider and exact model: a new look has the same, and nothing about them is read then."
+          },
+          "now": {
+            "$ref": "#/components/schemas/SessionSummary",
+            "description": "Its row, the same as in the list of all."
+          },
+          "number": {
+            "description": "The number of the last change of it that this has.",
+            "minimum": 0.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "parts": {
+            "description": "What changed about it: read these anew, and nothing else.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "presses": {
+            "description": "The last requests that changed its name, look or level, by their ids: these are counted in here.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Presses",
+            "type": "array"
+          },
+          "profile_revision": {
+            "description": "The revision of its name and look.",
+            "minimum": 1.0,
+            "title": "Profile Revision",
+            "type": "integer"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is there for; null for one who may not read it, or when it can't be read.",
+            "title": "Role"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tags on its page; null as for the role.",
+            "title": "Tags"
+          }
+        },
+        "required": [
+          "number",
+          "parts",
+          "now",
+          "profile_revision",
+          "intelligence"
+        ],
+        "title": "HeinzelNow",
         "type": "object"
       },
       "HeinzelRole": {
@@ -45116,13 +45474,15 @@
             "title": "Seconds"
           },
           "status": {
-            "description": "How it ended; proposed waits for approval, dropped was begun when the turn ended.",
+            "description": "How it ended; proposed waits for approval, unchanged was so already, impossible is nothing it can do, dropped was begun when the turn ended.",
             "enum": [
               "running",
               "completed",
               "proposed",
               "failed",
               "denied",
+              "unchanged",
+              "impossible",
               "dropped"
             ],
             "title": "Status",
@@ -51998,6 +52358,21 @@
             "description": "The new personal display name; null leaves it unchanged.",
             "title": "Name"
           },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only these are changed, on top of how it stands now, so a newer revision refuses nothing: name, or parts of the look such as hat. Null: all you give, and only over that exact revision.",
+            "title": "Parts"
+          },
           "request_id": {
             "description": "A stable client request id; reuse it only for an exact retry.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
@@ -53661,10 +54036,17 @@
         "additionalProperties": false,
         "properties": {
           "expected_revision": {
-            "description": "The exact profile_revision you last read.",
-            "minimum": 1.0,
-            "title": "Expected Revision",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact profile_revision you last read: another one by now refuses this. Left out: only what you name here is changed, on top of how it stands now.",
+            "title": "Expected Revision"
           },
           "level": {
             "anyOf": [
@@ -53725,8 +54107,7 @@
         },
         "required": [
           "session_id",
-          "request_id",
-          "expected_revision"
+          "request_id"
         ],
         "title": "heinzel_set_level_Input",
         "type": "object"
@@ -63628,6 +64009,52 @@
         ]
       }
     },
+    "/heinzel/news": {
+      "get": {
+        "description": "Show every Heinzel that changed since a number, as it stands now.",
+        "operationId": "heinzel_news",
+        "parameters": [
+          {
+            "description": "The number of the last news this window has.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "The number of the last news this window has.",
+              "title": "Since",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeinzelNews"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show every Heinzel that changed since a number, as it stands now.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/note": {
       "get": {
         "description": "Show one note: its text, its links both ways, and its versions.\n\nRaises:\n    HeinzelError: If it is not said which one, or there is none.",
@@ -65290,7 +65717,7 @@
     },
     "/heinzel/profile": {
       "post": {
-        "description": "Save this Heinzel's name or look against the exact profile revision you saw.",
+        "description": "Save this Heinzel's name or look over the profile revision you saw, or only the parts you name.",
         "operationId": "heinzel_profile",
         "requestBody": {
           "content": {
@@ -65324,7 +65751,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Save this Heinzel's name or look against the exact profile revision you saw.",
+        "summary": "Save this Heinzel's name or look over the profile revision you saw, or only the parts you name.",
         "tags": [
           "heinzel"
         ]
@@ -67285,7 +67712,7 @@
     },
     "/heinzel/set-level": {
       "post": {
-        "description": "Set this Heinzel's level, provider or exact model against the exact profile revision you saw.",
+        "description": "Set this Heinzel's level, provider or exact model.",
         "operationId": "heinzel_set_level",
         "requestBody": {
           "content": {
@@ -67319,7 +67746,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Set this Heinzel's level, provider or exact model against the exact profile revision you saw.",
+        "summary": "Set this Heinzel's level, provider or exact model.",
         "tags": [
           "heinzel"
         ]
@@ -74353,7 +74780,7 @@
     },
     "/system/notify/settings": {
       "post": {
-        "description": "Open the system's notification settings to allow hz's pop-ups (macOS: System Settings).",
+        "description": "Open a window on this computer: the system's notification settings, to allow hz's pop-ups there.\n\nIt answers with what it opened, not with any setting. On macOS the window is System Settings.",
         "operationId": "system_notify_settings",
         "responses": {
           "200": {
@@ -74367,7 +74794,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Open the system's notification settings to allow hz's pop-ups (macOS: System Settings).",
+        "summary": "Open a window on this computer: the system's notification settings, to allow hz's pop-ups there.",
         "tags": [
           "system"
         ]

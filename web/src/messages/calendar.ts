@@ -35,6 +35,7 @@ export const calendar = {
   "meet.figure": "{name}, as it looks now",
   "meet.parts": "What to change",
   "meet.babyBeard": "A baby has no beard yet.",
+  "meet.babyHat": "A baby wears no hat yet.",
   "meet.figureParts": "The parts of the figure",
   "meet.part.hat": "Hat",
   "meet.part.hair": "Hair",

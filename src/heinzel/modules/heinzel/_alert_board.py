@@ -22,6 +22,7 @@ from pydantic import AwareDatetime, ConfigDict, Field
 
 from heinzel.modules.heinzel._alert_models import MAX_PIECES, Alert, Piece
 from heinzel.services.core._durable_state import load, lock_exclusive
+from heinzel.services.core._heinzel_news import tell
 from heinzel.spec._model import BaseModel
 
 WHAT: Final = "The list of alerts"
@@ -184,6 +185,7 @@ class AlertBoard:
             lock_exclusive(handle, WHAT)
             try:
                 board = self.read()
+                before = board.model_dump_json()
                 board.tidy(now)
                 yield board
                 if board == Board():
@@ -192,6 +194,8 @@ class AlertBoard:
                     self._write(board)
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
+        if board.model_dump_json() != before:
+            tell(self.path.parent.parent, "", "alerts")  # every screen puts it up, or away
 
     def sweep(self) -> None:
         """Remove what hz was writing when it ended. Whoever calls holds the alerts to change them."""

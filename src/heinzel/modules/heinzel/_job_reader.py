@@ -73,6 +73,12 @@ def for_who_asks(crud: "SessionCrud", events: "list[SessionEvent]", *, agent: bo
     return events if not agent and (own or is_the_person(authentication)) else without_ruled(events)
 
 
+def hides_a_run(crud: "SessionCrud", session: str) -> bool:
+    """Whether something happened here that whoever asks may not know of (`for_who_asks`)."""
+    events = crud.repository.control_read(session).events
+    return len(for_who_asks(crud, events)) != len(events)
+
+
 def for_its_reader(
     crud: "SessionCrud", session: str, events: "Sequence[SessionEvent]", page: "Sequence[SessionEvent]"
 ) -> "list[SessionMessage]":

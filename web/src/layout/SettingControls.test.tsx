@@ -675,6 +675,28 @@ describe("Safe generic setting edits", () => {
     expect(screen.queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
   });
 
+  it("follows a value that changed elsewhere, and leaves what somebody is typing", async () => {
+    const limit = (value: number): SchemaSettingInfo => ({
+      ...setting("user"),
+      section: "heinzel",
+      key: "message_max_usd",
+      value,
+      default: 1,
+      json_schema: { title: "Most per message", type: "number", "x-live": true },
+    });
+    const shown = render(<SettingRow setting={limit(1)} />);
+    const field = screen.getByLabelText("Most per message");
+    shown.rerender(<SettingRow setting={limit(2)} />);
+    expect(field).toHaveValue(2);
+    await userEvent.type(field, "5");
+    shown.rerender(<SettingRow setting={limit(3)} />);
+    expect(field).toHaveValue(25);
+    await userEvent.type(field, "{Enter}");
+    shown.rerender(<SettingRow setting={limit(25)} />);
+    shown.rerender(<SettingRow setting={limit(4)} />);
+    expect(field).toHaveValue(4);
+  });
+
   it("shows the declared numeric unit beside its editor", () => {
     render(<Row setting={{ ...setting("default"), json_schema: { type: "number", "x-unit": "days" } }} />);
     expect(screen.getByText("days")).toBeInTheDocument();

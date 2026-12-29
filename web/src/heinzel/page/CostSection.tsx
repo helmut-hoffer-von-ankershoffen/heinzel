@@ -65,8 +65,11 @@ export function useMonthWords(
   name: string,
   billing: "plan" | "api" | null | undefined,
   ai: string,
-): string {
-  const all = useUsage().data?.breakdowns.heinzel?.find((row) => row.key === sessionId);
+): string | null {
+  const usage = useUsage();
+  const all = usage.data?.breakdowns.heinzel?.find((row) => row.key === sessionId);
+  // Nobody knows yet whether it cost something. A read that failed is pending again with the next one: the line stays.
+  if (!usage.isFetched) return null;
   if (!all)
     return billing === "plan"
       ? t("page.pays.plan", { ai, name })
@@ -97,7 +100,7 @@ export function CostSection({ sessionId, name }: { sessionId: string; name: stri
       {stands && stands.jobs.length > 0 ? (
         <LimitChoice sessionId={sessionId} jobs={stands} />
       ) : (
-        !all && <p className="text-sm text-muted-foreground">{t("page.cost.onlyChat", { name })}</p>
+        !all && !usage.isPending && <p className="text-sm text-muted-foreground">{t("page.cost.onlyChat", { name })}</p>
       )}
     </section>
   );

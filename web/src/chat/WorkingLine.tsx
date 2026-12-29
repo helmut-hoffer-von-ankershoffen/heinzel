@@ -280,6 +280,8 @@ const ENDED: Partial<Record<SchemaTurnStep["status"], MessageKey>> = {
   proposed: "chat.steps.proposed",
   failed: "chat.steps.failed",
   denied: "chat.steps.denied",
+  unchanged: "chat.steps.unchanged",
+  impossible: "chat.steps.impossible",
   dropped: "chat.steps.dropped",
 };
 

@@ -90,7 +90,11 @@ from heinzel.modules.heinzel._notification_proposals import (
     NotificationProposalPage,
     NotificationProposals,
 )
-from heinzel.modules.heinzel._retire_operations import register_lifecycle_operations
+from heinzel.modules.heinzel._retire_operations import (
+    register_lifecycle_operations,
+    register_new_chat,
+    register_profile,
+)
 from heinzel.modules.heinzel._schedule_suggestions import ScheduleSuggestion, latest_schedule_suggestion
 from heinzel.modules.heinzel._scheduled_notifications import (
     ScheduledNotificationPage,
@@ -102,7 +106,6 @@ from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_list import register_session_list
 from heinzel.modules.heinzel._session_models import (
-    HeinzelAppearance,
     PersonalArtifact,
     PersonalArtifacts,
     ProfileProposal,
@@ -124,10 +127,6 @@ from heinzel.modules.heinzel._user_chat_models import UserToolActivity
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
-Appearance = Annotated[
-    HeinzelAppearance | None,
-    Field(description="The complete personal appearance overrides; null leaves the current look unchanged."),
-]
 
 
 def _crud(current: CurrentUser, kernel: Kernel) -> SessionCrud:
@@ -829,38 +828,11 @@ def register_session_operations(module: Module) -> None:  # noqa: C901 - operati
     module.service(ApprovalConfirmation, _approval_confirmation)
     module.service(CheckInChatContextSource, _check_in_context_source)
 
-    @module.operation(private=True, read_only=False, audience="everyday", agents="propose")
-    def new_chat(
-        service: SessionCrud,
-        request_id: Request,
-        name: Annotated[
-            str, Field(description="Your personal display name for this Heinzel.", min_length=1, max_length=100)
-        ] = "New Heinzel",
-        appearance: Appearance = None,
-    ) -> SessionSnapshot:
-        """Create a durable personal Heinzel with an idempotent request, name and look."""
-        return service.new_chat(request_id, name, appearance)
-
+    register_new_chat(module)
     register_session_list(module)
     register_session_page(module)
 
-    @module.operation(private=True, read_only=False, audience="everyday", agents="propose")
-    def profile(  # noqa: PLR0913 - flat private HTTP body binds request identity and optimistic profile revision
-        service: SessionCrud,
-        session_id: Identity,
-        request_id: Request,
-        expected_revision: Annotated[
-            int, Field(description="The exact profile_revision you last read.", strict=True, ge=1)
-        ],
-        *,
-        name: Annotated[
-            str | None,
-            Field(description="The new personal display name; null leaves it unchanged.", min_length=1, max_length=100),
-        ] = None,
-        appearance: Appearance = None,
-    ) -> SessionSnapshot:
-        """Save this Heinzel's name or look against the exact profile revision you saw."""
-        return service.profile(session_id, request_id, expected_revision, name=name, appearance=appearance)
+    register_profile(module)
 
     @module.operation(
         private=True,

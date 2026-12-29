@@ -63,7 +63,7 @@ function UseReady({ sessionId, wrong, first }: { sessionId: string; wrong: Wrong
         className="min-h-11"
         disabled={change.isPending}
         onClick={() => {
-          if (own) mine.mutate({ provider: ready.name, expectedRevision: level.profile_revision });
+          if (own) mine.mutate({ provider: ready.name });
           else all.mutate(ready.name);
         }}
       >

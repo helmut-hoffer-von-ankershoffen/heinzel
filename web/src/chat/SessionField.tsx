@@ -28,6 +28,7 @@ export function SessionField({ chat }: { chat: DurableChat }) {
     error,
     fieldDisabled,
     foreignHead,
+    goesNext,
     headShown,
     headWaits,
     heinzelName,
@@ -191,7 +192,7 @@ export function SessionField({ chat }: { chat: DurableChat }) {
               label:
                 busy && !sending ? t("durable.scheduleWorking") : agentPending ? t("durable.retry") : t("durable.send"),
               look: busy && !sending ? "busy" : agentPending ? "again" : "send",
-              beside: joinsIn,
+              beside: joinsIn || goesNext,
               disabled: joinsIn
                 ? false
                 : sendBlocked ||

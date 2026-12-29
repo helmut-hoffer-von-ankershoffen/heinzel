@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._news_parts",
     "heinzel.modules.heinzel._skill_folder",
     "heinzel.modules.heinzel._skill_lock",
     "heinzel.modules.heinzel._skill_text",
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Final
 from pydantic import AwareDatetime, ConfigDict, Field, TypeAdapter, ValidationError
 
 from heinzel import HeinzelError, NoticeKind, Notifications
+from heinzel.modules.heinzel._news_parts import tell_shelf
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._skill_folder import Contents
 from heinzel.modules.heinzel._skill_lock import nudge
@@ -428,6 +430,7 @@ class SkillsBetween(SkillShelf):
                     if not keep:
                         self._throw(db, known_of(self._row(db, each.id)), NoteBy())
         nudge(self._kernel)
+        tell_shelf(self.own.parents[2])  # what waited stands in no version
 
     @staticmethod
     def _came(db: "sqlite3.Connection", skill: str, mac: str, yes: str) -> None:

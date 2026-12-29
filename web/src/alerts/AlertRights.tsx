@@ -5,9 +5,9 @@ import { BellOff } from "lucide-react";
 import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { momentWords } from "@/heinzel/jobs/when";
 import { seen } from "@/heinzel/jobs/words";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { useAlertRights, useAlertSound, useEndAlertRight } from "./queries";
 

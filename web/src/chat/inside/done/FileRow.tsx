@@ -6,7 +6,7 @@ import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaDoneFile, SchemaDoneFileOpened, SchemaDoneLine } from "@/api/schema";
 import { Button } from "@/components/ui/button";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { NotYet, Row } from "../Block";

@@ -3,11 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { onMenuAction } from "@/about/menu";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { heinzelJobs, helga, job, kuno, pip, reads, run, suggest, view } from "@/test/jobs";
+import { cardDone, heinzelJobs, helga, job, kuno, pip, reads, run, suggest, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
+import { CardResult } from "./CardResults";
 import { JobAsks } from "./JobAsks";
-import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
-import type { HeinzelJobs, NewHeinzel, Source } from "./types";
+import { NewHeinzelCard } from "./NewHeinzelCard";
+import type { CardDone, HeinzelJobs, NewHeinzel, Source } from "./types";
 
 const born = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBB";
 const facts = () => screen.getAllByRole("listitem").map((item) => item.textContent);
@@ -228,17 +229,17 @@ it("shows word for word what stands fixed for each run, and nothing where nothin
 });
 
 function hz(after: HeinzelJobs) {
-  let answered = false;
+  let done: CardDone[] = [];
+  const jobs = () => heinzelJobs({ asks: done.length > 0 ? [] : [suggest(kuno)], done });
   return mockApi({
     ...thisHz(),
     "/api/heinzel/jobs": (request: Request) =>
-      new URL(request.url).searchParams.get("session_id") === born
-        ? after
-        : heinzelJobs({ asks: answered ? [] : [suggest(kuno)] }),
+      new URL(request.url).searchParams.get("session_id") === born ? after : jobs(),
     "/api/heinzel/answer-ask": async (request: Request) => {
-      answered = true;
       const { yes } = await request.clone().json();
-      return { ...heinzelJobs(), created: yes ? born : null };
+      const made = { session_id: born, name: "Kuno", did: "made", says: "" } as const;
+      done = [cardDone({ about: "heinzel", yes, ...(yes ? made : { did: "nothing", says: "" }) })];
+      return { ...jobs(), created: yes ? born : null };
     },
   });
 }
@@ -270,9 +271,12 @@ it("creates it with one press, then says what comes, and where it is changed or 
   });
 });
 
-it("leads to Today where the report will stand", () => {
-  mockApi({ "/api/heinzel/jobs": heinzelJobs({ session_id: born }) });
-  renderPage(<CreatedHeinzel sessionId={born} heinzel={helga} />);
+it("leads to Today where the report will stand", async () => {
+  mockApi({ "/api/heinzel/jobs": heinzelJobs({ session_id: born, jobs: [view({ job: job({ today: true }) })] }) });
+  renderPage(
+    <CardResult chat={pip} of={cardDone({ about: "heinzel", did: "made", session_id: born, name: "Helga" })} />,
+  );
+  await screen.findByRole("link", { name: "Open Today" });
   const links = screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
   expect(links).toEqual([
     ["Open Today", "/"],
@@ -284,7 +288,7 @@ it("creates nobody on Not now", async () => {
   hz(bornJobs(null));
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
   await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
-  expect(await screen.findByText("All right. Nothing was created.")).toBeVisible();
+  expect(await screen.findByText("Nothing was changed.")).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("region", { name: "Kuno" })).toBeNull());
   expect(screen.queryByRole("link")).toBeNull();
 });

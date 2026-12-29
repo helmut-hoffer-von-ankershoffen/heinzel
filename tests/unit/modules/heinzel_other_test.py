@@ -297,9 +297,12 @@ def test_the_card_shows_anton_as_he_is_now_and_an_old_press_is_refused(two):
 
 def test_a_card_about_one_that_is_gone_says_so_and_can_only_be_put_away(two):
     two.says(**TWO)
+    look = two.card().look
+    assert look is not None
     with two.helga.user.local("web-session"):
         two.helga.crud.retire(two.anton, "gone")
     assert two.card().problem == "Anton is retired or has no such job any more, so nothing would change."
+    assert two.card().look == look  # not the face of the one that asks
     with pytest.raises(HeinzelError, match="nothing would change"):
         two.press()
     two.press(yes=False)

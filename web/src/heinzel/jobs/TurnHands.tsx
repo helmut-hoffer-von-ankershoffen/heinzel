@@ -9,9 +9,9 @@ import type { components } from "@/api/schema";
 import { httpsOnly } from "@/calendar/meetings";
 import { RowLink } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
-import { reasonOf } from "./JobAsks";
 import type { Full } from "./types";
 import { seen } from "./words";
 

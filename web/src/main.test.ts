@@ -23,7 +23,8 @@ it("asks hz before it draws the app, whose screens ask some 25 questions at once
     }),
   );
   await import("./main");
-  await vi.waitFor(() => expect(asked.length).toBeGreaterThan(5));
+  // Of the rest only a few go at a time (`readTurns.ts`), so none of them holds these two up.
+  await vi.waitFor(() => expect(asked.some(({ drawn }) => drawn)).toBe(true));
   // In this order: the start picture waits for the first, the first screen's card for the second.
   expect(asked.filter(({ drawn }) => !drawn).map(({ path }) => path)).toEqual(["/api/lifecycle", "/api/org/meetings"]);
 });

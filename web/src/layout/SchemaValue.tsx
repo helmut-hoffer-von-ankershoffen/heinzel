@@ -6,6 +6,7 @@ import { useCapabilities, useInfo } from "@/api/queries";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { useFieldText } from "@/lib/useFieldText";
 import { cn } from "@/lib/utils";
 import { Combobox } from "./Combobox";
 import { asRow, type Control, controlFor, initial, type JsonSchema, ownZone, TIMEZONE, unwrap } from "./settingSchema";
@@ -450,27 +451,30 @@ function ObjectValue({
   );
 }
 
-/** A field edited in place and saved when left or on Enter; it shows the value again whenever that changes. */
-function Draft({ id, label, value, disabled, onCommit, className, type = "text", step, min, max }: DraftProps) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+/** A field edited in place and saved when left or on Enter; it follows a value changed elsewhere. */
+function Draft({ id, label, value, disabled, onCommit, className, type: kind = "text", step, min, max }: DraftProps) {
+  const { text, type, saved, back } = useFieldText(value);
   return (
     <input
       id={id}
       aria-label={label}
-      type={type}
+      type={kind}
       step={step}
       min={min}
       max={max}
       value={text}
       disabled={disabled}
-      onChange={(event) => setText(event.target.value)}
-      onBlur={() => text !== value && onCommit(text)}
+      onChange={(event) => type(event.target.value)}
+      onBlur={() => {
+        if (text === value) return;
+        saved();
+        onCommit(text);
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();
         if (event.key === "Escape") {
           event.stopPropagation();
-          setText(value);
+          back();
         }
       }}
       className={className}

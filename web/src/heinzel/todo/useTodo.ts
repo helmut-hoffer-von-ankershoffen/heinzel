@@ -4,6 +4,7 @@ import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { useThere } from "@/api/there";
+import { tellOtherWindows } from "@/heinzel/changed";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
 type Listed = components["schemas"]["TodoItem"];
@@ -34,6 +35,7 @@ export function useTodo(sessionId: string, works = false) {
       // A read that began before the press must not bring back how it was.
       await client.cancelQueries({ queryKey: keys.heinzel.todo(sessionId) });
       client.setQueryData(keys.heinzel.todo(sessionId), now);
+      tellOtherWindows([sessionId]);
     },
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.todo(sessionId) }),
   });

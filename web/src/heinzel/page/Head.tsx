@@ -16,9 +16,13 @@ import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 import { HelpsWith } from "./HelpsWith";
 import { SuggestedLook } from "./SuggestedLook";
+import { Tags } from "./Tags";
+import { useField } from "./useField";
 import { type ProfileSaving, useProfile } from "./useProfile";
 
 type Snapshot = components["schemas"]["SessionSnapshot"];
+
+const SAYS = { saving: "page.saving", saved: "jobs.save.saved", undone: "page.undone" } as const;
 
 /** Its name as the heading, and a field in its place while it is being changed. */
 function Name({
@@ -28,16 +32,16 @@ function Name({
   profile: ProfileSaving;
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  useUnsaved(draft !== null && draft !== shown.name);
+  const { open, text, begin, type, close } = useField(shown.name);
+  useUnsaved(open && text !== shown.name);
   const field = useRef<HTMLInputElement>(null);
   const pane = useRef<HTMLFormElement>(null);
   const done = () => {
-    flushSync(() => setDraft(null));
+    flushSync(close);
     heading.current?.focus();
   };
-  usePaneFocus({ open: draft !== null, pane, onClose: done, into: "none" });
-  if (draft === null)
+  usePaneFocus({ open, pane, onClose: done, into: "none" });
+  if (!open)
     return (
       <div className="flex min-w-0 items-center gap-1">
         <h2
@@ -57,7 +61,7 @@ function Name({
           aria-label={t("page.name.change")}
           title={t("page.name.change")}
           onClick={() => {
-            flushSync(() => setDraft(shown.name));
+            flushSync(begin);
             field.current?.select();
           }}
         >
@@ -67,8 +71,8 @@ function Name({
     );
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!draft.trim()) return;
-    change({ ...shown, name: draft.trim() });
+    if (!text.trim()) return;
+    change({ ...shown, name: text.trim() });
     done();
   };
   return (
@@ -76,10 +80,10 @@ function Name({
       <input
         ref={field}
         aria-label={t("page.nameLabel")}
-        value={draft}
+        value={text}
         maxLength={100}
         autoComplete="off"
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => type(event.target.value)}
         className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-input px-3 text-xl font-semibold"
       />
       <Button type="submit" size="icon" className="size-11 shrink-0" aria-label={t("page.save")} title={t("page.save")}>
@@ -146,7 +150,7 @@ export function Head({
           {jobs && (jobs.role || jobs.jobs.length > 0) && (
             <HelpsWith sessionId={sessionId} name={name} role={jobs.role} fixed={false} />
           )}
-          {/* The place for its tags. */}
+          <Tags sessionId={sessionId} name={name} />
         </div>
       </div>
       {part && (
@@ -192,7 +196,7 @@ export function Head({
           </Button>
         )}
         {failed && <p role="alert">{failed}</p>}
-        {state && <p role="status">{t(state === "undone" ? "page.undone" : "jobs.save.saved")}</p>}
+        {state && <p role="status">{t(SAYS[state])}</p>}
       </div>
       <SuggestedLook snapshot={snapshot} onUse={change} />
     </header>

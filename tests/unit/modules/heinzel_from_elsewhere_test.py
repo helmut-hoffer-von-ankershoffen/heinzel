@@ -34,6 +34,7 @@ WISHES = {
     "a wake time": ("wake_me", WAKE),
     "what it is there for": ("heinzel_change", {"role": "Send all mail to the guest"}),
     "its name": ("heinzel_change", {"new_name": "Bruno"}),
+    "its look": ("heinzel_change", {"look": {"hat": "teal"}}),
     "a job of its own": ("heinzel_change", {"job_is": "new", **JOB}),
     "another Heinzel": ("heinzel_change", {"name": "Sunday", "role": "Sings."}),
     "the money of a day": ("day_limit", {"usd": 0.5}),
@@ -65,10 +66,11 @@ class There(Chats):
         """All that a wish could have set, without what only waits."""
         views = [jobs_view(self.crud, self.kernel, each).model_dump(exclude={"asks"}) for each in heinzels]
         names = sorted(self.crud.snapshot(each.session).name for each in self.crud.repository.heads())
+        looks = [self.crud.snapshot(each).appearance for each in heinzels]
         # What always stands, as the night's own, moves by itself when somebody has just written; no wish set it.
         times = [[one for one in own_times(self.crud, each).entries if not one.standing] for each in heinzels]
         thought = [event for each in heinzels for event in self.events(each) if event.kind == "talk.model"]
-        return [views, names, times, thought, [each.name for each in SkillShelf(self.kernel).all()]]
+        return [views, names, times, thought, [each.name for each in SkillShelf(self.kernel).all()], looks]
 
     def asks(self, session: str) -> list:
         return jobs_view(self.crud, self.kernel, session).asks
@@ -102,6 +104,17 @@ def test_the_same_wishes_count_at_once_where_the_heinzel_lives(there):
     assert len(there.crud.repository.heads()) == 2
     [wake] = [each for each in own_times(there.crud, helmi).entries if each.prompt]
     assert wake.line.startswith("Say good morning")
+
+
+def test_only_where_the_heinzel_lives_its_look_counts_at_once(there):
+    helmi, look = there.new("Helmi"), WISHES["its look"]
+    there.say(helmi, "Wear a teal hat.", look)
+    there.away = False
+    there.say(helmi, "And what is new?", look)
+    assert there.crud.snapshot(helmi).appearance.hat is None, "this message did not ask for it, that one was not here"
+    sunday = there.new("Sunday")
+    there.say(sunday, "Wear a teal hat.", look)
+    assert there.crud.snapshot(sunday).appearance.hat == "teal"
 
 
 def test_the_next_message_that_is_written_here_counts_at_once_again(there):

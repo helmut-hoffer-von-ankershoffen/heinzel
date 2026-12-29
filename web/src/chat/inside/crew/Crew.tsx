@@ -5,8 +5,8 @@ import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import { NavRow } from "@/components/ui/nav-row";
 import { namesOf } from "@/crew/words";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { when } from "@/heinzel/page/when";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { useFollow } from "@/topics/queries";
 import { topicAt } from "@/topics/Topics";
@@ -139,7 +139,7 @@ export default function Crew({ sessionId, name, size: given, newest, retired, le
               <p className="text-sm text-muted-foreground">{t("insideCrew.followsNone", { name })}</p>
             ) : (
               <ul>
-                {few(topics.follows).map(({ topic, since, at_once: atOnce, last }) => {
+                {few(topics.follows).map(({ topic, since, at_once: atOnce, alert, last }) => {
                   const began = when(since);
                   return (
                     <TopicRow
@@ -148,7 +148,7 @@ export default function Crew({ sessionId, name, size: given, newest, retired, le
                       onOpen={open(topic)}
                       note={[
                         began && t("insideCrew.since", { when: began }),
-                        t(atOnce ? "insideCrew.atOnce" : "insideCrew.collected"),
+                        t(alert ? "insideCrew.alerts" : atOnce ? "insideCrew.atOnce" : "insideCrew.collected"),
                       ]
                         .filter(Boolean)
                         .join(" · ")}

@@ -9,6 +9,7 @@ From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older 
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._news_parts",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._skill_laid",
     "heinzel.modules.heinzel._skill_list",
@@ -29,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from pydantic import ValidationError
 
 from heinzel import CurrentUser, HeinzelError
+from heinzel.modules.heinzel._news_parts import shelf_sign, tell_shelf
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._shared_space import SKILLS, shared_folder
 from heinzel.modules.heinzel._skill_folder import Contents, SkillFolder
@@ -95,15 +97,18 @@ class SkillShelf:
         Raises:
             HeinzelError: If somebody else is in there for too long, or the list can't be read.
         """
-        before = list[tuple[object, ...]]()
+        before, signs = list[tuple[object, ...]](), list[tuple[object, ...]]()
 
         def settle(db: sqlite3.Connection) -> None:
             before.extend(stands(db))
+            signs.append(shelf_sign(db))
             self._settle(db)
 
         with alone(self.own, settle) as db:
             yield db
-            changed = before != stands(db)
+            changed, shown = before != stands(db), signs != [shelf_sign(db)]
+        if shown:
+            tell_shelf(self.own.parents[2])
         if changed:
             self._changed()
 

@@ -210,6 +210,10 @@ class NoteTools(ThingTools):
         """Whether the person wrote it at another computer: a chat with skills knows (`SkillTools`)."""
         return False
 
+    def _typed_here(self) -> str:
+        """The message of this turn; empty where it may be the wish of words from another computer (`SkillTools`)."""
+        return self._message
+
     def _typed(self) -> bool:
         """Whether the person wrote in the app what this turn answers; a script or a linked page may send any words."""
         return bool(self._message) and self._crud.repository.authentication in {"web-session", "cli"}

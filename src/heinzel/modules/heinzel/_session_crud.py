@@ -1,16 +1,15 @@
 """Durable personal identity, appearance and inbox acceptance shared by every protected head."""
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._activity",
     "heinzel.modules.heinzel._job_reader",
-    "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._message_page",
     "heinzel.modules.heinzel._model_names",
-    "heinzel.modules.heinzel._mood_journal",
     "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._never_answered",
+    "heinzel.modules.heinzel._one_row",
     "heinzel.modules.heinzel._profile_changed",
+    "heinzel.modules.heinzel._profile_parts",
     "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_check_in",
@@ -41,9 +40,7 @@ from heinzel.kernel._approval import (
     arguments_hash,
     consume_approval,
 )
-from heinzel.modules.heinzel._activity import activity, activity_facts, run_counts
 from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader, for_who_asks, sent_by
-from heinzel.modules.heinzel._job_records import last_happened, open_asks
 from heinzel.modules.heinzel._key_limit import costs_so_far
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
 from heinzel.modules.heinzel._message_page import (
@@ -54,11 +51,12 @@ from heinzel.modules.heinzel._message_page import (
     position,
 )
 from heinzel.modules.heinzel._model_names import with_run
-from heinzel.modules.heinzel._mood_journal import mood_in
 from heinzel.modules.heinzel._move_marks import last_word, not_elsewhere, why_silent
-from heinzel.modules.heinzel._never_answered import answerable, left_messages, marked, waiting_head
+from heinzel.modules.heinzel._never_answered import left_messages, marked, waiting_head
+from heinzel.modules.heinzel._one_row import summary_of
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._profile_changed import require_newest
+from heinzel.modules.heinzel._profile_parts import put_on
 from heinzel.modules.heinzel._rewind import REWOUND, page_still_said, rewound_talk, said_still
 from heinzel.modules.heinzel._session_bodies import BodyRef, immutable_body
 from heinzel.modules.heinzel._session_check_in import (
@@ -89,7 +87,6 @@ from heinzel.modules.heinzel._session_models import (
     SessionList,
     SessionMessage,
     SessionSnapshot,
-    SessionSummary,
     SkillDraft,
     SkillDraftPage,
     SkillDraftReference,
@@ -449,13 +446,14 @@ class SessionCrud(ApprovalIssuer):
         self,
         session_id: str,
         request_id: str,
-        expected_revision: int,
+        expected_revision: int | None,
         *,
         name: str | None = None,
         appearance: HeinzelAppearance | None = None,
         level: LevelChange | None = None,
+        parts: list[str] | None = None,
     ) -> SessionSnapshot:
-        """Replace explicit personal fields against the exact version the user saw, including default inheritance.
+        """Replace explicit personal fields against the version the user saw, or only `parts` of them on what stands.
 
         Raises:
             HeinzelError: If a replay changes its payload or the displayed revision is stale.
@@ -472,6 +470,8 @@ class SessionCrud(ApprovalIssuer):
         if level is not None:  # only then, so an older retry's request hash is unchanged
             # The change as asked, not the merged result, so an exact retry replays after later changes.
             request["level"] = level.model_dump(mode="json")
+        if parts is not None:
+            request["parts"] = [*parts]
         digest = _digest(request)
         with self.repository.control_writer(session_id) as writer:
             events = self.repository.control_read(session_id).events
@@ -482,13 +482,10 @@ class SessionCrud(ApprovalIssuer):
                     raise HeinzelError(msg)
             else:
                 current, revision = self._profile(session_id, events)
-                what = "saving your appearance" if level is None else "setting its level"
-                require_newest(expected_revision, revision, before=what)
-                profile = PersonalProfile(
-                    name=current.name if name is None else name,
-                    appearance=current.appearance if appearance is None else appearance,
-                    intelligence=current.intelligence if level is None else level.applied(current.intelligence),
-                )
+                if parts is None and (expected_revision is not None or level is None):
+                    what = "saving your appearance" if level is None else "setting its level"
+                    require_newest(expected_revision, revision, before=what)
+                profile = put_on(current, name, appearance, level, parts)
                 body = immutable_body(writer, "profile", profile.model_dump(mode="json"), control=True)
                 writer.append(
                     "profile.updated",
@@ -1715,39 +1712,8 @@ class SessionCrud(ApprovalIssuer):
         Raises:
             HeinzelError: If an authoritative journal is damaged.
         """
-        summaries: list[SessionSummary] = []
         now = self.clock()
-        for head in self.repository.heads():
-            if head.problem:
-                msg = "A personal Heinzel journal needs repair before listing can be completed"
-                raise HeinzelError(msg)
-            events = for_who_asks(self, self.repository.control_read(head.session).events)
-            profile, _revision = self._profile(head.session, events)
-            contracts = self._contracts(head.session, events)
-            schedule = self._schedule_view(head.session, events)
-            approved = next((item.version for item in reversed(contracts) if item.status == "approved"), None)
-            state = session_state(schedule, retired=is_retired(events))
-            runs = run_counts(answerable(self, head.session, events), now)
-            # Reuses the schedule view already read. Drafts of the deleted captured-write preview stay unread.
-            waiting = int(schedule is not None and schedule.status == "proposed") + open_asks(events)
-            summaries.append(
-                SessionSummary(
-                    session_id=head.session,
-                    name=profile.name,
-                    appearance=profile.appearance,
-                    state=state,
-                    last_seq=events[-1].seq,
-                    updated_at=last_happened(events),
-                    contract_version=approved,
-                    waiting_count=waiting,
-                    runs_last_hour=runs.runs_last_hour,
-                    queued_runs=runs.queued_runs,
-                    last_run_failed=runs.last_run_failed,
-                    last_approved_at=runs.last_approved_at,
-                    activity=activity(activity_facts(runs, now, paused=state == "paused", waiting=waiting > 0)),
-                    mood=mood_in(self, head.session, now, events=events) if state != "retired" else None,
-                )
-            )
+        summaries = [summary_of(self, head, now) for head in self.repository.heads()]
         return SessionList(
             sessions=sorted(summaries, key=lambda item: (item.updated_at, item.session_id), reverse=True)
         )

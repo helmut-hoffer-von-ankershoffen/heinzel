@@ -10,7 +10,7 @@ import { LINES, type PartProps } from "@/chat/inside/parts";
 import { useReadingPath } from "@/chat/reading/path";
 import { backTo, Reading } from "@/chat/reading/Reading";
 import { NavRow } from "@/components/ui/nav-row";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { reasonOf } from "@/heinzel/press";
 import { SKILLS } from "@/heinzel/skills/words";
 import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";

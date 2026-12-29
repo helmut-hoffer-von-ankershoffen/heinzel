@@ -1,4 +1,4 @@
-"""What is different about a Heinzel, in hz's own lines, and how one looks, in words (ADR 0220).
+"""What is different about a Heinzel, in hz's own lines (ADR 0220); how one looks is `_look_words`.
 
 One line for each thing, for the chat where the person asked: a new Heinzel, a new name, another look, a job that came
 or went. The lines about a changed job and about what one is there for are those of `_said_changes`. They speak German
@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
+    "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._two_places",
@@ -19,24 +20,22 @@ __lazy_modules__ = [
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from typing import TYPE_CHECKING, Final, get_args
+from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._job_unread import unmarked
+from heinzel.modules.heinzel._look_words import look_words
 from heinzel.modules.heinzel._said_changes import SAID, job_line, quoted, role_line, soon, without_repeating
 from heinzel.modules.heinzel._said_language import Called, language_of, times
-from heinzel.modules.heinzel._session_models import HeinzelAppearance
 from heinzel.modules.heinzel._two_places import by_whose_clock, on_the_clock, person_zone
 from heinzel.modules.heinzel._with_sound import rings
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from pydantic import JsonValue
-
-    from heinzel.modules.heinzel._change_models import HeinzelChange
     from heinzel.modules.heinzel._job_journal import StandingJob
+    from heinzel.modules.heinzel._look_words import Dress
     from heinzel.modules.heinzel._personal_profile import PersonalProfile
 
 _ONLY_A_DAY: Final = (
@@ -52,6 +51,7 @@ _GERMAN: Final = {
     "{who} makes a sound with its notifications now.": "{who} macht bei Mitteilungen ab jetzt einen Ton.",
     "{old} is called {who} now.": "{old} heißt jetzt {who}.",
     "{who} looks different now: {look}.": "{who} sieht jetzt anders aus: {look}.",
+    "{who} looks as before again: {look}.": "{who} sieht wieder aus wie vorher: {look}.",
     "{who} goes by these tags now: {tags}.": "{who} hat jetzt diese Stichworte: {tags}.",
     "{who} has no tags now.": "{who} hat jetzt keine Stichworte.",
     "{who} is retired. You can bring it back.": "{who} ist im Ruhestand. Du kannst {who} zurückholen.",
@@ -61,220 +61,15 @@ _GERMAN: Final = {
     "Undone: {what} is gone.": "Rückgängig gemacht: {what} ist weg.",
     "Undone: {what} is there again.": "Rückgängig gemacht: {what} ist wieder da.",
     "Undone: {what} is as it was before.": "Rückgängig gemacht: {what} ist wie vorher.",
+    "Undone: {who} goes by these tags again: {tags}.": "Rückgängig gemacht: {who} hat wieder diese Stichworte: {tags}.",
+    "Undone: {who} has no tags again.": "Rückgängig gemacht: {who} hat wieder keine Stichworte.",
+    "Undone. {talk}": "Rückgängig gemacht. {talk}",
+    "How hard it thinks in the talk: {now}.": "Nachgedacht wird im Gespräch: {now}.",
+    "Its model in the talk: {now}.": "Das Modell im Gespräch: {now}.",
+    "Undone: the tags are as they were before.": "Rückgängig gemacht: Die Stichworte sind wie vorher.",
     "The last change is undone.": "Die letzte Änderung ist rückgängig gemacht.",
 }
 """These lines in German, by the English ones. A Heinzel is never he or she."""
-_LOOKS: Final[dict[str, dict[str | None, tuple[str, str]]]] = {
-    "hat": {
-        None: ("the usual hat", "die übliche Mütze"),
-        "red": ("a red hat", "Mütze in Rot"),
-        "rust": ("a rust-coloured hat", "Mütze in Rostrot"),
-        "ochre": ("an ochre hat", "Mütze in Ocker"),
-        "green": ("a green hat", "Mütze in Grün"),
-        "teal": ("a teal hat", "Mütze in Türkis"),
-        "blue": ("a blue hat", "Mütze in Blau"),
-        "purple": ("a purple hat", "Mütze in Lila"),
-        "slate": ("a grey hat", "Mütze in Grau"),
-    },
-    "shirt": {
-        None: ("the usual shirt", "das übliche Hemd"),
-        "green": ("a green shirt", "Hemd in Grün"),
-        "blue": ("a blue shirt", "Hemd in Blau"),
-        "purple": ("a purple shirt", "Hemd in Lila"),
-        "red-brown": ("a red-brown shirt", "Hemd in Rotbraun"),
-        "ochre": ("an ochre shirt", "Hemd in Ocker"),
-        "teal": ("a teal shirt", "Hemd in Türkis"),
-        "slate": ("a grey shirt", "Hemd in Grau"),
-        "rose": ("a pink shirt", "Hemd in Rosa"),
-    },
-    "beard": {
-        None: ("a beard as its age has it", "Bart nach Alter"),
-        "none": ("no beard", "kein Bart"),
-        "short": ("a short beard", "kurzer Bart"),
-        "medium": ("a medium beard", "mittellanger Bart"),
-        "long": ("a long beard", "langer Bart"),
-    },
-    "age": {
-        "baby": ("a baby, without a hat", "ein Baby, ohne Mütze"),
-        "young": ("young", "jung"),
-        "grown": ("grown up", "erwachsen"),
-        "old": ("old", "alt"),
-    },
-    "build": {
-        "slim": ("slim", "schlank"),
-        "regular": ("neither slim nor round", "weder schlank noch rund"),
-        "round": ("round", "rundlich"),
-    },
-    "hat_kind": {
-        None: ("a pointed hat", "Zipfelmütze"),
-        "pointed": ("a pointed hat", "Zipfelmütze"),
-        "bobble": ("a knitted hat with a bobble", "Bommelmütze"),
-        "cap": ("a peaked cap", "Schirmmütze"),
-        "straw": ("a straw hat", "Strohhut"),
-        "top-hat": ("a top hat", "Zylinder"),
-        "none": ("no hat on", "ohne Hut"),
-    },
-    "hair": {
-        None: ("hair as its age has it", "Haar nach Alter"),
-        "blond": ("blond hair", "blondes Haar"),
-        "ginger": ("red hair", "rotes Haar"),
-        "brown": ("brown hair", "braunes Haar"),
-        "black": ("black hair", "schwarzes Haar"),
-        "grey": ("grey hair", "graues Haar"),
-        "white": ("white hair", "weißes Haar"),
-    },
-    "hair_style": {
-        None: ("short hair", "kurzes Haar"),
-        "short": ("short hair", "kurzes Haar"),
-        "long": ("long hair", "langes Haar"),
-        "curls": ("curls", "Locken"),
-        "braids": ("braids", "Zöpfe"),
-    },
-    "pattern": {
-        None: ("a plain shirt", "Hemd ohne Muster"),
-        "plain": ("a plain shirt", "Hemd ohne Muster"),
-        "stripes": ("a striped shirt", "gestreiftes Hemd"),
-        "dots": ("a dotted shirt", "gepunktetes Hemd"),
-        "checks": ("a checked shirt", "kariertes Hemd"),
-    },
-    "trousers": {
-        None: ("the usual trousers", "die übliche Hose"),
-        "green": ("green trousers", "Hose in Grün"),
-        "blue": ("blue trousers", "Hose in Blau"),
-        "purple": ("purple trousers", "Hose in Lila"),
-        "red-brown": ("red-brown trousers", "Hose in Rotbraun"),
-        "ochre": ("ochre trousers", "Hose in Ocker"),
-        "teal": ("teal trousers", "Hose in Türkis"),
-        "slate": ("grey trousers", "Hose in Grau"),
-        "rose": ("pink trousers", "Hose in Rosa"),
-        "red": ("red trousers", "Hose in Rot"),
-        "brown": ("brown trousers", "Hose in Braun"),
-        "black": ("black trousers", "Hose in Schwarz"),
-    },
-    "boots": {
-        None: ("the usual boots", "die üblichen Stiefel"),
-        "green": ("green boots", "Stiefel in Grün"),
-        "blue": ("blue boots", "Stiefel in Blau"),
-        "purple": ("purple boots", "Stiefel in Lila"),
-        "red-brown": ("red-brown boots", "Stiefel in Rotbraun"),
-        "ochre": ("ochre boots", "Stiefel in Ocker"),
-        "teal": ("teal boots", "Stiefel in Türkis"),
-        "slate": ("grey boots", "Stiefel in Grau"),
-        "rose": ("pink boots", "Stiefel in Rosa"),
-        "red": ("red boots", "Stiefel in Rot"),
-        "brown": ("brown boots", "Stiefel in Braun"),
-        "black": ("black boots", "Stiefel in Schwarz"),
-    },
-}
-"""Every part of a look, in English and in German. A test holds it to what `HeinzelAppearance` knows."""
-_ACCESSORIES: Final[dict[str, tuple[str, str]]] = {
-    "umbrella": ("an umbrella", "Regenschirm"),
-    "sunglasses": ("sunglasses", "Sonnenbrille"),
-    "glasses": ("glasses", "Brille"),
-    "scarf": ("a scarf", "Schal"),
-    "feather": ("a feather", "Feder"),
-}
-NOT_DRAWN: Final = (
-    "That is all there is to choose. `hat` is the hat's colour, on a straw hat its band; a baby has no hat. "
-    "There is no skirt or dress, no jewellery, no flower or bell or other thing on the hat but a feather, no picture "
-    "or writing on a shirt, no pet. If they wish for something that isn't here, take the nearest there is and say in "
-    "one short sentence what you left out."
-)
-"""What nobody can wear yet; the renderer (`web/src/components/heinzel.ts`) has no part for it."""
-
-
-def _choices(name: str) -> "list[JsonValue]":
-    """What `HeinzelAppearance` takes for one part, without the nothing that stands for the usual."""
-    found = list[str]()
-    for each in get_args(HeinzelAppearance.model_fields[name].annotation) or ():
-        kind = getattr(each, "__value__", each)  # `Cloth` has a name of its own, and its colours stand behind that
-        found += [str(one) for one in get_args(kind) or (kind,) if isinstance(one, str)]
-    return [*dict.fromkeys(found)]
-
-
-def look_schema(says: str) -> "dict[str, JsonValue]":
-    """How a tool takes a look: every part that can be drawn."""
-    parts: dict[str, JsonValue] = {name: {"type": "string", "enum": _choices(name)} for name in _LOOKS}
-    parts["accessories"] = {
-        "type": "array",
-        "items": {"type": "string", "enum": [*_ACCESSORIES]},
-        "description": "All it carries; an empty list takes everything off.",
-    }
-    return {
-        "type": "object",
-        "properties": parts,
-        "additionalProperties": False,
-        "description": f"{says} {NOT_DRAWN}",
-    }
-
-
-SEEN: Final = {"hat": "red", "shirt": "green"}
-"""What the usual parts look like where no theme draws them otherwise (`HATS`, `SHIRTS` in `heinzel.ts`)."""
-_USUAL: Final = {"hat_kind": "pointed", "hair_style": "short", "pattern": "plain"}
-"""What a part is where nobody chose; said only when it is another, or was."""
-_BEARDS: Final = {"baby": "none", "young": "none", "grown": "short", "old": "long"}
-"""The beard each age has where nobody chose one (`BY_AGE` in `heinzel.ts`)."""
-_HAIRS: Final = {"baby": "blond", "old": "white"}
-"""The hair of an age that is one of the colours to choose (`HAIRS` there); young and grown have one of their own."""
-
-
-def never_seen(today: HeinzelAppearance, part: str) -> str:
-    """Why nobody can see this part on one that looks like `today`, whatever is wished for it; empty if they can."""
-    if today.age == "baby" and part in {"beard", "hat", "hat_kind"}:
-        return "A baby has no beard and no hat, so none was put on: that takes another age."
-    if part == "hat" and today.hat_kind == "none":
-        return "Without a hat on, a hat's colour can't be seen, so it was left out: that takes a hat_kind with it."
-    return ""
-
-
-def worn_already(today: HeinzelAppearance, part: str, value: "JsonValue") -> bool:
-    """Whether a wished part looks as it does today, in every theme: what nobody chose is drawn in its usual way."""
-    if part == "accessories" and isinstance(value, list):
-        return sorted(map(str, value)) == sorted(today.accessories)
-    of_age = _BEARDS if part == "beard" else _HAIRS if part == "hair" else _USUAL
-    usual = of_age.get(part if of_age is _USUAL else today.age)
-    return usual is not None and value == usual and getattr(today, part) is None
-
-
-def part_words(name: str, value: str, language: str = "") -> str:
-    """One part of a look as `_changes` writes it, in hz's words; empty when hz can't draw that."""
-    at = 1 if language == "German" else 0
-    if name == "accessories":
-        worn = [] if value == "none" else value.split(", ")
-        return (", ".join(_ACCESSORIES[each][at] for each in worn) if {*worn} <= {*_ACCESSORIES} else "") or (
-            "" if worn else ("nothing beside it", "nichts dabei")[at]
-        )
-    key = name.replace(" ", "_")
-    kinds = _LOOKS.get(key, {})
-    chosen = SEEN.get(key) if value == "as in hz" else value
-    return kinds[chosen][at] if chosen in kinds else ""
-
-
-def _parts(look: HeinzelAppearance) -> dict[str, str | None]:
-    return {name: getattr(look, name) or _USUAL.get(name) for name in _LOOKS}
-
-
-def _worth_a_word(name: str, value: str | None) -> bool:
-    """Whether a whole look is told with it: the parts that came later only where somebody chose one."""
-    return value != _USUAL.get(name) if name in _USUAL else value is not None or name in {"hat", "shirt", "beard"}
-
-
-def look_words(look: HeinzelAppearance, language: str = "", *, beside: HeinzelAppearance | None = None) -> str:
-    """How it looks; `beside`: only what is not like this one."""
-    at = 1 if language == "German" else 0
-    was = _parts(beside) if beside is not None else {}
-    said = [
-        _LOOKS[name][value][at] if value in _LOOKS[name] else str(value)
-        for name, value in _parts(look).items()
-        if (_worth_a_word(name, value) if beside is None else value != was[name])
-    ]
-    wears = [*look.accessories]
-    if beside is None or set(wears) != set(beside.accessories):
-        said += [_ACCESSORIES[each][at] if each in _ACCESSORIES else each for each in wears]
-        gone = [each for each in (beside.accessories if beside is not None else []) if each not in wears]
-        without = "ohne" if at else "without"
-        said += [f"{without} {_ACCESSORIES[each][at] if each in _ACCESSORIES else each}" for each in gone]
-    return ", ".join(said)
 
 
 def _say(language: str, line: str, **parts: str) -> str:
@@ -370,12 +165,6 @@ def past(words: str, now: datetime | None = None) -> tuple[datetime, datetime]:
     return start, ends
 
 
-def change_line(change: "HeinzelChange") -> str:
-    """A change of one in one line; of a look, the parts that are different."""
-    look = next((part.now for part in change.parts if part.what == "look"), "")
-    return f"{change.line} ({look})" if look else change.line
-
-
 _UNDONE: Final = {"made": "Undone: {what} is gone.", "removed": "Undone: {what} is there again."}
 
 
@@ -411,10 +200,44 @@ def tags_line(name: str, tags: list[str]) -> str:
     return _say(language, "{who} goes by these tags now: {tags}.", who=who, tags=", ".join(tags))
 
 
-def lines(before: Stand, now: Stand, language: str, *, words: bool = True) -> list[str]:
+def tags_back_line(name: str, tags: str, language: str) -> str:
+    """What one goes by again after an Undo; `name` is empty where the chat may not hear all of that."""
+    if not name:
+        return _say(language, "Undone: the tags are as they were before.")
+    if not tags:
+        return _say(language, "Undone: {who} has no tags again.", who=unmarked(name))
+    return _say(language, "Undone: {who} goes by these tags again: {tags}.", who=unmarked(name), tags=tags)
+
+
+_IN_THE_TALK: Final = {"model": "Its model in the talk: {now}.", "effort": "How hard it thinks in the talk: {now}."}
+_TALK: Final = {
+    "its usual model": "wie sonst",
+    "as usual": "so gründlich wie sonst",
+    "Low": "Niedrig",
+    "Medium": "Mittel",
+    "High": "Hoch",
+    "Extra high": "Sehr hoch",
+    "Max": "Maximal",
+}
+"""What `_talk_model.words_of` says, in German."""
+
+
+def talk_back_line(now: "Mapping[str, str]", language: str) -> str:
+    """On which model and how hard it thinks in the talk again after an Undo, as `_talk_model.words_of` says it."""
+    german = _TALK if language == "German" else {}
+    said = [
+        _say(language, line, now=german.get(now[what], now[what])) for what, line in _IN_THE_TALK.items() if what in now
+    ]
+    return _say(language, "Undone. {talk}", talk=" ".join(said))
+
+
+def lines(  # noqa: PLR0913 - how it stood and stands, and how that is told
+    before: Stand, now: Stand, language: str, *, words: bool = True, dress: "Dress | None" = None, back: bool = False
+) -> list[str]:
     """What is different about one Heinzel; empty when nothing is.
 
-    `words`: also what it is there for and what its jobs say, which `JobTools` tells of the Heinzel itself.
+    `words`: also what it is there for and what its jobs say, which `JobTools` tells of the Heinzel itself. `dress`:
+    what the theme draws otherwise. `back`: it was taken back, so it looks as it did before.
     """
     name = Called(now.profile.name, language)
     who, said = unmarked(name), list[str]()
@@ -428,9 +251,8 @@ def lines(before: Stand, now: Stand, language: str, *, words: bool = True) -> li
         said.append(_say(language, "{old} is called {who} now.", who=who, old=unmarked(before.profile.name)))
     look, was = now.profile.appearance, before.profile.appearance
     if look != was:
-        said.append(
-            _say(language, "{who} looks different now: {look}.", who=who, look=look_words(look, language, beside=was))
-        )
+        line = "{who} looks as before again: {look}." if back else "{who} looks different now: {look}."
+        said.append(_say(language, line, who=who, look=look_words(look, was, language, dress)))
     if words and (role := role_line(name, before.role, now.role)):
         said.append(role)
     for job_id, job in now.jobs.items():
@@ -454,9 +276,3 @@ def once_said(heard: list[str]) -> str:
     """What several steps of one change say to the model, with what they all say said once, at the end."""
     said = " ".join(each.replace(SAID, "").strip() for each in heard)
     return f"{said} {SAID}" if any(SAID in each for each in heard) else said
-
-
-def turned(values: list[str], by: int) -> list[str]:
-    """The same values, begun `by` places further on."""
-    at = by % len(values)
-    return [*values[at:], *values[:at]]

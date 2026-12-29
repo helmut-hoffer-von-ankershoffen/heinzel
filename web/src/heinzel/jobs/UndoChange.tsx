@@ -6,13 +6,22 @@ import { useRef, useState } from "react";
 import { useThere } from "@/api/there";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { type HeinzelChange, useUndoChange } from "./changes";
 import { Part } from "./JobAsk";
-import { reasonOf } from "./JobAsks";
 import { lines, seen } from "./words";
 
-export function UndoChange({ sessionId, change }: { sessionId: string; change: HeinzelChange }) {
+export function UndoChange({
+  sessionId,
+  change,
+  onUndone,
+}: {
+  sessionId: string;
+  change: HeinzelChange;
+  /** Where the keyboard goes, for a place that says itself that it was taken back. */
+  onUndone?: () => void;
+}) {
   const undo = useUndoChange(sessionId);
   const [asking, setAsking] = useState(false);
   const place = useThere(sessionId)?.workspace;
@@ -21,7 +30,7 @@ export function UndoChange({ sessionId, change }: { sessionId: string; change: H
   const press = () =>
     undo.mutate(change, {
       // The button goes away with the change: the keyboard stays where it was.
-      onSuccess: () => requestAnimationFrame(() => done.current?.focus()),
+      onSuccess: onUndone ?? (() => requestAnimationFrame(() => done.current?.focus())),
       onSettled: () => setAsking(false),
     });
   if (change.undone)

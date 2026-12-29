@@ -2,7 +2,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { layOver, takeIn } from "@/api/overlay";
 import type { components } from "@/api/schema";
+import { usePress } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
 export type Topic = components["schemas"]["HeinzelTopic"];
@@ -49,15 +51,42 @@ export function useWrite(topic: string) {
   });
 }
 
+type Topics = components["schemas"]["HeinzelTopics"];
+/** Without `session_id` it is the person who follows. */
+type Following = { session_id?: string; stop?: boolean; at_once?: boolean };
+
+/** Who follows once hz has done this. */
+function followed(one: Topic, { session_id: heinzel, stop = false, at_once }: Following, name: string): Topic {
+  if (!heinzel) return { ...one, you_follow: !stop };
+  const here = (each: Topic["followers"][number]) => each.heinzel === heinzel && !each.workspace;
+  if (stop) return { ...one, followers: one.followers.filter((each) => !here(each)) };
+  const now = one.followers.find(here) ?? { heinzel, name, workspace: "", workspace_name: "", alert: false };
+  const next = at_once === undefined ? now : { ...now, at_once };
+  const known = one.followers.some(here);
+  return {
+    ...one,
+    followers: known ? one.followers.map((each) => (here(each) ? next : each)) : [...one.followers, next],
+  };
+}
+
+/** As hz lists it, however it was typed. */
+const same = (one: string, other: string) => one.toLocaleLowerCase() === other.toLocaleLowerCase();
+
 export function useFollow(topic: string) {
   const client = useQueryClient();
-  return useMutation({
-    /** Without `session_id` it is the person who follows. */
-    mutationFn: (body: { session_id?: string; stop?: boolean; at_once?: boolean }) =>
-      unwrap(api.POST("/heinzel/topic-follow", { body: { topic, stop: false, ...body } })),
-    onSuccess: async (now) => {
-      await client.cancelQueries({ queryKey: keys.heinzel.topics.all, exact: true });
-      client.setQueryData(keys.heinzel.topics.all, now);
+  const all = keys.heinzel.topics.all;
+  return usePress<Topics, Following>(topic, ({ session_id = "you", at_once }) => `${session_id} ${at_once}`, {
+    send: (body) => unwrap(api.POST("/heinzel/topic-follow", { body: { topic, stop: false, ...body } })),
+    shows: (what) => {
+      const list = client.getQueryData<components["schemas"]["SessionList"]>(keys.heinzel.sessions);
+      const name = list?.sessions?.find((one) => one.session_id === what.session_id)?.name ?? "";
+      return layOver<Topics>(client, all, (now) => ({
+        ...now,
+        topics: now.topics.map((one) => (same(one.topic, topic) ? followed(one, what, name) : one)),
+      }));
+    },
+    takes: async (now) => {
+      await takeIn(client, all, now);
       void client.invalidateQueries({ queryKey: keys.heinzel.topics.ofAll });
     },
   });

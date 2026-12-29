@@ -145,7 +145,7 @@ def messages_before(events: list[SessionEvent], accepted: SessionEvent, owner: s
             if any(event.kind == "interactive.started" for event in of_it):
                 msg = "An earlier started turn has an uncertain outcome and must be inspected first"
             else:
-                msg = "An earlier accepted message must finish or be resolved first"
+                msg = "An earlier message has no answer yet. Try it again or leave it, and this one goes on"
             raise HeinzelError(msg)
         ordered.extend((incoming, prior_reply))
     return ordered

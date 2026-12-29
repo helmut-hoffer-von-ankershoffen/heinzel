@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._card_done",
     "heinzel.modules.heinzel._heard_before",
     "heinzel.modules.heinzel._job_day",
     "heinzel.modules.heinzel._job_journal",
@@ -30,6 +31,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_ask",
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._own_reach",
+    "heinzel.modules.heinzel._press_news",
     "heinzel.modules.heinzel._profile_ask",
     "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._session_crud",
@@ -49,6 +51,7 @@ from rich.console import RenderableType
 
 from heinzel import CurrentUser, HeinzelError, Kernel, Module, NothingDue, TextWidget, WidgetViews
 from heinzel.kernel import PRIVATE_WRITE
+from heinzel.modules.heinzel._card_done import cards_done
 from heinzel.modules.heinzel._heard_before import with_what_was_heard
 from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
@@ -85,6 +88,7 @@ from heinzel.modules.heinzel._other_models import MAX_ROLE
 from heinzel.modules.heinzel._outside_ask import answer_outside, open_outside_asks, wanted_by
 from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
 from heinzel.modules.heinzel._own_reach import service_runs
+from heinzel.modules.heinzel._press_news import changed_by_this
 from heinzel.modules.heinzel._profile_ask import answer_profile, open_profile_asks
 from heinzel.modules.heinzel._rule_sides import with_rule_beside, without_rules
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -160,12 +164,15 @@ def _service_runs(kernel: Kernel) -> bool:
 def _skill_of(kernel: Kernel, crud: SessionCrud, session: str, job_id: str, skill: str | None) -> str | None:
     """The skill a saved job goes by, as it is really called; left out, it stays the one the job has.
 
+    So does the one it has already, also when that is in the trash: this press is about something else then.
+
     Raises:
         HeinzelError: If there is no such skill for this Heinzel.
     """
-    if skill is None:
-        there = next((each.job for each in JobJournal(crud).standing(session).jobs if each.job.job_id == job_id), None)
-        return getattr(there, "skill", None)
+    there = next((each.job for each in JobJournal(crud).standing(session).jobs if each.job.job_id == job_id), None)
+    stands = getattr(there, "skill", None)
+    if skill is None or skill == stands:
+        return stands
     return real_name(kernel, session, skill) if skill.strip() else None
 
 
@@ -216,6 +223,8 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
     events = crud.repository.control_read(session).events
     now, new, limit = journal.standing(session), chat.access_problem(), limit_of(crud, session)
     agents = wanted_by(crud.repository.control_read(session).events)
+    # An agent may ask here, too, and must not hear words again that were taken back; and an older class has no place.
+    mine = "done" in HeinzelJobs.model_fields and is_the_owner(kernel.resolve(CurrentUser))
     return HeinzelJobs(
         session_id=session,
         role=now.role,
@@ -235,6 +244,7 @@ def jobs_view(crud: SessionCrud, kernel: Kernel, session: str) -> HeinzelJobs:
         readable=sorted(can := readable(kernel)),
         folders=folders_here(kernel),
         sources=sources(kernel, can | kinds_in(now.access)),
+        **({"done": cards_done(crud, session, events)} if mine else {}),
     )
 
 
@@ -546,14 +556,15 @@ def _register_access(module: Module) -> None:
         """
         _pressed(current)
         done = None
-        beside = (answer_day, answer_talk, answer_own, answer_outside)
-        if not (
-            any(each(service, session_id, ask_id, digest, yes=yes) for each in beside)
-            or answer_skill(kernel, service, session_id, ask_id, digest, yes=yes)
-            or answer_profile(kernel, service, session_id, ask_id, digest, yes=yes)
-        ):
-            how = ask_yourself(service, person, session_id, ask_id, digest) if yes else ""
-            done = JobJournal(service).answer(session_id, ask_id, digest, yes=yes, person=how)
+        with changed_by_this(kernel, service) as news:
+            beside = (answer_day, answer_talk, answer_own, answer_outside)
+            if not (
+                any(each(service, session_id, ask_id, digest, yes=yes) for each in beside)
+                or answer_skill(kernel, service, session_id, ask_id, digest, yes=yes)
+                or answer_profile(kernel, service, session_id, ask_id, digest, yes=yes)
+            ):
+                how = ask_yourself(service, person, session_id, ask_id, digest) if yes else ""
+                done = JobJournal(service).answer(session_id, ask_id, digest, yes=yes, person=how)
         _jobs_changed.tell(kernel.settings.state_dir)  # a yes may also have changed a job's times, or the day's limit
         if done is not None and done.made is not None and done.new is not None:
             for job in done.new.jobs:
@@ -561,6 +572,8 @@ def _register_access(module: Module) -> None:
                     runs.first(done.made, job.job_id)
         stands = jobs_view(service, kernel, session_id).model_dump()
         made, changed = (done.made, done.changed) if done is not None else (None, None)
+        if "news" in Answered.model_fields:  # an older class has no place for it
+            stands["news"] = news(session_id, made, changed.session_id if changed is not None else None)
         return Answered.model_validate(stands | {"created": made, "changed": changed})
 
 

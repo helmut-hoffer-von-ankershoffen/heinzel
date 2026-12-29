@@ -11,6 +11,7 @@ import { useAutoUpdateHeld } from "@/features/runtime/updates/autoUpdateApi";
 import { CHANNEL_KEY } from "@/features/runtime/updates/channel";
 import { TEAM_SHORT_NAME_KEY, useTeamShortName } from "@/features/team/shortName";
 import { t } from "@/i18n";
+import { useFieldText } from "@/lib/useFieldText";
 import { cn } from "@/lib/utils";
 import { PlacesPane } from "@/place/Places";
 import { pendingSettings, usePendingSettings } from "./pendingSettings";
@@ -280,10 +281,11 @@ type TextValueProps = {
 
 /** A value edited in place and saved on Enter or when leaving the field; Escape restores it. */
 function TextValue({ id, value, placeholder, numeric, disabled, className, onCommit }: TextValueProps) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  const { text, type, saved, back } = useFieldText(value);
   const commit = () => {
-    if (text.trim() !== value) onCommit(text.trim());
+    if (text.trim() === value) return;
+    saved();
+    onCommit(text.trim());
   };
   return (
     <input
@@ -292,13 +294,13 @@ function TextValue({ id, value, placeholder, numeric, disabled, className, onCom
       inputMode={numeric ? "decimal" : undefined}
       placeholder={placeholder}
       disabled={disabled}
-      onChange={(event) => setText(event.target.value)}
+      onChange={(event) => type(event.target.value)}
       onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();
         if (event.key === "Escape") {
           event.stopPropagation();
-          setText(value);
+          back();
         }
       }}
       className={cn(

@@ -8,11 +8,13 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import Field, TypeAdapter, ValidationError
 
 from heinzel import HeinzelError
+from heinzel.services.core._heinzel_news import tell
 from heinzel.services.session._session_io import child, directory, read_checkpoint
 from heinzel.spec._model import BaseModel
 
@@ -89,3 +91,4 @@ def keep_headings(crud: "SessionCrud", session: str, titles: Mapping[int, str], 
             writer.replace_checkpoint(
                 _name(sheet), {str(place): its.model_dump(mode="json") for place, its in sorted(kept.items())}
             )
+    tell(Path(crud.repository.search_storage_id), session, "chat")  # it stands in no record

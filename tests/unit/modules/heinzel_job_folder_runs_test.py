@@ -218,7 +218,9 @@ def test_what_a_heinzel_set_itself_to_do_never_runs_in_the_folder(garden):
     garden.garden()
     own = OwnRuns(garden.kernel, garden.crud, garden.chat)
     access = garden.journal.access(garden.session)
-    with own._place(garden.session, None, access, lambda: False, own_process=False) as at:
+    run = SimpleNamespace(run_id="run-1")
+    own._its = {"run-1": None}  # it set itself to this one, and no rule brought it
+    with own._place(garden.session, run, access, lambda: False, own_process=False) as at:
         assert at is None
 
 

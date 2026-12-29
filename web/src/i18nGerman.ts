@@ -49,6 +49,8 @@ export const stepsInGerman: Record<StepsKey, string> = {
   "steps.how.proposed": "Wartet auf dein Ja",
   "steps.how.running": "Läuft noch",
   "steps.how.dropped": "Nicht fertig geworden",
+  "steps.how.unchanged": "Nichts zu ändern",
+  "steps.how.impossible": "Nicht möglich",
   "steps.how.stopped": "Gestoppt",
   "steps.how.stoppedByYou": "Von dir gestoppt",
   "steps.how.oneFailed": "1 von {all} Befehlen hat nicht geklappt",

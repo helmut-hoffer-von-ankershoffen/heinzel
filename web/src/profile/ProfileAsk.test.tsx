@@ -4,8 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { JobAsks } from "@/heinzel/jobs/JobAsks";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, pip } from "@/test/jobs";
+import { ask, cardDone, heinzelJobs, pip } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
+
+const came = cardDone({ about: "profile", says: "your profile, for every Heinzel" });
 
 it("shows the text as it would be beside the one of today, and a yes covers exactly that", async () => {
   const profile = { before: "Short answers.", after: "Long answers.", saw: "v-1" };
@@ -14,7 +16,7 @@ it("shows the text as it would be beside the one of today, and a yes covers exac
   const { calls } = mockApi({
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": () => {
-      now = heinzelJobs();
+      now = heinzelJobs({ done: [came] });
       return now;
     },
   });
@@ -37,7 +39,7 @@ it("says before and after the yes that no Heinzel goes by a profile that is swit
     "/api/heinzel/person-profile": { text: "", on: false },
     "/api/heinzel/jobs": () => now,
     "/api/heinzel/answer-ask": () => {
-      now = heinzelJobs();
+      now = heinzelJobs({ done: [came] });
       return now;
     },
   });

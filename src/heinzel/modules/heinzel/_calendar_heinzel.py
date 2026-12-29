@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from heinzel import CalendarHeinzel, CalendarSpeaker, HeinzelError
 from heinzel.kernel import Kernel
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.services.core._heinzel_news import tell
 from heinzel.spec._model import BaseModel
 
 FILENAME = "calendar-heinzel.json"
@@ -77,6 +78,7 @@ class ChosenCalendarHeinzel(CalendarHeinzel):
         except OSError as exc:
             msg = f"The calendar Heinzel could not be saved: {exc.strerror or type(exc).__name__}."
             raise HeinzelError(msg) from None
+        tell(Path(self._sessions.repository.search_storage_id), session_id or "", "calendar")
         return self.speaker()
 
     def _write(self, session_id: str) -> None:

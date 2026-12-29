@@ -32,6 +32,7 @@ from heinzel.modules.heinzel._job_places import MCP, tool_words
 from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.services.core._computer import computer_name
+from heinzel.services.core._heinzel_news import tell
 from heinzel.services.session._tool_places import GONE, McpPlace, McpPlaces, SignInsNow, Source, State
 from heinzel.spec._model import BaseModel
 
@@ -141,6 +142,11 @@ def _here(kernel: Kernel) -> McpPlaces:
     return kernel.resolve(McpPlaces) if kernel.provides(McpPlaces) else McpPlaces()
 
 
+def _tell(kernel: Kernel) -> None:
+    """Say to every window that the list for all Heinzels is another one; it stands in no journal."""
+    tell(kernel.resolve(CurrentUser).directory.parent, "", "places")
+
+
 def _off(kernel: Kernel, session: str | None) -> frozenset[str]:
     """What is off in this chat alone."""
     return off_here(kernel.resolve(SessionCrud).repository.control_read(session).events) if session else frozenset()
@@ -208,6 +214,7 @@ def _switch(kernel: Kernel, place: str, session: str | None, *, on: bool) -> Non
     """
     if session is None:
         _here(kernel).switch(place, on=on)
+        _tell(kernel)
         return
     if place not in {each.place for each in _here(kernel).places()}:
         raise HeinzelError(GONE)
@@ -250,6 +257,7 @@ def register_place_operations(module: Module) -> None:
             new = _here(kernel).refresh(place)
         except HeinzelError as exc:
             return PlaceRefreshed(**_list(kernel, current), said=f"{exc}.")
+        _tell(kernel)
         said = [_count(len(new.came), "new")] * bool(new.came) + [_count(len(new.went), "gone")] * bool(new.went)
         return PlaceRefreshed(
             **_list(kernel, current),
@@ -292,6 +300,7 @@ def register_place_operations(module: Module) -> None:
         """Put an MCP server on your list by its address."""
         _owner(current)
         _here(kernel).add(address, name)
+        _tell(kernel)
         return ToolPlaces(**_list(kernel, current))
 
     @module.operation(
@@ -301,6 +310,7 @@ def register_place_operations(module: Module) -> None:
         """Take a place off your list and disconnect it; other apps keep theirs."""
         _owner(current)
         _here(kernel).remove(place)
+        _tell(kernel)
         return ToolPlaces(**_list(kernel, current))
 
     @module.operation(
@@ -310,6 +320,7 @@ def register_place_operations(module: Module) -> None:
         """Bring back a place you removed."""
         _owner(current)
         _here(kernel).show(place)
+        _tell(kernel)
         return ToolPlaces(**_list(kernel, current))
 
 
@@ -323,6 +334,7 @@ def _register_steps(module: Module) -> None:
         """Switch on every connector that works in your Claude account; each can be switched off again."""
         _owner(current)
         _here(kernel).use_account()
+        _tell(kernel)
         return ToolPlaces(**_list(kernel, current))
 
     @module.operation(

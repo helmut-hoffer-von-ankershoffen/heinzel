@@ -81,7 +81,7 @@ try:
     with SessionStore(Path(sys.argv[1])).writer('one'):
         raise AssertionError('a second writer acquired the lock')
 except HeinzelError as error:
-    assert 'another writer' in str(error)
+    assert 'busy with another answer' in str(error)
 """
     sessions = SessionStore(root)
     with sessions.writer("one"):

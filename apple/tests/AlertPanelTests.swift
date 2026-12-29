@@ -60,6 +60,7 @@ final class MadeUpHz {
 struct AlertPanelTests {
     @MainActor static func main() async throws {
         await shieldAndAnswers()
+        await dressed()
         await opening()
         await staysAway()
         await openingUnanswered()
@@ -158,6 +159,22 @@ struct AlertPanelTests {
         hz.reachable = false
         await model.open(model.up[0])
         precondition(hz.answers == [["open", "a"]] && hz.opened.isEmpty && model.windowShown && !model.busy)
+    }
+
+    /// Every part somebody chose reaches the drawing, and nothing but the values it knows.
+    @MainActor static func dressed() async {
+        let hz = MadeUpHz()
+        let model = hz.model()
+        var alert = MadeUpHz.alert("a")
+        alert["appearance"] = ["age": "old", "build": "slim", "beard": "long", "hat": "blue", "shirt": "rose",
+                               "hat_kind": "cap", "hair": "grey", "hair_style": "curls", "pattern": "stripes",
+                               "trousers": "<script>", "boots": "red", "accessories": ["glasses", "monocle"]] as [String: Any]
+        hz.up = [alert]
+        await model.refresh()
+        let look = model.up[0].look
+        precondition(look.parts == ["hat_kind": "cap", "hair": "grey", "hair_style": "curls", "pattern": "stripes",
+                                    "boots": "red"], "\(String(describing: look.parts))")
+        precondition(look.accessories == ["glasses"] && look.hat == "blue")
     }
 
     /// The countdown has read nothing, or is off: the setting comes with the alerts.

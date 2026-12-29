@@ -165,6 +165,7 @@ class Tags:
                 if by_hand(opened.head, opened.text):  # it stays the person's text
                     head = replace(head, by=NoteBy(), at=found.at)
                 folder.write(found.path, as_file(found.title, head, opened.text))
+                self._book.tells_of(found.about)
 
     def _save(self, joins: Sequence[TagJoin]) -> None:
         private_write(self._file, _Joins(joins=list(joins[-_KEPT:])).model_dump_json())

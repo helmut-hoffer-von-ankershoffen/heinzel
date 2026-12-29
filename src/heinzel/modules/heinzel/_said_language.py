@@ -1,8 +1,10 @@
 """In which language hz speaks of a Heinzel in its chat: the one its person wrote last (ADR 0198).
 
 hz's own line stands right above an answer, so an English one in a German talk sounds like another speaker. hz knows two
-languages, told apart by their small words. A message such as “6:15” tells none, so the one before it counts, and
-English when none does. The language goes with the Heinzel's name, a text like before for older code in memory.
+languages, told apart by their small words. A message without any, such as “Rasieren!”, tells none for sure: there the
+language of the AI's own answer counts (`_answered_in`), then the words of a wish or a look (`_look_language`), then the
+messages before it, and English when none does. The language goes with the Heinzel's name, a text like before for older
+code in memory.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -10,6 +12,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._look_language",
     "heinzel.modules.heinzel._older_in_memory",
 ]
 
@@ -25,6 +28,7 @@ from pydantic import ValidationError
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._connected_heard import passed_on
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._look_language import language_of_look
 from heinzel.modules.heinzel._older_in_memory import profile_of
 
 if TYPE_CHECKING:
@@ -42,15 +46,33 @@ SMALL: Final = {
     "German": re.compile(
         r"\b(?:der|die|das|den|dem|und|ist|sind|zu|zum|zur|für|mit|wann|wenn|ob|nicht|mein|meine|mir|mich|es|aus|von|"
         r"jeden|jede|auf|ein|eine|einen|im|sag|sage|zeig|schau|gibt|heute|bitte|nur|jetzt|immer|ich|um|"
-        r"höchstens|mach|lieber|doch|statt|mehr|weniger|wieder|abends|morgens|mittags|uhr|tag|du|"
+        r"höchstens|mach|lieber|doch|statt|mehr|weniger|wieder|abends|morgens|mittags|uhr|(?<=\w )tag|du|"
         r"kannst|soll|sollst|pausiere|pausieren)\b"
     ),
 }
 """The small words of the languages hz's own words are tried in."""
+_IN_BOTH: Final = frozenset({"look", "show", "do", "on"})
+"""Those of the English ones that a German wish may hold: “Ändere deinen Look” and “die Show”."""
+_WISHED: Final = {
+    "English": re.compile(
+        r"\b(?:i|you|your|yours|yourself|hello|hi|yes|thanks|put|take|wear|get|give|make|dye|"
+        r"shave|remove|off|a|an|no|in|new|call|name|"
+        r"hats?|cap|shirt|trousers|boots?|beard|hair|scarf|glasses|sunglasses|umbrella|feather|braids|curls|"
+        r"red|green|blue|yellow|purple|pink|brown|black|white|grey|gray|dark|light|old|young|short|long)\b"
+    ),
+    "German": re.compile(
+        r"\b(?:dich|dir|dein|deine|deinen|zieh|setz|färb|rasier|rasiere|nimm|trag|trage|leg|weg|ab|ohne|kein|keine|"
+        r"keinen|neue|neuen|nenn|heiß|hut|mütze|zylinder|hemd|hose|stiefel|schuhe|bart|haar|haare|haaren|locken|"
+        r"zöpfe|schal|brille|sonnenbrille|regenschirm|feder|kleidung|farbe|muster|punkte|streifen|"
+        r"(?:rot|grün|blau|gelb|braun|schwarz|weiß|grau|dunkel|hell|bunt|kurz|jung)(?:e[mnrs]?)?|dunkl\w+|"
+        r"(?:hell|dunkel)(?:rot|grün|blau|gelb|braun|grau)\w*|(?:lang|alt)e[mnrs]?)\b|\b\w*[äöüß]\w*"
+    ),
+}
+"""More of them for a short wish such as “Rasier dich.” or “Hut ab!”, which has none of the small words."""
 NAMELESS: Final = "This Heinzel"
 """What hz calls one whose name can't be read, or may not be heard in its chat."""
 NAMELESS_IN_GERMAN: Final = "Dieser Heinzel"
-_BACK: Final = 5
+_BACK: Final = 40
 """How many messages hz looks back for one that tells its language."""
 _BY_HZ: Final = ("run-", "data-answer-", "search-answer-")
 """How the ids of messages begin that hz writes in the person's place: the line of a run, and what a press said."""
@@ -101,6 +123,7 @@ _GERMAN: Final = {
     ),
     "{who} thinks harder from now on: {effort}.": "{who} denkt ab jetzt gründlicher nach: {effort}.",
     "{who} thinks less from now on: {effort}.": "{who} denkt ab jetzt weniger nach: {effort}.",
+    "How hard {who} thinks from now on: {effort}.": "So gründlich denkt {who} ab jetzt nach: {effort}.",
     "They are paused until tomorrow.": "Bis morgen machen sie Pause.",
     "A sample from {now}:": "Eine Probe von {now}:",
     "A sample from {now}. The real one comes at {at}:": "Eine Probe von {now}. Die echte kommt um {at}:",
@@ -513,9 +536,26 @@ class Called(str):
 
 def named(text: str) -> str:
     """The language of `text` by its English name; empty when its small words don't tell."""
-    small = {name: len(words.findall(text.lower())) for name, words in SMALL.items()}
-    first, second = sorted(small, key=lambda name: small[name], reverse=True)
-    return first if small[first] > small[second] else ""
+    found = {name: words.findall(text.lower()) for name, words in SMALL.items()}
+    if len(found["English"]) == 1 and found["English"][0] in _IN_BOTH and not found["German"]:
+        return ""  # “Neuer Look”: one such word alone may stand in either
+    return _most({name: len(words) for name, words in found.items()})
+
+
+def _most(found: dict[str, int]) -> str:
+    first, second = sorted(found, key=lambda name: found[name], reverse=True)
+    return first if found[first] > found[second] else ""
+
+
+def _wished_in(text: str) -> str:
+    """The language of what a person wrote to a Heinzel, also of a wish of two words."""
+    return named(text) or _guessed(text)
+
+
+def _guessed(text: str) -> str:
+    """The same by words that may also be a name, or stand in both languages."""
+    text = text.lower()
+    return _most({name: len(words.findall(text)) for name, words in _WISHED.items()}) or language_of_look(text)
 
 
 def by_person(event: "SessionEvent") -> bool:
@@ -544,13 +584,21 @@ def called(crud: "SessionCrud", session: str, message: str = "", *, by_name: boo
 
     It never stops a change. `by_name`: the chat may hear the name.
     """
-    name, language = NAMELESS, named(message)
+    # Once the answer is there, it counts before a guess: "Rosa" may be a name, and "Rasieren!" is in no list.
+    name, language = NAMELESS, named(message) or getattr(message, "answered_in", "") or _guessed(message)
     with contextlib.suppress(HeinzelError, OSError, ValidationError):
         name = profile_of(crud, session).name if by_name else NAMELESS
         # A Heinzel its person made in another chat is described in their language, before they said a word here.
         texts = chain(islice(_wrote(crud, session), _BACK), [JobJournal(crud).standing(session).role])
-        language = language or next((found for text in texts if (found := named(text))), "")
+        language = language or next((found for text in texts if (found := _wished_in(text))), "")
     return Called(NAMELESS_IN_GERMAN if name == NAMELESS and language == "German" else name, language)
+
+
+def spoken_as(name: str, message: str) -> Called:
+    """`name` as a line was made with, once the answer to `message` is there. Nothing is read: what counts is said."""
+    language = named(message) or getattr(message, "answered_in", "") or language_of(name)
+    nameless = NAMELESS_IN_GERMAN if language == "German" else NAMELESS
+    return Called(nameless if name in {NAMELESS, NAMELESS_IN_GERMAN} else name, language)
 
 
 def language_of(name: str) -> str:

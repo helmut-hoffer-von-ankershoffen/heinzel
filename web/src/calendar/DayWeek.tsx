@@ -1,5 +1,6 @@
 // The day and the week under the cards (design v3, 3.5 and 7.2): a Today | Week switch, week paging in the app, the
 // day groups with the "now" line, and a link to the calendar's own web page. The rows moved here from CalendarPanel.
+
 import { useQuery } from "@tanstack/react-query";
 import {
   CakeSlice,
@@ -18,6 +19,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { afresh } from "@/api/afresh";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
+import { readInTurn } from "@/api/readTurns";
 import { ReadError, standing } from "@/api/standing";
 import { token } from "@/api/token";
 import { PaneAction } from "@/components/PaneActions";
@@ -86,7 +88,7 @@ export function useWeek(offset: number, enabled = true) {
     queryFn: async ({ signal }): Promise<Week> => {
       const url = new URL("/api/org/calendar", window.location.origin);
       url.searchParams.set("offset", String(offset));
-      const response = await fetch(
+      const response = await readInTurn(
         new Request(url, {
           signal: readDeadline(signal),
           cache: "no-store",

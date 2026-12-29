@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_tools",
     "heinzel.modules.heinzel._place_undo",
+    "heinzel.modules.heinzel._press_news",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._skill_back",
     "heinzel.modules.heinzel._skill_shelf",
@@ -30,9 +31,11 @@ from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew import done_elsewhere
 from heinzel.modules.heinzel._job_operations import HEADS, Identity, owner_only
 from heinzel.modules.heinzel._job_reader import is_the_owner
+from heinzel.modules.heinzel._news_models import HeinzelNews
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._note_tools import or_none
 from heinzel.modules.heinzel._place_undo import remember
+from heinzel.modules.heinzel._press_news import changed_by_this
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._skill_back import SkillButtons
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
@@ -63,8 +66,13 @@ def _skill_buttons(kernel: Kernel, service: SessionCrud, session: str) -> SkillB
     return SkillButtons(service, SkillShelf(kernel), session)
 
 
-def _with_the_others(kernel: Kernel, seen: HeinzelChanges, service: SessionCrud, session: str) -> HeinzelChanges:
-    """Add what its answers did with other Heinzels: their Undo stands below the answer too (ADR 0220)."""
+def _with_the_others(
+    kernel: Kernel, seen: HeinzelChanges, service: SessionCrud, session: str, news: HeinzelNews | None = None
+) -> HeinzelChanges:
+    """Add what its answers did with other Heinzels: their Undo stands below the answer too (ADR 0220).
+
+    `news`: what the press that is answered has changed.
+    """
     if "elsewhere" not in HeinzelChanges.model_fields:  # a class from before an update in place
         return seen
     more: dict[str, object] = {"elsewhere": done_elsewhere(service, session)}
@@ -72,6 +80,8 @@ def _with_the_others(kernel: Kernel, seen: HeinzelChanges, service: SessionCrud,
         # The skills last, and never in the way: where they can't be read, everything else is still told.
         skills = or_none(_skill_buttons(kernel, service, session).seen) or []
         more["offered"] = [*UndoButtons(service, session).seen(), *skills]
+    if "news" in HeinzelChanges.model_fields:
+        more["news"] = news
     return seen.model_copy(update=more)
 
 
@@ -112,10 +122,11 @@ def register_change_operations(module: Module) -> None:
         """Take one change back; the old words, times or look count again at once."""
         owner_only(current)
         remember(kernel)
-        now = Changes(service, session_id).undo(change_id, also or [], newest=newest)
-        brought_back(kernel, service, session_id, pressed=True)
+        with changed_by_this(kernel, service) as news:
+            now = Changes(service, session_id, kernel).undo(change_id, also or [], newest=newest)
+            brought_back(kernel, service, session_id, pressed=True)
         _jobs_changed.tell(kernel.settings.state_dir)
-        return _with_the_others(kernel, now, service, session_id)
+        return _with_the_others(kernel, now, service, session_id, news(session_id))
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render)
     def undo_offered(  # noqa: PLR0913, PLR0917 - the button, as the person saw it
@@ -129,7 +140,11 @@ def register_change_operations(module: Module) -> None:
         """Press the Undo button under an answer; refused when it says something else by now."""
         origin = owner_only(current)
         remember(kernel)
-        if not _skill_buttons(kernel, service, session_id).press(NoteBy(), turn_id, digest):
-            UndoButtons(service, session_id).press(kernel, origin, turn_id, digest)
+        buttons = UndoButtons(service, session_id)
+        about = [each.session_id for each in buttons.seen()]
+        with changed_by_this(kernel, service) as news:
+            if not _skill_buttons(kernel, service, session_id).press(NoteBy(), turn_id, digest):
+                buttons.press(kernel, origin, turn_id, digest)
         _jobs_changed.tell(kernel.settings.state_dir)
-        return _with_the_others(kernel, Changes(service, session_id).seen(), service, session_id)
+        seen = Changes(service, session_id).seen()
+        return _with_the_others(kernel, seen, service, session_id, news(session_id, *about))

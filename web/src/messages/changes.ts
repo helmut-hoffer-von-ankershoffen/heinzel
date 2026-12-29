@@ -13,6 +13,7 @@ export const changes = {
   "changes.part.role": "What it is there for",
   "changes.part.name": "Name",
   "changes.part.look": "Look",
+  "changes.part.tags": "Tags",
   "changes.part.native": "Look on your devices",
   "changes.part.reach": "How near counts as there",
   "changes.part.where": "Where it is",
@@ -51,7 +52,6 @@ export const changes = {
   "changes.then": "Then it is like this:",
   "changes.also.no": "Keep it",
   "role.asks": "{name} wants to change what it is there for",
-  "role.done": "Changed. It counts from now on.",
   "changes.all": "Show all {count}",
   "changes.older": "Older changes are not shown here.",
 } as const;

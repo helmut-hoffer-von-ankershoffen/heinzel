@@ -1,8 +1,11 @@
-"""A message that comes while a run of the Heinzel's own is at work waits for its end, and is answered then (ADR 0157).
+"""A message that comes while a run or another answer is at work waits for its end, and is answered then (ADR 0157).
 
 A run holds the conversation like an answer does: a job at its time, a message from another Heinzel, a check-in. Nobody
 cuts it off for the person, and their message is no mistake: the request for its answer waits here, the page hears what
 for, and the answer begins when the run is over. What was asked for in the meantime is answered in the order it came.
+
+An answer that is at work for another window or device is waited for in the same way: two that send at the same moment
+both get their answer, one after the other, and neither has to press again.
 
 What no request waits for any more, because the page was closed, is taken up at the end of the run (`_taken_up.py`).
 
@@ -16,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_at_rest",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._unanswered",
 ]
 
 import asyncio
@@ -23,7 +27,7 @@ import contextlib
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from heinzel import HeinzelError, SessionEvent
@@ -33,6 +37,7 @@ from heinzel.modules.heinzel._stop_now import asked_for, message_in
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_stop import read_for_attempt
+from heinzel.modules.heinzel._unanswered import never_answered
 
 if TYPE_CHECKING:
     from heinzel.kernel import Emit
@@ -41,6 +46,10 @@ LOOKS: Final = 0.1
 """So many seconds until a message that waits looks again."""
 AT_MOST: Final = 1800.0
 """So many seconds it waits; a run has about half of that."""
+ASKS_WITHIN: Final = timedelta(seconds=5)
+"""So long after a message was sent, or after the answer before it, its window may still be about to ask for its own."""
+LETS_GO: Final = 10.0
+"""So many seconds an answer that has its end may still hold the conversation."""
 _ENDS: Final = frozenset({"message.replied", "interactive.abandoned"})
 
 
@@ -130,15 +139,15 @@ class ItsTurn:
         """`ends` says that this process is about to; `tell` hears of each run it waits for, and None at the end."""
         self._repository, self._session, self._request = repository, session, request
         self._ends, self._tell = ends, tell
-        self._waited, self._told = False, ""
+        self._told = ""
 
     async def answered[T](self, answer: Callable[[], Awaitable[T]]) -> T:
-        """`answer`, as soon as no run is in its way; it is begun again only when a run was faster, so never twice.
+        """`answer`, as soon as nothing is in its way; it is begun again only when another was faster, so never twice.
 
         Raises:
-            HeinzelError: If it can't be answered, hz ends before, or a run is in its way for longer than `AT_MOST`.
+            HeinzelError: If it can't be answered, hz ends before, or something is in its way for longer than `AT_MOST`.
         """
-        until = time.monotonic() + AT_MOST
+        until, free_since = time.monotonic() + AT_MOST, time.monotonic()
         # First of all, before anybody looks for a Stop: one from long ago meant an attempt that never began.
         read_for_attempt(self._repository, self._session, interactive_turn_id(self._request))
         while True:
@@ -147,6 +156,7 @@ class ItsTurn:
                     msg = "hz is about to restart; this message is answered after that"
                     raise HeinzelError(msg)
                 await asyncio.sleep(LOOKS)
+                free_since = time.monotonic()
             if self._told:
                 self._told = ""
                 self._tell(None)
@@ -154,35 +164,48 @@ class ItsTurn:
                 return await answer()
             except HeinzelError as exc:
                 # Another one was a moment faster, and nothing of this answer has begun.
-                again = getattr(exc, "busy", False) and time.monotonic() < until
-                if not again or not await asyncio.to_thread(self._in_the_way):
+                if not getattr(exc, "busy", False):
                     raise
+                still = time.monotonic() < until and await asyncio.to_thread(self._in_the_way)
+                if not still and time.monotonic() - free_since > LETS_GO:
+                    msg = "Another message here is still being answered. Try again in a moment"
+                    raise HeinzelError(msg) from None
+                await asyncio.sleep(LOOKS)
 
     def _in_the_way(self) -> bool:
-        """Whether something that ends by itself comes first: a run, and then what was asked for before this one."""
+        """Whether something that ends by itself comes first: a run, an answer, or what was sent before this one."""
         events = self._repository.control_read(self._session).events
         turn = interactive_turn_id(self._request)
         if any(event.key == turn and event.kind in _ENDS for event in events):
             return False  # it has its end, which only has to be read
         run = run_at_work(self._repository, self._session)
         if run is not None:
-            self._waited = True
             if run.request_id != self._told:
                 self._told = run.request_id
                 self._tell(run)
             return True
-        return self._waited and self._behind_another(events, turn)
+        last = next((event for event in reversed(events) if event.kind == "interactive.started"), None)
+        if last is not None and last.key is not None and not any(e.kind in _ENDS and e.key == last.key for e in events):
+            # An answer: to a message of another window, or to this very one, which another request asked for before.
+            return record_and_running(self._repository, self._session, last.key)[1]
+        return self._behind_another(events)
 
-    def _behind_another(self, events: Sequence[SessionEvent], turn: str) -> bool:
-        """Whether an earlier message is about to be answered, or this very one is by hz itself."""
-        if any(event.kind == "interactive.started" and event.key == turn for event in events):
-            return record_and_running(self._repository, self._session, turn)[1]
+    def _behind_another(self, events: Sequence[SessionEvent]) -> bool:
+        """Whether an earlier message is about to be answered."""
+        ended = {event.key: event.ts for event in events if event.kind in _ENDS}
+        # What was written while an answer came is asked for when that one has its end.
+        free = max(ended.values(), default=None)
         for event in events:
-            if event.kind == "message.accepted" and event.key == f"message-{self._request}":
+            if event.kind != "message.accepted":
+                continue
+            if event.key == f"message-{self._request}":
                 return False
-            if event.kind == "message.accepted" and asked_for(
-                self._session, interactive_turn_id(str(event.data.get("message_id")))
-            ):
+            turn = interactive_turn_id(str(event.data.get("message_id")))
+            if turn in ended or never_answered(event):
+                continue
+            asks_from = event.ts if free is None else max(event.ts, free)
+            sent_now = datetime.now(UTC) - asks_from < ASKS_WITHIN and event.data.get("origin") != "daemon"
+            if sent_now or asked_for(self._session, turn):
                 return True
         return False
 

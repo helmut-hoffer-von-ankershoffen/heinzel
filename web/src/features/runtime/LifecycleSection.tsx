@@ -11,6 +11,7 @@ import { useNavigate } from "react-router";
 import { api, problem } from "@/api/client";
 import type { components } from "@/api/schema";
 import { Button } from "@/components/ui/button";
+import { heinzelChanged, heinzelIs } from "@/heinzel/changed";
 import { DeleteForGood } from "@/heinzel/DeleteForGood";
 import { t } from "@/i18n";
 import { ConfirmDialog } from "../../heinzel/page/ConfirmDialog";
@@ -179,11 +180,8 @@ export function LifecycleSection({ snapshot, part }: { snapshot: Snapshot; part:
   const opener = useRef<HTMLElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const settle = async (next: Snapshot | null) => {
-    if (next) client.setQueryData(["heinzel", "session", sessionId], next);
-    await Promise.all([
-      client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] }),
-      client.invalidateQueries({ queryKey: ["heinzel", "sessions"] }),
-    ]);
+    if (next) heinzelIs(client, next);
+    await heinzelChanged(client, [sessionId]);
     status.current?.focus();
   };
   const run = async (call: () => Promise<Snapshot>, after?: () => void) => {

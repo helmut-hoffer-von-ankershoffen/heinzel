@@ -1,11 +1,14 @@
 // What changed about a Heinzel as the API gives it (`hz heinzel changes`), and the press that takes one change back.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeIn, takeInAll } from "@/api/overlay";
 import type { components } from "@/api/schema";
+import { heinzelChanged } from "@/heinzel/changed";
+import { tookNews } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
-import type { Full } from "./types";
+import type { CardDone, Full, HeinzelJobs } from "./types";
 
 export type HeinzelChanges = Full<components["schemas"]["HeinzelChanges"]>;
 export type HeinzelChange = HeinzelChanges["changes"][number];
@@ -41,6 +44,41 @@ export function useChangesFollow(sessionId: string, newest: string) {
   }, [client, sessionId, newest]);
 }
 
+/** A card's result says it with the press; hz's own words for it come with the next read. */
+const takenBack =
+  ({ session_id: id, changes }: HeinzelChanges) =>
+  (one: CardDone): CardDone => {
+    const now = one.changes.map((each) => changes.find(({ change_id }) => change_id === each.change_id) ?? each);
+    if (one.session_id !== id || now.length === 0) return one;
+    if (!now.every(({ undone }) => undone)) return { ...one, changes: now };
+    const back = changes.filter(({ undoes }) => now.some(({ change_id }) => undoes.includes(change_id)));
+    const says = back.map(({ line }) => `${line.charAt(0).toLowerCase()}${line.slice(1)}`).join("; ");
+    return { ...one, changes: now, stands: "undone", says };
+  };
+
+/** What the button had promised to say after a press. */
+const pressedNow = ({ turn_id, session_id, done }: HeinzelChanges["offered"][number]): CardDone => ({
+  ask_id: `undo ${turn_id}`,
+  kind: "undo",
+  turn_id,
+  at: new Date().toISOString(),
+  yes: true,
+  about: "undo",
+  session_id,
+  name: "",
+  look: null,
+  did: "changed",
+  says: done,
+  stands: "so",
+  changes: [],
+});
+
+/** hz refused an Undo, so the list on the screen is old, whatever news have come: it is there anew before the next one. */
+async function lookAgain(client: QueryClient, sessionId: string) {
+  void heinzelChanged(client, [sessionId]);
+  await client.refetchQueries({ queryKey: keys.heinzel.changes(sessionId), exact: true });
+}
+
 /** Press the button hz put under an answer (ADR 0220): it names what it says, so an old one does nothing. */
 export function useUndoOffered(sessionId: string) {
   const client = useQueryClient();
@@ -49,19 +87,17 @@ export function useUndoOffered(sessionId: string) {
       const body = { session_id: sessionId, turn_id, digest };
       return mine(sessionId, await unwrap(api.POST("/heinzel/undo-offered", { body })));
     },
-    onSuccess: async (now, { session_id }) => {
-      await client.cancelQueries({ queryKey: keys.heinzel.changes(sessionId) });
-      client.setQueryData(keys.heinzel.changes(sessionId), now);
-      for (const one of new Set([sessionId, session_id])) {
-        if (one !== sessionId) void client.invalidateQueries({ queryKey: keys.heinzel.changes(one) });
-        void client.invalidateQueries({ queryKey: keys.heinzel.jobs(one) });
-        void client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(one) });
-        void client.invalidateQueries({ queryKey: keys.heinzel.session(one) });
-      }
-      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
+    onSuccess: async (now, offer) => {
+      void tookNews(client, now.news, [sessionId, offer.session_id], [keys.heinzel.changes(sessionId)]);
+      await takeInAll<HeinzelJobs>(client, keys.heinzel.jobs(sessionId), (jobs) => ({
+        ...jobs,
+        done: [...(jobs.done ?? []), pressedNow(offer)],
+      }));
+      await takeIn(client, keys.heinzel.changes(sessionId), now);
+      void client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
       void client.invalidateQueries({ queryKey: keys.heinzel.skills.all });
     },
-    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) }),
+    onError: () => lookAgain(client, sessionId),
   });
 }
 
@@ -79,16 +115,16 @@ export function useUndoChange(sessionId: string) {
       return mine(sessionId, await unwrap(api.POST("/heinzel/undo-change", { body })));
     },
     onSuccess: async (now) => {
-      // A read that began before the press must not bring back what stood before it.
-      await client.cancelQueries({ queryKey: keys.heinzel.changes(sessionId) });
-      client.setQueryData(keys.heinzel.changes(sessionId), now);
-      void client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
-      void client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(sessionId) });
+      void tookNews(client, now.news, [sessionId], [keys.heinzel.changes(sessionId)]);
+      await takeInAll<HeinzelJobs>(client, keys.heinzel.jobsOfAll, (jobs) => ({
+        ...jobs,
+        done: jobs.done?.map(takenBack(now)) ?? [],
+      }));
+      await takeIn(client, keys.heinzel.changes(sessionId), now);
+      void client.invalidateQueries({ queryKey: keys.heinzel.jobsOfAll });
       void client.invalidateQueries({ queryKey: keys.heinzel.artifacts });
-      void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
-      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
     },
     // Something may have changed since: what stands now is shown before anything is pressed again.
-    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) }),
+    onError: () => lookAgain(client, sessionId),
   });
 }

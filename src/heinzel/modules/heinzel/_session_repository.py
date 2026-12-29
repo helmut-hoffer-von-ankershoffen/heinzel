@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._left_writer",
+    "heinzel.modules.heinzel._news_parts",
 ]
 
 import hashlib
@@ -11,6 +12,7 @@ import stat
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from typing import Literal
 
 from pydantic import JsonValue, TypeAdapter
@@ -27,6 +29,7 @@ from heinzel import (
 )
 from heinzel.kernel import Authentication
 from heinzel.modules.heinzel._left_writer import LeftWriter
+from heinzel.modules.heinzel._news_parts import QUIET_STORES, tell_gone, tell_record
 from heinzel.modules.heinzel._session_models import Digest, RequestId, SessionId
 
 _SESSION = TypeAdapter(SessionId)
@@ -86,12 +89,19 @@ class PersonalSessionRepository:
 
     def _store(self, namespace: str) -> SessionStore:
         root = self.current.directory.parent / "heinzel-sessions" / self.principal_id / namespace
-        return SessionStore(root, clock=self.clock)
+        return self._told(SessionStore(root, clock=self.clock), namespace)
+
+    def _told(self, store: SessionStore, namespace: str) -> SessionStore:
+        """Have every record of this store told to the windows (`_heinzel_news`); what only counts is not."""
+        if namespace not in QUIET_STORES:
+            store.told = partial(tell_record, self.current.directory.parent)
+        return store
 
     def owner_store(self, namespace: str, project: SessionProjector, version: str) -> SessionStore:
         """A store of this owner that belongs to no one Heinzel, with a running projection of its own."""
         root = self._store(namespace).root
-        return SessionStore(root, clock=self.clock, project=project, projection_version=version)
+        store = SessionStore(root, clock=self.clock, project=project, projection_version=version)
+        return self._told(store, namespace)
 
     def _catalog(self) -> SessionRead:
         try:
@@ -211,6 +221,7 @@ class PersonalSessionRepository:
         data: dict[str, JsonValue] = {"session_id": session_id}
         with catalog.writer("creations", wait=True) as writer:
             writer.append(_DELETING, key=f"delete:{session_id}", data=data)
+        tell_gone(self.current.directory.parent, session_id)
 
     def remove_session_store(self, namespace: str, session_id: str) -> None:
         """Remove one per-Heinzel folder of a session marked for deletion; an absent folder is already done.
@@ -236,6 +247,7 @@ class PersonalSessionRepository:
         catalog = self._store("catalog")
         with catalog.writer("creations", wait=True) as writer:
             writer.append(_DELETED, key=f"deleted:{session_id}", data={"session_id": session_id})
+        tell_gone(self.current.directory.parent, session_id)
 
     def reserve(self, request_id: str, payload_hash: str) -> str:
         """Reserve a stable identity before initialization; replay repairs an interrupted creation.

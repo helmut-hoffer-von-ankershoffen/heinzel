@@ -210,7 +210,10 @@ def resolve(
 # Opens a window on the machine hz runs on, for the person who clicked: the CLI and the web app, not agents.
 @module.operation(name="settings", read_only=False, heads={"cli", "web"})
 def open_settings(service: NotifyService) -> Opened:
-    """Open the system's notification settings to allow hz's pop-ups (macOS: System Settings)."""
+    """Open a window on this computer: the system's notification settings, to allow hz's pop-ups there.
+
+    It answers with what it opened, not with any setting. On macOS the window is System Settings.
+    """
     return service.open_settings()
 
 

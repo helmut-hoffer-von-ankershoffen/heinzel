@@ -17,5 +17,4 @@ export const own = {
   "own.ask.when": "What it does, and when",
   "own.ask.tell": "Notification",
   "own.ask.no": "Not now",
-  "own.ask.done": "Done. It counts from now on.",
 } as const;

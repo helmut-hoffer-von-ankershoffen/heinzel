@@ -9,6 +9,7 @@ From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older 
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._answered_in",
     "heinzel.modules.heinzel._artifact_pages",
     "heinzel.modules.heinzel._crew_named",
     "heinzel.modules.heinzel._crew_undo",
@@ -21,6 +22,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_shelf",
     "heinzel.modules.heinzel._thing_models",
+    "heinzel.modules.heinzel._undo_names",
     "heinzel.modules.heinzel._workspace_known",
 ]
 
@@ -34,17 +36,14 @@ from typing import TYPE_CHECKING, Any, Final, override
 from pydantic import JsonValue
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._answered_in import answered
 from heinzel.modules.heinzel._artifact_pages import Word
 from heinzel.modules.heinzel._crew_named import own_job, plain
 from heinzel.modules.heinzel._crew_tools import CrewTools
 from heinzel.modules.heinzel._crew_undo import (
-    _NO_NAME as SAYS_NOTHING,  # pyright: ignore[reportPrivateUsage] - as above
-)
-from heinzel.modules.heinzel._crew_undo import (
     LATELY,
     TAKEN,
     Lasts,
-    _words,  # pyright: ignore[reportPrivateUsage] - one rule for an Undo in words
 )
 from heinzel.modules.heinzel._data_journal import note_stranger
 from heinzel.modules.heinzel._make_tools import its_owners
@@ -61,6 +60,7 @@ from heinzel.modules.heinzel._skill_kit import OPEN, RETIRE, WRITE, SkillKit, Tu
 from heinzel.modules.heinzel._skill_learn import BY_ITSELF, Ideas
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.modules.heinzel._thing_models import switched_on as files_on
+from heinzel.modules.heinzel._undo_names import naming
 from heinzel.modules.heinzel._workspace_known import NOT_TOLD, all_told
 from heinzel.modules.heinzel._workspace_known import TOOL as WORKSPACES
 from heinzel.modules.heinzel._workspace_known import tool as workspace_tool
@@ -90,7 +90,7 @@ _NAME_ONE: Final = frozenset({"heinzel_change", "heinzel_make", "wake_me"})
 
 def names_none(words: str) -> bool:
     """Whether an “undo” names nothing, or only that it is about a skill."""
-    return not _words(words) - SAYS_NOTHING - {"skill", "skills", "den"}
+    return not naming(words) - {"skill", "skills", "den"}
 
 
 def kit_of(kernel: "Kernel", turn: Turn) -> SkillKit:
@@ -311,6 +311,10 @@ class SkillTools(CrewTools):
         return not super()._may_ask() or bool(getattr(self, "_from_elsewhere", None))
 
     @override
+    def _typed_here(self) -> str:
+        return super()._typed_here() if not self._maybe_from_there else ""
+
+    @override
     def _typed(self) -> bool:
         return super()._typed() and not self._elsewhere  # whoever asks for the answer may sit here, its writer does not
 
@@ -420,6 +424,7 @@ class SkillTools(CrewTools):
     @override
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what is different about skills."""
+        self._message = answered(self._message, text)
         said = self._skills.said() if self._skills is not None else []
         return "\n\n".join(filter(None, [*said, super().with_changes(without_repeating(text) if said else text)]))
 

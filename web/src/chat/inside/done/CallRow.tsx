@@ -1,7 +1,7 @@
 // One call of a tool: opened it shows what went in and what came back, for a command what it prints, and for a
 // sub-Heinzel each call it made. It stands in "Look inside" and among the steps of an answer, there in the language of
 // the talk (ADR 0252).
-import { Ban, Check, CircleDashed, CircleStop, Hourglass, Loader2, type LucideIcon, X } from "lucide-react";
+import { Ban, Check, CircleDashed, CircleStop, Equal, Hourglass, Loader2, type LucideIcon, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { SchemaDoneCall, SchemaDoneCallOpened } from "@/api/schema";
 import { useOpened } from "@/chat/steps/opened";
@@ -22,6 +22,8 @@ const SIGNS: Record<SchemaDoneCall["status"], LucideIcon> = {
   failed: X,
   stopped: CircleStop,
   denied: Ban,
+  unchanged: Equal,
+  impossible: X,
   proposed: Hourglass,
   running: Loader2,
   dropped: CircleDashed,

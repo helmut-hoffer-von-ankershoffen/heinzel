@@ -290,3 +290,28 @@ it("leaves what the person opened where it is, says that a card waits below, and
   resized();
   expect(list.scrollTop).toBe(shown(200));
 });
+
+it("brings the card of an answer at once when the message is sent, though it was typed a moment ago", () => {
+  const { list, composer, draw, view } = chat(600);
+  const field = document.createElement("textarea");
+  composer.append(field);
+  field.value = "wear a hat";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  draw(300);
+  view.arrived();
+  expect(list.scrollTop).toBe(600); // still typing
+  field.value = ""; // sent
+  view.offer();
+  expect(list.scrollTop).toBe(shown(300));
+});
+
+it("keeps the buttons in view when a line comes into the card itself, also after a look around", async () => {
+  const { list, size, draw, view } = chat(600);
+  draw(300);
+  view.arrived();
+  list.dispatchEvent(new Event("pointerdown"));
+  await vi.advanceTimersByTimeAsync(1_500);
+  size.cards = [330]; // “This question has changed”
+  resized();
+  expect(list.scrollTop).toBe(shown(330));
+});

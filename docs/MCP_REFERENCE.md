@@ -716,7 +716,7 @@ Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind:
 
 ## `heinzel_profile`
 
-Save this Heinzel's name or look against the exact profile revision you saw.
+Save this Heinzel's name or look over the profile revision you saw, or only the parts you name.
 
 Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null, rewound: RewoundTalk \| null, place: integer \| null}`.
 
@@ -1000,6 +1000,22 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
       ],
       "default": null,
       "description": "The complete personal appearance overrides; null leaves the current look unchanged."
+    },
+    "parts": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Only these are changed, on top of how it stands now, so a newer revision refuses nothing: name, or parts of the look such as hat. Null: all you give, and only over that exact revision.",
+      "title": "Parts"
     }
   },
   "required": [

@@ -5,6 +5,7 @@ import { type KeyboardEvent, useId, useRef } from "react";
 import type { Pays } from "@/chat/inside/money";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented";
+import { Saving } from "@/heinzel/Saving";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { EFFORT_SIGN } from "./effort";
@@ -104,14 +105,12 @@ export function ModelChoice({ of, labelledBy, pays }: Readonly<Props>) {
   const { view, change } = of;
   if (!view) return null;
   const { models, next, usual, chosen } = view;
-  // A press is seen at once; what hz answers takes its place.
-  const asked = change.isPending ? change.variables : null;
   return (
     <>
       <ModelRows
         models={models}
-        model={asked?.model === "" ? usual?.model : (asked?.model ?? next?.model)}
-        thinks={asked?.effort ?? (asked?.model ? null : next?.effort) ?? null}
+        model={next?.model}
+        thinks={next?.effort ?? null}
         labelledBy={labelledBy}
         means={t(pays === "use" ? "model.effort.meansCost" : "model.effort.means")}
         onPick={of.choose}
@@ -121,6 +120,7 @@ export function ModelChoice({ of, labelledBy, pays }: Readonly<Props>) {
           {t("model.during")}
         </p>
       )}
+      <Saving of={change} />
       {change.isError && (
         <p role="alert" className="text-sm">
           {change.error.message}
