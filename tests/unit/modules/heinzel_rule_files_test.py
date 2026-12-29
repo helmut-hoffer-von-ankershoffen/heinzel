@@ -24,6 +24,7 @@ from heinzel.modules.heinzel._data_journal import READ
 from heinzel.modules.heinzel._rule_models import Comparison
 from heinzel.modules.heinzel._rule_sources import Look, found, source_of
 from heinzel.modules.heinzel._thing_journal import ThingJournal
+from heinzel.testing import scaled
 from tests.unit.modules.heinzel_own_schedule_test import berlin
 from tests.unit.modules.heinzel_rule_world import LISBON, PORTO, World
 
@@ -473,7 +474,9 @@ def test_a_disk_that_never_answers_holds_nothing_up(world, monkeypatch):
     world.put("todo.md", _boxes(1))
     goes_on, own, asked = threading.Event(), _rule_files.opened_below, list[int]()
     monkeypatch.setattr(_rule_files, "_WAIT", 0.05)
-    monkeypatch.setattr(_rule_files, "opened_below", lambda *way: asked.append(1) or goes_on.wait(30) or own(*way))
+    monkeypatch.setattr(
+        _rule_files, "opened_below", lambda *way: asked.append(1) or goes_on.wait(scaled(30)) or own(*way)
+    )
     for _ in range(3):
         assert "did not answer" in value(world, OPEN).why
     assert len(asked) == 1  # it is not asked again while it hangs
@@ -601,7 +604,7 @@ def test_a_tool_that_hangs_ends_after_its_time(world, monkeypatch):
 
     goes_on = threading.Event()
     monkeypatch.setattr(_rule_tools, "_ANSWERS_IN", 0.05)
-    monkeypatch.setattr(world, "answer", lambda _read: goes_on.wait(30) and ({}, False))
+    monkeypatch.setattr(world, "answer", lambda _read: goes_on.wait(scaled(30)) and ({}, False))
     of = {"tool": "slow", "way": "a", "stamp": "s"}
     assert "did not answer" in value(world, of).why
     goes_on.set()

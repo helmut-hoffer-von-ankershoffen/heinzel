@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._rule_sources",
     "heinzel.modules.heinzel._rule_tool_words",
+    "heinzel.modules.heinzel._rule_values",
     "heinzel.modules.heinzel._rule_view",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._turn_mark",

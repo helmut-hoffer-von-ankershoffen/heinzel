@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_closed",
     "heinzel.modules.heinzel._rule_formats",
     "heinzel.modules.heinzel._shared_space",
+    "heinzel.modules.heinzel._space_record",
     "heinzel.modules.heinzel._thing_folder",
     "heinzel.modules.heinzel._thing_mark",
     "heinzel.modules.heinzel._two_places",

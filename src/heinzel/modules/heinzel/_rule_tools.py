@@ -12,10 +12,13 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_reading",
     "heinzel.modules.heinzel._direct_tools",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_look_again",
     "heinzel.modules.heinzel._job_place_models",
     "heinzel.modules.heinzel._job_place_tools",
     "heinzel.modules.heinzel._job_unread",
     "heinzel.modules.heinzel._rule_files",
+    "heinzel.modules.heinzel._rule_values",
+    "heinzel.modules.heinzel._rule_words",
     "heinzel.modules.heinzel._two_places",
 ]
 

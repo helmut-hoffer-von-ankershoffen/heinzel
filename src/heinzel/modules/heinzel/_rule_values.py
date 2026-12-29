@@ -9,6 +9,10 @@ repeats what stands in the data, for that may be a stranger's.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._rule_words",
+]
+
 import math
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -23,7 +27,7 @@ from heinzel.modules.heinzel._rule_words import of_others
 SHORT: Final = 200
 """How long a text is that a rule compares."""
 _STEPS: Final = 12
-_WHERES: Final = 6
+_MOST_WHERE: Final = 6
 _NAMED: Final = 12
 _NUMBER: Final = 40
 """How long a cell with a number is at most."""
@@ -88,10 +92,10 @@ def wanted(spec: Mapping[str, Any]) -> tuple[Wanted, dict[str, Any]]:
         where = {}
     if (
         not isinstance(where, dict)
-        or len(cast("dict[str, object]", where)) > _WHERES
+        or len(cast("dict[str, object]", where)) > _MOST_WHERE
         or not all(isinstance(each, str | int | float) for each in cast("dict[str, object]", where).values())
     ):
-        msg = f'where is an object with up to {_WHERES} columns and what each equals: {{"category": "eating out"}}'
+        msg = f'where is an object with up to {_MOST_WHERE} columns and what each equals: {{"category": "eating out"}}'
         raise HeinzelError(msg)
     fits = cast("dict[str, object]", where)
     if any(isinstance(each, str) and each.startswith("$") and each not in _DAYS for each in fits.values()):

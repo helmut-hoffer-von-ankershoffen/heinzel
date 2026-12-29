@@ -8,8 +8,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.spec._telemetry",
-    "psutil",
+    "heinzel.modules.heinzel._rule_files",
+    "heinzel.modules.heinzel._rule_values",
 ]
 
 import contextlib
