@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.kernel.session._chat_services import FoundMcpServers, FoundMcpTool
+from heinzel.kernel.session._chat_services import FoundMcpDiagnostic, FoundMcpServers, FoundMcpTool
 from heinzel.modules.heinzel import _helper_record
 from heinzel.modules.heinzel._crew import Crew, Heard
 from heinzel.modules.heinzel._crew_tools import CrewTools
@@ -362,3 +362,17 @@ def test_a_tool_nobody_has_described_is_found_by_its_place_its_name_and_hzs_own_
     search = ToolIndex([Searchable(f"mcp__Slack__{name}", "Slack", line=line) for name in ("find_user", "read_file")])
     assert search.search(["slack user"])[0] == "mcp__Slack__find_user"
     assert len(search.search(["channels"])) == 2
+
+
+def test_a_look_that_waits_for_a_press_is_no_step_that_was_done(chat, servers):  # noqa: F811
+    """A tool that is loaded itself, not called through the gateway (ADR 0252)."""
+    more = {"running": True, "known_tool_count": 1, "enabled": True, "available": True}
+    known = [FoundMcpDiagnostic(name, "account", **more) for name in servers.names()]
+    servers.diagnostics = lambda: known  # hz knows their tools, so the turn has them itself
+    turn, ended = chat.begin("hello"), []
+    record = lambda _call, name, status, *_: ended.append((name, status))  # noqa: E731
+    tools = {tool.name: tool.function for tool in turn.box.pydantic_tools(pictures=False, record=record)}
+    assert "Dear Pip" in tools["mcp__Mail__find"](q="x")
+    assert tools["mcp__Notes__find"](q="x").startswith("Not run")
+    assert [status for _, status in ended if status != "requested"] == ["completed", "proposed"]
+    assert servers.called == ["account:Mail"]

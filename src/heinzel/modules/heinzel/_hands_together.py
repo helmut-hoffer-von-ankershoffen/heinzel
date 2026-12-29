@@ -144,6 +144,8 @@ class OnTheCard:
     card: str = ""
     """The card that waits now; the next one takes its place."""
     chat: str = ""
+    asked: bool = False
+    """Whether the call at hand went on the card; the record of its step says so (ADR 0252)."""
 
     @property
     def steps(self) -> tuple[HandStep, ...]:

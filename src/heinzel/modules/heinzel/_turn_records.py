@@ -56,6 +56,7 @@ class TurnRecords:
         found = _FOUND.get(name.replace("_", ":", 1), "")
         if found:  # what the call before did is not what this one does, which may do nothing
             setattr(tools, found, [])
+        _on_a_card(tools)  # what the call before did is not what this one does
         try:
             result = tools.dispatch(name, _JSON.validate_python(arguments, strict=True))
         except HeinzelError as exc:
@@ -65,9 +66,9 @@ class TurnRecords:
         done = getattr(tools, "recorded", {}).get(name, name)
         known: list[str] = getattr(tools, found, []) if found else []
         about = _where(tools, name) or subject_of(name, arguments, result, known)
-        self._event(
-            session, turn, call, done, "completed", about, more=getattr(tools, "went", {}) if _runs(name) else {}
-        )
+        more: dict[str, JsonValue] = {"proposed": True} if _on_a_card(tools) else {}
+        more |= getattr(tools, "went", {}) if _runs(name) else {}
+        self._event(session, turn, call, done, "completed", about, more=more)
         return result
 
     def _direct_event(  # noqa: PLR0913, PLR0917 - one record's own fields
@@ -124,6 +125,11 @@ class TurnRecords:
 def _where(tools: "JobTools", name: str) -> str:
     """The site a page was asked for at, also when it was not read."""
     return getattr(tools, "read_where", str)() if name == _PAGE else ""
+
+
+def _on_a_card(tools: "JobTools") -> bool:
+    """Whether the call that has just ended only put something on a card, where it waits for a press."""
+    return getattr(tools, "went_on_card", bool)()
 
 
 def _runs(name: str) -> bool:
