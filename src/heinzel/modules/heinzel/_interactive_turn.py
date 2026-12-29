@@ -77,7 +77,7 @@ from heinzel.modules.heinzel._answer_said import answer_of
 from heinzel.modules.heinzel._artifact_told import pages_here
 from heinzel.modules.heinzel._budget_reservation import initialize_budget
 from heinzel.modules.heinzel._call_groups import group_of
-from heinzel.modules.heinzel._came_through import came_through
+from heinzel.modules.heinzel._came_through import came_through, heard_from_elsewhere, told_from_elsewhere
 from heinzel.modules.heinzel._chat_rules import said_in_a_chat
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
@@ -477,8 +477,11 @@ class InteractiveTurn(TurnRecords):
             tell_of_strangers(things, job_tools, heard_from, repo, turn)
             if passed_on(accepted):
                 heard_from("")
-            if job is None and isinstance(job_tools, FileTools) and came_through(accepted):
-                job_tools.written_elsewhere()
+            if job is None and isinstance(job_tools, FileTools):
+                if came_through(accepted):
+                    job_tools.written_elsewhere()
+                elif told_from_elsewhere(events, earlier, answered(earlier)) or heard_from_elsewhere(events, turn):
+                    job_tools.hears_elsewhere()
 
             deps = TurnDeps(
                 session_id,

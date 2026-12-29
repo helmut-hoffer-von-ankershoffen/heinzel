@@ -15,6 +15,7 @@ __lazy_modules__ = [
 ]
 
 import re
+from collections.abc import Iterable
 from typing import Final
 
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
@@ -121,3 +122,8 @@ def asks_for(message: str, old: HeinzelJob, new: HeinzelJob) -> bool:
     """Whether only clock times differ between two states of a job, and the message names each of them."""
     moved = old.model_copy(update={"when": new.when})  # a task that named the old time names none after it
     return new in (moved, timeless(moved, old.when)) and _times(message, old.when, new.when)
+
+
+def names_times(message: str, times: Iterable[str]) -> bool:
+    """Whether each of these clock times stands in the message as a wish."""
+    return set(times) <= _named(message)

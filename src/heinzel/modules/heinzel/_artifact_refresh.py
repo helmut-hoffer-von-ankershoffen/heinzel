@@ -355,7 +355,7 @@ class Refresher:
                 if isinstance(then, Page) and any(
                     (rule_key(artifact, each), each.do) == (rule_key(artifact, rule), rule.do) for each in then.rules
                 ):
-                    return next(iter(typed_here(self._crud, session, before=event.seq)), "")
+                    return next(iter(typed_here(self._crud, session, before=event.seq, anywhere=True)), "")
         return ""
 
     def _end_those(self, session: str, kept: Kept, wrong: list[Rule], looks: dict[str, Remembered]) -> Page:

@@ -518,6 +518,12 @@ WHOLE = (
         "test_switched_off_there_the_next_request_is_refused_and_an_open_one_no_longer_stands",
     ),
     Shown(
+        _between_chats._may_say,
+        "unit/modules/heinzel_between_chats_test.py::"
+        "test_a_word_about_signing_in_or_another_place_is_none_that_birch_can_say",
+        yes="return True",
+    ),
+    Shown(
         _between_reach.refusal,
         "unit/modules/heinzel_between_chats_test.py::test_nothing_slips_through_beside_an_allowed_name",
         yes="return None",

@@ -14,7 +14,7 @@ import sqlite3
 from collections.abc import Generator, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._between_models import Handed, NoteName, Person, Shares, Stand, Together
@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS chats (connection TEXT NOT NULL PRIMARY KEY, lets INT
 CREATE TABLE IF NOT EXISTS kept (n INTEGER PRIMARY KEY AUTOINCREMENT, connection TEXT NOT NULL, heinzel TEXT NOT NULL,
   request TEXT NOT NULL, body TEXT NOT NULL, at REAL NOT NULL, why TEXT NOT NULL DEFAULT '',
   UNIQUE (connection, request)
+) STRICT;
+CREATE TABLE IF NOT EXISTS facts (connection TEXT NOT NULL PRIMARY KEY, hz TEXT NOT NULL DEFAULT '',
+  said TEXT NOT NULL DEFAULT '', at REAL NOT NULL DEFAULT 0, unheard TEXT NOT NULL DEFAULT ''
 ) STRICT
 """
 """Beside the first tables, also in a file an hz from before made; that one leaves them alone."""
@@ -136,6 +139,19 @@ class Kept:
     """Why it will not go; empty while it waits."""
 
 
+@dataclass(frozen=True, slots=True)
+class KeptFacts:
+    """How another workspace said it is (ADR 0265)."""
+
+    hz: str
+    """The version that runs there; empty when it did not say."""
+    said: str
+    """Its facts as JSON, only what was found to be facts; empty for one that says no more than its version."""
+    at: float
+    unheard: Literal["", "unreadable", "refuses"]
+    """Why it told nothing though it answered last."""
+
+
 def _connection(row: sqlite3.Row) -> Connection:
     values = dict(row)
     people = values["people"]
@@ -184,6 +200,7 @@ class Store:
             with contextlib.closing(sqlite3.connect(self.path, timeout=10, isolation_level=None)) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA synchronous = FULL")
+                db.execute("PRAGMA secure_delete = ON")  # a message that may not go is gone from the file, too
                 db.execute("BEGIN IMMEDIATE")
                 try:
                     self._made(db)
@@ -288,7 +305,7 @@ class Store:
     def forget(self, connection: str) -> None:
         """Drop a connection and all that belongs to it, also what the person handed over to it."""
         with self._open() as db:
-            beside = ("nameless", "erased", "had_notes", "switched_off", "skills_with", "chats", "kept")
+            beside = ("nameless", "erased", "had_notes", "switched_off", "skills_with", "chats", "kept", "facts")
             for table in ("nonce", "handed", "copy", "refused", *beside):
                 db.execute(f"DELETE FROM {table} WHERE connection=?", (connection,))  # noqa: S608 - fixed names
             db.execute("DELETE FROM connection WHERE id=?", (connection,))
@@ -313,10 +330,22 @@ class Store:
     def people(
         self, connection: str, people: Sequence[Person] | None, now: float, nameless: Sequence[str] = ()
     ) -> None:
-        """Keep who lives there; `nameless`: those whose name that workspace does not tell."""
-        said = None if people is None else json.dumps([each.model_dump_json() for each in people])
-        self.change(connection, "joined", people=said, people_at=now)
+        """Keep who lives there; `nameless`: those whose name that workspace does not tell.
+
+        A Heinzel that another workspace has named already stays that one's: an id lives in one place.
+        """
         with self._open() as db:
+            words = "SELECT people FROM connection WHERE id<>? AND state='joined' AND people IS NOT NULL"
+            taken = {
+                Person.model_validate_json(each).id
+                for row in db.execute(words, (connection,))
+                for each in json.loads(row["people"])
+            }
+            said = None if people is None else [each.model_dump_json() for each in people if each.id not in taken]
+            db.execute(
+                "UPDATE connection SET people=?, people_at=? WHERE id=? AND state='joined'",
+                (None if said is None else json.dumps(said), now, connection),
+            )
             db.execute("DELETE FROM nameless WHERE connection=?", (connection,))
             db.executemany("INSERT INTO nameless VALUES (?,?)", [(connection, each) for each in {*nameless}])
 
@@ -452,6 +481,35 @@ class Store:
         """It will never go; its person reads why."""
         with self._open() as db:
             db.execute("UPDATE kept SET why=? WHERE connection=? AND request=?", (why, connection, request))
+
+    # How it is --------------------------------------------------------------------------------------------------------
+
+    def keep_facts(self, connection: str, hz: str, said: str, now: float) -> None:
+        """Keep what a workspace said of itself, in the place of what it said before."""
+        with self._open() as db:
+            db.execute(
+                "INSERT INTO facts (connection, hz, said, at) SELECT id,?,?,? FROM connection WHERE id=? AND"
+                " state='joined' ON CONFLICT DO UPDATE SET hz=excluded.hz, said=excluded.said, at=excluded.at,"
+                " unheard=''",
+                (hz, said, now, connection),
+            )
+
+    def no_facts(self, connection: str, why: Literal["unreadable", "refuses"]) -> None:
+        """It answered and told nothing; what it said before stays, with its time."""
+        with self._open() as db:
+            db.execute(
+                "INSERT INTO facts (connection, unheard) SELECT id,? FROM connection WHERE id=? AND state='joined'"
+                " ON CONFLICT DO UPDATE SET unheard=excluded.unheard",
+                (why, connection),
+            )
+
+    def kept_facts(self, connection: str) -> KeptFacts | None:
+        """What it said of itself last; None when it never did."""
+        if not self.begun:
+            return None
+        with self._open() as db:
+            row = db.execute("SELECT hz, said, at, unheard FROM facts WHERE connection=?", (connection,)).fetchone()
+            return None if row is None else KeptFacts(**dict(row))
 
     # Notes ------------------------------------------------------------------------------------------------------------
 

@@ -31,6 +31,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._task_times",
     "heinzel.modules.heinzel._undo_button",
     "heinzel.modules.heinzel._with_sound",
+    "heinzel.modules.heinzel._workspace_known",
 ]
 
 import contextlib
@@ -101,6 +102,10 @@ from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
 from heinzel.modules.heinzel._undo_button import UndoButtons
 from heinzel.modules.heinzel._with_sound import refuse_unheard
+from heinzel.modules.heinzel._workspace_known import KEY as WORKSPACES_SENSED
+from heinzel.modules.heinzel._workspace_known import TOOL as WORKSPACES
+from heinzel.modules.heinzel._workspace_known import all_told
+from heinzel.modules.heinzel._workspace_known import tool as workspace_tool
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -201,8 +206,8 @@ class CrewTools(NoteTools):
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
         can_move = {MOVE} if move_schemas(self._kernel) else frozenset[str]()
-        own = super().names - _GONE | NEW | can_move | self._job_model.names
-        return own | ({TODO} if self._todo is not None else frozenset[str]())
+        more = {str(each["name"]) for each in self._workspaces()} | can_move | self._job_model.names
+        return super().names - _GONE | NEW | more | ({TODO} if self._todo is not None else frozenset[str]())
 
     @override
     def knows(self, name: str) -> bool:
@@ -224,7 +229,12 @@ class CrewTools(NoteTools):
             *(each for name, each in before.items() if name not in _GONE | NEW),
             *self._job_model.schemas(),
             *([self._todo.schema()] if self._todo is not None else []),
+            *self._workspaces(),
         ]
+
+    def _workspaces(self) -> list[dict[str, JsonValue]]:
+        """The tool that tells of all workspaces: only for the person themselves, and once there are others."""
+        return workspace_tool(self._kernel, hears=self._things.is_theirs)
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
@@ -242,11 +252,16 @@ class CrewTools(NoteTools):
             case "heinzel_make" | "heinzel_propose":
                 one = name == "heinzel_propose"
                 return self._make_all([arguments] if one else _New.model_validate(arguments).heinzels)
-            case _ if name == TODO and self._todo is not None:
-                return self._todo.do(arguments)
             case _:
-                model = self._job_model
-                return model.dispatch(name, arguments) if model.knows(name) else super()._do(name, arguments)
+                return self._do_more(name, arguments)
+
+    def _do_more(self, name: str, arguments: dict[str, JsonValue]) -> str:
+        if name == TODO and self._todo is not None:
+            return self._todo.do(arguments)
+        if name == WORKSPACES and self._workspaces():
+            return json.dumps(all_told(self._kernel), ensure_ascii=False)
+        model = self._job_model
+        return model.dispatch(name, arguments) if model.knows(name) else super()._do(name, arguments)
 
     def _move_one(self, arguments: dict[str, JsonValue]) -> str:
         """Send one to another workspace of the person, at their word."""
@@ -306,8 +321,10 @@ class CrewTools(NoteTools):
         more = cast("dict[str, Any]", json.loads(super()._listed()))
         for known in ("other_heinzels", "you_are_there_for", "jobs", "you_may_use"):
             more.pop(known, None)
-        senses = {"what_you_sense": sensed(self._journal.crud, self._session, one.events)}
-        return json.dumps(heard.said | more | senses, ensure_ascii=False)
+        senses = sensed(self._journal.crud, self._session, one.events)
+        senses.pop(WORKSPACES_SENSED, None)
+        places = {"workspaces": all_told(self._kernel)} if self._things.is_theirs else {}
+        return json.dumps(heard.said | more | {"what_you_sense": senses} | places, ensure_ascii=False)
 
     def _marked(self, heard: Heard) -> str:
         """What was found, for the model; before it is told, the turn is marked with whose words are in it."""

@@ -44,6 +44,7 @@ _READS = frozenset(
         "source:current",
         "tag:list",
         "text.word_count",
+        "workspace:list",
         "transcript:read",
         "transcript:search",
         "transcript:timeline",

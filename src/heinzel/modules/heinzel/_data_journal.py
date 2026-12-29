@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._data_hour",
     "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._rewind",
@@ -26,6 +27,7 @@ from typing import Any, Final, Literal, cast
 from pydantic import JsonValue
 
 from heinzel import HeinzelError, SessionEvent
+from heinzel.modules.heinzel._came_through import is_from_elsewhere
 from heinzel.modules.heinzel._data_hour import begun, clock_words, hours, until
 from heinzel.modules.heinzel._move_marks import MOVED, by_a_move
 from heinzel.modules.heinzel._rewind import said_still
@@ -94,8 +96,10 @@ def turns_that_read(events: Iterable[SessionEvent]) -> frozenset[str]:
 
 
 def turns_that_heard_a_stranger(events: Iterable[SessionEvent]) -> frozenset[str]:
-    """The turns whose answers may repeat what somebody outside wrote."""
-    return frozenset(event.turn for event in events if event.kind == STRANGER and event.turn)
+    """The turns whose answers may repeat what somebody outside wrote; the person at another computer is nobody else."""
+    return frozenset(
+        event.turn for event in events if event.kind == STRANGER and event.turn and not is_from_elsewhere(event)
+    )
 
 
 def note_stranger(repository: SessionRepository, session: str, turn: str, where: str) -> None:

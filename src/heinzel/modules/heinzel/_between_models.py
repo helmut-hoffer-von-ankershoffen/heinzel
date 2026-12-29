@@ -9,6 +9,7 @@ from typing import Annotated, Final, Literal
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionId
+from heinzel.modules.heinzel._workspace_facts import WorkspaceFacts
 from heinzel.spec._model import BaseModel
 
 type Shares = Literal["everything", "handed-over"]
@@ -134,6 +135,9 @@ class Who(Wire):
     before says nothing, so nobody knocks at a door it does not have."""
     behind: Annotated[list[Behind], Field(max_length=MOST_BEHIND)] = Field(default_factory=list[Behind])
     """The other Macs that get the skills, too."""
+    facts: JsonValue = None
+    """How that workspace is (`_workspace_facts.Facts`, ADR 0265). Read apart from the rest: rubbish here costs the
+    facts and never the connection."""
 
 
 class Record(Wire):
@@ -297,6 +301,9 @@ class WorkspaceView(BaseModel):
         description="The chats of that workspace here: `closed` there, `open`, or `shut` by you here."
     )
     kept: int = Field(description="How many messages of yours for its Heinzels wait here.")
+    facts: WorkspaceFacts | None = Field(
+        default=None, description="Its version and how it does, as it said last; null before both sides said yes."
+    )
 
 
 class KeptMessage(BaseModel):
@@ -322,6 +329,7 @@ class Workspaces(BaseModel):
     only_here: bool = Field(description="Whether only an hz on this very computer reaches that address.")
     problem: str = Field(description="Why no connection can be made now; empty when one can.")
     connections: list[WorkspaceView] = Field(description="The connections, the newest first.")
+    facts: WorkspaceFacts | None = Field(default=None, description="The version of this workspace and how it does.")
 
 
 class Invitation(BaseModel):

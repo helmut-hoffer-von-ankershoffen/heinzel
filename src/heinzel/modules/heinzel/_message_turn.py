@@ -237,7 +237,7 @@ def said_to(  # noqa: PLR0913 - all this turn hears
         profile_line(names.kernel),
         f"What hz knows about you: {json.dumps(about_you(crud, journal, session, now), ensure_ascii=False)}",
         mood_told(crud, session),
-        *on_waking(names.kernel, crud, session),
+        *on_waking(names.kernel, crud, session, workspaces=False),
         f"The others you can write to: {and_so_on(names.called()) or 'nobody'}.",
         began,
         *notes,

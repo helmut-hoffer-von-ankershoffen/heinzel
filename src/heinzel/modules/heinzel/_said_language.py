@@ -241,6 +241,7 @@ _STEPS: Final = {
     "Count the words": "Die Wörter zählen",
     "Write down a skill": "Einen Skill aufschreiben",
     "Put a skill away": "Einen Skill weglegen",
+    "Look how your workspaces are": "Nachsehen, wie es deinen Arbeitsbereichen geht",
     "Look through the shared notes": "Die gemeinsamen Notizen durchsehen",
     "Look something up": "Etwas nachschlagen",
     "Look through a folder of notes": "Einen Ordner mit Notizen durchsehen",

@@ -134,6 +134,7 @@ _WORDS: Mapping[str, str] = {
     "tag:list": "Look at the tags",
     "text.word_count": "Count the words",
     "todo": "See to its checklist",
+    "workspace:list": "Look how your workspaces are",
     "wake:me": "See to its own schedule",
     "deeds:list": "Look up what it did",
     "transcript:read": "Read what was said there",

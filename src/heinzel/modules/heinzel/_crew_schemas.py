@@ -40,7 +40,9 @@ CREW_SAYS: Final = (
     "last change here, also when other messages came since: call heinzel_change with undo, or when the last thing was "
     "a skill, skill_write with undo, for without it nothing is "
     "taken back, and never say that it is. Who is there, how they are and what they "
-    "did, also in other workspaces, only heinzel_list and heinzel_read know. For other ongoing work propose its "
+    "did, also in other workspaces, only heinzel_list and heinzel_read know. Of your person's other computers you "
+    "know only those connected in Settings, Workspaces (“Make a code” on one, “I have a code” on the other); of any "
+    "other say that. For other ongoing work propose its "
     "contract with agent:propose if that is listed, before anything that depends on it. "
 )
 """Part of what every turn of a chat hears."""

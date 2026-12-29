@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from heinzel import CallIdentity, CurrentUser
+from heinzel import CallIdentity, CurrentUser, __version__
 from heinzel.kernel import LocalWebRuntime
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
@@ -24,6 +24,7 @@ from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._skill_between import SkillsBetween
 from heinzel.modules.heinzel._this_workspace import name_workspace
+from heinzel.modules.heinzel._workspace_facts import Facts
 from heinzel.spec._between_chats import AUDIENCE
 
 if TYPE_CHECKING:
@@ -150,6 +151,7 @@ class Side:
         self.user = kernel.resolve(CurrentUser)
         self.sessions = kernel.resolve(SessionCrud)
         self.crate, self.crew, self.told = Crate(), Notes(), list[tuple[str, str, str]]()
+        self.own = Facts(runs=__version__)
         self.root = kernel.settings.data_dir / "Heinzel" / "Notes"
         (self.root / name).mkdir(parents=True)
         self.runtime: LocalWebRuntime | None = LocalWebRuntime(8957, frozenset({address}))
@@ -170,6 +172,7 @@ class Side:
             crew=self.crew,
             skills=lambda: SkillsBetween(self.kernel),
             erasing=NotesErasing(self.kernel),
+            own=lambda: self.own,
             carrier=self.cable,
             moves=self.moves,
             tell=lambda *said: self.told.append(said),

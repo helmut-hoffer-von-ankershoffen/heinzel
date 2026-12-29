@@ -12,7 +12,7 @@ from typing import Any, get_args
 import pytest
 from pydantic_ai.models.test import TestModel
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, SessionEvent
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel import _crew
 from heinzel.modules.heinzel._about_itself import about_itself
@@ -76,7 +76,12 @@ class Crew(Two):
             sent = SessionMessage(
                 id="m", seq=1, role="user", origin="web-session", text=message, status="completed", at=datetime.now(UTC)
             )
-            events = helga.crud.repository.control_read(helga.session).events
+            way = {"origin": "web-session" if message.strip() else "mcp", "message_id": "m"}  # "": an agent wrote it
+            wrote = {"seq": 9999, "ts": sent.at, "prev": None, "kind": "message.accepted", "key": "message-m"}
+            events = [
+                *helga.crud.repository.control_read(helga.session).events,
+                SessionEvent.model_validate(wrote | {"data": way}),
+            ]
             things = ThingsAndNotes(helga.crud, helga.session, sent, events, TestModel(), more.get("rights"))
             told = {"turn": f"turn-{self.turn}", "message": message} | more
             tools = CrewTools(things, helga.crud, helga.session, helga.kernel, **told)

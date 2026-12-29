@@ -202,9 +202,10 @@ def _no_machine_profile(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _no_surroundings_of_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     """No Heinzel of a test senses the load, the model, the name or the battery of the machine the tests run on."""
-    from heinzel.modules.heinzel import _senses, _this_mac
+    from heinzel.modules.heinzel import _senses, _this_mac, _workspace_here
 
     monkeypatch.setattr(_senses, "_in_the_background", lambda _read: None)
+    monkeypatch.setattr(_workspace_here, "_in_the_background", lambda _read: None)
     monkeypatch.setattr(_this_mac, "_look", _this_mac._reading.release)  # nor starts a program of macOS to ask
     monkeypatch.setattr(_this_mac, "power", str)
     monkeypatch.setattr(_senses, "_power", str)

@@ -11,10 +11,10 @@ import pytest
 from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._skill_folder import from_place, given
-from heinzel.modules.heinzel._skill_kit import MOST, told
 from heinzel.modules.heinzel._skill_models import SkillUse
 from heinzel.modules.heinzel._skill_shelf import ChangedMeanwhileError, SkillShelf, ThereAlreadyError
 from heinzel.modules.heinzel._skill_text import name_for, taken_apart
+from heinzel.modules.heinzel._skill_told import MOST, told
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 

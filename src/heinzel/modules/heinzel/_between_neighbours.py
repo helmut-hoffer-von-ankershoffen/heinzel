@@ -4,7 +4,7 @@ __lazy_modules__ = ["heinzel.modules.heinzel._move_marks"]
 
 import contextlib
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -58,24 +58,28 @@ class Crew:
         return {each: list(self.follows(each)) for each in heinzels}
 
 
-def living_there(joined: "Iterable[Connection]", sessions: "SessionCrud") -> "Iterator[tuple[Connection, Person]]":
-    """Everybody of the other workspaces, without who came home since that one last said who lives there (ADR 0225).
+def living_there(joined: "Sequence[Connection]", sessions: "SessionCrud") -> "Iterator[tuple[Connection, Person]]":
+    """Who lives in which of these workspaces: nobody of this one, and each only where the oldest connection has it.
 
-    Else the page would ask that one for the chat of a Heinzel that lives here (ADR 0243).
+    Whoever lives here, or did, is nobody else's, whatever another workspace says, also a retired one and one whose
+    records are damaged: else the page would ask there for the chat of a Heinzel that lives here (ADR 0243). Only one
+    that left by a move lives there from then on (ADR 0225).
 
     Yields:
-        The connection, and who lives behind it.
+        A connection and one Heinzel of it, in the order of `joined`, which has the newest first.
     """
-    own = frozenset[str]()
-    with contextlib.suppress(HeinzelError):  # nobody asks: the round of this workspace itself
-        own = frozenset(sessions.repository.reserved_session_ids())
+    homes = {each.id: there.id for there in joined for each in there.people or []}
+    for each in sessions.repository.heads():
+        if each.session in homes and not _moved_away(sessions, each.session):
+            del homes[each.session]
     for there in joined:
-        for each in there.people or []:
-            if each.id in own:
-                with contextlib.suppress(HeinzelError, OSError):  # a damaged record: the other's word stands
-                    if leaves_by(sessions.repository.control_read(each.id).events) is None:
-                        continue
-            yield there, each
+        yield from ((there, each) for each in there.people or [] if homes.get(each.id) == there.id)
+
+
+def _moved_away(sessions: "SessionCrud", heinzel: str) -> bool:
+    with contextlib.suppress(HeinzelError, OSError):
+        return leaves_by(sessions.repository.control_read(heinzel).events) is not None
+    return False  # what hz can't read lives here still
 
 
 def neighbour(there: "Connection", one: Person, page: Page | None, *, believed: bool, chats: bool) -> Neighbour:

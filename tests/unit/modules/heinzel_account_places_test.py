@@ -221,7 +221,7 @@ def test_what_another_heinzel_wrote_after_it_still_waits(chat, servers):  # noqa
     other = another(chat)  # the one that reads it, whose own record says nothing of a connector
     turn = other.begin("hello")
     tools = TalkTools(other.crud, other.session, None, turn=turn.turn, rights=turn.rights)
-    tools._note([SimpleNamespace(chain=SimpleNamespace(outside=False), mark=mark)])
+    tools._note([SimpleNamespace(message_id="m1", chain=SimpleNamespace(outside=False), mark=mark)])
     assert waits_elsewhere(turn)
     note_heard(other.crud.repository, other.session, "unwatched", connector=True)
     assert read_in(other.events, frozenset({"unwatched"})) == (frozenset({""}), False)

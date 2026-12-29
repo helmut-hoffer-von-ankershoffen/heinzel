@@ -8,6 +8,7 @@ From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older 
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._named_wish",
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_said",
     "heinzel.modules.heinzel._skill_text",
@@ -23,6 +24,7 @@ from typing import Annotated, Final, Literal
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError, SkillEntry
+from heinzel.modules.heinzel._named_wish import UNSURE, Meant
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._skill_ask import carry_out
 from heinzel.modules.heinzel._skill_back import Did
@@ -32,6 +34,7 @@ from heinzel.modules.heinzel._skill_reason import NO_REASON, Reason
 from heinzel.modules.heinzel._skill_said import LINES
 from heinzel.modules.heinzel._skill_shelf import Known, Opened, SkillShelf
 from heinzel.modules.heinzel._skill_text import name_for, title_of
+from heinzel.modules.heinzel._skill_told import told
 from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._model import BaseModel
 from heinzel.spec._skill_declarations import MAX_DESCRIPTION, SKILL_FILE, Skills
@@ -39,17 +42,10 @@ from heinzel.spec._skill_declarations import MAX_DESCRIPTION, SKILL_FILE, Skills
 OPEN: Final = "skill_open"
 WRITE: Final = "skill_write"
 RETIRE: Final = "skill_retire"
-MOST: Final = 1_500
-"""The most letters of the list that goes along with a talk."""
 PART: Final = 24_000
 """The most letters of a skill in one answer."""
-_LEAST: Final = 30
 _PIECE: Final = 300
 """The most letters of one piece of what the person said."""
-_TOLD: Final = (
-    "Skills: how things are done for your person, written down step by step. Before you begin with something one of "
-    "them fits, open it with skill_open and go by it. They are:"
-)
 _WANTS: Final[Mapping[SkillNeed, str]] = {
     "commands": "commands",
     "web": "the web",
@@ -76,35 +72,6 @@ def wants(needs: Sequence[SkillNeed]) -> str:
     """What a skill asks for, in words."""
     said = [_WANTS[need] for need in needs]
     return " and ".join(filter(None, [", ".join(said[:-1]), said[-1]])) if said else ""
-
-
-def told(entries: Sequence[tuple[str, str]], most: int = MOST) -> str | None:
-    """The list as every turn hears it: names and what each is for, cut evenly where there are too many."""
-    if not entries:
-        return None
-    room = most - len(_TOLD)
-    bare = [f"\n- {name}" for name, _ in entries]
-    left = room - sum(map(len, bare)) - 2 * len(entries)
-    lengths = sorted(len(about) for _, about in entries)
-    for at, length in enumerate(lengths):  # the short ones stay whole, and the long ones share what they leave
-        share = left // (len(lengths) - at)
-        if length > share:
-            break
-        left -= length
-    else:
-        share = lengths[-1]
-    if share >= _LEAST:
-        return _TOLD + "".join(f"{line}: {_cut(about, share)}" for line, (_, about) in zip(bare, entries, strict=True))
-    said, more = "", len(bare)
-    for line in bare:
-        if len(said) + len(line) > room - 70:
-            break
-        said, more = said + line, more - 1
-    return _TOLD + said + (f"\n{more} more; skill_open without a name lists all of them." if more else "")
-
-
-def _cut(text: str, length: int) -> str:
-    return text if len(text) <= length else f"{text[: length - 1].rstrip()}…"
 
 
 class _Said(BaseModel):
@@ -383,6 +350,23 @@ class SkillKit:
         names = ", ".join(each for each, _ in self.entries()) or "none yet"
         msg = f"There is no skill “{wanted}” for you. There are: {names}"
         raise HeinzelError(msg)
+
+    def meant(self, name: str, new_name: str = "") -> Meant:
+        """What a wish with these names is about.
+
+        Raises:
+            HeinzelError: If one can't be a name.
+        """
+        name, with_hz = name_for(name), {each.name for each in self._with_hz()}
+        made = {each for each, (did, _) in self.did.items() if did == "new"}
+        there = next((each for each in self.shelf.all() if each.name == name and each.state != "retired"), None)
+        if new_name.strip() and name_for(new_name) in with_hz:
+            return UNSURE  # it would take the place of that one
+        if there is not None:
+            return Meant("made" if there.id in made else "there", len(made - {there.id}))
+        # One that this answer has put away was there when it began.
+        gone = {known.name for each, (_, known) in self.did.items() if each not in made}
+        return UNSURE if name in with_hz | gone else Meant("new", len(made))
 
     # The tools --------------------------------------------------------------------------------------------------------
 

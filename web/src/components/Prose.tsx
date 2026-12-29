@@ -7,10 +7,12 @@
 import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink, SquareTerminal, X } from "lucide-react";
 import {
   type ComponentProps,
+  createContext,
   isValidElement,
   memo,
   type ReactNode,
   type RefObject,
+  useContext,
   useLayoutEffect,
   useRef,
   useState,
@@ -173,6 +175,9 @@ function Table({ children }: { children?: ReactNode }) {
   );
 }
 
+/** Whether these words were written on this computer: a command from another one is not offered to this terminal. */
+export const WrittenHere = createContext(true);
+
 /**
  * A fenced code block: monospace, scrolling sideways, with Copy and, for a one-line shell command, a button. A model or
  * somebody outside wrote the text, so only a command known to only read runs at once; any other is put into the
@@ -184,7 +189,8 @@ export function CodeBlock({ code, language, state = "whole" }: { code: string; l
   const box = useRef<HTMLPreElement>(null);
   const { wide } = useWide(box);
   const command = code.trim().replace(/^\$ /, "");
-  const line = SHELLS.has(language) && command !== "" && !command.includes("\n");
+  const here = useContext(WrittenHere);
+  const line = here && SHELLS.has(language) && command !== "" && !command.includes("\n");
   const runnable = line && state === "whole";
   const action = suggestedAction(command);
   const label = action === "put" ? undefined : RUN_LABELS[action];

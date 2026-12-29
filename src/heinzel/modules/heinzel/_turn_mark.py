@@ -34,7 +34,7 @@ _OWN_TOOLS: Final = (
     "job_model job_tell mail_answer mood_set note_delete notification_send playbook_list playbook_preview "
     "playbook_propose role_change skill_retire skill_write schedule_current schedule_propose source-set_current "
     "source-set_propose source_current "
-    "source_propose tag_follow tag_join text.word_count think_change todo wake_me "
+    "source_propose tag_follow tag_join text.word_count think_change todo wake_me workspace_list "
 )
 _SELF_TOOLS: Final = (
     "answer_of answer_talk bundle_look bundle_write calendar_cancel calendar_change calendar_free calendar_put "

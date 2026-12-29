@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._this_mac",
     "heinzel.modules.heinzel._two_places",
+    "heinzel.modules.heinzel._workspace_known",
 ]
 
 import contextlib
@@ -53,6 +54,7 @@ from heinzel.modules.heinzel._mood import Happened, Kind
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._this_mac import all_of_it, look_ahead
 from heinzel.modules.heinzel._two_places import lives_somewhere, person_zone, remember, town_told, workspace_town
+from heinzel.modules.heinzel._workspace_known import KEY, is_its_persons, lines_for, news_of
 from heinzel.services.core._computer import computer_name
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -138,6 +140,15 @@ class Sheet:
     limits: Mapping[str, str] = field(default_factory=dict[str, str])
     """Whose jobs have used most of their day, by its session."""
     net: bool = True
+    workspaces: tuple[str, ...] = ()
+    """A line for each workspace of the person, this one among them; none while it is the only one (ADR 0265)."""
+    read: float = field(default_factory=time.time)
+    """When by the time of day: the clock of `at` stands still while a Mac sleeps."""
+
+    @property
+    def age(self) -> float:
+        """Seconds since it was read, with those the Mac slept."""
+        return max(time.monotonic() - self.at, abs(time.time() - self.read))
 
 
 _kept: dict[tuple[str, str], Sheet] = {}
@@ -163,7 +174,7 @@ def look_around(kernel: "Kernel | None", crud: "SessionCrud") -> None:
         return
     with _lock:
         kept = _kept.get(whose)
-        if whose in _reading or (kept is not None and time.monotonic() - kept.at < FRESH):
+        if whose in _reading or (kept is not None and kept.age < FRESH):
             return
         _reading.add(whose)
 
@@ -187,7 +198,7 @@ def _in_the_background(read: Callable[[], None]) -> None:
 
 def read_sheet(kernel: "Kernel", crud: "SessionCrud") -> Sheet:
     """Everything that takes time, read once. What can't be read is missing, and the rest is there."""
-    sheet: dict[str, Any] = {}
+    sheet: dict[str, Any] = {"read": time.time()}  # before it all: the Mac may fall asleep in between
     for name, read in (
         ("person", lambda: person_of(kernel)),
         ("computer", computer_name),
@@ -197,6 +208,7 @@ def read_sheet(kernel: "Kernel", crud: "SessionCrud") -> Sheet:
         ("worlds", lambda: _worlds(kernel)),
         ("outside", lambda: outside_of(kernel)),
         ("net", net_is_there),
+        ("workspaces", lambda: lines_for(kernel)),
     ):
         try:
             sheet[name] = read()
@@ -367,6 +379,7 @@ def _moving(sheet: Sheet | None, session: str, events: Sequence[SessionEvent], m
             told["heinzels"] = {"others_here": others, **elsewhere}
         told |= {"outside": dict(sheet.outside), "limit": sheet.limits.get(session)}
         told["net"] = None if sheet.net else "away"
+        told[KEY] = list(sheet.workspaces)
     return {what: said for what, said in told.items() if said} | _person(sheet, events, message)
 
 
@@ -382,7 +395,7 @@ def news(told: Mapping[str, Any], known: Mapping[str, Any]) -> dict[str, Any]:
         new["load"] = load
     if (outside := told.get("outside")) and _is_other(outside, known.get("outside", {})):
         new["outside"] = outside
-    return new
+    return new | news_of(told, known)
 
 
 def _is_other(now: Mapping[str, Any], before: Mapping[str, Any]) -> bool:
@@ -399,7 +412,7 @@ def senses_told(
 
     `before`: the lines that still stand in the talk; where hz has shortened it none do, so all of it comes anew. What
     it has used is never in it, for that differs at every question; its own profile has it as it is now. The time is
-    not either: each message says when it was sent.
+    not either: each message says when it was sent. Only the person hears of their other workspaces.
     """
     if (sheet := _sheet(crud)) is None:
         return None  # it is being read; the next answer has it
@@ -410,6 +423,8 @@ def senses_told(
     else:
         told = news(_moving(sheet, session, events, message), known)
     told = _to_stay(told)
+    if not is_its_persons(events, message):
+        told.pop(KEY, None)
     return SENSED + json.dumps(told, ensure_ascii=False) if told else None
 
 
@@ -427,7 +442,7 @@ def matters_now(crud: "SessionCrud", session: str) -> dict[str, Any]:
 def looked_at(crud: "SessionCrud") -> datetime | None:
     """When the sheet was read; None while there is none, or it is too old to count."""
     sheet = _sheet(crud)
-    return None if sheet is None else crud.clock() - timedelta(seconds=time.monotonic() - sheet.at)
+    return None if sheet is None else crud.clock() - timedelta(seconds=sheet.age)
 
 
 def lives_on(crud: "SessionCrud") -> tuple[str, str, str | None]:
@@ -469,12 +484,17 @@ def heard(lines: Sequence[str]) -> dict[str, Any]:
     return known
 
 
-def on_waking(kernel: "Kernel | None", crud: "SessionCrud", session: str) -> list[str]:
-    """All of it for one that wakes by itself, for hours may have passed. Nobody waits here, so it is read anew."""
+def on_waking(kernel: "Kernel | None", crud: "SessionCrud", session: str, *, workspaces: bool = True) -> list[str]:
+    """All of it for one that wakes by itself, for hours may have passed. Nobody waits here, so it is read anew.
+
+    `workspaces`: false for one that a message woke, for its answer goes to somebody else.
+    """
     with contextlib.suppress(HeinzelError, OSError, ValidationError):
         if kernel is not None and _sheet(crud, FRESH) is None:
             _kept[_whose(crud)] = read_sheet(kernel, crud)
         told = _to_stay(sensed(crud, session, crud.repository.control_read(session).events, ""))
+        if not workspaces:
+            told.pop(KEY, None)
         return [SENSED + json.dumps(told, ensure_ascii=False)]
     return []
 
@@ -494,7 +514,7 @@ def worlds_told(crud: "SessionCrud", language: str, before: Sequence[str]) -> li
 
 def _sheet(crud: "SessionCrud", most: float = TOO_OLD) -> Sheet | None:
     kept = _kept.get(_whose(crud))
-    return kept if kept is not None and time.monotonic() - kept.at < most else None
+    return kept if kept is not None and kept.age < most else None
 
 
 def _person(sheet: Sheet | None, events: Sequence[SessionEvent], message: str | None) -> dict[str, Any]:

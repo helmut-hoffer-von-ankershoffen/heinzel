@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._at_work",
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
@@ -45,6 +46,7 @@ from pydantic import JsonValue
 import heinzel  # NothingDue: an older hz that updates itself loads this file, and lacks the name
 from heinzel import HeinzelError, Notifications
 from heinzel.modules.heinzel._at_work import at_work
+from heinzel.modules.heinzel._came_through import ELSEWHERE
 from heinzel.modules.heinzel._data_journal import note_heard, note_stranger
 from heinzel.modules.heinzel._job_left import RunFile, folder_of
 from heinzel.modules.heinzel._job_limit import limit_of, tell_if_held
@@ -56,7 +58,7 @@ from heinzel.modules.heinzel._message_journal import MessageJournal, message_sto
 from heinzel.modules.heinzel._message_models import TOGETHER, WAKINGS, Address, HeinzelMessage, Mark
 from heinzel.modules.heinzel._message_names import and_so_on
 from heinzel.modules.heinzel._message_road import MessageRoad
-from heinzel.modules.heinzel._message_told import before_it, from_a_connector, may_read, row
+from heinzel.modules.heinzel._message_told import before_it, from_a_connector, may_read, row, told_there
 from heinzel.modules.heinzel._message_turn import PACE, REQUESTS, WakeTools, WakeTurn, said_to
 from heinzel.modules.heinzel._said_language import named, say
 from heinzel.modules.heinzel._session_crud import is_retired
@@ -443,6 +445,8 @@ class MessageWakes(JobRuns):
         read = [each for each in news if may_read(each, company)]
         if any(each.chain.outside for each in read):
             note_stranger(repository, session, turn, "heinzel")
+        if told_there(self._crud, journal.facts(), read):
+            note_stranger(repository, session, turn, ELSEWHERE)
         if any(each.mark is not None for each in read):
             note_heard(repository, session, turn, connector=any(from_a_connector(each) for each in read))
 

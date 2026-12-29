@@ -17,7 +17,7 @@ from itertools import takewhile
 from typing import Final
 
 from heinzel import SessionEvent
-from heinzel.modules.heinzel._came_through import came_through
+from heinzel.modules.heinzel._came_through import heard_from_elsewhere, is_from_elsewhere
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._data_journal import READ, STRANGER, place_in
 from heinzel.modules.heinzel._job_models import Heard, HeinzelAsk
@@ -47,16 +47,10 @@ def only_choices(ask: HeinzelAsk) -> bool:
 
 
 def written_elsewhere(events: Iterable[SessionEvent], ask_id: str) -> bool:
-    """Whether the question `ask_id` was asked on a message its person wrote at another computer (ADR 0243)."""
-    came, elsewhere = set[object](), False
-    for event in events:
-        if event.key == ask_id:
-            break
-        if event.kind == "message.accepted" and came_through(event):
-            came.add(event.data.get("message_id"))
-        elif event.kind == "interactive.started":
-            elsewhere = event.data.get("message_id") in came
-    return elsewhere
+    """Whether the question `ask_id` was asked on what its person wrote at another computer, or with it in the talk."""
+    before = list(takewhile(lambda event: event.key != ask_id, events))
+    now = next((event.key for event in reversed(before) if event.kind == "interactive.started"), None)
+    return heard_from_elsewhere(before, now)
 
 
 def _what(event: SessionEvent) -> str | None:
@@ -79,7 +73,7 @@ def heard_before(events: Iterable[SessionEvent], ask_id: str) -> list[Heard] | N
     for event in events:
         if event.key == ask_id:
             break
-        if (what := _what(event)) is not None:
+        if (what := _what(event)) is not None and not is_from_elsewhere(event):
             marks.append((event.kind, what, event.turn))
     else:
         return None  # the question is not in this journal
@@ -102,7 +96,7 @@ def heard_before(events: Iterable[SessionEvent], ask_id: str) -> list[Heard] | N
 def _heard_any(events: Iterable[SessionEvent], ask_id: str) -> bool:
     """Whether anything at all was read before it, also what hz can't name."""
     before = takewhile(lambda event: event.key != ask_id, events)
-    return any(event.kind in {READ, STRANGER} for event in before)
+    return any(event.kind in {READ, STRANGER} and not is_from_elsewhere(event) for event in before)
 
 
 def with_what_was_heard(ask: HeinzelAsk, events: Sequence[SessionEvent]) -> HeinzelAsk:

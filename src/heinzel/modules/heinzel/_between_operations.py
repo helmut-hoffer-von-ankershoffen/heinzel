@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._skill_between",
+    "heinzel.modules.heinzel._workspace_here",
 ]
 
 import contextlib
@@ -55,6 +56,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._shared_space import NOTES, shared_folder
 from heinzel.modules.heinzel._skill_between import SkillsBetween
+from heinzel.modules.heinzel._workspace_here import OwnFacts
 from heinzel.spec._between import WorkspaceDoors
 from heinzel.spec._between_chats import AUDIENCE, WorkspaceChats
 
@@ -155,6 +157,7 @@ def register_between_operations(module: Module) -> None:
             skills=lambda: SkillsBetween(kernel),
             tell=lambda title, text, key: _tell(kernel, title, text, key),
             erasing=NotesErasing(kernel),
+            own=OwnFacts(kernel, sessions, user),
         )
 
     def doors(service: Between) -> WorkspaceDoors:

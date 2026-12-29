@@ -32,14 +32,20 @@ _NEWEST: Final = 2_000
 """How many of their messages count, the newest."""
 
 
-def typed_here(
-    crud: "SessionCrud", session: str, before: int | None = None, most: int = _NEWEST, *, at_home: bool = False
+def typed_here(  # noqa: PLR0913 - how much of it, and what of it counts for whom
+    crud: "SessionCrud",
+    session: str,
+    before: int | None = None,
+    most: int = _NEWEST,
+    *,
+    anywhere: bool = False,
+    at_home: bool = False,
 ) -> list[str]:
     """The person's own messages in this talk, the newest first; those hz no longer keeps are not among them.
 
-    `before`: only what stands in the journal before this place. `most`: no more than so many.
-    `at_home`: for what stays and holds for all: none that was written at another computer of theirs (ADR 0243), and
-    none they went back from (ADR 0242).
+    `before`: only what stands in the journal before this place. `most`: no more than so many. `anywhere`: also what
+    they typed at another computer of theirs (ADR 0243), for what gives nobody anything: when something ends, or what a
+    number was meant for. `at_home`: for what stays and holds for all: none they went back from (ADR 0242).
     """
     from heinzel.modules.heinzel._crew_tools import own_words  # noqa: PLC0415 - it holds the tools of a whole chat
     from heinzel.modules.heinzel._search_journal import BY_PRESS  # noqa: PLC0415 - as above
@@ -48,11 +54,13 @@ def typed_here(
     events = crud.repository.control_read(session).events
     out = gone(events) if at_home else frozenset[int]()
     for event in reversed(events):
-        if at_home and (came_through(event) or event.seq in out):
+        if event.seq in out:
             continue
         if before is not None and event.seq >= before:
             continue
         if event.kind != "message.accepted" or (event.key or "").startswith(BY_PRESS):
+            continue
+        if came_through(event) and not anywhere:
             continue
         with suppress(HeinzelError, OSError, ValidationError):
             if text := own_words(event, read_own(crud, session, event)):
