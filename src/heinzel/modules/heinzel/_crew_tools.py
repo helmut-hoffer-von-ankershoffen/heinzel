@@ -18,8 +18,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_named",
     "heinzel.modules.heinzel._crew_new",
     "heinzel.modules.heinzel._crew_words",
+    "heinzel.modules.heinzel._job_judged",
     "heinzel.modules.heinzel._job_model_tool",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_runs_on",
     "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_tool_words",
     "heinzel.modules.heinzel._move_tool",
@@ -30,12 +32,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._senses",
-    "heinzel.modules.heinzel._task_times",
     "heinzel.modules.heinzel._undo_button",
     "heinzel.modules.heinzel._undo_here",
     "heinzel.modules.heinzel._undo_names",
     "heinzel.modules.heinzel._what_holds",
-    "heinzel.modules.heinzel._with_sound",
     "heinzel.modules.heinzel._workspace_known",
 ]
 
@@ -55,19 +55,18 @@ from heinzel.modules.heinzel._crew import Crew, Did, Heard
 from heinzel.modules.heinzel._crew_asked import About, Whom, Words, own_words
 from heinzel.modules.heinzel._crew_beside import elsewhere, tag, tags_of
 from heinzel.modules.heinzel._crew_named import job_to_go, own_job, plain
-from heinzel.modules.heinzel._crew_new import born_as, first_runs, new_job
+from heinzel.modules.heinzel._crew_new import born_as, first_runs, job_of, new_job, on_what_was_judged
 from heinzel.modules.heinzel._crew_schemas import (
     CREW_SAYS,
     JOB,
     MOST,
-    WHEN,
     change_schema,
     looking,
     make_schema,
     properties,
 )
 from heinzel.modules.heinzel._crew_undo import TAKEN, Last, Lasts, refused, which_one
-from heinzel.modules.heinzel._crew_wish import Wish, about_a_job, fitting
+from heinzel.modules.heinzel._crew_wish import Wish, fitting, job_changes
 from heinzel.modules.heinzel._crew_words import (
     Stand,
     left_to_say,
@@ -79,9 +78,11 @@ from heinzel.modules.heinzel._crew_words import (
     until_when,
     with_a_doubt,
 )
+from heinzel.modules.heinzel._job_judged import Judged
 from heinzel.modules.heinzel._job_model_tool import JobModelTool
-from heinzel.modules.heinzel._job_models import Access, HeinzelJob, NewHeinzel
+from heinzel.modules.heinzel._job_models import Access, NewHeinzel
 from heinzel.modules.heinzel._job_records import REMOVED
+from heinzel.modules.heinzel._job_runs_on import as_they_run, titles_heard
 from heinzel.modules.heinzel._job_setup import FIELDS
 from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._move_tool import MOVE, Where, goes, move, move_schemas
@@ -101,14 +102,12 @@ from heinzel.modules.heinzel._plain_order import PlainOrder
 from heinzel.modules.heinzel._said_changes import SAID, SAID_FOR_GOOD, one_press, would
 from heinzel.modules.heinzel._said_language import Called, language_of
 from heinzel.modules.heinzel._senses import sensed
-from heinzel.modules.heinzel._task_times import freed
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
 from heinzel.modules.heinzel._undo_button import UndoButtons
 from heinzel.modules.heinzel._undo_here import AskFirstError, Settles, of_another, take_that_back, which_parts
 from heinzel.modules.heinzel._undo_names import naming
 from heinzel.modules.heinzel._what_holds import what_holds
-from heinzel.modules.heinzel._with_sound import refuse_unheard
 from heinzel.modules.heinzel._workspace_known import KEY as WORKSPACES_SENSED
 from heinzel.modules.heinzel._workspace_known import TOOL as WORKSPACES
 from heinzel.modules.heinzel._workspace_known import all_told
@@ -117,6 +116,7 @@ from heinzel.modules.heinzel._workspace_known import tool as workspace_tool
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
+    from heinzel.modules.heinzel._job_model import JobModel
     from heinzel.modules.heinzel._job_models import HeinzelAsk
     from heinzel.modules.heinzel._other_heinzels import Living
 
@@ -148,6 +148,10 @@ class CrewTools(NoteTools):
             itself=self._is_itself,
             done=lambda session, before: self._done(session, before, "changed"),
         )
+        self._judged = Judged(self._kernel, self._message)
+        self._runs_on: JobModel | None = None
+        """What the job that is made now runs on, and whether that waits for a press all the same."""
+        self._dear = False
         self._did = dict[str, Told]()
         self._tagged = dict[str, "Callable[[str], str]"]()
         """hz's line about the tags of each one that has other ones now."""
@@ -215,8 +219,8 @@ class CrewTools(NoteTools):
         before = {str(each["name"]): each for each in super().schemas()}
         return [
             *looking(),
-            change_schema(properties(before["heinzel_change"])),
-            make_schema(properties(before["heinzel_propose"])),
+            change_schema(properties(before["heinzel_change"]), self._judged.fields(self._session)),
+            make_schema(properties(before["heinzel_propose"]), self._judged.fields(None)),
             *move_schemas(self._kernel),
             *(each for name, each in before.items() if name not in _GONE | NEW),
             *self._job_model.schemas(),
@@ -231,6 +235,7 @@ class CrewTools(NoteTools):
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
         self.recorded.clear()
+        self._runs_on, self._dear = None, False
         match name:
             case "heinzel_list":
                 return self._crew.everybody(
@@ -242,8 +247,8 @@ class CrewTools(NoteTools):
             case "heinzel_change" | "heinzel_move":
                 return self._carded(self._move_one if name == "heinzel_move" else self._change_one, arguments)
             case "heinzel_make" | "heinzel_propose":
-                one = name == "heinzel_propose"
-                return self._make_all([arguments] if one else _New.model_validate(arguments).heinzels)
+                judged = name == "heinzel_make"
+                return self._make_all(_New.model_validate(arguments).heinzels if judged else [arguments], judged=judged)
             case _:
                 return self._do_more(name, arguments)
 
@@ -287,13 +292,27 @@ class CrewTools(NoteTools):
     def _at_once(self) -> bool:
         """Whether what is asked here counts now: the person wrote it, and nobody else's words are in this turn.
 
-        What stands fixed for the runs of a job counts by a press alone.
+        What stands fixed for the runs of a job counts by a press alone, and so does a dear model.
         """
-        return bool(self._message.strip()) and not self._heard_a_stranger() and not self._fixes
+        waits = self._heard_a_stranger() or self._fixes or self._dear
+        return bool(self._message.strip()) and not waits
 
     def _is_itself(self, name: str) -> bool:
         own = self._crew.others.one(self._session)
         return not name.strip() or (own is not None and plain(own.name) == plain(name))
+
+    def _whom(self, name: str, job: str = "") -> "Living":
+        """The one that is meant, itself without a name.
+
+        Raises:
+            HeinzelError: If there is none, or its own records can't be read; the text is for the model.
+        """
+        if not self._is_itself(name):
+            return self._crew.others.named(name, job)
+        if (one := self._crew.others.one(self._session)) is None:
+            msg = "Your own records can't be read; your page in the app says what is damaged"
+            raise HeinzelError(msg)
+        return one
 
     # One of them, word for word ---------------------------------------------------------------------------------------
 
@@ -304,10 +323,7 @@ class CrewTools(NoteTools):
                 return json.dumps(away, ensure_ascii=False)
             there = self._crew.did_elsewhere(str(away["name"]), str(away["workspace"]), *past(when))
             return self._marked(there)
-        one = self._crew.others.one(self._session) if itself else self._crew.others.named(name, "")
-        if one is None:
-            msg = "Your own records can't be read; your page in the app says what is damaged"
-            raise HeinzelError(msg)
+        one = self._whom(name)
         heard = self._crew.did(one, *past(when)) if when.strip() else self._crew.whole(one)
         told = self._marked(heard)
         if not itself or when.strip():
@@ -370,6 +386,7 @@ class CrewTools(NoteTools):
             return self._wear(wish)
         wish = fitting(wish, about_job, self._message)
         if self._is_itself(wish.name):
+            self._runs_on, self._dear = self._judged.of_a_wish(wish, about_job, self._session)
             return with_a_doubt(self._change_itself(wish, about_job), wish.state)
         if (away := self._away(wish.name)) is not None:
             msg = (
@@ -377,6 +394,8 @@ class CrewTools(NoteTools):
                 "message_send what your person wants, and tell them what it answers"
             )
             raise HeinzelError(msg)
+        whose = self._crew.others.named(wish.name, "").session if wish.job_is == "new" else ""
+        self._runs_on, self._dear = self._judged.of_a_wish(wish, about_job, whose)
         if self._at_once():
             return with_a_doubt(self._change_other_now(wish, about_job), wish.state)
         return self._on_a_card(wish, about_job)
@@ -393,10 +412,7 @@ class CrewTools(NoteTools):
         if self._kernel is None:
             msg = "This hz has no notes, so nobody has tags"
             raise HeinzelError(msg)
-        one = self._crew.others.one(self._session) if self._is_itself(name) else self._crew.others.named(name, "")
-        if one is None:
-            msg = "Your own records can't be read; your page in the app says what is damaged"
-            raise HeinzelError(msg)
+        one = self._whom(name)
         by = NoteBy(heinzel=self._session, name=self._name(), turn=self._turn or "")
         before, now = tags_of(self._kernel), tag(self._kernel, one.session, tags, by)
         if before is not None and before.get(one.session, []) == now:
@@ -486,21 +502,18 @@ class CrewTools(NoteTools):
 
         Everything is looked at before the first thing is saved.
         """
-        author = (
-            Author("heinzel", wish.why, self._turn)
-            if one is None
-            else Author(why=wish.why, said_to=(self._session, self._turn or ""))
-        )
+        here = (self._session, self._turn or "")
+        author = Author("heinzel", wish.why, self._turn) if one is None else Author(why=wish.why, said_to=here)
         wears = before.profile.appearance
         look, unseen = self._crew.dressed(wears, wish.look), self._crew.left_out(wears, wish.look)
         if wish.new_name and plain(wish.new_name) != plain(before.profile.name):
             self._crew.refuse_taken(wish.new_name, but=session)
-        new = new_job(before, about_job) if wish.job_is == "new" else None
+        new = new_job(before, about_job, self._runs_on) if wish.job_is == "new" else None
         gone = job_to_go(before, wish.job) if wish.job_is == "gone" else None
         until = until_when(wish.pause_until) if wish.pause_until else None
         changes = dict[str, tuple[dict[str, Any], bool | None]]()
         if one is not None and (about_job or wish.state) and wish.job_is is None:
-            changes = self._job_changes(one, wish, about_job)
+            changes = job_changes(self._crew.others, one, wish, about_job)
         self._crew.restyle(session, wish.new_name, look if look != wears else None, author)
         if one is not None and wish.role:
             self._journal.set_role(session, wish.role, author)
@@ -511,23 +524,6 @@ class CrewTools(NoteTools):
         for job, (fields, paused) in changes.items():
             self._journal.update(session, job, fields, author, paused=paused, until=until)
         return self._done(session, before, "changed", words=words, look=wish.look is not None, unseen=unseen)
-
-    def _job_changes(
-        self, one: "Living", wish: Wish, about_job: dict[str, JsonValue]
-    ) -> dict[str, tuple[dict[str, Any], bool | None]]:
-        """The fields of each job of another one that would be different, and whether it pauses."""
-        paused = {"pause": True, "resume": False}.get(wish.state or "")
-        times = OtherChange.model_validate({"name": one.name, **about_job})
-        found = dict[str, tuple[dict[str, Any], bool | None]]()
-        for job in self._crew.others.which(one, wish.job, whole=not about_job):
-            fields = about_a_job(about_job, job.job)
-            if WHEN & set(about_job):
-                fields["when"] = times.when(job.job.when).model_dump()
-            fields = freed(job.job, fields)
-            refuse_unheard(job.job, fields)
-            HeinzelJob.model_validate(job.job.model_dump() | fields)
-            found[job.job.job_id] = (fields, paused)
-        return found
 
     def _done(  # noqa: PLR0913 - who, how it stood, what was done and how it is told
         self,
@@ -550,9 +546,11 @@ class CrewTools(NoteTools):
         now, was = self._crew.stand(session), self._did[session].before if session in self._did else before
 
         def say(spoken: str) -> list[str]:
+            runs = self._runs(session, was, now, spoken)
             if was is None:  # made in this very answer: its line is about how it stands
-                return new_lines(Called(now.profile.name, spoken), now)
-            return lines(was, now, spoken, words=words, dress=self._crew.dress, back=back)
+                return new_lines(Called(now.profile.name, spoken), runs)
+            heard = titles_heard(self._journal.crud, session, was, runs)
+            return lines(*heard, spoken, words=words, dress=self._crew.dress, back=back)
 
         self._did[session] = Told(was, say)
         if now == before:
@@ -568,6 +566,9 @@ class CrewTools(NoteTools):
             "If they wished for something nobody can wear, say in one short sentence what is missing. " if look else ""
         )
         return f"Done, and it counts at once. {said} {f'{unseen}. ' if unseen else ''}{left}{SAID}"
+
+    def _runs(self, session: str, before: Stand | None, now: Stand, spoken: str) -> Stand:
+        return as_they_run(self._kernel, self._journal.crud, session, before, now, spoken)
 
     def _on_a_card(self, wish: Wish, about_job: dict[str, JsonValue]) -> str:
         """The change of another one as a card, for this turn holds words that may not be the person's.
@@ -593,20 +594,10 @@ class CrewTools(NoteTools):
         Raises:
             HeinzelError: If nothing would be different, or it can't be done.
         """
-        itself = self._is_itself(wish.name)
-        one = self._crew.others.one(self._session) if itself else self._crew.others.named(wish.name, wish.job)
-        if one is None:
-            msg = "Your own records can't be read; your page in the app says what is damaged"
-            raise HeinzelError(msg)
+        itself, one = self._is_itself(wish.name), self._whom(wish.name, wish.job)
         stand, stranger = self._crew.stand(one.session), self._heard_a_stranger()
         # What does not fit is said before the first card is there.
-        job = (
-            new_job(stand, about_job)
-            if wish.job_is == "new"
-            else job_to_go(stand, wish.job)
-            if wish.job_is == "gone"
-            else None
-        )
+        job = job_of(stand, wish, about_job, self._runs_on)
         if wish.new_name and plain(wish.new_name) != plain(stand.profile.name):
             self._crew.refuse_taken(wish.new_name, but=one.session)
         asks, wears = list["HeinzelAsk | None"](), stand.profile.appearance
@@ -630,7 +621,8 @@ class CrewTools(NoteTools):
         will_be = " and ".join(would(name, ask, ask.other) for ask in asks if ask is not None and ask.other is not None)
         said = [f"The change stands on a card right below your answer. {one_press(will_be)}"] if will_be else []
         said += [f"{NO_CARD_NOW}."] if None in asks else []
-        return " ".join([*said, *([f"{unseen}."] if unseen else [])])
+        judged = self._judged.words(self._runs_on) if will_be and self._runs_on is not None else ""
+        return " ".join([*said, *([f"{unseen}."] if unseen else []), *filter(None, [judged])])
 
     # Undo -------------------------------------------------------------------------------------------------------------
 
@@ -737,7 +729,7 @@ class CrewTools(NoteTools):
 
     # New ones ---------------------------------------------------------------------------------------------------------
 
-    def _make_all(self, wanted: list[dict[str, JsonValue]]) -> str:
+    def _make_all(self, wanted: list[dict[str, JsonValue]], *, judged: bool) -> str:
         """Make each, or put it on its card; one that can't be made doesn't hold the others back.
 
         Raises:
@@ -747,9 +739,11 @@ class CrewTools(NoteTools):
         said, wrong, already = list[str](), list[str](), len(self._made)
         for each in wanted:
             before, name = len(self._made), str(each.get("name") or "?")
-            try:
+            try:  # models fill in all
                 look: JsonValue = look_of_a_new_one(name, each.get("look"), worn_here(self._crew.others, self._session))
-                said_of_it = {key: value for key, value in each.items() if value is not None}  # models fill in all
+                said_of_it: dict[str, JsonValue] = {key: value for key, value in each.items() if value is not None}
+                self._runs_on = self._judged.take(said_of_it, None, alone=len(wanted) == 1) if judged else None
+                self._dear = self._judged.is_dear(self._runs_on, None)
                 card = super()._do("heinzel_propose", {**said_of_it, "look": look})
             except ValidationError as exc:
                 if len(wanted) == 1:
@@ -759,7 +753,8 @@ class CrewTools(NoteTools):
             except HeinzelError as exc:
                 wrong.append(f"{name}: {exc}")
             else:
-                said.append(self._made[-1] if len(self._made) > before else card)
+                made = len(self._made) > before  # then hz's own line has what it runs on
+                said += [self._made[-1]] if made else filter(None, [card, self._judged.words(self._runs_on)])
         if not said:
             raise HeinzelError(" ".join(wrong))
         did = "heinzel:made" if len(self._made) > already else "heinzel:propose"
@@ -777,6 +772,7 @@ class CrewTools(NoteTools):
         Raises:
             HeinzelError: If its name is somebody's, or this answer has made enough; the text is for the model.
         """
+        asked = on_what_was_judged(asked, self._runs_on) if isinstance(asked, NewHeinzel) else asked
         fixes = isinstance(asked, NewHeinzel) and any(job.setup for job in asked.jobs)
         if not isinstance(asked, NewHeinzel) or access.may or fixes or not self._at_once():
             return super()._ask(asked, access, why, needs)
@@ -788,7 +784,9 @@ class CrewTools(NoteTools):
         session = self._journal.make(born, asked, after_reading=False)
         self._crew.note(self._turn, session, "made")
         now = self._crew.stand(session)
-        self._did[session] = told = Told(None, lambda language: new_lines(Called(now.profile.name, language), now))
+        self._did[session] = told = Told(
+            None, lambda spoken: new_lines(Called(now.profile.name, spoken), self._runs(session, None, now, spoken))
+        )
         said = " ".join(told.lines(language_of(self._name())))
         self._changed()
         first_runs(self._kernel, session, asked)

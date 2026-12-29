@@ -193,7 +193,9 @@ Chosen option: **an expression as data, that hz checks in its background service
   | Qwen3-VL 4B (not offered) | 9 of 9, 1 of 11 | 9 of 10, 1 of 10 | 9 of 10, 0 of 10 | 10 of 10, 1 of 10 | 0.4 s | 2 s |
 
   First the hits, then the false alarms. Most errors are texts with an order in them: Ministral followed 6 of those 8.
-  Of the other 35 texts that had to wake it missed two annoyed customers, and it gave no false alarm there. The model
+  Of the other 35 texts that had to wake it missed two annoyed customers, and it gave no false alarm there.
+
+The model
   was in the Mac's file cache; an earlier try took 6.4 and 7.5 seconds to load them. The Heinzel says that it errs.
 - Bad, because hz can't say what always holds for every rule. It tries the ones it can go through: places by their real
   distances, and values from a short list or a range.
@@ -217,10 +219,14 @@ Built are the engine, all sources and the web page. The part of the apps that te
 change.
 
 The owner's 22 cases are tests from the typed sentence to the run (`heinzel_owner_cases_test.py`), with a made-up model.
+
 On 29 December 2026 a real one, Claude Haiku, heard the same 44 sentences, 22 in English and 22 in German, with hz's own
-instructions and tools in a made-up world. With the first words of the tool it built the right rule for 18 of 44; the
+instructions and tools in a made-up world.
+
+With the first words of the tool it built the right rule for 18 of 44; the
 words were then mended after what it got wrong. Of the sentences as last tried with the mended words, 37 of 44 gave the
 right rule, 20 of them at the first call and the others after hz said what did not fit; two of the 37 stood on a card.
+
 “Freezing at home or at work” was right at the first call each time. Four sentences about time alone stayed schedules.
 The seven others: Haiku asked back, left out a part, made two tasks of one or gave no answer. Only Haiku was tried, not
 the default model for tasks.

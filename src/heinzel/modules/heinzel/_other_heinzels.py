@@ -28,7 +28,7 @@ import contextlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import JsonValue, ValidationError
 
@@ -51,6 +51,9 @@ from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
 from heinzel.modules.heinzel._task_times import freed
 from heinzel.modules.heinzel._with_sound import refuse_unheard
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._job_model import JobModel
 
 _TOO_LONG: Final = "too long to stand here: its words can be changed in its own chat"
 _PAUSED: Final[dict[NewState | None, bool]] = {"pause": True, "resume": False}
@@ -299,6 +302,15 @@ class Others:
             return profile_of(self._crud, session).appearance
         return None
 
+    def _for_this_ai(self, session: str, chosen: "JobModel | None") -> None:
+        """Refuse a choice that was made for another AI; an older hz in memory can't tell.
+
+        Raises:
+            HeinzelError: If the Heinzel has another AI than the one it was chosen for.
+        """
+        if (fits := getattr(self._crud, "for_this_ai", None)) is not None:
+            fits(session, chosen)
+
     def as_it_stands(self, ask: HeinzelAsk) -> dict[str, Any]:
         """What the card shows beside the question: the other Heinzel today, and the change as it would be made now."""
         other = ask.other
@@ -353,15 +365,6 @@ class Others:
         elif not words and other.state != "retire" and other.job_is is None and so:
             said["problem"] = f"{one.name} is like this already, so nothing would change."
         return said
-
-    def _for_this_ai(self, session: str, chosen: Any) -> None:  # noqa: ANN401 - a `JobModel`, if any
-        """Ask whether the AI of this Heinzel can take the choice; an older hz in memory has no such question.
-
-        Raises:
-            HeinzelError: If it can't.
-        """
-        if (asked := getattr(self._crud, "for_this_ai", None)) is not None:
-            asked(session, chosen)
 
     def _keeping_the_model(self, session: str, now: HeinzelJob, wanted: dict[str, Any]) -> dict[str, Any]:
         """What a card wants, where an effort alone goes with the model the job has got since it was asked (ADR 0227).

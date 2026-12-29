@@ -31,7 +31,7 @@ const frost = (more: Partial<HeinzelJob["when"]> = {}) =>
 const entry = (more: Partial<OwnTime> = {}): OwnTime => ({
   ...{ entry_id: "own-frost", line: `Sagt dir, dass es friert und die Pflanzen rein müssen, ${EN}`, prompt: "Look." },
   ...{ state: "on", next_at: null, done: 0, by_person: false, after_reading: false, standing: false },
-  ...{ rule, can_switch: true, with_sound: null },
+  ...{ rule, can_switch: true, with_sound: null, runs_on: null },
   ...more,
 });
 

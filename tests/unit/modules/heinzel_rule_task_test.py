@@ -6,11 +6,13 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _rule_properties, _rule_runs, _two_places
+from heinzel.modules.heinzel import _job_runs, _rule_properties, _rule_runs, _two_places
 from heinzel.modules.heinzel._changes import Changes
+from heinzel.modules.heinzel._folder_runs import FolderRuns
 from heinzel.modules.heinzel._job_models import JobWhen
 from heinzel.modules.heinzel._rule_memory import Change
 from heinzel.modules.heinzel._rule_models import Comparison, holds
+from heinzel.modules.heinzel._rule_runs import RuleRuns
 from heinzel.modules.heinzel._rule_sources import Look
 from heinzel.modules.heinzel._two_places import answering
 from heinzel.spec._named_places import NamedPlace, NamedPlaces
@@ -495,3 +497,45 @@ def test_an_undo_brings_back_what_a_job_ran_on(world):
     assert world.journal.jobs(world.session)[0].job.when.rule.when == FILE
     Changes(world.crud, world.session).undo(first.change_id, [])
     assert world.journal.jobs(world.session)[0].job.when.times == ["08:00"]
+
+
+def test_a_run_whose_model_is_gone_hears_the_same_change_when_it_begins_again(world, monkeypatch):
+    Dial.values_now["todo.md"] = 9
+    world.trigger(FILE)
+    world.look()
+    turn, tried = RuleRuns._turn, []
+
+    async def first_gone(self, session, job, run, *more):
+        tried.append(run.run_id)
+        if len(tried) == 1:
+            msg = "There is no such model"
+            raise HeinzelError(msg)
+        return await turn(self, session, job, run, *more)
+
+    monkeypatch.setattr(RuleRuns, "_turn", first_gone)
+    monkeypatch.setattr(_job_runs, "gone_in", lambda *_: "claude-sonnet-5-5" if len(tried) == 1 else "")
+    Dial.values_now["todo.md"] = 12
+    assert world.look() == 1
+    assert len(set(tried)) == 2
+    assert "It became true" in world.prompts[-1]
+    assert [run.outcome for run in world.journal.runs(world.session, world.entry().entry_id, 2)] == ["done", "skipped"]
+    assert world.look(10) == 0
+    assert len(tried) == 2
+
+
+def test_a_job_on_a_trigger_that_works_in_a_folder_gets_a_process_of_its_own(world, monkeypatch):
+    Dial.values_now["todo.md"] = 9
+    world.trigger(FILE)
+    rule = world.entry().when.rule
+    world.its.drop_entry(world.session, world.entry().entry_id)
+    world.job(when=JobWhen(rule=rule))
+    world.look()
+    handed = []
+    monkeypatch.setattr(FolderRuns, "folder", lambda *_: "/made/up")
+    monkeypatch.setattr(FolderRuns, "longest", lambda *_: timedelta(minutes=30))
+    monkeypatch.setattr(FolderRuns, "hand_over", lambda _, _session, run, _longest: handed.append(run.run_id) or "")
+    Dial.values_now["todo.md"] = 12
+    assert world.look() == 1
+    assert handed == [world.last_job().run_id]
+    assert world.prompts == []
+    assert world.look(10) == 0

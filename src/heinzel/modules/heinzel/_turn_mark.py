@@ -42,7 +42,7 @@ _SELF_TOOLS: Final = (
     "file_find file_make file_read file_work heinzel_list heinzel_read known_about_person mail_post_answer "
     "message_list message_send note_read note_search note_write own_file picture_change place_change place_look "
     "place_tools processes run shared_notes skill_open tag_list take_back transcript_read transcript_search "
-    "transcript_timeline turns_compare web_fetch web_search widget "
+    "transcript_timeline turns_compare web_fetch web_pictures web_search widget "
 )
 
 OWN_WORDS: Final = frozenset([*(_OPERATIONS + name for name in _OWN_OPERATIONS.split()), *_OWN_TOOLS.split()])

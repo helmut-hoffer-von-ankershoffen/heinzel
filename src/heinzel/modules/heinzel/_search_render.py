@@ -27,9 +27,11 @@ def render_searches(result: "HeinzelSearches") -> RenderableType:
             lines += _lines(each, told)
         lines += [_read(each) for each in turn.read]
     if (asks := result.question) is not None:
-        search = asks.kind == "search"
+        search, pictures = asks.kind == "search", asks.kind == "pictures"
         goes = f"These words would go to {asks.goes_to}" if search else f"This address would go to {asks.goes_to}"
+        goes = f"This would go to {asks.goes_to}" if pictures else goes
         what = "It asks to search the web for:" if search else "It asks to open in the web:"
+        what = "It asks to look for pictures of:" if pictures else what
         lines = [*labelled(what, asks.words, ""), f"{goes}. Answer on the card in its chat in the app.", "", *lines]
     return Text("\n".join(lines) or "It has not looked up anything in the web yet.")
 

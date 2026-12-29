@@ -24,6 +24,7 @@ import { WhoseClock } from "@/place/WhoseClock";
 import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
 import { FolderFacts } from "./Folder";
+import { chosenWords } from "./JobAsk";
 import { AfterReading, WantedBy } from "./QuestionCard";
 import { SetupLines } from "./SetupLines";
 import { useNoticePlace, useUsage } from "./thisHz";
@@ -37,7 +38,7 @@ export const FRAME = "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 
 export function Portrait({ look, children }: { look: HeinzelLook | null; children: ReactNode }) {
   return (
     <div className="flex items-center gap-4">
-      {look && <HeinzelAvatar view="full" {...look} className="h-24 w-auto shrink-0" />}
+      {look && <HeinzelAvatar view="full" {...look} className="h-20 w-auto shrink-0" />}
       <div className="flex min-w-0 flex-1 flex-col gap-1">{children}</div>
     </div>
   );
@@ -85,6 +86,15 @@ export function NewHeinzelCard({
   const tells = [...new Set(jobs.map(({ tell }) => tell))].filter((tell) => !(today && tell === "never"));
   // Said only when the person spoke of it; else hz chooses by what the job needs.
   const thinking = [...new Set(jobs.map((job) => job.thinking))].filter((one) => !!one);
+  const judged = [
+    ...new Set(
+      jobs.flatMap(({ runs_on: on }) => {
+        const model = chosenWords(on);
+        if (!on || !model) return [];
+        return [on.why ? t("jobs.new.runsOn.why", { model, why: seen(on.why) }) : t("jobs.new.runsOn", { model })];
+      }),
+    ),
+  ];
   return (
     <section data-asks-you="" aria-labelledby={title} className={`${FRAME} border-warn`}>
       <Portrait look={appearanceLook(heinzel.appearance)}>
@@ -105,7 +115,7 @@ export function NewHeinzelCard({
           <SetupLines setup={job.setup} />
         </div>
       ))}
-      <ul className="flex flex-col gap-1.5">
+      <ul className="flex flex-col gap-1">
         {jobs.map((job) => (
           <Fact key={job.job_id} icon={Clock}>
             {timeWords(job, jobs.length === 1)}
@@ -120,6 +130,11 @@ export function NewHeinzelCard({
         {jobs.some((job) => job.with_sound && job.tell !== "never") && (
           <Fact icon={Volume2}>{t("jobs.other.with_sound.yes")}</Fact>
         )}
+        {judged.map((one) => (
+          <Fact key={one} icon={Brain}>
+            {one}
+          </Fact>
+        ))}
         {thinking.map((one) => (
           <Fact key={one} icon={Brain}>
             {t(`jobs.new.thinking.${one}`)}

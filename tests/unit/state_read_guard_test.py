@@ -57,6 +57,7 @@ LINES = "a journal of lines: a line that does not parse is skipped, a failed rea
 READ_PARSE = "content that was read completely and does not fit is not a record; a failed read refuses (`read_text`)"
 KEPT = "a copy of the file is kept first (`keep_damaged`), then the entries are judged one by one"
 
+NEWS = "only what windows should read anew; lost, the file says that it began afresh, and every window reads all of it"
 ONLY_READ = "reading only: nothing is written back, and what can't be read is not shown or not offered"
 TOLD_ANEW = "told anew from the journal each night, which keeps every record"
 IN_MEMORY = "kept in memory only and read again; what is missing is logged"
@@ -78,6 +79,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_hands_journal.py", "HandsJournal.of"): ONLY_READ,
     ("modules/heinzel/_made_files.py", "MadeThings.made"): "no list: the line says that no copy is kept",
     ("modules/heinzel/_skill_states.py", "read_lines"): "a damaged list counts every skill as new: both texts stay",
+    ("modules/heinzel/_model_versions.py", "claude_watched.watched"): (
+        "what a program printed, not a file: a line that is no JSON says nothing about a model"
+    ),
     ("modules/heinzel/_model_names.py", "seen"): "the next answer of a family writes it again",
     ("modules/heinzel/_artifact_memory.py", "recall"): (
         "what a tool said, read again at the next look; lost with it: which numbers the person was told of already"
@@ -213,6 +217,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/ai/access/_service.py", "ResultStore.load"): CACHE,
     ("modules/graph/_schedule.py", "local_zone"): RUNTIME,
     ("modules/heinzel/_calendar_heinzel.py", "ChosenCalendarHeinzel._chosen"): WHOLE,
+    ("modules/heinzel/_rules.py", "forget_gone"): (
+        "a Heinzel whose records or file can't be read is left as it is until the next look; nothing is written for it"
+    ),
     ("modules/org/_attention_store.py", "forget"): "removes the newer facts; nothing is read back from what is removed",
     ("modules/org/_reminder_service.py", "_written_for"): RUNTIME,
     ("modules/org/_selection.py", "CalendarChoice.excluded"): PURE_READ,
@@ -282,6 +289,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/ai/_models.py", "_unanswered"): PURE_READ,
     ("services/core/_desktop_update_failure.py", "_write"): WHOLE,
     ("services/core/_done_notes.py", "DoneNotes.settle"): LINES,
+    ("services/core/_heinzel_news.py", "_read"): NEWS,
+    ("services/core/_heinzel_news.py", "tell"): NEWS,
     ("services/core/_desktop_update_failure.py", "desktop_update_failure"): WHOLE,
     ("services/core/_desktop_update_promise.py", "promise_update_on_quit"): WHOLE,
     ("services/core/_github_limit.py", "waits_until"): CACHE,

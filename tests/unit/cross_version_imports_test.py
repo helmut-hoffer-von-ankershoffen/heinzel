@@ -195,6 +195,11 @@ class Tree:
         self._names[module] = (tree, names)
         return names
 
+    def forget(self, module: str) -> None:
+        """Let go of a file's AST: with all of them held, the garbage collector takes longer than the parser."""
+        self.modules.pop(module)
+        self._names.pop(module, None)
+
     def hook_imports(self, module: str) -> Iterator[tuple[str, list[str]]]:
         """What the module's PEP 562 `__getattr__` imports when it serves a name on first use."""
         tree, package = self.modules[module]
@@ -285,19 +290,16 @@ class SourceTree:
 def source_tree() -> SourceTree:
     """Read the fixed repository source once per worker; mutation probes still construct Tree."""
     tree = Tree(SOURCE)
-    return SourceTree(
-        MappingProxyType(
-            {
-                module: (
-                    tree.defined_names(module),
-                    frozenset(tree.classes(module)),
-                    tuple(tree.top_level_imports(module)),
-                    tuple((target, tuple(names)) for target, names in tree.hook_imports(module)),
-                )
-                for module in tree.modules
-            }
+    summaries: dict[str, tuple[frozenset[str], frozenset[str], tuple[Import, ...], Imports]] = {}
+    for module in tuple(tree.modules):
+        summaries[module] = (
+            tree.defined_names(module),
+            frozenset(tree.classes(module)),
+            tuple(tree.top_level_imports(module)),
+            tuple((target, tuple(names)) for target, names in tree.hook_imports(module)),
         )
-    )
+        tree.forget(module)
+    return SourceTree(MappingProxyType(summaries))
 
 
 def _guards_import(handler: ast.ExceptHandler) -> bool:

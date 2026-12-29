@@ -101,7 +101,7 @@ def test_a_wish_that_tells_no_language_goes_by_the_message_before(crew):  # noqa
 def test_and_when_nobody_has_said_a_word_by_the_answer_of_the_ai(crew, monkeypatch):  # noqa: F811
     monkeypatch.setattr(_said_language, "_wrote", lambda *_: iter(()))
     monkeypatch.setattr(
-        _said_language, "JobJournal", lambda _: SimpleNamespace(standing=lambda _: SimpleNamespace(role=""))
+        _said_language, "JobJournal", lambda _: SimpleNamespace(standing=lambda _: SimpleNamespace(role="", jobs=()))
     )
     tools = crew.tools("Baby!")
     tools("heinzel_change", look={"age": "baby"})
@@ -119,7 +119,7 @@ def test_and_when_nobody_has_said_a_word_by_the_answer_of_the_ai(crew, monkeypat
 def first_words(monkeypatch):
     """Nobody has said a word to her yet, and nothing says what she is there for."""
     monkeypatch.setattr(_said_language, "_wrote", lambda *_: iter(()))
-    nothing = SimpleNamespace(standing=lambda _: SimpleNamespace(role=""))
+    nothing = SimpleNamespace(standing=lambda _: SimpleNamespace(role="", jobs=()))
     monkeypatch.setattr(_said_language, "JobJournal", lambda _: nothing)
 
 

@@ -70,7 +70,8 @@ Chosen option: **an answer is a row of pieces, words and groups of steps, made f
    and result are those of the commands and of the sub-Heinzel, read from their own records, also after the answer.
    "Stopped by you" is said only where a person did it, not their Heinzel or hz. What never began is not counted as run.
 8. A card is tied to the call that left it by the call's id in the journal. Where an older record has none and more than
-   one step could have asked, no step is called a question.
+   one step could have asked, no step is called a question. A call that put a change in the calendar or in Drive on the
+   card (ADR 0248), and a look at a connector that waits for a press, are recorded as proposed: nothing has happened yet.
 9. Everything hidden there stays hidden here: keys are taken out before a text is cut or sent, and what hz does not keep, it
    names in one line. After a web search that is the words, who got them and how many results there were, never the results.
    What hz writes into a result for the AI alone, such as how to go on, is left out.

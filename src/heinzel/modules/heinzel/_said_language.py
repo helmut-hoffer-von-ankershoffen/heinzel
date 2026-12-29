@@ -152,6 +152,7 @@ _GERMAN: Final = {
     "Changed: “{title}”, {when}.": "Geändert: „{title}“, {when}.",
     "Cancelled: “{title}”, {when}.": "Abgesagt: „{title}“, {when}.",
     "Suggested in your calendar: “{title}”, {when}.": "Vorschlag in deinem Kalender: „{title}“, {when}.",
+    "{when} ({yours} on your clock)": "{when} ({yours} auf deiner Uhr)",
     "Made: {file}.": "Angelegt: {file}.",
     "Changed: {file}.": "Geändert: {file}.",
     "Renamed: “{old}” is {file} now.": "Umbenannt: „{old}“ heißt jetzt {file}.",
@@ -195,6 +196,8 @@ _STEPS: Final = {
     "Look for a tool": "Nach einem Werkzeug suchen",
     "Change one of its jobs": "Einen Job ändern",
     "Look at its jobs": "Die Jobs ansehen",
+    "Keep a place you named": "Einen Ort von dir festhalten",
+    "Write in its text file": "In die eigene Textdatei schreiben",
     "Send you a notice": "Dir eine Mitteilung schicken",
     "Read what the Heinzels wrote to each other": "Nachlesen, was die Heinzel einander schrieben",
     "Write to another Heinzel": "An einen anderen Heinzel schreiben",
@@ -238,6 +241,7 @@ _STEPS: Final = {
     "Make or change a widget": "Ein Widget anlegen oder ändern",
     "Open a page it found": "Eine gefundene Seite öffnen",
     "Search the web": "Im Web suchen",
+    "Get pictures from the web": "Bilder aus dem Web holen",
     "Ask for a tool that is not there": "Nach einem Werkzeug fragen, das es nicht gibt",
     "Use a tool hz does not know": "Ein Werkzeug benutzen, das hz nicht kennt",
     "Read one of its skills": "Einen eigenen Skill lesen",
@@ -332,6 +336,9 @@ _OPERATIONS: Final = {
     ),
     "Show when a Heinzel wakes itself and with which words, each in one line": (
         "Zeigen, wann ein Heinzel von selbst aufwacht"
+    ),
+    "Show the trigger of a task: its rule, what each part says now, and why it did or didn't run": (
+        "Den Auslöser einer Aufgabe zeigen"
     ),
     "Show versions, interpreter, settings, modules and what modules report": (
         "Versionen, Einstellungen und Module zeigen"
@@ -589,8 +596,11 @@ def called(crud: "SessionCrud", session: str, message: str = "", *, by_name: boo
     with contextlib.suppress(HeinzelError, OSError, ValidationError):
         name = profile_of(crud, session).name if by_name else NAMELESS
         # A Heinzel its person made in another chat is described in their language, before they said a word here.
-        texts = chain(islice(_wrote(crud, session), _BACK), [JobJournal(crud).standing(session).role])
-        language = language or next((found for text in texts if (found := _wished_in(text))), "")
+        now = JobJournal(crud).standing(session)
+        wrote = list(islice(_wrote(crud, session), _BACK))
+        sure = map(named, chain(wrote, [now.role], (each.job.task for each in now.jobs)))
+        # A guess comes last: a mere "Hello" says less than a job that is written in German.
+        language = language or next(filter(None, chain(sure, map(_guessed, [*wrote, now.role]))), "")
     return Called(NAMELESS_IN_GERMAN if name == NAMELESS and language == "German" else name, language)
 
 

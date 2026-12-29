@@ -82,6 +82,7 @@ from heinzel.modules.heinzel._note_operations import register_note_changes, regi
 from heinzel.modules.heinzel._okf_operations import register_bundle_operations
 from heinzel.modules.heinzel._outside_operations import register_outside_operations
 from heinzel.modules.heinzel._own_operations import register_own_operations
+from heinzel.modules.heinzel._picture_operations import register_picture_operations
 from heinzel.modules.heinzel._place_operations import register_place_operations
 from heinzel.modules.heinzel._playbooks import Discovery, PlaybookList
 from heinzel.modules.heinzel._point_list import register_point_operations
@@ -254,6 +255,7 @@ register_talk_operations(module)
 register_job_model_operations(module)
 register_thing_operations(module)
 register_hearing_operations(module)
+register_picture_operations(module)
 register_message_operations(module)
 register_outside_operations(module)
 register_takeover_operations(module)

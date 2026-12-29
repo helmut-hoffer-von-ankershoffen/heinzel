@@ -10,6 +10,10 @@ A failure becomes a clean `PluginModelError` that never repeats a provider's res
 header.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._model_versions",
+]
+
 import asyncio
 import logging
 import threading
@@ -38,6 +42,7 @@ from heinzel.kernel import Billing, ModelOffer, UsageCause
 from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._ai_models import PluginModelError, effort_settings, model_failure
 from heinzel.modules.heinzel._engine import TurnDeps
+from heinzel.modules.heinzel._model_versions import says_no_such_model
 from heinzel.services.ai._spent import fresh_input, list_price, price_of
 from heinzel.spec._ai_model_types import OUTPUT_TOKENS
 
@@ -138,6 +143,10 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
     """What the person allows it to cost, when a key pays for each answer."""
     beside: float = 0.0
     """What such a request costs in dollars beside its words: a search has a price of its own (ADR 0213)."""
+    gone: Callable[[str], None] | None = None
+    """Told when the provider answers that there is no such model (ADR 0256)."""
+    heard: Callable[[str | None], None] | None = None
+    """Told which model answered, as the provider calls it."""
     unsaid: int = 0
     """How many tokens the model may read that the request does not show: what its own search brings."""
     responses: int = field(default=0, init=False)
@@ -185,6 +194,10 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
             await asyncio.to_thread(self._failed, asked, exc, request_context, time.monotonic() - began)
             if isinstance(exc, HeinzelError | AgentRunError) and not isinstance(exc, ModelAPIError):
                 raise  # a plugin's own words, or the engine's own outcomes: limits, invalid output, cancellation
+            if self.gone is not None and says_no_such_model(
+                getattr(exc, "status_code", None), getattr(exc, "body", None), self.offer.id
+            ):
+                await asyncio.to_thread(self.gone, self.offer.id)
             mapped = failure(exc, self.offer.id, before_response=self.responses == 0)
             raise mapped from None
         self.responses += 1
@@ -245,7 +258,9 @@ class PluginTurnGuard(AbstractCapability[TurnDeps]):
         self._log(self._entry())
 
     def _note(self, asked: "Asked | None", response: ModelResponse) -> None:
-        """Record what an answer used, and what it cost where a key pays."""
+        """Record which model answered, what that used, and what it cost where a key pays."""
+        if self.heard is not None:
+            self.heard(response.model_name)
         usage, usd = response.usage, list_price(response, self.prices)
         usd = None if usd is None else usd + self.beside
         if self.limit is not None and asked is not None:

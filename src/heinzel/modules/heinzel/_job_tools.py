@@ -21,6 +21,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_places",
     "heinzel.modules.heinzel._job_reads",
+    "heinzel.modules.heinzel._job_runs_on",
     "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
@@ -67,6 +68,7 @@ from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, New
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
 from heinzel.modules.heinzel._job_places import looked_up, places
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
+from heinzel.modules.heinzel._job_runs_on import change_as_it_runs
 from heinzel.modules.heinzel._job_setup import SETUP_TOOLS, changed_setup, with_setup
 from heinzel.modules.heinzel._job_sources import what_is_missing
 from heinzel.modules.heinzel._job_times import next_time, zone_name
@@ -272,7 +274,7 @@ class JobTools:
         self.report = self.begins = self.told_here = ""
         """The answer of the turn in the model's words alone, and what hz writes above it in a run that is a sample.
         `told_here`: what a run in a folder says of it because no notice went out."""
-        self.instead = ""
+        self.instead: Callable[[], str] = str
         """In a run: why it is on another model than somebody chose for its job, said in one report."""
         self.cut = ""
         """The limit a run reached once it had written answers: a sentence instead of its report."""
@@ -528,7 +530,9 @@ class JobTools:
         self._saw[wanted], same = now.job, now == before
         now = without_words(now, self._hidden - {(wanted, f) for f in fields})
         self._changed()
-        self._changes[wanted] = (self._changes.get(wanted, (without_words(before, self._hidden),))[0], now)
+        first = self._changes.get(wanted, (without_words(before, self._hidden),))[0]
+        where = (self._kernel, self._journal.crud, self._session)
+        self._changes[wanted] = change_as_it_runs(*where, self._called, first, now)
         if line := job_line(self._called, *self._changes[wanted], only=self._alone):
             return f"Done, and it counts at once. {line} {SAID}"
         return SO_ALREADY if same else f"Done: “{now.job.title}” is again as it was before this answer. Say so."
@@ -672,12 +676,12 @@ class JobTools:
         text = without_repeating(text) if said else text
         self.begins = self._own.carried_out(self.begins, text)
         return "\n\n".join(
-            filter(None, [said_first(self.missing()), self.unread.waiting(), self.instead, self.begins, *said, text])
+            filter(None, [said_first(self.missing()), self.unread.waiting(), self.instead(), self.begins, *said, text])
         )
 
     def reported(self) -> str:
         """The report of a run as it is kept: before the model's words, what waits for the person's press."""
-        return "\n\n".join(filter(None, [self.unread.waiting(), self.instead, self.report]))
+        return "\n\n".join(filter(None, [self.unread.waiting(), self.instead(), self.report]))
 
     def missing(self) -> list[str]:
         """What a run did not read, in hz's own words."""

@@ -31,6 +31,7 @@ that are gone, here and in the notices' ledger.
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._picture_text",
     "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
@@ -58,6 +59,7 @@ from heinzel import Config, CurrentUser, HeinzelError, SelfAnswer, clean_text
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat, SelfChatLedger, process_alive
 from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._picture_text import in_words
 from heinzel.modules.heinzel._rewind import REWOUND
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, MessageRequest
@@ -342,7 +344,7 @@ class QuestionRelay:
         if asked is None or reply is None or asked.data.get("message_id") != reply.data.get("message_id"):
             return None
         message = self._crud.read_message(session, reply)
-        return message.id, reply.seq, message.text
+        return message.id, reply.seq, in_words(message.text)
 
     def _register(self, session: str, question: str, seq: int) -> _Ask | None:
         """Make this the chat's one live ask, superseding an older one; None when the process is at its cap."""

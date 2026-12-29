@@ -181,7 +181,7 @@ class FilesKit(HandsKit):
             return self._look_into(_Which.model_validate(arguments))
         key = json.dumps([name, arguments], sort_keys=True)
         if key in self._done:
-            return f"This was done already, by the same call just now. {self._done[key]}"
+            return self._again(self._done[key])
         try:
             told = (
                 self._make(_Make.model_validate(arguments))

@@ -9,11 +9,11 @@ from pydantic import AwareDatetime, ConfigDict, Field, JsonValue, StringConstrai
 from heinzel.modules.heinzel._card_models import CardDone
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_looked_models import LookedAt
-from heinzel.modules.heinzel._job_model import JobModel
+from heinzel.modules.heinzel._job_model import JobModel, JobRunsOn
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_setup import JobSetup
 from heinzel.modules.heinzel._job_source import JobSource
-from heinzel.modules.heinzel._model_names import TalkAsk
+from heinzel.modules.heinzel._model_names import RanOn, TalkAsk
 from heinzel.modules.heinzel._news_models import HeinzelNews
 from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, HeinzelRole, OtherHeinzel
 from heinzel.modules.heinzel._outside_agent_models import HearsAsk
@@ -469,6 +469,9 @@ class JobRun(BaseModel):
     limit: str | None = Field(
         default=None, description="The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`."
     )
+    ran_on: RanOn | None = Field(
+        default=None, description="The model and effort it really ran on; null when none answered, or it was not kept."
+    )
 
 
 class JobView(BaseModel):
@@ -479,6 +482,9 @@ class JobView(BaseModel):
     state: Literal["on", "paused"] = Field(description="Whether its times count.")
     paused_until: AwareDatetime | None = Field(
         default=None, description="While paused: when its times count again by themselves; null when nobody said."
+    )
+    runs_on: JobRunsOn | None = Field(
+        default=None, description="The model, its version and the effort of its next run, by name (ADR 0256)."
     )
     next_run: AwareDatetime | None = Field(default=None, description="When it runs next.")
     last_run: JobRun | None = Field(default=None, description="The latest run.")

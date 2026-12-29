@@ -206,6 +206,18 @@ class OwnRuns(JobRuns):
             return "It broke; the log has more"
 
     @override
+    def _begin_again(self, session: str, _run: JobRun, following: JobRun) -> HeinzelJob | None:
+        """As the run of an entry: the one before it was skipped, so its time is still due."""
+        if _run.run_id not in self._its:  # as in `_place`
+            return super()._begin_again(session, _run, following)
+        if _run.meant_for is None:  # its person pressed Run now: no time of it need be due
+            job = self._journal.start_run(session, following, LONGEST)
+            self._its[following.run_id] = self._its[_run.run_id]
+            return job
+        self._its[following.run_id] = self._its[_run.run_id]
+        return self._journal.begin(session, following, LONGEST)
+
+    @override
     def _notice(self, session: str, run_id: str, job: HeinzelJob) -> RunNotice:
         """The run's one notice; it comes where the person wants it, also when hz ends a run that was cut off."""
         notice = super()._notice(session, run_id, job)
@@ -255,10 +267,7 @@ class OwnRuns(JobRuns):
         Yields:
             Nothing.
         """
-        if run.run_id not in self._its:  # a rule brought it, and it is a job's (`_rule_runs`)
-            with super()._place(session, run, access, ends, own_process=own_process):
-                yield None
-            return
+        del session, run, access, ends, own_process
         yield None
 
     @override

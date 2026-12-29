@@ -88,16 +88,18 @@ it("shows a run in the open chat as soon as the background service has done it",
   expect(screen.getByText("Look after the blog, 07:25")).toBeInTheDocument();
 });
 
-it("says once why a run failed, where hz answered it", async () => {
-  const why = "This run did not get done: The folder is not there any more.";
+it.each([
+  ["failed", "This run did not get done: The folder is not there any more."],
+  ["skipped", "Sonnet 5.5 is not there any more, so this run did nothing; the next model takes over."],
+] as const)("says once why a run %s, where hz answered it", async (outcome, why) => {
   mockApi(
-    base(chat({ outcome: "failed" }, why), {
-      "/api/heinzel/job-run": run({ outcome: "failed", reason: "The folder is not there any more.", report: "" }),
+    base(chat({ outcome }, why), {
+      "/api/heinzel/job-run": run({ outcome, reason: why.replace("This run did not get done: ", ""), report: "" }),
     }),
   );
   renderAt(`/heinzel?chat=${sessionId}`);
   expect(await screen.findByText(why)).toBeInTheDocument();
-  expect(document.querySelector("[data-job-run=failed]")).toHaveTextContent(/^Look after the blog, 07:25$/);
+  expect(document.querySelector(`[data-job-run=${outcome}]`)).toHaveTextContent(/^Look after the blog, 07:25$/);
 });
 
 it("takes a yes in the chat, and the chat goes on", async () => {

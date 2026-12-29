@@ -319,6 +319,28 @@ const LIST = `For the five dinners you need:
 - [x] Rice
 - [ ] Peas, frozen
 - [ ] Parmesan`;
+const photo = (what, file, size) =>
+  `![${what}](picture:${file}/${size} "https://commons.wikimedia.org/wiki/File:${what}.jpg")`;
+const PHOTOS = `Three birds that come in winter:
+
+1. **Robin**, all year
+   ${photo("Robin", "f-aaaaaa", "1280x853")}
+2. **Wren**, seldom
+   ${photo("Wren", "f-bbbbbb", "853x1280")}
+
+| Bird | Photo |
+|---|---|
+| Blackbird | ${photo("Blackbird", "f-cccccc", "1280x853")} |
+
+Two more of the robin:
+
+${photo("Robin", "f-dddddd", "1280x853")} ${photo("Robin", "f-eeeeee", "1280x600")}
+
+And the feeder:
+
+${photo("Feeder", "f-ffffff", "1280x853")}
+
+Oats and nuts bring them all.`;
 /** Another AI is signed in, on a plan. */
 const OTHER = { name: "acme", title: "Acme", core_engine: false, plugin: null, models: [], status: "signed in" };
 
@@ -333,6 +355,7 @@ const states = {
   "answer-chart": { messages: [you(1, "How did I sleep?"), pips(2, CURVE)] },
   "answer-bars": { messages: [you(1, "Where did the money go?"), pips(2, BARS)] },
   "answer-list": { messages: [you(1, "What do I have to buy?"), pips(2, LIST)] },
+  "answer-photos": { messages: [you(1, "Which birds come in winter, with photos?"), pips(2, PHOTOS)] },
   "answer-steps-open": {
     messages: [
       you(1, "What do we have on tomorrow?"),
@@ -431,6 +454,16 @@ const states = {
       pips(2, "Two things for you to look at."),
     ],
     actions: [DENTIST, LETTER],
+  },
+  "question-pictures": {
+    messages: [you(1, "Show me the birds of that mail"), pips(2, "I need your answer below for that.")],
+    search: {
+      kind: "pictures",
+      id: "s2",
+      words: "Robin\nWren\nhttps://larch.example/birds/blackbird",
+      goes_to: "Wikipedia and larch.example",
+      asked_at: at(-1),
+    },
   },
   "question-data": {
     messages: [you(1, "What do we have on tomorrow?"), pips(2, "For that I have to look into your calendar.")],
@@ -601,9 +634,15 @@ function answersOf(state) {
         tools: 0,
         turn_id: "t9",
       }),
-      "/api/heinzel/done-calls": () => ({
-        answers: [{ why: { turn: "t2", by: "person", asked: "", job: "" }, calls: STEPS }],
-      }),
+      "/api/heinzel/done-calls": (_, query) =>
+        query.get("open")
+          ? {
+              opened: {
+                ...{ id: Number(query.get("open")), copy_kept: "yes", went_in: [{ name: "day", value: "tomorrow" }] },
+                ...{ came_back: `Answer of step ${query.get("open")}`, whole: true, hidden: false, outside: false },
+              },
+            }
+          : { answers: [{ why: { turn: "t2", by: "person", asked: "", job: "" }, calls: STEPS }] },
       "/api/heinzel/rewind-chat": ({ message_id, dry_run }) => {
         const from = messages.findIndex((one) => one.id === message_id);
         const goes = messages.slice(from);
@@ -677,6 +716,17 @@ function answersOf(state) {
         now.questions = [];
         return { session_id: pip, ai: "Claude Code", allowed: [], questions: [], missed: [], kept_in: null };
       },
+      "/api/heinzel/web-picture": (_, query) => ({
+        file: query.get("file"),
+        width: 1280,
+        height: 853,
+        source: "https://commons.wikimedia.org/wiki/File:Bird.jpg",
+        words: "A bird in Porto",
+        by: "Ada Larch",
+        licence: "CC BY 4.0",
+        picture: "R0lGODlhAQABAIABAEqMdAAAACwAAAAAAQABAAACAkQBADs=",
+        bytes: 43,
+      }),
       "/api/heinzel/web-searches": () => ({ session_id: pip, question: now.search, turns: [] }),
       "/api/heinzel/answer-web-search": (body) => {
         presses.push(["search", body.answer]);
@@ -780,6 +830,20 @@ async function arrives(page, state) {
   await page.waitForTimeout(250);
 }
 
+/** How wide and high the place is in which a press lands on the button, measured by what lies under each point. */
+const reach = (button) =>
+  button.evaluate((one) => {
+    one.scrollIntoView({ block: "center" });
+    const box = one.getBoundingClientRect();
+    const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+    const far = (right, down) => {
+      let at = 0;
+      while (at < 60 && one.contains(document.elementFromPoint(x + right * at, y + down * at))) at += 0.5;
+      return at;
+    };
+    return { width: far(-1, 0) + far(1, 0), height: far(0, -1) + far(0, 1), reached: true };
+  });
+
 async function walk({ browser, engine, width, mode }, name, state) {
   const { page, context, press, errors } = await opened(browser, { width, mode, state });
   await arrives(page, state);
@@ -804,9 +868,11 @@ async function walk({ browser, engine, width, mode }, name, state) {
           const { width, height } = (one.closest("label") ?? one).getBoundingClientRect();
           return { width, height };
         });
-        if (box.height < 43.5)
+        // The small face takes a press around itself, too: what counts is how far a finger may miss it, on each side.
+        if (await button.evaluate((one) => one.matches("[data-face-press]"))) Object.assign(box, await reach(button));
+        if (box.height < 43.5 || (box.reached && box.width < 43.5))
           small.push(
-            `${(await button.getAttribute("aria-label")) ?? (await button.textContent())} ${Math.round(box.width)}x${Math.round(box.height)}`,
+            `${(await button.getAttribute("aria-label")) || (await button.textContent()) || (await button.getAttribute("title"))} ${Math.round(box.width)}x${Math.round(box.height)}`,
           );
       }
   await context.close();
@@ -834,6 +900,10 @@ const asked =
 
 /** Each button by its words, and what has to be true after its press. */
 const RULES = [
+  [
+    /^Customize Pip$/,
+    async ({ page }) => page.getByRole("tab", { name: "Customize", exact: true, selected: true }).waitFor(),
+  ],
   [
     /^Tell Pip whom$/,
     async ({ page }) => {
@@ -872,6 +942,19 @@ const RULES = [
       assert.equal(sentText(all), "Take that out of my calendar again, please: Dentist, Emil");
     },
   ],
+  [
+    // The state begins with its steps open: the line above them folds them away again.
+    /^3 tools used, 1 step did not work$/,
+    async ({ page }) => page.getByText("Search your mail").waitFor({ state: "hidden" }),
+  ],
+  [
+    /^(Look at your calendar|Search your mail)(Worked|Did not work)/,
+    async ({ page, target }) => {
+      assert.equal(await target.getAttribute("aria-expanded"), "true");
+      await page.getByText("tomorrow", { exact: true }).waitFor();
+      await page.getByText(/^Answer of step 1[123]$/).waitFor();
+    },
+  ],
   [/^my guess: /, async ({ page }) => assert.match(await field(page).inputValue(), /^(When|Where): $/)],
   [/^\d more columns?$/, async ({ page }) => page.getByRole("button", { name: "Back to the first columns" }).waitFor()],
   [/^Approve this text for /, did("done", PREPARED.id)],
@@ -896,6 +979,8 @@ const RULES = [
   [/^Look in Sent$/, did("look", UNSURE.id)],
   [/^Send again anyway$/, did("done", UNSURE.id)],
   [/^Search for this$/, did("search", "yes")],
+  [/^Show these pictures$/, did("search", "yes")],
+  [/^Look at the picture “/, async ({ page }) => page.getByRole("dialog").getByText("A bird in Porto").waitFor()],
   [/^Always$/, did("data", "always")],
   [/^For an hour$/, did("data", "hour")],
   [/^No$/, (all) => did(all.state.search ? "search" : "data", "no")(all)],
@@ -975,7 +1060,7 @@ const RULES = [
 ];
 
 const FOOT =
-  /^(Copy this answer|Ask again|About this answer|Change and ask again|Copy this message|Rewind to before this message)$/;
+  /^(Customize Pip|Copy this answer|Ask again|About this answer|Change and ask again|Copy this message|Rewind to before this message)$/;
 
 /** What stands in the conversation: its answers and cards, not the head and not the field to write in. */
 const PRESSABLE = `:is(button, a[href], summary, input[type="checkbox"]):not(:disabled)`;
@@ -989,7 +1074,11 @@ const namesOf = (page) =>
       tag: one.tagName,
       seen: one.checkVisibility(),
       href: one.getAttribute("href") ?? "",
-      words: (one.getAttribute("aria-label") ?? one.closest("label")?.textContent ?? one.textContent).trim(),
+      // The small face has no name for a screen reader, which has the one in the head: its title says what it does.
+      words: (one.matches("[data-face-press]")
+        ? one.title
+        : (one.getAttribute("aria-label") ?? one.closest("label")?.textContent ?? one.textContent)
+      ).trim(),
     })),
   );
 
@@ -1017,7 +1106,7 @@ async function pressAll({ browser, width, mode }, name, state, pressed) {
     if (!seen) continue;
     const button = `${tag.toLowerCase()} "${words.slice(0, 60)}"`;
     const what = `${name}: ${button}`;
-    // The same foot stands under each answer: without pictures it is pressed under the first one only.
+    // The same foot stands under each answer, and the same face beside it: without pictures it is pressed under the first one only.
     if (!pictures && FOOT.test(words) && known().includes(button)) continue;
     if (tag === "A" && !href.startsWith("?") && !href.startsWith("/")) {
       assert.match(href, /^(https:|mailto:)/, what);
@@ -1276,7 +1365,9 @@ try {
         console.error(`${engine}: pressed ${pressed.length}\n${process.env.HZ_CARDS_LIST ? pressed.join("\n") : ""}`);
         if (!looks) continue;
         const desk = { browser, engine, width: 1280, mode: "dark" };
-        for (const [name, text] of Object.entries({ WEEK, RICH, DRAFT, CURVE, BARS, LIST, CODE }).filter(chosen))
+        for (const [name, text] of Object.entries({ WEEK, RICH, DRAFT, CURVE, BARS, LIST, CODE, PHOTOS }).filter(
+          chosen,
+        ))
           for (const where of [phone, desk])
             await grows(where, text).catch((error) => found.push(`GROWS ${name} ${error.message}`));
         if (chosen(["question-stays"]))

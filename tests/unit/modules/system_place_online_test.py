@@ -6,7 +6,7 @@ import re
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -31,6 +31,7 @@ from heinzel.services.ai._callers import calling
 from heinzel.spec._agent_write_policy import Caller
 from heinzel.spec._place import Asker, Fix, asking
 from heinzel.testing import scaled
+from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 pytestmark = pytest.mark.unit
 
@@ -191,7 +192,7 @@ def test_a_request_names_hz_and_nobody_and_follows_no_other_address() -> None:
         def log_message(self, *_said: object) -> None:
             pass
 
-    server = HTTPServer(("127.0.0.1", 0), Service)
+    server = LoopbackThreadingHTTPServer(("127.0.0.1", 0), Service)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

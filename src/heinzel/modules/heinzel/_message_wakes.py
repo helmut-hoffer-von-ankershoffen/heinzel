@@ -298,9 +298,9 @@ class MessageWakes(JobRuns):
                 try:
                     said = asyncio.run(self._when_free(session, lambda: self._answer(waking), waking.begun, ends))
                     report = waking.tools.report if waking.tools is not None else ""
-                    from heinzel.modules.heinzel._job_runs import _not_done  # noqa: PLC0415 # pyright: ignore[reportPrivateUsage] - ends like a run; an older hz that updates itself lacks the name
+                    from heinzel.modules.heinzel._run_end import not_done  # noqa: PLC0415 - ends like a run; an older hz that updates itself lacks the name
 
-                    why = _not_done(said, waking.tools) if waking.tools is not None else ""
+                    why = not_done(said, waking.tools) if waking.tools is not None else ""
                     outcome = "failed" if why else "done"
                 except _ReadMeanwhileError:
                     return True

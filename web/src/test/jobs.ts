@@ -1,5 +1,6 @@
 // Made-up jobs for the tests and the browser fixture: Pip looks after a blog. Nothing here is a real person's.
 import type { HeinzelChange } from "@/heinzel/jobs/changes";
+import type { JobRunsOn } from "@/heinzel/jobs/RunsOnLine";
 import type {
   Access,
   CardDone,
@@ -257,6 +258,18 @@ export const run = (more: Partial<JobRun> = {}): JobRun => ({
   report: "The blog is well. The page answers, and all 212 links work.\n\nThe last text went out yesterday evening.",
   cost_usd: 0.03,
   limit: null,
+  ran_on: { model: "claude-sonnet-5-6", title: "Sonnet 5.6", effort: "medium", effort_title: "Medium" },
+  ...more,
+});
+
+/** What hz says a job runs on, by name. */
+export const runsOn = (more: Partial<JobRunsOn> = {}): JobRunsOn => ({
+  words: "Sonnet 5.6, medium",
+  now: { model: "claude-sonnet-5-6", title: "Sonnet 5.6", effort: "medium", effort_title: "Medium" },
+  chosen: "",
+  why: "",
+  instead: "",
+  problem: null,
   ...more,
 });
 
@@ -267,6 +280,7 @@ export const view = (more: Partial<JobView> = {}): JobView => ({
   paused_until: null,
   next_run: "2026-03-04T23:25:00Z",
   last_run: run(),
+  runs_on: runsOn(),
   ...more,
 });
 

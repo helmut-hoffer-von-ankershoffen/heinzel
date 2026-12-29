@@ -63,6 +63,7 @@ function hz(
   changed: Did | null,
   more: Record<string, unknown> = {},
   saved = "every 2 hours from 08:00 to 22:00",
+  what: "when" | "title" = "when",
 ) {
   let now: HeinzelJobs = heinzelJobs({ asks: [open] });
   const change: HeinzelChange = {
@@ -78,11 +79,11 @@ function hz(
     kind: "changed",
     job_id: clock.job_id,
     title: clock.title,
-    line: `“The time”: runs ${saved}`,
-    parts: [{ what: "when", was: "every hour", now: saved }],
+    line: `“The time”: ${what === "when" ? `runs ${saved}` : saved}`,
+    parts: [{ what, was: "every hour", now: saved }],
     undoes: [],
     undone: false,
-    undo: { also: [], result: [{ what: "when", was: saved, now: "every hour" }] },
+    undo: { also: [], result: [{ what, was: saved, now: "every hour" }] },
     no_undo: "",
   };
   const { calls } = mockApi({
@@ -156,6 +157,38 @@ it("names the job where Anton has more than one, before the press and after it",
   const card = await screen.findByRole("region", { name: title });
   await userEvent.click(within(card).getByRole("button", { name: "Change Anton" }));
   expect(await screen.findByRole("region", { name: "Anton" })).toHaveTextContent("Saved: “The time”:");
+});
+
+it("names the only job, too, where a yes changes what it runs on: Anton himself stays on his model", async () => {
+  const runs_on = { model: "haiku", effort: "low" as const, access: null, title: "Haiku 5.5", tier: null, why: "" };
+  hz(wish({ job: { ...clock, runs_on }, job_id: clock.job_id }, { was: clock }), did, {
+    "/api/heinzel/job-model": { now: null, warning: "Haiku 5.6 answers when hz asks for Haiku 5.5.", problem: null },
+  });
+  const card = await screen.findByRole("region", { name: "Change Anton, “The time”?" });
+  expect(within(card).getByRole("region", { name: "What it runs on" })).toHaveTextContent("Haiku 5.5 · Low");
+  expect(await within(card).findByText("Haiku 5.6 answers when hz asks for Haiku 5.5.")).toBeVisible();
+  await expectAccessible(card);
+});
+
+it("says on the card and once it is saved that the version is not known yet, but not of what was before", async () => {
+  const opus = (effort: "high" | "max") =>
+    ({ model: "opus", effort, access: null, title: "Opus", tier: null, why: "" }) as const;
+  const was = { ...clock, runs_on: opus("high") };
+  const now = { model: "opus", title: "Opus", effort: "high", effort_title: "High" };
+  hz(
+    wish({ job: { ...clock, runs_on: opus("max") }, job_id: clock.job_id }, { was }),
+    did,
+    { "/api/heinzel/job-model": { now, warning: "", problem: null } },
+    "runs on Opus (version not known yet), max",
+    "title",
+  );
+  const card = await screen.findByRole("region", { name: "Change Anton, “The time”?" });
+  const runs = within(card).getByRole("region", { name: "What it runs on" });
+  expect(runs).toHaveTextContent("Opus (version not known yet) · Max");
+  expect(runs).toHaveTextContent("Chosen until now: Opus · High");
+  await expectAccessible(card);
+  await userEvent.click(within(card).getByRole("button", { name: "Change Anton" }));
+  expect(await screen.findByText("Saved: “The time”: runs on Opus (version not known yet), max.")).toBeVisible();
 });
 
 it("says what was saved, not what the card asked", async () => {

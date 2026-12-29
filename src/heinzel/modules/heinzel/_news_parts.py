@@ -67,6 +67,7 @@ KINDS: Final[Mapping[str, tuple[str, ...]]] = {
     "interactive.context": QUIET,
     "interactive.tool": QUIET,
     "interactive.said": QUIET,
+    "pictures.shown": ("chat",),
     "interactive.had": QUIET,  # what an answer had in mind is read when it is opened
     "interactive.had-words": QUIET,
     "interactive.skill-tool": QUIET,
@@ -97,6 +98,7 @@ KINDS: Final[Mapping[str, tuple[str, ...]]] = {
     "job.started": _RUN,
     "job.ended": _RUN,
     "job.told": QUIET,
+    "job.kept": ("jobs",),
     "job.run-handed": ("jobs",),
     "job.folder-told": ("jobs", "asks"),
     "job.instead": ("jobs", "level"),

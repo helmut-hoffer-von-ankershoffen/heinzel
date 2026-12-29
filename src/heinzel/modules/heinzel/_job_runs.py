@@ -12,12 +12,14 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._file_tools",
     "heinzel.modules.heinzel._folder_runs",
     "heinzel.modules.heinzel._folder_tools",
+    "heinzel.modules.heinzel._job_again",
     "heinzel.modules.heinzel._job_answers",
     "heinzel.modules.heinzel._job_asks_first",
     "heinzel.modules.heinzel._job_choice",
     "heinzel.modules.heinzel._job_first",
     "heinzel.modules.heinzel._job_folder",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_kept",
     "heinzel.modules.heinzel._job_known",
     "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_limit",
@@ -31,18 +33,19 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._key_limit",
+    "heinzel.modules.heinzel._model_names",
+    "heinzel.modules.heinzel._model_versions",
     "heinzel.modules.heinzel._mood_profile",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._own_journal",
     "heinzel.modules.heinzel._person_profile",
+    "heinzel.modules.heinzel._run_end",
     "heinzel.modules.heinzel._self_chat_questions",
-    "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._skill_tools",
     "heinzel.modules.heinzel._taken_up",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_stop",
-    "heinzel.modules.heinzel._turn_words",
     "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._typed_words",
 ]
@@ -57,7 +60,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Final
@@ -71,18 +74,20 @@ from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._file_tools import RunFileTools
 from heinzel.modules.heinzel._folder_runs import FolderRuns
 from heinzel.modules.heinzel._folder_tools import FolderTools
+from heinzel.modules.heinzel._job_again import again_words, begins_again, gone_in, language_for
 from heinzel.modules.heinzel._job_answers import answers_mail, how_the_mails_stand
 from heinzel.modules.heinzel._job_asks_first import no_to_job
-from heinzel.modules.heinzel._job_choice import keep_told, said_instead
+from heinzel.modules.heinzel._job_choice import RunSays
 from heinzel.modules.heinzel._job_first import FIRST, name_of_person, sample_line
 from heinzel.modules.heinzel._job_folder import PACE as IN_A_FOLDER
 from heinzel.modules.heinzel._job_folder import folder_of
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_kept import pinned
 from heinzel.modules.heinzel._job_known import Reports, note_only_the_web, with_last_look
 from heinzel.modules.heinzel._job_left import RunFile, left_runs
 from heinzel.modules.heinzel._job_limit import limit_of, tell_if_held, used_by, worth
 from heinzel.modules.heinzel._job_looked import looked_at_by
-from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayFolder
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_notice import RunNotice
 from heinzel.modules.heinzel._job_reads import readable
 from heinzel.modules.heinzel._job_records import facts_of
@@ -100,30 +105,28 @@ from heinzel.modules.heinzel._job_turn import (
     said_to,
 )
 from heinzel.modules.heinzel._key_limit import limit_behind
+from heinzel.modules.heinzel._model_names import of_reply
+from heinzel.modules.heinzel._model_versions import gone
 from heinzel.modules.heinzel._mood_profile import told_in_profile
 from heinzel.modules.heinzel._one_day import comes_at, own_moments
 from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._person_profile import profile_line
+from heinzel.modules.heinzel._run_end import At, Ended, answer_line
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
-from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionMessage
 from heinzel.modules.heinzel._skill_tools import RunSkillTools, run_ended
 from heinzel.modules.heinzel._taken_up import TakenUp, comes_first
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_stop import process_ends
-from heinzel.modules.heinzel._turn_words import reason_of
 from heinzel.modules.heinzel._two_places import answering, set_from_outside
 from heinzel.modules.heinzel._typed_words import written_after_reading
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
-from heinzel.spec._private_data import DataKind
 
 if TYPE_CHECKING:
     from heinzel import SessionEvent
-    from heinzel.modules.heinzel._folder_commands import Works
     from heinzel.modules.heinzel._job_tools import JobTools
-    from heinzel.modules.heinzel._turn_pace import TurnPace
     from heinzel.modules.heinzel._turn_use import TurnMeter
     from heinzel.modules.heinzel._user_chat import UserChatService
 
@@ -144,6 +147,9 @@ LONGEST: Final = timedelta(minutes=5) + BUSY + MARGIN
 _CLOSED: Final = "hz was stopped during this run"
 _USED_UP: Final = "The runs before it had used up what this Heinzel's jobs may use in a day."
 
+_MODELS_GONE: Final = 3
+"""How often a run begins again at most because its model is gone."""
+
 
 class _LeftOutError(HeinzelError):
     """The run does not begin after all, and costs nothing; the text says why."""
@@ -151,16 +157,6 @@ class _LeftOutError(HeinzelError):
 
 class _DayUsedUpError(_LeftOutError):
     """The run's turn came after the runs before it had used up the day."""
-
-
-@dataclass(frozen=True, slots=True)
-class _At:
-    """The folder a run works in."""
-
-    works: "Works"
-    may: "MayFolder"
-    ends: Callable[[], bool]
-    """Whether its process is about to end."""
 
 
 def in_time(job: HeinzelJob, run: JobRun) -> None:
@@ -171,19 +167,6 @@ def in_time(job: HeinzelJob, run: JobRun) -> None:
     """
     if why := too_late(job.when, run.meant_for, datetime.now(UTC)):
         raise _LeftOutError(why)
-
-
-def _not_done(message: SessionMessage, tools: "JobTools", pace: "TurnPace | None" = None) -> str:
-    """Why a run that came to its end did not do its job; empty when it did."""
-    if message.ending is not None:
-        unknown = "" if message.ending == "tokens" else "the AI gave no answer that hz could use"
-        why = reason_of(message.ending, pace or PACE, message.problem[:500] or unknown)
-        return f"The Heinzel did not finish its report: {why}."
-    if nothing := tools.unread.nothing():
-        return nothing
-    from heinzel.modules.heinzel._job_report import is_stray  # noqa: PLC0415 - the engine is loaded by the run itself
-
-    return f"The Heinzel wrote only “{tools.report.strip()}”, which is no report." if is_stray(tools.report) else ""
 
 
 class JobRuns:
@@ -362,36 +345,74 @@ class JobRuns:
     def _carry_out(
         self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool], over: datetime | None = None
     ) -> JobRun:
-        """Do the work of a run that has begun, and write down how it ended, whatever happens.
+        """Do the work of a run that has begun; when its model is gone it begins again, on the one that takes over.
 
         `over`: when this process ends at the latest; only the one of a run in a folder does.
         """
-        # Its times are told on the clock of the person's own device.
-        with answering(self._kernel, {}, run.started_at, outside=set_from_outside(self._crud, session, job.job_id)):
-            return self._on_their_clock(session, job, run, ends, over)
+        left = _MODELS_GONE
+        while True:
+            # Its times are told on the clock of the person's own device.
+            with answering(self._kernel, {}, run.started_at, outside=set_from_outside(self._crud, session, job.job_id)):
+                ended = self._on_their_clock(session, job, run, ends, over, more=left > 0)
+            if not begins_again(ended):
+                return ended
+            words = hashlib.sha256(f"{run.run_id}\0again".encode()).hexdigest()[:40]
+            began = {"run_id": f"{FIRST if run.run_id.startswith(FIRST) else 'run-'}{words}"}
+            following = run.model_copy(update={**began, "started_at": datetime.now(UTC)})
+            try:
+                same = self._begin_again(session, run, following)
+            except HeinzelError:  # paused or taken away meanwhile
+                return ended
+            if same is None:
+                return ended
+            job, run, left = same, following, left - 1
 
-    def _on_their_clock(
-        self, session: str, job: HeinzelJob, run: JobRun, ends: Callable[[], bool], over: datetime | None
+    def _begin_again(self, session: str, _run: JobRun, following: JobRun) -> HeinzelJob | None:
+        """Record that `following` begins in the place of the run before it.
+
+        Raises:
+            HeinzelError: If the job may not run any more.
+        """
+        return self._journal.start_run(session, following, self.folders.longest(session, LONGEST))
+
+    def _gone(self, session: str) -> frozenset[str]:
+        """The models that hz knows to be gone on the AI of this Heinzel."""
+        try:
+            return gone(self._chat.names_kept, self._chat.access_of(session))
+        except HeinzelError:
+            return frozenset()
+
+    def _on_their_clock(  # noqa: PLR0913 - the run, and until when it may take
+        self,
+        session: str,
+        job: HeinzelJob,
+        run: JobRun,
+        ends: Callable[[], bool],
+        over: datetime | None,
+        *,
+        more: bool,
     ) -> JobRun:
-        began, notice = time.monotonic(), self._notice(session, run.run_id, job)
+        """One run to its end, and write down how it ended, whatever happens; `more`: another may take its place."""
+        began, notice, end = time.monotonic(), self._notice(session, run.run_id, job), Ended()
         file = RunFile(self._kernel.settings.state_dir, session, run.run_id, until=over)
         meters: list[TurnMeter] = []
-        outcome, why, report = "failed", "It was stopped", ""  # what stays when Ctrl-C ends it at a terminal
-        unread, read, left, limit = list[str](), list[DataKind](), list[str](), None
         tools: JobTools | None = None
+        there = self._gone(session)
+
+        def again() -> str:  # nothing was done yet, so nothing happens twice
+            lost = gone_in(meters, there) if more else ""
+            return again_words(lost, language_for(self._crud, session, job)) if lost else ""
 
         def finish() -> JobRun:
+            if end.outcome == "failed" and (anew := again()):
+                end.outcome, end.reason, end.report = "skipped", anew, ""
+            elif not end.report and tools is not None:
+                end.reason = with_told(end.reason, tools.told_here)
             ended = run.model_copy(
                 update={
-                    "outcome": outcome,
-                    "reason": why if report or tools is None else with_told(why, tools.told_here),
-                    "report": report,
-                    "unread": unread,
-                    "read": read,
-                    "left": left,
+                    **vars(end),
                     "seconds": round(time.monotonic() - began, 1),
                     "cost_usd": worth(meters),
-                    "limit": limit,
                     **looked_at_by(tools),  # also of a run that failed or was stopped
                 }
             )
@@ -408,31 +429,26 @@ class JobRuns:
                     before = self._journal.runs(session, job.job_id, 2)[1:]
                     tools.unread.begins_with(before[0].left if before and answers_mail(access) else [])
                     tools.unread.next_run = next_in_words(job.when, run.started_at)
-                    tools.instead = said_instead(self._chat, self._crud, session, job, access)
+                    tools.again = again
+                    tools.instead = says = RunSays(self._chat, self._crud, session, job, access, run.run_id)
                     message = asyncio.run(self._turn(session, job, run, access, tools, ends, meters, at))
             notice.used = notice.used or message.ending == "stopped"  # whoever pressed Stop knows
-            note_only_the_web(self._crud, session, run.run_id, tools)
-            if tools.instead:
-                keep_told(self._crud, session, job, tools.instead)
-            self._say_what_waits(job, notice, len(tools.unread.waits))
-            report = "\n\n".join(filter(None, [tools.begins, tools.reported()]))
-            unread, read = tools.missing(), tools.unread.read()
-            why, limit = _not_done(message, tools, IN_A_FOLDER if over is not None else PACE), message.limit
-            outcome = "failed" if why else "done"
-            left = tools.unread.for_the_next(finished=not why and not tools.cut)
-            if tools.cut and not left:
-                outcome, why = "partly", tools.cut
-            if not why and (whole := tools.unread.left_out(tools.expected)):
-                outcome, why = "partly", whole
+            if not tools.anew:
+                note_only_the_web(self._crud, session, run.run_id, tools)
+                # One that failed before anything answered ran on nothing, whatever it asked for.
+                answered = message.ending is None or any(meter.used for meter in meters)
+                end.ran_on = of_reply(message.backend_binding, message.used) if answered else None
+                self._say_what_waits(job, notice, len(tools.unread.waits))
+                end.take(message, tools, says, IN_A_FOLDER if over is not None else PACE)
         except _LeftOutError as exc:
-            outcome, why = "skipped", str(exc)
+            end.outcome, end.reason = "skipped", str(exc)
         except HeinzelError as exc:
-            outcome, why, report = "failed", str(exc)[:600], ""
+            end.outcome, end.reason, end.report = "failed", str(exc)[:600], ""
             notice.used = notice.used or isinstance(exc, StoppedEarlyError)  # as above
-            limit = limit_behind(self._crud, session, why)
+            end.limit = limit_behind(self._crud, session, end.reason)
         except Exception as exc:  # noqa: BLE001 - a run always ends with a word to its person
             log_event(logger, "heinzel.job.broke", level=logging.ERROR, error=broke(exc))
-            outcome, why, report = "failed", "Something in this app broke; its log has more", ""
+            end.outcome, end.reason, end.report = "failed", "Something in this app broke; its log has more", ""
         except BaseException:
             finish()
             raise
@@ -441,7 +457,7 @@ class JobRuns:
     @contextmanager
     def _place(
         self, session: str, run: JobRun, access: Access, ends: Callable[[], bool], *, own_process: bool
-    ) -> "Generator[_At | None]":
+    ) -> "Generator[At | None]":
         """Where the run works; None for one without a folder.
 
         Yields:
@@ -457,10 +473,10 @@ class JobRuns:
             msg = "What this Heinzel may use was changed while this run began; the next run goes by it"
             raise HeinzelError(msg)
         with self.folders.ready(session, run, may, ends) as works:
-            yield _At(works, may, ends)
+            yield At(works, may, ends)
 
     def _tools(
-        self, session: str, job: HeinzelJob, run: JobRun, notice: RunNotice | None, at: "_At | None" = None
+        self, session: str, job: HeinzelJob, run: JobRun, notice: RunNotice | None, at: "At | None" = None
     ) -> RunSkillTools:
         """What the turn of this run can do beside reading; `at`: the folder it works in instead."""
         turn, about = interactive_turn_id(run.run_id), f"{job.title} {job.task}"
@@ -482,7 +498,7 @@ class JobRuns:
         tools.told_in_private = written_after_reading(self._crud, session, job.job_id)
         return tools
 
-    def _begins(self, job: HeinzelJob, run: JobRun, turn: JobTurn, at: "_At | None", told: str) -> str:
+    def _begins(self, job: HeinzelJob, run: JobRun, turn: JobTurn, at: "At | None", told: str) -> str:
         """What hz itself writes above the report, whatever comes."""
         if at is not None:
             return self.folders.said_first(at.may, at.works, told)
@@ -504,7 +520,7 @@ class JobRuns:
         tools: RunSkillTools,
         ends: Callable[[], bool],
         meters: "list[TurnMeter]",
-        at: "_At | None" = None,
+        at: "At | None" = None,
     ) -> SessionMessage:
         """One turn of the Heinzel with `tools`; it waits while the Heinzel answers its person.
 
@@ -539,7 +555,7 @@ class JobRuns:
             places=places_of(access),
             may=now,
             answers=answers_mail(access),
-            runs_on=getattr(job, "runs_on", None),  # as above
+            runs_on=pinned(self._crud.repository.control_read(session).events, job, self._chat.access_of(session)),
             works=at.works if at is not None else None,
         )
         tools.begins = self._begins(job, run, turn, at, tools.told_here)
@@ -651,8 +667,9 @@ class JobRuns:
 
     def _report(self, session: str, job: HeinzelJob, ended: JobRun, notice: RunNotice) -> None:
         """Say how the run ended, in the chat and as the job wants it."""
-        left_out = ended.outcome == "skipped" and self._is_news(session, ended)
-        if (ended.outcome == "failed" and not ended.report) or left_out:
+        anew = begins_again(ended)
+        left_out = ended.outcome == "skipped" and not anew and self._is_news(session, ended)
+        if (ended.outcome == "failed" and not ended.report) or left_out or anew:
             self._say_failure(session, job, ended)
         if job.tell == "never" or notice.used:
             return
@@ -683,36 +700,13 @@ class JobRuns:
 
         Without its `job` only a line that is there gets one, for it would hold up what the person writes.
         """
-        turn, repository = interactive_turn_id(ended.run_id), self._crud.repository
         with contextlib.suppress(HeinzelError):
-            if not any(e.key == f"message-{ended.run_id}" for e in repository.control_read(session).events):
+            events = self._crud.repository.control_read(session).events
+            if not any(e.key == f"message-{ended.run_id}" for e in events):
                 if job is None:
                     return
                 self._crud.accept(session, MessageRequest(request_id=ended.run_id, text=line_of(job, ended)))
-            with repository.control_writer(session) as writer:
-                events = repository.control_read(session).events
-                if any(e.key == turn and e.kind in {"message.replied", "interactive.abandoned"} for e in events):
-                    return
-                if not any(e.key == turn and e.kind == "interactive.started" for e in events):
-                    writer.append("interactive.started", key=turn, turn=turn, data={"message_id": ended.run_id})
-                reply = SessionMessage(
-                    id="reply-" + hashlib.sha256(ended.run_id.encode()).hexdigest(),
-                    seq=1,
-                    turn_id=turn,
-                    role="assistant",
-                    text=ended.reason
-                    if ended.outcome == "skipped"
-                    else f"This run did not get done: {ended.reason.rstrip('.')}.",
-                    at=datetime.now(UTC),
-                    status="failed",
-                )
-                body = immutable_body(writer, "reply", reply.model_dump(mode="json"), control=True)
-                writer.append(
-                    "message.replied",
-                    key=turn,
-                    turn=turn,
-                    data={"message_id": reply.id, **body.model_dump(mode="json")},
-                )
+            answer_line(self._crud, session, ended)
 
     # What a run left --------------------------------------------------------------------------------------------------
 

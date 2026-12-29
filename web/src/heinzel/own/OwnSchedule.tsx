@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { runLine } from "@/heinzel/jobs/JobRuns";
 import { AfterReading } from "@/heinzel/jobs/QuestionCard";
 import { momentWords } from "@/heinzel/jobs/when";
-import { lines } from "@/heinzel/jobs/words";
+import { lines, seen } from "@/heinzel/jobs/words";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
 import { reasonOf } from "@/heinzel/press";
 import { useRunEntry } from "@/heinzel/rule/queries";
@@ -72,12 +72,18 @@ export function OwnRow({
               {line}
             </span>
             {more && <span className="text-foreground/80">{more}</span>}
+            {entry.runs_on && <span>{t("page.self.runsOn", { model: entry.runs_on.words })}</span>}
+            {entry.runs_on?.instead && <span className="text-warn">{entry.runs_on.instead}</span>}
           </span>
           <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open:rotate-180" />
         </summary>
         <div className="flex min-w-0 flex-col gap-3 px-3 pb-4">
           {entry.standing && <p>{t("own.standing")}</p>}
           {entry.after_reading && <AfterReading />}
+          {entry.runs_on?.instead && entry.runs_on.chosen && (
+            <p>{t("page.self.runsOn.chosen", { model: entry.runs_on.chosen })}</p>
+          )}
+          {entry.runs_on?.why && <p>{t("page.self.runsOn.why", { why: seen(entry.runs_on.why) })}</p>}
           {entry.prompt && (
             <figure className="flex flex-col gap-0.5">
               <figcaption className="text-xs font-medium text-muted-foreground">{t("own.prompt")}</figcaption>

@@ -16,6 +16,7 @@ from heinzel.modules.heinzel._rule_runs import RuleRuns
 from heinzel.modules.heinzel._rule_sources import Source, Value
 from heinzel.modules.heinzel._rule_view import TaskRule, task_rule
 from heinzel.modules.heinzel._rules import Known, Rules
+from heinzel.services.core._person_here import PersonHere
 from heinzel.spec._named_places import Crossed, NamedPlace, NamedPlaces, Standing
 from heinzel.spec._place import BothPlaces, Place, Places, kilometres
 from tests.unit.modules.heinzel_own_schedule_test import Schedule
@@ -114,7 +115,7 @@ class World(Schedule):
         super().__init__(tmp_path, monkeypatch)
         self.map, self.sky = Map(), Sky()
         self.around = Around(self.map)
-        services = {NamedPlaces: self.map, WeatherAt: self.sky, Places: self.around}
+        services = {NamedPlaces: self.map, WeatherAt: self.sky, Places: self.around, PersonHere: PersonHere()}
         own, has = self.kernel.resolve, self.kernel.provides
         self.kernel.resolve = lambda kind: services[kind] if kind in services else own(kind)
         self.kernel.provides = lambda kind: kind in services or has(kind)

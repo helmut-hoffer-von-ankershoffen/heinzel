@@ -49,6 +49,7 @@ GOES: Final = {
     "modules/heinzel/_helper_record.py": "its sub-Heinzels",
     "modules/heinzel/_alert_board.py": "its alerts",
     "modules/heinzel/_own_looks.py": "what it was waiting for",
+    "modules/heinzel/_rule_memory.py": "what it was waiting for",
     "modules/heinzel/_artifact_memory.py": "what its widgets show",
     "modules/heinzel/_native_memory.py": "what its widgets show",
     "modules/heinzel/_native_repeat.py": "what its widgets show",

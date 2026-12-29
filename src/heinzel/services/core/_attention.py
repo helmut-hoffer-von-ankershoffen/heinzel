@@ -63,6 +63,7 @@ from heinzel.services.core._meeting_events import (
 )
 from heinzel.services.core._meeting_names import anchor_name, anchor_of, end_key, moment_anchor, start_key
 from heinzel.services.core._meeting_place import meeting_place, near_places, street_address
+from heinzel.services.core._meeting_unsettled import MISSED, unsettled
 from heinzel.spec._calendar import Event
 
 HORIZON = timedelta(minutes=10)  # an untouched object appears this long before its target
@@ -70,7 +71,6 @@ NEAR = timedelta(hours=1)  # what the person did to it is shown this long before
 LINGER = timedelta(minutes=15)  # and is gone this long after it
 ANSWERED = timedelta(seconds=30)  # a joined, declined or ended one is gone this soon; a missed one stays to be seen
 TAKEOVER = timedelta(minutes=5)  # an upcoming target this close replaces an overdue one
-MISSED = timedelta(minutes=5)
 WAY = timedelta(minutes=5)  # on the way, the object is gone this long after the start
 JOIN_CLOSES = timedelta(minutes=2)  # and stays offered at least this long after it, whoever else is invited
 ALONE = timedelta(minutes=1)  # a block without other people or a link is gone this long after its start: nobody waits
@@ -176,25 +176,6 @@ def coming(events: list[Event], now: datetime, home: str | None = None, provider
     way = street_address(event.location)
     named = {"id": start_key(event, provider), "address": way} if way else {}
     return _running(event, _Where(events, home)).model_copy(update=named)
-
-
-def unsettled(events: list[Event], now: datetime, before: datetime | None = None) -> Event | None:
-    """The first meeting you have not answered or said maybe to, coming up or just begun, starting by `before`.
-
-    Raises:
-        ValueError: If now is not timezone-aware.
-    """
-    _aware(now)
-    found = [
-        event
-        for event in events
-        if is_meeting(event)
-        and not titled(event)
-        and event.start > now - MISSED
-        and event.end > now
-        and (before is None or event.start <= before)
-    ]
-    return min(found, key=lambda event: (event.start, event.end, event.id), default=None)
 
 
 def asked(events: list[Event], now: datetime, home: str | None = None) -> Asked | None:

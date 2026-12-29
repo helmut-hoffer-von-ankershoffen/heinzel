@@ -92,10 +92,13 @@ def _notes(it: "HeinzelDeletion", chat: str) -> None:
 
 
 def _looks(it: "HeinzelDeletion", chat: str) -> None:
-    """The second name is what a crash leaves while hz writes the first one."""
+    """Pages and triggers. The second name is what a crash leaves while hz writes the first one."""
     if it.kernel is not None:
-        for name in (f"{chat}.json", f"{chat}.new"):
-            (it.kernel.settings.state_dir / "own-looks" / name).unlink(missing_ok=True)
+        for folder in ("own-looks", "own-rules"):
+            for name in (f"{chat}.json", f"{chat}.new", f"{chat}.lock"):
+                (it.kernel.settings.state_dir / folder / name).unlink(missing_ok=True)
+            for damaged in (it.kernel.settings.state_dir / folder).glob(f"{chat}.json.damaged-*"):
+                damaged.unlink(missing_ok=True)
 
 
 def _usage(it: "HeinzelDeletion", chat: str) -> None:

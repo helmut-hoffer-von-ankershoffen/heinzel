@@ -68,6 +68,8 @@ export function JobModelPick({
         effort: offer?.efforts.some((one) => one.effort === thinks) ? thinks : null,
         access: null,
         title: offer?.title ?? "",
+        tier: null,
+        why: "",
       },
     });
   };

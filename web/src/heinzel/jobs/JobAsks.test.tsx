@@ -203,7 +203,7 @@ it("shows what would be new about a job beside what stands today, and warns afte
   expect(await press?.json()).toEqual({ session_id: pip, ask_id: "ask-job", digest: "c".repeat(64), yes: true });
 });
 
-const opus = { model: "opus", effort: "high" as const, access: "claude-code", title: "Opus 5.6" };
+const opus = { model: "opus", effort: "high" as const, access: "claude-code", title: "Opus 5.6", tier: null, why: "" };
 const HAIKU = { model: "haiku", title: "Haiku 5.5", effort: null, effort_title: null };
 const DEAR = "This job will cost clearly more than now. Opus 5.6 costs clearly more than Haiku 5.5 for the same work.";
 
@@ -228,7 +228,12 @@ it.each([
 
 it.each([
   ["once when it was chosen by name", { ...opus, model: "haiku", title: "Haiku 5.5", effort: null }, "Haiku 5.5", 0],
-  ["when only the effort was chosen", { model: null, title: "", effort: "low" as const, access: null }, "Low", 1],
+  [
+    "when only the effort was chosen",
+    { ...opus, model: null, title: "", effort: "low" as const, access: null },
+    "Low",
+    1,
+  ],
 ])("a card names what does the job now %s", async (_, runs_on, before, more) => {
   mockApi({
     "/api/heinzel/jobs": heinzelJobs({
@@ -239,7 +244,7 @@ it.each([
   show();
   const card = await screen.findByRole("region", { name: CHANGE });
   expect(await within(card).findByText(DEAR)).toBeVisible();
-  expect(within(card).getByText(`Until now: ${before}`)).toBeVisible();
+  expect(within(card).getByText(`Chosen until now: ${before}`)).toBeVisible(); // it may run on another one by now
   expect(within(card).queryAllByText("Now it runs on Haiku 5.5.")).toHaveLength(more);
 });
 
@@ -521,6 +526,8 @@ it("shows a time at which it wants to wake itself with all its words, and one pr
     prompt: "Look whether the parcel came.",
     tell: "needs-you",
     today: null,
+    runs_on: "Haiku 4.5, low",
+    why_model: "It only looks.",
   } as const;
   const { calls, set } = hz(heinzelJobs({ asks: [ask({ access: null, why: "", wake })] }), () =>
     set(heinzelJobs({ done: [woken] })),
@@ -529,6 +536,7 @@ it("shows a time at which it wants to wake itself with all its words, and one pr
   const card = await screen.findByRole("region", { name: "Pip wants to wake itself" });
   expect(card).toHaveTextContent("Looks for the parcel, every hour until 18:00 today");
   expect(card).toHaveTextContent("Look whether the parcel came.");
+  expect(card).toHaveTextContent("What it runs on:Haiku 4.5, low: It only looks.");
   await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
   expect(await screen.findByText(WOKEN)).toBeVisible();
   expect(posted(calls, "/heinzel/answer-ask")).toHaveLength(1);
@@ -550,7 +558,13 @@ it("says no more that a yes was done once the chat went on", async () => {
 });
 
 it("shows what is new about it beside what stands today", async () => {
-  const today = { line: "Looks for the parcel, every hour", prompt: "Look for it.", tell: "needs-you" } as const;
+  const today = {
+    line: "Looks for the parcel, every hour",
+    prompt: "Look for it.",
+    tell: "needs-you",
+    runs_on: "",
+    why_model: "",
+  } as const;
   const wake = { ...today, entry_id: "own-1", prompt: "Ask Ada for it.", today };
   hz(heinzelJobs({ asks: [ask({ access: null, why: "", wake })] }), () => heinzelJobs());
   show();

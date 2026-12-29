@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._own_page_models",
     "heinzel.modules.heinzel._own_pages",
@@ -20,13 +21,14 @@ __lazy_modules__ = [
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final, override
+from typing import TYPE_CHECKING, Any, Final, override
 
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._change_models import THE_PERSON, Author
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_model import as_chosen
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_records import ENDED, STARTED
 from heinzel.modules.heinzel._own_models import A_DAY, ALONE_A_DAY, MAX_OWN, TURNS_A_DAY, OwnEntry
@@ -41,6 +43,7 @@ from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.spec._unseen import without_unseen
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from datetime import timedelta
 
     from pydantic import JsonValue
@@ -64,7 +67,7 @@ class OwnJournal(JobJournal):
     def read(self, session: str, event: SessionEvent | None) -> OwnEntry | None:
         """The entry a record holds; None when its text is damaged, for one entry must not stop the others."""
         try:
-            return OwnEntry.model_validate(self.crud.read_body(session, event)) if event is not None else None
+            return with_its_model(self.crud.read_body(session, event), event.data) if event is not None else None
         except (HeinzelError, OSError, ValidationError):
             return None
 
@@ -140,6 +143,7 @@ class OwnJournal(JobJournal):
             "goes_on": before is not None and before.rests(now) and not entry.rests(now),
             "alone": entry.alone,
             **({KEPT_FOR_NEWS: True} if page_of(entry.when) is not None else {}),
+            **model_beside(entry),
         }
         writer.append(OWN_SAVED, turn=turn, data={**data, **marks})
         return entry
@@ -297,8 +301,23 @@ def refuse_too_often(entry: OwnEntry, others: list[Kept], facts: OwnFacts, now: 
 
 
 def as_kept(entry: OwnEntry) -> "JsonValue":
-    """The entry for the journal; of a skill or a named end that it has not there is no word, for an older hz."""
-    return entry.model_dump(mode="json", exclude={name for name in ("skill", "ends_when") if not getattr(entry, name)})
+    """The entry for the journal; of a skill or a named end that it has not there is no word, for an older hz.
+
+    Its model stands beside it (`model_beside`): an older hz refuses an entry with a word it doesn't know.
+    """
+    without = {name for name in ("skill", "ends_when") if not getattr(entry, name)}
+    return entry.model_dump(mode="json", exclude=without | {"runs_on"})
+
+
+def model_beside(entry: OwnEntry) -> "dict[str, JsonValue]":
+    """What the entry wakes on, for the record that holds its text."""
+    return {"runs_on": entry.runs_on.model_dump(mode="json")} if entry.runs_on is not None else {}
+
+
+def with_its_model(body: object, beside: "Mapping[str, Any]") -> OwnEntry:
+    """An entry as its record holds it, with the model that stands beside it."""
+    entry = OwnEntry.model_validate(body)
+    return entry.model_copy(update={"runs_on": as_chosen(beside.get("runs_on"))})
 
 
 def seen_whole(entry: OwnEntry) -> OwnEntry:

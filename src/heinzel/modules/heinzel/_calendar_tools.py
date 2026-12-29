@@ -58,6 +58,8 @@ from heinzel.services.core._logging import log_event
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
+    from datetime import tzinfo
+
     from heinzel.modules.heinzel._data_rights import TurnDataRights
     from heinzel.modules.org._free_time import FreeTimes
 
@@ -86,6 +88,11 @@ _NOT_MADE: Final = (
     "card. Suggest it without that file, or once your person has pressed the button."
 )
 _NOT_READ: Final = "No calendar could be read, so nothing is known. Say so; your person sees in hz's calendar why."
+_ZONE: Final = re.compile(r"^[A-Za-z0-9_+/-]{1,64}$")
+_THEIR_CLOCK: Final = (
+    "Your person's clock shows another time than their calendar. Each start and end here is on your person's clock: "
+    "hand it on as it is. `hours` and the hours of `between` are the calendar's, {calendar}."
+)
 _CLOCKS: Final = re.compile(r"\d{1,2}")
 _MAILS: Final = "Its guests get a mail about that, so press Undo below that answer: {what}"
 
@@ -119,7 +126,8 @@ class _FreeTold(_Args):
     switched_off: int = 0
     travel_minutes: int = 0
     hours: Annotated[str, Field(pattern=r"^[0-9:-]{11}(?:, Monday to Friday)?$")]
-    timezone: Annotated[str | None, Field(pattern=r"^[A-Za-z0-9_+/-]{1,64}$")]
+    timezone: Annotated[str | None, Field(pattern=_ZONE)]
+    clock: str = ""
     says: str = ""
     problem: str = ""
 
@@ -281,7 +289,7 @@ class CalendarKit(HandsKit):
         """
         key = json.dumps([name, arguments], sort_keys=True)
         if key in self._done:
-            return f"This was done already, by the same call just now. {self._done[key]}"
+            return self._again(self._done[key])
         match name:
             case "calendar_free":
                 return self._find_free(_Free.model_validate(arguments))
@@ -310,13 +318,28 @@ class CalendarKit(HandsKit):
         found = cast("FreeTimes", self._heard(lambda: self._read("org", "free", **asked)))
         if found.sure:
             self._free += [(each.start, each.end) for each in found.times]
-        numbers = set(_FreeTold.model_fields) - {"says", "problem"}
+        numbers = set(_FreeTold.model_fields) - {"says", "problem", "clock"}
         told = _FreeTold.model_validate(found.model_dump(include=numbers))
-        for each in (*told.times, *told.unless_there):
-            each.says = when_said(each.start, each.end, all_day=False)
+        self._on_their_clock(told)
         read = found.problem is None or bool(found.calendars)
         told.says, told.problem = found.says if read else "", "" if read else _NOT_READ
         return told.model_dump_json(exclude_defaults=True)
+
+    def _on_their_clock(self, told: _FreeTold) -> None:
+        """Say the free times on the clock on which a bare start is taken (`_zone`); both where the clocks differ."""
+        every = [*told.times, *told.unless_there]
+        # A run's bare times are the calendar's.
+        others = [] if self.turn.run else [self._other_clock(each.start) for each in every]
+        zone = next((each for each in others if each is not None), None)
+        for each in every:
+            each.says = when_said(each.start, each.end, all_day=False)
+            if zone is not None:
+                there, each.start, each.end = each.says, each.start.astimezone(zone), each.end.astimezone(zone)
+                each.says = f"{when_said(each.start, each.end, all_day=False)} on their clock, {there} in the calendar"
+        if zone is not None:
+            name = getattr(zone, "key", None)
+            told.clock = _THEIR_CLOCK.format(calendar=told.timezone or "its own zone")
+            told.timezone = name if name and _ZONE.fullmatch(name) else None
 
     def _put(self, wish: _Put) -> str:
         entry = entry_of(
@@ -545,6 +568,9 @@ class CalendarKit(HandsKit):
         beside = self._beside(entry.start, entry.end, suggested.event or "") if not entry.all_day else ""
         language = self.turn.language()
         when = times(language, when_said(entry.start, entry.end, all_day=entry.all_day))
+        if not entry.all_day and (theirs := self._other_clock(entry.start)) is not None:
+            yours = when_said(entry.start.astimezone(theirs), entry.end.astimezone(theirs), all_day=False)
+            when = said(language, "{when} ({yours} on your clock)", when=when, yours=times(language, yours))
         line = said(language, "Suggested in your calendar: “{title}”, {when}.", title=entry.title, when=when)
         HandsJournal(self.turn.crud).suggest(self.turn.session, self.turn.turn, suggested, line)
         self.lines.append(" ".join(filter(None, [line, beside])))
@@ -570,7 +596,7 @@ class CalendarKit(HandsKit):
         theirs = person_zone() if has_a_clock and not name.strip() and not self.turn.run else None
         return theirs or self._desk.zone(name)
 
-    def _other_clock(self, moment: datetime) -> Any:  # noqa: ANN401 - any tzinfo
+    def _other_clock(self, moment: datetime) -> "tzinfo | None":
         """The zone of the person's clock where it shows another time than their calendar (ADR 0251); else None."""
         theirs = person_zone()
         same = theirs is None or moment.astimezone(theirs).utcoffset() == moment.astimezone(self._home).utcoffset()
@@ -639,6 +665,11 @@ class CalendarTools(DeedTools):
     @cached_property
     def _on_card(self) -> OnTheCard:
         return OnTheCard()
+
+    def went_on_card(self) -> bool:
+        """Whether the last call went on this answer's card and nothing of it is done yet; it is told once."""
+        asked, self._on_card.asked = self._on_card.asked, False
+        return asked
 
     @cached_property
     def _calendar(self) -> CalendarKit | None:

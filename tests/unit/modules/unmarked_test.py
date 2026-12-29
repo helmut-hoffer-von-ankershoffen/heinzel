@@ -11,10 +11,11 @@ from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel import _changes
 from heinzel.modules.heinzel._about_itself import LEFT_OUT
 from heinzel.modules.heinzel._change_models import Author
-from heinzel.modules.heinzel._changes import PROFILE, Changes
+from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew import Crew as Everybody
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED
+from heinzel.modules.heinzel._profile_back import PROFILE
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._unmarked import nothing_was_read_before
 from tests.unit.modules.heinzel_message_test import Crew, crew  # noqa: F401 - the fixture

@@ -24,8 +24,8 @@ from heinzel.modules.heinzel import _thing_reader
 from heinzel.services.core._bounded_process import run_bounded_process
 from heinzel.spec._model import BaseModel
 
-type Opens = Literal["pdf", "jpeg", "png", "webp"]
-"""The kinds that need the reader."""
+type Opens = Literal["pdf", "jpeg", "png", "webp", "gif", "avif"]
+"""The kinds that need the reader; the last two only for a picture from the web (ADR 0257)."""
 
 SANDBOX: Final = "/usr/bin/sandbox-exec"
 LAUNCHER: Final = """\
@@ -73,6 +73,8 @@ KINDS: Final[dict[Opens, str]] = {
     "jpeg": "public.jpeg",
     "png": "public.png",
     "webp": "org.webmproject.webp",
+    "gif": "com.compuserve.gif",
+    "avif": "public.avif",
 }
 """What macOS must call the file too: hz tells a kind by the first bytes, and nothing else gets to be opened."""
 _WRONG: Final = {

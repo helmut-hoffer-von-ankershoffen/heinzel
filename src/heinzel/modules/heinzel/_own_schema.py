@@ -40,7 +40,9 @@ NOBODY_HOME: Final = "net away"
 """Without a network no wake-up reaches the AI, so the promise to say so could not be kept."""
 
 
-def schema() -> "dict[str, JsonValue]":
+def schema(runs: "dict[str, JsonValue]") -> "dict[str, JsonValue]":
+    """The tool; `runs`: what an entry wakes on (`_job_judged`), empty where its AI names no models."""
+
     def text(said: str, **more: "JsonValue") -> "JsonValue":
         return {"type": "string", **more, "description": said}
 
@@ -132,6 +134,7 @@ def schema() -> "dict[str, JsonValue]":
         ),
         "paused_until": text("With pause: when it goes on by itself, if they said so."),
         "why": text("With pause, drop or change: why, in a few words your person reads."),
+        **runs,
     }
     takes: JsonValue = {
         "type": "object",
@@ -139,7 +142,8 @@ def schema() -> "dict[str, JsonValue]":
         "additionalProperties": False,
         "required": ["do"],
     }
-    return {"name": NAME, "description": _DESCRIPTION, "schema": takes}
+    judged = f" An add always says {', '.join(runs)}; a change only to wake on another one, then all of them."
+    return {"name": NAME, "description": f"{_DESCRIPTION}{judged if runs else ''}", "schema": takes}
 
 
 __all__ = ["NAME", "NOBODY_HOME", "schema"]

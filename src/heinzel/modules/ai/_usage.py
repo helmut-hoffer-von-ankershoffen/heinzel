@@ -23,7 +23,7 @@ from pydantic import Field, ValidationError
 from heinzel import Config, ModuleSettings, Settings, UsageEntry, UsageLog
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import Bindings
-from heinzel.services.ai._usage_gone import FILE, ends_in_half_a_line, put_whole, usage_lock, without_the_gone
+from heinzel.services.ai._usage_gone import FILE, ITS_JOBS, ends_in_half_a_line, put_whole, usage_lock, without_the_gone
 from heinzel.services.core._durable_state import StateUnreadableError, read_text, refused_once
 from heinzel.services.core._heinzel_news import tell
 from heinzel.spec._model import BaseModel
@@ -242,7 +242,7 @@ def for_an_agent(entries: Iterable[UsageEntry]) -> list[UsageEntry]:
 
 
 def _name(entry: UsageEntry, dimension: Dimension) -> str:
-    if dimension == "job" and entry.job and not entry.job_title:
+    if dimension == "job" and entry.job not in {"", ITS_JOBS} and not entry.job_title:
         return _ON_A_TRIGGER
     return (entry.job_title if dimension == "job" else getattr(entry, dimension)) or _key(entry, dimension)
 

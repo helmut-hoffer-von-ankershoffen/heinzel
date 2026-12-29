@@ -136,8 +136,14 @@ class HandsKit:
             )
             card = self.kernel.resolve(ActionGate).propose(call)
         there.files, there.entries, there.card, there.chat = now.files, now.entries, card, chat
+        there.asked = True
         log_event(log, "heinzel.hands.card", did=operation, outcome="proposed")
         return self.waits
+
+    def _again(self, told: str) -> str:
+        """What a call that comes twice hears: `told`, as the first time."""
+        self.turn.card.asked = told == self.waits
+        return f"This was done already, by the same call just now. {told}"
 
     def _may_read(self, kind: "DataKind") -> None:
         """Ask for the person's yes to read what is of that kind.

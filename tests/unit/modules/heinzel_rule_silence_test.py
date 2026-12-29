@@ -47,6 +47,9 @@ class Told(Lisbon):
         keep = SimpleNamespace(operation=lambda **_: lambda each: self.operations.setdefault(each.__name__, each))
         register_own_operations(keep)
 
+    def own_schedule(self):
+        return self.operations["own_schedule"](self.crud, self.kernel, self.user, self.session)
+
     def agent(self):
         return self.user.using(CallIdentity(self.user.owner(), "mcp-stdio", "x", "hz", ALL))
 
@@ -66,7 +69,9 @@ class Told(Lisbon):
                 "session": chat.model_dump_json(),
                 "sessions": listed.model_dump_json(),
                 "terminal": repr(self.crud.recent_history(self.session)),
-                "own-schedule": self.operations["own_schedule"](self.crud, self.user, self.session).model_dump_json(),
+                "own-schedule": self.operations["own_schedule"](
+                    self.crud, self.kernel, self.user, self.session
+                ).model_dump_json(),
                 "notices": list_(self.real, self.user).model_dump_json(),
                 "costs": self.spent().model_copy(update={"today": None, "week": None, "month": None}).model_dump_json(),
                 "totals": repr([(each.runs, each.tokens) for each in (self.spent().today, self.spent().month)]),
@@ -93,7 +98,7 @@ def test_an_agent_reads_the_same_before_a_crossing_after_it_and_after_the_task_i
     assert "Garden" not in "".join(after.values())
     messages = [each.text for each in world.crud.snapshot(world.session).messages]
     assert sum(TITLE[1:] in each for each in messages) == 2  # its person reads it all
-    whole = world.operations["own_schedule"](world.crud, world.user, world.session)
+    whole = world.own_schedule()
     assert (whole.today, whole.entries[0].done) == (2, 2)
     world.its.drop_entry(world.session, world.entry().entry_id)
     gone = world.answers()
@@ -102,7 +107,7 @@ def test_an_agent_reads_the_same_before_a_crossing_after_it_and_after_the_task_i
     }
     with world.agent():
         assert world.crud.snapshot(world.session).model_dump_json() != ""
-        own = world.operations["own_schedule"](world.crud, world.user, world.session)
+        own = world.own_schedule()
         assert "Garden" not in world.crud.snapshot(world.session).model_dump_json()
     assert (own.today, own.last_run, own.works) == (0, "", False)
 

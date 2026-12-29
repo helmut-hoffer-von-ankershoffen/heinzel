@@ -243,7 +243,8 @@ class TurnToolbox:
                 raise
             finally:
                 self._after(name, (time.monotonic() - started) * 1000)
-            how = self._ended(call, name, result, reads)
+            # A found tool's own answer stands in a frame of hz's words: “Not run” there is hz's, and a card.
+            how = self._ended(call, name, result, reads.difference(used))
             if heard is not None and what_it_did(self, name, {}, str(result)) == "read":
                 heard.read(result, asked)
             if wanted():

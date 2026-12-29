@@ -5,7 +5,7 @@ implementation: built
 decision-makers: owner (behaviour), architect (shape)
 amends: 0158
 amends-0158: a model can be chosen by the chat input again, for the talk alone; Claude Code gets an effort; and a Heinzel changes the effort of its own talk, up to High
-related: 0159, 0180, 0193, 0198, 0202, 0203
+related: 0159, 0180, 0193, 0198, 0202, 0203, 0256
 ---
 
 # 0227: The talk with a Heinzel has a model and an effort of its own
@@ -66,8 +66,8 @@ watches.
     doubt it is a card. There is an Undo, as for every change (ADR 0198).
     An effort named alone changes only the effort of what the job runs on now, whoever chose that: also where that is a
     simple choice, such as thorough. A model on a card is not what the job runs on. Where the person spoke of it, the
-    card gets the effort too; what the Heinzel only suggested counts for nothing. Another model named alone thinks at its
-    usual effort, and the one the job runs on already keeps its effort. A model the person names takes the waiting card
+    card gets the effort too; what the Heinzel only suggested counts for nothing. Another model named alone keeps the
+    effort where it takes it (ADR 0256), else thinks at its usual one, and the one the job runs on already keeps its effort. A model the person names takes the waiting card
     about another one back; onto their own card for an effort alone it goes. Written for a job with no model of its own
     and no simple choice, such a card names no model: it keeps the one the job has when it is pressed, and says so where
     that one doesn't take the effort. Else it keeps the model it was written with.
@@ -81,9 +81,8 @@ watches.
     levels and an effort above High it can't even suggest, unless the person spoke of it, and then it is always a card:
     no reading of a message is sure enough for the dearest in every run. After words of somebody else each of them is a
     card. Nothing it finds by itself takes the place of a card with the person's own wish.
-12. **No run fails for its model.** Where it is not offered any more, the same family under a new number does it, else
-    the family beside it, else the middle level, but never the dearest in the place of another. An effort the model
-    doesn't take becomes the nearest below. A choice for one way to the AI carries nothing over to another. The report
+12. **No run fails for its model.** Where it is not offered any more, the next higher one does it. ADR 0256 says which,
+    and how long a job stays on its version. A choice for one way to the AI carries nothing over to another. The report
     says it once, and the job's page as long as it is so.
 13. **What costs clearly more is said before it is saved.** `job-model` compares the choice with what the job runs on
     now, at list prices. Where hz has none, the order of the families decides, and else hz says that it doesn't know.

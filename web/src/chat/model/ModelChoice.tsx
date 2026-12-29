@@ -82,6 +82,7 @@ export function ModelRows({
           <SegmentedControl
             legend={t("model.effort")}
             labelledBy={effort}
+            byWords
             segments={shown.efforts.map((one) => ({
               value: one.effort,
               label: one.title,

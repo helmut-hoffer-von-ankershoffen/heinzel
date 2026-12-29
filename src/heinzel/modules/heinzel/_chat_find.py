@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._chat_times",
     "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._picture_text",
     "heinzel.modules.heinzel._transcript",
 ]
 
@@ -22,6 +23,7 @@ from pydantic import Field
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._chat_times import zone_of
 from heinzel.modules.heinzel._job_reader import is_the_person
+from heinzel.modules.heinzel._picture_text import in_words
 from heinzel.modules.heinzel._transcript import Line, Term, Transcript
 from heinzel.spec._model import BaseModel
 
@@ -108,7 +110,7 @@ def _hits(said: Transcript, session: str, lines: Sequence[Line], term: Term | No
         text = said.text(line)
         if text is None:
             continue
-        shown, marks = _snippet(" ".join(text.split()), term)
+        shown, marks = _snippet(" ".join(in_words(text).split()), term)
         found.append(
             ChatHit(
                 session_id=session,

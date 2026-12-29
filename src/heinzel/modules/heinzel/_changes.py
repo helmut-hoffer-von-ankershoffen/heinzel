@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._change_steps",
     "heinzel.modules.heinzel._change_words",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_kept",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_records",
@@ -23,6 +24,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_undo",
     "heinzel.modules.heinzel._personal_profile",
     "heinzel.modules.heinzel._place_undo",
+    "heinzel.modules.heinzel._profile_back",
     "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._session_bodies",
@@ -39,6 +41,7 @@ import contextlib
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import ValidationError
@@ -70,6 +73,7 @@ from heinzel.modules.heinzel._change_steps import (
 from heinzel.modules.heinzel._change_steps import steps_of as _steps
 from heinzel.modules.heinzel._change_words import HAS, NOTHING, SHOWN, TELLS, THINKS, bit, joined
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
+from heinzel.modules.heinzel._job_kept import by_then
 from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED
@@ -80,6 +84,7 @@ from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._own_undo import words_of_entry, write_back
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._place_undo import words_of_place, write_place_back
+from heinzel.modules.heinzel._profile_back import write_profile_back
 from heinzel.modules.heinzel._rule_sides import job_in
 from heinzel.modules.heinzel._said_changes import paused_in_words
 from heinzel.modules.heinzel._session_bodies import immutable_body
@@ -175,6 +180,7 @@ class Changes:
             return {"role": ("", "")} if thing[0] == "role" else {}
         if (body := self._bodies.get(state.saved.seq)) is None:
             body = self._bodies[state.saved.seq] = self._crud.read_body(self._session, state.saved)
+        known = partial(by_then, self._crud, self._session, saved=state.saved.seq)
         match thing[0]:
             case "role":
                 return {"role": (body, str(body))}
@@ -182,7 +188,7 @@ class Changes:
                 who = PersonalProfile.model_validate(body, strict=False)
                 return {"name": (who.name, who.name), "look": (who.appearance, "")}
             case "entry":
-                words = words_of_entry(body, TELLS)
+                words = words_of_entry(body, TELLS, state.saved.data, known)
             case "tags":
                 words = words_of_tags(body, body)[1]
             case "artifact" | "named" as kind:
@@ -198,7 +204,7 @@ class Changes:
                     "with_sound": (True, WITH) if getattr(job, "with_sound", False) is True else (None, WITHOUT),
                     "thinking": (level, THINKS[level]),
                     "skill": (skill := getattr(job, "skill", None), skill or ""),
-                    "runs_on": (on := getattr(job, "runs_on", None), in_words(on)),
+                    "runs_on": (getattr(job, "runs_on", None), in_words(known(job))),
                     "setup": (setup := setup_of(job), "\n".join(setup_lines(setup))),
                     "today": (job.today, "yes" if job.today else "no"),
                     "state": (state.until or state.paused, paused_in_words(state.until) if state.paused else "on"),
@@ -591,7 +597,8 @@ class Changes:
                 self._kernel, writer, self._session, old["tags"], marks, turn=author.turn, instead_of=today["tags"][0]
             )
         elif kind == "profile":
-            self._write_profile(writer, {what: old[what] for what in plan.differs}, marks, author.turn)
+            before: dict[What, Any] = {what: old[what] for what in plan.differs}
+            write_profile_back(self._crud, self._session, writer, before, marks, author.turn)
         else:
             if not today:
                 self._room()
@@ -613,19 +620,6 @@ class Changes:
         if len(self._journal.standing(self._session).jobs) >= MAX_JOBS:
             msg = f"A Heinzel can have {MAX_JOBS} jobs; remove one first"
             raise HeinzelError(msg)
-
-    def _write_profile(
-        self, writer: SessionWriter, old: "dict[What, Any]", marks: "dict[str, JsonValue]", turn: str | None
-    ) -> None:
-        events = self._crud.repository.control_read(self._session).events
-        saved = next(event for event in reversed(events) if event.kind == PROFILE)
-        profile = PersonalProfile.model_validate(self._crud.read_body(self._session, saved), strict=False)
-        names = {"look": "appearance", "name": "name"}
-        profile = profile.model_copy(update={names[what]: value for what, value in old.items()})
-        body = immutable_body(writer, "profile", profile.model_dump(mode="json"), control=True)
-        revision = cast("int", saved.data["revision"]) + 1
-        data: dict[str, JsonValue] = {"revision": revision, **body.model_dump(mode="json"), **marks}
-        writer.append(PROFILE, key=f"profile-undo-{revision}", turn=turn, data=data)
 
 
 _RETIRED: Final = "This Heinzel is retired; restore it first"

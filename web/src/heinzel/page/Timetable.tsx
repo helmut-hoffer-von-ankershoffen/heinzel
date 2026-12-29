@@ -14,9 +14,9 @@ import { Switch } from "@/components/ui/switch";
 import { ExampleList } from "@/heinzel/ExampleList";
 import { EMPTY_JOB, type Example, examplesFor } from "@/heinzel/examples";
 import { useHeinzelChanges } from "@/heinzel/jobs/changes";
-import { chosenWords } from "@/heinzel/jobs/JobAsk";
 import { JobRuns, runLine, runMoment } from "@/heinzel/jobs/JobRuns";
 import { beginWith, useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
+import { RunsOnLine } from "@/heinzel/jobs/RunsOnLine";
 import { Saved } from "@/heinzel/jobs/Saved";
 import { StopRun } from "@/heinzel/jobs/StopRun";
 import type { HeinzelJobs, JobView, JobWhen } from "@/heinzel/jobs/types";
@@ -172,7 +172,6 @@ function Row({
   const [picked, setPicked] = useState<string | null>(null);
   const clock = useRef<HTMLButtonElement>(null);
   const { days, next, sound, last, wrong } = glance(view, jobs, name, waits);
-  const runsOn = chosenWords(job.runs_on);
   const working = view.last_run?.outcome === "running" || attempt.isPending;
   const failure = attempt.error ?? change.error;
   const time = oneTime(job.when);
@@ -241,7 +240,7 @@ function Row({
                 ? days
                 : [...(off || held ? [next, days] : [days, next]), sound].filter(Boolean).join(" · ")}
           </p>
-          {runsOn && !open && <p>{t("page.self.runsOn", { model: runsOn })}</p>}
+          {view.runs_on && <RunsOnLine on={view.runs_on} whole={open} />}
           {last && !open && <p className={cn("line-clamp-3 [overflow-wrap:anywhere]", wrong && "text-warn")}>{last}</p>}
         </div>
       </div>

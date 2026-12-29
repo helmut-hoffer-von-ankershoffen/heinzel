@@ -52,7 +52,9 @@ SHOWN: Final = (
     "in ```bars, “title:” first, then a line for each, such as “Monday: 7.5 h”. Things to buy or to do are a list with "
     "“- [ ]”. A diagram is drawn "
     "from ```mermaid, also in a note or a .md file: flowchart, sequence, state, class, ER, gantt, pie, mindmap, "
-    "timeline or gitGraph. Do so only "
+    "timeline or gitGraph. Asked for photos or pictures, or to see how something looks, show them with `web_pictures`, "
+    "if you have it: they stand in your answer, one at each thing, on every device. Never say you can't show pictures. "
+    "Do so only "
     "where it helps more than a sentence, and never speak of blocks. "
 )
 """What the chat draws as more than words: `web/src/chat/answer/Widgets.tsx` reads these blocks, and the diagrams
