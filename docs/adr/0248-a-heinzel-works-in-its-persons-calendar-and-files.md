@@ -88,6 +88,9 @@ suggested it.
 **Free time is worked out by hz.** It takes every calendar the person shows, their working hours, their time zone and
 the setting `org.travel_minutes`, which keeps a gap beside an entry that has a place. A meeting that was declined and an
 entry marked as free take no time. When a calendar could not be read, hz names it and does not call a time free.
+Where the person's clock and the calendar's differ, a chat hears the free times on the person's clock and in words on
+both, because a time without a zone is taken on that clock when it is put in. A run hears and names the calendar's.
+The line that says what was suggested names both times, as a card does (ADR 0251).
 
 **One record for each thing done,** with how it stood before and after. Undo puts back what was changed, and refuses
 with a sentence when the entry was changed since by somebody else. A cancelled entry comes back as itself where the

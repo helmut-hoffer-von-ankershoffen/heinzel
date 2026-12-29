@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-28
 implementation: built
 decision-makers: owner (behaviour), architect (shape)
-related: 0180, 0193, 0197, 0218, 0222, 0224, 0228, 0239, 0242
+related: 0180, 0193, 0197, 0218, 0222, 0224, 0228, 0239, 0242, 0248
 ---
 
 # 0259: A Heinzel says what it did from hz's record
@@ -26,7 +26,9 @@ call may hold private data that its other answers must not hear. How does a Hein
 
 1. **`deeds_list` lists a time**, today if none is named: changes of files, commands, sub-Heinzels, runs of jobs and
    changes of notes, by day and time, each with how it ended. The first line counts all of it. `failed` leaves only
-   what failed. A long time is cut to the newest, with the exact words to ask for the rest.
+   what failed. What it did in its person's calendar and in Drive (ADR 0248) stands there as well, from the record that
+   Undo uses, at once or by a press on its card. What was taken back says so, and a suggestion is called one. A record
+   that can't be read is named as missing, so "nothing" is never said for it. A long time is cut to the newest, with the exact words to ask for the rest.
 2. **A name is told only of what was done in a clean turn**: one in which nothing private and nobody else's words were,
    from the journal's own marks (ADR 0193, 0197). The mark counts for the whole turn, also for what came before the
    read. A command, file, note or sub-Heinzel that carries a mark itself has no name either, nor has a run whose job,
