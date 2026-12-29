@@ -498,7 +498,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         type=int,
         choices=(integration_lanes.MAC_UNIT_LANES, integration_lanes.UNIT_LANES),
         default=integration_lanes.UNIT_LANES,
-        help="Into how many lanes --unit-lane cuts the level: 6 (CI's Linux Test jobs), or 2 (CI's Mac jobs).",
+        help="Into how many lanes --unit-lane cuts the level: 6 (CI's Linux Test jobs), or 4 (CI's Mac jobs).",
     )
 
 

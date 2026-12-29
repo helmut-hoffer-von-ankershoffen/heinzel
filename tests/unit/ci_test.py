@@ -61,22 +61,25 @@ def _workflow(filename: str) -> dict:
 
 
 def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shards():
-    lanes = "'$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)' '$(E2E_WEB_5)' '$(E2E_WEB_6)'"
+    lanes = " ".join(["'$(E2E_WEB)'", *(f"'$(E2E_WEB_{number})'" for number in range(1, 8))])
     recipe = f"show-browser-allocation:\n\t@printf '%s\\n' {lanes}"
     allocation = printed("-f", "Makefile", "-f", "-", "show-browser-allocation", stdin=recipe + "\n")
-    browser, first, second, third, fourth, fifth, sixth = [set(line.split()) for line in allocation.splitlines()]
+    browser, *shards = [set(line.split()) for line in allocation.splitlines()]
+    first, second, third, fourth, fifth, sixth, seventh = shards
     journey = "tests/e2e/ui_service_browser_test.py"
     assert journey not in browser
-    assert journey not in first | second | third | fourth | fifth | sixth
+    assert journey not in set().union(*shards)
     assert "tests/e2e/ui_service_test.py" not in browser
-    assert first.isdisjoint(second | third | fourth | fifth | sixth)
-    assert second.isdisjoint(third | fourth | fifth | sixth)
-    assert third.isdisjoint(fourth | fifth | sixth)
-    assert fourth.isdisjoint(fifth | sixth)
-    assert fifth.isdisjoint(sixth)
-    assert first | second | third | fourth | fifth | sixth == browser
+    assert first.isdisjoint(second | third | fourth | fifth | sixth | seventh)
+    assert second.isdisjoint(third | fourth | fifth | sixth | seventh)
+    assert third.isdisjoint(fourth | fifth | sixth | seventh)
+    assert fourth.isdisjoint(fifth | sixth | seventh)
+    assert fifth.isdisjoint(sixth | seventh)
+    assert sixth.isdisjoint(seventh)
+    assert set().union(*shards) == browser
+    assert seventh == {"tests/e2e/look_times_test.py", "tests/e2e/heinzel_news_test.py"}
     assert "tests/e2e/web_ui_test.py" in first  # cut by measured time: tests/unit/ci_e2e_lanes_test.py
-    assert all((first, second, third, fourth, fifth, sixth))
+    assert all(shards)
 
 
 _SANDBOX_SCRIPT = REPO / "desktop" / "ci" / "restore_linux_sandbox.py"
@@ -1880,14 +1883,21 @@ def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
     assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], TEST_CELLS, False)
     assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]
     suites = e2e["strategy"]["matrix"]["suite"]
-    assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6"]
+    assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7"]
     runs = [step.get("run", "") for name in MAC_JOBS for step in jobs[name]["steps"]]
     assert sorted(run for run in runs if run.startswith("make test-e2e")) == sorted(
         f"make test-e2e SUITE={suite}" for suite in suites
     )
     # The unit tests and each integration session once, in three jobs (ci_macos_tests_split_test.py runs the recipes).
     parallel = [s["env"] for name in MAC_JOBS for s in jobs[name]["steps"] if s.get("run") == "make test-parallel"]
-    assert [env["TEST_LEVELS"] for env in parallel] == ["integration", "unit-1", "integration", "unit-2"]
+    assert [env["TEST_LEVELS"] for env in parallel] == [
+        "integration",
+        "unit-1",
+        "integration",
+        "unit-2",
+        "unit-3",
+        "unit-4",
+    ]
     assert [env["INTEGRATION_SESSIONS"] for env in parallel if "INTEGRATION_SESSIONS" in env] == ["1 3", "2 4"]
     assert {env.get("INTEGRATION_SHARDS", "4") for env in parallel} == {"4"}
 
@@ -3286,7 +3296,7 @@ def test_only_main_lane_setup_moves_to_hosted_arm(monkeypatch, event, lane, runn
     assert jobs["macos-main"]["runs-on"] == "ubuntu-24.04-arm"
 
 
-def test_main_lanes_gate_every_platform_job():
+def test_main_shardsgate_every_platform_job():
     jobs = _ci_jobs()
     for name in LINUX_ONLY_JOBS:
         condition = jobs[name]["if"].split(" # ")[0].removesuffix(" }}")

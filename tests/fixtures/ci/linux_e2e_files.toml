@@ -1,29 +1,39 @@
 # Linux time per browser E2E file on GitHub's runners, in seconds: the sum of its tests' call times ("E2E end ...
-# seconds="), the slowest of six full runs of 27 December 2026 (52050727923 to 52095127233), 3 xdist workers: the same
-# file takes up to half as long again from one machine to the next. A test listed with its node id runs in another lane
-# than the rest of its file; the file's own entry is that rest.
+# seconds="), the slowest of seven full runs: six of 27 December 2026 (52050727923 to 52095127233) and the one of
+# 29 December (jobs 162458942372 to 162458942441), 3 xdist workers: the same file takes up to half as long again from one
+# machine to the next. Every test of the last run ended once, also in the two sessions that their limit cut off. A test
+# listed with its node id runs in another lane than the rest of its file; the file's own entry is that rest.
 #
-# The rule (tests/unit/ci_e2e_lanes_test.py): the dearest browser lane costs at most `spread` more than the cheapest, as
-# a share of the dearest. A pull request waits for the slowest lane, and before this cut web-1 took twice as long as
-# web-2. A file without an entry counts as `unmeasured` seconds. When the rule fails, take the files' times from the
-# logs of a full run, then move a file to a cheaper lane (Makefile E2E_WEB_*_FILES).
+# The rule (tests/unit/ci_e2e_lanes_test.py): the dearest of web-1 to web-6 costs at most `spread` more than the
+# cheapest, as a share of the dearest. A pull request waits for the slowest lane, and before this cut web-1 took twice as
+# long as web-2. A file without an entry counts as `unmeasured` seconds. When the rule fails, take the files' times from
+# the logs of a full run, then move a file to a cheaper lane (Makefile E2E_WEB_*_FILES).
+#
+# web-7 (`timed`) is the exception: it has only the tests that hold hz to half a second in every window, one at a time, so
+# that no other browser shares the processors while they measure. It is no part of the even cut. One after another its tests
+# would take all of one session, so each file has a session of its own in that job; the lane's own rule is that each file
+# stays at or below `timed_share` of the 600 s. Its times are those of 29 December beside two other browsers, so alone they
+# take less; look_times has 84 s in them for two of its walks that failed early (59 s on a Mac, times 1.4 as the others).
 
 workers = 3
 spread = 0.1
 unmeasured = 30
+timed = "web-7"
+timed_share = 0.8
 
 [seconds]
 "tests/e2e/about_plugins_test.py" = 19
 "tests/e2e/activity_doctor_test.py" = 93
-"tests/e2e/activity_share_test.py" = 26
+"tests/e2e/activity_share_test.py" = 27
 "tests/e2e/ai_access_install_ownership_test.py" = 41
 "tests/e2e/audio_visualizer_test.py" = 40
 "tests/e2e/auto_update_test.py" = 40
 "tests/e2e/calendar_event_detail_test.py" = 43
-"tests/e2e/cards_follow_test.py" = 153
-"tests/e2e/channel_choice_browser_test.py" = 43
+"tests/e2e/card_results_test.py" = 45
+"tests/e2e/cards_follow_test.py" = 169
+"tests/e2e/channel_choice_browser_test.py" = 67
 "tests/e2e/chat_only_workshop_test.py" = 31
-"tests/e2e/chat_profile_color_test.py" = 13
+"tests/e2e/chat_profile_color_test.py" = 136
 "tests/e2e/chrome_cookie_import_test.py" = 11
 "tests/e2e/connected_read_test.py" = 48
 "tests/e2e/connector_bindings_test.py" = 66
@@ -32,41 +42,52 @@ unmeasured = 30
 "tests/e2e/durable_five_minute_journey_test.py" = 43
 "tests/e2e/footer_panes_mobile_test.py" = 20
 "tests/e2e/from_claude_switch_test.py" = 49
-"tests/e2e/generic_agent_chat_test.py" = 377
+"tests/e2e/generic_agent_chat_test.py" = 407
 "tests/e2e/grab_strips_test.py" = 18
 "tests/e2e/graphic_rows_test.py" = 52
+"tests/e2e/heinzel_delete_test.py" = 57
+"tests/e2e/heinzel_news_test.py" = 314
+"tests/e2e/look_times_test.py" = 292  # partly an estimate, see above
 "tests/e2e/multi_documents_test.py" = 28
 "tests/e2e/onboarding_team_name_test.py" = 66
 "tests/e2e/page_requests_test.py" = 37
+"tests/e2e/pane_close_mobile_test.py" = 23
 "tests/e2e/plugin_view_style_test.py" = 10
 "tests/e2e/point_test.py" = 46
 "tests/e2e/private_skill_mobile_test.py" = 14
 "tests/e2e/pull_refresh_test.py" = 124
 "tests/e2e/read_set_approval_prototype_test.py" = 41
 "tests/e2e/scheduled_connected_test.py" = 299
-"tests/e2e/scheduled_notification_review_test.py" = 124
+"tests/e2e/scheduled_notification_review_test.py" = 136
 "tests/e2e/settings_unlisted_test.py" = 33
 "tests/e2e/source_suggestion_test.py" = 40
 "tests/e2e/sw_activation_bound_test.py" = 5
-"tests/e2e/template_scheduled_test.py" = 24
+"tests/e2e/template_scheduled_test.py" = 26
 "tests/e2e/view_form_submit_test.py" = 38
+"tests/e2e/web_between_chats_test.py" = 124
 "tests/e2e/web_chat_add_test.py" = 225
-"tests/e2e/web_chat_cards_test.py" = 702
-"tests/e2e/web_chat_inside_test.py" = 1277
+"tests/e2e/web_chat_cards_test.py" = 738
+"tests/e2e/web_chat_inside_test.py" = 1278
+"tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-1280]" = 256  # a sixth of the file's 1534: the log names no parameters
 "tests/e2e/web_chat_page_test.py" = 18
+"tests/e2e/web_chat_time_test.py" = 341  # one of its two engines failed
+"tests/e2e/web_diagrams_test.py" = 35
 "tests/e2e/web_durable_composer_test.py" = 26
-"tests/e2e/web_heinzel_jobs_test.py" = 373
-"tests/e2e/web_heinzel_page_test.py" = 515
-"tests/e2e/web_long_chat_test.py" = 49
+"tests/e2e/web_from_elsewhere_test.py" = 32
+"tests/e2e/web_heinzel_jobs_test.py" = 373  # 41 on 29 December, when it failed early: its time of before
+"tests/e2e/web_heinzel_page_test.py" = 696
+"tests/e2e/web_long_chat_test.py" = 54
 "tests/e2e/web_long_turn_test.py" = 81
-"tests/e2e/web_made_kit_test.py" = 52
-"tests/e2e/web_may_read_test.py" = 62
+"tests/e2e/web_made_kit_test.py" = 70
+"tests/e2e/web_may_read_test.py" = 72
+"tests/e2e/web_my_profile_test.py" = 19
 "tests/e2e/web_one_chat_test.py" = 20
+"tests/e2e/web_places_test.py" = 41
 "tests/e2e/web_reads_along_test.py" = 95
 "tests/e2e/web_slow_hz_test.py" = 146
-"tests/e2e/web_ui_test.py" = 940
+"tests/e2e/web_ui_test.py" = 1017
 "tests/e2e/web_ui_test.py::test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts" = 95
 "tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable" = 606
 "tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines" = 124
-"tests/e2e/web_while_it_works_test.py" = 100  # not measured there yet: taken from a Mac, both engines, no commands
+"tests/e2e/web_while_it_works_test.py" = 100
 "tests/e2e/widget_detail_test.py" = 89
