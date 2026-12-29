@@ -53,7 +53,9 @@ def test_a_question_is_shown_and_not_what_comes_before_it(text, question):
 
 def test_every_kind_of_question_has_words_of_its_own():
     about = {name for name, field in HeinzelAsk.model_fields.items() if field.default is None}
-    assert about - {"was", "look", "heard", "problem"} == set(ASKED), "a new kind of question says what it is about"
+    assert about - {"was", "look", "heard", "problem", "wanted_by", "servers"} == set(ASKED), (
+        "a new kind of question says what it is about"
+    )
     assert len(set(ASKED.values())) == len(ASKED)
     for kind in set(ASKED) - {"day"}:
         assert _asked(HeinzelAsk.model_construct(**{kind: kind})) == ASKED[kind]

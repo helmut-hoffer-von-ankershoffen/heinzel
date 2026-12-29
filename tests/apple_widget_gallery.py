@@ -35,6 +35,7 @@ SHARED = [
     "WidgetCredentialStore",
     "WidgetSnapshotClient",
     "WidgetFencedEnrollment",
+    "WidgetRenewal",
     "WidgetEnrollmentTransport",
     *(f"HeinzelCard{name}" for name in ("", "Reading", "Colours", "Icons", "Store", "Client", "Press", "Picker")),
 ]

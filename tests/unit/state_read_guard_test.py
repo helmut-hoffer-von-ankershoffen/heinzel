@@ -84,6 +84,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_artifact_refresh.py", "Refresher._words_for"): (
         "no words of the person: the rule stays as it is, and nothing of the chat is written back"
     ),
+    ("modules/heinzel/_artifact_refresh.py", "_had_a_sound"): (
+        "a right that can't be read says nothing of a sound: an alert set up again is never louder; nothing is written"
+    ),
     ("modules/heinzel/_artifact_refresh.py", "_was_taken_back"): (
         "a page from before that can't be read counts as taken back, so no alert is set up again; nothing is written"
     ),

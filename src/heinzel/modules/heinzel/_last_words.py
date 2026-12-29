@@ -47,6 +47,8 @@ ASKED: Final = {
     "access": "May it use more of your data?",
     "talk": "May it answer with another model?",
     "wake": "May it wake itself at a set time?",
+    "hears": "May an outside agent hear what it read?",
+    "profile": "May it change your profile?",
     "skill": "May it change its skills?",
     "job": "May it change its job?",
     "role": "May it change what it is there for?",
