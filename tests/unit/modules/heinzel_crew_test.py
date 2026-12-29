@@ -870,3 +870,16 @@ def test_of_one_elsewhere_it_tells_what_is_known_here_and_that_this_is_not_all(c
     said = json.loads(crew.tools()("heinzel_read", name="Mina", when="today"))
     assert [row["words"] for row in said["did"]] == ["The tide is low."]
     assert "its runs" in said["not_known_here"]
+
+
+def test_the_same_tags_again_are_nothing_done(crew):
+    """It said "Done", and an Undo stood below that had nothing to take back."""
+    tools = crew.tools("No tags, please.")
+    assert "is so already" in tools("heinzel_change", tags=[])
+    assert "tags" not in tools.answers("None.")
+    tools = crew.tools("Tag garden")
+    assert "garden" in tools("heinzel_change", tags=["garden"])
+    again = crew.tools("Tag garden")
+    assert "is so already" in again("heinzel_change", tags=["garden"])
+    assert again.answers("Fine.") == "Fine."
+    assert [each.parts[0].now for each in crew.helga.changes()] == ["garden"]

@@ -27,6 +27,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._skill_away",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_talk",
 ]
@@ -62,6 +63,7 @@ from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._said_changes import paused_for_the_model
 from heinzel.modules.heinzel._said_language import by_person
 from heinzel.modules.heinzel._session_crud import is_retired
+from heinzel.modules.heinzel._skill_away import why_away
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_talk import moment_said
 
@@ -264,6 +266,13 @@ class Crew:
             *([_HIDDEN.format(count=hidden, entries="entry" if hidden == 1 else "entries")] if hidden else []),
         ]
 
+    def _goes_by(self, session: str, skill: str | None) -> dict[str, str]:
+        """The skill of a job, and why it can't go by it now."""
+        if not skill:
+            return {}
+        why = why_away(self._kernel, session, skill) if self._kernel is not None else ""
+        return {"skill": skill, **({"skill_is": why} if why else {})}
+
     def _told(self, one: Living) -> list[StandingJob]:
         if one.session == self._session and self._hears_all:
             return one.jobs
@@ -280,7 +289,7 @@ class Crew:
             {
                 **job.job.model_dump(mode="json", include={"title", "task", "tell", "today"}),
                 "thinking": getattr(job.job, "thinking", None) or "as deep as hz finds right for it",
-                **({"skill": skill} if (skill := getattr(job.job, "skill", None)) else {}),
+                **self._goes_by(one.session, getattr(job.job, "skill", None)),
                 "runs": when_in_words(job.job.when),
                 "state": paused_for_the_model(job.until) if job.paused else "on",
                 **({"next": due} if (due := _due(job)) else {}),

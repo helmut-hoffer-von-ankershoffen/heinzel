@@ -11,6 +11,7 @@ Three tools of before are gone from the list, for these four do their work: `job
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._answered_in",
     "heinzel.modules.heinzel._between",
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._crew",
@@ -38,7 +39,6 @@ import contextlib
 import hashlib
 import json
 import secrets
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any, Final, cast, override
@@ -47,10 +47,11 @@ from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import LEFT_OUT
+from heinzel.modules.heinzel._answered_in import Told, all_lines, answered
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._crew import Crew, Did, Heard
-from heinzel.modules.heinzel._crew_beside import tag
+from heinzel.modules.heinzel._crew_beside import tag, tags_of
 from heinzel.modules.heinzel._crew_named import job_to_go, own_job, plain
 from heinzel.modules.heinzel._crew_schemas import (
     CREW_SAYS,
@@ -87,7 +88,7 @@ from heinzel.modules.heinzel._note_tools import NoteTools, or_none
 from heinzel.modules.heinzel._own_look import its_look_alone, look_of_a_new_one
 from heinzel.modules.heinzel._plain_order import PlainOrder
 from heinzel.modules.heinzel._said_changes import SAID, one_press, would
-from heinzel.modules.heinzel._said_language import Called, language_of, named
+from heinzel.modules.heinzel._said_language import Called, language_of
 from heinzel.modules.heinzel._senses import sensed
 from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
@@ -145,16 +146,6 @@ class _New(_Words):
     heinzels: list[dict[str, JsonValue]] = Field(min_length=1, max_length=MOST)
 
 
-@dataclass(slots=True)
-class _Told:
-    """What this answer has done with one Heinzel so far, for hz's lines above it."""
-
-    before: Stand | None
-    lines: list[str] = field(default_factory=list[str])
-    again: "Callable[[str], list[str]] | None" = None
-    """Those lines in another language."""
-
-
 def elsewhere(kernel: "Kernel | None", about: str) -> list[dict[str, Any]]:
     """Those in the workspaces this one is connected to, or only whom `about` fits."""
     return kernel.resolve(Between).told(about) if kernel is not None and kernel.provides(Between) else []
@@ -167,12 +158,12 @@ class CrewTools(NoteTools):
         """What this answer changes is told from how each one stood before it."""
         super().__init__(*args, **kwargs)
         self._crew = Crew(self._journal, self._session, hears_all=self._hears_all, kernel=self._kernel)
-        self._did = dict[str, _Told]()
-        self._tagged = dict[str, str]()
+        self._did = dict[str, Told]()
+        self._tagged = dict[str, "Callable[[str], str]"]()
         """hz's line about the tags of each one that has other ones now."""
         self._taken = ""
         """Why this message takes back nothing more: one message takes back one thing."""
-        self._back = list[str]()
+        self._back = list["Callable[[str], str]"]()
         """hz's line for each thing taken back that a `Stand` does not show, such as a part of its schedule."""
         self._offered = False
         self._named_here = set[str]()
@@ -257,12 +248,14 @@ class CrewTools(NoteTools):
     @override
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what is different about anybody."""
-        if not language_of(self._name()) and (spoken := named(text)):  # nobody has said a word yet that tells it
-            for told in self._did.values():
-                text = left_to_say(text, told.lines)
-                told.lines = told.again(spoken) if told.again is not None else told.lines
-        said = [*(line for told in self._did.values() for line in told.lines), *self._tagged.values(), *self._back]
+        text = left_to_say(text, self._so_far())  # what the model heard of it, maybe in another language
+        self._message = answered(self._message, text)
+        said = self._so_far()
         return "\n\n".join(filter(None, [*said, super().with_changes(left_to_say(text, said))]))
+
+    def _so_far(self) -> list[str]:
+        done = [*self._tagged.values(), *self._back]
+        return all_lines(language_of(self._name()), self._did.values(), done)
 
     def _away(self, name: str) -> dict[str, Any] | None:
         """The one of another workspace that is called so, when nobody here is."""
@@ -377,9 +370,14 @@ class CrewTools(NoteTools):
             msg = "Your own records can't be read; your page in the app says what is damaged"
             raise HeinzelError(msg)
         by = NoteBy(heinzel=self._session, name=self._name(), turn=self._turn or "")
-        now = tag(self._kernel, one.session, tags, by)
-        line = tags_line(Called(one.name, language_of(self._name())), now)
-        self._tagged[one.session] = line
+        before, now = tags_of(self._kernel), tag(self._kernel, one.session, tags, by)
+        if before is not None and before.get(one.session, []) == now:
+            return SO_ALREADY
+
+        def say(language: str) -> str:
+            return tags_line(Called(one.name, language), now)
+
+        self._tagged[one.session], line = say, say(language_of(self._name()))
         self.recorded["heinzel:change"] = "heinzel:changed"
         self._changed()
         return f"Done, and it counts at once. {line} {SAID}"
@@ -534,22 +532,21 @@ class CrewTools(NoteTools):
         Raises:
             SoAlreadyError: If nothing is different; the text is for the model.
         """
-        now, language = self._crew.stand(session), language_of(self._name())
-        told = self._did.setdefault(session, _Told(before))
+        now, was = self._crew.stand(session), self._did[session].before if session in self._did else before
 
-        def say(spoken: str, was: Stand | None = told.before) -> list[str]:
+        def say(spoken: str) -> list[str]:
             if was is None:  # made in this very answer: its line is about how it stands
                 return new_lines(Called(now.profile.name, spoken), now)
             return lines(was, now, spoken, words=words, dress=self._crew.dress, back=back)
 
-        told.lines, told.again = say(language), say
+        self._did[session] = Told(was, say)
         if now == before:
             raise SoAlreadyError(SO_ALREADY)
         if session != self._session:
             self._crew.note(self._turn, session, did)
         self.recorded["heinzel:change"] = "heinzel:changed"
         self._changed()
-        said = " ".join(told.lines) or "It is again as it was before this answer."
+        said = " ".join(say(language_of(self._name()))) or "It is again as it was before this answer."
         if any(job.paused and job.until is None and job != before.jobs.get(each) for each, job in now.jobs.items()):
             said += " Nobody set an end to this pause, so name none."
         left = (
@@ -708,12 +705,12 @@ class CrewTools(NoteTools):
 
     def _undone(self, last: Last) -> str:
         """Say what was taken back where a `Stand` shows nothing different, such as a part of its schedule."""
-        self._back.append(last.undone(language_of(self._name()), named=self._hears_all))
+        self._back.append(partial(last.undone, named=self._hears_all))
         if last.session != self._session:
             self._crew.note(self._turn, last.session, "changed")
         self.recorded["heinzel:change"] = "heinzel:changed"
         self._changed()
-        return f"Done, and it counts at once. {self._back[-1]} {SAID}"
+        return f"Done, and it counts at once. {self._back[-1](language_of(self._name()))} {SAID}"
 
     # New ones ---------------------------------------------------------------------------------------------------------
 
@@ -770,12 +767,11 @@ class CrewTools(NoteTools):
         session = self._journal.make(born, asked, after_reading=False)
         self._crew.note(self._turn, session, "made")
         now = self._crew.stand(session)
-        self._did[session] = _Told(None, new_lines(Called(now.profile.name, language_of(self._name())), now))
+        self._did[session] = told = Told(None, lambda language: new_lines(Called(now.profile.name, language), now))
+        said = " ".join(told.lines(language_of(self._name())))
         self._changed()
         self._first_runs(session, asked)
-        self._made.append(
-            f"Done: {asked.name} is there and works for the first time right now. {' '.join(self._did[session].lines)}"
-        )
+        self._made.append(f"Done: {asked.name} is there and works for the first time right now. {said}")
         return ""
 
     def _first_runs(self, session: str, new: NewHeinzel) -> None:

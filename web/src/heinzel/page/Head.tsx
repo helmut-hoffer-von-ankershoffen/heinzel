@@ -17,6 +17,7 @@ import { HelpsWith } from "./HelpsWith";
 import { BornAndHome } from "./LifeSoFar";
 import { SuggestedLook } from "./SuggestedLook";
 import { Tags } from "./Tags";
+import { useField } from "./useField";
 import { type ProfileSaving, useProfile } from "./useProfile";
 
 type Snapshot = components["schemas"]["SessionSnapshot"];
@@ -33,15 +34,15 @@ function Name({
   heading: RefObject<HTMLHeadingElement | null>;
   fixed: boolean;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const { open, text, begin, type, close } = useField(shown.name);
   const field = useRef<HTMLInputElement>(null);
   const pane = useRef<HTMLFormElement>(null);
   const done = () => {
-    flushSync(() => setDraft(null));
+    flushSync(close);
     heading.current?.focus();
   };
-  usePaneFocus({ open: draft !== null, pane, onClose: done, into: "none" });
-  if (draft === null)
+  usePaneFocus({ open, pane, onClose: done, into: "none" });
+  if (!open)
     return (
       <div className="flex min-w-0 items-center gap-1">
         <h1
@@ -61,7 +62,7 @@ function Name({
             aria-label={t("page.name.change")}
             title={t("page.name.change")}
             onClick={() => {
-              flushSync(() => setDraft(shown.name));
+              flushSync(begin);
               field.current?.select();
             }}
           >
@@ -72,8 +73,8 @@ function Name({
     );
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!draft.trim()) return;
-    change({ ...shown, name: draft.trim() });
+    if (!text.trim()) return;
+    change({ ...shown, name: text.trim() });
     done();
   };
   return (
@@ -81,10 +82,10 @@ function Name({
       <input
         ref={field}
         aria-label={t("page.nameLabel")}
-        value={draft}
+        value={text}
         maxLength={100}
         autoComplete="off"
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => type(event.target.value)}
         className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-input px-3 text-xl font-semibold"
       />
       <Button type="submit" size="icon" className="size-11 shrink-0" aria-label={t("page.save")} title={t("page.save")}>

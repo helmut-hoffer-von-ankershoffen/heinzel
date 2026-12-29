@@ -4,6 +4,7 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _talk_tool
+from heinzel.modules.heinzel._crew_undo import Last
 from heinzel.modules.heinzel._model_names import of_reply, ran_on, remember, title_of
 from heinzel.modules.heinzel._said_language import Called
 from heinzel.modules.heinzel._session_models import BackendBinding
@@ -94,7 +95,7 @@ def test_a_choice_for_one_way_to_the_ai_does_not_count_on_another():
 def test_a_press_is_a_change_with_undo(nele):
     press(nele, "haiku", "low")
     [change] = nele.changes()
-    assert change.line == "Answers here with Haiku; Effort of its answers here: low"
+    assert change.line == "Answers here with Haiku; effort of its answers here: low"
     assert [(part.what, part.was, part.now) for part in change.parts] == [
         ("model", "its usual model", "Haiku"),
         ("effort", "as usual", "Low"),
@@ -108,6 +109,28 @@ def test_a_german_line_about_the_talk_has_a_german_level():
     pip = Called("Pip", "German")
     assert _talk_tool._line(pip, low, high) == "Pip denkt ab jetzt gründlicher nach: Hoch."
     assert _talk_tool._line(pip, high, low) == "Pip denkt ab jetzt weniger nach: Niedrig."
+
+
+@pytest.mark.parametrize(("effort", "german"), [("low", "Niedrig"), ("medium", "Mittel"), ("high", "Hoch")])
+def test_from_a_level_nobody_knows_it_is_neither_harder_nor_less(effort, german):
+    """Before it was Auto, and hz said "thinks harder from now on: Low"."""
+    auto, now = ran_on("m", "M", None), ran_on("m", "M", effort)
+    assert _talk_tool._line("Pip", auto, now) == f"How hard Pip thinks from now on: {now.effort_title}."
+    assert _talk_tool._line(Called("Pip", "German"), auto, now) == f"So gründlich denkt Pip ab jetzt nach: {german}."
+
+
+@pytest.mark.parametrize(
+    ("language", "line"),
+    [
+        ("", "Undone. How hard it thinks in the talk: as usual."),
+        ("German", "Rückgängig gemacht. Nachgedacht wird im Gespräch: so gründlich wie sonst."),
+    ],
+)
+def test_an_undo_in_words_says_how_it_thinks_again(nele, language, line):
+    think(nele, effort="high")
+    [change] = nele.changes()
+    last = Last(change.at, nele.session, "Helga", "changed", change)
+    assert last.undone(language, named=True) == line
 
 
 def test_a_heinzel_thinks_harder_at_once_and_undo_takes_it_back(nele):

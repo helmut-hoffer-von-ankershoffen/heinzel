@@ -20,6 +20,7 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import ConfigDict, Field, JsonValue
@@ -341,8 +342,8 @@ class NoteKit:
     """What this turn has written, for hz's line above the answer."""
     joined: list[TagJoin] = field(default_factory=list[TagJoin])
     """The tags this turn made one, or took back."""
-    alerts: list[str] = field(default_factory=list[str])
-    """What hz says of the alerts this turn began or ended."""
+    alerts: "list[Callable[[str], str]]" = field(default_factory=list["Callable[[str], str]"])
+    """What hz says of the alerts this turn began or ended, in a language."""
     _seen: dict[str, str] = field(default_factory=dict[str, str])
     """The version of each note the model has had before it whole."""
 
@@ -677,7 +678,7 @@ class NoteKit:
         """What hz says above the answer about all this turn did with notes and tags."""
         language = self.turn.language()
         joined = (joined_line(each, language) for each in self.joined)
-        return [*lines(self.did, language), *joined, *dict.fromkeys(self.alerts)]
+        return [*lines(self.did, language), *joined, *dict.fromkeys(each(language) for each in self.alerts)]
 
     def _join(self, asked: _Join) -> dict[str, JsonValue]:
         whose, tags = self._whose(), Tags(self.book)
@@ -709,7 +710,7 @@ class NoteKit:
             was = topic in topics.alerts.of(session)
             follows = self._told_how(topics, session, asked)
             if (now := topics.alerts.right(session, topic)) is not None or was:
-                self.alerts.append(alert_line(session, topic, self.turn.language(), now))
+                self.alerts.append(partial(alert_line, session, topic, right=now))
             at_once = topics.at_once(session)
             said[f"{name} follows" if name else "you_follow"] = [
                 f"{each}, at once" if each in at_once else each for each in follows
@@ -717,7 +718,7 @@ class NoteKit:
             if alerts := topics.alerts.of(session):
                 said[f"hz alerts your person in the name of {name}" if name else "hz_alerts_your_person_to"] = [*alerts]
         if new := self.alerts[before:]:
-            return said | {"hz_says": " ".join(new), "done": SAID_FOR_GOOD}
+            return said | {"hz_says": " ".join(each(self.turn.language()) for each in new), "done": SAID_FOR_GOOD}
         return said | ({"how_to_say_it": how} if (how := self.turn.says_how().strip()) else {})
 
     def _told_how(self, topics: Topics, session: str, asked: _Follow) -> list[str]:

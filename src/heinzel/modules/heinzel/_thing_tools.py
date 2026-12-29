@@ -678,7 +678,7 @@ class ThingTools(MoodTools, WebTools):
     @override
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what hz has to say itself."""
-        words = self._talk.words
+        words = self._talk.said(self._message)
         return "\n\n".join(filter(None, [words, super().with_changes(without_repeating(text) if words else text)]))
 
     @override

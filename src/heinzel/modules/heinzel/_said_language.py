@@ -1,9 +1,10 @@
 """In which language hz speaks of a Heinzel in its chat: the one its person wrote last (ADR 0198).
 
 hz's own line stands right above an answer, so an English one in a German talk sounds like another speaker. hz knows two
-languages, told apart by their small words. A wish of a word or two is told by the words of a look (`_look_language`).
-A message such as “6:15” tells none, so the one before it counts, then the AI's own answer (`CrewTools.with_changes`),
-and English when none does. The language goes with the Heinzel's name, a text like before for older code in memory.
+languages, told apart by their small words. A message without any, such as “Rasieren!”, tells none for sure: there the
+language of the AI's own answer counts (`_answered_in`), then the words of a wish or a look (`_look_language`), then the
+messages before it, and English when none does. The language goes with the Heinzel's name, a text like before for older
+code in memory.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -41,7 +42,7 @@ SMALL: Final = {
     "German": re.compile(
         r"\b(?:der|die|das|den|dem|und|ist|sind|zu|zum|zur|für|mit|wann|wenn|ob|nicht|mein|meine|mir|mich|es|aus|von|"
         r"jeden|jede|auf|ein|eine|einen|im|sag|sage|zeig|schau|gibt|heute|bitte|nur|jetzt|immer|ich|um|"
-        r"höchstens|mach|lieber|doch|statt|mehr|weniger|wieder|abends|morgens|mittags|uhr|tag|du|"
+        r"höchstens|mach|lieber|doch|statt|mehr|weniger|wieder|abends|morgens|mittags|uhr|(?<=\w )tag|du|"
         r"kannst|soll|sollst|pausiere|pausieren)\b"
     ),
 }
@@ -65,7 +66,7 @@ _WISHED: Final = {
 NAMELESS: Final = "This Heinzel"
 """What hz calls one whose name can't be read, or may not be heard in its chat."""
 NAMELESS_IN_GERMAN: Final = "Dieser Heinzel"
-_BACK: Final = 5
+_BACK: Final = 40
 """How many messages hz looks back for one that tells its language."""
 _BY_HZ: Final = ("run-", "data-answer-", "search-answer-")
 """How the ids of messages begin that hz writes in the person's place: the line of a run, and what a press said."""
@@ -110,6 +111,7 @@ _GERMAN: Final = {
     ),
     "{who} thinks harder from now on: {effort}.": "{who} denkt ab jetzt gründlicher nach: {effort}.",
     "{who} thinks less from now on: {effort}.": "{who} denkt ab jetzt weniger nach: {effort}.",
+    "How hard {who} thinks from now on: {effort}.": "So gründlich denkt {who} ab jetzt nach: {effort}.",
     "They are paused until tomorrow.": "Bis morgen machen sie Pause.",
     "A sample from {now}:": "Eine Probe von {now}:",
     "A sample from {now}. The real one comes at {at}:": "Eine Probe von {now}. Die echte kommt um {at}:",
@@ -204,12 +206,13 @@ def _most(found: dict[str, int]) -> str:
 
 def _wished_in(text: str) -> str:
     """The language of what a person wrote to a Heinzel, also of a wish of two words."""
+    return named(text) or _guessed(text)
+
+
+def _guessed(text: str) -> str:
+    """The same by words that may also be a name, or stand in both languages."""
     text = text.lower()
-    return (
-        named(text)
-        or _most({name: len(words.findall(text)) for name, words in _WISHED.items()})
-        or language_of_look(text)
-    )
+    return _most({name: len(words.findall(text)) for name, words in _WISHED.items()}) or language_of_look(text)
 
 
 def by_person(event: "SessionEvent") -> bool:
@@ -238,13 +241,21 @@ def called(crud: "SessionCrud", session: str, message: str = "", *, by_name: boo
 
     It never stops a change. `by_name`: the chat may hear the name.
     """
-    name, language = NAMELESS, _wished_in(message)
+    # Once the answer is there, it counts before a guess: "Rosa" may be a name, and "Rasieren!" is in no list.
+    name, language = NAMELESS, named(message) or getattr(message, "answered_in", "") or _guessed(message)
     with contextlib.suppress(HeinzelError, OSError, ValidationError):
         name = profile_of(crud, session).name if by_name else NAMELESS
         # A Heinzel its person made in another chat is described in their language, before they said a word here.
         texts = chain(islice(_wrote(crud, session), _BACK), [JobJournal(crud).standing(session).role])
         language = language or next((found for text in texts if (found := _wished_in(text))), "")
     return Called(NAMELESS_IN_GERMAN if name == NAMELESS and language == "German" else name, language)
+
+
+def spoken_as(name: str, message: str) -> Called:
+    """`name` as a line was made with, once the answer to `message` is there. Nothing is read: what counts is said."""
+    language = named(message) or getattr(message, "answered_in", "") or language_of(name)
+    nameless = NAMELESS_IN_GERMAN if language == "German" else NAMELESS
+    return Called(nameless if name in {NAMELESS, NAMELESS_IN_GERMAN} else name, language)
 
 
 def language_of(name: str) -> str:

@@ -34,7 +34,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._artifact_refresh import brought_back
 from heinzel.modules.heinzel._changes import PART, Changes
-from heinzel.modules.heinzel._crew_words import tags_back_line, undone_line
+from heinzel.modules.heinzel._crew_words import tags_back_line, talk_back_line, undone_line
 from heinzel.modules.heinzel._job_records import ANSWERED, CREW, RETIRED
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._session_crud import is_retired
@@ -103,7 +103,13 @@ class Last:
 
     def undone(self, language: str, *, named: bool) -> str:
         """What the person reads once it is taken back. `named`: whether the chat may hear its name."""
-        for part in self.change.undo.result if self.change is not None and self.change.undo is not None else []:
+        result = self.change.undo.result if self.change is not None and self.change.undo is not None else []
+        # The page has words for these, and a change in one line has not.
+        if talk := {
+            str(part.what): part.now for part in result if part.what in {"model", "effort"} and part.was != part.now
+        }:
+            return talk_back_line(talk, language)
+        for part in result:
             if part.what == "tags":
                 return tags_back_line(self.name if named and not self.back_from_a_read else "", part.now, language)
         name = (self.change.title if self.change is not None else "") or self.line

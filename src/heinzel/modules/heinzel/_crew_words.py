@@ -58,6 +58,9 @@ _GERMAN: Final = {
     "Undone: {what} is as it was before.": "Rückgängig gemacht: {what} ist wie vorher.",
     "Undone: {who} goes by these tags again: {tags}.": "Rückgängig gemacht: {who} hat wieder diese Stichworte: {tags}.",
     "Undone: {who} has no tags again.": "Rückgängig gemacht: {who} hat wieder keine Stichworte.",
+    "Undone. {talk}": "Rückgängig gemacht. {talk}",
+    "How hard it thinks in the talk: {now}.": "Nachgedacht wird im Gespräch: {now}.",
+    "Its model in the talk: {now}.": "Das Modell im Gespräch: {now}.",
     "Undone: the tags are as they were before.": "Rückgängig gemacht: Die Stichworte sind wie vorher.",
     "The last change is undone.": "Die letzte Änderung ist rückgängig gemacht.",
 }
@@ -194,6 +197,28 @@ def tags_back_line(name: str, tags: str, language: str) -> str:
     if not tags:
         return _say(language, "Undone: {who} has no tags again.", who=unmarked(name))
     return _say(language, "Undone: {who} goes by these tags again: {tags}.", who=unmarked(name), tags=tags)
+
+
+_IN_THE_TALK: Final = {"model": "Its model in the talk: {now}.", "effort": "How hard it thinks in the talk: {now}."}
+_TALK: Final = {
+    "its usual model": "wie sonst",
+    "as usual": "so gründlich wie sonst",
+    "Low": "Niedrig",
+    "Medium": "Mittel",
+    "High": "Hoch",
+    "Extra high": "Sehr hoch",
+    "Max": "Maximal",
+}
+"""What `_talk_model.words_of` says, in German."""
+
+
+def talk_back_line(now: "Mapping[str, str]", language: str) -> str:
+    """On which model and how hard it thinks in the talk again after an Undo, as `_talk_model.words_of` says it."""
+    german = _TALK if language == "German" else {}
+    said = [
+        _say(language, line, now=german.get(now[what], now[what])) for what, line in _IN_THE_TALK.items() if what in now
+    ]
+    return _say(language, "Undone. {talk}", talk=" ".join(said))
 
 
 def lines(  # noqa: PLR0913 - how it stood and stands, and how that is told

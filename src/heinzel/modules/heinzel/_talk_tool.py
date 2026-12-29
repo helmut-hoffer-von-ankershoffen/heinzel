@@ -30,7 +30,7 @@ from heinzel.modules.heinzel._effort_words import effort_said
 from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._levels import EFFORT_ORDER
 from heinzel.modules.heinzel._said_changes import SAID, one_press
-from heinzel.modules.heinzel._said_language import language_of, say
+from heinzel.modules.heinzel._said_language import language_of, say, spoken_as
 from heinzel.modules.heinzel._talk_ask import ask_for_talk
 from heinzel.modules.heinzel._talk_model import choose_for_talk
 from heinzel.modules.heinzel._talk_operations import ChatModel, chat_model_view, wanted_now, would_run
@@ -77,6 +77,8 @@ class TalkTool:
         self._crud, self._session, self._kernel, self._turn = crud, session, kernel, turn
         self._name, self._heard, self._own = name, heard, own
         self._before: RanOn | None = None
+        self._now: RanOn | None = None
+        self._called = ""
         self.words = ""
         """What this turn changed, in hz's words; made with the change, for the end of an answer must not fail."""
 
@@ -110,6 +112,12 @@ class TalkTool:
                 "schema": {"type": "object", "properties": properties, "additionalProperties": False},
             }
         ]
+
+    def said(self, message: str) -> str:
+        """`words` in the language of the answer, once that is there; `message`: of the person, with it."""
+        if not self.words or self._now is None:
+            return self.words
+        return _line(spoken_as(self._called, message), self._before, self._now)
 
     def stands(self) -> str | None:
         """On what it runs in this conversation, how hard it thinks here, and what else there is."""
@@ -147,10 +155,11 @@ class TalkTool:
             ask_for_talk(self._crud, self._session, wanted, then, now.next, line, after_reading=self._heard())
             return f"This stands on a card right below your answer. {one_press(f'I would think on {_both(then)}')}"
         self._before = self._before or now.next
-        line = _line(self._name(), self._before, then)
+        self._called = self._name()
+        line = _line(self._called, self._before, then)
         author = Author("heinzel", asked.why, self._turn)
         choose_for_talk(self._crud, self._session, wanted, f"own-{secrets.token_hex(12)}", author)
-        self.words = line
+        self.words, self._now = line, then
         if not line:
             return "Done: you think as before this answer again. Say so in one line."
         return f"Done, and it counts from your next answer on. {line} {SAID}"
@@ -174,8 +183,12 @@ def _line(name: str, before: "RanOn | None", now: "RanOn") -> str:
     """What is different, in hz's words; nothing when it is again as it was before this answer."""
     if before is None or now.effort is None or before.effort == now.effort:
         return ""
-    more = before.effort is None or EFFORT_ORDER.index(now.effort) > EFFORT_ORDER.index(before.effort)
-    line = "{who} thinks harder from now on: {effort}." if more else "{who} thinks less from now on: {effort}."
+    if before.effort is None:  # its AI chose by itself, and nobody knows how hard that was
+        line = "How hard {who} thinks from now on: {effort}."
+    elif EFFORT_ORDER.index(now.effort) > EFFORT_ORDER.index(before.effort):
+        line = "{who} thinks harder from now on: {effort}."
+    else:
+        line = "{who} thinks less from now on: {effort}."
     language = language_of(name)
     return say(language, line, who=unmarked(name), effort=effort_said(now, language))
 

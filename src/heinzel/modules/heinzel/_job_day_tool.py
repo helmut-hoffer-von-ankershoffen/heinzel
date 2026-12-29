@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._said_language",
 ]
 
+from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Final, get_args
 
 from pydantic import ConfigDict, Field
@@ -23,11 +24,11 @@ from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_limit import LEAST, ask_day, dollars, is_chosen, limit_of, set_limit
 from heinzel.modules.heinzel._job_unread import unmarked
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press, within
-from heinzel.modules.heinzel._said_language import language_of, say, times
+from heinzel.modules.heinzel._said_language import language_of, say, spoken_as, times
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from pydantic import JsonValue
 
@@ -96,8 +97,14 @@ class DayTool:
         """Keep whose day it is."""
         self._crud, self._session = crud, session
         self._before: DayLimit | None = None
+        self._again: Callable[[str], str] | None = None
+        self._called = ""
         self.words = ""
         """What this turn changed, in hz's words; made with the change, for the end of an answer must not fail."""
+
+    def said(self, message: str) -> str:
+        """`words` in the language of the answer, once that is there; `message`: of the person, with it."""
+        return self._again(spoken_as(self._called, message)) if self._again is not None else self.words
 
     def stands(self) -> dict[str, Any]:
         """How the day stands, for the model."""
@@ -126,9 +133,10 @@ class DayTool:
             return f"This stands on a card right below your answer. {one_press(f'My jobs {will_be}')}", False
         self._before = self._before or before
         # Made before it is saved and with nothing read after it: what counts already is never called not done.
-        words = _line(name, self._before, lower, paused=before.counted_usd >= lower)
+        again = partial(_line, before=self._before, usd=lower, paused=before.counted_usd >= lower)
+        words = again(name)
         set_limit(self._crud, self._session, lower)
-        self.words = words
+        self.words, self._again, self._called = words, again, name
         used = f"Only you hear that about {dollars(before.used_usd)} is used today, at list prices."
         return f"Done, and it counts at once. {used} {words} {SAID_FOR_GOOD}", True
 

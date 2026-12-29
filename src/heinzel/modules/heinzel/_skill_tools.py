@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._answered_in",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._said_changes",
@@ -23,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Final, override
 
 from pydantic import JsonValue
 
+from heinzel.modules.heinzel._answered_in import answered
 from heinzel.modules.heinzel._crew_tools import CrewTools
 from heinzel.modules.heinzel._data_journal import note_stranger
 from heinzel.modules.heinzel._note_models import NoteBy
@@ -184,6 +186,7 @@ class SkillTools(CrewTools):
     @override
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what is different about skills."""
+        self._message = answered(self._message, text)
         said = self._skills.said() if self._skills is not None else []
         return "\n\n".join(filter(None, [*said, super().with_changes(without_repeating(text) if said else text)]))
 

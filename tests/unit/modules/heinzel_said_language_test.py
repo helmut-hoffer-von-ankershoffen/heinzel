@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel.modules.heinzel import _said_language
+from heinzel.modules.heinzel._answered_in import answer_language
 from heinzel.modules.heinzel._said_language import _wished_in
 from heinzel.modules.heinzel._session_models import MessageRequest
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
@@ -112,3 +113,99 @@ def test_and_when_nobody_has_said_a_word_by_the_answer_of_the_ai(crew, monkeypat
         == "Helga looks different now: a baby, no hat on, blond hair.\n\nNow I am a baby."
     )
     assert tools.answers("OK.").startswith("Helga looks different now: a baby, no hat on, blond hair.")
+
+
+@pytest.fixture
+def first_words(monkeypatch):
+    """Nobody has said a word to her yet, and nothing says what she is there for."""
+    monkeypatch.setattr(_said_language, "_wrote", lambda *_: iter(()))
+    nothing = SimpleNamespace(standing=lambda _: SimpleNamespace(role=""))
+    monkeypatch.setattr(_said_language, "JobJournal", lambda _: nothing)
+
+
+@pytest.mark.usefixtures("first_words")
+@pytest.mark.parametrize(
+    "wish",
+    [
+        "Rasieren!",
+        "Glatt rasiert",
+        "Bartlos",
+        "Umziehen!",
+        "Verkleiden!",
+        "Neues Aussehen",
+        "Andere Klamotten",
+        "Anderes Outfit",
+        "Schicker!",
+        "Abnehmen!",
+        "Getupft",
+        "Kleinkind",
+        "Lederhose",
+        "Halstuch",
+        "Cool!",
+        "Montags",
+        "Sprich in Reimen",
+    ],
+)
+@pytest.mark.parametrize("answer", ["Erledigt.", "Fertig!", "Gern.", "So gefällt es mir."])
+def test_a_wish_that_no_list_has_goes_by_the_answer(crew, wish, answer):  # noqa: F811
+    tools = crew.tools(wish)
+    tools("heinzel_change", look={"hat": "blue"})
+    assert tools.answers(answer).startswith("Helga sieht jetzt anders aus: ")
+
+
+@pytest.mark.usefixtures("first_words")
+@pytest.mark.parametrize(
+    ("wish", "answer", "arguments", "line"),
+    [
+        ("Rosa", "I am called Rosanna now.", {"new_name": "Rosanna"}, "is called Rosanna now"),
+        ("Name: Rosa Zwei", "Ich heiße jetzt Rosa Zwei.", {"new_name": "Rosa Zwei"}, "heißt jetzt Rosa Zwei"),
+        ("Tag garden", "Done.", {"tags": ["garden"]}, "goes by these tags now: garden"),
+        ("Stichworte: Garten", "Erledigt.", {"tags": ["garten"]}, "hat jetzt diese Stichworte: garten"),
+        ("Sprich in Reimen", "Mache ich.", {"role": "Speaks in rhymes."}, "Helga "),
+    ],
+)
+def test_every_line_of_hz_goes_by_the_answer(crew, wish, answer, arguments, line):  # noqa: F811
+    tools = crew.tools(wish)
+    tools("heinzel_change", **arguments)
+    said = tools.answers(answer)
+    assert line in said
+    assert said.count(line) == 1
+
+
+@pytest.mark.usefixtures("first_words")
+@pytest.mark.parametrize(
+    ("answer", "line"),
+    [
+        ("Erledigt.", "Rückgängig gemacht: Helga hat wieder keine Stichworte."),
+        ("Done.", "Undone: Helga has no tags again."),
+    ],
+)
+def test_so_does_the_line_of_an_undo(crew, answer, line):  # noqa: F811
+    crew.tools("Tag garden")("heinzel_change", tags=["garden"])
+    tools = crew.tools("Undo")
+    tools("heinzel_change", undo="last")
+    assert line in tools.answers(answer)
+
+
+def test_a_talk_goes_on_in_its_language_after_many_words_that_tell_none(crew):  # noqa: F811
+    wrote(crew, "Setz bitte eine blaue Mütze auf.")
+    for word in ("Yo", "Mia", "Baby", "Blond", "Winter", "Cool Mia"):
+        wrote(crew, word)
+    tools = crew.tools("Baby!")
+    tools("heinzel_change", look={"age": "baby"})
+    assert tools.answers("OK.").startswith("Helga sieht jetzt anders aus: ")
+
+
+@pytest.mark.parametrize(
+    ("answer", "language"),
+    [
+        ("Erledigt.", "German"),
+        ("Done!", "English"),
+        ("OK.", ""),
+        ("\N{THUMBS UP SIGN}", ""),
+        ("Voilà, c'est fait.", ""),
+        ("Now I am a baby.", "English"),
+    ],
+)
+def test_what_an_answer_tells(answer, language):
+    assert answer_language(answer) == language

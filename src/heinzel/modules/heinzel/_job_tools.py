@@ -697,7 +697,7 @@ class JobTools:
         self.report = text = self.cut or text
         role = role_line(self._called, *self._roles) if self._roles is not None else ""
         jobs = (job_line(self._called, *change, only=self._alone) for change in self._changes.values())
-        said = [*filter(None, [role, *jobs, self._day.words])]
+        said = [*filter(None, [role, *jobs, self._day.said(self._message)])]
         text = without_repeating(text) if said else text
         self.begins = self._own.carried_out(self.begins, text)
         return "\n\n".join(filter(None, [said_first(self.missing()), self.unread.waiting(), self.begins, *said, text]))

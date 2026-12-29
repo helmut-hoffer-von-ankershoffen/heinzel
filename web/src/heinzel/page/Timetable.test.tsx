@@ -2,6 +2,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useHeinzelJobs } from "@/heinzel/jobs/queries";
 import type { HeinzelJobs } from "@/heinzel/jobs/types";
 import { renderPage, sessionId } from "@/test/heinzelPage";
 import { heinzelJobs, morning, run, view } from "@/test/jobs";
@@ -17,12 +18,23 @@ const on = (more: object = {}) => view({ job: DAILY, next_run: "2026-12-27T09:00
 beforeEach(() => void vi.useFakeTimers({ now: NOW, toFake: ["Date"] }));
 afterEach(() => void vi.useRealTimers());
 
+function Page({ first, retired }: { first: HeinzelJobs; retired: boolean }) {
+  const jobs = useHeinzelJobs(sessionId).data ?? first;
+  return <Timetable sessionId={sessionId} name="Helmi" jobs={jobs} retired={retired} />;
+}
+
 /** The table over an hz that keeps what is posted; `sent` is every change it was asked for. */
 function shown(jobs: HeinzelJobs["jobs"], more: Partial<HeinzelJobs> = {}, retired = false) {
-  const now = heinzelJobs({ session_id: sessionId, jobs, zone: "Europe/Berlin", ...more });
+  let now = heinzelJobs({ session_id: sessionId, jobs, zone: "Europe/Berlin", ...more });
   const sent: Record<string, unknown>[] = [];
   const keep = async (request: Request) => {
-    sent.push(await request.clone().json());
+    const body = await request.clone().json();
+    sent.push(body);
+    const its = (one: HeinzelJobs["jobs"][number]) =>
+      body.at && one.job.job_id === body.job_id
+        ? { ...one, job: { ...one.job, when: { ...one.job.when, times: body.at } } }
+        : one;
+    now = { ...now, jobs: now.jobs.map(its) };
     return now;
   };
   mockApi({
@@ -34,13 +46,13 @@ function shown(jobs: HeinzelJobs["jobs"], more: Partial<HeinzelJobs> = {}, retir
       last_run: "",
       works: false,
     },
-    "/api/heinzel/jobs": now,
+    "/api/heinzel/jobs": () => now,
     "/api/heinzel/job-runs": [],
     "/api/heinzel/save-job": keep,
     "/api/heinzel/pause-job": keep,
     "/api/heinzel/resume-job": keep,
   });
-  const page = renderPage(<Timetable sessionId={sessionId} name="Helmi" jobs={now} retired={retired} />);
+  const page = renderPage(<Page first={now} retired={retired} />);
   return { sent, ...page };
 }
 

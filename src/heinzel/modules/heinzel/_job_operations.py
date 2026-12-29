@@ -153,12 +153,15 @@ def _service_runs(kernel: Kernel) -> bool:
 def _skill_of(kernel: Kernel, crud: SessionCrud, session: str, job_id: str, skill: str | None) -> str | None:
     """The skill a saved job goes by, as it is really called; left out, it stays the one the job has.
 
+    So does the one it has already, also when that is in the trash: this press is about something else then.
+
     Raises:
         HeinzelError: If there is no such skill for this Heinzel.
     """
-    if skill is None:
-        there = next((each.job for each in JobJournal(crud).standing(session).jobs if each.job.job_id == job_id), None)
-        return getattr(there, "skill", None)
+    there = next((each.job for each in JobJournal(crud).standing(session).jobs if each.job.job_id == job_id), None)
+    stands = getattr(there, "skill", None)
+    if skill is None or skill == stands:
+        return stands
     return real_name(kernel, session, skill) if skill.strip() else None
 
 

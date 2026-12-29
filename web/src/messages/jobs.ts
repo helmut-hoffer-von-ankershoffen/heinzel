@@ -219,6 +219,12 @@ export const jobs = {
   "jobs.field.thinking.thorough": "Thorough",
   "jobs.field.skill": "Skill it goes by",
   "jobs.field.skill.none": "None",
+  "jobs.skill.off": "“{skill}” is switched off for {name}, so this job can't run.",
+  "jobs.skill.retired":
+    "“{skill}” is in the trash, so this job can't run. Bring it back, or choose another one or none.",
+  "jobs.skill.waits": "“{skill}” waits for your yes on the page Skills, so this job can't run.",
+  "jobs.skill.gone": "“{skill}” is not there any more, so this job can't run. Choose another one or none.",
+  "jobs.skill.switchOn": "Switch it on",
   "jobs.save.saving": "Saving",
   "jobs.save.saved": "Saved",
   "jobs.save.failed": "Not saved. {reason}",
