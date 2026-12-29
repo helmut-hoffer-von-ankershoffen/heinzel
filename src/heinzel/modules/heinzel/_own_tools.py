@@ -282,9 +282,8 @@ def _schema() -> "dict[str, JsonValue]":
             "Which one, by its id from list; not with add. What your person paused, resume only when they ask you to."
         ),
         "what": text(
-            f"With add: what you do then, for your person and in their language, 8 words and never over {MAX_WHAT} "
-            "letters, without when, for hz adds that: “looks whether the washing machine is done”, “asks what you are "
-            "grateful for”.",
+            f"With add: what you do then, in your person's language, 8 words, never over {MAX_WHAT} letters, without "
+            "when, for hz adds that: “looks whether the washing is done”, “asks what you are grateful for”.",
             maxLength=MAX_WHAT,
         ),
         "prompt": text(
