@@ -18516,6 +18516,12 @@
             "description": "Whether this Mac can turn speech into words now.",
             "title": "Ready",
             "type": "boolean"
+          },
+          "unsure": {
+            "default": false,
+            "description": "Whether the Mac could not be asked just now.",
+            "title": "Unsure",
+            "type": "boolean"
           }
         },
         "required": [

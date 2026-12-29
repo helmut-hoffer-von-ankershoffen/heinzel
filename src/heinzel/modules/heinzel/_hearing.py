@@ -87,6 +87,8 @@ class Here:
     there: dict[Language, str] = field(default_factory=dict[Language, str])
     missing: dict[Language, str] = field(default_factory=dict[Language, str])
     """What Apple offers and this Mac has not got."""
+    unsure: bool = False
+    """The Mac gave no answer: nothing is known, which is not the same as nothing there."""
 
 
 @dataclass(slots=True)
@@ -159,7 +161,8 @@ def here() -> Here:
     try:
         said = _run("languages")
     except HeinzelError:
-        return known[1] if known else Here()  # a slow start is not believed: the next one who asks looks again
+        # A slow start is not believed: the next one who asks looks again.
+        return known[1] if known else Here(unsure=True)
     there: dict[Language, str] = {}
     missing: dict[Language, str] = {}
     for language, kinds in SPOKEN.items():
@@ -186,10 +189,19 @@ def fetch(language: Language) -> Fetch:
     with _mac.lock:
         if (now := _mac.fetch) is not None and not now.over:
             return now
-        if (kind := here().missing.get(language)) is None:
+        # Said before the look, which may take a while: Stop pressed meanwhile finds it.
+        begun = _mac.fetch = Fetch(language)
+        kind = None
+        try:
+            kind = here().missing.get(language)
+        finally:
+            if kind is None:  # also when the look itself broke: nothing runs, so nothing may seem to
+                _mac.fetch = now
+        if kind is None:
             msg = "There is nothing to get: this Mac has that language, or Apple doesn't offer it for this Mac"
             raise HeinzelError(msg)
-        begun = _mac.fetch = Fetch(language)
+        if begun.over:
+            return begun
     threading.Thread(target=_fetch, args=(begun, kind), name="heinzel-hearing-fetch", daemon=True).start()
     return begun
 

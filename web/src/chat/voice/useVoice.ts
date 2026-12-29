@@ -98,11 +98,20 @@ export function useVoice({
   const kept = useRef<string | null>(null);
   /** The words that came of it in the other language, while the person's own is on its way. */
   const uncertain = useRef<string | undefined>(undefined);
+  /** Counts what makes the answer to "Get" old news: Stop, or a recording. */
+  const moved = useRef(0);
+  /** The download hz has spoken of since "Get": an answer without it then means hz started anew. */
+  const told = useRef<Language | null>(null);
+  const take = useCallback((answer: Hearing) => {
+    if (answer.getting) told.current = answer.getting.language;
+    setMac(answer);
+  }, []);
   const write = useRef(onValue);
   write.current = onValue;
   const active = state.at === "asking" || state.at === "listening" || state.at === "working";
 
   const discard = useCallback(() => {
+    moved.current += 1;
     running.current?.abort();
     running.current = null;
     recording.current?.discard();
@@ -125,8 +134,8 @@ export function useVoice({
       const mine = latest;
       hearing(afresh).then(
         (answer) => {
-          if (mine !== latest) return;
-          setMac(answer);
+          if (mine !== latest || answer.unsure) return; // hz could not look: what was known holds
+          take(answer);
           if (!answer.ready) discard(); // switched off: nothing listens on, and nothing waits unseen
         },
         () => {}, // no answer, no microphone
@@ -142,7 +151,7 @@ export function useVoice({
       off();
       window.removeEventListener("focus", back);
     };
-  }, [discard]);
+  }, [discard, take]);
 
   const land = useCallback(
     (words: string) => {
@@ -236,9 +245,14 @@ export function useVoice({
   const get = useCallback(
     (language: Language) => {
       setState({ at: "getting", language, part: 0 });
-      getLanguage(language).then(setMac, () => noGet(language));
+      told.current = null;
+      const mine = moved.current;
+      getLanguage(language).then(
+        (answer) => mine === moved.current && take(answer),
+        () => mine === moved.current && noGet(language),
+      );
     },
-    [noGet],
+    [noGet, take],
   );
   /** Without the language after all: what was said is offered as it came out, or there is nothing left to do. */
   const without = useCallback(
@@ -250,11 +264,16 @@ export function useVoice({
   );
   const stopGet = useCallback(() => {
     if (!getting) return;
+    moved.current += 1;
+    told.current = null;
     without(getting);
     // What hz said before is of a download that is over now.
     setMac((now) => now && { ...now, getting: null });
-    void stopGetting().then(setMac, () => {});
-  }, [getting, without]);
+    void stopGetting().then(
+      (answer) => answer.unsure || take(answer),
+      () => {},
+    );
+  }, [getting, without, take]);
 
   const hearKept = useCallback(() => {
     const sound = kept.current;
@@ -277,16 +296,18 @@ export function useVoice({
     if (!getting) return;
     let here = true;
     const timer = setInterval(() => {
+      const under = told.current === getting; // as it was when asked: an older answer can't know of it
       void hearing(true).then(
         (answer) => {
-          if (!here) return;
-          setMac(answer);
+          if (!here || answer.unsure) return;
+          take(answer);
           const now = answer.getting;
-          if (!now || now.language !== getting) return;
-          if (!now.over) return setState({ at: "getting", language: getting, part: now.part });
+          const lost = !now && under;
+          if (!lost && (!now || now.language !== getting)) return;
+          if (now && !now.over) return setState({ at: "getting", language: getting, part: now.part });
           here = false;
-          if (now.problem === "stopped") without(getting);
-          else if (now.problem) noGet(getting);
+          if (now?.problem === "stopped") without(getting);
+          else if (now ? now.problem : !answer.languages.includes(getting)) noGet(getting);
           else if (kept.current !== null) hearKept();
           else setState({ at: "got", language: getting });
         },
@@ -297,7 +318,7 @@ export function useVoice({
       here = false;
       clearInterval(timer);
     };
-  }, [getting, hearKept, without, noGet]);
+  }, [getting, take, hearKept, without, noGet]);
 
   // Two minutes at most: what was said until then becomes words.
   const since = state.at === "listening" ? state.since : null;

@@ -21335,6 +21335,12 @@ export interface components {
              * @description Whether this Mac can turn speech into words now.
              */
             ready: boolean;
+            /**
+             * Unsure
+             * @description Whether the Mac could not be asked just now.
+             * @default false
+             */
+            unsure: boolean;
         };
         /**
          * HearsAsk
