@@ -24,7 +24,7 @@ from typing import Annotated
 from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
-from heinzel import Check, Module, NothingDue
+from heinzel import Check, CurrentUser, Module, NothingDue
 from heinzel.kernel import FoundMcpServers
 from heinzel.modules.system.claude._connections import FoundConnections
 from heinzel.modules.system.claude._models import (
@@ -40,6 +40,7 @@ from heinzel.modules.system.claude._models import (
 from heinzel.modules.system.claude._places import places_of
 from heinzel.modules.system.claude._service import ClaudeService
 from heinzel.modules.system.claude._switch import switch_file
+from heinzel.services.core._heinzel_news import tell
 from heinzel.services.session._tool_places import McpPlaces
 
 
@@ -86,19 +87,25 @@ def list_(service: ClaudeService) -> ClaudeScan:
     return service.scan()
 
 
+def _switched(service: ClaudeService, current: CurrentUser, server: str, *, on: bool) -> ServerSwitch:
+    now = service.switch(server, on=on)
+    tell(current.directory.parent, "", "places")  # every window shows which tools a Heinzel has
+    return now
+
+
 # Switching is for the person: the CLI, or the web app behind its token. Not for an agent over MCP, nor for the
 # unauthenticated REST head, which any local web page can reach (ADR 0146). Private, so the web head takes the id
 # in the request's body: an id can name a project directory, and a query string ends up in access logs.
 @module.operation(read_only=False, private=True, render=render_switch, heads={"cli", "web"})
-def enable(service: ClaudeService, server: ServerId) -> ServerSwitch:
+def enable(service: ClaudeService, current: CurrentUser, server: ServerId) -> ServerSwitch:
     """Switch a found MCP server back on for Heinzels; nothing is started."""
-    return service.switch(server, on=True)
+    return _switched(service, current, server, on=True)
 
 
 @module.operation(read_only=False, private=True, render=render_switch, heads={"cli", "web"})
-def disable(service: ClaudeService, server: ServerId) -> ServerSwitch:
+def disable(service: ClaudeService, current: CurrentUser, server: ServerId) -> ServerSwitch:
     """Switch a found MCP server off for Heinzels; it stays off, also when its entry changes."""
-    return service.switch(server, on=False)
+    return _switched(service, current, server, on=False)
 
 
 # For the web app alone, and private: no agent is ever offered it, and no terminal keeps it in its history.

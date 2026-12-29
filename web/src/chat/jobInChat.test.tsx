@@ -8,7 +8,7 @@ import { queryClient } from "@/app/providers";
 import { dataRights } from "@/test/dataRights";
 import { shell } from "@/test/fixtures";
 import { posted, sessionId } from "@/test/heinzelPage";
-import { ask, heinzelJobs, reads, run, view } from "@/test/jobs";
+import { ask, cardDone, heinzelJobs, run, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -109,7 +109,12 @@ it("takes a yes in the chat, and the chat goes on", async () => {
     base([{ id: "r", seq: 1, role: "assistant", turn_id: "t", text: "May I?", status: "completed" }], {
       "/api/heinzel/jobs": () => now,
       "/api/heinzel/answer-ask": () => {
-        now = heinzelJobs({ session_id: sessionId, access: reads("calendar") });
+        now = heinzelJobs({
+          session_id: sessionId,
+          done: [
+            cardDone({ turn_id: "t", about: "access", session_id: sessionId, says: "it may use this in its jobs" }),
+          ],
+        });
         return now;
       },
     }),
@@ -118,7 +123,10 @@ it("takes a yes in the chat, and the chat goes on", async () => {
   const card = await screen.findByRole("region", { name: "Pip asks for more access" });
   await expectAccessible(card);
   await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
-  expect(await screen.findByText("Pip may use this in its jobs now.")).toBeInTheDocument();
+  // Under the answer that asked, and once.
+  const came = await screen.findByText("Saved: it may use this in its jobs.");
+  expect(screen.getByText("May I?").compareDocumentPosition(came)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await waitFor(() => expect(came.closest("[data-came-of]")).toHaveFocus());
   await waitFor(() => expect(posted(calls, "/heinzel/answer-ask")).toHaveLength(1));
   expect(await posted(calls, "/heinzel/answer-ask")[0]?.json()).toEqual({
     session_id: sessionId,

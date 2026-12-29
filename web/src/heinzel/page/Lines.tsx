@@ -61,13 +61,15 @@ export function useSeesWords(sessionId: string, name: string, jobs: HeinzelJobs 
   return sentence(kinds) ?? t("page.sees.nothing", { name });
 }
 
-/** Which AI it thinks with, and who pays for that: the subscription, or what it cost this month. */
-function useAiWords(sessionId: string, name: string): { thinks: string; pays: string } {
-  const ai = aiOf(useHeinzelLevel(sessionId).data, useAiAccess().data);
+/** Which AI it thinks with, and who pays for that: the subscription, or what it cost this month. Null while hz has not said. */
+function useAiWords(sessionId: string, name: string): { thinks: string | null; pays: string | null } {
+  const [level, access] = [useHeinzelLevel(sessionId), useAiAccess()];
+  const ai = aiOf(level.data, access.data);
+  const none = !level.isFetched || !access.isFetched ? null : t("page.thinks.none", { name });
   const chosen = useChosenAi();
   const billing = ai && chosen?.access === ai.access ? chosen.billing : null;
   return {
-    thinks: ai ? t("page.thinks", { name, ai: ai.name }) : t("page.thinks.none", { name }),
+    thinks: ai ? t("page.thinks", { name, ai: ai.name }) : none,
     pays: useMonthWords(sessionId, name, billing, ai?.name ?? ""),
   };
 }
@@ -162,18 +164,22 @@ export function Lines({
           {tools}
         </div>
       </Line>
-      <Line sign={<Brain aria-hidden />} says={thinks} opened={row === "ai"}>
-        <div className="flex flex-col gap-3">
-          <IntelligenceSection sessionId={sessionId} />
-          {ai}
-        </div>
-      </Line>
-      <Line sign={<Coins aria-hidden />} says={pays} opened={row === "cost"}>
-        <div className="flex flex-col gap-4">
-          {costs}
-          <CostSection sessionId={sessionId} name={name} />
-        </div>
-      </Line>
+      {thinks && (
+        <Line sign={<Brain aria-hidden />} says={thinks} opened={row === "ai"}>
+          <div className="flex flex-col gap-3">
+            <IntelligenceSection sessionId={sessionId} />
+            {ai}
+          </div>
+        </Line>
+      )}
+      {pays && (
+        <Line sign={<Coins aria-hidden />} says={pays} opened={row === "cost"}>
+          <div className="flex flex-col gap-4">
+            {costs}
+            <CostSection sessionId={sessionId} name={name} />
+          </div>
+        </Line>
+      )}
       <SkillsLine {...{ sessionId, name, jobs, newest, leave }} opened={row === "skills"} />
       <Mind sessionId={sessionId} name={name} back={back} />
       <AlertsLine sessionId={sessionId} name={name} opened={row === "alerts"} />

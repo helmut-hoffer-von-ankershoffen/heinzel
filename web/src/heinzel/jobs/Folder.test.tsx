@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { renderPage } from "@/test/heinzelPage";
-import { ask, inFolder as folder, heinzelJobs, job, kuno, pip, reads, suggest, view } from "@/test/jobs";
+import { ask, cardDone, inFolder as folder, heinzelJobs, job, kuno, pip, reads, suggest, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { AccessSection } from "./AccessSection";
 import { JobAsks } from "./JobAsks";
@@ -24,7 +24,8 @@ function hz(question: HeinzelAsk, more: Partial<HeinzelJobs> = {}) {
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
   return {
     confirmed: () => {
-      now = heinzelJobs({ access: folder() });
+      const says = "Works in ~/blog by itself, with your rights and internet";
+      now = heinzelJobs({ access: folder(), done: [cardDone({ about: "heinzel", says })] });
       decide({ ...now, created: null });
     },
     refused: (error: string) => decide({ status: 400, body: { error } }),
@@ -89,7 +90,7 @@ it("waits for the person at their Mac, and counts only then", async () => {
   expect(await screen.findByText(NOW)).toBeVisible();
   expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
   mac.confirmed();
-  expect(await screen.findByText("Pip may use this in its jobs now.")).toBeVisible();
+  expect(await screen.findByText(/^Saved: Works in ~\/blog by itself/)).toBeVisible();
   expect(screen.queryByText(NOW)).toBeNull();
 });
 

@@ -50,6 +50,7 @@ def test_the_person_says_when_and_nobody_else(talk):  # noqa: F811
     assert [(each["role"], "at" in each) for each in said] == [
         ("system", False),
         ("user", True),
+        ("system", False),  # how it looks, once in the talk
         ("system", False),  # what it runs on
         ("system", False),  # its language
         ("assistant", False),

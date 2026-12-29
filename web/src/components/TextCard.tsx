@@ -10,11 +10,24 @@ import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
 import { momentWords } from "@/heinzel/jobs/when";
 import { appearanceLook } from "@/heinzel/look";
+import { useNow } from "@/heinzel/news";
 import { t } from "@/i18n";
 import { useMinute } from "@/lib/minute";
 import { cn } from "@/lib/utils";
 
 export type WholeText = components["schemas"]["TextWidget"];
+
+/** Who wrote it, as it looks now: the card may be from before it was changed. */
+function Writer({ heinzel: { session_id, look: then } }: Readonly<{ heinzel: NonNullable<WholeText["heinzel"]> }>) {
+  const { look } = useNow(session_id, { look: then });
+  return (
+    <HeinzelAvatar
+      view="bust"
+      {...appearanceLook(look)}
+      className="pointer-events-none relative size-10 shrink-0 overflow-hidden"
+    />
+  );
+}
 
 /** The chat a press opens, and what the press is called; none when no Heinzel wrote it. */
 export const chatOf = ({ heinzel }: WholeText) =>
@@ -143,13 +156,7 @@ export function TextCard({
               className="absolute inset-0 h-auto"
             />
           )}
-          {widget.heinzel && (
-            <HeinzelAvatar
-              view="bust"
-              {...appearanceLook(widget.heinzel.look)}
-              className="pointer-events-none relative size-10 shrink-0 overflow-hidden"
-            />
-          )}
+          {widget.heinzel && <Writer heinzel={widget.heinzel} />}
           <div className="pointer-events-none relative min-w-0 [overflow-wrap:anywhere]">
             <h3 className="font-semibold">{widget.title}</h3>
             <Origin widget={widget} />

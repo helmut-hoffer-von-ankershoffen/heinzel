@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._call_id",
+    "heinzel.modules.heinzel._not_done",
     "heinzel.modules.heinzel._turn_done",
 ]
 
@@ -18,6 +19,7 @@ from pydantic import JsonValue, TypeAdapter
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._call_id import call_id
 from heinzel.modules.heinzel._job_tools import JobTools
+from heinzel.modules.heinzel._not_done import reason
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._turn_done import subject_of
 
@@ -60,7 +62,7 @@ class TurnRecords:
         try:
             result = tools.dispatch(name, _JSON.validate_python(arguments, strict=True))
         except HeinzelError as exc:
-            self._event(session, turn, call, name, "denied", _where(tools, name))
+            self._event(session, turn, call, name, "denied", _where(tools, name), more=reason(exc))
             return f"Not done: {exc}"
         # What counted at once is called so in the record: it does not wait on a card (`_crew_tools`).
         done = getattr(tools, "recorded", {}).get(name, name)
@@ -109,7 +111,8 @@ class TurnRecords:
     ) -> None:
         """Record only host-selected tool name and disposition, never arguments or results.
 
-        `about`: the site read, or the name of what was made. `more`: the call's id, and how its commands went.
+        `about`: the site read, or the name of what was made. `more`: the call's id, how its commands went, or why
+        nothing was changed.
         """
         self._check_owner()
         with self._crud.repository.control_writer(session) as writer:

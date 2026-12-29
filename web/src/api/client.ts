@@ -5,6 +5,8 @@ import { freshPlace } from "@/place/where";
 import { afresh } from "./afresh";
 import { readDeadline } from "./deadline";
 import { dropRefusedDevice } from "./device";
+import { numbered } from "./numbers";
+import { readInTurn } from "./readTurns";
 import type { paths } from "./schema";
 import { sendWhereItBelongs } from "./there";
 import { authorityEpoch, deviceToken, sessionToken, token } from "./token";
@@ -58,8 +60,9 @@ export async function fetchWorkspace(request: Request): Promise<Response> {
   const sent = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? null;
   const paired = ordinaryRead && sent && sent === sessionToken() ? deviceToken() : null;
   try {
-    const deadline = ordinaryRead ? { signal: readDeadline(request.signal) } : undefined;
-    let response = await sendWhereItBelongs(request, deadline);
+    let response = await readInTurn(request, () =>
+      sendWhereItBelongs(request, ordinaryRead ? { signal: readDeadline(request.signal) } : undefined),
+    );
     if (response.status === 401) {
       await dropRefusedDevice(401, sent);
       if (paired && !sessionToken() && token() === paired && !request.signal.aborted) {
@@ -121,7 +124,7 @@ export function problem(status: number, body: unknown): ApiError {
 /** The data of a call, or an ApiError. A 503 with a body is a result whose exit code is non-zero (doctor DOWN). */
 export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
-  if (data !== undefined) return data;
+  if (data !== undefined) return numbered(data, response);
   if (response.status === 503 && error && typeof error === "object" && !("error" in error)) return error as T;
   const failure = problem(response.status, error);
   if (readResponses.has(response)) readFailures.add(failure);

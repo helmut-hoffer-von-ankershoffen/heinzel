@@ -57,7 +57,7 @@ import { SessionCards } from "@/chat/SessionCards";
 import { SessionField } from "@/chat/SessionField";
 import { SessionHead } from "@/chat/SessionHead";
 import { SessionList } from "@/chat/SessionList";
-import { result, sharedSession } from "@/chat/sessionQuery";
+import { result, sessionOptions } from "@/chat/sessionQuery";
 import { showInChat } from "@/chat/showInChat";
 import { useLong, useStopTurn } from "@/chat/stopTurn";
 import { isAway, isKept, readChat, standsIn } from "@/chat/there/readThere";
@@ -66,6 +66,7 @@ import { useSearchKey } from "@/chat/time/useSearchKey";
 import { useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { useCardInView } from "@/chat/useCardInView";
 import { type Work, workAfter, workOf } from "@/chat/WorkingLine";
+import { heinzelAnswered, heinzelChanged, heinzelIs } from "@/heinzel/changed";
 import { useChangesFollow } from "@/heinzel/jobs/changes";
 import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { appearanceLook } from "@/heinzel/look";
@@ -352,10 +353,8 @@ function useDurableChat({
   /** The answer this window asked for has not begun, for a run of the Heinzel's own comes first. */
   const behindRun = useRef(false);
   const query = useQuery({
-    queryKey: keys.heinzel.session(sessionId),
+    ...sessionOptions(sessionId),
     queryFn: () => readChat(client, sessionId),
-    structuralSharing: sharedSession,
-    retry: false,
     placeholderData: (previous) => previous,
     // A message another surface sent (the Mac menu bar's quick entry) may still be answering: keep the page fresh
     // until its reply lands, so opening the chat mid-turn shows it without a manual check.
@@ -549,18 +548,23 @@ function useDurableChat({
     headWaits !== "failed" &&
     (foreignHead.origin === "daemon" ||
       !!query.data?.messages?.some((message) => message.id === foreignHead.id && message.job_run));
+  const headFirst = foreignHead !== null && !headCutOff && !ownRun;
+  // Another window or the phone waits for an answer: one writes and sends here as there, and hz takes it in or answers it
+  // next. Only a message that failed has to be settled first.
+  const headHolds = headFirst && headWaits === "failed";
+  /** How that one stands is still being read: a press on Send waits for it. */
+  const headUnread = headFirst && headWaits === null && !busy;
   const composerDisabled =
-    busy ||
-    (pending !== null && !ownCutOff) ||
-    agentPending !== null ||
-    !query.data ||
-    recoveryBlocked ||
-    (foreignHead !== null && !headCutOff && !ownRun);
+    busy || (pending !== null && !ownCutOff) || agentPending !== null || !query.data || recoveryBlocked || headHolds;
   // No message can be answered now: none is sent, and the words stay in the field.
   const wrongAi = useWrongAi(sessionId);
   // What was asked in another box of the app stands here before this conversation was read, and is sent once it was.
   const handedOver =
-    wrongAi || pending || agentPending || recoveryBlocked || (query.data ? composerDisabled : query.isError)
+    wrongAi ||
+    pending ||
+    agentPending ||
+    recoveryBlocked ||
+    (query.data ? composerDisabled || headFirst : query.isError)
       ? null
       : queuedDurableSend(sessionId, text);
   /** The person's words that the record doesn't show yet. */
@@ -674,22 +678,20 @@ function useDurableChat({
       return next;
     });
   }, [approvalActions, approvalChatId, approvalQuery.isError, approvalQuery.isPending, setParams]);
-  const refreshConversation = async () => {
-    for (const kind of [
-      "session",
+  /** `answer`: what has just ended. The news say what a talk changed of any Heinzel; its other cards are read anew. */
+  const refreshConversation = async (answer?: SchemaSessionMessage) => {
+    const changed = answer ? heinzelAnswered(client, sessionId, answer.seq) : heinzelChanged(client);
+    const cards = [
       "tool-activity",
       "input-snapshot-history",
       "notification-proposals",
       "agent-proposal",
-      "profile-proposal",
       "latest-schedule-suggestion",
       "latest-source-suggestion",
       "connected-read-set",
-      "level", // it may have reached a limit in dollars
       "records",
-    ])
-      await client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] });
-    await client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // the word under the name
+    ].map((kind) => client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] }));
+    await Promise.all([changed, ...cards]);
   };
   /**
    * `retry`: a message that got no answer, instead of what stands in the composer. `from`: "link-" for a text nobody
@@ -928,7 +930,7 @@ function useDurableChat({
       if (behindRun.current && acceptedConfirmed) {
         // Only the wait for a run came to an end, for example because hz restarts: nothing was wrong with the message.
         // hz has it and answers it by itself, and this page looks for that as after a reload.
-        await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+        await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
         return;
       }
       if (there && isKept(reason)) {
@@ -965,7 +967,7 @@ function useDurableChat({
         void client.invalidateQueries({ queryKey: keys.heinzel.levels });
         void client.invalidateQueries({ queryKey: keys.ai.access.list });
       }
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+      await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
     } finally {
       sent.taken.resolve(null); // whoever waits for its place in the record waits no longer
       if (!sent.over) nothingRuns();
@@ -988,6 +990,7 @@ function useDurableChat({
 
   /** Sends what stands in the composer. Words that wait under their own bubble are not part of it. */
   const sendDraft = (from: "link-" | "" = "") => {
+    if (headUnread) return setHeld(draft.trim() !== "" || things.any);
     if (joinsIn)
       return void meanwhile.say(draft, (sending && onItsWay.current?.taken.promise) || Promise.resolve(null));
     if (stopping) return setHeld(draft.trim() !== "" || things.any); // it goes out by itself as soon as the stopped answer has its end
@@ -1018,7 +1021,7 @@ function useDurableChat({
     );
     dropPending(asked.id);
     if (stopped) meanwhile.hold(); // until the record is read, which says so too
-    void refreshConversation();
+    void refreshConversation(answer);
   }
   /**
    * Ends a turn that got no answer, then does what `done` says: a request it returns is sent. Nothing goes out while
@@ -1094,6 +1097,13 @@ function useDurableChat({
   };
   // The answer came after all, while this chat was not looking: it only has to be read.
   const answered = !!pending?.accepted && !busy && turnState.data?.status === "completed";
+  // It is said to have failed, and the record goes on: another window, or hz itself, may have had it answered.
+  const { refetch: lookAgain } = turnState;
+  const saysFailed = ownWaits === "failed" && !!pending?.accepted;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each new entry of the record
+  useEffect(() => {
+    if (saysFailed) void lookAgain();
+  }, [newestKey, saysFailed]);
   // An older hz took it and could never answer it: it is shown as not answered, and the chat goes on.
   const setAside = ownWaits !== null && turnState.data?.status === "pending" && left.has(pending?.request_id ?? "");
   const headAnswered = foreignHead !== null && headState.data?.status === "completed" ? foreignHead.id : null;
@@ -1172,12 +1182,14 @@ function useDurableChat({
   /** Words written while an answer comes go to that answer; with something beside them they wait for one of their own. */
   const alone = !things.any && !things.first && !pointedIn(draft, signs).pointed?.length;
   const joinsIn = !!answering && !stopping && !agentPending && alone && !storageError && draft.trim() !== "";
+  /** Beside a file they wait for one of their own as well, also when the answer is one of another window. */
+  const goesNext = !!answering && !sending && !pending && !stopping && !composerDisabled && things.ready && things.any;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, in the moment the stopped answer has its end
   useEffect(() => {
-    if (!held || answering || busy || !things.ready || meanwhile.next) return;
+    if (!held || headUnread || (answering && !joinsIn) || busy || !things.ready || meanwhile.next) return;
     setHeld(false);
     if (draft.trim() || things.any) sendDraft();
-  }, [held, answering, busy, things.ready]);
+  }, [held, headUnread, joinsIn, answering, busy, things.ready]);
   // An answer that hz was cut off in, and that had only looked, goes on as soon as hz is back (ADR 0157): asked for once
   // each time the page has read how the turn stands.
   const cut = busy || !query.data || (pending && !pending.accepted) ? null : pending ? turnState : headState;
@@ -1259,8 +1271,8 @@ function useDurableChat({
         }),
       );
       updateComposer({ checkInRequest: null });
-      client.setQueryData(["heinzel", "session", sessionId], proposed);
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+      heinzelIs(client, proposed);
+      await heinzelChanged(client, [sessionId]);
       return proposed;
     } catch (reason) {
       setScheduleError(true);
@@ -1353,7 +1365,7 @@ function useDurableChat({
         // The stored proposal remains safe; a reload can inspect it from the chat list.
       }
     } finally {
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+      await heinzelChanged(client);
       setScheduleBusy(false);
     }
   };
@@ -1366,7 +1378,7 @@ function useDurableChat({
         api.POST("/system/runner/chat/recover", { params: { query: { session: agentChat.id, action } } }),
       );
       rememberChat(updated, agentChat.id);
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+      await heinzelChanged(client);
     } catch (reason) {
       setScheduleError(true);
       setScheduleErrorMessage(reason instanceof Error ? reason.message : null);
@@ -1414,7 +1426,7 @@ function useDurableChat({
       );
       rememberChat(updated, approvalChat.id);
       if (updated.actions?.find((item) => item.id === action)?.status === "done") forgetApprovalChat();
-      await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
+      await heinzelChanged(client);
     } catch (reason) {
       setScheduleError(true);
       setScheduleErrorMessage(visibleScheduleError(reason));
@@ -1440,7 +1452,7 @@ function useDurableChat({
     agentChatUnavailable ||
     wrongAi !== null ||
     !query.data ||
-    (foreignHead !== null && !headCutOff && !ownRun && !stopping);
+    (headHolds && !stopping);
   const aiSettings = `?${new URLSearchParams([...[...params.entries()].filter(([key]) => key !== "settings"), ["settings", "ai"]])}`;
   /** The line under a message that waits: this tab's own one, or the earliest one sent elsewhere. */
   const waitingLine = (which: "own" | "head", own = true) => {
@@ -1500,7 +1512,7 @@ function useDurableChat({
   // The message box, a Shortcut or a chat link asked to send this text at once (ADR 0170): sent once the composer shows
   // it and can send. Only what the person typed goes out as their own words.
   useEffect(() => {
-    if (composerDisabled || wrongAi) return;
+    if (composerDisabled || headFirst || wrongAi) return;
     const take = () => {
       const from = takeDurableSend(sessionId, text);
       if (from) sendDraft(from === "link" ? "link-" : "");
@@ -1554,6 +1566,7 @@ function useDurableChat({
     finishing,
     foreignHead,
     forgetApprovalChat,
+    goesNext,
     grew,
     growing,
     handedOver,

@@ -175,6 +175,4 @@ export const skills = {
   "skills.ask.no": "No",
   "skills.ask.all": "All your Heinzels can use it then.",
   "skills.ask.called": "Name",
-  "skills.ask.done": "Done. You find it inside {name}, under Customize, and on the page Skills.",
-  "skills.ask.gone": "Done. It is in the trash for 30 days.",
 } as const;

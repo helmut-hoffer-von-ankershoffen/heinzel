@@ -77,6 +77,7 @@ from heinzel.modules.heinzel._models import Frontmatter, HeinzelSettings
 from heinzel.modules.heinzel._move_operations import register_move_operations
 from heinzel.modules.heinzel._native_operations import register_native_operations
 from heinzel.modules.heinzel._native_preview import register_native_preview
+from heinzel.modules.heinzel._news_operations import register_news_operations
 from heinzel.modules.heinzel._note_operations import register_note_changes, register_note_operations
 from heinzel.modules.heinzel._okf_operations import register_bundle_operations
 from heinzel.modules.heinzel._outside_operations import register_outside_operations
@@ -235,6 +236,7 @@ module.service(RunYes, JobYes)
 module.service(SkillFolders, SharedSkills)
 module.service(TriggerTasks, HeinzelTriggerTasks)
 register_session_operations(module)
+register_news_operations(module)
 register_data_operations(module)
 register_job_operations(module)
 register_change_operations(module)

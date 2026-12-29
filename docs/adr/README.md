@@ -228,6 +228,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0250](0250-a-heinzel-takes-over-a-scheduled-task-of-claude-beside-the-old-one-first.md) A Heinzel takes over a scheduled task of Claude, beside the old one first | proposed · 28 Dec<br>partial |  |
 | [0251](0251-two-places-and-two-clocks-the-persons-and-the-workspaces.md) Two places and two clocks: the person's and the workspace's | proposed · 28 Dec<br>partial |  |
 | [0252](0252-an-answer-shows-its-steps-and-each-of-them-opens.md) An answer shows its steps, and each of them opens | proposed · 28 Dec<br>built |  |
+| [0255](0255-every-change-of-a-heinzel-is-told-once-with-a-number-and-seen-everywhere.md) Every change of a Heinzel is told once, with a number, and seen everywhere | proposed · 28 Dec<br>partial |  |
 | [0256](0256-every-job-says-which-model-version-and-effort-it-runs-on.md) Every job says which model, version and effort it runs on | proposed · 28 Dec<br>built |  |
 | [0257](0257-a-heinzel-shows-pictures-from-the-web-that-hz-fetches-and-keeps.md) A Heinzel shows pictures from the web that hz fetches and keeps | proposed · 28 Dec<br>built |  |
 | [0258](0258-hz-looks-at-a-web-page-for-a-heinzel-and-wakes-it-only-when-it-has-turned-so.md) hz looks at a web page for a Heinzel, and wakes it only when it has turned so | proposed · 28 Dec<br>built |  |

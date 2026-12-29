@@ -226,6 +226,8 @@ export const keys = {
     inputSnapshotHistory: (session: string) => ["heinzel", "input-snapshot-history", session] as const,
     jobPlaces: ["heinzel", "job-places"],
     jobs: (session: string) => ["heinzel", "jobs", session] as const,
+    /** The jobs of every Heinzel, with what came of the cards in each chat. */
+    jobsOfAll: ["heinzel", "jobs"],
     jobRuns: {
       all: (session: string) => ["heinzel", "job-runs", session] as const,
       job: (session: string, job: string) => ["heinzel", "job-runs", session, job] as const,

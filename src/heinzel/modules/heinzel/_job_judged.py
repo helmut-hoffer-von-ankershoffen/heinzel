@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
 
     from heinzel import Kernel
+    from heinzel.modules.heinzel._crew_wish import Wish
 
 _ORDER: Final = ("model", "version", "effort", "why_model")
 NEWEST: Final = "newest"
@@ -163,6 +164,22 @@ class Judged:
             )
             raise HeinzelError(msg)
         return chosen
+
+    def of_a_wish(self, wish: "Wish", said: "dict[str, JsonValue]", session: str) -> "tuple[JobModel | None, bool]":
+        """What the new job of a wish runs on, taken out of what was `said`, and whether that waits for a press.
+
+        One that is there has a tool of its own for that.
+
+        Raises:
+            HeinzelError: If it is missing or not to be had, or this is no new job.
+        """
+        if wish.job_is == "new":
+            on = self.take(said, session)
+            return on, self.is_dear(on, session)
+        if named := set(JUDGED) & set(said):
+            msg = f"{', '.join(sorted(named))} are for a new job; what a job that is there runs on is job_model"
+            raise HeinzelError(msg)
+        return None, False
 
     def is_dear(self, chosen: JobModel | None, of: str | None) -> bool:
         """Whether this waits for a press, also where the person has named it."""

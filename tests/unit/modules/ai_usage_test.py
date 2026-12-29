@@ -9,8 +9,9 @@ import pytest
 from rich.console import Console
 
 from heinzel import AgentResult, Config, Settings, TokenUsage, UsageEntry
-from heinzel.modules.ai import render
+from heinzel.modules.ai import _usage, render
 from heinzel.modules.ai._usage import AiSettings, UsageLedger, compact, midnight, report
+from heinzel.services.core import _heinzel_news
 
 pytestmark = pytest.mark.unit
 
@@ -56,6 +57,18 @@ def test_entries_are_appended_private_and_unreadable_lines_skipped(ledger):
     assert len(found) == 2
     assert found[1].access == "gateway"  # the AI access in use, from the kernel's configuration
     assert ledger.path.stat().st_mode & 0o077 == 0
+
+
+def test_what_a_heinzel_used_is_told_once_it_can_be_read(ledger, monkeypatch, settings):
+    """A window with its costs open shows the new ones then, and not at its next look a minute later."""
+    told, tell = [], _usage.tell
+    monkeypatch.setattr(_usage, "tell", lambda *said: told.append((len(ledger.entries()), tell(*said))[0]))
+    ledger.record(entry(1))  # of no Heinzel
+    ledger.record(entry(1, session="hz-pip"))
+    assert told == [2]
+    assert [(word.session, word.parts) for word in _heinzel_news.since(settings.state_dir, 0) or ()] == [
+        ("hz-pip", ("cost",))
+    ]
 
 
 def test_recording_never_raises(settings, tmp_path):

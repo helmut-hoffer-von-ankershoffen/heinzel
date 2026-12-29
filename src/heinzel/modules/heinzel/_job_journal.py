@@ -79,6 +79,7 @@ from heinzel.modules.heinzel._job_records import (
 from heinzel.modules.heinzel._job_seen import placed, seen
 from heinzel.modules.heinzel._job_setup import needs_a_yes
 from heinzel.modules.heinzel._job_standing import Done, Standing, StandingJob
+from heinzel.modules.heinzel._one_answer import one_at_a_time
 from heinzel.modules.heinzel._one_day import same_but_days
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, HeinzelRole, OtherHeinzel
@@ -541,13 +542,14 @@ class JobJournal:
             raise HeinzelError(msg)
         return ask
 
+    @one_at_a_time
     def answer(self, session: str, ask_id: str, digest: str, *, yes: bool, person: str = "") -> Done:
         """Keep a person's answer and do what it says. The caller has checked who pressed.
 
         `person`: how the person themself was asked beside the press; no yes to a folder counts without (ADR 0199).
 
-        A new Heinzel is made, and a job or the role changed, before the yes is written down: if hz ends in between, the
-        question is still open. The next yes finds the same Heinzel and finishes it; a no retires what was begun.
+        What it says is done before the yes is written down: if hz ends in between, the question is still open. The next
+        yes finds the same Heinzel and finishes it; a no retires what was begun.
 
         Raises:
             HeinzelError: If the question is not open or has another text, or a yes to a folder lacks the person.

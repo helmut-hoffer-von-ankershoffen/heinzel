@@ -1,8 +1,10 @@
 // The notes the Heinzels and the person share (ADR 0218), and the files of their folder (ADR 0224).
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { tellOtherWindows } from "@/heinzel/changed";
 
 type Schemas = components["schemas"];
 export type Note = Schemas["Note"];
@@ -48,7 +50,10 @@ function useChange<Asked, Answer>(ask: (asked: Asked) => Promise<Answer>) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ask,
-    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.notes.all }),
+    onSettled: () => {
+      tellOtherWindows(); // the page of a Heinzel is a note, with its tags
+      return client.invalidateQueries({ queryKey: keys.heinzel.notes.all });
+    },
   });
 }
 

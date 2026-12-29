@@ -15,6 +15,10 @@ const SLACK = 24;
 const ROOM = 12;
 /** How long after the last scroll or letter a person counts as done with it. */
 const PAUSE_MS = 2000;
+/** What grows so soon after a press or a key was opened with it. */
+const OPENS_MS = 1000;
+
+const isEmpty = (field: EventTarget | null) => field instanceof HTMLTextAreaElement && field.value === "";
 
 /** How many cards lie below what is shown, and whether another one is in view. */
 export type Below = { count: number; more: boolean };
@@ -42,6 +46,9 @@ export function cardInView(
 ): CardInView {
   let waiting = false;
   let quietAt = 0;
+  /** The field that was typed in last; once it is empty the message is sent, and nobody types any more. */
+  let field: EventTarget | null = null;
+  let touchedAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Where the list stood when the card was brought into view; null once the person did something themselves. */
   let placed: number | null = null;
@@ -96,7 +103,7 @@ export function cardInView(
   const bring = () => {
     if (!waiting || list.clientHeight === 0 || reads()) return;
     const left = quietAt - Date.now();
-    if (left > 0) {
+    if (left > 0 && !isEmpty(field)) {
       clearTimeout(timer);
       timer = setTimeout(bring, left);
       return;
@@ -133,7 +140,13 @@ export function cardInView(
       place(front); // the list went to the end of its messages, and that may hide a tall one
     else if (front && placed !== null && Math.abs(list.scrollTop - placed) <= 1 && cards().length === 1)
       place(front); // its last lines load after it: as long as nobody touched anything, its buttons stay in view
-    else if (!turned) hold();
+    else if (!turned) {
+      hold();
+      // A line more in the card, such as that its question has changed: its buttons stay in view. Not when the person has
+      // just opened something in it.
+      const alone = Math.max(quietAt, touchedAt + OPENS_MS) < Date.now();
+      if (front && could && alone && !canPress(front)) place(front);
+    }
     note();
   };
   const observer = new ResizeObserver(moved);
@@ -154,9 +167,15 @@ export function cardInView(
   };
   const busy = () => {
     quietAt = Date.now() + PAUSE_MS;
+    field = null;
     placed = null;
   };
+  const typed = (event: Event) => {
+    busy();
+    field = event.target;
+  };
   const touched = () => {
+    touchedAt = Date.now();
     placed = null;
   };
   const scrolled = () => {
@@ -164,10 +183,10 @@ export function cardInView(
     if (list.clientWidth === width) note();
   };
   const panel = list.parentElement ?? list;
-  const listeners: [HTMLElement, keyof HTMLElementEventMap, () => void][] = [
+  const listeners: [HTMLElement, keyof HTMLElementEventMap, (event: Event) => void][] = [
     [list, "wheel", busy],
     [list, "touchmove", busy],
-    [panel, "input", busy],
+    [panel, "input", typed],
     [list, "pointerdown", touched],
     [list, "keydown", touched],
     [list, "scroll", scrolled],

@@ -1,8 +1,7 @@
 // The card of a new Heinzel in the chat: how it looks, its name, what it is there for, when it works, where it tells
 // you, what it may use, what it costs and how to end it. One press makes it; nothing on the card can be changed, and its
-// prompts stand there word for word, never folded. After the press the same card says what hz knows of the first run and the next one.
+// prompts stand there word for word, never folded.
 import {
-  ArrowRight,
   Bell,
   BellOff,
   Brain,
@@ -16,7 +15,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
-import { PaneAction, PaneActions } from "@/components/PaneActions";
+import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { AskedRule } from "@/heinzel/rule/ShowRule";
@@ -27,20 +26,19 @@ import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
 import { FolderFacts } from "./Folder";
 import { chosenWords } from "./JobAsk";
 import { AfterReading, WantedBy } from "./QuestionCard";
-import { useHeinzelJobs } from "./queries";
 import { SetupLines } from "./SetupLines";
 import { useNoticePlace, useUsage } from "./thisHz";
 import type { HeinzelAsk, NewHeinzel, Source } from "./types";
-import { createdWords, timeWords } from "./when";
+import { timeWords } from "./when";
 import { seen } from "./words";
 
-const FRAME = "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm";
+export const FRAME = "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm";
 
 /** The picture, as large before the press as after it, beside what is said about it. */
-function Portrait({ heinzel, children }: { heinzel: NewHeinzel; children: ReactNode }) {
+export function Portrait({ look, children }: { look: HeinzelLook | null; children: ReactNode }) {
   return (
     <div className="flex items-center gap-4">
-      <HeinzelAvatar view="full" {...appearanceLook(heinzel.appearance)} className="h-20 w-auto shrink-0" />
+      {look && <HeinzelAvatar view="full" {...look} className="h-20 w-auto shrink-0" />}
       <div className="flex min-w-0 flex-1 flex-col gap-1">{children}</div>
     </div>
   );
@@ -99,7 +97,7 @@ export function NewHeinzelCard({
   ];
   return (
     <section data-asks-you="" aria-labelledby={title} className={`${FRAME} border-warn`}>
-      <Portrait heinzel={heinzel}>
+      <Portrait look={appearanceLook(heinzel.appearance)}>
         <p className="text-xs text-muted-foreground">{t("jobs.new.kind")}</p>
         <h3 id={title} className="text-lg font-semibold [overflow-wrap:anywhere]">
           {name}
@@ -169,31 +167,5 @@ export function NewHeinzelCard({
         {!elsewhere && <ConnectButton may={access.may} sources={sources} />}
       </div>
     </section>
-  );
-}
-
-/** hz has made it: read from the new Heinzel itself, so the sentence follows its first run. */
-export function CreatedHeinzel({ sessionId, heinzel }: { sessionId: string; heinzel: NewHeinzel }) {
-  const jobs = useHeinzelJobs(sessionId).data;
-  return (
-    <div data-outcome="" className={`${FRAME} border-border`}>
-      <Portrait heinzel={heinzel}>
-        <p className="text-lg font-semibold [overflow-wrap:anywhere]">{heinzel.name}</p>
-        <p role="status" className="[overflow-wrap:anywhere]">
-          {jobs ? createdWords(heinzel.name, jobs) : t("jobs.new.justCreated")}
-        </p>
-      </Portrait>
-      <p>{t("jobs.new.there", { name: heinzel.name })}</p>
-      <PaneActions className="mt-0 px-0" words="fit">
-        {heinzel.jobs.some((job) => job.today) && (
-          <PaneAction icon={Sun} to="/">
-            {t("jobs.new.seeToday")}
-          </PaneAction>
-        )}
-        <PaneAction icon={ArrowRight} to={`/heinzel/${sessionId}`}>
-          {t("jobs.new.page", { name: heinzel.name })}
-        </PaneAction>
-      </PaneActions>
-    </div>
   );
 }

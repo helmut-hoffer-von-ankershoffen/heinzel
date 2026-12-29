@@ -202,12 +202,21 @@ class Profiles:
 
         self._write(session, self._name(session), new, Whose(HZ), version=False)
 
-    def own(self, session: str, *, tags: Iterable[str] | None = None, by: NoteBy) -> Profile:
-        """Give a Heinzel the tags it goes by; they are its own."""
+    def own(
+        self, session: str, *, tags: Iterable[str] | None = None, by: NoteBy, instead_of: list[str] | None = None
+    ) -> Profile:
+        """Give a Heinzel the tags it goes by; they are its own. `instead_of`: only while it has these.
+
+        Raises:
+            HeinzelError: If somebody has just given it others.
+        """
         with self.book.looking() as look:
             wanted = Tags(self.book).meant(tags, look.tag_counts())[0] if tags is not None else None
 
         def new(head: "Head", text: str) -> "tuple[Head, str]":
+            if instead_of is not None and head.tags != instead_of:
+                msg = "Somebody has just given it other tags; look at them and try again"
+                raise HeinzelError(msg)
             return head if wanted is None else replace(head, tags=wanted), prepared(text)
 
         return self._seen(self._write(session, self._name(session), new, Whose(by), version=True))

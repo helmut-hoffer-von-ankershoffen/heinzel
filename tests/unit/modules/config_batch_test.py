@@ -53,7 +53,7 @@ def test_writes_several_settings_and_removals_in_one_save(service, tmp_path, mon
 
     monkeypatch.setattr("pathlib.Path.replace", counted)
     path = service.set_many(["window.loud=true", "window.low=5", "window.high=9"], unset=["window.name"])
-    assert len(saves) == 1
+    assert [target.name for target in saves].count("config.toml") == 1
     assert path == tmp_path / "config.toml"
     assert _file(tmp_path) == {"window": {"loud": True, "low": 5, "high": 9}}
 

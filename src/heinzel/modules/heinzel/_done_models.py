@@ -190,9 +190,11 @@ class DoneCall(BaseModel):
         description="What the Heinzel wrote before this call, where only a copy has it; with `turn` alone.",
     )
     about: str = Field(default="", description="On what, in a few words.")
-    status: Literal["running", "completed", "stopped", "proposed", "failed", "denied", "dropped"] = Field(
-        description="How it ended, as its commands or its sub-Heinzel did; proposed waits for your yes, dropped was "
-        "begun when the answer ended."
+    status: Literal[
+        "running", "completed", "stopped", "proposed", "failed", "denied", "unchanged", "impossible", "dropped"
+    ] = Field(
+        description="How it ended, as its commands or its sub-Heinzel did; proposed waits for your yes, unchanged was "
+        "so already, impossible is nothing it can do, dropped was begun when the answer ended."
     )
     by_you: bool = Field(default=False, description="Of one that was stopped: whether you did it.")
     commands: list[str] = Field(

@@ -2,7 +2,7 @@
 // a press leads back to it. A side it never had is said in the chat, for only its Heinzel makes a rule out of words.
 import { CalendarClock, Zap } from "lucide-react";
 import { SegmentedControl } from "@/components/ui/segmented";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { type Side, useRunsOn } from "./queries";
 import { useSay } from "./useSay";

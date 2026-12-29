@@ -57,6 +57,7 @@ LINES = "a journal of lines: a line that does not parse is skipped, a failed rea
 READ_PARSE = "content that was read completely and does not fit is not a record; a failed read refuses (`read_text`)"
 KEPT = "a copy of the file is kept first (`keep_damaged`), then the entries are judged one by one"
 
+NEWS = "only what windows should read anew; lost, the file says that it began afresh, and every window reads all of it"
 ONLY_READ = "reading only: nothing is written back, and what can't be read is not shown or not offered"
 TOLD_ANEW = "told anew from the journal each night, which keeps every record"
 IN_MEMORY = "kept in memory only and read again; what is missing is logged"
@@ -286,6 +287,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/ai/_models.py", "_unanswered"): PURE_READ,
     ("services/core/_desktop_update_failure.py", "_write"): WHOLE,
     ("services/core/_done_notes.py", "DoneNotes.settle"): LINES,
+    ("services/core/_heinzel_news.py", "_read"): NEWS,
+    ("services/core/_heinzel_news.py", "tell"): NEWS,
     ("services/core/_desktop_update_failure.py", "desktop_update_failure"): WHOLE,
     ("services/core/_desktop_update_promise.py", "promise_update_on_quit"): WHOLE,
     ("services/core/_github_limit.py", "waits_until"): CACHE,

@@ -248,7 +248,7 @@ def test_a_pause_a_role_a_name_and_a_look_come_back_too(helga):
     helga("profile", request_id="r-1", expected_revision=1, name="Olga", appearance=look)
     who, role, pause = helga.changes()
     assert [part.what for part in who.parts] == ["name", "look"]
-    assert who.line == "Its name is Olga; Another look"
+    assert who.line == f"Its name is Olga; a {look.hat} hat"
     assert (role.line, role.parts[0].was) == ("There for: Keeps my day in order.", "Writes a brief.")
     assert pause.line == "“Morning brief”: paused"
     for change in (who, role, pause):
@@ -475,7 +475,7 @@ def test_an_hz_from_before_can_read_every_job_that_uses_nothing_new(helga):
 
 def test_every_field_of_a_job_is_kept_as_a_change():
     """A new field of a job must have its words here, or a change of it would be done and never shown."""
-    shown = set(get_args(What)) - {"role", "name", "look", "state", "model", "effort"}
+    shown = set(get_args(What)) - {"role", "name", "look", "tags", "state", "model", "effort"}
     shown -= {"called", "shows", "place", "size", "order", "every", "native"}  # of a widget (ADR 0238)
     shown -= {"reach", "where"}  # of a place (ADR 0264)
     assert shown == set(HeinzelJob.model_fields) - {"job_id"}

@@ -48,6 +48,8 @@ export const steps = {
   "steps.how.proposed": "Asked for your yes",
   "steps.how.running": "Still at it",
   "steps.how.dropped": "Not finished",
+  "steps.how.unchanged": "Nothing to change",
+  "steps.how.impossible": "Not possible",
   "steps.how.stopped": "Stopped",
   "steps.how.stoppedByYou": "Stopped by you",
   "steps.how.oneFailed": "1 of {all} commands did not work",

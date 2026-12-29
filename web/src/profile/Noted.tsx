@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { type KnownLine, useMoveNoted, useNoted } from "./queries";
 

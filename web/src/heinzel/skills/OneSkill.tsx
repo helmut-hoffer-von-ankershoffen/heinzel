@@ -4,11 +4,11 @@ import { ChevronDown, MessageCircle, MessageSquare, Pencil, Trash2, Undo2 } from
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { momentWords } from "@/heinzel/jobs/when";
 import { seen } from "@/heinzel/jobs/words";
 import { useOpenChatAt } from "@/heinzel/life";
 import { keepFocus } from "@/heinzel/page/keepFocus";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { useCalendarZone } from "@/layout/agenda";
 import { cn } from "@/lib/utils";

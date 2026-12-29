@@ -6,6 +6,7 @@ import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Saving } from "@/heinzel/Saving";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
 import { cn } from "@/lib/utils";
@@ -32,8 +33,7 @@ function PlaceSwitch({
   change: Change;
 }) {
   const label = useId();
-  const asked = change.isPending && change.variables.does === "switch-place" ? change.variables.on : null;
-  const on = asked ?? usable(place);
+  const on = usable(place);
   return (
     <span className="flex items-center gap-2 pr-1 text-muted-foreground text-xs">
       {session && (
@@ -47,7 +47,7 @@ function PlaceSwitch({
       <Switch
         labelledBy={session ? `${named} ${label}` : named}
         on={on}
-        disabled={change.isPending}
+        disabled={false}
         onToggle={() =>
           change.mutate({
             does: "switch-place",
@@ -338,6 +338,7 @@ export function PlaceRow({
             <p className="pb-2">{t("places.filesThere", { machine: machine || t("places.itsMac") })}</p>
           ))}
       </div>
+      <Saving of={change} />
       {children}
     </div>
   );

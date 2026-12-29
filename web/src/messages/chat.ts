@@ -233,6 +233,8 @@ export const chat = {
   "chat.steps.proposed": "waits for your approval",
   "chat.steps.failed": "did not work",
   "chat.steps.denied": "not allowed",
+  "chat.steps.unchanged": "nothing to change",
+  "chat.steps.impossible": "not possible",
   "chat.steps.dropped": "cut off",
   "chat.ending.stopped": "Stopped by you",
   "chat.ending.requests": "Ended at its step limit",

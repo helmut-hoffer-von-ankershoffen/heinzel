@@ -8,6 +8,7 @@ import { SetupLines } from "@/heinzel/jobs/SetupLines";
 import { type HeinzelJob, type JobWhen, type Tell, WEEKDAYS, type Weekday } from "@/heinzel/jobs/types";
 import { everyDay, monthDayWords, onWorkdays, usualWords, WORKDAYS } from "@/heinzel/jobs/when";
 import { useSkills } from "@/heinzel/skills/queries";
+import { SkillAway } from "@/heinzel/skills/SkillAway";
 import { SkillNeeds } from "@/heinzel/skills/SkillNeeds";
 import { t } from "@/i18n";
 import { JobModelPick } from "./JobModelPick";
@@ -61,34 +62,47 @@ function Field({ label, children }: { label: string; children: (id: string) => R
 
 /** The skill whose steps each run goes by; nothing to choose before there is one. */
 function SkillChoice({
+  sessionId,
   job,
+  name,
   onChange,
 }: {
+  sessionId: string;
   job: HeinzelJob;
+  name: string;
   onChange: (change: Partial<HeinzelJob>, typing: boolean) => void;
 }) {
-  const skills = (useSkills().data?.skills ?? []).filter((one) => one.state === "on");
+  const all = useSkills().data?.skills;
+  const skills = (all ?? []).filter((one) => one.state === "on");
   if (skills.length === 0 && !job.skill) return null;
+  const its = skills.find((one) => one.name === job.skill);
+  // One that is gone by now stays named, and the line below says so. All in one list, by their keys: when it is back the
+  // browser keeps the very option it has chosen, and does not fall back to "None".
+  const named = job.skill && !its ? [{ name: job.skill, title: job.skill }, ...skills] : skills;
+  const off = its?.users.some((one) => one.heinzel === sessionId && one.off) ?? false;
   return (
-    <Field label={t("jobs.field.skill")}>
-      {(id) => (
-        <StableSelect
-          id={id}
-          value={job.skill ?? ""}
-          onValue={(value) => onChange({ skill: value || null }, false)}
-          className={FIELD}
-        >
-          <option value="">{t("jobs.field.skill.none")}</option>
-          {/* One that is gone by now stays named: the job says so when it runs. */}
-          {job.skill && !skills.some((one) => one.name === job.skill) && <option value={job.skill}>{job.skill}</option>}
-          {skills.map((one) => (
-            <option key={one.name} value={one.name}>
-              {one.title}
-            </option>
-          ))}
-        </StableSelect>
+    <div className="flex min-w-0 flex-col gap-2">
+      <Field label={t("jobs.field.skill")}>
+        {(id) => (
+          <StableSelect
+            id={id}
+            value={job.skill ?? ""}
+            onValue={(value) => onChange({ skill: value || null }, false)}
+            className={FIELD}
+          >
+            <option value="">{t("jobs.field.skill.none")}</option>
+            {named.map((one) => (
+              <option key={one.name} value={one.name}>
+                {one.title}
+              </option>
+            ))}
+          </StableSelect>
+        )}
+      </Field>
+      {all && job.skill && (off || !its) && (
+        <SkillAway sessionId={sessionId} name={name} skill={job.skill} title={its?.title} off={off} />
       )}
-    </Field>
+    </div>
   );
 }
 
@@ -231,7 +245,7 @@ export function JobWords({
             </StableSelect>
           )}
         </Field>
-        <SkillChoice job={job} onChange={onChange} />
+        <SkillChoice sessionId={sessionId} job={job} name={name} onChange={onChange} />
       </div>
       <SkillNeeds skill={job.skill} />
       <div className="flex min-h-11 items-center gap-3">

@@ -14,7 +14,6 @@ import { Switch } from "@/components/ui/switch";
 import { ExampleList } from "@/heinzel/ExampleList";
 import { EMPTY_JOB, type Example, examplesFor } from "@/heinzel/examples";
 import { useHeinzelChanges } from "@/heinzel/jobs/changes";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { JobRuns, runLine, runMoment } from "@/heinzel/jobs/JobRuns";
 import { beginWith, useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
 import { RunsOnLine } from "@/heinzel/jobs/RunsOnLine";
@@ -27,6 +26,7 @@ import { butWords, daysOf, jobWhen, latestWords, momentWords } from "@/heinzel/j
 import { OwnRow } from "@/heinzel/own/OwnSchedule";
 import { useOwnSchedule } from "@/heinzel/own/queries";
 import { comings } from "@/heinzel/own/WhenItComes";
+import { reasonOf } from "@/heinzel/press";
 import { RunsOn } from "@/heinzel/rule/RunsOn";
 import { ShowRule } from "@/heinzel/rule/ShowRule";
 import { t } from "@/i18n";
@@ -75,24 +75,28 @@ function TimePick({
 }: {
   sessionId: string;
   view: JobView;
-  onClose: (saved: boolean) => void;
+  /** With the time that was saved, or null when nothing was. */
+  onClose: (saved: string | null) => void;
 }) {
   const { job } = view;
   const id = useId();
-  const before = job.when.times[0] ?? "";
-  const [time, setTime] = useState(before);
-  useUnsaved(time !== before);
+  const stands = job.when.times[0] ?? "";
+  /** Until somebody picks one it is the time that stands, which the chat may change while this is open. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const time = picked ?? stands;
+  useUnsaved(time !== stands);
   const seen = useRef<Pick<JobView, "job" | "saved">>(view);
   const input = useRef<HTMLInputElement>(null);
   const save = useSaveJob(sessionId);
   const pane = useRef<HTMLFormElement>(null);
   useEffect(() => input.current?.focus(), []);
-  usePaneFocus({ open: true, pane, onClose: () => onClose(false), into: "none" });
+  usePaneFocus({ open: true, pane, onClose: () => onClose(null), into: "none" });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending || !time) return;
-    if (time === before) return onClose(false);
-    save.mutate({ words: { when: { ...job.when, times: [time] } }, seen }, { onSuccess: () => onClose(true) });
+    if (time === stands) return onClose(null);
+    seen.current = view; // the time of now, and all else about it, stood here when Done was pressed
+    save.mutate({ words: { when: { ...job.when, times: [time] } }, seen }, { onSuccess: () => onClose(time) });
   };
   return (
     <form ref={pane} onSubmit={submit} className="flex flex-wrap items-center gap-2 px-3 pb-3">
@@ -103,7 +107,7 @@ function TimePick({
         type="time"
         value={time}
         required
-        onValue={setTime}
+        onValue={setPicked}
         className="min-h-11 w-32 rounded-lg border border-border bg-input px-3 text-base"
       />
       <Button type="submit" variant="solid" className="h-11" disabled={save.isPending}>
@@ -164,7 +168,8 @@ function Row({
   const change = useChangeJob(sessionId);
   const attempt = useTryJob(sessionId);
   const [picking, setPicking] = useState(false);
-  const [picked, setPicked] = useState(false);
+  /** The time that was saved here: once it is another one, it is nothing to call saved. */
+  const [picked, setPicked] = useState<string | null>(null);
   const clock = useRef<HTMLButtonElement>(null);
   const { days, next, sound, last, wrong } = glance(view, jobs, name, waits);
   const working = view.last_run?.outcome === "running" || attempt.isPending;
@@ -190,7 +195,7 @@ function Row({
             aria-expanded={time ? picking : undefined}
             className="h-11 px-0 text-base font-semibold tabular-nums"
             onClick={() => {
-              setPicked(false);
+              setPicked(null);
               if (time) setPicking(!picking);
               else setOpen(true);
             }}
@@ -259,7 +264,7 @@ function Row({
           }}
         />
       )}
-      {picked && (
+      {picked !== null && picked === time && (
         <p role="status" className="px-3 pb-3">
           <Saved />
         </p>

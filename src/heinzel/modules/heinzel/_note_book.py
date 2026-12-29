@@ -8,9 +8,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._news_parts",
     "heinzel.modules.heinzel._note_change",
     "heinzel.modules.heinzel._note_fit",
     "heinzel.modules.heinzel._note_folder",
+    "heinzel.modules.heinzel._note_lock",
     "heinzel.modules.heinzel._note_names",
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._note_versions",
@@ -24,7 +26,6 @@ import contextlib
 import fcntl
 import os
 import secrets
-import time
 from collections.abc import Callable, Collection, Generator, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -33,11 +34,13 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any, Final
 
 from heinzel import CurrentUser, HeinzelError
+from heinzel.modules.heinzel._news_parts import tell_pages
 from heinzel.modules.heinzel._note_change import Change, new_id, with_changes, with_more, with_source
 from heinzel.modules.heinzel._note_fit import fit
 from heinzel.modules.heinzel._note_folder import ENDING, TRASH, NoteFolder, free_name, is_kept_name
 from heinzel.modules.heinzel._note_head import Head, as_file, by_hand, print_of, taken_off, with_checks, without_check
 from heinzel.modules.heinzel._note_index import PERSON, Indexed, Look, NoteIndex
+from heinzel.modules.heinzel._note_lock import ChangedMeanwhileError, ThereAlreadyError, alone
 from heinzel.modules.heinzel._note_models import Did, NoteBy, NoteMark, Whose, Written
 from heinzel.modules.heinzel._note_names import number_them, title_again
 from heinzel.modules.heinzel._note_text import (
@@ -65,22 +68,6 @@ IN_TRASH: Final = timedelta(days=30)
 _WAIT: Final = 15.0
 _ALIASES: Final = 5
 _MARK_OF_TEXT: Final = "x-heinzel-text: "
-
-
-class ThereAlreadyError(HeinzelError):
-    """A note with this title is there, so the writer goes on with that one."""
-
-    def __init__(self, note: Indexed) -> None:
-        super().__init__(f"There is a note “{note.title}” already")
-        self.note = note
-
-
-class ChangedMeanwhileError(HeinzelError):
-    """The text is another one than its writer had before them."""
-
-    def __init__(self, note: Indexed) -> None:
-        super().__init__(f"Somebody changed “{note.title}” in the meantime, so nothing was written over")
-        self.note = note
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +124,10 @@ class NoteBook:
         self.index = NoteIndex(self.folder, self.own / "index.sqlite", _trusts(kernel))
         self.versions = Versions(self.own / "versions")
         self._writes = False
+        self._same = False
+        """Whether whoever writes found that all of it stands there already, so that nobody is told."""
+        self._pages = set[str]()
+        """The Heinzels whose pages say something else now, for the news about them."""
 
     @contextlib.contextmanager
     def writing(self) -> Generator[None]:
@@ -149,26 +140,21 @@ class NoteBook:
             HeinzelError: If somebody else writes for too long.
         """
         private_directory(self.own)
-        before = self.folder.changes
-        descriptor = os.open(self.own / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        before, wrote = self.folder.changes, False
+        self._same, self._pages = False, set[str]()
         try:
-            until = time.monotonic() + _WAIT
-            while True:
+            with alone(self.own, _WAIT):
+                self._writes = True
                 try:
-                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() > until:
-                        msg = "Somebody else is writing notes right now; try again"
-                        raise HeinzelError(msg) from None
-                    time.sleep(0.02)
-            self._writes = True
-            yield
+                    yield
+                    wrote = not self._same
+                finally:
+                    self._writes = False
+                    if self.folder.changes != before:
+                        self._list()
         finally:
-            self._writes = False
-            if self.folder.changes != before:
-                self._list()
-            os.close(descriptor)
+            if wrote or self.folder.changes != before:
+                tell_pages(self.kernel.resolve(CurrentUser).directory.parent, self._pages)
             if self.folder.changes != before:
                 self._nudge()
 
@@ -196,6 +182,10 @@ class NoteBook:
                 do()
             finally:
                 os.close(descriptor)
+
+    def tells_of(self, heinzel: str) -> None:
+        """Whoever writes changed the page of this one, too; "" is no page."""
+        self._pages |= {heinzel} - {""}
 
     def _nudge(self) -> None:
         """Have what changed go to the other workspaces now; that it can't never costs a note (ADR 0246)."""
@@ -328,6 +318,7 @@ class NoteBook:
             if same and checked and as_hz_wrote_it and not lifts and not before.note.about:
                 return self._confirmed(look, before)
             if same and not lifts:
+                self._same = True
                 return self._written(look, before.note.note, new_title, before.note.path, "nothing", now)
             if source:
                 before = replace(before, head=replace(before.head, more=with_source(before.head.more, source)))
@@ -496,6 +487,7 @@ class NoteBook:
                 "new into a note of this workspace with the same title: both are found together"
             )
             raise HeinzelError(msg)
+        self._pages |= {found.note.about} - {""}
         return found
 
     def _written(  # noqa: PLR0913, PLR0917 - all a writer hears
@@ -536,7 +528,10 @@ class NoteBook:
             text = fit(text, look, path.rpartition("/")[0])
             head = replace(head, mark=head.mark.with_(whose.mark))
             if before is not None and (title, text, head) == (before.note.title, before.text, before.head):
+                self._same = True
                 return before  # nearly always: it is asked for at the beginning of each answer
+            if before is None or (title, text, head.tags) != (before.note.title, before.text, before.head.tags):
+                self._pages.add(session)  # not for what hz knows of it, as its look, which its journal has told
             if before is None:
                 self._put(path, title, head, text, whose, before=None)
             elif title != before.note.title:
@@ -794,3 +789,6 @@ class NoteBook:
                     self.versions.drop(each.note.note)
                 gone += 1
         return gone + self.folder.tidy_copies(until)
+
+
+__all__ = ["IN_TRASH", "PAGES", "PAGE_OF", "ChangedMeanwhileError", "NoteBook", "Open", "ThereAlreadyError", "between"]

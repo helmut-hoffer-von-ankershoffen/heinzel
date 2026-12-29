@@ -1,45 +1,44 @@
-"""What a Heinzel's word adds: one more job for one that is there, and the look of a new one (ADR 0220).
+"""What a Heinzel's word adds: one more job for one that is there (ADR 0220).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._crew_named",
     "heinzel.modules.heinzel._crew_wish",
-    "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_tool_words",
     "heinzel.modules.heinzel._job_tools",
-    "heinzel.modules.heinzel._new_look",
     "heinzel.modules.heinzel._task_times",
     "heinzel.modules.heinzel._with_sound",
 ]
 
 import contextlib
 import hashlib
+import secrets
 from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._crew_named import job_to_go
 from heinzel.modules.heinzel._crew_wish import about_a_job
-from heinzel.modules.heinzel._crew_words import turned
 from heinzel.modules.heinzel._job_journal import MAX_JOBS
 from heinzel.modules.heinzel._job_model import one_of_both
 from heinzel.modules.heinzel._job_models import HeinzelJob, NewHeinzel
 from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._job_tools import job_id_for
-from heinzel.modules.heinzel._new_look import HATS, SHIRTS
 from heinzel.modules.heinzel._task_times import timeless
 from heinzel.modules.heinzel._with_sound import hearable
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Mapping
 
     from pydantic import JsonValue
 
     from heinzel import Kernel
+    from heinzel.modules.heinzel._crew_wish import Wish
     from heinzel.modules.heinzel._crew_words import Stand
     from heinzel.modules.heinzel._job_model import JobModel
-    from heinzel.modules.heinzel._session_models import HeinzelAppearance
 
 
 def new_job(now: "Stand", said: "Mapping[str, JsonValue]", runs_on: "JobModel | None" = None) -> HeinzelJob:
@@ -68,20 +67,27 @@ def new_job(now: "Stand", said: "Mapping[str, JsonValue]", runs_on: "JobModel | 
     return job
 
 
-def own_look(name: str, said: "JsonValue", worn: "Callable[[], Sequence[HeinzelAppearance]]") -> "dict[str, JsonValue]":
-    """What was said of its look, and for the rest a hat and a shirt that nobody of `worn` has together."""
-    look = dict(said) if isinstance(said, dict) else {}
-    if {"hat", "shirt"} <= set(look):
-        return look
-    begin = int(hashlib.sha256(name.casefold().encode()).hexdigest()[:8], 16)
-    hats = [str(look["hat"])] if "hat" in look else [*HATS]
-    shirts = [str(look["shirt"])] if "shirt" in look else [*SHIRTS]
-    pairs = [(hat, shirt) for shirt in turned(shirts, begin // len(HATS)) for hat in turned(hats, begin)]
-    # One that never chose is drawn in a red hat and a green shirt.
-    together: list[tuple[str, str]] = [(each.hat or HATS[0], each.shirt or SHIRTS[0]) for each in worn()]
-    hats_worn, shirts_worn = [each[0] for each in together], [each[1] for each in together]
-    hat, shirt = min(pairs, key=lambda pair: (pair in together, hats_worn.count(pair[0]), shirts_worn.count(pair[1])))
-    return {"hat": hat, "shirt": shirt, **look}
+def job_of(
+    now: "Stand", wish: "Wish", said: "Mapping[str, JsonValue]", runs_on: "JobModel | None"
+) -> HeinzelJob | str | None:
+    """The job that a wish adds, or the id of the one it takes away; None where it is about neither."""
+    if wish.job_is == "new":
+        return new_job(now, said, runs_on)
+    return job_to_go(now, wish.job) if wish.job_is == "gone" else None
+
+
+def on_what_was_judged(new: NewHeinzel, runs_on: "JobModel | None") -> NewHeinzel:
+    """A new one whose jobs run on what was judged right for them; nothing judged leaves them as they are."""
+    if runs_on is None:
+        return new
+    on = one_of_both({"runs_on": runs_on})
+    return new.model_copy(update={"jobs": [job.model_copy(update=on) for job in new.jobs]})
+
+
+def born_as(session: str, turn: str | None, name: str) -> str:
+    """The request a new one is made with: the same in a turn that runs again, so that nobody is made twice."""
+    seed = f"{session}\0{turn}\0{name}" if turn else secrets.token_hex(16)
+    return f"said-{hashlib.sha256(seed.encode()).hexdigest()[:40]}"
 
 
 def first_runs(kernel: "Kernel | None", session: str, new: NewHeinzel) -> None:
@@ -97,4 +103,4 @@ def first_runs(kernel: "Kernel | None", session: str, new: NewHeinzel) -> None:
                 runs.first(session, job.job_id)
 
 
-__all__ = ["first_runs", "new_job", "own_look"]
+__all__ = ["born_as", "first_runs", "job_of", "new_job", "on_what_was_judged"]

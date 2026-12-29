@@ -2,12 +2,17 @@
 // its page and Today share it, so a question answered in one place is gone in the others.
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { api, unwrap } from "@/api/client";
+import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeIn } from "@/api/overlay";
+import { heinzelChanged } from "@/heinzel/changed";
 import type { Example } from "@/heinzel/examples";
+import { takeSnapshot } from "@/heinzel/news";
 import { comesSoon, useOwnSchedule } from "@/heinzel/own/queries";
+import { tookNews } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import { holds, reading } from "./access";
+import { forgetPress } from "./lostPress";
 import type { Access, Answered, HeinzelAsk, HeinzelJob, HeinzelJobs, JobRun, JobView } from "./types";
 
 const WORKING_MS = 2_000;
@@ -60,19 +65,18 @@ export function useChatFollowsRuns(sessionId: string) {
   }, [client, sessionId, now]);
 }
 
-/** What stands after a press: hz's answer at once, then everything that counts questions or runs. */
+/** What stands after a press: hz's answer at once, then everything that shows them. */
 async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs) {
-  if (jobs) {
-    // A read that began before the press must not bring back what stood before it.
-    await client.cancelQueries({ queryKey: keys.heinzel.jobs(sessionId) });
-    client.setQueryData(keys.heinzel.jobs(sessionId), jobs);
-  }
-  void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
-  void client.invalidateQueries({ queryKey: keys.heinzel.jobRuns.all(sessionId) });
-  void client.invalidateQueries({ queryKey: keys.heinzel.changes(sessionId) });
-  void client.invalidateQueries({ queryKey: keys.heinzel.ownSchedule(sessionId) });
-  void client.invalidateQueries({ queryKey: keys.heinzel.jobModels(sessionId) });
-  if (!jobs) await client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
+  if (!jobs) return heinzelChanged(client, [sessionId]);
+  const key = keys.heinzel.jobs(sessionId);
+  await takeIn(client, key, jobs);
+  void heinzelChanged(client, [sessionId], [key]);
+}
+
+/** hz took it not: what was on the screen is old, whatever news have come, so this is there anew before the next press. */
+async function settleRefused(client: QueryClient, sessionId: string) {
+  void heinzelChanged(client, [sessionId]);
+  await client.refetchQueries({ queryKey: keys.heinzel.jobs(sessionId), exact: true });
 }
 
 /** One press on a question: it names the exact text that was on the screen. A yes to a new Heinzel says which it is. */
@@ -81,12 +85,19 @@ export function useAnswerAsk(sessionId: string) {
   return useMutation({
     mutationFn: async (press: { ask_id: string; digest: string; yes: boolean }): Promise<Answered> =>
       mine(sessionId, await unwrap(api.POST("/heinzel/answer-ask", { body: { session_id: sessionId, ...press } }))),
+    // Whom it changed or made stands there whole, before the card says what came of it.
     onSuccess: async (jobs) => {
-      if (jobs.changed) void settle(client, jobs.changed.session_id);
-      await settle(client, sessionId, jobs);
+      const key = keys.heinzel.jobs(sessionId);
+      const ids = [sessionId, jobs.changed?.session_id, jobs.created].filter((id) => typeof id === "string");
+      void tookNews(client, jobs.news, ids, [key]);
+      await takeIn(client, key, jobs);
+      forgetPress(sessionId);
     },
     // The question may have changed or gone: the card shows what stands now before anything is pressed again.
-    onError: () => settle(client, sessionId),
+    onError: (error) => {
+      if (error instanceof ApiError) forgetPress(sessionId);
+      return settleRefused(client, sessionId);
+    },
   });
 }
 
@@ -97,7 +108,7 @@ export function useSetRole(sessionId: string) {
     mutationFn: async (words: { role: string; saw: string }): Promise<HeinzelJobs> =>
       mine(sessionId, await unwrap(api.POST("/heinzel/set-role", { body: { session_id: sessionId, ...words } }))),
     onSuccess: (jobs) => settle(client, sessionId, jobs),
-    onError: () => settle(client, sessionId),
+    onError: () => settleRefused(client, sessionId),
   });
 }
 
@@ -170,7 +181,7 @@ export function useSaveJob(sessionId: string) {
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),
     // Somebody else may have changed it: what stands now comes beside what was typed.
-    onError: () => settle(client, sessionId),
+    onError: () => settleRefused(client, sessionId),
   });
 }
 
@@ -214,7 +225,7 @@ export function useTakeBack(sessionId: string) {
       return mine(sessionId, await unwrap(api.POST("/heinzel/answer-ask", { body })));
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),
-    onError: () => settle(client, sessionId),
+    onError: () => settleRefused(client, sessionId),
   });
 }
 
@@ -248,7 +259,7 @@ export function useChangeJob(sessionId: string) {
       }
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),
-    onError: () => settle(client, sessionId),
+    onError: () => settleRefused(client, sessionId),
   });
 }
 
@@ -257,9 +268,9 @@ function useComeOrGo(path: "/heinzel/restore" | "/heinzel/retire", sessionId: st
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => unwrap(api.POST(path, { body: { session_id: sessionId, request_id: crypto.randomUUID() } })),
-    onSuccess: async () => {
-      await settle(client, sessionId);
-      if (chat) await client.invalidateQueries({ queryKey: keys.heinzel.changes(chat) });
+    onSuccess: (now) => {
+      takeSnapshot(client, now);
+      return heinzelChanged(client, chat ? [sessionId, chat] : [sessionId]);
     },
   });
 }
@@ -275,10 +286,7 @@ export function useTryJob(sessionId: string) {
   return useMutation({
     mutationFn: async (job_id: string): Promise<JobRun> =>
       (await unwrap(api.POST("/heinzel/run-job-now", { body: { session_id: sessionId, job_id } }))) as JobRun,
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
-      return settle(client, sessionId);
-    },
+    onSettled: () => settle(client, sessionId),
   });
 }
 

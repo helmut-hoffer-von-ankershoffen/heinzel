@@ -118,17 +118,19 @@ describe("IntelligenceSection", () => {
     await expectAccessible(container);
   });
 
-  it("saves a level at once against the revision it read, and Undo puts it back", async () => {
+  it("saves a level at once, whatever else changed meanwhile, and Undo puts it back", async () => {
     const server = serve(view("medium"));
     show();
     await screen.findByRole("radiogroup", { name: "How hard it thinks" });
     fireEvent.click(within(levels()).getByRole("radio", { name: "Thoroughly" }));
     expect(await screen.findByText("From now on: Thoroughly.")).toBeInTheDocument();
-    expect(server.saved[0]).toMatchObject({ session_id: id, level: "high", expected_revision: 3 });
+    expect(server.saved[0]).toMatchObject({ session_id: id, level: "high" });
+    // It names no revision: a look saved in the chat beside it is no reason to refuse it.
+    expect(server.saved[0]).not.toHaveProperty("expected_revision");
     expect(typeof server.saved[0]?.request_id).toBe("string");
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(server.saved).toHaveLength(2));
-    expect(server.saved[1]).toMatchObject({ level: "medium", expected_revision: 4 });
+    expect(server.saved[1]).toMatchObject({ level: "medium" });
     expect(server.saved[1]?.request_id).not.toBe(server.saved[0]?.request_id);
     await waitFor(() =>
       expect(within(levels()).getByRole("radio", { name: "Normally" })).toHaveAttribute("aria-checked", "true"),
@@ -143,9 +145,12 @@ describe("IntelligenceSection", () => {
     await screen.findByRole("radiogroup", { name: "How hard it thinks" });
     const press = (name: string) => fireEvent.click(within(levels()).getByRole("radio", { name }));
     press("Thoroughly");
+    await waitFor(() =>
+      expect(within(levels()).getByRole("radio", { name: "Thoroughly" })).toHaveAttribute("aria-checked", "true"),
+    );
     press("Normally");
     await waitFor(() => expect(server.saved).toHaveLength(2));
-    expect(server.saved[1]).toMatchObject({ level: "medium", expected_revision: 4 });
+    expect(server.saved[1]).toMatchObject({ level: "medium" });
     expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
     expect(within(levels()).getByRole("radio", { name: "Normally" })).toHaveAttribute("aria-checked", "true");
   });
@@ -161,7 +166,6 @@ describe("IntelligenceSection", () => {
         const body = (await request.json()) as Saved;
         sent.push(body);
         if (!counted.has(body.request_id)) {
-          if (body.expected_revision !== stored.profile_revision) return { status: 409, body: { error: "changed" } };
           const level = body.level as SchemaLevelView["level"];
           stored = { ...stored, level, profile_revision: stored.profile_revision + 1 };
           counted.set(body.request_id, stored.profile_revision);

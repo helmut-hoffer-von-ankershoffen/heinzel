@@ -88,6 +88,8 @@ can look up, and the Heinzel still has a part in it.
 10. **A chat hears the mood right behind the person's message**, in a line, with the reason and with why the last run
     failed. The rules for it never change and stand with the instructions. So the talk between them stays in the cache.
     The line stays with its message, and a new one comes only when it says something else (ADR 0229).
+    It is the mood that the list shows, with this message counted. How it was until this message stands beside it where
+    that was another one, so it can still say that it was bored.
 11. **The rules say what it never does:** blame the person, make them feel guilty, sulk, ask for thanks or comfort,
     bring its mood up when they want something else, or work less well. No code reads the mood to decide anything.
 12. **Its person is never the reason in any word of hz.** A question is open; a suggestion did not fit.

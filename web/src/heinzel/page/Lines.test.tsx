@@ -275,3 +275,17 @@ describe("what a Heinzel works with", () => {
     expect(left).toHaveBeenCalledTimes(1);
   });
 });
+
+it("says nothing of its AI and of what it cost before hz has said it", async () => {
+  mockApi({
+    "/api/heinzel/data-rights": {
+      ...{ session_id: sessionId, ai: "", allowed: [], hours: [], questions: [], missed: [], kept_in: null },
+    },
+    "/api/heinzel/level": () => new Promise(() => {}),
+    "/api/ai/usage": () => new Promise(() => {}),
+  });
+  renderPage(<Lines snapshot={snapshot} jobs={heinzelJobs({ session_id: sessionId })} />);
+  expect((await screen.findAllByRole("listitem")).length).toBeGreaterThan(1);
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  expect(screen.queryByText(/nothing this month|no AI|cost/i)).toBeNull();
+});

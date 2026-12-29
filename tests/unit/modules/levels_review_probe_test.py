@@ -64,9 +64,9 @@ def test_probe_set_level_retry_is_idempotent_after_a_later_change(tmp_path, make
     with current.local("cli"):
         current, crud, session = setup_chat(current)
         chat = chat_service(crud, current, Settings())
-        first = op(chat, crud, session, "lvl-1", 1, level="high")
-        op(chat, crud, session, "lvl-2", 2, provider="acme")
-        retried = op(chat, crud, session, "lvl-1", 1, level="high")
+        first = op(chat, crud, kernel, session, "lvl-1", 1, level="high")
+        op(chat, crud, kernel, session, "lvl-2", 2, provider="acme")
+        retried = op(chat, crud, kernel, session, "lvl-1", 1, level="high")
     assert first.profile_revision == 2
     assert retried.level == "high"
 

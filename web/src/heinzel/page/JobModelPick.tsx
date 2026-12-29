@@ -6,9 +6,9 @@ import { ModelRows } from "@/chat/model/ModelChoice";
 import type { ModelChange } from "@/chat/model/useChatModel";
 import { StableSelect } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { choiceOf, type RunsOnChoice, sameChoice, useJobModel } from "@/heinzel/jobs/JobCosts";
 import type { HeinzelJob, Thinking } from "@/heinzel/jobs/types";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 
 const SIMPLE: readonly (Thinking | null)[] = [null, "quick", "normal", "thorough"];

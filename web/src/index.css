@@ -290,6 +290,11 @@ body {
   }
 }
 
+/* A button of a question that has just come or moved takes no press yet (`lib/steadyPress.ts`), and looks like it. */
+[data-rests] {
+  opacity: 0.5;
+}
+
 /* The splash's looking glass searches gently while the server reconnects. */
 @media (prefers-reduced-motion: no-preference) {
   .splash-search-glass {

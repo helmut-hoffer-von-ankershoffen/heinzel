@@ -386,8 +386,8 @@ def test_the_operations_read_and_set_the_level(tmp_path, make_kernel):
         current, crud, session = setup_chat(current)
         chat = chat_service(crud, current, Settings())
         before = operations["level"](chat, crud, kernel, session)
-        after = operations["set-level"](chat, crud, session, "lvl-1", 1, level="high", provider="acme")
-        again = operations["set-level"](chat, crud, session, "lvl-1", 1, level="high", provider="acme")
+        after = operations["set-level"](chat, crud, kernel, session, "lvl-1", 1, level="high", provider="acme")
+        again = operations["set-level"](chat, crud, kernel, session, "lvl-1", 1, level="high", provider="acme")
     assert (before.level, before.profile_revision) == ("auto", 1)
     assert (after.level, after.provider, after.profile_revision) == ("high", "acme", 2)
     assert after.runs_as is not None

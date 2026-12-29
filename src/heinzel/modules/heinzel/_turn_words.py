@@ -98,6 +98,7 @@ _SAID: Mapping[str, tuple[str, str]] = {
     "named:place": ("Kept a place you named", "Keep a place you named"),
     "mood:set": ("Said how it is", "Say how it is"),
     "todo": ("Saw to its checklist", "See to its checklist"),
+    "todo:read": ("Looked at its checklist", "Look at its checklist"),
     "wake:me": ("Saw to its own schedule", "See to its own schedule"),
     "role:change": ("Changed what it is there for", "Change what it is there for"),
     "hz:place-tools": ("Looked what a place can do", "Look what a place can do"),

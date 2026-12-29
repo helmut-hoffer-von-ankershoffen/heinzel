@@ -1,6 +1,7 @@
 // The app's calendar sidebar (design v3, section 7): the same meeting cards the menu bar window draws, a countdown strip,
 // Today or Week with paging, the calendar chooser and the reminders at the foot. On a
 // phone the first card's main actions repeat in a bar above the home indicator.
+
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
@@ -23,6 +24,7 @@ import { requestMenuAction } from "@/about/menu";
 import { afresh } from "@/api/afresh";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
+import { readInTurn } from "@/api/readTurns";
 import { ReadError, standing } from "@/api/standing";
 import { stream } from "@/api/stream";
 import { token } from "@/api/token";
@@ -93,7 +95,7 @@ function Panel({ onClose }: { onClose: () => void }) {
     queryFn: async ({ signal }): Promise<ReminderStatus> => {
       const url = new URL("/api/org/calendar-reminders-status", window.location.origin);
       const headers = { Authorization: `Bearer ${token() ?? ""}`, ...afresh() };
-      const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
+      const response = await readInTurn(new Request(url, { headers, signal: readDeadline(signal) }));
       if (!response.ok) throw new ReadError(response.status, t("calendar.reminderStatusFailed"));
       return (await response.json()) as ReminderStatus;
     },

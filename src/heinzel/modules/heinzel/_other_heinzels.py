@@ -48,6 +48,7 @@ from heinzel.modules.heinzel._other_models import ChangedHeinzel, NewState, Othe
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._said_changes import paused_for_the_model
 from heinzel.modules.heinzel._session_crud import is_retired
+from heinzel.modules.heinzel._session_models import HeinzelAppearance
 from heinzel.modules.heinzel._task_times import freed
 from heinzel.modules.heinzel._with_sound import refuse_unheard
 
@@ -290,6 +291,17 @@ class Others:
             return profile_of(self._crud, other.session_id).name
         return other.name
 
+    def _deleted(self, other: OtherHeinzel | None) -> bool:
+        with contextlib.suppress(HeinzelError, OSError):
+            return other is not None and self._crud.repository.deletion_state(other.session_id) != "live"
+        return False
+
+    def _look_of(self, session: str) -> HeinzelAppearance | None:
+        """How one looks that may be retired: the card would else show the face of the one that asks."""
+        with contextlib.suppress(HeinzelError, OSError, ValidationError):
+            return profile_of(self._crud, session).appearance
+        return None
+
     def _for_this_ai(self, session: str, chosen: "JobModel | None") -> None:
         """Refuse a choice that was made for another AI; an older hz in memory can't tell.
 
@@ -311,9 +323,13 @@ class Others:
         found = self._touched(other) if other is not None else None
         if other is None or found is None:
             named = other.model_copy(update={"name": self._called(other)}) if other is not None else None
-            gone = f"{named.name if named is not None else 'It'} is retired or has no such job any more"
+            called = named.name if named is not None else "It"
+            gone = (
+                f"{called} was deleted" if self._deleted(other) else f"{called} is retired or has no such job any more"
+            )
             return {
                 "other": named,
+                "look": self._look_of(other.session_id) if other is not None else None,
                 "problem": f"{gone}, so nothing would change.",
                 "digest": digest_of([ask.digest, None]),
             }

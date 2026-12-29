@@ -5,12 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Maximize2, MessageCircle, PanelRight, X } from "lucide-react";
 import { useEffect } from "react";
 import { useLocation, useSearchParams } from "react-router";
-import { keys } from "@/api/keys";
 import { useHeinzelSessions } from "@/api/queries";
 import type { SchemaSessionSnapshot } from "@/api/schema";
-import { readSession, sharedSession } from "@/chat/sessionQuery";
+import { sessionOptions } from "@/chat/sessionQuery";
 import { Button } from "@/components/ui/button";
-import { turnMark, useReadAfterTurns } from "@/heinzel/afterTurns";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Block } from "./Block";
@@ -101,10 +99,6 @@ function Loaded({ snapshot, ...props }: Readonly<Props & { snapshot: SchemaSessi
     if (retired && asked) askFor(null);
   }, [retired, asked]);
   const summary = useHeinzelSessions(true).data?.sessions?.find((one) => one.session_id === sessionId);
-  useReadAfterTurns(summary && turnMark(summary), [
-    { queryKey: keys.heinzel.ownSchedule(sessionId) },
-    { queryKey: keys.heinzel.jobs(sessionId) },
-  ]);
   const open = (next: InsideTab) => (go ? go(next) : openBeside(next));
   /** "Customize" with one thing of it open. */
   const openRow = (what: string) => {
@@ -133,12 +127,7 @@ function Loaded({ snapshot, ...props }: Readonly<Props & { snapshot: SchemaSessi
 export function Inside(props: Readonly<Props>) {
   const { sessionId, size, chatSeen, makeLarge, makeSmall, onClose, toChat } = props;
   const large = size === "page";
-  const read = useQuery({
-    queryKey: keys.heinzel.session(sessionId),
-    queryFn: () => readSession(sessionId),
-    structuralSharing: sharedSession,
-    retry: false,
-  });
+  const read = useQuery(sessionOptions(sessionId));
   const snapshot = read.data?.session_id === sessionId ? read.data : undefined;
   const name = snapshot?.name ?? "";
   const title = t("inside.title", { name: name || t("durable.title") });

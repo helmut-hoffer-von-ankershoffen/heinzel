@@ -5,12 +5,12 @@ import { AlarmClock, ChevronDown, Moon, Pause, Play, RotateCw, Trash2, Zap } fro
 import { type RefObject, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { runLine } from "@/heinzel/jobs/JobRuns";
 import { AfterReading } from "@/heinzel/jobs/QuestionCard";
 import { momentWords } from "@/heinzel/jobs/when";
 import { lines, seen } from "@/heinzel/jobs/words";
 import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
+import { reasonOf } from "@/heinzel/press";
 import { useRunEntry } from "@/heinzel/rule/queries";
 import { RunsOn } from "@/heinzel/rule/RunsOn";
 import { ShowRule } from "@/heinzel/rule/ShowRule";

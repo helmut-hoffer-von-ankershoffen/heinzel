@@ -50,7 +50,9 @@ async function plain(age = "grown") {
 
 /** The part, the value that is pressed there, and what hz has then. */
 const EVERY = [
-  ["Hat", "Teal", { hat: "teal" }],
+  ["Hat", "No hat", { hat_kind: "none" }],
+  // A colour puts a hat on again: pressed without one it showed nothing.
+  ["Hat", "Teal", { hat: "teal", hat_kind: null }],
   ["Hat", "Straw hat", { hat_kind: "straw" }],
   ["Hair", "Curls", { hair_style: "curls" }],
   ["Hair", "Blond", { hair: "blond" }],
@@ -74,6 +76,10 @@ async function walk(browser, width) {
   const page = await context.newPage();
   page.setDefaultTimeout(scaled(15_000));
   const refused = [];
+  let sent = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/heinzel/profile") sent += 1;
+  });
   page.on("response", async (response) => {
     if (new URL(response.url()).pathname === "/api/heinzel/profile" && response.status() !== 200)
       refused.push(`${response.status()} ${await response.text().catch(() => "")}`);
@@ -117,15 +123,15 @@ async function walk(browser, width) {
     await editor.waitFor();
   };
   /** hz has the look after `count` more changes; the page says so, and the chat's head shows it as well. */
-  const counts = async (before, count, what, words = "Saved") => {
+  const counts = async (before, count, what, { words = "Saved", there = () => true } = {}) => {
     const until = Date.now() + scaled(10_000);
     let now = await saved();
-    while (now.revision < before.revision + count && Date.now() < until) {
+    while ((now.revision < before.revision + count || !there(now.appearance)) && Date.now() < until) {
       await page.waitForTimeout(50);
       now = await saved();
     }
     assert.deepEqual(refused, [], what);
-    assert.equal(now.revision, before.revision + count, `hz has saved ${what}`);
+    assert.ok(now.revision >= before.revision + count && there(now.appearance), `hz has saved ${what}`);
     await header.getByText(words, { exact: true }).waitFor();
     assert.equal(await header.getByRole("alert").count(), 0, `nothing is said against ${what}`);
     await shows(figure, now, `the page after ${what}`);
@@ -140,7 +146,7 @@ async function walk(browser, width) {
       await press(editor.getByRole(part === "Extras" ? "checkbox" : "radio", { name: value, exact: true }));
   };
   /** Undo stays under the finger: three presses on the spot where it stood first take back three looks. */
-  const backThrice = async (before, what) => {
+  const backThrice = async (before, what, there) => {
     const undo = header.getByRole("button", { name: "Undo", exact: true });
     await undo.scrollIntoViewIfNeeded();
     const box = await undo.boundingBox();
@@ -150,7 +156,10 @@ async function walk(browser, width) {
       await (phone ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
       await page.waitForTimeout(300);
     }
-    const now = await counts(before, 3, `three presses on the spot of Undo after ${what}`, "Back as it was");
+    const now = await counts(before, 1, `three presses on the spot of Undo after ${what}`, {
+      words: "Back as it was",
+      there,
+    });
     await picture(`undo-after-${what.replaceAll(" ", "-")}`);
     return now;
   };
@@ -180,32 +189,96 @@ async function walk(browser, width) {
       await press(values.last());
       now = await counts(now, 1, `${part}: ${value}`);
       for (const [field, one] of Object.entries(look))
-        assert.deepEqual(now.appearance[field], one, `${part}: ${value}`);
+        assert.deepEqual(now.appearance[field] ?? null, one, `${part}: ${value}`);
     }
+    const part = (name) =>
+      editor.getByRole("radiogroup", { name: "What to change" }).getByRole("radio", { name, exact: true });
+    const age = async (name) => {
+      await press(part("Age"));
+      await press(editor.getByRole("radio", { name, exact: true }));
+      now = await counts(now, 1, `Age: ${name}`);
+    };
+    await age("Baby");
+    await press(part("Hat"));
+    await editor.getByText("A baby wears no hat yet.", { exact: true }).waitFor();
+    assert.equal(await editor.getByRole("radio", { name: "Teal", exact: true }).count(), 0, "no choice shows nothing");
+    await picture("baby-hat");
+    await age("Old");
     await picture("every-part");
-    // Quick presses, none of which waits for the one before: each counts, and the last one stays.
-    await choose("Hat");
-    const quick = ["Rust", "Blue", "Green", "Purple"];
-    for (const hat of quick) await press(editor.getByRole("radio", { name: hat, exact: true }));
-    now = await counts(now, quick.length, "four quick presses");
-    assert.equal(now.appearance.hat, "purple");
-    now = await backThrice(now, "four quick presses");
-    assert.equal(now.appearance.hat, "rust");
+    // Quick presses, none of which waits for the one before: all of the window shows the last one at once, it stays, and
+    // those in between that hz had not begun are not sent.
+    await press(
+      editor.getByRole("radiogroup", { name: "What to change" }).getByRole("radio", { name: "Hat", exact: true }),
+    );
+    const quick = ["Rust", "Blue", "Green", "Ochre", "Rust", "Grey", "Teal", "Blue", "Green", "Purple"];
+    sent = 0;
+    const hats = await Promise.all(
+      quick.map((name) => editor.getByRole("radio", { name, exact: true }).elementHandle()),
+    );
+    // hz gets none of them before the figures were looked at: what they wear is the press alone.
+    const looked = Promise.withResolvers();
+    const save = "**/api/heinzel/profile";
+    await page.route(save, async (route) => {
+      await looked.promise;
+      await route.continue();
+    });
+    const drawings = await Promise.all((phone ? [] : [figure, head]).map((drawing) => drawing.elementHandle()));
+    const worn = await page.evaluate(
+      async ([radios, figures]) => {
+        for (const radio of radios) radio.click();
+        const seen = [];
+        const until = performance.now() + 100;
+        do {
+          await new Promise((drawn) => requestAnimationFrame(drawn));
+          seen.push(figures.map((each) => each.getAttribute("data-hat")).join());
+        } while (performance.now() < until);
+        return seen;
+      },
+      [hats, drawings],
+    );
+    if (!phone) assert.equal(worn.at(-1), "purple,purple", `every figure has the last press at once, not ${worn}`);
+    looked.resolve();
+    now = await counts(now, 1, "ten quick presses", { there: ({ hat }) => hat === "purple" });
+    await page.waitForTimeout(300);
+    await page.unroute(save);
+    assert.equal((await saved()).appearance.hat, "purple", "the last press stays");
+    assert.ok(sent <= 3, `ten quick presses are few calls, not ${sent}`);
+    // Undo takes back one after the other, also what was pressed so quickly that hz never heard of it.
+    now = await backThrice(now, "ten quick presses", ({ hat }) => hat === "teal");
     // The picture is higher or lower with the look, and a baby has no beard to choose: Undo still stays where it was.
     now = await anew("old");
     await choose("Hat", "Rust", "Blue");
     await choose("Extras", "Umbrella");
     await choose("Hat", "Green");
-    now = await counts(now, 4, "an umbrella among the hats");
-    now = await backThrice(now, "an umbrella among the hats");
+    now = await counts(now, 1, "an umbrella among the hats", {
+      there: ({ hat, accessories }) => hat === "green" && inOrder(accessories) === "umbrella",
+    });
+    now = await backThrice(
+      now,
+      "an umbrella among the hats",
+      ({ hat, accessories }) => hat === "rust" && !inOrder(accessories),
+    );
     assert.equal(now.appearance.hat, "rust");
     assert.equal(inOrder(now.appearance.accessories), "");
     now = await anew("grown");
     await choose("Age", "Baby", "Young", "Old");
     await choose("Beard");
-    now = await counts(now, 3, "three ages");
-    now = await backThrice(now, "three ages with Beard open");
+    now = await counts(now, 1, "three ages", { there: ({ age }) => age === "old" });
+    now = await backThrice(now, "three ages with Beard open", ({ age }) => age === "grown");
     assert.equal(now.appearance.age, "grown");
+    await choose("Hat");
+    now = await saved();
+    // Somebody else changes another part, and the press comes before this window has heard of it.
+    const beard = { ...now.appearance, beard: "long" };
+    await asked("/api/heinzel/profile", {
+      request_id: crypto.randomUUID(),
+      expected_revision: now.revision,
+      appearance: beard,
+    });
+    await press(editor.getByRole("radio", { name: "Teal", exact: true }));
+    now = await counts(now, 2, "a press right after a change elsewhere", { there: ({ hat }) => hat === "teal" });
+    assert.equal(now.appearance.beard, "long", "what the other one changed stays");
+    await picture("after-elsewhere");
     await press(editor.getByRole("button", { name: "Surprise me" }));
     const surprised = await counts(now, 1, "Surprise me");
     assert.notDeepEqual(surprised.appearance, now.appearance);

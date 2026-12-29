@@ -2,7 +2,7 @@
 // for their yes. One quiet line for each, and none any more once it is answered or the file is another one.
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { Different } from "./Changes";
 import { asksWords, type Row, useFileText, useGoesBy, usePressFile } from "./list";

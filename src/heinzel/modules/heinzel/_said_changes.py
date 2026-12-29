@@ -14,6 +14,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
+    "heinzel.modules.heinzel._look_now",
+    "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._task_times",
@@ -31,6 +33,8 @@ from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_setup import setup_of
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._job_unread import unmarked
+from heinzel.modules.heinzel._look_now import last_dress
+from heinzel.modules.heinzel._look_words import look_words
 from heinzel.modules.heinzel._one_day import apart, left_today
 from heinzel.modules.heinzel._said_language import (
     NAMELESS,
@@ -103,9 +107,10 @@ def would(name: str, ask: "HeinzelAsk", other: "OtherHeinzel") -> str:
     if other.state == "retire":
         return f"{name} would retire, and you can bring it back"
     if (new := _later(other, "itself")) is not None:
+        look = look_words(new.look, new.was_look, dress=last_dress()) if new.look and new.was_look else ""
         parts = [
             *([f"be called {new.name}"] if new.name is not None else []),
-            *(["look as the card shows"] if new.look is not None else []),
+            *([f"look different: {look}"] if look else []),
             *(["be there for what the card says"] if new.role is not None else []),
         ]
         return f"{name} would {' and '.join(parts)}"

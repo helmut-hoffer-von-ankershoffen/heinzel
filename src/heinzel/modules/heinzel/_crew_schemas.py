@@ -5,8 +5,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
-    "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._other_models",
 ]
 
@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING, Final, cast
 from pydantic import JsonValue
 
 from heinzel.modules.heinzel._change_models import MAX_WHY
-from heinzel.modules.heinzel._crew_words import look_schema
 from heinzel.modules.heinzel._job_setup import FIELDS
 from heinzel.modules.heinzel._job_tools import short
+from heinzel.modules.heinzel._look_words import look_schema
 from heinzel.modules.heinzel._other_models import MAX_ROLE
 
 if TYPE_CHECKING:
@@ -47,9 +47,17 @@ CREW_SAYS: Final = (
     "know only those connected in Settings, Workspaces (“Make a code” on one, “I have a code” on the other); of any "
     "other say that. For other ongoing work propose its "
     "contract with agent:propose if that is listed, before anything that depends on it. "
+    "“How you look” beside a message is what your person sees of you; the newest such line counts. Asked about your "
+    "hat, your hair or anything on you, name it with its colour from there, never as “the usual one”, and never say "
+    "that you can't tell. “Make it blue” after that is a wish about that part: change your look at once. Asked how "
+    "you are set, such as your AI, a limit or what you may read, look with heinzel_read and say the value; what only "
+    "your person can change, say where. "
 )
 """Part of what every turn of a chat hears."""
-_LOOK_SAYS: Final = "How it looks. Name only what changes; the rest stays."
+_LOOK_SAYS: Final = (
+    "How it looks. Name only what changes, all of it in one call; the rest stays. “It” in “make it blue” is what you "
+    "last talked about. For “surprise me” choose three or four parts yourself, each other than today."
+)
 _NEW_LOOK_SAYS: Final = (
     "How it looks; leave it out unless they said something about it, and hz gives each one a look of its own. A beard "
     "only for a man's name, like Otto, or if they said so."
@@ -69,10 +77,12 @@ def looking() -> list[dict[str, JsonValue]]:
         ),
         short(
             "heinzel_read",
-            "One Heinzel word for word: what it is there for, its look, its jobs, what it may use and what it did "
-            "lately. Without a name it is you, with the time now and what you can ask for. With `when` it is what that "
-            "one did then, from hz's own records with the times: its runs, what changed about it, whom it made or "
-            "changed, its messages and its notes. What was said in its chat then is in transcript_search.",
+            "One Heinzel word for word: what it is there for, how it looks with every colour, its mood, its tags, its "
+            "jobs and how hard each thinks, what it may use and what it did lately. Without a name it is you, with "
+            "the time now, what you can ask for and how you are set, each with where it is changed: your AI, your "
+            "limits, what you may read and alert to, your folders and topics, what is off for you. With `when` it is "
+            "what that one did then, from hz's own records with the times: its runs, what changed about it, whom it "
+            "made or changed, its messages and its notes. What was said in its chat then is in transcript_search.",
             {
                 "name": {"type": "string", "description": "Its name; leave it out for yourself."},
                 "when": {
@@ -111,11 +121,10 @@ def change_schema(job: dict[str, JsonValue], runs: dict[str, JsonValue]) -> dict
     return short(
         "heinzel_change",
         "Change one Heinzel that is there: you yourself, or another one by its name. Use it for every wish like “wear "
-        "a blue hat”, “be shorter”, “call yourself Pip”, “Anton only until 15:00”, “tomorrow at 8 instead of 6”, "
-        "“pause Helga”, “wake Helga up again” or “I don't need Anton any more”; never make a new one for that. Name "
-        "only what changes, all of it in one call. What the person has just asked for here counts at once; if it has "
-        "to wait on a card, the answer "
-        "says so.",
+        "a blue hat”, “take the glasses off”, “be shorter”, “call yourself Pip”, “Anton only until 15:00”, “tomorrow "
+        "at 8 instead of 6”, “pause Helga”, “wake Helga up again” or “I don't need Anton any more”; never make a new "
+        "one for that. Name only what changes, all of it in one call. What the person has just asked for here counts "
+        "at once; if it has to wait on a card, the answer says so.",
         {
             "name": whom,
             "new_name": {"type": "string", "maxLength": 100, "description": "What it is called from now on."},
@@ -154,9 +163,10 @@ def change_schema(job: dict[str, JsonValue], runs: dict[str, JsonValue]) -> dict
             "undo": {
                 "type": "string",
                 "maxLength": 100,
-                "description": "For “undo”, “take that back” or “undo funnier”: `last` for what the last answer here "
-                "changed, also with wake_me or by a press on a card, or the words they used for the one they mean, "
-                "like `funnier`. hz finds it and puts back what was before. Nothing else goes with it.",
+                "description": "For “undo”, “take that back”, “back to how you were” or “undo funnier”: `last` for "
+                "what the last answer here changed, also with wake_me or by a press on a card, or the words they used "
+                "for the one they mean, like `funnier`. hz finds it and puts back what was before. Only the part "
+                "they name goes, and where more would go hz has you ask first.",
             },
             "why": {"type": "string", "maxLength": MAX_WHY, "description": "Why, in one sentence the person reads."},
         },

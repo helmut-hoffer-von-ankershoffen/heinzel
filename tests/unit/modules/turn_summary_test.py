@@ -24,8 +24,8 @@ from tests.unit.modules.user_chat_plugin_test import Models, Plugin
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
-ROOM = 5600
-"""For about four messages and answers, each message with the lines about its language and what the Heinzel runs on."""
+ROOM = 6100
+"""For about four messages and answers, each with the lines about its language and its AI, once how it looks."""
 NOTES = "Mira wants the gate green. Emil paints it on Friday."
 
 
@@ -64,7 +64,9 @@ def test_a_summary_is_written_once_and_kept_until_much_has_been_added(talk):
         before = len(talk.summaries)
         assert talk.turn(number).ending is None
         due.extend([number] if len(talk.summaries) > before else [])
-        *older, new, itself, its_language = talk.told()
+        told = talk.told()
+        at = max(at for at, entry in enumerate(told) if entry["role"] == "user")
+        older, new, itself, its_language = told[:at], told[at], told[-2], told[-1]
         assert new["text"].startswith(f"message {number} ")
         assert BEGINS in itself["text"]
         assert "language" in its_language["text"]
@@ -127,7 +129,8 @@ def test_a_failed_summary_leaves_the_newest_part_alone_and_is_not_asked_for_ever
         assert talk.turn(number).status == "completed"
     told = talk.told()
     assert told[0] == {"role": "system", "text": "Some earlier conversation is omitted from this turn."}
-    assert told[-3]["text"].startswith("message 5")  # behind it: what it runs on, and its language
+    newest = [entry for entry in told if entry["role"] == "user"][-1]  # behind it stand how it looks and its language
+    assert newest["text"].startswith("message 5")
     assert len(tried) == 1
     for number in range(6, 8):
         talk.turn(number)

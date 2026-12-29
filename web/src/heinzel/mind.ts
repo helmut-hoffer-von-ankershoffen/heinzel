@@ -3,11 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { tellOtherWindows } from "@/heinzel/changed";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
 export type Part = { heading: string; text: string; by_hz: boolean };
 export type Mind = {
-  row: { mark: { strangers: boolean } };
+  row: { mark: { strangers: boolean }; tags: string[] };
   sections: Part[];
   /** The notes its text links to; `note` is null for one that nobody wrote yet. */
   links_to: { title: string; note: string | null; deleted?: string | null }[];
@@ -39,6 +40,7 @@ export function useSavePart(sessionId: string) {
       // A read that began before the press must not bring back what stood before it.
       await client.cancelQueries({ queryKey: keys.heinzel.mind(sessionId) });
       client.setQueryData(keys.heinzel.mind(sessionId), now);
+      tellOtherWindows([sessionId]);
     },
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.mind(sessionId) }),
   });

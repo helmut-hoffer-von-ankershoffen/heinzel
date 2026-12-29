@@ -1,14 +1,16 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, it, vi } from "vitest";
+import { keys } from "@/api/keys";
 import { Providers, queryClient } from "@/app/providers";
 import { Timetable } from "@/heinzel/page/Timetable";
 import answered from "@/test/heinzelJobsAnswer.json";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { ask, heinzelJobs, kuno, morning, pip, reads, suggest } from "@/test/jobs";
+import { ask, cardDone, heinzelJobs, kuno, morning, pip, reads, suggest } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
 import { JobAsks } from "./JobAsks";
-import type { HeinzelAsk, HeinzelJobs } from "./types";
+import type { CardDone, HeinzelAsk, HeinzelJobs } from "./types";
 
 const show = (more: Partial<Parameters<typeof JobAsks>[0]> = {}) =>
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} {...more} />);
@@ -32,8 +34,13 @@ function hz(start: HeinzelJobs, press: (body: { digest: string; yes: boolean }) 
   };
 }
 
+const allowed = (more: Partial<CardDone> = {}) =>
+  cardDone({ about: "access", says: "it may use this in its jobs", ...more });
+
 it("asks for access with what is new, and one press allows exactly this text", async () => {
-  const { calls, set } = hz(heinzelJobs({ asks: [ask()] }), () => set(heinzelJobs({ access: reads("calendar") })));
+  const { calls, set } = hz(heinzelJobs({ asks: [ask()] }), () =>
+    set(heinzelJobs({ access: reads("calendar"), done: [allowed()] })),
+  );
   show();
   const yes = await screen.findByRole("button", { name: "Allow" });
   expect(screen.getByText(/^You asked me twice this week/)).toBeVisible();
@@ -45,7 +52,7 @@ it("asks for access with what is new, and one press allows exactly this text", a
   ]);
   expect(screen.queryByText("New")).toBeNull();
   await userEvent.click(yes);
-  expect(await screen.findByText("Pip may use this in its jobs now.")).toBeVisible();
+  expect(await screen.findByText("Saved: it may use this in its jobs.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
   const [press] = posted(calls, "/heinzel/answer-ask");
   expect(await press?.json()).toEqual({
@@ -54,7 +61,7 @@ it("asks for access with what is new, and one press allows exactly this text", a
     digest: "a".repeat(64),
     yes: true,
   });
-  expect(screen.getByRole("region", { name: "Pip asks you" })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole("region", { name: "Pip asks you" })).toHaveFocus());
 });
 
 it("tells what is new from what it has, and names what it would lose", async () => {
@@ -70,18 +77,30 @@ it("tells what is new from what it has, and names what it would lose", async () 
   expect(await list("No longer after your yes")).toEqual(["Reads your mail"]);
 });
 
+it("leaves the way the conversation and the list are kept as it is, though it only looks at them", async () => {
+  hz(heinzelJobs({ asks: [ask()] }), () => null);
+  const { client } = show({ refresh: "1" });
+  await screen.findByRole("button", { name: "Allow" });
+  const kept = (queryKey: readonly unknown[]) => client.getQueryCache().find({ queryKey, exact: true })?.options;
+  // Without it a read from before a change would bring the old look back.
+  expect(kept(keys.heinzel.session(pip))?.structuralSharing).toBeTypeOf("function");
+  expect(kept(keys.heinzel.session(pip))?.queryFn).toBeDefined();
+  expect(kept(keys.heinzel.sessions)?.queryFn).toBeDefined();
+});
+
 it("is gone after a no", async () => {
-  const { set } = hz(heinzelJobs({ asks: [ask()] }), () => set(heinzelJobs()));
+  const no = allowed({ yes: false, did: "nothing", says: "" });
+  const { set } = hz(heinzelJobs({ asks: [ask()] }), () => set(heinzelJobs({ done: [no] })));
   show();
   await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
-  expect(await screen.findByText("All right. Nothing changed.")).toBeVisible();
+  expect(await screen.findByText("Nothing was changed.")).toBeVisible();
   expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
 });
 
 it("shows the new text when hz refuses the old one, and never sends the old one again", async () => {
   const newer = ask({ ask_id: "ask-blog-0002", digest: "b".repeat(64), why: "Now with the issues, too." });
   const { calls, set } = hz(heinzelJobs({ asks: [ask()] }), ({ digest }) => {
-    if (digest === newer.digest) return heinzelJobs();
+    if (digest === newer.digest) return set(heinzelJobs({ done: [allowed({ ask_id: newer.ask_id })] }));
     set(heinzelJobs({ asks: [newer] }));
     return { status: 409, body: { error: "This is not the text you saw" } };
   });
@@ -92,7 +111,7 @@ it("shows the new text when hz refuses the old one, and never sends the old one 
   const yes = screen.getByRole("button", { name: "Allow" });
   await waitFor(() => expect(yes).toBeEnabled(), { timeout: 3000 });
   await userEvent.click(yes);
-  await screen.findByText("Pip may use this in its jobs now.");
+  await screen.findByText("Saved: it may use this in its jobs.");
   const sent = await Promise.all(posted(calls, "/heinzel/answer-ask").map((call) => call.json()));
   expect(sent.map((body) => body.digest)).toEqual(["a".repeat(64), "b".repeat(64)]);
 });
@@ -112,6 +131,44 @@ it("says so when the question was answered elsewhere, and hz's reason when a pre
   expect(await screen.findByText("That question was already answered or taken back.")).toBeVisible();
 });
 
+it("takes back what it said of a press whose answer was lost, once what came of it is there", async () => {
+  const { set } = hz(heinzelJobs({ asks: [ask()] }), () => {
+    set(heinzelJobs()); // counted, and what came of it can be read a moment later
+    throw new TypeError("Load failed");
+  });
+  const { client } = show();
+  await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+  expect(await screen.findByText("That question was already answered or taken back.")).toBeVisible();
+  set(heinzelJobs({ done: [allowed()] }));
+  await act(() => client.invalidateQueries());
+  expect(await screen.findByText("Saved: it may use this in its jobs.")).toBeVisible();
+  expect(screen.queryByText("That question was already answered or taken back.")).toBeNull();
+});
+
+function Chat() {
+  const [refresh, next] = useState("m1");
+  return (
+    <>
+      <button type="button" onClick={() => next("m2")}>
+        Next answer
+      </button>
+      <JobAsks sessionId={pip} name="Pip" look={{}} refresh={refresh} />
+    </>
+  );
+}
+
+it("says a refusal only until the next answer of the chat", async () => {
+  const { set } = hz(heinzelJobs({ asks: [ask()] }), () => {
+    set(heinzelJobs());
+    return { status: 400, body: { error: "Too late" } };
+  });
+  renderPage(<Chat />);
+  await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+  expect(await screen.findByText("That question was already answered or taken back.")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Next answer" }));
+  await waitFor(() => expect(screen.queryByText("That question was already answered or taken back.")).toBeNull());
+});
+
 const CHANGE = "Pip wants to change its job “Prepare my day”";
 /** Pip read the calendar in this chat, so it asks before it changes its own job. */
 const change = (more: Partial<HeinzelAsk> = {}) =>
@@ -127,7 +184,9 @@ const change = (more: Partial<HeinzelAsk> = {}) =>
   });
 
 it("shows what would be new about a job beside what stands today, and warns after private data", async () => {
-  const { calls, set } = hz(heinzelJobs({ asks: [change()] }), () => set(heinzelJobs()));
+  const says = "“Prepare my day”: runs every day at 07:00";
+  const done = [cardDone({ ask_id: "ask-job", about: "job", says })];
+  const { calls, set } = hz(heinzelJobs({ asks: [change()] }), () => set(heinzelJobs({ done })));
   show();
   const card = await screen.findByRole("region", { name: CHANGE });
   expect(card).toHaveTextContent("Is this what you want?");
@@ -139,7 +198,7 @@ it("shows what would be new about a job beside what stands today, and warns afte
   expect(within(card).getByText("Everything else about it stays as it is.")).toBeVisible();
   await expectAccessible(card);
   await userEvent.click(within(card).getByRole("button", { name: "Change it" }));
-  expect(await screen.findByText("Changed. It counts from the next run on.")).toBeVisible();
+  expect(await screen.findByText(`Saved: ${says}.`)).toBeVisible();
   const [press] = posted(calls, "/heinzel/answer-ask");
   expect(await press?.json()).toEqual({ session_id: pip, ask_id: "ask-job", digest: "c".repeat(64), yes: true });
 });
@@ -222,14 +281,15 @@ const paused = { used_usd: 1.02, counted_usd: 1.02, until: "2026-03-05T00:00:00+
 
 it("raises the limit of a day only after a press, with what holds until then", async () => {
   const start = heinzelJobs({ asks: [wish({ usd: 5 })], limit: standing() });
-  const { calls, set } = hz(start, () => set(heinzelJobs()));
+  const done = [cardDone({ about: "day", says: "its jobs may use up to $5.00 a day" })];
+  const { calls, set } = hz(start, () => set(heinzelJobs({ done })));
   show();
   const card = await screen.findByRole("region", { name: "Pip asks for another limit" });
   expect(card).toHaveTextContent("What its jobs may use in a day: Up to $5.00. Until now: Up to $1.00.");
   expect(card).toHaveTextContent("On a plan that is no bill, but your plan has less left.");
   await expectAccessible(card);
   await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
-  expect(await screen.findByText("Done. It counts at once.")).toBeVisible();
+  expect(await screen.findByText("Saved: its jobs may use up to $5.00 a day.")).toBeVisible();
   const [press] = posted(calls, "/heinzel/answer-ask");
   expect(await press?.json()).toMatchObject({ digest: "a".repeat(64), yes: true });
 });
@@ -313,7 +373,8 @@ it("shows what it would be there for beside what it is there for today, and says
   const was_role = "Look after my blog.";
   const role = { words: "Look after my blog.\nAlways answer in German." };
   const asked = change({ job: null, was: null, role, was_role });
-  const { calls, set } = hz(heinzelJobs({ asks: [asked] }), () => set(heinzelJobs()));
+  const done = [cardDone({ ask_id: "ask-job", about: "role", says: "there for: Look after my blog" })];
+  const { calls, set } = hz(heinzelJobs({ asks: [asked] }), () => set(heinzelJobs({ done })));
   show();
   const card = await screen.findByRole("region", { name: "Pip wants to change what it is there for" });
   expect(card).toHaveTextContent("Is this what you want?");
@@ -322,7 +383,7 @@ it("shows what it would be there for beside what it is there for today, and says
   );
   await expectAccessible(card);
   await userEvent.click(within(card).getByRole("button", { name: "Change it" }));
-  expect(await screen.findByText("Changed. It counts from now on.")).toBeVisible();
+  expect(await screen.findByText("Saved: there for: Look after my blog.")).toBeVisible();
   expect(posted(calls, "/heinzel/answer-ask")).toHaveLength(1);
 });
 
@@ -432,13 +493,16 @@ it("asks to answer with another model, says today's, and one press allows it", a
   const would = { model: "opus", title: "Opus", effort: "high", effort_title: "High" } as const;
   const today = { model: "sonnet", title: "Sonnet 5.6", effort: "medium", effort_title: "Medium" } as const;
   const talk = { would, today, line: "Strong and thorough." };
-  const { calls, set } = hz(heinzelJobs({ asks: [ask({ access: null, why: "", talk })] }), () => set(heinzelJobs()));
+  const done = [cardDone({ about: "talk", says: "answers here with Opus" })];
+  const { calls, set } = hz(heinzelJobs({ asks: [ask({ access: null, why: "", talk })] }), () =>
+    set(heinzelJobs({ done })),
+  );
   show();
   const card = await screen.findByRole("region", { name: "Answer you with Opus, High" });
   expect(card).toHaveTextContent("Today: Sonnet 5.6 · Medium");
   expect(card).toHaveTextContent("Strong and thorough.");
   await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
-  expect(await screen.findByText("Done. It holds from the next answer on.")).toBeVisible();
+  expect(await screen.findByText("Saved: answers here with Opus.")).toBeVisible();
   expect(posted(calls, "/heinzel/answer-ask")).toHaveLength(1);
 });
 
@@ -452,6 +516,9 @@ it("leaves out what the model is good for when only the effort would change", as
   expect(card).not.toHaveTextContent("The fastest.");
 });
 
+const woken = cardDone({ about: "wake", says: "wakes itself: looks for the parcel" });
+const WOKEN = "Saved: wakes itself: looks for the parcel.";
+
 it("shows a time at which it wants to wake itself with all its words, and one press keeps it", async () => {
   const wake = {
     entry_id: "own-1",
@@ -462,30 +529,32 @@ it("shows a time at which it wants to wake itself with all its words, and one pr
     runs_on: "Haiku 4.5, low",
     why_model: "It only looks.",
   } as const;
-  const { calls, set } = hz(heinzelJobs({ asks: [ask({ access: null, why: "", wake })] }), () => set(heinzelJobs()));
+  const { calls, set } = hz(heinzelJobs({ asks: [ask({ access: null, why: "", wake })] }), () =>
+    set(heinzelJobs({ done: [woken] })),
+  );
   show();
   const card = await screen.findByRole("region", { name: "Pip wants to wake itself" });
   expect(card).toHaveTextContent("Looks for the parcel, every hour until 18:00 today");
   expect(card).toHaveTextContent("Look whether the parcel came.");
   expect(card).toHaveTextContent("What it runs on:Haiku 4.5, low: It only looks.");
   await userEvent.click(within(card).getByRole("button", { name: "Allow" }));
-  expect(await screen.findByText("Done. It counts from now on.")).toBeVisible();
+  expect(await screen.findByText(WOKEN)).toBeVisible();
   expect(posted(calls, "/heinzel/answer-ask")).toHaveLength(1);
 });
 
 it("says no more that a yes was done once the chat went on", async () => {
   const wake = { entry_id: "own-1", line: "Looks for the parcel", prompt: "Look.", tell: "needs-you", today: null };
   const { set } = hz(heinzelJobs({ asks: [ask({ access: null, why: "", wake } as Partial<HeinzelAsk>)] }), () =>
-    set(heinzelJobs()),
+    set(heinzelJobs({ done: [woken] })),
   );
   const at = (refresh: string) => <JobAsks sessionId={pip} name="Pip" look={{}} refresh={refresh} />;
   sessionStorage.setItem("hz.token", "test-token");
   const client = queryClient();
   const view = render(<Providers client={client}>{at("1")}</Providers>);
   await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
-  expect(await screen.findByText("Done. It counts from now on.")).toBeVisible();
+  expect(await screen.findByText(WOKEN)).toBeVisible();
   view.rerender(<Providers client={client}>{at("2")}</Providers>);
-  await waitFor(() => expect(screen.queryByText("Done. It counts from now on.")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByText(WOKEN)).not.toBeInTheDocument());
 });
 
 it("shows what is new about it beside what stands today", async () => {

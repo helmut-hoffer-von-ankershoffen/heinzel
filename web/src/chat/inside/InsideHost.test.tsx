@@ -48,7 +48,7 @@ function AnotherAi({ of }: { of: string }) {
   const [own, every] = [useSetHeinzelLevel(of), useSetAiAccess()];
   const [setting, here] = [useSetSetting(), useChatModel(of, [], false)];
   const ways = {
-    "Its own AI": () => own.mutate({ provider: "acme", expectedRevision: 1 }),
+    "Its own AI": () => own.mutate({ provider: "acme" }),
     "The AI of all": () => every.mutate("acme"),
     "The model of all": () => setting.mutate({ key: "ai.access.plugin_model", value: "acme-1" }),
     "The model of this chat": () => here.choose({ model: "acme-1" }),
@@ -93,6 +93,9 @@ function show(
     "/api/heinzel/sessions": { sessions: [] },
     "/api/heinzel/jobs": heinzelJobs({ jobs: [view()] }),
     "/api/heinzel/own-schedule": { session_id: helmi, entries: [], today: 0, a_day: 48 },
+    "/api/heinzel/level": { session_id: helmi, level: "auto", provider: null, model: null },
+    "/api/ai/access/list": { selected: null, uses: [], options: [] },
+    "/api/ai/usage": { breakdowns: {} },
     ...routes,
   });
   router = createMemoryRouter(

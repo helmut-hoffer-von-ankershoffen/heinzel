@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._done_searched",
     "heinzel.modules.heinzel._helper_record",
     "heinzel.modules.heinzel._made_files",
+    "heinzel.modules.heinzel._not_done",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._step_ends",
     "heinzel.modules.heinzel._step_kinds",
@@ -53,6 +54,7 @@ from heinzel.modules.heinzel._helper_record import STARTED as HELPER_STARTED
 from heinzel.modules.heinzel._helper_record import Helper, helpers_in
 from heinzel.modules.heinzel._helper_record import whole as all_it_said
 from heinzel.modules.heinzel._made_files import MadeThings
+from heinzel.modules.heinzel._not_done import ending
 from heinzel.modules.heinzel._said_language import LastLanguage, step_title
 from heinzel.modules.heinzel._step_ends import CARDS, Work, helper_as, that_asked
 from heinzel.modules.heinzel._step_kinds import SAID
@@ -85,10 +87,11 @@ _READS: Final = {
 }
 """Where it came from, for one its person did not give in the chat; empty for one hz no longer knows."""
 _FILE: Final = re.compile(r"\bf-\w{6}\b")
-_FAILED: Final = frozenset({"failed", "denied"})
-_ENDS: Final = {"completed", "failed", "denied"}
+_FAILED: Final = frozenset({"failed", "denied", "impossible"})
 
-type Status = Literal["running", "completed", "stopped", "proposed", "failed", "denied", "dropped"]
+type Status = Literal[
+    "running", "completed", "stopped", "proposed", "failed", "denied", "unchanged", "impossible", "dropped"
+]
 
 
 @dataclass(slots=True)
@@ -232,13 +235,13 @@ class Calls:
 
     @staticmethod
     def _ends(call: _Call, event: SessionEvent) -> None:
-        status, about = event.data.get("status"), event.data.get("about")
+        ended, about = ending(event.data), event.data.get("about")
         if isinstance(about, str):
             call.about = about
-        if status in _ENDS:
+        if ended is not None:
             call.ended, call.over = event.ts, event.seq
             waits = call.asked or event.data.get("proposed") is True
-            call.came = "proposed" if waits else cast("Status", status)
+            call.came = "proposed" if waits else ended
             missing = event.data.get("not_begun")
             call.not_begun = missing if isinstance(missing, int) else 0
 

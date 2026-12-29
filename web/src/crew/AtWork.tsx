@@ -6,7 +6,7 @@ import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { clock } from "@/chat/WorkingLine";
 import { Button } from "@/components/ui/button";
 import { NavRow } from "@/components/ui/nav-row";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useAtWork, type Work } from "./works";
