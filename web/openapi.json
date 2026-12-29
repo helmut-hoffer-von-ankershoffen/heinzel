@@ -31482,6 +31482,12 @@
             "description": "In English.",
             "title": "En",
             "type": "string"
+          },
+          "expression": {
+            "default": "",
+            "description": "The expression, one part a line, as `task-rule` shows it.",
+            "title": "Expression",
+            "type": "string"
           }
         },
         "required": [
@@ -41677,6 +41683,17 @@
             "title": "Prompt",
             "type": "string"
           },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___rule_models__Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its trigger, when it runs on one; null: on a schedule."
+          },
           "tell": {
             "description": "When it sends a notification.",
             "enum": [
@@ -41838,6 +41855,17 @@
             "description": "The words it wakes with, in full.",
             "title": "Prompt",
             "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___rule_models__Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its trigger, when it runs on one; null: on a schedule."
           },
           "tell": {
             "description": "When it sends a notification.",
