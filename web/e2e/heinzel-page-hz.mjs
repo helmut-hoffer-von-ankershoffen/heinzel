@@ -1,5 +1,6 @@
 // A made-up hz for the page of one Heinzel: what each of its states answers, and what a press changes. Nothing here is a
 // real person's.
+import { RULES, taskRule } from "./heinzel-page-rules.mjs";
 import { netAnswers } from "./net-answers.mjs";
 
 export const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -23,6 +24,7 @@ const job = (id, title, task, when, more = {}) => ({
   when,
   tell: "every-time",
   today: false,
+  with_sound: false,
   thinking: null,
   ...more,
 });
@@ -160,6 +162,17 @@ const wakes = (id, line, next, standing) => ({
   standing,
 });
 
+const garden = "Sagt dir, ob der Garten dich braucht";
+const frost = job("frost", "Warn me about frost", "Tell me to bring the plants in, and at which place it freezes.", {
+  ...{ times: [], days: [], every_minutes: null, first: null, last: null, rule: RULES.frost },
+  aside: { schedule: { times: ["07:00"] }, rule: null },
+});
+/** A page it had read wants it to wake itself by a rule: the card has the rule, and no values yet. */
+const wake = {
+  ...{ entry_id: "own-garden", prompt: "Look which bed is dry.", tell: "needs-you", rule: RULES.frost, today: null },
+  line: `Looks after the beds, ${RULES.frost.said.en}`,
+};
+
 /** The states a person can meet: a new one, one at work, one with something running, one that asks, one whose AI doesn't answer, a retired one. */
 export const STATES = {
   new: {},
@@ -180,6 +193,18 @@ export const STATES = {
         false,
       ),
     ],
+  },
+  // One task on a trigger with a schedule to go back to, one that has none, and a question about a third.
+  rules: {
+    jobs: [view(frost, null, run("frost", "Bring in the lemon tree: 2 degrees below zero at home."))],
+    own: [
+      {
+        ...wakes("own-garden", `${garden}, ${RULES.deep.said.en}`, null, false),
+        ...{ rule: RULES.deep, can_switch: false, with_sound: false },
+      },
+    ],
+    asks: [{ ...question, access: null, why: "", after_reading: true, wake }],
+    role: "The garden.",
   },
   runs: {
     jobs: three.slice(0, 1),
@@ -476,6 +501,27 @@ export function madeUpHz(state) {
       a_day: 48,
       last_run: "",
       works: false,
+    }),
+    "/api/heinzel/task-rule": (_, query) =>
+      query.get("task_id") === "job-frost"
+        ? taskRule(helmi, "job-frost", frost.title, "frost")
+        : taskRule(helmi, "own-garden", garden, "deep"),
+    "/api/heinzel/task-runs-on": ({ session_id, task_id, side }) => {
+      now.jobs = now.jobs.map((one) => {
+        const { rule, aside, ...times } = one.job.when;
+        const when =
+          side === "schedule"
+            ? { ...times, ...aside.schedule, aside: { rule, schedule: null } }
+            : { ...times, times: [], rule: aside.rule, aside: { rule: null, schedule: { times: times.times } } };
+        return one.job.job_id === task_id
+          ? { ...one, job: { ...one.job, when }, next_run: side === "schedule" ? on(1, "07:00") : null }
+          : one;
+      });
+      return { session_id, task_id, runs_on: side, says: "" };
+    },
+    "/api/heinzel/run-own-entry-now": ({ entry_id }) => ({
+      ...run("garden", "Nothing in the garden needs you."),
+      job_id: entry_id,
     }),
     "/api/heinzel/life": () => ({ session_id: helmi, ...now.life }),
     "/api/heinzel/note": () => mindPage(now.mind),

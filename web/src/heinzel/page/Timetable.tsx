@@ -1,6 +1,6 @@
 // What a Heinzel does by itself: a row for each thing, with its time large at the left. The time is pressed to pick
 // another one, the switch turns the row off until it is switched on again, and the row opens for everything else.
-import { Check, ChevronDown, Clock, Play, Plus, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Clock, Play, Plus, Trash2, X, Zap } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router";
@@ -17,13 +17,16 @@ import { Saved } from "@/heinzel/jobs/Saved";
 import type { HeinzelJobs, JobView, JobWhen } from "@/heinzel/jobs/types";
 import { UndoChange } from "@/heinzel/jobs/UndoChange";
 import { useDraft } from "@/heinzel/jobs/useDraft";
-import { butWords, dayWords, momentWords, whenWords } from "@/heinzel/jobs/when";
+import { butWords, dayWords, jobWhen, momentWords } from "@/heinzel/jobs/when";
 import { OwnRow } from "@/heinzel/own/OwnSchedule";
 import { useOwnSchedule } from "@/heinzel/own/queries";
 import { comings } from "@/heinzel/own/WhenItComes";
+import { RunsOn } from "@/heinzel/rule/RunsOn";
+import { ShowRule } from "@/heinzel/rule/ShowRule";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
+import { viewportBounds } from "@/lib/viewport";
 import { WhoseClock } from "@/place/WhoseClock";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { JobWords } from "./JobWords";
@@ -43,7 +46,7 @@ function glance(
   const wrong = said?.outcome === "failed" || said?.outcome === "skipped";
   return {
     sound: job.with_sound && job.tell !== "never" ? t("page.self.withSound") : null,
-    days: oneTime(job.when) ? `${dayWords(job.when.days)}${butWords(job.when.but)}` : whenWords(job.when),
+    days: oneTime(job.when) ? `${dayWords(job.when.days)}${butWords(job.when.but)}` : jobWhen(job),
     next:
       state === "paused"
         ? again
@@ -168,8 +171,11 @@ function Row({
           <Button
             ref={clock}
             type="button"
-            aria-label={t(time ? "page.self.time" : "page.self.times", { time: time ?? "", title: job.title })}
-            title={t("page.self.time.title")}
+            aria-label={t(job.when.rule ? "rule.open" : time ? "page.self.time" : "page.self.times", {
+              time: time ?? "",
+              title: job.title,
+            })}
+            title={t(job.when.rule ? "rule.trigger" : "page.self.time.title")}
             aria-expanded={time ? picking : undefined}
             className="h-11 px-0 text-base font-semibold tabular-nums"
             onClick={() => {
@@ -178,7 +184,7 @@ function Row({
               else setOpen(true);
             }}
           >
-            {time ?? <Clock aria-hidden />}
+            {time ?? (job.when.rule ? <Zap aria-hidden /> : <Clock aria-hidden />)}
           </Button>
         )}
         <Button
@@ -211,7 +217,7 @@ function Row({
           </span>
         )}
         <div className="col-start-2 col-end-4 flex flex-col gap-0.5 px-1">
-          <p className="text-foreground/80">
+          <p className={cn("text-foreground/80 [overflow-wrap:anywhere]", job.when.rule && !open && "line-clamp-4")}>
             {working
               ? t("page.self.working")
               : retired
@@ -258,7 +264,7 @@ function Row({
             {retired ? (
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task}</p>
             ) : (
-              <Editor sessionId={sessionId} name={name} view={view} />
+              <Editor sessionId={sessionId} name={name} view={view} zone={jobs.zone} />
             )}
             <section aria-label={t("page.self.said", { name })} className="flex flex-col gap-2">
               <h4 className="text-xs font-medium text-muted-foreground">{t("page.self.said", { name })}</h4>
@@ -327,11 +333,30 @@ function Row({
 }
 
 /** It saves itself, and says so in one quiet word. */
-function Editor({ sessionId, name, view }: { sessionId: string; name: string; view: JobView }) {
+function Editor({ sessionId, name, view, zone }: { sessionId: string; name: string; view: JobView; zone: string }) {
   const { job, change, leave, again, missing, state, error } = useDraft(sessionId, view);
+  const { rule, aside } = job.when;
   return (
     <div className="flex flex-col gap-1">
-      <JobWords job={job} name={name} missing={missing} onChange={change} onLeave={leave} />
+      <JobWords
+        job={job}
+        name={name}
+        missing={missing}
+        runs={
+          <>
+            <RunsOn
+              sessionId={sessionId}
+              taskId={job.job_id}
+              title={job.title}
+              now={rule ? "trigger" : "schedule"}
+              other={!!(rule ? aside?.schedule : aside?.rule)}
+            />
+            {rule && <ShowRule sessionId={sessionId} taskId={job.job_id} title={job.title} zone={zone} />}
+          </>
+        }
+        onChange={change}
+        onLeave={leave}
+      />
       <p role="status" className="min-h-5">
         {!missing && state === "saving" && t("jobs.save.saving")}
         {!missing && state === "saved" && <Saved />}
@@ -392,6 +417,7 @@ function NewRow({
         job={job}
         name={name}
         missing={missing}
+        runs={<RunsOn sessionId={sessionId} taskId={null} title="" now="schedule" other={false} />}
         onChange={(change) => {
           setMissing(false);
           setJob({ ...job, ...change });
@@ -454,7 +480,9 @@ export function Timetable({
   useEffect(() => {
     if (!there) return;
     const row = [...(list.current?.children ?? [])].find((one) => one.getAttribute("data-comes") === wanted);
-    row?.scrollIntoView?.({ block: "center" });
+    // The middle of an open row that is taller than the window would leave its name above it.
+    const tall = row && row.getBoundingClientRect().height > viewportBounds().height * 0.9;
+    row?.scrollIntoView?.({ block: tall ? "start" : "center" });
   }, [there, wanted]);
   if (none && retired) return null;
   return (

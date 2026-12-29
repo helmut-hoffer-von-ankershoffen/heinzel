@@ -7,6 +7,7 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import type { HeinzelLook } from "@/components/heinzel";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
+import { AskedRule } from "@/heinzel/rule/ShowRule";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { WhoseClock } from "@/place/WhoseClock";
@@ -18,15 +19,14 @@ import { useBringBack, useHeinzelJobs } from "./queries";
 import { Saved } from "./Saved";
 import type { Answered, HeinzelAsk, HeinzelJob } from "./types";
 import { UndoChange } from "./UndoChange";
-import { inSentence, momentWords, timeWords, whenWords } from "./when";
+import { inSentence, jobWhen, momentWords, timeWords } from "./when";
 import { lines, seen } from "./words";
 
 type Other = NonNullable<HeinzelAsk["other"]>;
 
 /** Whether the time is all that would be different: then the card is one line, and one line of how it is. */
 const onlyWhen = (job: HeinzelJob, was: HeinzelJob) =>
-  whenWords(job.when) !== whenWords(was.when) &&
-  JSON.stringify({ ...job, when: null }) === JSON.stringify({ ...was, when: null });
+  jobWhen(job) !== jobWhen(was) && JSON.stringify({ ...job, when: null }) === JSON.stringify({ ...was, when: null });
 
 /** Whom a card is about; one of several jobs by its name, for “Anton” alone does not say which one. */
 const whom = (name: string, title: string | undefined) => (title ? t("other.of", { name, title: seen(title) }) : name);
@@ -71,7 +71,7 @@ export function OtherAsk({ other, ...question }: QuestionProps & { other: Other 
   const { job, state, itself, job_is: comes } = other;
   const zone = useHeinzelJobs(question.ask.session_id).data?.zone;
   const who = whom(name, other.several ? touches[0]?.title : undefined);
-  const time = job && was && onlyWhen(job, was) && !state ? inSentence(whenWords(job.when)) : null;
+  const time = job && was && onlyWhen(job, was) && !state ? inSentence(jobWhen(job)) : null;
   return (
     <QuestionCard
       {...question}
@@ -93,8 +93,9 @@ export function OtherAsk({ other, ...question }: QuestionProps & { other: Other 
       ) : time && was ? (
         <>
           <p className="text-muted-foreground [overflow-wrap:anywhere]">
-            {t("other.was", { when: inSentence(whenWords(was.when)) })}
+            {t("other.was", { when: inSentence(jobWhen(was)) })}
           </p>
+          <AskedRule rule={job?.when.rule} />
           <WhoseClock />
         </>
       ) : itself ? (

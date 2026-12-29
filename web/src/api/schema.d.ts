@@ -27439,6 +27439,12 @@ export interface components {
              * @description In English.
              */
             en: string;
+            /**
+             * Expression
+             * @description The expression, one part a line, as `task-rule` shows it.
+             * @default
+             */
+            expression: string;
         };
         /**
          * RunCommand
@@ -33530,6 +33536,8 @@ export interface components {
              * @description The words it wakes with, in full.
              */
             prompt: string;
+            /** @description Its trigger, when it runs on one; null: on a schedule. */
+            rule?: components["schemas"]["heinzel__modules__heinzel___rule_models__Rule"] | null;
             /**
              * Tell
              * @description When it sends a notification.
@@ -33616,6 +33624,8 @@ export interface components {
              * @description The words it wakes with, in full.
              */
             prompt: string;
+            /** @description Its trigger, when it runs on one; null: on a schedule. */
+            rule?: components["schemas"]["heinzel__modules__heinzel___rule_models__Rule"] | null;
             /**
              * Tell
              * @description When it sends a notification.

@@ -64,6 +64,11 @@ export const keys = {
     nights: (session: string) => ["heinzel", "nights", session] as const,
     outsideAgents: ["heinzel", "outside-agents"],
     ownSchedule: (session: string) => ["heinzel", "own-schedule", session] as const,
+    /** The triggers of its tasks as they stand now (ADR 0264). */
+    taskRules: {
+      all: (session: string) => ["heinzel", "task-rule", session] as const,
+      one: (session: string, task: string) => ["heinzel", "task-rule", session, task] as const,
+    },
     /** What is on the alert screen now, and what each Heinzel may bring up on it. */
     alerts: ["heinzel", "alerts"],
     alertRights: (session: string) => ["heinzel", "alert-rights", session] as const,

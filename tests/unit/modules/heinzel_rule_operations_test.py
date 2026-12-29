@@ -8,6 +8,7 @@ import pytest
 from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _rule_runs
 from heinzel.modules.heinzel._job_models import JobWhen
+from heinzel.modules.heinzel._own_ask import _in_words
 from heinzel.modules.heinzel._rule_operations import register_rule_operations
 from heinzel.modules.heinzel._rule_runs import watch
 from heinzel.modules.heinzel._run_files import RunFiles
@@ -73,6 +74,15 @@ def test_a_rule_is_shown_with_every_value_its_last_changes_and_when_hz_looks_nex
     assert all(line.part.next_look > line.part.looked_at for line in shown.lines if line.part)
     assert [(each.became, each.woken) for each in shown.changes] == [(True, True)]
     assert "AND NOT file todo.md more 10, back 7" in shown.text
+
+
+def test_a_card_has_the_same_expression_before_there_is_a_value(world, call):
+    Dial.values_now["todo.md"] = 0
+    world.trigger(NEAR)
+    said = world.entry().when.rule.said
+    shown = call("show_rule", task_id=world.entry().entry_id)
+    assert said.expression == "\n".join(f"{'  ' * line.depth}{line.text}" for line in shown.lines)
+    assert _in_words(world.entry())["rule"].said == said
 
 
 def test_an_agent_that_looks_hears_no_place_file_or_value(world, call):

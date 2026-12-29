@@ -46,8 +46,9 @@ def place_words(at: str | None, names: Mapping[str, str], language: Language) ->
 
 
 def in_words(rule: Rule, names: Mapping[str, str]) -> RuleWords:
-    """The sentence in both languages; it begins with when, for it stands behind “runs”."""
-    return RuleWords(en=_sentence(rule, names, "en"), de=_sentence(rule, names, "de"))
+    """The sentence in both languages, which begins with when, for it stands behind “runs”; and the expression."""
+    lines = [f"{'  ' * line.depth}{line.text}" for line in notation(rule, names)]
+    return RuleWords(en=_sentence(rule, names, "en"), de=_sentence(rule, names, "de"), expression="\n".join(lines))
 
 
 def _sentence(rule: Rule, names: Mapping[str, str], language: Language) -> str:

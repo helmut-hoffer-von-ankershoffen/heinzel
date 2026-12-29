@@ -361,6 +361,10 @@ extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "do
 [tool.typos.type.german] # files that read or say a few German words: these words count as written right there, and nowhere else
 extend-glob = [
   "SettingsFound.test.tsx",
+  "heinzel-page.mjs",
+  "heinzel-page-rules.mjs",
+  "rule.test.tsx",
+  "web/src/messages/rule.ts",
   "_answer_language.py",
   "_artifact_sentence.py",
   "_artifact_word.py",
