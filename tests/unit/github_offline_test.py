@@ -10,6 +10,7 @@ import pytest
 from heinzel.heads import _desktop_release
 from heinzel.modules.system import _channel_file, _github
 from heinzel.testing import process_hang, scaled
+from tests._installed_plugins import Site
 from tests.unit.conftest import no_real_gh
 
 pytestmark = pytest.mark.unit
@@ -50,6 +51,12 @@ def test_a_process_with_the_fixture_on_its_path_is_refused(host):
     )
     assert done.returncode == 1
     assert f"the suite stays offline: an hz started by a test asked {host}" in done.stderr
+
+
+def test_an_hz_started_with_plugins_of_its_own_is_refused_too(tmp_path):
+    # `hz system channel` asked GitHub up to five times this way, in every run of command_start_test.
+    done = Site(tmp_path).python("-c", "import socket; socket.getaddrinfo('api.github.com', 443)")
+    assert "an hz started by a test asked api.github.com" in done.stderr
 
 
 @pytest.mark.parametrize("_again", [1, 2])
