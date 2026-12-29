@@ -36,15 +36,18 @@ Chosen option: **one more thing an entry waits for**, because times, pause, end,
    once and wakes nobody; the first change after that does.
 3. **An address counts at once only if the person typed exactly this one in the chat**, and nothing private and no
    stranger's words are in the turn. The site alone is not enough. Any other waits on the card of ADR 0206, with the
-   whole address on it, and hz asks nothing there before the yes. A run nobody watches always asks.
+   whole address on it, and hz asks nothing there before the yes. A run nobody watches always asks. The first look
+   after that yes is told like news if it is so already, or if the site does not let hz read the page.
 4. **A look is one GET**, without a cookie or a sign-in, through hz's one guard for addresses outside. This computer and
    its network stay closed. Looks lie a quarter of an hour apart at least, one Heinzel has five pages at most, and a
    site that asks to be left alone is left alone.
 5. **Down is said only after three looks within about a minute**, and only when something else answers this computer. A
    look that found out nothing changes nothing, and comes again a quarter of an hour later.
-6. **News waits until a run has told it.** If the Heinzel is busy, its run fails or its day is full (four wake-ups for
-   each such entry, as before), it hears later what is different then. A page that is as before again is no news.
-   After a pause hz begins anew. A page that can't be read for a day is said once.
+6. **News waits until a run that told it has ended well.** If the Heinzel is busy, its run fails or is cut off with hz,
+   or its day is full (four wake-ups for each such entry, as before), it hears later what is different then. A failed run
+   is none of the times of an entry that comes so many times. A page that is as before again is no news. After a pause
+   hz begins anew; a Heinzel that ends the pause hears how the page is. A page that can't be read for a day is said
+   once, also one that never could, but only while something else outside answers.
 7. **What a page says is a stranger's.** The run hears the lines that are new and gone in a frame, and is marked as if
    it had opened the page itself: what it then wants for its schedule waits for the person.
 8. **What hz knows of a page stands in the file of what it saw for this Heinzel** (`own-looks`), so it goes when the

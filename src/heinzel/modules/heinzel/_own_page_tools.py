@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._job_models import JobWhen
     from heinzel.modules.heinzel._own_looks import Looks
     from heinzel.modules.heinzel._own_times import Kept
+    from heinzel.modules.heinzel._page_fetch import Page
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 NOT_TYPED: Final = "your person did not type exactly this address here"
@@ -103,6 +104,27 @@ class FirstLook:
         return f"{self.words} From now on hz looks by itself, without you, and wakes you only when it turns so.".strip()
 
 
+def look_after_pause(
+    kernel: "Kernel | None", crud: "SessionCrud", session: str, when: OwnWhen, now: datetime
+) -> FirstLook:
+    """Look at the page of an entry that goes on, for what turned so during its pause wakes nobody any more."""
+    if kernel is None or (page := page_of(when)) is None:
+        return FirstLook(when)
+    found = look(page.address, net=net(), known=False, told=True)
+    so = is_so(page, found)
+    note = first_note(found, so, now) if found.state != "unknown" else PageNote(tried=now)
+    words = f"{_seen(found, so=so)} What was different during the pause is not told any more."
+    return FirstLook(when, note, words, looks_of(kernel, crud, session))
+
+
+def _seen(found: "Page", *, so: bool | None) -> str:
+    if found.state != "up":
+        return f"hz has just looked and can't open it now, for {found.why}. Say so."
+    if so:
+        return "hz has just looked, and it is so already: tell your person now. You wake when it turns so again."
+    return "hz has just looked, and can read it."
+
+
 def first_look(  # noqa: PLR0913, PLR0917 - whose page, and how it stood
     kernel: "Kernel | None",
     crud: "SessionCrud",
@@ -134,12 +156,7 @@ def first_look(  # noqa: PLR0913, PLR0917 - whose page, and how it stood
     if so is None and found.state == "up" and page.turns != "changed":
         msg = f"Not kept: {site} is so long that hz can't tell whether these words are gone. Take changed instead"
         raise HeinzelError(msg)
-    words = "hz has just looked, and can read it."
-    if found.state != "up":
-        words = f"hz has just looked and can't open it now, for {found.why}. Say so."
-    elif so:
-        words = "hz has just looked, and it is so already: tell your person now. You wake when it turns so again."
-    return FirstLook(typed, first_note(found, so, now), words, looks)
+    return FirstLook(typed, first_note(found, so, now), _seen(found, so=so), looks)
 
 
-__all__ = ["NOT_TYPED", "FirstLook", "as_typed", "first_look", "look_times"]
+__all__ = ["NOT_TYPED", "FirstLook", "as_typed", "first_look", "look_after_pause", "look_times"]

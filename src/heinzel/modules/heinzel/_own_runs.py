@@ -178,13 +178,14 @@ class OwnRuns(JobRuns):
             return JobInactive(reason="this began already")
         if its.kept.entry.when.it_is is not None:
             self._looks(session).woke(its.kept, now)
-        knew = self._looks(session).tells(its.kept, now) if page_of(its.kept.entry.when) is not None else None
-        self._news = {entry_id: knew.news} if knew is not None and knew.news is not None else {}
+        page = page_of(its.kept.entry.when)
+        news = self._looks(session).tells(its.kept, run.run_id, now) if page is not None else None
+        self._news = {entry_id: news} if news is not None else {}
         self._its, self._woken, self._tools_of = {run.run_id: its}, session, {}
         with short_lived_process():  # a question the turn asks goes to chat through a detached helper
             outcome = self._carry_out(session, job, run, self._ends()).outcome
-        if knew is not None and outcome in {"failed", "skipped"}:
-            self._looks(session).knows(its.kept, knew, now)
+        if news is not None:
+            self._looks(session).ended(entry_id, run.run_id, outcome, now)
         return self._after(session, {"run": run.run_id, "outcome": outcome})
 
     def _stand(self, session: str, its: Due) -> JsonValue:

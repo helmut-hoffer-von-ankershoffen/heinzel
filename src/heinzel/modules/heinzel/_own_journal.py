@@ -29,9 +29,9 @@ from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_records import ENDED, STARTED
 from heinzel.modules.heinzel._own_models import A_DAY, ALONE_A_DAY, MAX_OWN, TURNS_A_DAY, OwnEntry
-from heinzel.modules.heinzel._own_page_models import watches
+from heinzel.modules.heinzel._own_page_models import page_of, watches
 from heinzel.modules.heinzel._own_pages import refuse_more_pages
-from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED, OwnFacts, own_facts
+from heinzel.modules.heinzel._own_records import KEPT_FOR_NEWS, OWN_DROPPED, OWN_SAVED, OwnFacts, own_facts
 from heinzel.modules.heinzel._own_times import Due, Kept, due, kept, wakes_a_day
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import is_retired
@@ -137,6 +137,7 @@ class OwnJournal(JobJournal):
             "new_times": new_times,
             "goes_on": before is not None and before.rests(now) and not entry.rests(now),
             "alone": entry.alone,
+            **({KEPT_FOR_NEWS: True} if page_of(entry.when) is not None else {}),
         }
         writer.append(OWN_SAVED, turn=turn, data={**data, **marks})
         return entry

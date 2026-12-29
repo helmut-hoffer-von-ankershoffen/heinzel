@@ -10,9 +10,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _own_page_tools, _own_pages
+from heinzel.modules.heinzel import _own_looks, _own_page_tools, _own_pages
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger
+from heinzel.modules.heinzel._job_left import RunFile
 from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
 from heinzel.modules.heinzel._own_end import refuse_to_end
 from heinzel.modules.heinzel._own_models import OwnWhen
@@ -113,6 +114,117 @@ def test_after_a_yes_on_the_card_hz_looks(house, web):
     assert house.ticks(30) == 0
     web.pages["/prices"] = page("A larch is 12 euros.", "Sold out")
     assert house.ticks(30) == 1
+
+
+def by_card(house, **more) -> None:
+    """An entry its person did not type, with their yes on its card."""
+    house.says(WATCH | more)
+    [ask] = open_own_asks(house.crud, house.session)
+    with house.user.local("web-session"):
+        answer_own(house.crud, house.session, ask.ask_id, ask.digest, yes=True)
+
+
+@pytest.mark.parametrize("turns", [{"page_says": "Sold out"}, {"page_is": "says_not", "page_says": "Ten left"}])
+def test_what_is_so_already_at_the_first_look_after_a_yes_is_told_once(house, web, turns):
+    by_card(house, **turns)
+    assert house.ticks(120) == 1
+    assert "it was so already when hz looked for the first time" in house.prompts[-1]
+    assert house.ticks(120) == 0
+
+
+def test_a_page_that_is_down_at_the_first_look_after_a_yes_is_told_once(house, web):
+    web.pages["/prices"] = (500, {}, b"")
+    by_card(house, page_is="down")
+    assert house.ticks(120) == 1
+    assert "it is down since" in house.prompts[-1]
+
+
+def test_a_name_nobody_knows_is_told_once_after_a_day_and_never_without_a_network(house, web, monkeypatch):
+    def nobody_knows(*_):
+        raise OSError
+
+    known = _own_pages.net()
+    monkeypatch.setattr(_own_pages, "net", lambda: replace(known, lookup=nobody_knows, online=lambda: web.online))
+    web.online = False
+    by_card(house)
+    assert house.ticks(60) == 0
+    house.wait(hours=48)
+    assert house.ticks(60) == 0
+    web.online = True
+    assert house.ticks(60) == 0
+    house.wait(hours=20)
+    assert house.ticks(60) == 0
+    house.wait(hours=2)
+    assert house.ticks(60) == 1
+    assert "not been able to read it a single time: nobody knows its name" in house.prompts[-1]
+    house.wait(hours=48)
+    assert house.ticks(60) == 0
+    monkeypatch.setattr(_own_pages, "net", lambda: known)
+    assert house.ticks(30) == 0
+    web.pages["/prices"] = page("A larch is 12 euros.")
+    assert house.ticks(30) == 1
+
+
+def test_a_name_that_leads_home_after_a_yes_is_told_once_after_a_day(house, web):
+    web.names["larch.net"] = ["192.168.1.1"]
+    by_card(house)
+    assert house.ticks(60) == 0
+    house.wait(hours=24)
+    assert house.ticks(60) == 1
+    assert "leads into your own network" in house.prompts[-1]
+    house.wait(hours=48)
+    assert house.ticks(60) == 0
+    assert web.asked == []
+
+
+@pytest.mark.parametrize(
+    ("found", "more", "why"),
+    [
+        ((404, {}, b""), {}, "there is no such page"),
+        (page("Larch " * 4000), {"page_is": "says_not", "page_says": "Sold out"}, "it is so long"),
+    ],
+    ids=["no such page", "too long"],
+)
+def test_a_page_that_can_not_be_read_after_a_yes_is_told_at_once(house, web, found, more, why):
+    web.pages["/prices"] = found
+    by_card(house, **more)
+    assert house.ticks(30) == 1
+    assert f"a single time: {why}" in house.prompts[-1]
+    assert house.ticks(120) == 0
+    house.wait(hours=30)
+    assert house.ticks(30) == 0
+
+
+def test_a_card_that_changes_only_the_times_keeps_what_hz_knows(watched, web):
+    watched.says(WATCH | {"page_says": "Sold out"})
+    answers(watched)
+    watched.says({"do": "change", "every_minutes": 30}, stranger=True)
+    [ask] = open_own_asks(watched.crud, watched.session)
+    with watched.user.local("web-session"):
+        answer_own(watched.crud, watched.session, ask.ask_id, ask.digest, yes=True)
+    assert watched.ticks(120) == 0
+
+
+def test_a_card_says_that_it_had_read_only_when_it_had(house, web):
+    house.says(WATCH)
+    [ask] = open_own_asks(house.crud, house.session)
+    assert not ask.after_reading
+    house.says(WATCH, stranger=True)
+    [ask] = open_own_asks(house.crud, house.session)
+    assert ask.after_reading
+    with house.user.local("web-session"):
+        answer_own(house.crud, house.session, ask.ask_id, ask.digest, yes=True)
+    assert house.entry().after_reading
+
+
+def test_an_entry_from_a_card_that_had_read_nothing_is_not_marked(house, web):
+    by_card(house)
+    assert not house.entry().after_reading
+    web.pages["/prices"] = page("A larch is 12 euros.")
+    house.ticks(15)
+    web.pages["/prices"] = page("A larch is 11 euros.")
+    assert house.ticks(30) == 1
+    assert "after you had read something from outside" not in house.prompts[-1]
 
 
 def test_another_address_in_the_place_of_the_first_waits_too(watched, web):
@@ -272,6 +384,96 @@ def test_a_run_that_fails_tells_the_news_the_next_time(watched, web, monkeypatch
     assert watched.ticks(60) == 0
 
 
+def cut(house, monkeypatch, *, at: str = "_turn") -> None:
+    """Let the next run end with hz itself: nothing after that moment is written down."""
+
+    def ends(*_, **__):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(house.own, at, ends)
+        if at == "_turn":
+            patched.setattr(house.own, "_finish", ends)
+        house.wait(minutes=15)
+        with pytest.raises(KeyboardInterrupt):
+            house.tick()
+
+
+@pytest.mark.parametrize("more", [{}, {"page_says": "12 euros"}, {"times": 1}], ids=["changed", "says", "once"])
+def test_news_of_a_run_that_was_cut_off_comes_again_once(watched, web, monkeypatch, more):
+    watched.says(WATCH | more)
+    answers(watched)
+    web.pages["/prices"] = page("A larch is 12 euros.", "Sold out")
+    cut(watched, monkeypatch)
+    [run] = watched.journal.runs(watched.session, watched.entry().entry_id, 9)
+    assert run.outcome == "running"
+    file = RunFile(watched.kernel.settings.state_dir, watched.session, run.run_id)
+    file._said |= {"pid": 2**22 + 1, "born": "long ago"}
+    file.write()
+    watched.own = OwnRuns(watched.kernel, watched.crud, watched.chat)
+    answers(watched)
+    assert watched.runs.tidy() == 1  # as the background service does
+    assert watched.ticks(120) == 1
+    assert '"A larch is 12 euros."' in watched.prompts[-1]
+    assert watched.ticks(120) == 0
+
+
+def test_news_of_a_run_that_had_ended_when_hz_was_cut_off_is_not_told_twice(watched, web, monkeypatch):
+    watched.says(WATCH)
+    answers(watched)
+    web.pages["/prices"] = page("A larch is 12 euros.")
+    cut(watched, monkeypatch, at="_after")
+
+    def ends(*_, **__):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_own_looks.Looks, "ended", ends)
+        web.pages["/prices"] = page("A larch is 11 euros.")
+        watched.wait(minutes=15)
+        with pytest.raises(KeyboardInterrupt):
+            watched.tick()
+    watched.own = OwnRuns(watched.kernel, watched.crud, watched.chat)
+    answers(watched)
+    assert watched.ticks(120) == 0
+    assert "11 euros" in watched.prompts[-1]
+
+
+def test_a_failed_run_is_not_the_one_time_of_an_entry(watched, web, monkeypatch):
+    watched.says(WATCH | {"times": 1})
+    answers(watched)
+    web.pages["/prices"] = page("A larch is 12 euros.")
+
+    def breaks(*_, **__):
+        msg = "The AI is away"
+        raise HeinzelError(msg)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(watched.own, "_said", breaks)
+        assert watched.ticks(15) == 1
+    assert watched.ticks(120) == 1
+    assert "12 euros" in watched.prompts[-1]
+    assert watched.lines() == []
+
+
+def test_a_wish_that_changes_during_a_look_keeps_its_own_start(watched, web, monkeypatch):
+    watched.says(WATCH)
+    answers(watched)
+    looks = _own_looks.look_again
+
+    def changed_meanwhile(*args):
+        found = looks(*args)
+        monkeypatch.setattr(_own_looks, "look_again", looks)
+        watched.wait(seconds=20)
+        watched.says({"do": "change", "page_says": "Ten left"})
+        return found
+
+    monkeypatch.setattr(_own_looks, "look_again", changed_meanwhile)
+    assert watched.ticks(15) == 0
+    web.pages["/prices"] = page("Ten left")
+    assert watched.ticks(30) == 1
+
+
 def test_a_day_holds_four_of_them_and_the_fifth_change_is_told_tomorrow(watched, web):
     watched.says(WATCH)
     answers(watched)
@@ -406,6 +608,21 @@ def test_it_pauses_and_goes_on_without_what_came_in_between(watched, web):
     assert watched.ticks(60) == 0
     web.pages["/prices"] = page("A larch is 11 euros.")
     assert watched.ticks(30) == 1
+
+
+def test_what_turned_so_during_a_pause_is_said_when_it_goes_on(watched, web):
+    watched.says(WATCH | {"page_says": "Ten left"})
+    answers(watched)
+    watched.says({"do": "pause"})
+    assert watched.ticks(30) == 0
+    web.pages["/prices"] = page("Ten left")
+    said = watched.says({"do": "resume"})
+    assert "it is so already: tell your person now" in said
+    assert "during the pause is not told any more" in said
+    assert watched.ticks(60) == 0
+    watched.pauses(watched.entry())
+    web.pages["/prices"] = (404, {}, b"")
+    assert "can't open it now, for there is no such page" in watched.says({"do": "resume"}, message="Go on.")
 
 
 def test_it_ends_at_its_end_and_after_its_times(watched, web):

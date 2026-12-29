@@ -2,7 +2,8 @@
 
 One look is one GET without a cookie, through hz's guard for addresses outside (`_page_fetch`). What the page said when
 the Heinzel last heard of it is kept beside what hz saw of the weather (`_own_looks`), so it goes with the Heinzel. News
-stays there until a run has told it: a run that fails or a Heinzel that is busy loses none. What hz can't find out, such
+stays there until a run that told it has ended well: one that fails or is cut off, or a Heinzel that is busy, loses
+none. What hz can't find out, such
 as without a network, changes nothing and is asked again a little later.
 
 The page is a stranger's: the run hears its lines in a frame, and is marked before it does.
@@ -31,7 +32,7 @@ from pydantic import AwareDatetime, ConfigDict, ValidationError
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._own_page_models import PAGE_EVERY, OwnPage, page_of
 from heinzel.modules.heinzel._page_address import MOST_PAGES
-from heinzel.modules.heinzel._page_fetch import Net, Page, look
+from heinzel.modules.heinzel._page_fetch import NO_NAME, Net, Page, look
 from heinzel.modules.heinzel._page_text import bare
 from heinzel.spec._model import BaseModel
 from heinzel.spec._untrusted import framed_json
@@ -41,8 +42,12 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._own_times import Kept
 
 _APART: Final = timedelta(minutes=PAGE_EVERY, seconds=-30)
-_LOST_AFTER: Final = timedelta(days=1)
-"""How long hz can't read a page before it says so, once: else the person waits for news that can't come."""
+_LOST_AFTER: Final = timedelta(hours=23, minutes=30)
+"""How long hz can't read a page before it says so, once: else the person waits for news that can't come.
+
+A little less than a day, so that a page with one look a day is not a day later for some seconds."""
+_TOO_LONG: Final = "it is so long that hz can't tell whether these words are gone"
+_NOBODY_KNOWS: Final = "nobody knows its name, so it may be mistyped"
 _CUT: Final = 19_500
 """A text as long as this is only the beginning of its page: hz keeps 20,000 characters (`_page_text`)."""
 _MOST_COMPARED: Final = 300
@@ -74,8 +79,14 @@ class PageNote(BaseModel):
     """The print of all the words the Heinzel knows; empty before hz has read the page."""
     packed: str = ""
     """Those words themselves, as far as hz keeps them."""
+    blind: AwareDatetime | None = None
+    """Since when hz can't find out what it looks for, though something else outside answers; None when it can."""
     lost: bool = False
-    """Whether the Heinzel was told that hz can't read the page any more."""
+    """Whether the Heinzel was told that hz can't read the page."""
+    unheard: bool = False
+    """Its person said yes on a card, and nobody has heard yet how the page was at the first look."""
+    run: str = ""
+    """The run that tells the news; only when it has ended well does the Heinzel know them."""
     news: "PageNews | None" = None
     """What the Heinzel has not heard yet."""
 
@@ -86,7 +97,11 @@ class PageNews(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     lost: bool = False
-    """Not what it waits for, but that hz can't read the page any more."""
+    """Not what it waits for, but that hz can't read the page."""
+    never: bool = False
+    """With `lost`: hz could not read it a single time."""
+    first: bool = False
+    """It was so already at the first look after a yes on a card."""
     why: str = ""
     """In hz's words: why it did not answer or could not be read."""
     since: AwareDatetime | None = None
@@ -129,10 +144,10 @@ def waits_until(note: PageNote, now: datetime) -> datetime | None:
 
 def look_again(page: OwnPage, note: PageNote, slot: datetime, now: datetime) -> PageNote:
     """What hz knows after one more look, for its time `slot`."""
-    watches_answer = page.turns in {"down", "up"}
+    watches_answer, outside = page.turns in {"down", "up"}, net()
     found = look(
         page.address,
-        net=net(),
+        net=outside,
         known=bool(note.state),
         told=not watches_answer or note.state == "down",  # one try is enough where nobody is told that it is down
     )
@@ -140,7 +155,9 @@ def look_again(page: OwnPage, note: PageNote, slot: datetime, now: datetime) -> 
         found = replace(found, state="down", why=found.doubt)  # its name was known, and everything else answers
     again = now + timedelta(seconds=found.wait) if found.wait else None
     if found.state == "unknown":
-        return note.model_copy(update={"tried": now, "again": again})
+        note = note.model_copy(update={"tried": now, "again": again})
+        answers = found.others_answer or (not found.doubt and outside.online() and outside.reaches(outside))
+        return _is_lost(note, found, now) if answers else note
     since = note.since if note.state == found.state and note.since is not None else now
     note = note.model_copy(update={"slot": slot, "tried": now, "again": again, "state": found.state, "since": since})
     return _judged(page, note, found, now)
@@ -154,19 +171,13 @@ def first_note(found: Page, so: bool | None, now: datetime) -> PageNote:
 def _judged(page: OwnPage, note: PageNote, found: Page, now: datetime) -> PageNote:
     """Whether the look is news."""
     so = is_so(page, found)
-    if page.turns == "changed":
-        if found.state != "up":
-            return _is_lost(note, found, now)
-        if not note.whole:
-            return _knows(note, found)
-        fresh = found.whole != note.whole
-        return note.model_copy(update={"news": _news(note, found, now) if fresh else None, "lost": False})
-    if so is None:
+    if (found.state != "up") if page.turns == "changed" else so is None:
         return _is_lost(note, found, now)
-    turned = so and note.so is False
-    news = _news(note, found, now) if turned else None
-    after = note.model_copy(update={"so": note.so if turned else so, "news": news, "lost": False})
-    return after if turned else _knows(after, found)
+    turned = (bool(note.whole) and found.whole != note.whole) if page.turns == "changed" else so and note.so is False
+    can = {"lost": False, "blind": None}
+    if turned:
+        return note.model_copy(update={**can, "news": _news(note, found, now)})
+    return _knows(note.model_copy(update={**can, "so": so, "news": None, "unheard": False}), found)
 
 
 def is_so(page: OwnPage, found: Page) -> bool | None:
@@ -182,10 +193,17 @@ def is_so(page: OwnPage, found: Page) -> bool | None:
 
 
 def _is_lost(note: PageNote, found: Page, now: datetime) -> PageNote:
-    """Say once that a page can't be read any more, when that has gone on for a day."""
-    if found.state == "up" or note.lost or note.since is None or now - note.since < _LOST_AFTER:
+    """Say once that hz can't find out what it looks for, when that has gone on for a day.
+
+    After a yes on a card it says so at once where the site itself does not let hz read it: nobody has looked before.
+    """
+    blind, never = note.blind or now, note.unheard or not note.state
+    note = note.model_copy(update={"blind": blind})
+    at_once = note.unheard and found.state != "unknown" and not found.wait
+    if note.lost or (now - blind < _LOST_AFTER and not at_once):
         return note
-    return note.model_copy(update={"news": PageNews(lost=True, why=found.why, since=note.since)})
+    why = _NOBODY_KNOWS if never and found.doubt == NO_NAME else found.why or _TOO_LONG
+    return note.model_copy(update={"news": PageNews(lost=True, never=never, why=why, since=blind)})
 
 
 def _knows(note: PageNote, found: Page) -> PageNote:
@@ -196,10 +214,11 @@ def _knows(note: PageNote, found: Page) -> PageNote:
 
 def _news(note: PageNote, found: Page, now: datetime) -> PageNews:
     if found.state != "up":
-        return PageNews(why=found.why, since=now if note.since is None else note.since)
+        return PageNews(why=found.why, since=now if note.since is None else note.since, first=note.unheard)
     text = bare(found.text)
     fresh, gone = difference(_unpack(note.packed), text) if note.whole else (list[str](), list[str]())
     return PageNews(
+        first=note.unheard,
         since=note.since,
         title=found.title,
         whole=found.whole,
@@ -212,7 +231,8 @@ def _news(note: PageNote, found: Page, now: datetime) -> PageNews:
 
 
 def heard(note: PageNote) -> PageNote:
-    """The same once a run tells the news: from now on the Heinzel knows it."""
+    """The same once a run has told the news: from now on the Heinzel knows it."""
+    note = note.model_copy(update={"run": "", "unheard": False})
     if (news := note.news) is None:
         return note
     if news.lost:
@@ -276,6 +296,11 @@ def _named(page: list[str], at: Iterable[int], other: list[str]) -> list[str]:
 def told(page: OwnPage, news: PageNews) -> str:
     """What the woken Heinzel hears: why, in hz's words, and the lines themselves as foreign data."""
     site, since = page.address, f" since {news.since.astimezone():%Y-%m-%d %H:%M}" if news.since is not None else ""
+    if news.lost and news.never:
+        return (
+            f"hz looks at {site} for you and has not been able to read it a single time: {news.why}. So it can't tell "
+            "you what you wait for. Tell your person that, with the address, and ask whether it is the right one."
+        )
     if news.lost:
         return (
             f"hz looks at {site} for you and can't read it any more{since}: {news.why}. So it can't tell you what you "
@@ -287,8 +312,10 @@ def told(page: OwnPage, news: PageNews) -> str:
         "changed": "it has changed",
         "says": f"it says “{page.words}” now",
         "says_not": f"it does not say “{page.words}” any more",
-        "up": "it is there again",
+        "up": "it is there" if news.first else "it is there again",
     }[page.turns]
+    if news.first:
+        why += "; it was so already when hz looked for the first time"
     lines: dict[str, Any] = {"title": news.title, "new_lines": news.fresh, "lines_that_are_gone": news.gone}
     if news.more:
         lines["more_lines_that_differ"] = news.more

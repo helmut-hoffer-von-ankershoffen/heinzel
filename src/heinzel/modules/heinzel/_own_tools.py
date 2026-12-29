@@ -55,7 +55,7 @@ from heinzel.modules.heinzel._own_models import (
 )
 from heinzel.modules.heinzel._own_months import MonthDay
 from heinzel.modules.heinzel._own_page_models import PAGE_FIELDS, PageWish, page_of, page_schema, watches
-from heinzel.modules.heinzel._own_page_tools import NOT_TYPED, FirstLook, first_look, look_times
+from heinzel.modules.heinzel._own_page_tools import NOT_TYPED, FirstLook, first_look, look_after_pause, look_times
 from heinzel.modules.heinzel._own_reach import what_is_off
 from heinzel.modules.heinzel._own_standing import standing_entry, switch_standing
 from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at, next_own, when_of, with_days
@@ -580,10 +580,7 @@ class OwnTools:
             marks = {"after_reading": entry.after_reading or heard, "alone": alone if when else entry.alone or alone}
             return entry.model_copy(update=fields | marks)
 
-        if when is not None:
-            self._ask_if_all_ends(each, when, said, now)
-            self._refuse_never(each.entry.model_copy(update={"when": when}), now)
-            self._refuse_unknown(when)
+        self._weigh(each, when, said, now)
         first = self._begins(when or each.entry.when, each, now) if fields else FirstLook(each.entry.when)
         if first is None:
             return self._card(change(each.entry), each.entry, now)
@@ -591,7 +588,17 @@ class OwnTools:
         entry = self._journal.change_entry(
             self._session, each.entry.entry_id, change, self._author(said), watched=not self._alone
         )
+        if said.do == "resume":
+            first = look_after_pause(self._kernel, self._crud, self._session, entry.when, now)
         return self._kept(entry, first)
+
+    def _weigh(self, each: Kept, when: OwnWhen | None, said: Wake, now: datetime) -> None:
+        """Refuse other times that end all, never come, or wait for what hz can't see."""
+        if when is None:
+            return
+        self._ask_if_all_ends(each, when, said, now)
+        self._refuse_never(each.entry.model_copy(update={"when": when}), now)
+        self._refuse_unknown(when)
 
     def _named(self, said: Wake, when: OwnWhen | None) -> dict[str, Any]:
         """What a change names, as the entry keeps it.
