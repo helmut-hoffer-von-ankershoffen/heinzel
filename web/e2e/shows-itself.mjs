@@ -126,6 +126,10 @@ function changing() {
               ...{ mark: { private: [], strangers: false }, heinzel: helmi, away: null },
             },
             ...{ version: `v${seq}`, text: "My day.", head: {}, links_to: [], linked_from: [], versions: [] },
+            standing: {
+              ...{ status: "stable", fresh: "", stale_after: "", instead: null, tier: "unverified" },
+              ...{ checks: [], sources: [] },
+            },
             ...{ sections: [], can_undo: false, shown: null },
           }
         : { row: { mark: { private: [], strangers: false }, tags }, sections: [], links_to: [] },
