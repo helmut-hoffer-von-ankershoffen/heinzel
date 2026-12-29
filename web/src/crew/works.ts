@@ -20,9 +20,11 @@ export type Work = {
   newest: string;
   /** What a helper brought, its first line; empty for a command. */
   found: string;
+  /** An answer waits for it. */
+  waited: boolean;
 };
 
-const workOf = ({ kind, id, name, started, ended, words, last }: CommandView): Work => ({
+const workOf = ({ kind, id, name, started, ended, words, last, background }: CommandView): Work => ({
   id,
   kind,
   title: name,
@@ -30,6 +32,7 @@ const workOf = ({ kind, id, name, started, ended, words, last }: CommandView): W
   ended: ended ?? null,
   newest: ended ? words : last.trim(),
   found: kind === "helper" && ended ? last.trim() : "",
+  waited: background === false,
 });
 
 /**

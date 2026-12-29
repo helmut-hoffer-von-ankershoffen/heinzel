@@ -31,6 +31,7 @@ set of modules truly needs a restart.
 | `hz.heinzel_voice` | no | Read again from the person's own files each time the page asks about speech or sends a recording; open chats ask again when it is saved. |
 | `hz.features` | yes | Which modules exist is decided once, when the server starts. |
 | `hz.attention_countdown` | no | Read again from the person's own files with every look at the countdown. |
+| `hz.heinzel_steps` | no | Read again from the person's own files each time an answer begins or a chat is read. |
 | `hz.heinzel_things` | no | Read again from the person's own files each time a file is added, listed or read. |
 | `hz.heinzel_hands` | no | Read again before every answer and every command; within a minute of going off, what still runs is ended. |
 | `hz.heinzel_hands_network` | no | Read again before every command; within a minute of going off, what runs with the network is ended. |

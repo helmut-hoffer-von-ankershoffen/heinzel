@@ -60,6 +60,7 @@ from heinzel.modules.heinzel._command_ending import (
     cut_off,
     end,
     end_in,
+    end_of_gone,
     keeper_of,
 )
 from heinzel.modules.heinzel._command_known import KEPT, Known, Reach, Running
@@ -524,7 +525,7 @@ class Commands:
 
     def _finished(self, one: Running) -> None:
         if one.about is not None:
-            one.ended = self._ended(one.about.id)
+            one.ended = end_of_gone(self._mine / one.about.id)
             self.tell(one.about.id)
             one.changes = self.note(one.about)
             one.about = beside.newest(self._root, one.about)

@@ -104,6 +104,9 @@ export const keys = {
     thingView: (session: string, thing: string, page: number, size: "large" | "small") =>
       ["heinzel", "thing-view", session, thing, page, size] as const,
     chatTurnState: (session: string, request: Part) => ["heinzel", "chat-turn-state", session, request] as const,
+    /** The same state, read by the window that waits for the answer: what was said and done so far. */
+    chatTurnSoFar: (session: string, request: string, authority: number) =>
+      ["heinzel", "chat-turn-state", session, request, authority, "so far"] as const,
     connectedReadOptions: (session: string) => ["heinzel", "connected-read-options", session] as const,
     connectedReadReview: (session: string, request: Part) =>
       ["heinzel", "connected-read-review", session, request] as const,
@@ -136,7 +139,11 @@ export const keys = {
       work: (session: string, one: string) => ["heinzel", "done", session, "work", one] as const,
       calls: (session: string, words: string, tool: string, failed: boolean) =>
         ["heinzel", "done", session, "calls", words, tool, failed] as const,
-      call: (session: string, one: number) => ["heinzel", "done", session, "call", one] as const,
+      /** `how` it stands: read anew once it has ended, or when all of it is asked for. */
+      call: (session: string, one: number, ...how: string[]) =>
+        ["heinzel", "done", session, "call", one, ...how] as const,
+      /** Every call of one answer. */
+      turn: (session: string, turn: string) => ["heinzel", "done", session, "turn", turn] as const,
     },
     commands: (session: string, newest: Part) => ["heinzel", "commands", session, newest] as const,
     /** Whether any Heinzel may run commands here, and what runs. */

@@ -227,6 +227,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0249](0249-a-native-widget-of-a-heinzel-is-data-that-one-widget-of-the-app-draws.md) A native widget of a Heinzel is data that one widget of the app draws | proposed · 26 Dec<br>partial |  |
 | [0250](0250-a-heinzel-takes-over-a-scheduled-task-of-claude-beside-the-old-one-first.md) A Heinzel takes over a scheduled task of Claude, beside the old one first | proposed · 28 Dec<br>partial |  |
 | [0251](0251-two-places-and-two-clocks-the-persons-and-the-workspaces.md) Two places and two clocks: the person's and the workspace's | proposed · 28 Dec<br>partial |  |
+| [0252](0252-an-answer-shows-its-steps-and-each-of-them-opens.md) An answer shows its steps, and each of them opens | proposed · 28 Dec<br>built |  |
 | [0258](0258-hz-looks-at-a-web-page-for-a-heinzel-and-wakes-it-only-when-it-has-turned-so.md) hz looks at a web page for a Heinzel, and wakes it only when it has turned so | proposed · 28 Dec<br>built |  |
 | [0259](0259-a-heinzel-says-what-it-did-from-hzs-record.md) A Heinzel says what it did from hz's record | proposed · 28 Dec<br>built |  |
 

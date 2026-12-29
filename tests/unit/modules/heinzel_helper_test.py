@@ -197,6 +197,33 @@ def test_stop_on_one_helper_leaves_the_others(desk: Desk):
     ]
 
 
+def test_the_list_tells_the_helper_an_answer_waits_for_from_one_beside_it(desk: Desk):
+    hold, listed = threading.Event(), []
+
+    def respond(messages, info):
+        if helps(info):
+            hold.wait(scaled(8))
+            return say(info, "found")
+        if answered(messages):
+            return say(info, "all found")
+        return ModelResponse([*ask_helpers("waited for").parts, *ask_helpers("beside", wait=False).parts])
+
+    def look() -> None:
+        with desk.current.local("web-session"):
+            until = time.monotonic() + scaled(8)
+            while time.monotonic() < until and len(listed) < 2:
+                listed[:] = _listed(desk.chat._tools_kernel, desk.crud, desk.session).running
+                time.sleep(scaled(0.05))
+        hold.set()
+
+    desk.respond = respond
+    other = threading.Thread(target=look)
+    other.start()
+    desk.ask("one")
+    other.join()
+    assert {each.name: each.background for each in listed} == {"waited for": False, "beside": True}
+
+
 def test_a_helper_lost_with_its_process_is_said_to_be_and_is_not_begun_again(desk: Desk):
     with desk.crud.repository.control_writer(desk.session) as writer:
         writer.append(record.STARTED, key="h-gone", data={"id": "h-gone", "name": "sweep", "task": "sweep"})

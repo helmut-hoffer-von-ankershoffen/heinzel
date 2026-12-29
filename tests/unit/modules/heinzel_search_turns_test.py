@@ -26,6 +26,8 @@ from heinzel.modules.heinzel._search_journal import ASKED, DONE, follow_up_id, o
 from heinzel.modules.heinzel._search_source import Found, PluginSearch
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.modules.heinzel._turn_did import did_so_far
+from heinzel.modules.heinzel._turn_progress import Titles
 from tests.unit.modules.heinzel_job_runs_test import House
 from tests.unit.modules.heinzel_search_test import SITE, Web, found_page
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin
@@ -99,6 +101,18 @@ def test_a_chat_searches_opens_a_page_and_shows_both(house, monkeypatch):
     assert done.at is not None
     assert turn in turns_that_heard_a_stranger(journal(house))
     assert open_question(house.crud, house.session) is None
+
+
+def test_while_a_result_is_opened_by_its_number_the_chat_names_its_site(house, monkeypatch):
+    seen = []
+
+    def bring(address, *_, **__):
+        seen.append(did_so_far(house.crud, house.session, interactive_turn_id("asked"), Titles(None)).now)
+        return Brought(address, media="text/plain", body=b"The words")
+
+    monkeypatch.setattr(_web_fetch, "bring", bring)
+    says(house, "When?", "asked", ("web_search", {"words": WORDS}), ("web_fetch", {"address": 2}))
+    assert [(now.kind, now.where) for now in seen] == [("page", "trains.fixture.net")]
 
 
 def test_no_word_of_a_search_stands_in_the_journal_itself(house):

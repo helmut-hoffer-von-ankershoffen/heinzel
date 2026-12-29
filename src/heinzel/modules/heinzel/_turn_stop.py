@@ -15,7 +15,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_protocol",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_at_rest",
-    "heinzel.modules.heinzel._turn_doing",
     "heinzel.modules.heinzel._turn_now",
     "heinzel.modules.heinzel._turn_words",
 ]
@@ -35,7 +34,6 @@ from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
-from heinzel.modules.heinzel._turn_doing import THINKS
 from heinzel.modules.heinzel._turn_now import WORK
 from heinzel.modules.heinzel._turn_words import TurnEnding
 
@@ -140,9 +138,9 @@ class TurnWork:
     def __init__(
         self, ends: Callable[[], bool] = lambda: False, tell: Callable[[int, str, bool], None] | None = None
     ) -> None:
-        """`ends` says that the process which runs the turn is about to end; `tell` hears of every step that begins."""
+        """`ends` says that the process which runs the turn is about to end; `tell` hears of each step twice."""
         self._ends, self._tell_step = ends, tell
-        self._lock = threading.Lock()
+        self._lock, self._telling = threading.Lock(), threading.Lock()
         self._open: dict[int, tuple[str, bool]] = {}
         self._next = 0
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -181,6 +179,15 @@ class TurnWork:
             with contextlib.suppress(RuntimeError):  # the turn is over and its loop closed: nobody waits
                 loop.call_soon_threadsafe(news.set)
 
+    def _tell_where(self) -> None:
+        """Tell which step it is at: the newest that runs, for several can run at once; without a name it is at none."""
+        if self._tell_step is None:
+            return
+        with self._telling:  # what is told last is how it stands, whichever of two steps ended first
+            with self._lock:
+                step, (name, writes) = next(reversed(self._open.items()), (self._next, ("", False)))
+            self._tell_step(step, name, writes)
+
     @contextlib.contextmanager
     def step(self, name: str, *, writes: bool) -> Generator[Callable[[], bool] | None]:
         """One tool call, by its activity name. None when the turn is ending and the call must not begin.
@@ -198,8 +205,7 @@ class TurnWork:
         if call is None:
             yield None
             return
-        if self._tell_step is not None:
-            self._tell_step(call, name, writes)
+        self._tell_where()
         now = WORK.set(self)
         try:
             yield lambda: writes or not self.closed
@@ -208,9 +214,7 @@ class TurnWork:
                 WORK.reset(now)
             with self._lock:
                 self._open.pop(call, None)
-                rests = not self._open and self.ending is None
-            if rests and self._tell_step is not None:
-                self._tell_step(0, THINKS, False)  # noqa: FBT003 - a step is told by its place
+            self._tell_where()
             self._tell()
 
     def writing(self) -> list[str]:

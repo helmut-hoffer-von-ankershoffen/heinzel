@@ -2014,7 +2014,7 @@ it("reads as a chat: formatted replies, the sent message at once, and the Heinze
   fireEvent.keyDown(composer, { key: "Enter" });
   // One state at a time: hz has the message, so "Sending…" is over and the line says what it does.
   expect(await screen.findByText("Bruno is working on it")).toHaveAttribute("role", "status");
-  expect(screen.getByText("Thinking")).toBeInTheDocument();
+  expect(screen.getByText("thinks …")).toBeInTheDocument();
   expect(screen.queryByText("Sending…")).not.toBeInTheDocument();
   const sent = screen.getByText("What now?").closest("[data-message-speaker]") as HTMLElement;
   expect(sent).toHaveAttribute("data-message-speaker", "you");
@@ -2113,7 +2113,7 @@ it("shows the reply as the Heinzel writes it, then only the final message from t
   expect(partial).toHaveAttribute("data-message-speaker", "heinzel");
   expect(partial).toHaveAttribute("aria-busy", "true");
   expect(partial.closest("[aria-live]")).toBeNull();
-  expect(screen.getByText("Writing the answer")).toBeInTheDocument();
+  expect(screen.getByText("writes the answer")).toBeInTheDocument();
   expect(screen.queryByText("Sending…")).not.toBeInTheDocument();
   const sent = calls.find((call) => new URL(call.url).pathname === "/api/stream/heinzel/answer-chat");
   expect(sent?.method).toBe("POST");

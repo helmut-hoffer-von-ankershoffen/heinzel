@@ -27,6 +27,7 @@ from heinzel.modules.heinzel._mood import HeinzelMood
 from heinzel.modules.heinzel._point_models import Pointed, checked
 from heinzel.modules.heinzel._rewind_models import RewoundTalk
 from heinzel.modules.heinzel._skill_draft_files import check_draft_files
+from heinzel.modules.heinzel._step_kinds import Did
 from heinzel.modules.heinzel._thing_models import Added, MadeFile
 from heinzel.modules.heinzel._turn_use import TurnUse
 from heinzel.modules.heinzel._turn_words import ReachedOut, TurnEnding
@@ -297,6 +298,7 @@ class SessionMessage(BaseModel):
         default_factory=list[MadeFile],
         exclude_if=lambda value: not value,
     )
+    did: Did = None
     at: datetime = Field(description="When the message was durably recorded.")
     status: Literal["pending", "completed", "failed", "interrupted", "expired", "timeout", "budget"] = Field(
         default="completed", description="The persisted state of this message or its expired body."
@@ -765,12 +767,9 @@ def a_message(
     if not text.strip() and not things:
         msg = "Say something, or add a file"
         raise HeinzelError(msg)
+    points = checked(text, pointed)
     return MessageRequest(
-        request_id=request_id,
-        text=text,
-        when_busy=when_busy,
-        attachment_ids=things or [],
-        pointed=checked(text, pointed),
+        request_id=request_id, text=text, when_busy=when_busy, attachment_ids=things or [], pointed=points
     )
 
 

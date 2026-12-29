@@ -7,7 +7,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._session_protocol",
+    "heinzel.modules.heinzel._step_kinds",
     "heinzel.modules.heinzel._turn_at_rest",
     "heinzel.modules.heinzel._turn_doing",
     "heinzel.modules.heinzel._turn_done",
@@ -25,10 +27,12 @@ from pydantic import Field
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.kernel import Emit, Kernel, exposed
+from heinzel.modules.heinzel._said_language import step_title
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._session_protocol import SessionRepository
+from heinzel.modules.heinzel._step_kinds import HELPERS_WEB
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
-from heinzel.modules.heinzel._turn_doing import THINKS, Doing, doing_of
+from heinzel.modules.heinzel._turn_doing import Doing, doing_of
 from heinzel.modules.heinzel._turn_done import UNNAMED
 from heinzel.modules.heinzel._turn_now import SAY
 from heinzel.modules.heinzel._turn_stop import stop_wanted
@@ -196,11 +200,13 @@ class Titles:
         self._summaries()
         return doing_of(name, only_reads=name in self._reads)
 
-    def __call__(self, name: str) -> str:
+    def __call__(self, name: str, language: str = "") -> str:
         """The words for the activity name `name`: hz's own or an operation's title, never the name itself."""
+        name = f"web:{name.removeprefix(HELPERS_WEB)}" if name.startswith(HELPERS_WEB) else name
         words = name.removeprefix(SAY) if name.startswith(SAY) else _WORDS.get(name) or self._summaries().get(name)
         if words is None:
             words = _WORDS["mcp:external-call"] if name.startswith("mcp:") else _UNKNOWN
+        words = step_title(language, words)
         return words if len(words) <= _LONGEST else words[: _LONGEST - 1].rstrip() + "…"
 
     def _summaries(self) -> dict[str, str]:
@@ -231,8 +237,6 @@ def step_teller(emit: Emit | None, titles: Titles, turn: str) -> Callable[[int, 
     def tell(step: int, name: str, writes: bool) -> None:
         with contextlib.suppress(Exception):  # nobody looks any more: the turn goes on
             emit("doing", {"turn": turn, "kind": titles.picture(name) if name else "think"})
-            if name == THINKS:
-                return  # it is no step, so the line keeps its number
             emit("step", {"turn": turn, "step": step, "title": titles(name) if name else "", "writes": writes})
 
     return tell

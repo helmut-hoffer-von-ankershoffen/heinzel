@@ -53,9 +53,13 @@ def test_it_thinks_again_once_the_last_tool_has_come_back():
     with work.step("web:search", writes=False):
         with work.step("web:read", writes=False):
             pass
-        assert [data["kind"] for kind, data in heard if kind == "doing"] == ["search", "read"], "one still runs"
-    assert [data["kind"] for kind, data in heard if kind == "doing"] == ["search", "read", "think"]
-    assert [data["step"] for kind, data in heard if kind == "step"] == [1, 2], "thinking is no step"
+        assert [data["kind"] for kind, data in heard if kind == "doing"] == ["search", "read", "search"], (
+            "one still runs"
+        )
+    assert [data["kind"] for kind, data in heard if kind == "doing"] == ["search", "read", "search", "think"]
+    steps = [data for kind, data in heard if kind == "step"]
+    assert [data["step"] for data in steps if data["title"]] == [1, 2, 1], "thinking is no step"
+    assert not steps[-1]["title"], "and the line no longer names the one that is over"
 
 
 def test_another_window_reads_the_picture_from_the_state(desk, run):  # noqa: F811

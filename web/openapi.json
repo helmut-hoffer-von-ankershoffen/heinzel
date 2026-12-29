@@ -2484,6 +2484,50 @@
         "title": "AnswerContext",
         "type": "object"
       },
+      "AnswerDid": {
+        "description": "What a Heinzel said and did for one answer, in the order of the journal.",
+        "properties": {
+          "language": {
+            "description": "The language hz speaks of it: its person's last one.",
+            "enum": [
+              "English",
+              "German"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepNow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest step that runs; absent between two steps and when the answer is there."
+          },
+          "pieces": {
+            "description": "The pieces, the oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/AnswerPiece"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "turn": {
+            "default": "",
+            "description": "The turn of that answer, as `done-calls` takes it.",
+            "title": "Turn",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "title": "AnswerDid",
+        "type": "object"
+      },
       "AnswerDone": {
         "description": "What one answer did that stays.",
         "properties": {
@@ -2561,6 +2605,62 @@
           "did"
         ],
         "title": "AnswerNote",
+        "type": "object"
+      },
+      "AnswerPiece": {
+        "description": "Words the Heinzel said on the way, and the steps it took after them; either may be missing.",
+        "properties": {
+          "failed": {
+            "default": 0,
+            "description": "How many of them did not work.",
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "first": {
+            "default": 0,
+            "description": "The first of the steps, as `done-calls` numbers it; 0: none.",
+            "minimum": 0.0,
+            "title": "First",
+            "type": "integer"
+          },
+          "last": {
+            "default": 0,
+            "description": "The last of them.",
+            "minimum": 0.0,
+            "title": "Last",
+            "type": "integer"
+          },
+          "running": {
+            "default": 0,
+            "description": "How many of them have no end yet.",
+            "minimum": 0.0,
+            "title": "Running",
+            "type": "integer"
+          },
+          "said": {
+            "default": "",
+            "description": "The words, without keys; empty when it said nothing before these steps.",
+            "title": "Said",
+            "type": "string"
+          },
+          "steps": {
+            "description": "The steps by kind, in the order in which a group names them.",
+            "items": {
+              "$ref": "#/components/schemas/StepCount"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "stopped": {
+            "default": 0,
+            "description": "How many of them were stopped before they were done.",
+            "minimum": 0.0,
+            "title": "Stopped",
+            "type": "integer"
+          }
+        },
+        "title": "AnswerPiece",
         "type": "object"
       },
       "Answered": {
@@ -13405,6 +13505,19 @@
       "DoneAnswer": {
         "description": "An answer with the calls made for it.",
         "properties": {
+          "began": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the Heinzel began to work on it; told only for one answer.",
+            "title": "Began"
+          },
           "calls": {
             "description": "The calls, in their order.",
             "items": {
@@ -13479,6 +13592,12 @@
             "title": "At",
             "type": "string"
           },
+          "by_you": {
+            "default": false,
+            "description": "Of one that was stopped: whether you did it.",
+            "title": "By You",
+            "type": "boolean"
+          },
           "calls": {
             "description": "What that one did.",
             "items": {
@@ -13488,7 +13607,7 @@
             "type": "array"
           },
           "commands": {
-            "description": "The commands it started, by their ids.",
+            "description": "The commands it started, by their ids, the oldest first.",
             "items": {
               "type": "string"
             },
@@ -13497,7 +13616,7 @@
           },
           "commands_failed": {
             "default": 0,
-            "description": "How many of them failed.",
+            "description": "How many of its commands did not work.",
             "minimum": 0.0,
             "title": "Commands Failed",
             "type": "integer"
@@ -13513,6 +13632,19 @@
             "title": "Id",
             "type": "integer"
           },
+          "not_begun": {
+            "default": 0,
+            "description": "How many of those never began; what came back says why.",
+            "minimum": 0.0,
+            "title": "Not Begun",
+            "type": "integer"
+          },
+          "said": {
+            "default": "",
+            "description": "What the Heinzel wrote before this call, where only a copy has it; with `turn` alone.",
+            "title": "Said",
+            "type": "string"
+          },
           "seconds": {
             "anyOf": [
               {
@@ -13523,14 +13655,15 @@
                 "type": "null"
               }
             ],
-            "description": "How long it took; none while it has no end.",
+            "description": "How long it took, with the commands and the sub-Heinzel it started; none while it has no end.",
             "title": "Seconds"
           },
           "status": {
-            "description": "How it ended; proposed waits for your yes, dropped was begun when the answer ended.",
+            "description": "How it ended, as its commands or its sub-Heinzel did; proposed waits for your yes, dropped was begun when the answer ended.",
             "enum": [
               "running",
               "completed",
+              "stopped",
               "proposed",
               "failed",
               "denied",
@@ -13548,6 +13681,27 @@
             "description": "Its name in the record, for the filter.",
             "title": "Tool",
             "type": "string"
+          },
+          "waited": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the answer waited for it; less when it went on beside the answer.",
+            "title": "Waited"
+          },
+          "went": {
+            "description": "How each of them stands.",
+            "items": {
+              "$ref": "#/components/schemas/DoneCommand"
+            },
+            "title": "Went",
+            "type": "array"
           }
         },
         "required": [
@@ -13563,11 +13717,23 @@
       "DoneCallOpened": {
         "description": "What went into a call, and what came back.",
         "properties": {
+          "back_kept": {
+            "default": true,
+            "description": "Whether hz has what came back: not when the answer broke off before that was kept.",
+            "title": "Back Kept",
+            "type": "boolean"
+          },
           "came_back": {
             "default": "",
-            "description": "What came back.",
+            "description": "What came back; of a sub-Heinzel what it found.",
             "title": "Came Back",
             "type": "string"
+          },
+          "coming": {
+            "default": false,
+            "description": "Whether it still comes: the call runs, or hz has not kept what came back yet.",
+            "title": "Coming",
+            "type": "boolean"
           },
           "copy_kept": {
             "description": "Whether hz has it: never of a job's run, nor from the moment an answer searched the web.",
@@ -13580,6 +13746,12 @@
             "title": "Copy Kept",
             "type": "string"
           },
+          "ended": {
+            "default": "",
+            "description": "Of a sub-Heinzel that did not work: how it ended, in one line.",
+            "title": "Ended",
+            "type": "string"
+          },
           "hidden": {
             "default": false,
             "description": "Whether hz has taken out what looks like a key.",
@@ -13590,6 +13762,23 @@
             "description": "Which call it is.",
             "title": "Id",
             "type": "integer"
+          },
+          "outside": {
+            "default": false,
+            "description": "Whether what came back may hold a stranger's words.",
+            "title": "Outside",
+            "type": "boolean"
+          },
+          "searched": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Searched"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The search it made, where hz keeps no copy: what it found is not among it."
           },
           "went_in": {
             "description": "What went into it.",
@@ -13664,6 +13853,72 @@
           }
         },
         "title": "DoneCalls",
+        "type": "object"
+      },
+      "DoneCommand": {
+        "description": "One command of a call, and how it stands.",
+        "properties": {
+          "by_you": {
+            "default": false,
+            "description": "Whether you stopped it, and not its Heinzel or hz.",
+            "title": "By You",
+            "type": "boolean"
+          },
+          "code": {
+            "default": 0,
+            "description": "The number it ended with; 0 says that it worked.",
+            "title": "Code",
+            "type": "integer"
+          },
+          "how": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ended",
+                  "time",
+                  "too-much",
+                  "full",
+                  "memory",
+                  "stopped",
+                  "restarted",
+                  "retired",
+                  "moved",
+                  "off",
+                  "offline"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What ended it; none while it is at work.",
+            "title": "How"
+          },
+          "id": {
+            "description": "Which one it is, as `done-work` takes it.",
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "description": "Whether it is at work, and else how it ended.",
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "stopped",
+              "ended-by-hz",
+              "cut-off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "title": "DoneCommand",
         "type": "object"
       },
       "DoneEarlier": {
@@ -14231,9 +14486,21 @@
             "title": "Line",
             "type": "string"
           },
+          "name": {
+            "default": "",
+            "description": "What it was for, in the Heinzel's words.",
+            "title": "Name",
+            "type": "string"
+          },
           "outside": {
             "description": "Whether it may hold a stranger's words.",
             "title": "Outside",
+            "type": "boolean"
+          },
+          "running": {
+            "default": false,
+            "description": "Whether it is still at work, so more may follow.",
+            "title": "Running",
             "type": "boolean"
           },
           "steps": {
@@ -36474,6 +36741,17 @@
             "description": "What it cost in US dollars, on a plan what it is worth at list prices; absent when unknown.",
             "title": "Cost Usd"
           },
+          "did": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnswerDid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the Heinzel said and did on the way to this answer, or, on a message whose answer broke off, until then; absent for others and for agents."
+          },
           "ending": {
             "anyOf": [
               {
@@ -40410,6 +40688,73 @@
           "why"
         ],
         "title": "Step",
+        "type": "object"
+      },
+      "StepCount": {
+        "description": "How many steps of one kind a group has.",
+        "properties": {
+          "count": {
+            "description": "How many.",
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StepKind",
+            "description": "What kind of step."
+          }
+        },
+        "required": [
+          "kind",
+          "count"
+        ],
+        "title": "StepCount",
+        "type": "object"
+      },
+      "StepKind": {
+        "enum": [
+          "command",
+          "search",
+          "page",
+          "file-read",
+          "file-written",
+          "helper",
+          "question",
+          "tool"
+        ],
+        "type": "string"
+      },
+      "StepNow": {
+        "description": "The step a running answer is at.",
+        "properties": {
+          "count": {
+            "default": 1,
+            "description": "How many sub-Heinzels it waits for; 1 for anything else.",
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StepKind",
+            "description": "What kind of step."
+          },
+          "title": {
+            "description": "What it does, in hz's words or its plugin's.",
+            "title": "Title",
+            "type": "string"
+          },
+          "where": {
+            "default": "",
+            "description": "The site that is read; empty for anything else.",
+            "title": "Where",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ],
+        "title": "StepNow",
         "type": "object"
       },
       "StoppedTurn": {
@@ -45354,6 +45699,17 @@
       "UserTurnState": {
         "description": "The recorded state of one owner-bound turn; unresolved may still be running.",
         "properties": {
+          "did": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnswerDid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a running turn has said and done so far, and the step it is at; absent else."
+          },
           "doing": {
             "default": "",
             "description": "What that step does, in the operation's own words.",
@@ -59036,6 +59392,30 @@
               "description": "Show this one instead: what went in and what came back.",
               "title": "Open",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Every call of this one answer instead, by the turn it names.",
+            "in": "query",
+            "name": "turn",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Every call of this one answer instead, by the turn it names.",
+              "title": "Turn",
+              "type": "string"
+            }
+          },
+          {
+            "description": "With `open`: all of it, up to a million letters.",
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "With `open`: all of it, up to a million letters.",
+              "title": "All",
+              "type": "boolean"
             }
           }
         ],

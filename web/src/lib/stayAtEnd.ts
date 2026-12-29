@@ -8,6 +8,10 @@
  *
  * Who reads further up while the list gets another width keeps the message they read at its upper edge.
  *
+ * Who opens a step of that answer reads there (`staysHere`): the list no longer goes along, until they go back to the end
+ * themselves, or send a message. Only a hand that moves the list does that: not a press on a button in it, not what the
+ * page then brings into view (`broughtIntoView`), and not a list that got shorter by itself.
+ *
  * What belongs to the newest message can load a moment after it: a button, a line under the answer. The list goes along
  * with that as well, from `shown` until the person touches it, for what grows then is what they opened themselves.
  *
@@ -21,6 +25,27 @@ const SLACK = 24;
 const ROOM = 12;
 /** What the person does in the list; after that, what grows in it is what they opened. A screen reader only clicks. */
 const TOUCHES = ["pointerdown", "keydown", "wheel", "touchmove", "click"] as const;
+/** What moves a list by hand, which a click does not. */
+const MOVES: ReadonlySet<string> = new Set(["pointerdown", "keydown", "wheel", "touchmove"]);
+const STAYS = "hz-stays-here";
+const BROUGHT = "hz-brought-into-view";
+
+/** The person has opened this part of a list, or folded it (`open` is false). */
+export function staysHere(part: HTMLElement | null, open: boolean): void {
+  part?.dispatchEvent(new CustomEvent<boolean>(STAYS, { bubbles: true, detail: open }));
+}
+
+/** The page has scrolled this list itself, to show something in it: that is not the person going back to its end. */
+export function broughtIntoView(list: HTMLElement): void {
+  list.dispatchEvent(new Event(BROUGHT));
+}
+
+/** A press on something in the list; on the list itself, or with the wheel, it takes hold of it. */
+function presses(event: Event, list: HTMLElement): boolean {
+  if (event.type === "pointerdown") return event.target !== list && (event as PointerEvent).button !== 1;
+  if (event.type !== "keydown" || !["Enter", " "].includes((event as KeyboardEvent).key)) return false;
+  return event.target instanceof Element && event.target.closest("button, a, summary, input") !== null;
+}
 
 /** Show the end. Where it is in view with a card below it, the card stays: only an end out of sight moves the list up. */
 export function showEnd(list: HTMLElement, end: HTMLElement): void {
@@ -36,6 +61,10 @@ export interface AtEnd {
   grown: () => void;
   /** Whether the person is at the end, and not reading further up. */
   follows: () => boolean;
+  /** Whether they opened something to read, and have not gone back to the end since. */
+  reads: () => boolean;
+  /** Says that they want the end now, as who sends a message does. */
+  release: () => void;
   stop: () => void;
 }
 
@@ -49,6 +78,9 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   let atEnd = false;
   let follows = false;
   let untouched = false;
+  let reads = false;
+  let moved = false; // by the person's own hand, since they opened what they read
+  const opened = new Set<Node>(); // what they opened since they last were at the end
   let hidden = list.clientHeight === 0;
   let seen = !hidden;
   const remember = (visible: number) => {
@@ -66,17 +98,17 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     follows = atEnd;
   };
   /** The row at the upper edge, and how far into it: its lines wrap anew once the list gets wider or narrower. */
-  let reads: { row: Element; into: number } | null = null;
+  let place: { row: Element; into: number } | null = null;
   const note = () => {
     const { top } = list.getBoundingClientRect();
     const row = [...list.children].find((one) => one.getBoundingClientRect().bottom > top + 1);
     const box = row?.getBoundingClientRect();
-    reads = row && box ? { row, into: (top - box.top) / Math.max(1, box.height) } : null;
+    place = row && box ? { row, into: (top - box.top) / Math.max(1, box.height) } : null;
   };
   const backToRead = () => {
-    if (!reads || !list.contains(reads.row)) return;
-    const box = reads.row.getBoundingClientRect();
-    list.scrollTop += box.top + reads.into * box.height - list.getBoundingClientRect().top;
+    if (!place || !list.contains(place.row)) return;
+    const box = place.row.getBoundingClientRect();
+    list.scrollTop += box.top + place.into * box.height - list.getBoundingClientRect().top;
   };
   const toEnd = () => {
     list.scrollTop += end.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + ROOM;
@@ -94,13 +126,21 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
       judged = visible;
       return;
     }
+    // What they opened was brought into view, or less in the list has moved it by itself.
+    if (reads && (!moved || list.scrollHeight < long)) {
+      remember(visible);
+      if (!atEnd) note();
+      return;
+    }
     // Less in the list moves its end up by itself; then nothing lies below what is shown.
     const up = list.scrollTop + visible < bottom && list.scrollTop + visible < list.scrollHeight - 1;
     remember(visible);
     follows = atEnd && !up;
     if (!atEnd) note();
+    if (follows) reads = false;
   };
   const loaded = () => {
+    if (reads) long = list.scrollHeight;
     if (!untouched || !follows || list.scrollHeight === long) return;
     // Less in the list moves it by itself, and the browser may tell of that only once the next row has made it longer
     // again: then it reads like the person's way up. So where it stands is noted at once.
@@ -155,8 +195,22 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     }
   };
   const rows = new MutationObserver(watch);
-  const touched = () => {
+  const touched = (event: Event) => {
     untouched = false;
+    if (presses(event, list)) moved = false;
+    else if (MOVES.has(event.type)) moved = true;
+  };
+  const brought = () => {
+    moved = false;
+  };
+  const stays = (event: Event) => {
+    if (!reads) opened.clear();
+    if ((event as CustomEvent<boolean>).detail) opened.add(event.target as Node);
+    else opened.delete(event.target as Node);
+    reads = [...opened].some((part) => list.contains(part)); // one of two is folded: they still read the other
+    moved = false;
+    if (reads) follows = false;
+    else shown(); // folded, the end may be in view again
   };
   shown();
   observer.observe(list);
@@ -164,10 +218,13 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   rows.observe(list, { childList: true });
   list.addEventListener("scroll", scrolled, { passive: true });
   for (const what of TOUCHES) list.addEventListener(what, touched, { passive: true });
+  list.addEventListener(STAYS, stays);
+  list.addEventListener(BROUGHT, brought);
   return {
     shown: () => {
       shown();
       untouched = true;
+      reads = false;
     },
     grown: () => {
       if (!follows || list.clientHeight === 0) return;
@@ -179,11 +236,17 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
       shown();
     },
     follows: () => follows,
+    reads: () => reads,
+    release: () => {
+      reads = false;
+    },
     stop: () => {
       observer.disconnect();
       rows.disconnect();
       for (const what of TOUCHES) list.removeEventListener(what, touched);
       list.removeEventListener("scroll", scrolled);
+      list.removeEventListener(STAYS, stays);
+      list.removeEventListener(BROUGHT, brought);
     },
   };
 }

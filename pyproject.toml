@@ -361,6 +361,7 @@ extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "do
 [tool.typos.type.german] # files that read or say a few German words: these words count as written right there, and nowhere else
 extend-glob = [
   "SettingsFound.test.tsx",
+  "Steps.test.tsx",
   "_answer_language.py",
   "_artifact_sentence.py",
   "_artifact_word.py",
@@ -416,9 +417,11 @@ extend-glob = [
   "heinzel_skill_learn_test.py",
   "heinzel_skill_tools_test.py",
   "heinzel_skill_words_test.py",
+  "heinzel_steps_test.py",
   "heinzel_tool_search_test.py",
   "heinzel_web_fetch_test.py",
   "heinzel_web_fetch_turns_test.py",
+  "i18nGerman.ts",
   "heinzel_world_test.py",
   "kit.test.ts",
   "local_mind_test.py",
@@ -475,6 +478,7 @@ unser = "unser"
 unter = "unter"
 vor = "vor"
 wege = "wege"
+worte = "worte"
 
 [tool.importlinter]
 root_packages = ["heinzel"]

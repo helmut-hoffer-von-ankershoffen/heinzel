@@ -1,16 +1,24 @@
-// While an answer is worked on, one line says what hz does now, which step that is and for how long; the steps behind
-// it fold under the line, and later under the answer. The words are each operation's own title, never the model's.
+// While an answer is worked on, one line under what it has done so far (`steps/`) says for how long, what goes on now and
+// how much runs beside it. It opens to what runs, each with Stop.
+
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, problem } from "@/api/client";
 import { keys } from "@/api/keys";
-import type { SchemaTurnStep, SchemaUserTurnState } from "@/api/schema";
+import type { SchemaAnswerDid, SchemaStepNow, SchemaTurnStep, SchemaUserTurnState } from "@/api/schema";
 import type { StreamEvent } from "@/api/stream";
 import { showInChat } from "@/chat/showInChat";
+import { useKeepsFocus } from "@/chat/steps/opened";
+import { type SoFar, useLanguage, useSoFar } from "@/chat/steps/read";
+import type { Say } from "@/chat/steps/talk";
+import { besideWords, nowWords } from "@/chat/steps/words";
 import { HeinzelAtWork, PICTURES, type Picture } from "@/components/HeinzelAtWork";
 import type { HeinzelLook } from "@/components/heinzel";
-import { type MessageKey, t } from "@/i18n";
+import { Button } from "@/components/ui/button";
+import { AtWork } from "@/crew/AtWork";
+import { useAtWork } from "@/crew/works";
+import { type MessageKey, t, tIn } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 /** What is known of a running answer: from its stream in the window that waits for it, else from the turn's state. */
@@ -24,16 +32,18 @@ export type Work = {
   began: number;
   /** The words of the answer are being written. */
   writing?: boolean;
+  /** When the stream said that a step is over; what was read of the answer before that may still name it. */
+  over?: number;
   /** A run of the Heinzel's own that ends before the answer begins, as a Stop names it; `began` is then the run's. */
   behind?: string;
   /** hz's own word for what goes on, a picture's name; none from an hz that doesn't say it. */
   kind?: string;
   /** The same of the last tool, which stays while the model thinks on. */
   tool?: string;
+  /** What it has said and done, and when that was read; missing where this window has its stream (`steps/read.ts`). */
+  did?: SchemaAnswerDid | null;
+  asked?: number;
 };
-
-/** How long the words and the picture of a step stay at least, once its tool has come back and the model thinks on. */
-const STAYS_MS = 700;
 
 const withKind = (work: Work, kind: string): Work => ({ ...work, kind, tool: kind === "think" ? work.tool : kind });
 
@@ -54,7 +64,8 @@ export function workAfter(work: Work, event: StreamEvent): Work | null {
     return { ...work, turn };
   }
   if (event.event !== "step" || typeof step !== "number" || typeof title !== "string") return null;
-  return { ...work, turn: typeof turn === "string" ? turn : work.turn, step, title, writing: false };
+  const its = typeof turn === "string" ? turn : work.turn;
+  return { ...work, turn: its, step, title, writing: false, ...(title ? {} : { over: Date.now() }) };
 }
 
 /** The work as the turn's state tells it, read at `readAt`. */
@@ -66,6 +77,8 @@ export const workOf = (state: SchemaUserTurnState, readAt: number): Work => ({
   kind: state.doing_kind,
   tool: state.doing_kind === "think" ? undefined : state.doing_kind,
   began: readAt - (state.seconds ?? 0) * 1000,
+  did: state.did ?? null,
+  asked: readAt,
   ...(state.waits_for ? { behind: state.waits_for } : {}),
 });
 
@@ -92,27 +105,42 @@ function useClock({ requestId: id, behind = "", began }: Work): string {
   return clock((now - first.current.began) / 1000);
 }
 
-/** Whether the model thinks between two steps; a step that is over at once is still seen for a moment. */
-function useThinks({ kind, step }: Work): boolean {
-  const between = kind === "think" && step > 0;
-  const began = useRef({ step, at: Date.now() });
-  if (began.current.step !== step) began.current = { step, at: Date.now() };
-  const [thinks, setThinks] = useState(between);
-  useEffect(() => {
-    if (!between) return setThinks(false);
-    const timer = window.setTimeout(() => setThinks(true), Math.max(0, began.current.at + STAYS_MS - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [between]);
-  return between && thinks;
+/** The step that goes on; null while the model thinks, and never one that has ended. */
+function stepNow(work: Work, { did, asked }: SoFar): SchemaStepNow | null {
+  if (!did?.now) return null;
+  // The stream says at once that a step is over, and what was read of it may be older. But of several at the same time
+  // the others go on, as the group above the line says too.
+  const several = (did.pieces ?? []).reduce((all, { running }) => all + (running ?? 0), 0) > 1;
+  return work.title || several || (work.over !== undefined && asked > work.over) ? did.now : null;
 }
 
-/** The picture of what happens now. One of a newer hz that this page doesn't know, or none: it works. */
-function pictureOf(work: Work, thinks: boolean, stopping: boolean): Picture {
+/** It is on its way to hz. */
+const isGoing = (work: Work) => work.turn === null && work.title !== "";
+
+/** What goes on, in hz's own words. */
+function doingNow(say: Say, work: Work, step: SchemaStepNow | null, named: string): string {
+  if (isGoing(work)) return work.title;
+  if (work.writing) return say("steps.writes");
+  return step ? nowWords(say, step, named) : say("steps.thinks");
+}
+
+const SHOWS: Record<Exclude<SchemaStepNow["kind"], "tool">, Picture> = {
+  command: "work",
+  search: "search",
+  page: "read",
+  "file-read": "read",
+  "file-written": "write",
+  helper: "helpers",
+  question: "wait",
+};
+
+/** The picture of what the words say. Of a tool hz tells which; one this page doesn't know, or none: it works. */
+function pictureOf(work: Work, step: SchemaStepNow | null, stopping: boolean): Picture {
   if (stopping || work.behind) return "wait";
+  if (isGoing(work)) return "goes";
   if (work.writing) return "write";
-  if (work.title === t("durable.status.sending")) return "goes";
-  if (thinks || !work.title) return "think";
-  return PICTURES.find((each) => each === work.tool) ?? "work";
+  if (!step) return "think";
+  return step.kind === "tool" ? (PICTURES.find((each) => each === work.tool) ?? "work") : SHOWS[step.kind];
 }
 
 const NO_LOOK: HeinzelLook = {};
@@ -124,6 +152,7 @@ export function WorkingLine({
   name,
   look = NO_LOOK,
   work,
+  newest = "",
   stopping,
   finishing = "",
 }: {
@@ -131,49 +160,90 @@ export function WorkingLine({
   name: string;
   look?: HeinzelLook;
   work: Work;
+  /** The newest message, as the line above the message box has it. */
+  newest?: string;
   stopping: boolean;
   /** What has begun to change something, and ends before the answer stops. */
   finishing?: string;
 }) {
   const time = useClock(work);
-  const thinks = useThinks(work);
+  const { running } = useAtWork(sessionId, newest, true);
+  const [open, setOpen] = useState(false);
+  const waited = running.find((each) => each.waited && each.kind === "command");
+  const beside = running.filter((each) => !each.waited).length;
+  const soFar = useSoFar(sessionId, work);
+  const step = stepNow(work, soFar);
+  const language = useLanguage(sessionId, soFar.did);
+  const say: Say = (key, values) => tIn(language, key, values);
   const doing = stopping
     ? finishing
       ? t("chat.stopping.first", { title: finishing })
       : t("chat.stopping")
     : work.behind
       ? t("chat.work.behind", { name })
-      : work.writing
-        ? t("chat.work.writing")
-        : (!thinks && work.title) || t("chat.work.thinking");
+      : doingNow(say, work, step, waited?.title ?? "");
+  const keeps = useKeepsFocus(`${sessionId}.now`);
+  const at = useRef<HTMLElement>(null);
+  const place = useCallback(
+    (element: HTMLElement | null) => {
+      at.current = element;
+      return keeps(element);
+    },
+    [keeps],
+  );
+  const whole = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) showInChat(whole.current); // it is the last line: what it opens to would lie below the edge
+  }, [open]);
   const line = (
-    // The words give way at a narrow width, unless they say what one waits for; the step and the time always stay.
+    // The words give way at a narrow width, unless they say what one waits for; the time and the count always stay.
     <span className="flex min-w-0 flex-1 items-baseline">
+      <span data-elapsed="" className="shrink-0 whitespace-pre tabular-nums">
+        {time} ·{" "}
+      </span>
       <span data-doing="" className={cn("min-w-0", !work.behind && "truncate")}>
         {doing}
       </span>
-      <span data-elapsed="" className="shrink-0 whitespace-pre tabular-nums">
-        {work.step > 0 && ` · ${t("chat.work.step", { step: String(work.step) })}`} · {time}
-      </span>
+      {beside > 0 && (
+        <span data-beside="" className="shrink-0 whitespace-pre">
+          {" "}
+          · {besideWords(say, beside)}
+        </span>
+      )}
     </span>
   );
+  const row = cn("flex min-h-11 w-full min-w-0 items-center gap-1 rounded text-left pointer-fine:min-h-9", BESIDE);
   return (
-    <div data-working-line="" className="relative min-w-0 text-sm text-muted-foreground">
+    <div ref={whole} data-working-line="" className="relative min-w-0 text-sm text-muted-foreground">
       {/* Placed by a box of its own: the figure's own styles place what it holds. */}
-      <span className="pointer-events-none absolute top-0 left-0">
-        <HeinzelAtWork key={work.requestId} look={look} does={pictureOf(work, thinks, stopping)} since={work.began} />
+      <span className="pointer-events-none absolute top-0 left-0 flex h-11 items-center pointer-fine:h-9">
+        <HeinzelAtWork key={work.requestId} look={look} does={pictureOf(work, step, stopping)} since={work.began} />
       </span>
       {/* Said once to a screen reader; the line itself changes every second and is read when it is looked for. */}
       <span role="status" className="sr-only">
         {t("chat.work.for", { name })}
       </span>
-      {work.turn && work.step > 0 ? (
-        <Fold summary={line} className={BESIDE}>
-          <StepList sessionId={sessionId} turnId={work.turn} step={work.step} />
-        </Fold>
+      {running.length > 0 || open ? (
+        <Button
+          ref={place}
+          type="button"
+          variant="ghost"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={cn(
+            row,
+            "h-auto justify-start px-0 font-normal hover:bg-transparent hover:text-foreground [&_svg]:size-3.5",
+          )}
+        >
+          {line}
+          <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-icon", open && "rotate-90")} />
+        </Button>
       ) : (
-        <div className={cn("flex min-h-9 items-center", BESIDE)}>{line}</div>
+        <div ref={place} tabIndex={-1} className={cn(row, "outline-none")}>
+          {line}
+        </div>
       )}
+      {open && <AtWork sessionId={sessionId} name={name} newest={newest} answering field={at} listed />}
     </div>
   );
 }

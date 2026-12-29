@@ -381,6 +381,8 @@ async def _on_its_ai(caller: Caller, asked: Asked, rights: DataRights | None, he
     state, words = "done", "Done."
     if stopwork.ending == "stopped":
         state, words = "stopped", "Stopped."
+    elif ended.ending == "provider":  # its answer says why
+        state, words = "failed", "Its AI gave no answer."
     elif ended.ending is not None:
         state, words = "ended-by-hz", "It used up its time or its steps."
     return Done(state, words, text, outside, private, meter.cost_usd, meter.billing or "", meter.used)

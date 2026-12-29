@@ -58,6 +58,7 @@ export function SessionField({ chat }: { chat: DurableChat }) {
     things,
     updateComposer,
     waitingLine,
+    working,
     wrongAi,
   } = chat;
   const lives = useThere(sessionId);
@@ -66,13 +67,16 @@ export function SessionField({ chat }: { chat: DurableChat }) {
     <div data-chat-foot="" className="flex max-h-[60%] shrink-0 flex-col border-t border-border">
       <ThereFoot sessionId={sessionId} name={heinzelName} />
       <TodoLine sessionId={sessionId} name={heinzelName} newest={newestKey} answering={!!answering} />
-      <AtWork
-        sessionId={sessionId}
-        name={heinzelName}
-        newest={newestKey}
-        answering={!!answering}
-        field={composerInput}
-      />
+      {!working && (
+        // While an answer is worked on its own line tells of it, and opens to the same list.
+        <AtWork
+          sessionId={sessionId}
+          name={heinzelName}
+          newest={newestKey}
+          answering={!!answering}
+          field={composerInput}
+        />
+      )}
       {foreignHead && !headShown && headWaits && (
         // Its bubble is on another page of the conversation, so it is named here, where the person would write on.
         <section aria-label={t("oneChat.earlier")} className="min-h-0 shrink-[999] overflow-y-auto text-sm">

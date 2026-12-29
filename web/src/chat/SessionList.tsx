@@ -29,6 +29,7 @@ import { inputComparison } from "@/chat/readComparisons";
 import { TurnSearched } from "@/chat/SearchQuestion";
 import { useSettledRows } from "@/chat/settledRows";
 import { CONVERSATION } from "@/chat/showInChat";
+import { StepsOf, StepsSoFar } from "@/chat/steps/Steps";
 import { ToolEvents } from "@/chat/ToolEvents";
 import { nothingBeforeStop, TurnEnding } from "@/chat/TurnEnding";
 import { standsIn } from "@/chat/there/readThere";
@@ -380,6 +381,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                   {speakerLabel(speaker, heinzelName, message.role)}
                 </p>
                 <SentThings sessionId={sessionId} things={thingsOf(message)} />
+                {message.role !== "user" && <StepsOf sessionId={sessionId} message={message} />}
                 {!nothingBeforeStop(message) && (message.text || !thingsOf(message).length) && (
                   <MessageText
                     sessionId={sessionId}
@@ -414,6 +416,9 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                   )}
               </div>
             );
+            // The person's own words whose answer broke off: what was said and done by then stands between them and why.
+            const broke =
+              message.role === "user" && Boolean(message.did?.pieces?.length) && working?.requestId !== message.id;
             // How a message without an answer stands; under one's own it is between the bubble and its row.
             const state = joined ? (
               <>
@@ -468,7 +473,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                 zone={zone}
                 open={Boolean(asks || said)}
                 above={above}
-                under={state}
+                under={broke ? null : state}
                 foot={(shown) => (
                   <OwnRow
                     at={message.at}
@@ -534,7 +539,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                       {said}
                     </p>
                   )}
-                  {!own && state}
+                  {!own && !broke && state}
                   {message.role === "assistant" && !nothingBeforeStop(message) && (
                     <AnswerFoot
                       sessionId={sessionId}
@@ -586,10 +591,26 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             );
             const dated = Boolean(message.at) && dayStartAt.has(index);
             const drawn =
-              message.at && dated ? (
+              (message.at && dated) || broke ? (
                 <Fragment key={`${message.seq}-${message.id}`}>
-                  <DayHeading at={message.at} zone={zone} />
+                  {message.at && dated && <DayHeading at={message.at} zone={zone} />}
                   {row}
+                  {broke && (
+                    <>
+                      <div data-broke-off="" className="flex min-w-0 gap-2 text-sm">
+                        <FacePress name={heinzelName} onPress={customize} className={FACE_BESIDE}>
+                          <HeinzelAvatar view="bust" {...look} className={cn("size-6 overflow-hidden", FACE_RING)} />
+                        </FacePress>
+                        <div className="min-w-0 flex-1">
+                          <p className="sr-only">{heinzelName}</p>
+                          <StepsOf sessionId={sessionId} message={message} />
+                        </div>
+                      </div>
+                      <div className="flex min-w-0 text-sm">
+                        <div className={cn("min-w-0 space-y-1", own ? OWN_COLUMN : "flex-1")}>{state}</div>
+                      </div>
+                    </>
+                  )}
                 </Fragment>
               ) : (
                 row
@@ -598,6 +619,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
               message.seq < lastReply &&
               (own || speaker === "heinzel") &&
               !record &&
+              !broke &&
               !found &&
               !joined &&
               !isHead &&
@@ -691,14 +713,21 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
               (text !== null || working) && (
                 // Shown until the journal's final message is read back, so the reply never blinks out. Not a live region: a screen reader hears the final message once, not every word.
                 // Its first line stands where it stays: below the place that the time has once it is whole.
-                <div className={cn("flex min-w-0 gap-2 text-sm", TIME_ROOM)}>
-                  {/* Beside its words as beside any answer; before there are words, it is seen at work in its line alone. */}
-                  {text !== null && !replied(query.data?.messages, live?.turn ?? null) && (
-                    <FacePress name={heinzelName} onPress={customize} className={FACE_BESIDE}>
-                      <HeinzelAvatar view="bust" {...look} className={cn("size-6 overflow-hidden", FACE_RING)} />
-                    </FacePress>
-                  )}
+                <div className={cn("group/live flex min-w-0 gap-2 text-sm", TIME_ROOM)}>
+                  {/* Beside its words and steps as beside any answer; before there are any, it is seen at work in its line alone. */}
+                  <FacePress
+                    name={heinzelName}
+                    onPress={customize}
+                    className={cn(
+                      FACE_BESIDE,
+                      (text === null || replied(query.data?.messages, live?.turn ?? null)) &&
+                        "hidden group-has-[[data-did]]/live:flex",
+                    )}
+                  >
+                    <HeinzelAvatar view="bust" {...look} className={cn("size-6 overflow-hidden", FACE_RING)} />
+                  </FacePress>
                   <div className="min-w-0 flex-1">
+                    {working && <StepsSoFar sessionId={sessionId} work={working} text={text} onGrown={grew} />}
                     {text !== null && !replied(query.data?.messages, live?.turn ?? null) && (
                       <div
                         data-message-speaker="heinzel"
@@ -716,6 +745,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                         name={heinzelName}
                         look={look}
                         work={working}
+                        newest={newestKey}
                         stopping={stopping}
                         finishing={finishing}
                       />

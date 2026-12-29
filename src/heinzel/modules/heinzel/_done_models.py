@@ -8,11 +8,14 @@ from typing import Annotated, Final, Literal
 
 from pydantic import Field
 
-from heinzel.modules.heinzel._command_models import State
+from heinzel.modules.heinzel._command_models import How, State
+from heinzel.modules.heinzel._search_models import Searched
 from heinzel.spec._model import BaseModel
 
 LONGEST: Final = 60_000
 """The most letters of one text that is opened."""
+ALL: Final = 1_000_000
+"""The same when its person asks for all of it."""
 Before = Annotated[str, Field(max_length=200, description="Go on behind this place, as `before` of the last answer.")]
 Words = Annotated[str, Field(max_length=200, description="Only what holds these words.")]
 
@@ -130,6 +133,8 @@ class DoneWorkOpened(BaseModel):
     """One of them, with what it said."""
 
     id: str = Field(description="Which one it is.")
+    name: str = Field(default="", description="What it was for, in the Heinzel's words.")
+    running: bool = Field(default=False, description="Whether it is still at work, so more may follow.")
     line: str = Field(default="", description="The command itself, or the whole task of a sub-Heinzel.")
     folder: str = Field(default="", description="Where a command began.")
     text: str = Field(description="What it printed or answered.")
@@ -155,20 +160,47 @@ class DoneWorks(BaseModel):
 # Calls ----------------------------------------------------------------------------------------------------------------
 
 
+class DoneCommand(BaseModel):
+    """One command of a call, and how it stands."""
+
+    id: str = Field(description="Which one it is, as `done-work` takes it.")
+    state: State = Field(description="Whether it is at work, and else how it ended.")
+    how: How | None = Field(default=None, description="What ended it; none while it is at work.")
+    code: int = Field(default=0, description="The number it ended with; 0 says that it worked.")
+    by_you: bool = Field(default=False, description="Whether you stopped it, and not its Heinzel or hz.")
+
+
 class DoneCall(BaseModel):
     """One call of a tool."""
 
     id: int = Field(description="What `open` takes.")
     at: datetime = Field(description="When.")
-    seconds: float | None = Field(default=None, ge=0, description="How long it took; none while it has no end.")
+    seconds: float | None = Field(
+        default=None,
+        ge=0,
+        description="How long it took, with the commands and the sub-Heinzel it started; none while it has no end.",
+    )
+    waited: float | None = Field(
+        default=None, ge=0, description="How long the answer waited for it; less when it went on beside the answer."
+    )
     tool: str = Field(description="Its name in the record, for the filter.")
     title: str = Field(description="What it does, in plain words.")
-    about: str = Field(default="", description="On what, in a few words.")
-    status: Literal["running", "completed", "proposed", "failed", "denied", "dropped"] = Field(
-        description="How it ended; proposed waits for your yes, dropped was begun when the answer ended."
+    said: str = Field(
+        default="",
+        description="What the Heinzel wrote before this call, where only a copy has it; with `turn` alone.",
     )
-    commands: list[str] = Field(default_factory=list[str], description="The commands it started, by their ids.")
-    commands_failed: int = Field(default=0, ge=0, description="How many of them failed.")
+    about: str = Field(default="", description="On what, in a few words.")
+    status: Literal["running", "completed", "stopped", "proposed", "failed", "denied", "dropped"] = Field(
+        description="How it ended, as its commands or its sub-Heinzel did; proposed waits for your yes, dropped was "
+        "begun when the answer ended."
+    )
+    by_you: bool = Field(default=False, description="Of one that was stopped: whether you did it.")
+    commands: list[str] = Field(
+        default_factory=list[str], description="The commands it started, by their ids, the oldest first."
+    )
+    went: list[DoneCommand] = Field(default_factory=list[DoneCommand], description="How each of them stands.")
+    commands_failed: int = Field(default=0, ge=0, description="How many of its commands did not work.")
+    not_begun: int = Field(default=0, ge=0, description="How many of those never began; what came back says why.")
     helper: str = Field(default="", description="The sub-Heinzel it started, by its id.")
     calls: "list[DoneCall]" = Field(  # pyright: ignore[reportUnknownVariableType]
         default_factory=list, description="What that one did."
@@ -180,6 +212,9 @@ class DoneAnswer(BaseModel):
 
     why: DoneFor = Field(description="What the answer was for.")
     calls: list[DoneCall] = Field(description="The calls, in their order.")
+    began: datetime | None = Field(
+        default=None, description="When the Heinzel began to work on it; told only for one answer."
+    )
 
 
 class DoneField(BaseModel):
@@ -197,9 +232,20 @@ class DoneCallOpened(BaseModel):
         description="Whether hz has it: never of a job's run, nor from the moment an answer searched the web."
     )
     went_in: list[DoneField] = Field(default_factory=list[DoneField], description="What went into it.")
-    came_back: str = Field(default="", description="What came back.")
+    came_back: str = Field(default="", description="What came back; of a sub-Heinzel what it found.")
+    back_kept: bool = Field(
+        default=True, description="Whether hz has what came back: not when the answer broke off before that was kept."
+    )
+    ended: str = Field(default="", description="Of a sub-Heinzel that did not work: how it ended, in one line.")
     whole: bool = Field(default=True, description="Whether that is all of it.")
     hidden: bool = Field(default=False, description="Whether hz has taken out what looks like a key.")
+    outside: bool = Field(default=False, description="Whether what came back may hold a stranger's words.")
+    coming: bool = Field(
+        default=False, description="Whether it still comes: the call runs, or hz has not kept what came back yet."
+    )
+    searched: Searched | None = Field(
+        default=None, description="The search it made, where hz keeps no copy: what it found is not among it."
+    )
 
 
 class DoneTool(BaseModel):
@@ -223,6 +269,7 @@ class DoneCalls(BaseModel):
 
 
 __all__ = [
+    "ALL",
     "LONGEST",
     "Before",
     "DoneAnswer",
@@ -230,6 +277,7 @@ __all__ = [
     "DoneCall",
     "DoneCallOpened",
     "DoneCalls",
+    "DoneCommand",
     "DoneField",
     "DoneFile",
     "DoneFileOpened",

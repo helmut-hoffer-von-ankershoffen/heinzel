@@ -24,7 +24,7 @@ afterEach(() => {
 /**
  * A chat 400 high whose messages end at 1000 and whose cards stand below them, `size.cards` high, 12 apart.
  */
-function chat(scrollTop: number, follows?: () => boolean, told?: (below: Below) => void) {
+function chat(scrollTop: number, follows?: () => boolean, told?: (below: Below) => void, reads?: () => boolean) {
   const panel = document.createElement("div");
   const [list, end, card, composer] = [1, 2, 3, 4].map(() => document.createElement("div")) as HTMLElement[];
   if (!list || !end || !card || !composer) throw new Error("no elements");
@@ -63,7 +63,7 @@ function chat(scrollTop: number, follows?: () => boolean, told?: (below: Below) 
     size.cards.splice([...card.children].indexOf(one), 1);
     one.remove();
   };
-  return { list, composer, size, draw, answer, view: cardInView(list, end, card, follows, told) };
+  return { list, composer, size, draw, answer, view: cardInView(list, end, card, follows, told, reads) };
 }
 /** The card and the room under it end at the lower edge. */
 const shown = (card: number) => 1000 + card + 12 - 400;
@@ -263,4 +263,30 @@ it.each([
   list.scrollTop = 1400 + 12 - 260; // the chat went to its newest message
   resized();
   expect(card.getBoundingClientRect().bottom).toBe(260 - 12);
+});
+
+it("leaves what the person opened where it is, says that a card waits below, and shows it once they are done", () => {
+  let reads = true;
+  let said: Below | undefined;
+  const { list, size, draw, view } = chat(
+    600,
+    () => false,
+    (below) => {
+      said = below;
+    },
+    () => reads,
+  );
+  draw(200);
+  view.arrived();
+  resized();
+  expect(list.scrollTop).toBe(600);
+  expect(said).toEqual({ count: 1, more: false });
+  reads = false;
+  view.offer();
+  expect(list.scrollTop).toBe(shown(200));
+  // The card is before them, and they open a step above it: the step stays, not the card.
+  reads = true;
+  size.end += 150;
+  resized();
+  expect(list.scrollTop).toBe(shown(200));
 });

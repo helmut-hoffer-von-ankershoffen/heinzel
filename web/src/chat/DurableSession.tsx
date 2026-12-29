@@ -405,7 +405,9 @@ function useDurableChat({
     listEnd.current?.grown();
   };
   useEffect(() => {
-    if (sending) readAlong.current = false;
+    if (!sending) return;
+    readAlong.current = false;
+    listEnd.current?.release();
   }, [sending]);
   const { atEnd } = pages;
   const readsEnd = useRef(atEnd);
@@ -416,7 +418,8 @@ function useDurableChat({
   useEffect(() => {
     // Who read down to the newest message from an older place is there already: only something new moves them.
     if ((newestKey || sending) && readsEnd.current) {
-      // Who went up while the answer grew stays there when its final message takes its place.
+      // Who went up while the answer grew, or opened a step of it, stays there when its final message takes its place.
+      if (listEnd.current?.reads()) return;
       if (readAlong.current && listEnd.current?.follows() === false) return;
       revealNewest(list.current, newest.current);
       listEnd.current?.shown();
@@ -424,6 +427,7 @@ function useDurableChat({
   }, [newestKey, sending, endAsked]);
   const toNewest = () => {
     pages.toEnd();
+    listEnd.current?.release();
     setEndAsked((count) => count + 1);
   };
   const { cards, below } = useCardInView(sessionId, list, newest, newestKey, listEnd);
@@ -566,7 +570,6 @@ function useDurableChat({
   const draft = handedOver ? "" : besideMessage(composer);
   // They count from the beginning of the kept text; an older version kept a message on its way in front of it.
   const signs = (draft === composer.text && composer.signs) || NO_SIGNS;
-  const fieldDisabled = composerDisabled && !sending && (busy || !pending || !draft);
   const headShown = !!foreignHead && pages.messages.some((message) => message.id === foreignHead.id);
   const approvalQuery = useQuery({
     queryKey: scopedChatKey(approvalChatId ?? ""),
@@ -988,6 +991,7 @@ function useDurableChat({
     if (joinsIn)
       return void meanwhile.say(draft, (sending && onItsWay.current?.taken.promise) || Promise.resolve(null));
     if (stopping) return setHeld(draft.trim() !== "" || things.any); // it goes out by itself as soon as the stopped answer has its end
+    if (runsThere) return; // with something beside them the words stay in the field, as in the window that asked
     if (meanwhile.held.length && !composerDisabled && (draft.trim() || things.any)) {
       // What waits since a Stop goes first, and the words written now are read along with it.
       meanwhile.release();
@@ -1119,13 +1123,25 @@ function useDurableChat({
         : null;
   // What is known of the running answer. On an older page the message says so itself.
   const told = ownWaits === "answering" ? turnState : headWaits === "answering" ? headState : null;
+  // hz says that it runs: words written now go to it from every window, also after a reload.
+  const runsThere = !sending && told?.data?.running === true && !ownRun && !agentPending && !recoveryBlocked;
+  const fieldDisabled = composerDisabled && !sending && !runsThere && (busy || !pending || !draft);
+  const seen = told?.data ? workOf(told.data, told.dataUpdatedAt) : null;
+  // hz says that it has ended, and the answer is still being read: what stands there stays until the answer takes its place.
+  const lastSeen = useRef<Work | null>(null);
+  if (seen) lastSeen.current = seen;
+  const id = lastSeen.current?.requestId;
+  const ends =
+    !!id &&
+    queued?.id === id &&
+    !query.isError &&
+    ((id === pending?.request_id && turnState.data?.status === "completed") ||
+      (id === foreignHead?.id && (!headState.data || headState.data.status === "completed")));
   const work = sending
     ? live
     : handedOver
       ? { requestId: "", turn: null, step: 0, title: t("durable.status.sending"), began: Date.parse(handedOver.at) }
-      : told?.data
-        ? workOf(told.data, told.dataUpdatedAt)
-        : null;
+      : (seen ?? (ends ? lastSeen.current : null));
   // While a run of the Heinzel's own comes first, Stop means that run, and stands there only when it takes long.
   const runFirst = work?.behind ?? (ownRun && !busy && !handedOver && work ? foreignHead?.id : undefined);
   const long = useLong(runFirst, work?.began ?? 0);

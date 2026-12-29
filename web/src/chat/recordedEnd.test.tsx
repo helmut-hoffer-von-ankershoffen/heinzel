@@ -50,7 +50,7 @@ it("takes the Working line away and frees the field once the record has the answ
   await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());
   await user.type(panel.getByLabelText("Message Helmi"), "Sort my week");
   await user.click(panel.getByRole("button", { name: "Send" }));
-  await panel.findByText("Writing the answer");
+  await panel.findByText("writes the answer");
 
   const asked = messages[0] as { status: string };
   asked.status = "completed";

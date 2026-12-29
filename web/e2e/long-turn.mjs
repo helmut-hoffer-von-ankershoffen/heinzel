@@ -56,10 +56,10 @@ const watch = (page) =>
       const line = document.querySelector("[data-working-line]");
       if (line) {
         const [doing, elapsed] = [line.querySelector("[data-doing]"), line.querySelector("[data-elapsed]")];
-        const row = (line.querySelector("summary") ?? doing.parentElement.parentElement).getBoundingClientRect();
+        const row = doing.parentElement.parentElement.getBoundingClientRect();
         if (!seen.heights.includes(Math.round(row.height))) seen.heights.push(Math.round(row.height));
         const time = elapsed.getBoundingClientRect();
-        const text = `${doing.textContent}${elapsed.textContent}`;
+        const text = `${elapsed.textContent}${doing.textContent}`;
         if (time.width === 0 || time.right > row.right + 0.5 || time.right > innerWidth) seen.hidden.push(text);
         if (doing.scrollWidth > doing.clientWidth) seen.cut = true;
         if (document.querySelector('[data-message-state="sending"], [data-message-state="answering"]'))
@@ -170,10 +170,10 @@ async function journey(page, width) {
   assert.equal(seen.offered, false, "no check-in is offered while it works");
   assert.equal(seen.cut, true, "a long title gives way, not the time");
   assert.ok(
-    seen.texts.some((text) => /^Read a letter · step \d+ · \d+:\d\d$/.test(text)),
+    seen.texts.some((text) => /^\d+:\d\d · thinks …$/.test(text)),
     seen.texts.join("\n"),
   );
-  // One quiet line stands below the answer: its steps are behind it. The rest is in the chat's side panel.
+  // One quiet line stands below the answer. The rest is in the chat's side panel.
   const last = chat.getByText("About this answer", { exact: true }).last();
   await last.waitFor();
   const end = chat.locator("[data-newest]");
@@ -195,22 +195,19 @@ async function journey(page, width) {
   await picture("check-in");
   await checkIn.getByRole("button", { name: "Close the check-in" }).click();
   await checkIn.waitFor({ state: "detached" });
-  // The steps stay with the answer, in plain words.
+  // The steps stay in the answer as one line, which opens where it stands.
   const taken = chat.getByText("About this answer", { exact: true }).last();
   await taken.click();
   await chat.getByText("30 steps", { exact: true }).last().waitFor();
-  const steps = chat.getByRole("region", { name: "Steps of this answer" }).getByRole("listitem");
+  await taken.click();
+  const group = chat.getByRole("button", { name: "30 tools used", exact: true }).last();
+  await group.click();
+  const steps = chat.locator('[data-steps="open"]').getByRole("listitem");
   await steps.nth(29).waitFor();
   assert.equal(await steps.count(), 30);
-  await page.waitForFunction(() => {
-    const [list, box] = [
-      document.querySelector('[aria-label="Steps of this answer"]'),
-      document.querySelector('[aria-label="Chat"] form'),
-    ];
-    return list.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 1;
-  });
+  assert.match(await steps.first().textContent(), /^Read a letter.*Worked · \d\d:\d\d/);
   await picture("steps");
-  await taken.click();
+  await group.click();
 
   // A Stop keeps the words that were written, and the next message is answered at once.
   const stops = chat.locator('[data-turn-ending="stopped"]');
@@ -243,8 +240,7 @@ async function closedPage(page) {
   await heinzelComposer(page).fill("Read my letters again while I am away.");
   await chat(page).getByRole("button", { name: "Send", exact: true }).click();
   await chat(page)
-    .locator("[data-elapsed]")
-    .getByText("step 5") // where the scripted turn waits
+    .getByRole("button", { name: /^5 tools used, 1 step still running$|^5 tools used$/ }) // where the scripted turn waits
     .waitFor({ timeout: scaled(20_000) + step * 10 });
   const context = page.context();
   const session = new URL(page.url());
@@ -252,8 +248,10 @@ async function closedPage(page) {
   const second = await context.newPage();
   await second.goto(session.href);
   const elapsed = chat(second).locator("[data-elapsed]");
-  await elapsed.getByText("step 5").waitFor({ timeout: scaled(20_000) });
-  assert.match(await elapsed.textContent(), /^ · step \d+ · \d+:\d\d$/);
+  await chat(second)
+    .getByRole("button", { name: /^5 tools used/ })
+    .waitFor({ timeout: scaled(20_000) });
+  assert.match(await elapsed.textContent(), /^\d+:\d\d · $/);
   assert.equal(await chat(second).getByRole("button", { name: "Stop", exact: true }).count(), 1);
   if (pictures) await second.screenshot({ path: `${pictures}/reopened-${engine}-1440.png` });
   await second.close();

@@ -221,6 +221,14 @@ class Settings(ModuleSettings):
         "recording is kept or goes to a company. Off, there is no microphone. Needs a Mac with macOS 26.",
         json_schema_extra={"x-live": True},
     )
+    heinzel_steps: bool = Field(
+        default=True,
+        title="Steps while a Heinzel works",
+        description="An answer shows what the Heinzel says and does on the way: the searches, pages, commands and "
+        "files, each to open for what went in and what came back. Off, a chat shows one line of what it does now, and "
+        "the Heinzel is not asked to say what it is about to do.",
+        json_schema_extra={"x-live": True},
+    )
     heinzel_things: bool = Field(
         default=True,
         title="Files and photos in a chat",

@@ -70,6 +70,7 @@ from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._crew import Crew
+from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._dream_ask import Asking
 from heinzel.modules.heinzel._skill_shared import SharedSkills
 from heinzel.modules.org import _attention_effects, _reminder_maintenance
@@ -359,6 +360,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         _skill_wish._may_ask,  # what only may ask for a skill is a card, never one that counts at once
         _local_model.ready,  # why a helper can't have it; asked there, it says so again
         suggest.ready,  # whether the entry is shown: `suggest.send` asks the feature and the tracker itself
+        Calls._may_come,  # whether a step still waits for its copy; what stands in it is asked in `_may_be_foreign`
     ),
     "a lock or a state this process holds itself": (
         _scheduler.Scheduler.admit_again,

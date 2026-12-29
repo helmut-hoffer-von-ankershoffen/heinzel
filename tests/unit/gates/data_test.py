@@ -13,6 +13,7 @@ from heinzel.modules.heinzel._data_hour import HOUR, Around
 from heinzel.modules.heinzel._data_journal import ANSWERED, READ, TAKEN_BACK
 from heinzel.modules.heinzel._data_journal import STRANGER as HEARD
 from heinzel.modules.heinzel._data_rights import TurnDataRights
+from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._job_records import SAVED, STARTED
 from heinzel.modules.heinzel._own_deeds import Clean
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
@@ -138,6 +139,14 @@ def ask_note(evidence, _world):
     chain = SimpleNamespace(own_word=evidence["own_word"], outside=evidence["outside"])
     news = [SimpleNamespace(kind=evidence["kind"], chain=chain, topics=evidence["topics"])]
     return _told_note.why_not(news if evidence["there"] else [])
+
+
+def ask_foreign(evidence, _world):
+    """Whether the person is told that a stranger's words may be in what a call of a sub-Heinzel brought back."""
+    its = SimpleNamespace(state=evidence.get("state")) if evidence["known"] else None
+    calls = SimpleNamespace(_helpers={"h-1": its} if its else {})
+    kept = SimpleNamespace(outside=evidence.get("outside"))
+    return Calls._may_be_foreign(calls, SimpleNamespace(helper="h-1"), kept)
 
 
 def ask_deed(evidence, _world):
@@ -303,6 +312,22 @@ GATES = [
             "nothing woke it": (("there",), False),
         },
         refused=bool,
+    ),
+    Gate(
+        function=Calls._may_be_foreign,
+        ask=ask_foreign,
+        good=lambda: Case(outside=False, state="failed", known=True),
+        parts=[("outside",)],
+        also={"a stranger's words are in it": (("outside",), True)},
+        refused=lambda may: may is True,
+    ),
+    Gate(
+        function=Calls._may_be_foreign,
+        ask=ask_foreign,
+        good=lambda: Case(outside=None, state="done", known=True),
+        parts=[("state",)],
+        also={"nobody knows the sub-Heinzel": (("known",), False)},
+        refused=lambda may: may is True,
     ),
     Gate(
         function=Clean.__call__,

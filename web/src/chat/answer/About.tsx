@@ -58,8 +58,8 @@ const whole = (seconds: number) => (seconds < 1 ? t("about.long.short") : clock(
 const shortly = (seconds: number) => (seconds < 60 ? `${seconds.toFixed(seconds < 10 ? 1 : 0)} s` : clock(seconds));
 
 function Rows({ sessionId, message, record }: Readonly<Props>) {
-  const { turn_id: turn, steps, seconds, first_word_seconds: first, used, hz_version: version, at } = message;
-  /** What its AI had before it is read only where the Heinzel lives (ADR 0243). */
+  const { turn_id: turn, did, steps, seconds, first_word_seconds: first, used, hz_version: version, at } = message;
+  /** What its AI had before it, and what went into its steps, is read only where the Heinzel lives (ADR 0243). */
   const elsewhere = useThere(sessionId) !== undefined;
   return (
     <dl className="@container flex flex-col gap-2">
@@ -84,9 +84,14 @@ function Rows({ sessionId, message, record }: Readonly<Props>) {
         {turn && steps ? (
           <>
             <p>{t(steps === 1 ? "chat.steps.one" : "chat.steps.many", { count: steps })}</p>
-            <StepList sessionId={sessionId} turnId={turn}>
-              {record}
-            </StepList>
+            {/* What it did stands above its words, step by step; here only where it does not (ADR 0252). */}
+            {did?.pieces?.length && !elsewhere ? (
+              record
+            ) : (
+              <StepList sessionId={sessionId} turnId={turn}>
+                {record}
+              </StepList>
+            )}
           </>
         ) : (
           <>

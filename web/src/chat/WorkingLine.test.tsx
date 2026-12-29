@@ -1,9 +1,10 @@
-// One line says what a running answer does, which step that is and for how long; the steps fold under it, and later
-// under the answer. Never two states at once: "Sending…" ends when hz has the message.
+// One line says for how long a Heinzel works on an answer, what goes on now and how much runs beside it; what it said and
+// did stands above, and stays with the answer. Never two states at once: "Sending…" ends when hz has the message.
 
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Providers, queryClient } from "@/app/providers";
 import { base } from "@/test/chat";
 import { dataRights } from "@/test/dataRights";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -13,12 +14,11 @@ import { clock, type Work, WorkingLine, workAfter } from "./WorkingLine";
 const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const turn = `interactive-${"a".repeat(64)}`;
 const at = "2026-11-14T09:00:00Z";
-const step = (number: number, status = "completed", title = "Read a letter") => ({
-  step: number,
-  title,
-  status,
-  at,
-  seconds: status === "running" ? null : 6,
+const reads = { kind: "tool", title: "Read a letter", where: "" };
+const did = (count: number, now: object | null = null) => ({
+  language: "English",
+  pieces: [{ said: "", steps: [{ kind: "tool", count }], failed: 0, running: now ? 1 : 0, first: 4, last: 4 + count }],
+  now,
 });
 
 afterEach(() => {
@@ -32,11 +32,7 @@ const chat = async () => within(await screen.findByRole("complementary", { name:
 const line = () => document.querySelector("[data-working-line]") as HTMLElement | null;
 
 /** A conversation whose newest message is being answered: by this window's stream, or by somebody else. */
-function server({
-  elsewhere = false,
-  sentAt = at,
-  steps = () => ({ session_id: helmi, turn_id: turn, items: [step(1), step(2, "proposed")] }) as unknown,
-} = {}) {
+function server({ elsewhere = false, sentAt = at } = {}) {
   const question = { id: "cli-1", seq: 1, role: "user", origin: "cli", text: "Read my letters", at: sentAt };
   const reply = {
     id: "r",
@@ -47,6 +43,7 @@ function server({
     turn_id: turn,
     steps: 2,
     seconds: 100,
+    did: did(2),
   };
   const state = {
     status: "unresolved",
@@ -55,6 +52,7 @@ function server({
     seconds: 100 as number | null,
     step: 12,
     doing: "Read a letter",
+    did: did(12, reads) as object | null,
   };
   let messages: Record<string, unknown>[] = elsewhere ? [question] : [];
   let push: ((event: string, data: unknown) => void) | null = null;
@@ -107,7 +105,7 @@ function server({
       request_id: new URL(request.url).searchParams.get("request_id"),
       ...state,
     }),
-    "/api/heinzel/chat-turn-steps": () => steps(),
+    "/api/heinzel/commands": { able: true, running: [], ended: [] },
   });
   return {
     calls,
@@ -116,16 +114,26 @@ function server({
       await waitFor(() => expect(push).not.toBeNull());
       await act(async () => push?.(event, data));
     },
+    state,
     finish: () => {
-      Object.assign(state, { status: "completed", running: false, turn_id: null, seconds: null, step: 0, doing: "" });
+      Object.assign(state, {
+        did: null,
+        status: "completed",
+        running: false,
+        turn_id: null,
+        seconds: null,
+        step: 0,
+        doing: "",
+      });
       messages = [question, reply];
     },
   };
 }
 
 describe("the line of what it does", () => {
-  it("follows the answer from Sending to the last word, one state at a time, and folds its steps", async () => {
-    const { accept, tell } = server();
+  it("follows the answer from Sending to the last word, one state at a time, and leaves its steps there", async () => {
+    const { accept, tell, state } = server();
+    Object.assign(state, { did: did(1, reads) });
     renderAt(`/doctor?chat=${helmi}`);
     const user = userEvent.setup();
     const panel = await chat();
@@ -133,54 +141,40 @@ describe("the line of what it does", () => {
     await user.click(panel.getByRole("button", { name: "Send" }));
     // With the press already, and once: the line says that it is being sent.
     expect(await panel.findByText("Sending…")).toBeInTheDocument();
-    expect(line()).toHaveTextContent(/^.*Sending… · 0:0\d$/);
+    expect(line()).toHaveTextContent(/0:0\d · Sending…$/);
     expect(panel.getByRole("button", { name: "Stop" })).toBeEnabled(); // from the press on
     accept();
-    expect(await panel.findByText("Thinking")).toBeInTheDocument();
+    expect(await panel.findByText("thinks …")).toBeInTheDocument();
     expect(panel.queryByText("Sending…")).toBeNull();
     expect(panel.getByRole("button", { name: "Stop" })).toBeEnabled();
     // Nothing draws the eye away while it works.
     expect(panel.queryByText(/tool activity|check-in/i)).toBeNull();
     await tell("step", { turn, step: 1, title: "Read a letter", writes: false });
-    expect(line()).toHaveTextContent(/Read a letter · step 1 · 0:0\d$/);
+    await waitFor(() => expect(line()).toHaveTextContent(/0:0\d · Read a letter$/));
+    expect(panel.getByRole("button", { name: "1 tool used, 1 step still running" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
     await expectAccessible(document.body);
-    await user.click(within(line() as HTMLElement).getByText("Read a letter"));
-    const list = await panel.findByRole("region", { name: "Steps of this answer" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    // The step is over with the word of the stream, before hz is asked again.
+    await tell("step", { turn, step: 1, title: "", writes: false });
+    expect(line()).toHaveTextContent(/0:0\d · thinks …$/);
     await tell("text", { text: "All" });
-    expect(line()).toHaveTextContent(/Writing the answer · step 1/);
+    expect(line()).toHaveTextContent(/0:0\d · writes the answer$/);
     await tell("result");
     // The saved answer takes the place of the one that was being written: what stands there then counts.
     await waitFor(() => expect(panel.getByText("All are read.")).toBeInTheDocument());
     await waitFor(() => expect(line()).toBeNull());
-    // The steps stay with the answer, in plain words; the exact record is one more click away.
+    expect(panel.getByRole("button", { name: "2 tools used" })).toBeInTheDocument();
+    // The exact record is one more click away.
     expect(panel.queryByText(/Tool activity for this reply/)).toBeNull();
     await user.click(panel.getByText("About this answer"));
     expect(panel.getByText("2 steps")).toBeVisible();
     expect(panel.getByText("1:40")).toBeVisible();
-    const taken = await panel.findByRole("region", { name: "Steps of this answer" });
-    expect(within(taken).getByText("waits for your approval")).toBeInTheDocument();
+    // They stand above its words, step by step, and not once more here.
+    expect(panel.queryByRole("region", { name: "Steps of this answer" })).toBeNull();
     expect(panel.getByText("Tool activity for this reply · 1 events")).toBeInTheDocument();
     await expectAccessible(document.body);
-  });
-
-  it.each([
-    ["steps", { session_id: helmi, turn_id: turn, items: [step(1), step(2)] }],
-    ["a failure", new Response("{}", { status: 500 })],
-  ])("shows the exact record together with %s, so that nothing moves under a press", async (_, answer) => {
-    let answered = (_: unknown) => {};
-    const held = new Promise<unknown>((resolve) => {
-      answered = resolve;
-    });
-    server({ elsewhere: true, steps: () => held }).finish();
-    renderAt(`/doctor?chat=${helmi}`);
-    const panel = await chat();
-    await userEvent.setup().click(await panel.findByText("About this answer"));
-    expect(await panel.findByRole("region", { name: "Steps of this answer" })).toBeInTheDocument();
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
-    expect(panel.queryByText(/Tool activity for this reply/)).toBeNull();
-    answered(answer);
-    expect(await panel.findByText("Tool activity for this reply · 1 events")).toBeInTheDocument();
   });
 
   it("does not take the second click of a double-click on Send for a Stop", async () => {
@@ -201,7 +195,8 @@ describe("the line of what it does", () => {
     const { finish } = server({ elsewhere: true, sentAt: new Date(Date.now() - 9 * 60_000).toISOString() });
     renderAt(`/doctor?chat=${helmi}`);
     const panel = await chat();
-    await waitFor(() => expect(line()).toHaveTextContent(/Read a letter · step 12 · 1:4\d$/));
+    await waitFor(() => expect(line()).toHaveTextContent(/1:4\d · Read a letter$/));
+    expect(panel.getByRole("button", { name: "12 tools used, 1 step still running" })).toBeInTheDocument();
     expect(panel.queryByText("Still answering…")).toBeNull();
     expect(panel.getByRole("button", { name: "Stop" })).toBeEnabled();
     finish();
@@ -214,40 +209,55 @@ describe("its picture", () => {
   const work: Work = { requestId: "a", turn: null, step: 0, title: "", began: Date.now() };
   const shows = () => document.querySelector("[data-picture]")?.getAttribute("data-picture");
   const said = () => document.querySelector("[data-doing]")?.textContent;
-  const draw = (now: Work, stopping = false) => (
-    <WorkingLine sessionId={helmi} name="Helmi" work={now} stopping={stopping} />
-  );
+  const steps = (kind: string, title = "Search the web") => ({
+    did: { language: "English", pieces: [], now: { kind, title, where: "" } } as unknown as Work["did"],
+    asked: Date.now() + 1000,
+  });
+  const show = () => {
+    const client = queryClient();
+    const draw = (now: Work, stopping = false) => (
+      <Providers client={client}>
+        <WorkingLine sessionId={helmi} name="Helmi" work={now} stopping={stopping} />
+      </Providers>
+    );
+    const view = render(draw({ ...work, title: "Sending…" }));
+    return (now: Work, stopping = false) => view.rerender(draw(now, stopping));
+  };
   const heard = (now: Work, event: string, data: Record<string, unknown>) => workAfter(now, { event, data }) ?? now;
 
   it("belongs to the step that really runs, and never says something else than the words beside it", () => {
-    vi.useFakeTimers();
     mockApi({ ...base });
-    const view = render(draw({ ...work, title: "Sending…" }));
-    expect(shows()).toBe("goes");
-    view.rerender(draw(work));
-    expect([shows(), said()]).toEqual(["think", "Thinking"]);
-    let now = heard(heard(work, "doing", { kind: "search" }), "step", { step: 1, title: "Search the web" });
-    view.rerender(draw(now));
-    expect([shows(), said()]).toEqual(["search", "Search the web"]);
-    // Back at once: the step is still seen for a moment, then the model thinks.
-    now = heard(now, "doing", { kind: "think" });
-    view.rerender(draw(now));
-    expect([shows(), said()]).toEqual(["search", "Search the web"]);
-    act(() => void vi.advanceTimersByTime(700));
-    expect([shows(), said()]).toEqual(["think", "Thinking"]);
+    const draw = show();
+    expect([shows(), said()]).toEqual(["goes", "Sending…"]);
+    draw({ ...work, turn });
+    expect([shows(), said()]).toEqual(["think", "thinks …"]);
+    let now = heard(heard(work, "doing", { turn, kind: "search" }), "step", { turn, step: 1, title: "Search the web" });
+    now = { ...now, ...steps("search") };
+    draw(now);
+    expect([shows(), said()]).toEqual(["search", "searches the web"]);
+    // Back: what was read of it before may still name it, and neither the words nor the picture do.
+    now = { ...heard(heard(now, "doing", { turn, kind: "think" }), "step", { turn, step: 1, title: "" }), asked: 0 };
+    draw(now);
+    expect([shows(), said()]).toEqual(["think", "thinks …"]);
     now = heard(now, "text", { text: "It" });
-    view.rerender(draw(now));
-    expect([shows(), said()]).toEqual(["write", "Writing the answer"]);
-    view.rerender(draw(now, true));
+    draw(now);
+    expect([shows(), said()]).toEqual(["write", "writes the answer"]);
+    draw(now, true);
     expect([shows(), said()]).toEqual(["wait", "Stopping…"]);
   });
 
-  it("works, when hz does not say what kind of step it is, or says one this page does not know", () => {
+  it("shows of a tool what hz says of it, and works when hz says nothing, or what this page does not know", () => {
     mockApi({ ...base });
-    const now = heard(work, "step", { step: 1, title: "Read a letter" });
-    const view = render(draw(now));
-    expect(shows()).toBe("work");
-    view.rerender(draw(heard(now, "doing", { kind: "sings" })));
+    const draw = show();
+    const now = {
+      ...heard(work, "step", { turn, step: 1, title: "Read a letter" }),
+      ...steps("tool", "Read a letter"),
+    };
+    draw(now);
+    expect([shows(), said()]).toEqual(["work", "Read a letter"]);
+    draw(heard(now, "doing", { kind: "read" }));
+    expect(shows()).toBe("read");
+    draw(heard(now, "doing", { kind: "sings" }));
     expect(shows()).toBe("work");
   });
 });
@@ -258,13 +268,16 @@ describe("its clock and its words", () => {
   it("counts on by itself and never runs back when hz rounds its seconds", () => {
     vi.useFakeTimers({ now: 1_100_000 });
     mockApi({ ...base });
-    const view = render(<WorkingLine sessionId={helmi} name="Helmi" work={work} stopping={false} />);
+    const client = queryClient();
+    const view = render(<WorkingLine sessionId={helmi} name="Helmi" work={work} stopping={false} />, {
+      wrapper: ({ children }) => <Providers client={client}>{children}</Providers>,
+    });
     const time = () => document.querySelector("[data-elapsed]")?.textContent;
-    expect(time()).toBe(" · 1:40");
+    expect(time()).toBe("1:40 · ");
     act(() => void vi.advanceTimersByTime(3000));
-    expect(time()).toBe(" · 1:43");
+    expect(time()).toBe("1:43 · ");
     view.rerender(<WorkingLine sessionId={helmi} name="Helmi" work={{ ...work, began: 1_000_900 }} stopping={false} />);
-    expect(time()).toBe(" · 1:43");
+    expect(time()).toBe("1:43 · ");
     view.rerender(<WorkingLine sessionId={helmi} name="Helmi" work={{ ...work, began: 1_000_900 }} stopping />);
     expect(screen.getByText("Stopping…")).toBeInTheDocument();
     view.rerender(
@@ -275,7 +288,7 @@ describe("its clock and its words", () => {
         stopping={false}
       />,
     );
-    expect(time()).toBe(" · 0:00"); // the next answer starts anew
+    expect(time()).toBe("0:00 · "); // the next answer starts anew
   });
 
   it("shows minutes and hours", () => {

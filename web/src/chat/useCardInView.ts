@@ -17,7 +17,7 @@ export function useCardInView(
   list: RefObject<HTMLElement | null>,
   end: RefObject<HTMLElement | null>,
   newest: string,
-  listEnd?: RefObject<Pick<AtEnd, "follows"> | null>,
+  listEnd?: RefObject<Pick<AtEnd, "follows" | "reads"> | null>,
 ): { cards: RefObject<HTMLDivElement | null>; below: Below } {
   const cards = useRef<HTMLDivElement>(null);
   const view = useRef<CardInView | null>(null);
@@ -26,7 +26,8 @@ export function useCardInView(
   useEffect(() => {
     if (!list.current || !end.current || !cards.current || typeof ResizeObserver === "undefined") return;
     const follows = () => listEnd?.current?.follows() ?? false;
-    view.current = cardInView(list.current, end.current, cards.current, follows, setBelow);
+    const reads = () => listEnd?.current?.reads() ?? false;
+    view.current = cardInView(list.current, end.current, cards.current, follows, setBelow, reads);
     return () => view.current?.stop();
   }, [list, end, listEnd]);
   const asks = useHeinzelJobs(sessionId).data?.asks ?? [];

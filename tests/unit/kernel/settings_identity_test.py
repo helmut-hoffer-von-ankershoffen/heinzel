@@ -33,6 +33,7 @@ USER_ONLY = {
     "heinzel_hands": ("false", False, "true"),
     "heinzel_hands_network": ("false", False, "true"),
     "heinzel_profile": ("false", False, "true"),
+    "heinzel_steps": ("false", False, "true"),
     "heinzel_things": ("false", False, "true"),
     "heinzel_voice": ("false", False, "true"),
     "log_dir": ("'/mine/log'", Path("/mine/log"), "'/theirs/log'"),

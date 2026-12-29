@@ -7,10 +7,12 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._command_others",
     "heinzel.modules.heinzel._command_switch",
     "heinzel.modules.heinzel._commands",
+    "heinzel.modules.heinzel._done_hidden",
+    "heinzel.modules.heinzel._done_work",
+    "heinzel.modules.heinzel._helper_record",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._space_record",
 ]
@@ -23,11 +25,13 @@ from typing import Annotated, Final, Literal
 from pydantic import Field
 
 from heinzel import CatchUp, CurrentUser, HeinzelError, JobLet, Kernel, Module
-from heinzel.modules.heinzel import _command_words as words
 from heinzel.modules.heinzel._command_models import MINUTES, MOST_MINUTES, Asked, Ended, How, Row, State
 from heinzel.modules.heinzel._command_others import BEGINS, others, stop_other
 from heinzel.modules.heinzel._command_switch import switched_off
 from heinzel.modules.heinzel._commands import FLAG, Commands, Known, Turn
+from heinzel.modules.heinzel._done_hidden import hidden
+from heinzel.modules.heinzel._done_work import last_lines, newest_line
+from heinzel.modules.heinzel._helper_record import helpers_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._space_record import YOU, Change
@@ -49,8 +53,6 @@ _STATES: Final[dict[How, State]] = {
     "restarted": "cut-off",
 }
 _NEWEST: Final = 20
-_LINES: Final = 200
-_ROOM: Final = 60_000
 _LINE: Final = 300
 _NONE: Final = "Heinzels run no commands here"
 _OFF: Final = "Commands are switched off; you switch them on in Settings, Heinzels"
@@ -179,14 +181,12 @@ def _state(ended: Ended | None) -> State:
 
 def _view(hands: Commands, known: Known, name: str) -> CommandView:
     about, ended = known.about, known.ended
-    text, _first, _more = words.lines_of(hands.printed(about), 0, 3, 2000)
-    said = [line for line in text.splitlines() if line.strip()]
     return CommandView(
         id=about.id,
         session_id=about.session,
         heinzel=name,
-        name=about.name,
-        command=about.command,
+        name=hidden(about.name),
+        command=hidden(about.command),
         folder=about.folder,
         state=_state(ended),
         background=known.later,
@@ -195,23 +195,33 @@ def _view(hands: Commands, known: Known, name: str) -> CommandView:
         until=about.started + timedelta(minutes=about.minutes),
         ended=datetime.fromtimestamp(ended.at, UTC) if ended is not None else None,
         words=ended.words() if ended is not None else "",
-        last=said[-1][:_LINE] if said else "",
+        last=newest_line(hands.printed(about))[:_LINE],
     )
 
 
-def _helper(row: Row, name: str) -> CommandView:
+def _helper(row: Row, name: str, waited: frozenset[str]) -> CommandView:
     return CommandView(
         kind="helper",
         id=row.id,
         session_id=row.session,
         heinzel=name,
-        name=row.name,
+        name=hidden(row.name),
         state=row.state,
+        background=row.id not in waited,
         started=row.started,
         until=row.until,
         ended=row.ended,
         words=row.words,
-        last=row.last[:_LINE],
+        last=hidden(row.last)[:_LINE],
+    )
+
+
+def _waited(crud: SessionCrud, rows: Collection[Row]) -> frozenset[str]:
+    """Those of the helpers at work that an answer waits for."""
+    read = crud.repository.control_read
+    at_work = {row.session for row in rows if row.state == "running"}
+    return frozenset(
+        helper.id for each in at_work for helper in helpers_in(read(each).events, each).values() if helper.wait
     )
 
 
@@ -225,12 +235,14 @@ def _listed(kernel: Kernel, crud: SessionCrud, session: str | None) -> CommandLi
     known = [each for each in known if not each.is_old()]
     known = sorted(known, key=lambda each: each.about.started, reverse=True)
     over = [each for each in known if each.ended is not None][:_NEWEST]
+    helpers = others(kernel, session)
+    waited = _waited(crud, helpers)
     views = [
         *(
             _view(Commands(kernel, crud, each.about.session), each, names(each.about.session))
             for each in [*(each for each in known if each.ended is None), *over]
         ),
-        *(_helper(row, names(row.session)) for row in others(kernel, session)),
+        *(_helper(row, names(row.session), waited) for row in helpers),
     ]
     views.sort(key=lambda each: each.started, reverse=True)
     return CommandList(
@@ -383,7 +395,7 @@ def register_command_operations(module: Module) -> None:
         """Show the newest lines a command of a Heinzel has printed."""
         hands = _hands(kernel, service, current, session_id)
         about = hands.get(command).about
-        text, first, _more = words.lines_of(hands.printed(about), 0, _LINES, _ROOM)
+        text, first = last_lines(hands.printed(about))
         return CommandPrinted(id=about.id, text=text, whole=first == 1, outside=about.outside > 0)
 
     @module.operation(private=True, heads=HEADS, audience="everyday")

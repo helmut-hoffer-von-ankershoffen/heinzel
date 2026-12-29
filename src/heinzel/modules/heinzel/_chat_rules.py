@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_schemas",
     "heinzel.modules.heinzel._data_rights",
     "heinzel.modules.heinzel._direct_tools",
+    "heinzel.modules.heinzel._step_kinds",
     "heinzel.modules.heinzel._turn_talk",
     "heinzel.modules.heinzel._turns_compared",
     "heinzel.modules.heinzel._who_it_is",
@@ -21,7 +22,8 @@ from heinzel import CurrentUser, Kernel, SessionEvent
 from heinzel.modules.heinzel._crew_schemas import CREW_SAYS
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._direct_tools import turn_toolbox
-from heinzel.modules.heinzel._turn_talk import HOW
+from heinzel.modules.heinzel._step_kinds import switched_on as shows_steps
+from heinzel.modules.heinzel._turn_talk import HOW, SPEAK
 from heinzel.modules.heinzel._turns_compared import TURNS_SAY
 from heinzel.modules.heinzel._who_it_is import began_in, rules_of
 from heinzel.modules.heinzel._who_made_it import creator_here
@@ -55,7 +57,8 @@ def said_in_a_chat(
     about comparing turns where a turn has other names for its tools.
     """
     creator = creator_here(kernel, began_in(crud, session, events))
-    return f"{HOW}{PROPOSES}{rules_of(crud, session, events)}{creator}{crew or CREW_SAYS + TURNS_SAY}"
+    how = HOW + SPEAK if shows_steps() else HOW
+    return f"{how}{PROPOSES}{rules_of(crud, session, events)}{creator}{crew or CREW_SAYS + TURNS_SAY}"
 
 
 def rules_now(

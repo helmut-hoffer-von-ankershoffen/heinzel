@@ -2067,6 +2067,8 @@ $ hz heinzel done-calls [OPTIONS] {session_id}
 * `--tool <str>`: Only this tool, as `tools` names it.
 * `--failed / --no-failed`: Only what failed.  [default: no-failed]
 * `--open <int>`: Show this one instead: what went in and what came back.  [default: 0]
+* `--turn <str>`: Every call of this one answer instead, by the turn it names.
+* `--all / --no-all`: With `open`: all of it, up to a million letters.  [default: no-all]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

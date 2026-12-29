@@ -28,7 +28,7 @@ from pydantic_ai.usage import RequestUsage, UsageLimits
 
 from heinzel import HeinzelError
 from heinzel.kernel import ProcessOutcome
-from heinzel.modules.heinzel import _claude_subscription_model
+from heinzel.modules.heinzel import _claude_beside
 from heinzel.modules.heinzel._claude_subscription_model import (
     CONTRACT_OPTIONS,
     SubscriptionAdmission,
@@ -195,7 +195,7 @@ def test_closed_result_rejects_what_names_no_tool_or_has_extra_fields(tmp_path):
         {"kind": "tool", "name": "rm -rf ~", "arguments": {"command": "ignored"}, "text": None},
         {"kind": "tool", "name": "", "arguments": {}, "text": None},
         {"kind": "tool", "name": "", "arguments": None, "text": None},
-        {"kind": "tool", "name": "fixture:read", "arguments": {}, "text": "and more"},
+        {"kind": "tool", "name": "fixture:read", "arguments": {}, "text": '{"page": 1}'},
         {"kind": "text", "name": None, "arguments": None, "text": "ok", "unexpected": "x"},
     ):
 
@@ -622,7 +622,7 @@ LONG = 'She said "now", and\nthen {left}.'
         ({"kind": "tool", "name": "final_result", "text": LONG, "arguments": {"steps": []}}, "the same"),
         ({"kind": "tool", "name": "final_result", "text": LONG}, {"report": LONG}),
         ({"kind": "tool", "name": "final_result", "text": LONG, "arguments": {"report": "Other"}}, {"report": "Other"}),
-        ({"kind": "tool", "name": "use_tool", "text": LONG, "arguments": {}}, None),
+        ({"kind": "tool", "name": "use_tool", "text": '{"name": "look"}', "arguments": {}}, None),
     ],
 )
 def test_a_report_comes_as_plain_text_and_its_other_fields_beside_it(tmp_path, wire, delivered):
@@ -637,7 +637,7 @@ def test_a_report_comes_as_plain_text_and_its_other_fields_beside_it(tmp_path, w
     sent = []
     model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire, sent))
     request = model.request([ModelRequest(parts=[UserPromptPart(content="private")])], None, asks)
-    if delivered is None:  # a tool with words in the place of its arguments: hz does not guess
+    if delivered is None:  # an action with its arguments in the place of a sentence: hz does not guess
         with pytest.raises(HeinzelError, match="cannot verify"):
             asyncio.run(request)
     else:
@@ -669,6 +669,33 @@ def test_what_the_model_asks_for_at_once_is_done_at_once_and_its_report_waits_fo
     assert called(early, early) == ["final_result"]
 
 
+@pytest.mark.parametrize(
+    ("arguments", "text", "said"),
+    [
+        ({"days": 2}, " First the agenda. ", ["First the agenda."]),
+        ({}, "First the agenda.", ["First the agenda."]),
+        ({"days": 2}, '{"days": 2}', []),
+        ({"days": 2}, "  ", []),
+    ],
+)
+def test_a_sentence_beside_an_action_goes_in_front_of_it(tmp_path, arguments, text, said):
+    """The person reads it while the action runs; what is JSON is no sentence."""
+    policy = admission()
+    wire = {"kind": "tool", "name": "hz.org_agenda", "arguments": arguments, "text": text}
+    asks = ModelRequestParameters(
+        function_tools=[ToolDefinition(name="mcp__hz__org_agenda")],
+        output_tools=[ToolDefinition(name="final_result", kind="output")],
+        allow_text_output=False,
+    )
+    sent = []
+    model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=_answering(wire, sent))
+    prompt = [ModelRequest(parts=[UserPromptPart(content="private")])]
+    *words, call = asyncio.run(model.request(prompt, None, asks)).parts
+    assert [part.content for part in words] == said
+    assert (call.tool_name, call.args) == ("mcp__hz__org_agenda", arguments)
+    assert "goes beside it, into text" in sent[0]["system"], "it hears where the sentence goes"
+
+
 def test_a_sentence_beside_one_of_several_actions_loses_neither(tmp_path):
     policy = admission()
     first = {"kind": "tool", "name": "hz.org_agenda", "arguments": {"days": 2}, "text": "First the agenda."}
@@ -681,7 +708,8 @@ def test_a_sentence_beside_one_of_several_actions_loses_neither(tmp_path):
     fake = _answering(second, beside=[first, second])
     model = fixture_model(fake_cli(tmp_path), policy, FixtureVerifier(), lambda: policy, execute=fake)
     prompt = [ModelRequest(parts=[UserPromptPart(content="private")])]
-    parts = asyncio.run(model.request(prompt, None, asks)).parts
+    said, *parts = asyncio.run(model.request(prompt, None, asks)).parts
+    assert said.content == "First the agenda."
     assert [(part.tool_name, part.args) for part in parts] == [
         ("mcp__hz__org_agenda", {"days": 2}),
         ("mcp__hz__org_calendar", {}),
@@ -744,7 +772,7 @@ def test_a_report_written_as_json_is_taken_out_or_asked_for_once_more(tmp_path, 
 def test_an_answer_of_blank_lines_is_read_at_once():
     """Looking for the end of a code fence took the longer, the more blank lines stood in it: each was tried anew."""
     before = time.process_time()
-    assert _claude_subscription_model._written_out("```json\n" + "\n" * 120_000 + "no end") is None
+    assert _claude_beside.written_out("```json\n" + "\n" * 120_000 + "no end") is None
     assert time.process_time() - before < 1
 
 

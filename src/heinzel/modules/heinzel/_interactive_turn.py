@@ -46,6 +46,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_done",
     "heinzel.modules.heinzel._turn_history",
     "heinzel.modules.heinzel._turn_progress",
+    "heinzel.modules.heinzel._turn_said",
     "heinzel.modules.heinzel._turn_summary",
     "heinzel.modules.heinzel._turn_talk",
     "heinzel.modules.heinzel._turn_tracked",
@@ -138,6 +139,7 @@ from heinzel.modules.heinzel._turn_history import (
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_records import TurnRecords
+from heinzel.modules.heinzel._turn_said import keeps_words
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
 from heinzel.modules.heinzel._turn_talk import Prompt, in_front, line
@@ -558,6 +560,7 @@ class InteractiveTurn(TurnRecords):
             named = [NamedAtWork(runs, meter)] if runs is not None and meter is not None else []
             around = [SensesAtWork(self._crud, session_id), *named, *reads(job_tools)]
             capabilities = [*around, *capabilities, *checks_of(toolbox, job, order)]
+            capabilities += keeps_words(self._crud, session_id, turn, job)
             direct, anew = as_wanted(direct)
             if isinstance(model, ClaudeSubscriptionModel):  # every other model hears the whole schema of each tool
                 direct += details_tool(ToolWords.of(tool.tool_def) for tool in direct)

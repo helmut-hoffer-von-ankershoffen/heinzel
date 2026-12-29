@@ -4,8 +4,12 @@ import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from "@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import type { SchemaDoneCall } from "@/api/schema";
+import { HEARTBEAT } from "@/lib/refreshFeedback";
 
 const TYPED_MS = 300;
+/** How often something that is still at work is read again. */
+const GROWS_MS = 2_000;
 
 /** What was typed, once the typing rests. */
 export function useRested(typed: string): string {
@@ -80,7 +84,7 @@ export const useFile = (sessionId: string, open: string) =>
     retry: false,
   });
 
-/** One command or sub-Heinzel; the earlier lines of a long output come before what is there. */
+/** One command or sub-Heinzel, growing while it works; the earlier lines of a long output come before what is there. */
 export const useWork = (sessionId: string, open: string) =>
   useInfiniteQuery({
     queryKey: keys.heinzel.done.work(sessionId, open),
@@ -88,15 +92,27 @@ export const useWork = (sessionId: string, open: string) =>
     queryFn: ({ pageParam: until }) =>
       unwrap(api.GET("/heinzel/done-work", { params: { query: { session_id: sessionId, open, until } } })),
     getNextPageParam: ({ opened }) => (opened && (opened.first ?? 1) > 1 ? opened.first : undefined),
+    refetchInterval: ({ state }) => (state.data?.pages[0]?.opened?.running ? GROWS_MS : false),
     retry: false,
+    meta: HEARTBEAT,
   });
 
-export const useCall = (sessionId: string, open: number) =>
+/** One call; `all`: nothing of it cut. `live`: its answer is still worked on, so hz may not have its words yet. */
+export const useCall = (sessionId: string, { id: open, status }: SchemaDoneCall, all: boolean, live: boolean) =>
   useQuery({
-    queryKey: keys.heinzel.done.call(sessionId, open),
-    queryFn: () => unwrap(api.GET("/heinzel/done-calls", { params: { query: { session_id: sessionId, open } } })),
+    queryKey: keys.heinzel.done.call(sessionId, open, status, all ? "all" : "beginning"),
+    queryFn: () =>
+      unwrap(
+        api.GET("/heinzel/done-calls", { params: { query: { session_id: sessionId, open, ...(all && { all }) } } }),
+      ),
     select: ({ opened }) => opened,
+    placeholderData: (previous) => previous, // what is there stays while the end of it, or the rest, is read
+    refetchInterval: ({ state }) =>
+      status === "running" || state.data?.opened?.coming || (live && state.data?.opened?.copy_kept === "no")
+        ? GROWS_MS
+        : false,
     retry: false,
+    meta: HEARTBEAT,
   });
 
 /** An older hz has no such list: then nothing is said about it. */

@@ -17,11 +17,12 @@ from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._done_files import Files
 from heinzel.modules.heinzel._done_hidden import hidden
-from heinzel.modules.heinzel._done_work import Works, failed_of, last_lines
+from heinzel.modules.heinzel._done_work import Works, last_lines
 from heinzel.modules.heinzel._made_files import MadeThings
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
 from heinzel.modules.heinzel._space_record import Whose
+from heinzel.modules.heinzel._step_ends import commands_as
 from heinzel.modules.heinzel._turn_progress import Titles
 from heinzel.modules.heinzel._web_tools import SEARCH
 from tests.unit.modules import heinzel_helper_test as bench
@@ -40,7 +41,7 @@ KEY = "sk-ant-api03-Zz9Yy8Xx7Ww6Vv5Uu4Tt3"
 def calls_of(desk) -> Calls:
     kernel = desk.chat._tools_kernel
     works = Works(desk.crud, desk.session, kernel.settings.state_dir, None)
-    return Calls(desk.crud, desk.session, Titles(kernel), failed_of(works.commands))
+    return Calls(desk.crud, desk.session, Titles(kernel), commands_as(works.commands))
 
 
 def flat(page):
@@ -391,7 +392,7 @@ class Pip(Chat):
         return Files(self.crud, self.session, self.hands, self.works().commands)
 
     def calls(self) -> Calls:
-        return Calls(self.crud, self.session, Titles(self.kernel), failed_of(self.works().commands))
+        return Calls(self.crud, self.session, Titles(self.kernel), commands_as(self.works().commands))
 
 
 @pytest.fixture
@@ -509,6 +510,24 @@ def test_a_command_is_told_with_its_output_and_the_call_that_started_it(pip):
     assert KEY not in opened.model_dump_json()
     assert "closing marker" not in opened.came_back, "the frame is for the AI"
     assert "900" in opened.came_back
+
+
+@on_a_mac
+def test_the_list_of_what_runs_and_its_output_hold_no_key(pip):
+    """Neither one in the line nor one printed, also when it begins above the last lines."""
+    begins, inside = "-----BEGIN PRIVATE " + "KEY-----", [f"MIIEvQIBADAN{number}Bgkqhkizz" for number in range(6)]
+    prints = f"echo '{begins}'; for n in 0 1 2 3 4 5; do echo MIIEvQIBADAN${{n}}Bgkqhkizz; done"
+    pip.run("Try", (f"Sign in, token={KEY}", f"echo token={KEY}"), ("Show it", prints))
+    with pip.user.using(at_the_app(pip.user)), calling(Caller("person", "web-session")):
+        listed = run(pip.kernel, "commands", session_id=pip.session)
+        assert len(listed.ended) == 2
+        said = [listed.model_dump_json()]
+        said += [
+            run(pip.kernel, "command-printed", session_id=pip.session, command=each.id).text for each in listed.ended
+        ]
+    assert not any(secret in text for text in said for secret in (KEY, *inside))
+    assert {each.last for each in listed.ended} == {"token=[hidden]", "[hidden]"}
+    assert all(text.endswith("[hidden]") for text in said[1:])
 
 
 @on_a_mac

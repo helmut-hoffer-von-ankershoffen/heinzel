@@ -68,4 +68,5 @@ unmeasured = 30
 "tests/e2e/web_ui_test.py::test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts" = 95
 "tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable" = 606
 "tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines" = 124
+"tests/e2e/web_while_it_works_test.py" = 100  # not measured there yet: taken from a Mac, both engines, no commands
 "tests/e2e/widget_detail_test.py" = 89

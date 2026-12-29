@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._step_kinds",
     "heinzel.modules.heinzel._turn_activity",
 ]
 
@@ -32,6 +33,7 @@ from heinzel.modules.heinzel._search_models import Kind, PageRead, Searched, Sea
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest
+from heinzel.modules.heinzel._step_kinds import of_this_call
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
 if TYPE_CHECKING:
@@ -88,7 +90,7 @@ def note_asked(  # noqa: PLR0913, PLR0917 - whose turn, and what stands on the c
             return False
         asked: dict[str, JsonValue] = {"words": words, "goes_to": goes_to}
         body = immutable_body(writer, "search", asked if kind == "search" else asked | {"kind": kind}, control=True)
-        writer.append(ASKED, key=key, turn=turn, data=body.model_dump(mode="json"))
+        writer.append(ASKED, key=key, turn=turn, data=body.model_dump(mode="json") | of_this_call())
     return True
 
 

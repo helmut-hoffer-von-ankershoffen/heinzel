@@ -52,6 +52,7 @@ COMES: Final = frozenset(
         "interactive.abandoned",
         "interactive.checkpoint",
         "interactive.context",
+        "interactive.said",
         "interactive.started",
         "interactive.stop",
         "interactive.summary",

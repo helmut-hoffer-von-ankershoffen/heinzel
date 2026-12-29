@@ -224,6 +224,13 @@ class TurnFetch:
         self._of_this_call.where = ""
         return where
 
+    def ahead(self, wanted: object) -> str:
+        """The site of what is about to be opened, by its address or a result's number; empty when hz opens no such."""
+        try:
+            return said_short(self._address(str(wanted)))
+        except HeinzelError:
+            return ""
+
     # What may go out --------------------------------------------------------------------------------------------------
 
     def _address(self, wanted: str) -> str:

@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._search import TurnSearch
 
 _JSON = TypeAdapter(dict[str, JsonValue])
+_PAGE: Final = "web:fetch"
 _FOUND: Final = {"message:send": "written_to", "run": "changed"}
 """Where a turn's tools keep whom a message went to and which files a command changed."""
 
@@ -50,7 +51,8 @@ class TurnRecords:
         self, session: str, turn: str, call: int, tools: JobTools, name: str, arguments: dict[str, JsonValue]
     ) -> str:
         """One call of a job's tool; what is wrong with it is about the model's own words, so it hears that."""
-        self._event(session, turn, call, name, "requested", more=call_id())
+        site, begun = _begins(tools, name, arguments)
+        self._event(session, turn, call, name, "requested", site, more=call_id() | begun)
         found = _FOUND.get(name.replace("_", ":", 1), "")
         if found:  # what the call before did is not what this one does, which may do nothing
             setattr(tools, found, [])
@@ -62,8 +64,9 @@ class TurnRecords:
         # What counted at once is called so in the record: it does not wait on a card (`_crew_tools`).
         done = getattr(tools, "recorded", {}).get(name, name)
         known: list[str] = getattr(tools, found, []) if found else []
+        about = _where(tools, name) or subject_of(name, arguments, result, known)
         self._event(
-            session, turn, call, done, "completed", _where(tools, name) or subject_of(name, arguments, result, known)
+            session, turn, call, done, "completed", about, more=getattr(tools, "went", {}) if _runs(name) else {}
         )
         return result
 
@@ -105,7 +108,7 @@ class TurnRecords:
     ) -> None:
         """Record only host-selected tool name and disposition, never arguments or results.
 
-        `about`: the site read, or the name of what was made. `more`: the call's id.
+        `about`: the site read, or the name of what was made. `more`: the call's id, and how its commands went.
         """
         self._check_owner()
         with self._crud.repository.control_writer(session) as writer:
@@ -120,4 +123,17 @@ class TurnRecords:
 
 def _where(tools: "JobTools", name: str) -> str:
     """The site a page was asked for at, also when it was not read."""
-    return getattr(tools, "read_where", str)() if name == "web:fetch" else ""
+    return getattr(tools, "read_where", str)() if name == _PAGE else ""
+
+
+def _runs(name: str) -> bool:
+    return name == "run"
+
+
+def _begins(tools: "JobTools", name: str, arguments: dict[str, JsonValue]) -> "tuple[str, dict[str, JsonValue]]":
+    """What the line of now can say while the call runs: the site of a page, and how many commands there are."""
+    if name.replace("_", ":", 1) == _PAGE:
+        ahead = getattr(tools, "reads_next", None)
+        return ahead(arguments.get("address")) if ahead is not None else "", {}
+    commands = arguments.get("commands") if _runs(name) else None
+    return "", {"commands": len(commands)} if isinstance(commands, list) and len(commands) > 1 else {}

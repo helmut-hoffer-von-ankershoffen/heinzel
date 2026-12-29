@@ -11600,6 +11600,31 @@ export interface components {
             waiting: components["schemas"]["ContextItem"][];
         };
         /**
+         * AnswerDid
+         * @description What a Heinzel said and did for one answer, in the order of the journal.
+         */
+        AnswerDid: {
+            /**
+             * Language
+             * @description The language hz speaks of it: its person's last one.
+             * @enum {string}
+             */
+            language: "English" | "German";
+            /** @description The newest step that runs; absent between two steps and when the answer is there. */
+            now?: components["schemas"]["StepNow"] | null;
+            /**
+             * Pieces
+             * @description The pieces, the oldest first.
+             */
+            pieces?: components["schemas"]["AnswerPiece"][];
+            /**
+             * Turn
+             * @description The turn of that answer, as `done-calls` takes it.
+             * @default
+             */
+            turn: string;
+        };
+        /**
          * AnswerDone
          * @description What one answer did that stays.
          */
@@ -11652,6 +11677,53 @@ export interface components {
              * @description What it was called then; empty if nobody knows any more.
              */
             title: string;
+        };
+        /**
+         * AnswerPiece
+         * @description Words the Heinzel said on the way, and the steps it took after them; either may be missing.
+         */
+        AnswerPiece: {
+            /**
+             * Failed
+             * @description How many of them did not work.
+             * @default 0
+             */
+            failed: number;
+            /**
+             * First
+             * @description The first of the steps, as `done-calls` numbers it; 0: none.
+             * @default 0
+             */
+            first: number;
+            /**
+             * Last
+             * @description The last of them.
+             * @default 0
+             */
+            last: number;
+            /**
+             * Running
+             * @description How many of them have no end yet.
+             * @default 0
+             */
+            running: number;
+            /**
+             * Said
+             * @description The words, without keys; empty when it said nothing before these steps.
+             * @default
+             */
+            said: string;
+            /**
+             * Steps
+             * @description The steps by kind, in the order in which a group names them.
+             */
+            steps?: components["schemas"]["StepCount"][];
+            /**
+             * Stopped
+             * @description How many of them were stopped before they were done.
+             * @default 0
+             */
+            stopped: number;
         };
         /**
          * Answered
@@ -18011,6 +18083,11 @@ export interface components {
          */
         DoneAnswer: {
             /**
+             * Began
+             * @description When the Heinzel began to work on it; told only for one answer.
+             */
+            began?: string | null;
+            /**
              * Calls
              * @description The calls, in their order.
              */
@@ -18069,18 +18146,24 @@ export interface components {
              */
             at: string;
             /**
+             * By You
+             * @description Of one that was stopped: whether you did it.
+             * @default false
+             */
+            by_you: boolean;
+            /**
              * Calls
              * @description What that one did.
              */
             calls?: components["schemas"]["DoneCall"][];
             /**
              * Commands
-             * @description The commands it started, by their ids.
+             * @description The commands it started, by their ids, the oldest first.
              */
             commands?: string[];
             /**
              * Commands Failed
-             * @description How many of them failed.
+             * @description How many of its commands did not work.
              * @default 0
              */
             commands_failed: number;
@@ -18096,16 +18179,28 @@ export interface components {
              */
             id: number;
             /**
+             * Not Begun
+             * @description How many of those never began; what came back says why.
+             * @default 0
+             */
+            not_begun: number;
+            /**
+             * Said
+             * @description What the Heinzel wrote before this call, where only a copy has it; with `turn` alone.
+             * @default
+             */
+            said: string;
+            /**
              * Seconds
-             * @description How long it took; none while it has no end.
+             * @description How long it took, with the commands and the sub-Heinzel it started; none while it has no end.
              */
             seconds?: number | null;
             /**
              * Status
-             * @description How it ended; proposed waits for your yes, dropped was begun when the answer ended.
+             * @description How it ended, as its commands or its sub-Heinzel did; proposed waits for your yes, dropped was begun when the answer ended.
              * @enum {string}
              */
-            status: "running" | "completed" | "proposed" | "failed" | "denied" | "dropped";
+            status: "running" | "completed" | "stopped" | "proposed" | "failed" | "denied" | "dropped";
             /**
              * Title
              * @description What it does, in plain words.
@@ -18116,6 +18211,16 @@ export interface components {
              * @description Its name in the record, for the filter.
              */
             tool: string;
+            /**
+             * Waited
+             * @description How long the answer waited for it; less when it went on beside the answer.
+             */
+            waited?: number | null;
+            /**
+             * Went
+             * @description How each of them stands.
+             */
+            went?: components["schemas"]["DoneCommand"][];
         };
         /**
          * DoneCallOpened
@@ -18123,17 +18228,35 @@ export interface components {
          */
         DoneCallOpened: {
             /**
+             * Back Kept
+             * @description Whether hz has what came back: not when the answer broke off before that was kept.
+             * @default true
+             */
+            back_kept: boolean;
+            /**
              * Came Back
-             * @description What came back.
+             * @description What came back; of a sub-Heinzel what it found.
              * @default
              */
             came_back: string;
+            /**
+             * Coming
+             * @description Whether it still comes: the call runs, or hz has not kept what came back yet.
+             * @default false
+             */
+            coming: boolean;
             /**
              * Copy Kept
              * @description Whether hz has it: never of a job's run, nor from the moment an answer searched the web.
              * @enum {string}
              */
             copy_kept: "yes" | "run" | "search" | "no";
+            /**
+             * Ended
+             * @description Of a sub-Heinzel that did not work: how it ended, in one line.
+             * @default
+             */
+            ended: string;
             /**
              * Hidden
              * @description Whether hz has taken out what looks like a key.
@@ -18145,6 +18268,14 @@ export interface components {
              * @description Which call it is.
              */
             id: number;
+            /**
+             * Outside
+             * @description Whether what came back may hold a stranger's words.
+             * @default false
+             */
+            outside: boolean;
+            /** @description The search it made, where hz keeps no copy: what it found is not among it. */
+            searched?: components["schemas"]["Searched"] | null;
             /**
              * Went In
              * @description What went into it.
@@ -18185,6 +18316,40 @@ export interface components {
              * @description What it has used, the most used first.
              */
             tools?: components["schemas"]["DoneTool"][];
+        };
+        /**
+         * DoneCommand
+         * @description One command of a call, and how it stands.
+         */
+        DoneCommand: {
+            /**
+             * By You
+             * @description Whether you stopped it, and not its Heinzel or hz.
+             * @default false
+             */
+            by_you: boolean;
+            /**
+             * Code
+             * @description The number it ended with; 0 says that it worked.
+             * @default 0
+             */
+            code: number;
+            /**
+             * How
+             * @description What ended it; none while it is at work.
+             */
+            how?: ("ended" | "time" | "too-much" | "full" | "memory" | "stopped" | "restarted" | "retired" | "moved" | "off" | "offline") | null;
+            /**
+             * Id
+             * @description Which one it is, as `done-work` takes it.
+             */
+            id: string;
+            /**
+             * State
+             * @description Whether it is at work, and else how it ended.
+             * @enum {string}
+             */
+            state: "running" | "done" | "failed" | "stopped" | "ended-by-hz" | "cut-off";
         };
         /**
          * DoneEarlier
@@ -18574,10 +18739,22 @@ export interface components {
              */
             line: string;
             /**
+             * Name
+             * @description What it was for, in the Heinzel's words.
+             * @default
+             */
+            name: string;
+            /**
              * Outside
              * @description Whether it may hold a stranger's words.
              */
             outside: boolean;
+            /**
+             * Running
+             * @description Whether it is still at work, so more may follow.
+             * @default false
+             */
+            running: boolean;
             /**
              * Steps
              * @description What a sub-Heinzel did.
@@ -31715,6 +31892,8 @@ export interface components {
              * @description What it cost in US dollars, on a plan what it is worth at list prices; absent when unknown.
              */
             cost_usd?: number | null;
+            /** @description What the Heinzel said and did on the way to this answer, or, on a message whose answer broke off, until then; absent for others and for agents. */
+            did?: components["schemas"]["AnswerDid"] | null;
             /**
              * Ending
              * @description Why the turn of this reply ended before its work was finished; absent when it finished.
@@ -34098,6 +34277,46 @@ export interface components {
              * @description What it does for you.
              */
             why: string;
+        };
+        /**
+         * StepCount
+         * @description How many steps of one kind a group has.
+         */
+        StepCount: {
+            /**
+             * Count
+             * @description How many.
+             */
+            count: number;
+            /** @description What kind of step. */
+            kind: components["schemas"]["StepKind"];
+        };
+        /** @enum {string} */
+        StepKind: "command" | "search" | "page" | "file-read" | "file-written" | "helper" | "question" | "tool";
+        /**
+         * StepNow
+         * @description The step a running answer is at.
+         */
+        StepNow: {
+            /**
+             * Count
+             * @description How many sub-Heinzels it waits for; 1 for anything else.
+             * @default 1
+             */
+            count: number;
+            /** @description What kind of step. */
+            kind: components["schemas"]["StepKind"];
+            /**
+             * Title
+             * @description What it does, in hz's words or its plugin's.
+             */
+            title: string;
+            /**
+             * Where
+             * @description The site that is read; empty for anything else.
+             * @default
+             */
+            where: string;
         };
         /**
          * StoppedTurn
@@ -36988,6 +37207,8 @@ export interface components {
          * @description The recorded state of one owner-bound turn; unresolved may still be running.
          */
         UserTurnState: {
+            /** @description What a running turn has said and done so far, and the step it is at; absent else. */
+            did?: components["schemas"]["AnswerDid"] | null;
             /**
              * Doing
              * @description What that step does, in the operation's own words.
@@ -42039,8 +42260,10 @@ export type SchemaAlertRights = components['schemas']['AlertRights'];
 export type SchemaAlertView = components['schemas']['AlertView'];
 export type SchemaAlertsUp = components['schemas']['AlertsUp'];
 export type SchemaAnswerContext = components['schemas']['AnswerContext'];
+export type SchemaAnswerDid = components['schemas']['AnswerDid'];
 export type SchemaAnswerDone = components['schemas']['AnswerDone'];
 export type SchemaAnswerNote = components['schemas']['AnswerNote'];
+export type SchemaAnswerPiece = components['schemas']['AnswerPiece'];
 export type SchemaAnswered = components['schemas']['Answered'];
 export type SchemaAppleModelNow = components['schemas']['AppleModelNow'];
 export type SchemaArtifact = components['schemas']['Artifact'];
@@ -42221,6 +42444,7 @@ export type SchemaDoneBy = components['schemas']['DoneBy'];
 export type SchemaDoneCall = components['schemas']['DoneCall'];
 export type SchemaDoneCallOpened = components['schemas']['DoneCallOpened'];
 export type SchemaDoneCalls = components['schemas']['DoneCalls'];
+export type SchemaDoneCommand = components['schemas']['DoneCommand'];
 export type SchemaDoneEarlier = components['schemas']['DoneEarlier'];
 export type SchemaDoneField = components['schemas']['DoneField'];
 export type SchemaDoneFile = components['schemas']['DoneFile'];
@@ -42657,6 +42881,9 @@ export type SchemaStatusEntry = components['schemas']['StatusEntry'];
 export type SchemaStatusItem = components['schemas']['StatusItem'];
 export type SchemaStatusMeter = components['schemas']['StatusMeter'];
 export type SchemaStep = components['schemas']['Step'];
+export type SchemaStepCount = components['schemas']['StepCount'];
+export type SchemaStepKind = components['schemas']['StepKind'];
+export type SchemaStepNow = components['schemas']['StepNow'];
 export type SchemaStoppedTurn = components['schemas']['StoppedTurn'];
 export type SchemaStreamStatus = components['schemas']['StreamStatus'];
 export type SchemaSuggested = components['schemas']['Suggested'];
@@ -45830,6 +46057,10 @@ export interface operations {
                 failed?: boolean;
                 /** @description Show this one instead: what went in and what came back. */
                 open?: number;
+                /** @description Every call of this one answer instead, by the turn it names. */
+                turn?: string;
+                /** @description With `open`: all of it, up to a million letters. */
+                all?: boolean;
             };
             header?: never;
             path?: never;

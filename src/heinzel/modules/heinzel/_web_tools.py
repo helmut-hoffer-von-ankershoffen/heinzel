@@ -390,6 +390,10 @@ class WebTools(JobTools):
         """The site the call that has just ended read, once; for the line in the chat."""
         return self.web.fetch.where()
 
+    def reads_next(self, wanted: object) -> str:
+        """The site a call that begins is about to read, for the line of now."""
+        return self.web.fetch.ahead(wanted)
+
     @property
     @override
     def names(self) -> frozenset[str]:

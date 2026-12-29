@@ -6,6 +6,7 @@ decision-makers: owner (behaviour), architect (shape)
 amends: 0203
 amends-0203: the context stands there in numbers at once, in more parts, a person chooses when a talk is summed up, and what the next question costs is said there once, in cents, with the reason when it is more
 related: 0039, 0193, 0224, 0228, 0229, 0231
+amended-by: 0252
 ---
 
 # 0242: Everything about a Heinzel can be seen in one place
@@ -180,3 +181,8 @@ search finds and what the sum says after going back and after Undo; `Rewind.test
 comes back. `heinzel_context_text_test.py` compares every line of an old answer with what the model was sent, and
 `About.test.tsx` holds the rows and that a closed one reads nothing. `heinzel_goes_by_test.py` and `GoesBy.test.tsx`
 hold what it goes by.
+
+## More Information
+
+Amended 2026-12-28: the calls of one answer open in the chat as well, by the same rows, while they run and afterwards
+([ADR 0252](0252-an-answer-shows-its-steps-and-each-of-them-opens.md)).

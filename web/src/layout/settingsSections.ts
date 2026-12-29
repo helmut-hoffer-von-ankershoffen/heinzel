@@ -175,6 +175,7 @@ export const PAGES: Page[] = [
     // What a Heinzel can do unless one switches it off (`SWITCHES` in src/heinzel/spec/_feature_flags.py), its nights
     // and how it comes to skills.
     owns: [
+      "hz.heinzel_steps",
       "hz.heinzel_things",
       "hz.heinzel_hands",
       "hz.heinzel_hands_network",
@@ -186,7 +187,7 @@ export const PAGES: Page[] = [
       ...SKILL_SETTINGS,
     ],
     keywords:
-      "my profile taste preferences style tone chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen speak speech voice microphone dictate talk dream dreaming night memory notes diary life skill learn correct switch off",
+      "my profile taste preferences style tone chat steps thinking tools files photos pictures folders screenshot attach commands shell terminal background network widget home screen speak speech voice microphone dictate talk dream dreaming night memory notes diary life skill learn correct switch off",
   },
   {
     id: CONNECTORS,
