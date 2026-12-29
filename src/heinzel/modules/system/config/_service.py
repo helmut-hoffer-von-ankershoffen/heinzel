@@ -16,7 +16,7 @@ import sys
 import tempfile
 import tomllib
 from collections.abc import Collection, Generator, Iterable
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Literal, TypeGuard, cast
 
@@ -52,6 +52,7 @@ from heinzel.modules.system.config._schema import reference_hints, setting_schem
 from heinzel.services.core._chat_limits import check_setting_write
 from heinzel.services.core._config import field_name, settings_of
 from heinzel.services.core._config_problem import tables_of
+from heinzel.services.core._heinzel_news import tell
 from heinzel.services.core._project_settings import ignored_project_settings
 from heinzel.spec._capability_bindings import CAPABILITIES_SECTION
 
@@ -327,7 +328,14 @@ class ConfigService(ConfigEditor):
                 elif name in target:
                     del target[name]
             _save(path, document)
+            self._told([f"{section}.{name}" for section, name, _ in writes])
             return path
+
+    def _told(self, keys: Iterable[str]) -> None:
+        """Every open window reads the settings anew, and what a limit decides about a Heinzel."""
+        parts = ("settings", "level") if any(key.startswith("heinzel.") for key in keys) else ("settings",)
+        with suppress(HeinzelError):  # nobody to tell is no reason to refuse what is written
+            tell(self._kernel.resolve(CurrentUser).directory.parent, "", *parts)
 
     def _validate_together(
         self, section: str, model: type[ModuleSettings], table: dict[str, Any], names: Collection[str]
@@ -416,6 +424,7 @@ class ConfigService(ConfigEditor):
         document = _load(path)
         _table(document, section)[name] = parsed
         _save(path, document)
+        self._told([key])
         return path
 
     def _checked_value(self, key: str, section: str, name: str, model: type[ModuleSettings], value: object) -> Any:  # noqa: ANN401 - any TOML value
@@ -465,6 +474,7 @@ class ConfigService(ConfigEditor):
             raise HeinzelError(msg)
         del table[name]
         _save(path, document)
+        self._told([key])
         return path
 
     def _permitted(self, field: FieldInfo, *, write: bool = False) -> bool:

@@ -7,7 +7,7 @@ import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { heinzelChanged } from "@/heinzel/changed";
-import { pressed, takeSnapshot } from "@/heinzel/news";
+import { hasCounted, pressed, takeSnapshot } from "@/heinzel/news";
 import { reasonOf, usePress } from "@/heinzel/press";
 import type { Look } from "@/heinzel/surprise";
 import { t } from "@/i18n";
@@ -73,7 +73,13 @@ export function useProfile(snapshot: Snapshot) {
       };
       const ask = () => unwrap(api.POST("/heinzel/profile", { body }));
       // No answer may be a lost one: hz counts the same request once, however often it comes.
-      const now = await ask().catch((error) => (error instanceof ApiError ? Promise.reject(error) : ask()));
+      const now = await ask()
+        .catch((error) => (error instanceof ApiError ? Promise.reject(error) : ask()))
+        .catch(async (error) => {
+          // The answer was lost and the press was not: the news name it, and then it is saved, whatever the browser says.
+          if (error instanceof ApiError || !(await hasCounted(sessionId, request))) throw error;
+          return client.getQueryData<Snapshot>(keys.heinzel.session(sessionId)) ?? snapshot;
+        });
       if (now.session_id !== sessionId) throw new Error("Invalid profile acknowledgement");
       return now;
     },

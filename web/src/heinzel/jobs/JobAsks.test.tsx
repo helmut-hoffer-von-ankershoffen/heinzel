@@ -1,5 +1,6 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, it, vi } from "vitest";
 import { keys } from "@/api/keys";
 import { Providers, queryClient } from "@/app/providers";
@@ -128,6 +129,44 @@ it("says so when the question was answered elsewhere, and hz's reason when a pre
   await waitFor(() => expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled());
   await userEvent.click(screen.getByRole("button", { name: "Allow" }));
   expect(await screen.findByText("That question was already answered or taken back.")).toBeVisible();
+});
+
+it("takes back what it said of a press whose answer was lost, once what came of it is there", async () => {
+  const { set } = hz(heinzelJobs({ asks: [ask()] }), () => {
+    set(heinzelJobs()); // counted, and what came of it can be read a moment later
+    throw new TypeError("Load failed");
+  });
+  const { client } = show();
+  await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+  expect(await screen.findByText("That question was already answered or taken back.")).toBeVisible();
+  set(heinzelJobs({ done: [allowed()] }));
+  await act(() => client.invalidateQueries());
+  expect(await screen.findByText("Saved: it may use this in its jobs.")).toBeVisible();
+  expect(screen.queryByText("That question was already answered or taken back.")).toBeNull();
+});
+
+function Chat() {
+  const [refresh, next] = useState("m1");
+  return (
+    <>
+      <button type="button" onClick={() => next("m2")}>
+        Next answer
+      </button>
+      <JobAsks sessionId={pip} name="Pip" look={{}} refresh={refresh} />
+    </>
+  );
+}
+
+it("says a refusal only until the next answer of the chat", async () => {
+  const { set } = hz(heinzelJobs({ asks: [ask()] }), () => {
+    set(heinzelJobs());
+    return { status: 400, body: { error: "Too late" } };
+  });
+  renderPage(<Chat />);
+  await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+  expect(await screen.findByText("That question was already answered or taken back.")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Next answer" }));
+  await waitFor(() => expect(screen.queryByText("That question was already answered or taken back.")).toBeNull());
 });
 
 const CHANGE = "Pip wants to change its job “Prepare my day”";

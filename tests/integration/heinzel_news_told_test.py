@@ -384,9 +384,12 @@ CHANGES_NO_HEINZEL: dict[str, str] = {
 
 
 FOR_ALL = [
-    ("ai.access.use", {"name": "chatgpt"}, "level"),
-    ("system.claude.enable", {"server": "library"}, "places"),
-    ("system.claude.disable", {"server": "library"}, "places"),
+    ("ai.access.use", {"name": "chatgpt"}, {"level"}),
+    ("system.claude.enable", {"server": "library"}, {"places"}),
+    ("system.claude.disable", {"server": "library"}, {"places"}),
+    ("system.config.set", {"key": "heinzel.message_max_usd", "value": "2"}, {"settings", "level"}),
+    ("system.config.set", {"key": "hz.log_level", "value": "DEBUG"}, {"settings"}),
+    ("system.config.set-many", {"assign": ["heinzel.session_max_usd=3"]}, {"settings", "level"}),
 ]
 """The settings outside of the Heinzels that every window shows at them."""
 
@@ -419,8 +422,8 @@ def test_every_press_there_is_stands_in_one_of_the_tables(make_kernel):
     assert sum(map(len, tables)) == len(changing), "one stands in two tables"
 
 
-@pytest.mark.parametrize(("press", "said", "part"), FOR_ALL)
-def test_a_setting_of_hz_for_all_heinzels_is_told(hands, monkeypatch, press, said, part):
+@pytest.mark.parametrize(("press", "said", "parts"), FOR_ALL)
+def test_a_setting_of_hz_for_all_heinzels_is_told(hands, monkeypatch, press, said, parts):
     """Which AI answers and which tools there are is shown at every Heinzel, and each window has to know."""
     monkeypatch.setattr(AccessService, "use", lambda *_: AccessList(selected="chatgpt", options=[], uses=[]))
     switched = ServerSwitch(id="library", name="Library", scope=None, enabled=True, changed=True)
@@ -429,7 +432,7 @@ def test_a_setting_of_hz_for_all_heinzels_is_told(hands, monkeypatch, press, sai
     before = news.number(hands.root)
     with hands.user.using(CallIdentity(hands.user.owner(), "web-session", "session", "hz-web", ALL)):
         hands.kernel.invoke(let, **said)
-    assert [(word.session, word.parts) for word in news.since(hands.root, before) or ()] == [("", (part,))]
+    assert [(word.session, set(word.parts)) for word in news.since(hands.root, before) or ()] == [("", parts)]
 
 
 def _kinds(module: object, wrote: ast.expr) -> set[str]:

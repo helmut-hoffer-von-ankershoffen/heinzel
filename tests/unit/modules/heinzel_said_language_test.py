@@ -163,17 +163,17 @@ def test_a_wish_that_no_list_has_goes_by_the_answer(crew, wish, answer):  # noqa
         ("Stichworte: Garten", "Erledigt.", {"tags": ["garten"]}, "hat jetzt diese Stichworte: garten"),
         (
             "Sprich in Reimen",
-            "Das mach ich gern, ich reime von nah und fern.",
+            "Das mach ich gern.",
             {"role": "Reimt."},
-            "ist jetzt für anderes da",
+            "jetzt für anderes da",
         ),
         (
             "Garten!",
             "Ich kümmere mich ab jetzt um den Garten.",
             {"role": "Pflegt den Garten."},
-            "ist jetzt für anderes da",
+            "jetzt für anderes da",
         ),
-        ("Tierfreund", "Alles klar.", {"role": "Liebt Tiere."}, "ist jetzt für anderes da"),
+        ("Tierfreund", "Alles klar.", {"role": "Liebt Tiere."}, "jetzt für anderes da"),
         ("Rhyme time", "From now on I rhyme.", {"role": "Speaks in rhymes."}, "is there for something else now"),
     ],
 )

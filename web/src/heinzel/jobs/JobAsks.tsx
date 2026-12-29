@@ -51,7 +51,7 @@ const place = (ask: HeinzelAsk) =>
                     ? `hears ${ask.hears.agent}`
                     : ask.ask_id;
 
-type Refused = { place: string; digest: string; reason: string };
+type Refused = { ask_id: string; place: string; digest: string; reason: string };
 
 type AsksProps = {
   sessionId: string;
@@ -122,11 +122,13 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
       void refetch();
       // Under a later answer it would read as said of that one.
       setPressed([]);
+      setRefused(null);
     }
     asked.current = refresh;
   }, [refresh, refetch]);
   useFollowsOthers(sessionId, query.data, refetch);
   useNow(sessionId, {}); // hears the news that a card is answered in another window
+  const results = useCardsDone(sessionId);
   const done = usePressedHere(sessionId, refresh !== undefined, pressed);
   const jobs: HeinzelJobs | undefined = query.data;
   // What this app can't tell is said beside the jobs, not left out.
@@ -149,7 +151,9 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
   });
   // While it is read again these words stay: gone for a moment, they would move the cards under a finger.
   if (query.errorUpdateCount > 0 && !jobs) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
-  const gone = refused && !open.some((ask) => place(ask) === refused.place);
+  // Only the answer of the press was lost: what came of the card stands, so nothing was refused.
+  const counted = results.some(({ ask_id }) => ask_id === refused?.ask_id);
+  const gone = refused && !counted && !open.some((ask) => place(ask) === refused.place);
   if (!jobs || (open.length === 0 && done.length === 0 && !gone)) return null;
   const press = (ask: HeinzelAsk, yes: boolean, digest: string) => {
     if (answer.isPending) return;
@@ -163,7 +167,7 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
       {
         onError: (error) => {
           leaves.current = null;
-          setRefused({ place: place(ask), digest, reason: reasonOf(error) });
+          setRefused({ ask_id: ask.ask_id, place: place(ask), digest, reason: reasonOf(error) });
         },
       },
     );

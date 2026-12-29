@@ -61,7 +61,8 @@ describe("what is read anew for what was told", () => {
     made: ["artifacts", "done"],
     crew: ["topics", "crew-net", "crew-talk", "messages", "outside-agents"],
     looks: ["changes", "jobs", "topics"],
-    cost: ["usage"],
+    cost: ["usage", "level"],
+    settings: ["config"],
     names: ["changes", "jobs", "coming", "alerts", "topics", "notes", "artifacts", "crew-net", "crew-talk", "messages"],
   };
 
@@ -100,6 +101,29 @@ describe("what is read anew for what was told", () => {
     await soon();
     takeNews(client, { number: 1001, all: false, heinzels: [], shared: ["notes"] }, 1000);
     await waitFor(() => expect(notes.reads).toBe(2));
+  });
+
+  it("reads the settings of hz when one was written in another browser or a terminal", async () => {
+    const client = queryClient();
+    const settings = watched(client, keys.system.config.show);
+    await waitFor(() => expect(settings.reads).toBe(1));
+    await soon();
+    takeNews(client, { number: 1001, all: false, heinzels: [], shared: ["settings"] }, 1000);
+    await waitFor(() => expect(settings.reads).toBe(2));
+  });
+
+  it("reads which AI answers once what it cost is counted, for that may have used up a limit", async () => {
+    const hz = changingHeinzel();
+    const client = queryClient();
+    const level = watched(client, keys.heinzel.level(sessionId), () => ({ level: "auto", problem: null }));
+    await waitFor(() => expect(level.reads).toBe(1));
+    await soon();
+    hz.tell("cost");
+    takeNews(client, news(hz, 1000, ["cost"]), 1000);
+    await waitFor(() => expect(level.reads).toBe(2));
+    hz.tell("level");
+    takeNews(client, news(hz, 1001, ["self", "changes", "level"]), 1001); // the same AI, and it may answer again
+    await waitFor(() => expect(level.reads).toBe(3));
   });
 
   it("asks for few things at once, so that a press finds a free line", async () => {

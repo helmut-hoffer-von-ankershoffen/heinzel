@@ -65,6 +65,44 @@ function late() {
   return { hz, held };
 }
 
+it("says nothing of a failure when the answer is lost and hz has counted the press", async () => {
+  const hz = changingHeinzel();
+  const profile = hz.answers["/api/heinzel/profile"] as (request: Request) => Promise<unknown>;
+  let counted = false;
+  mockApi(
+    {
+      ...hz.answers,
+      "/api/heinzel/profile": async (request: Request) => {
+        if (!counted) await profile(request);
+        counted = true;
+        throw new TypeError("Load failed");
+      },
+    },
+    hz.number,
+  );
+  page();
+  await shows("red red");
+  hz.tell("self");
+  act(() => hz.stream()); // the stream is open
+  act(() => press.change({ ...press.shown, appearance: BLUE }));
+  await waitFor(() => expect(counted).toBe(true));
+  act(() => hz.stream());
+  await shows("blue blue");
+  await waitFor(() => expect(press.state).toBe("saved"));
+  expect(press.failed).toBeNull();
+  expect(press.canUndo).toBe(true);
+});
+
+it("says that it was not saved when hz never counted it", async () => {
+  const hz = changingHeinzel();
+  mockApi({ ...hz.answers, "/api/heinzel/profile": () => Promise.reject(new TypeError("Load failed")) }, hz.number);
+  page();
+  await shows("red red");
+  act(() => press.change({ ...press.shown, appearance: BLUE }));
+  await waitFor(() => expect(press.failed).toMatch(/Not saved/), { timeout: 3000 });
+  await shows("red red");
+});
+
 it("draws what another window changed while the answer to a press is still on its way", async () => {
   const { hz, held } = late();
   page();

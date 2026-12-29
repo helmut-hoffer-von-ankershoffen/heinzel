@@ -25,6 +25,8 @@ export type NewsPart =
   | "calendar"
   /** What its AI used stands in hz's record now. */
   | "cost"
+  /** A setting of hz was written, in Settings, in a terminal or by a module. */
+  | "settings"
   /** Not from hz: it has another name or state, and an answer about others names it. */
   | "names"
   /** Nor this: it has another look, which an answer about others draws. Most figures are drawn from the news. */
@@ -38,7 +40,8 @@ const SHOWS: readonly (readonly [QueryKey, ...NewsPart[]])[] = [
   [keys.heinzel.changes(""), "changes", "names", "looks"],
   [keys.heinzel.ownSchedule(""), "own"],
   [keys.heinzel.coming(0), "jobs", "own", "names"],
-  [keys.heinzel.level(""), "level"],
+  // What it has cost may have used up a limit, and then it answers no more.
+  [keys.heinzel.level(""), "level", "cost"],
   [keys.heinzel.chatModel(""), "talk", "level"],
   [keys.heinzel.inside.all(""), "talk"],
   [keys.heinzel.room.all(""), "talk"],
@@ -66,6 +69,7 @@ const SHOWS: readonly (readonly [QueryKey, ...NewsPart[]])[] = [
   [keys.heinzel.crewMessages("", 0, ""), "crew", "names"],
   [keys.heinzel.outsideAgents, "crew"],
   [keys.ai.usage(""), "cost"],
+  [keys.system.config.show, "settings"],
 ];
 
 /** Another Heinzel that an answer kept under one Heinzel tells of: its cards, what came of them, what it did with others. */

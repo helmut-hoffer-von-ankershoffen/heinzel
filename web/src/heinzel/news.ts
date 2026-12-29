@@ -24,7 +24,6 @@ export type HeinzelNow = components["schemas"]["HeinzelNow"];
 type Snapshot = SchemaSessionSnapshot;
 type Row = components["schemas"]["SessionSummary"];
 type List = components["schemas"]["SessionList"];
-type Level = components["schemas"]["LevelView"];
 /** What of a Heinzel is drawn in many places at once, and can be pressed. */
 export type Shown = Pick<Row, "name" | "appearance" | "state">;
 /** A Heinzel as any figure draws it; `look` is what hz keeps, for `appearanceLook`. */
@@ -260,6 +259,10 @@ function counted(id: string, requests: readonly string[]): void {
   if (last >= 0) presses.set(id, all.slice(last + 1));
 }
 
+/** Whether hz has counted this press, now or in a moment: its answer can be lost on the way while the news of it come. */
+export const hasCounted = (id: string, request: string, ms = 1_000): Promise<boolean> =>
+  hasCome(() => !!newest.get(id)?.presses?.includes(request), ms);
+
 /** How a Heinzel stands now, for any figure: what is told, else the list, else what the figure was given. */
 export function useNow(id: string | null | undefined, then: Partial<Now>): Partial<Now> {
   useSyncExternalStore(listen, () => version);
@@ -368,18 +371,6 @@ function tellPart(whose: string, part: NewsPart | string, number: number): void 
   }
 }
 
-/** Its level stands in the news: only what follows from another one has to be read. */
-function layLevel(client: QueryClient, one: HeinzelNow): boolean {
-  const query = client.getQueryCache().find<Level>({ queryKey: keys.heinzel.level(one.now.session_id), exact: true });
-  const shown = query?.state.data;
-  const { level, provider = null, model = null } = one.intelligence;
-  if (!shown || shown.level !== level || (shown.provider ?? null) !== provider || (shown.model ?? null) !== model)
-    return false;
-  put(query, (view) => ({ ...view, profile_revision: one.profile_revision }));
-  isAsNewAs(query?.state.data, one.number);
-  return true;
-}
-
 /** Its own answers go; a page or a chat that still shows it asks hz once more, and hears that nobody is there. */
 function forgetOne(client: QueryClient, id: string): void {
   const its = { predicate: ({ queryKey }: Query) => queryKey[0] === "heinzel" && queryKey[2] === id };
@@ -438,7 +429,7 @@ export function takeNews(client: QueryClient, news: HeinzelNews, since = newsNum
       row: one.now,
     });
     layOver(client, id);
-    for (const part of one.parts) if (part !== "level" || !layLevel(client, one)) tellPart(id, part, one.number);
+    for (const part of one.parts) tellPart(id, part, one.number);
     if (before && !sameLook(before, { ...one.now, name: before.name, state: before.state }))
       tellPart(id, "looks", one.number);
     if (before && (before.name !== one.now.name || before.state !== one.now.state)) {
