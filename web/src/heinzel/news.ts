@@ -403,6 +403,17 @@ function onlyRevision(client: QueryClient, one: HeinzelNow): boolean {
   return true;
 }
 
+/** Another AI came with the news: it stands there at once, and what it runs on now follows when that is read. */
+function layAi(client: QueryClient, one: HeinzelNow): void {
+  const { level, provider = null, model = null } = one.intelligence;
+  const queryKey = keys.heinzel.level(one.now.session_id);
+  put(client.getQueryCache().find<Level>({ queryKey, exact: true }), (view) =>
+    one.profile_revision > view.profile_revision
+      ? { ...view, level, provider, model, profile_revision: one.profile_revision }
+      : view,
+  );
+}
+
 /** Its own answers go; a page or a chat that still shows it asks hz once more, and hears that nobody is there. */
 function forgetOne(client: QueryClient, id: string): void {
   const its = { predicate: ({ queryKey }: Query) => queryKey[0] === "heinzel" && queryKey[2] === id };
@@ -468,6 +479,7 @@ export function takeNews(client: QueryClient, news: HeinzelNews, since = newsNum
     });
     layOver(client, id);
     const sameAi = onlyRevision(client, one);
+    if (!sameAi) layAi(client, one);
     for (const part of one.parts) if (part !== "level" || !sameAi) tellPart(id, part, one.number);
     if (before && !sameLook(before, { ...one.now, name: before.name, state: before.state }))
       tellPart(id, "looks", one.number);

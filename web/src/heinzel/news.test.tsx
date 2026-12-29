@@ -205,6 +205,31 @@ describe("what is read anew for what was told", () => {
     await waitFor(() => expect(client.isFetching()).toBe(0));
   });
 
+  it("shows another AI with the news, while what it runs on is still being read", async () => {
+    const hz = changingHeinzel();
+    const client = queryClient();
+    const key = keys.heinzel.level(sessionId);
+    let held = false;
+    const level = watched(client, key, () =>
+      held ? new Promise<object>(() => {}) : { level: "auto", provider: null, model: null, profile_revision: 1 },
+    );
+    await waitFor(() => expect(level.reads).toBe(1));
+    await soon();
+    held = true; // hz has much to do
+    const told = (number: number, chosen: string, profile_revision: number) => {
+      const one = news(hz, number, ["self", "changes", "level"]);
+      const intelligence = { level: chosen, provider: null, model: null };
+      const heinzels = one.heinzels?.map((each) => ({ ...each, profile_revision, intelligence }));
+      return { ...one, heinzels } as typeof one;
+    };
+    hz.tell("level");
+    takeNews(client, told(1000, "high", 3), 1000);
+    expect(client.getQueryData(key)).toMatchObject({ level: "high", profile_revision: 3 });
+    await waitFor(() => expect(level.reads).toBe(2)); // and it is read all the same
+    takeNews(client, told(1001, "low", 2), 1001); // news from before it come late
+    expect(client.getQueryData(key)).toMatchObject({ level: "high", profile_revision: 3 });
+  });
+
   it("reads all once more when hz can't say what was missed", async () => {
     const client = queryClient();
     const all = [keys.heinzel.sessions, keys.heinzel.jobs(OTHER), keys.heinzel.skills.all].map((key) =>
