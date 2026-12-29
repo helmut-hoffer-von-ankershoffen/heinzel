@@ -185,6 +185,8 @@ struct WatchedCircle: Equatable, Sendable {
     var most: Int { get }
     var widest: Double { get }
     var onSide: (_ key: String, _ inside: Bool, _ at: Date) -> Void { get set }
+    /// This line is not watched, though it was asked for: this device can't, or what the person allows is not enough.
+    var onGivenUp: (_ key: String) -> Void { get set }
     /// Exactly these from now on. `moves`: there are more than fit, so tell of moves too. `closed`: also while the app is closed.
     func watch(_ circles: [WatchedCircle], moves: Bool, closed: Bool)
 }
@@ -232,6 +234,7 @@ struct WatchedCircle: Equatable, Sendable {
     private var turning: [String: (inside: Bool, at: Date, late: Bool)] = [:]
     private var watched: [WatchedCircle] = []
     private var left: Set<String> = []
+    private var givenUp: Set<String> = []
     private var lastLook: Date?
     private var around: PlaceFix?
     private var frontSince: Date?
@@ -245,6 +248,7 @@ struct WatchedCircle: Equatable, Sendable {
     init(whereIAm: WhereIAm, circles: any CircleWatch, file: PlacesFile) {
         (self.whereIAm, self.circles, self.file) = (whereIAm, circles, file)
         circles.onSide = { [weak self] in self?.side($0, inside: $1, at: $2) }
+        circles.onGivenUp = { [weak self] in self?.gaveUp($0) }
         whereIAm.onFix = { [weak self] in self?.look($0) }
         whereIAm.onChange = { [weak self] in self?.changed() }
         open()
@@ -319,6 +323,7 @@ struct WatchedCircle: Equatable, Sendable {
         watched = Array(fit.prefix(circles.most))
         let now = Set(watched.map(\.key))
         left = Set(all.map(\.key)).subtracting(now)
+        givenUp.formIntersection(now)
         for (scope, each) in kept {
             self.kept?[scope]?.chosen = Set(each.circles.map(\.id).filter { now.contains(Self.key(scope, $0)) })
             for (id, side) in each.sides where !side.unwatched && !now.contains(Self.key(scope, id)) {
@@ -332,7 +337,18 @@ struct WatchedCircle: Equatable, Sendable {
     /// The system says on which side of a line the person is.
     private func side(_ key: String, inside: Bool, at: Date) {
         turning[key] = nil
+        givenUp.remove(key)
         stand(key, inside: inside, at: at, late: comesLate)
+    }
+
+    /// The system does not watch this line: hz hears so, and what is found there later was by then at the latest.
+    private func gaveUp(_ key: String) {
+        guard watched.contains(where: { $0.key == key }), givenUp.insert(key).inserted, let kept else { return }
+        for (scope, each) in kept {
+            for id in each.sides.keys where Self.key(scope, id) == key { self.kept?[scope]?.sides[id]?.unwatched = true }
+        }
+        file.write(self.kept ?? [:])
+        sync(now: true)
     }
 
     /// Without “Always” nobody looked while the app was away, and nobody did while the device was off.
@@ -528,7 +544,7 @@ struct WatchedCircle: Equatable, Sendable {
                 let side = each.sides[circle.id]
                 return .init(id: circle.id, point: place.point, inside: side?.inside, at: side?.at)
             },
-            cannot: each.circles.map(\.id).filter { left.contains(Self.key(scope, $0)) } + each.over,
+            cannot: each.circles.map(\.id).filter { left.union(givenUp).contains(Self.key(scope, $0)) } + each.over,
             crossings: Array(each.crossings.prefix(Self.mostAtOnce)))
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

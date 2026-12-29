@@ -8,7 +8,7 @@ import pytest
 pytestmark = pytest.mark.unit
 APP = Path(__file__).resolve().parents[3] / "apple" / "App"
 WHY = "So that the weather and your Heinzels know where you are."
-ALWAYS = "So that your Heinzels know when you come home or leave, also when the app is closed."
+ALWAYS = "So that your Heinzels know when you come to a place you named or leave it, also when the app is closed."
 
 
 def _plist(name: str) -> dict[str, object]:
@@ -70,6 +70,14 @@ def test_the_app_listens_for_crossings_at_every_start_and_never_writes_a_place_d
     kept = (APP / "NamedPlaces.swift").read_text(encoding="utf-8")
     assert "isExcludedFromBackup = true" in kept
     assert "completeFileProtectionUntilFirstUserAuthentication" in kept
+
+
+def test_a_line_the_system_gave_up_is_tried_again_and_told() -> None:
+    """Seen in a simulator: the system kept such a line for good, and hz believed that it was watched."""
+    watch = (APP / "PlaceWatch.swift").read_text(encoding="utf-8")
+    assert "record?.lastEvent.state != .unmonitored" in watch
+    assert "case .unmonitored: onGivenUp(event.identifier)" in watch
+    assert "if let event = await monitor.record(for: key)?.lastEvent { heard(event) }" in watch, "events get lost"
 
 
 def test_the_time_by_car_needs_its_own_yes() -> None:
