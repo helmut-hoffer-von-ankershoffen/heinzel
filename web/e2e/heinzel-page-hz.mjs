@@ -156,6 +156,24 @@ const mindPage = (mind) => ({
   links_to: [],
 });
 
+/** What it goes by: hz's rules and what it is there for; nobody gave it a folder. */
+const goesByRow = (kind, more) => ({
+  ...{ kind, name: "", folder: "", folder_name: "", path: "", named_in: "", letters: 0, number: null, at: null },
+  ...{ by: "unknown", by_name: "", state: "none", outside: false, why: "", same_as: "" },
+  ...{ goes_on: false, last: "unknown", changed: false, ref: null, digest: "" },
+  ...more,
+});
+const goesBy = () => ({
+  ...{ session_id: helmi, turn_id: null, recorded: false, folders: 0, whole: true, closed: [] },
+  rows: [
+    goesByRow("profile", { letters: 310, at: at(-50), by: "you", state: "on", ref: "profile" }),
+    goesByRow("rules", { by: "hz", state: "on", ref: "rules" }),
+    goesByRow("role", { letters: 60, at: at(-3), by: "you", state: "on", ref: "role" }),
+    goesByRow("learned", { number: 4, letters: 400, at: at(-12), by: "hz", state: "on", ref: "note:learned" }),
+    goesByRow("skills", { number: 0 }),
+  ],
+});
+
 /** An entry of its own schedule; what every Heinzel does at night is `standing`. */
 const wakes = (id, line, next, standing) => ({
   entry_id: id,
@@ -557,6 +575,7 @@ export function madeUpHz(state) {
       job_id: entry_id,
     }),
     "/api/heinzel/life": () => ({ session_id: helmi, ...now.life }),
+    "/api/heinzel/goes-by": goesBy,
     "/api/heinzel/note": () => mindPage(now.mind),
     "/api/heinzel/note-section-save": ({ heading, text }) => {
       now.mind[heading] = text;

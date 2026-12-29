@@ -230,7 +230,7 @@ async function example(options) {
 async function mind(options) {
   const { page, press, got, close } = await opened(options, "mind");
   await press(page.getByRole("button", { name: "What Helmi remembers" }));
-  await press(page.getByRole("button", { name: /^What Helmi learned/ }));
+  await press(page.getByRole("button", { name: /^What Helmi learned\s*The bins go out/ }));
   await press(page.getByRole("button", { name: "Change it" }));
   await page.getByRole("textbox", { name: "What Helmi learned" }).fill("The bins go out on Monday evening.");
   await press(page.getByRole("button", { name: "Save", exact: true }));
