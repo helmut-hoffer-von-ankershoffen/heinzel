@@ -14,6 +14,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._picture_signs",
 ]
 
 import base64
@@ -35,7 +36,7 @@ from heinzel.modules.heinzel import _page_text
 from heinzel.modules.heinzel import _thing_fence as fence
 from heinzel.modules.heinzel._page_fetch import Brought, Room
 from heinzel.modules.heinzel._picture_pause import ALL, UNSAID, Pauses
-from heinzel.modules.heinzel._picture_signs import is_about, likely_first, may_be_drawn, means_a_sign, roots
+from heinzel.modules.heinzel._picture_signs import is_about, likely_first, looks_drawn, means_a_sign, roots
 from heinzel.services.core._bounded_process import run_bounded_process
 from heinzel.spec._unseen import without_unseen
 
@@ -380,13 +381,13 @@ class Finder:
         signs = {
             each: lead
             for each, lead in leads.items()
-            if may_be_drawn(lead.file) and not means_a_sign(f"{each.of} {lead.article}")
+            if looks_drawn(lead.file) and not means_a_sign(f"{each.of} {lead.article}")
         }
         items = self._of_items(signs)
         short = {
             each: lead.article
             for each, lead in leads.items()
-            if each.many > 1 or (each in signs and may_be_drawn(items.get(each, _NO_PHOTO)))
+            if each.many > 1 or (each in signs and looks_drawn(items.get(each, _NO_PHOTO)))
         }
         shown = [*files.values(), *(each.file for each in leads.values()), *items.values()]
         inside = self._inside(host, short, _AT_ONCE_ASKED - len(shown))
@@ -592,7 +593,7 @@ def _info(page: dict[str, Any]) -> dict[str, Any]:
     return cast("dict[str, Any]", info) if isinstance(info, dict) else {}
 
 
-def _ready(info: dict[str, Any]) -> str:
+def _kept_size(info: dict[str, Any]) -> str:
     """The address of a size Wikimedia keeps ready, also where the interface names the original of a narrow file."""
     small, original = (str(info.get(each) or "").partition("?")[0] for each in ("thumburl", "url"))
     wide = int(info.get("width") or 0)
@@ -609,14 +610,14 @@ def _file_of(page: dict[str, Any]) -> Candidate | None:
     info = _info(page)
     if not str(info.get("mime", "")).startswith("image/"):
         return None
-    address = _ready(info)
+    address = _kept_size(info)
     source = str(info.get("descriptionurl") or "")
     hosts = [urlsplit(each).hostname or "" for each in (address, source)]
     if not all(each.endswith((".wikimedia.org", f".{_WIKIPEDIA}")) for each in hosts):
         return None
     more = {name: plain(each.get("value", "")) for name, each in dict(info.get("extmetadata") or {}).items()}
     file = _same(str(page.get("title", "")).partition(":")[2])
-    drawing = may_be_drawn(file)
+    drawing = looks_drawn(file)
     return Candidate(
         address,
         source,

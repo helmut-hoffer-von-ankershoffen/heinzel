@@ -12,8 +12,8 @@ from collections.abc import Iterable
 from typing import Final
 
 _SIGN: Final = re.compile(
-    r"\w*wappen\b|coat of arms|\bcoa\b|\bflag\b|\w*flagge\b|\w*logo\b|\bmap\b|\b(?:land|lage|stadt)?karte\b|"
-    r"\b(?:stadt|lage)plan\b|\blocator\b|\bescudo\b|\bbandera\b|\bblason\b|\bdrapeau\b|\bstemma\b|\bbandiera\b",
+    r"\w*wappen\b|coat of arms|\bcoa\b|\bflag\b|\w*flagge\b|\w*logo\b|\bmap\b|\w*(?<!post)karte\b|"
+    r"\b(?:stadt)?plan\b|\blocator\b|\bescudo\b|\bbandera\b|\bblason\b|\bdrapeau\b|\bstemma\b|\bbandiera\b",
     re.IGNORECASE,
 )
 _DRAWN: Final = frozenset({"svg", "png", "gif"})
@@ -32,14 +32,14 @@ def means_a_sign(words: str) -> bool:
     return _SIGN.search(words.replace("_", " ")) is not None
 
 
-def may_be_drawn(file: str) -> bool:
+def looks_drawn(file: str) -> bool:
     """Whether a file is probably no photo, by its name."""
     return _ending(file) in _DRAWN or means_a_sign(file.rpartition(".")[0])
 
 
 def is_photo(file: str) -> bool:
     """Whether a file is probably a photo, by its name."""
-    return _ending(file) in _PHOTO and not may_be_drawn(file)
+    return _ending(file) in _PHOTO and not looks_drawn(file)
 
 
 def _ending(file: str) -> str:
@@ -68,4 +68,4 @@ def likely_first(article: str, files: Iterable[str]) -> list[str]:
     return sorted(photos, key=lambda each: (not is_about(article, each), _OLD.search(each) is not None))
 
 
-__all__ = ["is_about", "is_photo", "likely_first", "may_be_drawn", "means_a_sign", "roots"]
+__all__ = ["is_about", "is_photo", "likely_first", "looks_drawn", "means_a_sign", "roots"]

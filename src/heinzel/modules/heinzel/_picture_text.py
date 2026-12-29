@@ -61,7 +61,7 @@ def _alt(words: str) -> str:
     return " ".join(re.sub(r"[\[\]\\`|<>*]", " ", words).split())[:200]
 
 
-def may_name_one(text: str) -> bool:
+def finds_one(text: str) -> bool:
     """Whether a picture may be named in it, in any way of writing."""
     return _ANY.search(text) is not None
 
@@ -92,4 +92,4 @@ def _way(source: str | None) -> str:
     return f"({source})" if source else ""
 
 
-__all__ = ["Placed", "in_words", "may_name_one", "named_in_text", "reference", "with_sources"]
+__all__ = ["Placed", "finds_one", "in_words", "named_in_text", "reference", "with_sources"]

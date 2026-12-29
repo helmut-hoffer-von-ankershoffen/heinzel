@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._picture_journal",
+    "heinzel.modules.heinzel._picture_signs",
     "heinzel.modules.heinzel._search_journal",
     "heinzel.modules.heinzel._search_models",
     "heinzel.modules.heinzel._thing_fence",
@@ -31,7 +32,7 @@ from heinzel.modules.heinzel import _picture_find as finding
 from heinzel.modules.heinzel._picture_journal import WebPictures, most_mb
 from heinzel.modules.heinzel._picture_models import MOST, MOST_OF_ONE, WebPicture
 from heinzel.modules.heinzel._picture_signs import means_a_sign
-from heinzel.modules.heinzel._picture_text import Placed, may_name_one, named_in_text, reference, with_sources
+from heinzel.modules.heinzel._picture_text import Placed, finds_one, named_in_text, reference, with_sources
 from heinzel.modules.heinzel._search_journal import approved, note_asked, note_done, note_page
 from heinzel.modules.heinzel._search_models import MOST_ASKED, PageRead, Searched
 from heinzel.modules.heinzel._thing_fence import can_open
@@ -401,7 +402,7 @@ class PictureTools(WebTools):
         return super().with_changes(self._with_pictures(text))
 
     def _with_pictures(self, text: str) -> str:
-        if self._run or not self._turn or (self._pictures is None and not may_name_one(text)):
+        if self._run or not self._turn or (self._pictures is None and not finds_one(text)):
             return text
         journal = WebPictures(self._journal.crud, self._session)
         if not (known := journal.known()):

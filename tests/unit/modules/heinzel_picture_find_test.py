@@ -11,7 +11,7 @@ from heinzel.modules.heinzel import _thing_fence as fence
 from heinzel.modules.heinzel._page_fetch import Brought
 from heinzel.modules.heinzel._picture_find import Finder, Missing, Picture, Wanted, kind_of
 from heinzel.modules.heinzel._picture_pause import ALL, Pauses
-from heinzel.modules.heinzel._picture_text import Placed, in_words, may_name_one, named_in_text, reference, with_sources
+from heinzel.modules.heinzel._picture_text import Placed, finds_one, in_words, named_in_text, reference, with_sources
 from tests.unit.modules.heinzel_thing_fence_test import WEBP, with_notes
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac, png
 
@@ -467,7 +467,7 @@ def test_an_address_of_a_picture_below_its_words_is_taken_away():
 def test_no_odd_way_to_write_the_address_names_another_source(way):
     odd = f"{way}f-abcdef/1x1 'https://other.net'"
     assert with_sources(f"See ![x]({odd}) there", {"f-abcdef": ROBIN}) == "See x there"
-    assert may_name_one(odd)
+    assert finds_one(odd)
     for before in ("", "> ", "- ", "> 1. "):
         made = with_sources(f"![x][1]\n\n{before}[1]: {odd}\nEnd", {"f-abcdef": ROBIN})
         assert made == "![x][1]\n\n\nEnd"
