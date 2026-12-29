@@ -575,6 +575,8 @@ def receipt_limits(*, candidate: bool) -> list[str]:
             "live daemon ownership are outside this gate.",
             "The starting release and candidate use the default state folder inside the private home. The scenario "
             "checks that state survives the update.",
+            "The update keeps every installed dependency the candidate still takes, as a user's does. Whether the "
+            "candidate starts with the newest ones, its fresh install in the CLI end-to-end job says.",
             "Native apps and plugin upgrades are outside this gate.",
         ]
     return [
