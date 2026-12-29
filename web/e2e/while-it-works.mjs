@@ -222,9 +222,12 @@ async function journey(page, width) {
 
 /** Without commands: a tool that is opened while it runs. */
 async function look(page) {
-  for (const name of ["1 tool used, 1 step still running", "2 tools used, 1 step still running"]) {
+  // It looks three times. Its words before the second begin a new group, and the third goes into that one.
+  const [one, two] = ["1 tool used, 1 step still running", "2 tools used, 1 step still running"];
+  for (const [at, name] of [one, one, two].entries()) {
+    if (at === 1) await didOf(page).getByText("Then the list, and an eye on it.").waitFor(waits);
     await group(page, name).waitFor(waits);
-    if (name.startsWith("1")) {
+    if (at === 0) {
       await group(page, name).click();
       await row(page, /Still at it/).click();
       await didOf(page).getByText("Not back yet.").waitFor(waits);

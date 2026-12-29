@@ -101,7 +101,7 @@ def test_every_connector_capability_is_bound_and_switched_in_settings(make_kerne
     saved = tomllib.loads((Path(os.environ["HZ_CONFIG_HOME"]) / "config.toml").read_text(encoding="utf-8"))
     assert {key.replace("_", "-"): value for key, value in saved["capabilities"].items()} == final
     assert final == {
-        "mail": "bridge",
+        "mail": ["bridge"],
         "calendar": "other",
         "documents": ["bridge-docs"],
         "tracker": "other",
