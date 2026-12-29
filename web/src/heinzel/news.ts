@@ -24,6 +24,7 @@ export type HeinzelNow = components["schemas"]["HeinzelNow"];
 type Snapshot = SchemaSessionSnapshot;
 type Row = components["schemas"]["SessionSummary"];
 type List = components["schemas"]["SessionList"];
+type Level = components["schemas"]["LevelView"];
 /** What of a Heinzel is drawn in many places at once, and can be pressed. */
 export type Shown = Pick<Row, "name" | "appearance" | "state">;
 /** A Heinzel as any figure draws it; `look` is what hz keeps, for `appearanceLook`. */
@@ -375,6 +376,22 @@ function tellPart(whose: string, part: NewsPart | string, number: number): void 
   }
 }
 
+/**
+ * A new look or name is written into the same record as the AI, so its news name the AI as well. When that is as it is
+ * shown, only the revision is new, which the next press on the AI needs. The answer stays as old as it is: what else it
+ * says, such as a limit, is read anew when the news are about that.
+ */
+function onlyRevision(client: QueryClient, one: HeinzelNow): boolean {
+  if (one.parts.includes("talk")) return false;
+  const query = client.getQueryCache().find<Level>({ queryKey: keys.heinzel.level(one.now.session_id), exact: true });
+  const shown = query?.state.data;
+  const { level, provider = null, model = null } = one.intelligence;
+  if (!shown || shown.level !== level || (shown.provider ?? null) !== provider || (shown.model ?? null) !== model)
+    return false;
+  put(query, (view) => ({ ...view, profile_revision: Math.max(view.profile_revision, one.profile_revision) }));
+  return true;
+}
+
 /** Its own answers go; a page or a chat that still shows it asks hz once more, and hears that nobody is there. */
 function forgetOne(client: QueryClient, id: string): void {
   const its = { predicate: ({ queryKey }: Query) => queryKey[0] === "heinzel" && queryKey[2] === id };
@@ -433,7 +450,8 @@ export function takeNews(client: QueryClient, news: HeinzelNews, since = newsNum
       row: one.now,
     });
     layOver(client, id);
-    for (const part of one.parts) tellPart(id, part, one.number);
+    const sameAi = onlyRevision(client, one);
+    for (const part of one.parts) if (part !== "level" || !sameAi) tellPart(id, part, one.number);
     if (before && !sameLook(before, { ...one.now, name: before.name, state: before.state }))
       tellPart(id, "looks", one.number);
     if (before && (before.name !== one.now.name || before.state !== one.now.state)) {

@@ -5,6 +5,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { isAsNewAs } from "@/api/numbers";
 import { queryClient } from "@/app/providers";
 import { sessionOptions } from "@/chat/sessionQuery";
 import { BLUE, changingHeinzel, RED } from "@/test/changingHeinzel";
@@ -121,9 +122,28 @@ describe("what is read anew for what was told", () => {
     hz.tell("cost");
     takeNews(client, news(hz, 1000, ["cost"]), 1000);
     await waitFor(() => expect(level.reads).toBe(2));
-    hz.tell("level");
-    takeNews(client, news(hz, 1001, ["self", "changes", "level"]), 1001); // the same AI, and it may answer again
-    await waitFor(() => expect(level.reads).toBe(3));
+  });
+
+  it("reads which AI answers when the AI of all was mended, and not for a new look alone", async () => {
+    const hz = changingHeinzel();
+    const client = queryClient();
+    takeNews(client, { number: 1000, all: false, heinzels: [], shared: [] }, 0);
+    const level = watched(client, keys.heinzel.level(sessionId), () => {
+      const answer = { level: "auto", provider: null, model: null, problem: "It can't start", profile_revision: 1 };
+      isAsNewAs(answer, 1000);
+      return answer;
+    });
+    await waitFor(() => expect(level.reads).toBe(1));
+    await soon();
+    hz.change({ appearance: BLUE });
+    const dressed = news(hz, 1000, ["self", "changes", "level"]);
+    takeNews(client, dressed, 1000);
+    await soon();
+    expect(level.reads).toBe(1);
+    expect(client.getQueryData(keys.heinzel.level(sessionId))).toMatchObject({ profile_revision: 2 }); // for a press
+    hz.change({ name: "Rosa" });
+    takeNews(client, { ...news(hz, 1001, ["self", "changes", "level"]), shared: ["level"] }, 1001); // both in one look
+    await waitFor(() => expect(level.reads).toBe(2));
   });
 
   it("asks for few things at once, so that a press finds a free line", async () => {
