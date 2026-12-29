@@ -12,9 +12,10 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _dream, _helpers, _turn_summary
+from heinzel.modules.heinzel import _dream, _helpers, _move_home, _turn_summary
 from heinzel.modules.heinzel import _helper_record as record
 from heinzel.modules.heinzel._at_work import at_work
+from heinzel.modules.heinzel._between_call import TIMEOUT, NotThereError
 from heinzel.modules.heinzel._chat_places import switch_here
 from heinzel.modules.heinzel._chat_room import ChatRoom
 from heinzel.modules.heinzel._data_journal import ANSWERED, always_since
@@ -25,9 +26,12 @@ from heinzel.modules.heinzel._helper_run import Asked, Caller, Done
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_limit import set_limit
 from heinzel.modules.heinzel._job_models import Access, JobRun, MayRead
+from heinzel.modules.heinzel._job_records import TAKEN
 from heinzel.modules.heinzel._job_runs import JobRuns
 from heinzel.modules.heinzel._message_journal import MessageJournal
+from heinzel.modules.heinzel._move_gave import waits
 from heinzel.modules.heinzel._move_home import Arriving
+from heinzel.modules.heinzel._move_marks import MOVED
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.modules.heinzel._turn_history import SUMMARY
@@ -307,11 +311,11 @@ class Stuck:
         self.helmi, self.is_so = helmi, True
         real, tries = Arriving.begin, list[str]()
 
-        def begin(arriving, heinzel, move):
+        def begin(arriving, heinzel, move, may):
             tries.append(move)
             if self.is_so:
                 raise problem
-            return real(arriving, heinzel, move)
+            return real(arriving, heinzel, move, may)
 
         monkeypatch.setattr(Arriving, "begin", begin)
         helmi.go(rounds=0)
@@ -386,6 +390,140 @@ def test_one_that_is_decided_begins_there_only_once_its_old_computer_asks_again(
     helmi.two.rounds(2)
     assert helmi.places() == ["birch"]
     assert [each.state for each in helmi.moves["larch"].store.all_leaving()] == ["gone"]
+
+
+class HeldUp:
+    """Birch stalls in the middle of a question of larch, which stops waiting."""
+
+    def __init__(self, helmi: Removal, monkeypatch, act: str, *, hears: bool = True, waits: bool = True) -> None:  # noqa: F811
+        """`hears`: birch hears of a cut; `waits`: larch waits as long as it does for any answer."""
+        self.helmi, self.waits, self.go_on = helmi, waits, threading.Event()
+        self._real, self._inside, self._threads = helmi.two.cable.ask, threading.Event(), list[threading.Thread]()
+        self._hears, self._went_on, real = hears, list[bool](), getattr(Arriving, act)
+
+        def stalls(*told):
+            self._inside.set()
+            self._went_on.append(self.go_on.wait(scaled(30)))
+            return real(*told)
+
+        monkeypatch.setattr(Arriving, act, stalls)
+        monkeypatch.setattr(helmi.two.cable, "ask", self._ask)
+        helmi.go(rounds=0)
+        helmi.larch.round()
+        while not self._inside.is_set():
+            helmi.birch.round()
+            helmi.larch.round()
+
+    def _ask(self, address, door, headers, body):
+        if door == "cut" and not self._hears:
+            raise NotThereError
+        if self.go_on.is_set() or (door != "cut" and b'"settle"' not in body):
+            return self._real(address, door, headers, body)
+        answers, done = list[object](), threading.Event()
+
+        def asks() -> None:
+            with contextlib.suppress(Exception):
+                answers.append(self._real(address, door, headers, body))
+            done.set()
+
+        self._threads.append(threading.Thread(target=asks, daemon=True))
+        self._threads[-1].start()
+        while not done.wait(scaled(0.01)):
+            if door == "cut" and self.helmi.birch.connection.state == "ended":
+                raise NotThereError  # heard, and it waits for the question before it
+            if door == "move" and self._inside.is_set():
+                if self.waits:
+                    self.helmi.two.clock.later(TIMEOUT)
+                raise NotThereError  # at once, if the line breaks
+        return answers[0]
+
+    def ends(self) -> None:
+        """Birch goes on where it stalled."""
+        self.go_on.set()
+        for each in self._threads:
+            each.join(scaled(30))
+            assert not each.is_alive()
+        assert self._went_on[0], "birch went on by itself before the end of the test"
+
+
+@pytest.mark.parametrize("act", ["make", "begin", "_goes_on_here"])
+@pytest.mark.parametrize(
+    ("hears", "waits"),
+    [(True, True), (False, True), (True, False)],
+    ids=["birch hears of the cut", "birch hears nothing", "the line breaks and birch hears of the cut"],
+)
+def test_one_taken_back_while_its_new_home_stalls_never_begins_there(
+    helmi: Removal,  # noqa: F811
+    monkeypatch,
+    act,
+    hears,
+    waits,
+):
+    stall = HeldUp(helmi, monkeypatch, act, hears=hears, waits=waits)
+    larch, moves = helmi.larch, helmi.moves["larch"]
+    with larch.user.local("web-session"):
+        larch.between.cut(larch.connection.id)
+        assert helmi.places() == []
+        moves.going.take_back(moves.one_of(helmi.helmi).move)
+    stall.ends()
+    assert helmi.places() == ["larch"]
+    for _ in range(2):
+        helmi.two.clock.later(3600)
+        helmi.birch.round()
+        larch.round()
+    assert helmi.places() == ["larch"]
+
+
+@pytest.mark.parametrize("act", ["make", "begin", "_goes_on_here"])
+def test_one_whose_new_home_stalled_begins_there_at_the_next_question(helmi: Removal, monkeypatch, act):  # noqa: F811
+    stall = HeldUp(helmi, monkeypatch, act)
+    stall.ends()
+    assert helmi.places() == []
+    helmi.two.rounds(1)
+    assert helmi.places() == ["birch"]
+    assert [each.state for each in helmi.moves["larch"].store.all_leaving()] == ["gone"]
+
+
+@pytest.mark.parametrize("act", ["write_beside", "put_in_place"])
+@pytest.mark.parametrize("then", ["it goes on", "it is taken back"])
+def test_the_power_goes_off_right_before_it_works(helmi: Removal, monkeypatch, act, then):  # noqa: F811
+    """It begins with the next question all the same, or, once taken back, it can move there another time."""
+    larch, birch, access = helmi.larch, helmi.birch, Access(may=[MayRead(data="calendar")])
+    with larch.user.local("web-session"):
+        jobs = JobJournal(larch.sessions)
+        ask = jobs.ask(helmi.helmi, access, by="heinzel")
+        jobs.answer(helmi.helmi, ask.ask_id, ask.digest, yes=True)
+    real, mark = getattr(_move_home, act), Arriving._mark
+
+    def cut_off(*told):
+        if act == "write_beside":
+            real(*told)
+        raise PowerOffError
+
+    def marks(*told):
+        with monkeypatch.context() as power:
+            power.setattr(_move_home, act, cut_off)
+            mark(*told)
+
+    with monkeypatch.context() as last:
+        last.setattr(Arriving, "_mark", marks)
+        with pytest.raises(PowerOffError):
+            helmi.go()
+    assert (helmi.places(), helmi.events(birch)[-1].kind) == ([], "heinzel.retired")
+    if then == "it is taken back":
+        with larch.user.local("web-session"):
+            larch.between.cut(larch.connection.id)
+            helmi.moves["larch"].going.take_back(helmi.moves["larch"].one_of(helmi.helmi).move)
+        with birch.user.local("web-session"):
+            birch.between.cut(birch.connection.id)
+        assert helmi.places() == ["larch"]
+        helmi.two.connect()
+        helmi.go(rounds=0)
+    helmi.two.rounds(3)
+    assert helmi.places() == ["birch"], [each.why for each in helmi.moves["larch"].store.all_leaving()]
+    events = helmi.events(birch)
+    assert [each.kind for each in events[-3:]] == [MOVED, TAKEN, "heinzel.restored"]
+    assert waits(events)[1].access == access
 
 
 def test_one_that_works_there_gets_the_rest_of_its_things_while_its_old_computer_is_off(

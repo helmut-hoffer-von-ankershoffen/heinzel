@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Final, Protocol, override
 from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._between_call import NotThereError
 from heinzel.modules.heinzel._between_store import FOLDER as BETWEEN
+from heinzel.modules.heinzel._between_store import Store
 from heinzel.modules.heinzel._move_home import Arriving, Leaving
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._move_store import FOLDER, Comes, Leaves, MoveStore
@@ -71,7 +72,13 @@ class Moves(Moving):
         folder: Path = kernel.settings.state_dir.expanduser().absolute() / BETWEEN.parent / FOLDER
         self.store, self.now = MoveStore(folder), clock
         self.going = Going(self.store, Leaving(kernel, folder), clock)
-        self.coming = ComingIn(self.store, Arriving(kernel, folder, self.store), clock)
+        self.coming = ComingIn(self.store, Arriving(kernel, folder, self.store), clock, self._stands)
+        self._connections = Store(kernel.settings.state_dir)
+
+    def _stands(self, connection: str) -> bool:
+        """Whether nobody has cut this connection, as far as this side has heard."""
+        now = self._connections.connection(connection)
+        return now is not None and now.joined
 
     def answer(self, connection: "Connection", asked: MoveAsk) -> MoveWord:
         """What the other side hears; the caller has checked who asks."""

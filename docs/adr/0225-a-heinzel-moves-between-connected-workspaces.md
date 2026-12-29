@@ -34,15 +34,19 @@ Chosen option: **one side decides at any time**. "Never two" is the rule that ev
    helper with its answer, the word about a run, a summary written ahead, a night. Then it stands still, and only then
    its things are packed and sealed with one hash. The other workspace fetches them in pieces. Once it has all of them,
    the old home writes down that it no longer decides, and asks for the last word. The new home checks everything as a
-   whole, writes down `here` or `never`, and only then lets it work. If it can't begin at that moment, it waits until
-   the old home asks again: only that question shows that nobody has taken it back meanwhile. The new home says `here`
-   once it works and all its things are in place; until then the old home keeps what it packed. What was said never
-   changes, however often it is asked for.
+   whole and writes down `here` or `never`. It does not work yet: the answer says what the clock there shows, and the old
+   home asks once more at once, with that time. Within eight seconds of it the new home lets it work. The old home waits
+   ten seconds for an answer, and nobody can take it back there while it waits. Later than that, or after a cut, it
+   begins nothing, however long a computer slept or a question was on its way, and waits to be asked again. The new home
+   says `here` once it works and all its things are in place; until then the old home keeps what it packed. What was said
+   never changes, however often it is asked for.
 2. **When something is lost.** Before the decision passes over, the old home can let it go on by itself: at once at the
    person's word, or after ten minutes without an answer. After that only the word counts. Until it comes the Heinzel
    works nowhere and the old home asks again and again. If the connection is cut right then, nobody but the person can
    tell, so the page asks them to look there before they take it back here. One that did not work there
    by then never will: the new home begins none by itself, not at a cut there either, and only finishes one that works.
+   All that says in its record that it lives there is written at one stroke, right after the clock was looked at; so one
+   that did not begin can come another time.
 3. **It keeps its id and its record.** The new home goes on with the same entries, numbers and times in a chain of its
    own, and keeps the one that arrived byte for byte beside it. A run is known by the Heinzel, the job and the time, so
    one time can't run in both. What fell due on the way is done once, by the rule for a Mac that slept.
@@ -73,6 +77,9 @@ Chosen option: **one side decides at any time**. "Never two" is the rule that ev
 - Good, because a power cut at any step ends with it in exactly one place, without anybody repairing anything.
 - Good, because a link to one of its answers, and a message to it, still lead to it.
 - Bad, because a cut in the wrong second leaves it still until both Macs are on again.
+- Bad, because eight seconds are a limit and no proof. Two can still work if the new home has not heard of the cut and
+  the old one stopped waiting early (its hz ended, or the line broke with an error), and its person cut the connection
+  and took it back within the same eight seconds; or if the new home stalls inside the one step that lets it work.
 - Bad, because one more door is open to a connected workspace. It takes in at most 512 MiB, writes only this Heinzel's
   own things, and a stolen key could bring in a Heinzel. It would come without any yes.
 - Bad, because what one Mac has recorded is believed by the other. The hash shows damage, not a lie.
@@ -80,4 +87,5 @@ Chosen option: **one side decides at any time**. "Never two" is the rule that ev
 ### Confirmation
 
 One test cuts the power before and after every act that lasts and loses every question and answer in turn; each run ends
-with it in exactly one place. Others move a real Heinzel between two workspaces, there and back.
+with it in exactly one place. Another holds the new home up in the middle
+of the last question. Others move a real Heinzel between two workspaces, there and back.
