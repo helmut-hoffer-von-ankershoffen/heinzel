@@ -27,6 +27,8 @@ from heinzel.modules.heinzel._news_parts import KINDS, PARTS, QUIET_STORES
 from heinzel.modules.heinzel._news_rows import news_since
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._note_profile import Profiles
+from heinzel.modules.heinzel._profile_ask import ask_for_profile
+from heinzel.modules.heinzel._profile_models import ProfileAsk
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
 from heinzel.modules.system.claude._models import ServerSwitch
@@ -574,6 +576,12 @@ def test_the_open_questions_of_the_news_are_those_of_its_page(hands):
     hands.of("answer-ask", ask_id=asked.ask_id, digest=asked.digest, yes=False)
     [row] = [one for one in hands("news", since=0).heinzels if one.now.session_id == hands.pip]
     assert row.asks == [ask.ask_id for ask in hands.of("jobs").asks] == []
+    wanted, crud = ProfileAsk(before="", after="Short."), hands.kernel.resolve(SessionCrud)
+    with hands.user.local("web-session"):
+        ask_for_profile(crud, hands.pip, wanted, after_reading=True, turn="turn-1")
+    listed = [ask.ask_id for ask in hands.of("jobs").asks]
+    [row] = [one for one in hands("news", since=0).heinzels if one.now.session_id == hands.pip]
+    assert row.asks == listed != []
 
 
 @pytest.mark.parametrize(

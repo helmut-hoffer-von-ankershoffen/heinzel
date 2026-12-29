@@ -38,8 +38,8 @@ _FIELDS: Final = {
 
 
 def _once(when: Any) -> bool:  # noqa: ANN401 - a `JobWhen`, or none
-    """Whether it is one moment: its day and its time are one thing."""
-    return when is None or getattr(when, "once", None) is not None
+    """Whether it is one moment, or a trigger: its day and its time are one thing."""
+    return when is None or getattr(when, "once", None) is not None or getattr(when, "rule", None) is not None
 
 
 def parts_of_when(was: Any, now: Any) -> frozenset[str]:  # noqa: ANN401 - each a `JobWhen`, or none

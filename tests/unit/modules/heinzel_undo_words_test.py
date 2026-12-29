@@ -3,11 +3,13 @@
 import pytest
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._job_models import JobWhen
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_profile import LEARNED, Profiles
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._undo_names import same
 from heinzel.modules.heinzel._undo_vocabulary import of_value
+from heinzel.modules.heinzel._when_parts import WHEN, parts_of_when
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
 from tests.unit.modules.heinzel_crew_card_test import press, says
 from tests.unit.modules.heinzel_crew_test import Crew, crew  # noqa: F401
@@ -342,3 +344,11 @@ def test_no_line_for_the_model_ends_twice(crew):  # noqa: F811
     with pytest.raises(HeinzelError) as told:
         undo(crew, "last", "undo")
     assert ".." not in str(told.value)
+
+
+def test_a_trigger_that_became_a_time_comes_back_as_a_whole():
+    """By day and by time apart, a job would end with neither its trigger nor a time."""
+    trigger = JobWhen.model_construct(rule="near home")
+    assert (
+        parts_of_when(trigger, JobWhen(times=["08:00"])) == {WHEN} == parts_of_when(JobWhen(times=["08:00"]), trigger)
+    )

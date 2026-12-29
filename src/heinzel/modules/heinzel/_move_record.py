@@ -45,6 +45,7 @@ COMES: Final = frozenset(
         "heinzel.moved",
         "heinzel.moved-decided",
         "crew.did",
+        "crew.tagged",
         "message.accepted",
         "message.replied",
         "message.about",

@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._one_row",
     "heinzel.modules.heinzel._outside_ask",
     "heinzel.modules.heinzel._own_ask",
+    "heinzel.modules.heinzel._profile_ask",
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._talk_ask",
@@ -38,6 +39,7 @@ from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._one_row import summary_of
 from heinzel.modules.heinzel._outside_ask import open_outside_asks
 from heinzel.modules.heinzel._own_ask import open_own_asks
+from heinzel.modules.heinzel._profile_ask import open_profile_asks
 from heinzel.modules.heinzel._session_models import SessionList, SessionSummary
 from heinzel.modules.heinzel._skill_ask import open_skill_asks
 from heinzel.modules.heinzel._talk_ask import open_talk_ask
@@ -145,7 +147,8 @@ def _asks(crud: "SessionCrud", session: str) -> list[str] | None:
             return [ask.ask_id for ask in now.asks]
         one = [ask for each in (open_day_ask, open_talk_ask) if (ask := each(crud, session)) is not None]
         beside = [*open_own_asks(crud, session), *open_outside_asks(crud, session), *one]
-        return [ask.ask_id for ask in [*now.asks, *beside, *open_skill_asks(crud, session)]]
+        last = [*open_skill_asks(crud, session), *open_profile_asks(crud, session)]
+        return [ask.ask_id for ask in [*now.asks, *beside, *last]]
     except _UNREAD:
         return None
 

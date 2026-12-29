@@ -304,7 +304,7 @@ _OPERATIONS: Final = {
     "Open one durable Heinzel at its newest messages, or at an older page, even during an active turn": (
         "Den Chat eines Heinzels öffnen"
     ),
-    "Save this Heinzel's name or look against the exact profile revision you saw": (
+    "Save this Heinzel's name or look over the profile revision you saw, or only the parts you name": (
         "Name oder Aussehen dieses Heinzels speichern"
     ),
     "Propose local five-minute check-ins; the schedule stays inactive until activated": (
