@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useHeinzelLevel, useHeinzelSessions, useSetHeinzelLevel } from "@/api/queries";
+import { reloadHeld } from "@/features/runtime/updates/work";
 import type { HeinzelJobs } from "@/heinzel/jobs/types";
 import type { HeinzelMood } from "@/heinzel/mood";
 import { renderPage, sessionId, snapshot } from "@/test/heinzelPage";
@@ -314,6 +315,33 @@ describe("saving a look", () => {
     expect(await screen.findByText("Saved")).toBeVisible();
     expect(screen.queryByText("Saving…")).toBeNull();
   });
+
+  it.each(["saved", "refused"])(
+    "keeps the window until hz has answered every press, also once the page is gone: %s",
+    async (end) => {
+      const waits: (() => void)[] = [];
+      const { profiles, unmount } = shown({
+        answer: async (sent, hz) => {
+          await new Promise<void>((go) => waits.push(go));
+          return end === "saved"
+            ? hz.save(sent)
+            : { status: 400, body: { error: "This Heinzel is busy with an update" } };
+        },
+      });
+      const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+      const { panel } = await editor();
+      expect([leaves(), reloadHeld()]).toEqual([true, false]);
+      for (const hat of ["Teal", "Blue"]) await user.click(panel.getByRole("radio", { name: hat }));
+      unmount();
+      for (const sent of [1, 2]) {
+        await waitFor(() => expect(waits).toHaveLength(sent));
+        expect([leaves(), reloadHeld()]).toEqual([false, true]);
+        waits.at(-1)?.();
+      }
+      await waitFor(() => expect([leaves(), reloadHeld()]).toEqual([true, false]));
+      expect(profiles).toHaveLength(2);
+    },
+  );
 
   it("goes over what this window saved itself, whatever the page has read by then", async () => {
     const { hz, client } = shown();

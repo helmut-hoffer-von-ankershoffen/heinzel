@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
+import { registerReloadHold } from "@/features/runtime/updates/work";
 import { heinzelChanged } from "@/heinzel/changed";
 import { hasCounted, pressed, takeSnapshot } from "@/heinzel/news";
 import { reasonOf, usePress } from "@/heinzel/press";
@@ -54,6 +55,16 @@ const whyNot = (error: unknown): string =>
     ? t("page.saveUnread")
     : t("jobs.save.failed", { reason: reasonOf(error) });
 
+/** Presses hz has not answered yet, of any page: they are in this window alone, so it asks before it closes. */
+let unanswered = 0;
+const stay = (event: BeforeUnloadEvent) => event.preventDefault();
+function count(by: 1 | -1) {
+  unanswered += by;
+  if (unanswered > 0) window.addEventListener("beforeunload", stay);
+  else window.removeEventListener("beforeunload", stay);
+}
+registerReloadHold(() => unanswered > 0);
+
 export function useProfile(snapshot: Snapshot) {
   const { session_id: sessionId, profile_revision: revision } = snapshot;
   const client = useQueryClient();
@@ -93,7 +104,12 @@ export function useProfile(snapshot: Snapshot) {
         ...(parts.includes("name") ? { name } : {}),
         ...(parts.some((part) => part !== "name") ? { appearance } : {}),
       };
-      return pressed(client, sessionId, look, request);
+      const off = pressed(client, sessionId, look, request);
+      count(1);
+      return () => {
+        count(-1); // hz has answered; also when its page is gone by then
+        off();
+      };
     },
     takes: async (now) => {
       // A read that began before the press would bring the old look back: it is asked anew.

@@ -245,6 +245,7 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
                       unable={ask.problem}
                       afterReading={ask.after_reading}
                       heard={ask.heard}
+                      guessed={ask.guessed}
                       wantedBy={ask.wanted_by}
                       servers={ask.servers}
                       onAnswer={(yes) => press(ask, yes, ask.digest)}

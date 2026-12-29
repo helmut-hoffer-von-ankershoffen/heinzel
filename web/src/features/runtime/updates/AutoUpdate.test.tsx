@@ -393,6 +393,7 @@ describe("automatic updates", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Reload to finish the update."));
     step(3000); // three checks while held
     expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("Reload to finish the update. It waits for your text.");
     expect(box).toHaveValue("Half a thought");
     fireEvent.change(box, { target: { value: "" } }); // sent or cleared
     step(1000);

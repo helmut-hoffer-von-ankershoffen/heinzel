@@ -7,7 +7,7 @@ import { beforeEach, expect, it } from "vitest";
 import { useSetAiAccess, useSetHeinzelLevel, useSetSetting } from "@/api/queries";
 import { Providers, queryClient } from "@/app/providers";
 import { useChatModel } from "@/chat/model/useChatModel";
-import { reloadHeld } from "@/features/runtime/updates/work";
+import { reloadHeld, wordsHoldReload } from "@/features/runtime/updates/work";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
 import { snapshot } from "@/test/heinzelPage";
 import { heinzelJobs, view } from "@/test/jobs";
@@ -435,7 +435,7 @@ it("keeps a word in Crew while another tab is open, also one of another Heinzel,
   await user.click(await press("Look inside"));
   await tab("Crew");
   await user.type(await field(), "garden");
-  expect(reloadHeld(), "no update reloads the page now").toBe(true);
+  expect([reloadHeld(), wordsHoldReload()], "no update reloads the page now, and it says why").toEqual([true, true]);
   await user.click(await press("Close the look inside Helmi"));
   await user.click(await press("Picture"));
   expect(selected()).toBe("Customize");

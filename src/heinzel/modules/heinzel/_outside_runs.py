@@ -22,6 +22,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_places",
     "heinzel.modules.heinzel._outside_room",
     "heinzel.modules.heinzel._outside_same",
+    "heinzel.modules.heinzel._outside_shut",
     "heinzel.modules.heinzel._outside_switch",
     "heinzel.modules.heinzel._outside_turn",
     "heinzel.modules.heinzel._own_ask",
@@ -53,7 +54,7 @@ from heinzel import CurrentUser, HeinzelError, NothingDue, Notifications, clean_
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._data_journal import note_heard, note_stranger
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_left import RunFile, folder_of
+from heinzel.modules.heinzel._job_left import RunFile, folder_of, left_runs
 from heinzel.modules.heinzel._job_limit import day_limit, limit_of, tell_if_held
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_reads import reads_by_name
@@ -68,6 +69,7 @@ from heinzel.modules.heinzel._outside_journal import Known, OutsideJournal
 from heinzel.modules.heinzel._outside_places import ASKED, LOST, left_by, not_made, placed, pressed_at
 from heinzel.modules.heinzel._outside_room import REFUSED, on_no_card
 from heinzel.modules.heinzel._outside_same import Suggested
+from heinzel.modules.heinzel._outside_shut import shut_out
 from heinzel.modules.heinzel._outside_switch import lets_in
 from heinzel.modules.heinzel._outside_turn import (
     MINUTES,
@@ -218,8 +220,10 @@ class OutsideTasks(JobRuns):
                 log_event(logger, "heinzel.task.broke", level=logging.ERROR, error=broke(exc))
 
     def _next(self, heinzel: str) -> Known | None:
+        """The oldest that waits; one whose agent is not let in comes last, so that it holds up nobody else's."""
         waiting = [each for each in self.journal.all().values() if each.heinzel == heinzel and each.waits]
-        return min(waiting, key=lambda each: each.changed or each.given.ts, default=None)
+        out = shut_out(waiting)
+        return min(waiting, key=lambda each: (each.key in out, each.changed or each.given.ts), default=None)
 
     def _why_not(self, session: str, by: "Agent", *, at_most: bool = False) -> str:
         """Why it can't begin now, for the agent; empty when it can."""
@@ -498,10 +502,14 @@ class OutsideTasks(JobRuns):
         return thread
 
     def forget_before(self) -> None:
-        """Take away the files of the runs this process had begun before an update replaced it in place.
+        """Take away the files of the runs that are over, for the background service, which else does it, may not run.
 
-        Its number and the moment it was born stay the same then, so nobody else can tell that these runs are over.
+        Those whose process is gone are, and those this process had begun before an update replaced it in place: its
+        number and the moment it was born stay the same then, so nobody else can tell.
         """
+        for left in left_runs(self._kernel.settings.state_dir):
+            if left.run_id.startswith(_RUN):
+                left.path.unlink(missing_ok=True)
         this = (os.getpid(), born(os.getpid()))
         for path in folder_of(self._kernel.settings.state_dir).glob(f"{_RUN}*.json"):
             if path.stem in _mine:

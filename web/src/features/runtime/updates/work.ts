@@ -22,10 +22,11 @@ export function preserveUpdateWork(): void {
 }
 
 // Things that hold off reloading the page after an automatic update (ADR 0116): unsent text in a composer, or a chat
-// turn that is still running. The page reloads once none holds.
-const holds = new Set<() => boolean>();
+// turn that is still running. The page reloads once none holds. "words": a person's own that they have not sent or saved.
+type Hold = () => boolean | "words";
+const holds = new Set<Hold>();
 
-export function registerReloadHold(holding: () => boolean): () => void {
+export function registerReloadHold(holding: Hold): () => void {
   holds.add(holding);
   return () => holds.delete(holding);
 }
@@ -33,6 +34,11 @@ export function registerReloadHold(holding: () => boolean): () => void {
 export function reloadHeld(): boolean {
   for (const holding of holds) if (holding()) return true;
   return false;
+}
+
+/** Whether words of the person hold it, which no answer of a Heinzel ends. */
+export function wordsHoldReload(): boolean {
+  return [...holds].some((holding) => holding() === "words");
 }
 
 // What else a restart of the whole desktop app would cut short, though a reload of the page would not wait for it:

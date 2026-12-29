@@ -349,12 +349,8 @@ export function useDurableDraft(sessionId: string) {
     () =>
       registerReloadHold(() => {
         const current = stateRef.current;
-        return (
-          (!locked.current && current.text.trim() !== "") ||
-          current.pending !== null ||
-          current.agentPending !== null ||
-          !!current.meanwhile?.length
-        );
+        if (!locked.current && current.text.trim() !== "") return "words";
+        return current.pending !== null || current.agentPending !== null || !!current.meanwhile?.length;
       }),
     [],
   );

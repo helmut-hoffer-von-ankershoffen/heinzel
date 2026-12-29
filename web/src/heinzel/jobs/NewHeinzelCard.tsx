@@ -25,7 +25,7 @@ import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
 import { FolderFacts } from "./Folder";
 import { chosenWords } from "./JobAsk";
-import { AfterReading, WantedBy } from "./QuestionCard";
+import { AfterReading, Guessed, WantedBy } from "./QuestionCard";
 import { SetupLines } from "./SetupLines";
 import { useNoticePlace, useUsage } from "./thisHz";
 import type { HeinzelAsk, NewHeinzel, Source } from "./types";
@@ -55,6 +55,7 @@ export function NewHeinzelCard({
   wantedBy = null,
   servers,
   heard,
+  guessed,
   place: elsewhere,
   onAnswer,
 }: {
@@ -73,6 +74,8 @@ export function NewHeinzelCard({
   servers?: HeinzelAsk["servers"];
   /** Where the words came from that it had read. */
   heard?: HeinzelAsk["heard"];
+  /** What of its times and its notifications nobody said. */
+  guessed?: HeinzelAsk["guessed"];
   /** The other computer where its yes is pressed; here there is only the no. */
   place?: string;
   onAnswer: (yes: boolean) => void;
@@ -106,6 +109,7 @@ export function NewHeinzelCard({
       </Portrait>
       {wantedBy && <WantedBy agent={wantedBy} />}
       {afterReading && <AfterReading heard={heard} />}
+      <Guessed guessed={guessed} />
       {/* Never folded: the yes covers these words, and a notification carries the title. */}
       {jobs.map((job) => (
         <div key={job.job_id} className="flex flex-col gap-1 border-l-2 border-border pl-3">

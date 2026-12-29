@@ -22,7 +22,7 @@ __lazy_modules__ = [
 import contextlib
 import re
 import urllib.parse
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
@@ -36,6 +36,7 @@ from heinzel.kernel import (
     CorePin,
     Installation,
     Kernel,
+    PluginNews,
     PluginRelease,
     PluginReleases,
     ReleaseSource,
@@ -73,6 +74,17 @@ LS_REMOTE_SECONDS = 20
 type Tag = tuple[str, str, str, dict[str, Any]]
 type Fetch = Callable[[str, float], Any]
 type Requires = Callable[[str], list[str]]
+
+
+_UNREACHED = "Its repository couldn't be reached just now."
+
+
+class UnreachedError(OSError):
+    """A look that ended early: `unread` says why for each plugin not read, `bare` which repositories tag none."""
+
+    def __init__(self, why: Exception, unread: Mapping[str, str], bare: Iterable[str] = ()) -> None:
+        super().__init__(str(why) or type(why).__name__)
+        self.unread, self.bare = dict(unread), list(bare)
 
 
 @dataclass(frozen=True)
@@ -159,7 +171,11 @@ class PyPIPluginReleases(PluginChoice):
         return found
 
     def _scan(self, timeout: float) -> tuple[dict[str, PluginRelease], list[str]]:
-        """The newer releases, and the plugins pinned to a GitHub commit whose repository tags their releases."""
+        """The newer releases, and the plugins pinned to a GitHub commit whose repository tags their releases.
+
+        Raises:
+            UnreachedError: If nobody answered.
+        """
         indexed: dict[str, Requirement] = {}
         tagged: dict[str, tuple[str, str]] = {}
         self._older.clear()
@@ -181,8 +197,29 @@ class PyPIPluginReleases(PluginChoice):
         if not indexed and not tagged:
             return {}, []
         installed = self._installation.installed_versions([*indexed, *tagged])
-        newer = self._indexed(indexed, installed, timeout)
-        return newer, self._scan_tagged(tagged, installed, newer)
+        try:
+            newer = self._indexed(indexed, installed, timeout)
+            return newer, self._scan_tagged(tagged, installed, newer)
+        except OSError as exc:
+            raise self._ended(exc) from exc
+
+    def _ended(self, why: Exception) -> UnreachedError:
+        """The error of a look that ended early, with what it had read of the repositories until then."""
+        left = [name for name in self._repositories if name not in self._bare]
+        return UnreachedError(why, {name: self._unread_why.get(name, _UNREACHED) for name in left}, self._bare)
+
+    def announceable(self, timeout: float, old_enough: OldEnough) -> PluginNews:
+        """As `PluginChoice.announceable`; a failure while it asks for older releases says what was read before.
+
+        Raises:
+            UnreachedError: If the look ended early.
+        """
+        try:
+            return super().announceable(timeout, old_enough)
+        except UnreachedError:
+            raise
+        except (OSError, ValueError) as exc:
+            raise self._ended(exc) from exc
 
     def _scan_tagged(
         self, tagged: dict[str, tuple[str, str]], installed: dict[str, str], newer: dict[str, PluginRelease]
@@ -220,7 +257,7 @@ class PyPIPluginReleases(PluginChoice):
         if failure is not None and len(lost) == len(tagged) and not newer:
             raise failure
         self._unread += [f"{plugin} waits: its repository couldn't be reached just now." for plugin in lost]
-        self._unread_why |= dict.fromkeys(lost, "Its repository couldn't be reached just now.")
+        self._unread_why |= dict.fromkeys(lost, _UNREACHED)
         return sorted([*followed, *(plugin for plugin in lost if plugin in self._followed)])
 
     def _read_tagged(self, plugin: str, base: str, current: str | None, newer: dict[str, PluginRelease]) -> bool:

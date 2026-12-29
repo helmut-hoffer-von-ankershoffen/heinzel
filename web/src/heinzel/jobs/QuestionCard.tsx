@@ -28,6 +28,18 @@ export function AfterReading({ heard }: { heard?: HeinzelAsk["heard"] }) {
   );
 }
 
+/** What nobody said of when it comes and how one hears of it, before a yes covers it (ADR 0193). */
+export function Guessed({ guessed = [] }: { guessed?: readonly string[] }) {
+  const tell = guessed.includes("tell");
+  const when = guessed.some((name) => name !== "tell");
+  if (!tell && !when) return null;
+  return (
+    <p className="border-l-2 border-warn pl-3 [overflow-wrap:anywhere]">
+      {t(`jobs.ask.guess.${tell && when ? "both" : tell ? "tell" : "when"}`)}
+    </p>
+  );
+}
+
 /** An outside agent gave the task this came from (ADR 0247): the wish is its own, not the Heinzel's. */
 export const WantedBy = ({ agent }: { agent: string }) => (
   <p className="[overflow-wrap:anywhere]">{t("outside.wanted", { agent: seen(agent) })}</p>
@@ -128,6 +140,7 @@ export function QuestionCard({
       )}
       {ask.wanted_by && <WantedBy agent={ask.wanted_by} />}
       {ask.after_reading && <AfterReading heard={ask.heard} />}
+      <Guessed guessed={ask.guessed} />
       {ask.why && (
         <figure className="flex flex-col gap-1">
           <figcaption className="text-xs font-medium text-muted-foreground">
