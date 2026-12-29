@@ -88,7 +88,7 @@ export async function registerPush(body: Registration | KeyRegistration) {
   const register = (chosen: ReturnType<typeof chosenScopes<typeof body>> & { places?: boolean }) =>
     unwrap(api.POST("/system/notify/push-register", { body: chosen, ...(device && { middleware: [asPaired] }) }));
   const chosen = chosenScopes(body);
-  const places = body.action_key ? await wantsPlaces() : undefined;
+  const places = chosen.action_key ? await wantsPlaces() : undefined;
   if (places === undefined) return register(chosen);
   try {
     return await register({ ...chosen, places });
