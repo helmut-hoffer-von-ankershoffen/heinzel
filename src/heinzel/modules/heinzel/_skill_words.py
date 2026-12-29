@@ -82,7 +82,7 @@ _TO_ME: Final = re.compile(
 )
 """“to me”, “an mich”, “to Ada, me”: a line of its own below the name of who wrote."""
 _TO_SOMEBODY: Final = re.compile(
-    r"^[^\w\n]*(?:to|an|à|a|para|aan)(?:[*_ \t]*:|(?:[ \t\u00a0]+[^\s.!?:]{1,40}){1,4}[ \t]*$)", re.IGNORECASE
+    r"^[^\w\n]*(?:to|an|à|a|para|aan)(?:(?:[*_ \t]*:)|(?:(?:[ \t\u00a0]+[^\s.!?:]{1,40}){1,4}[ \t]*$))", re.IGNORECASE
 )
 """“To: Ada”, “to Ada Example”: only below a day or a time."""
 _ENDS: Final = (".", "!", "?", ":", ",")

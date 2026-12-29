@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import pytest
 
 from heinzel import CurrentUser
+from heinzel.modules.heinzel import _between_call
 from heinzel.modules.heinzel._between_keys import Keys, new_key, sign_request
 from heinzel.modules.heinzel._command_card import leave
 from heinzel.modules.heinzel._command_models import Asked
@@ -220,9 +221,11 @@ def test_what_is_written_while_it_is_away_goes_once_and_in_order(two):
     assert sorted(two.script.asked) == ["Message one", "Message two"], "each was answered once, with nobody looking"
 
 
-def test_a_message_whose_answer_got_lost_counts_once(two):
+def test_a_message_whose_answer_got_lost_counts_once(two, monkeypatch):
     two.wire.loses_answers = True
-    assert two.say("one", "Only once").json()["code"] == "kept"
+    with monkeypatch.context() as here:  # nothing comes, so the whole patience passes: here two seconds, not ten
+        here.setattr(_between_call, "TIMEOUT", scaled(2))
+        assert two.say("one", "Only once").json()["code"] == "kept"
     assert [text for _, text in two.talk()] == ["Only once"], "it was there all the time"
     two.wire.loses_answers = False
     until(lambda: two.get("heinzel/session").status_code == 200)

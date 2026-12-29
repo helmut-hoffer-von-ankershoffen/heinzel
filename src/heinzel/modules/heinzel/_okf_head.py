@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 import json
+import math
 import re
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, field, replace
@@ -135,7 +136,7 @@ def _plain(value: object, left: list[int], deep: int = 0) -> JsonValue:
     if isinstance(value, list | tuple | set):
         return [_plain(each, left, deep + 1) for each in cast("list[object]", value)]
     if isinstance(value, float):
-        return value if value - value == 0 else str(value)  # no number in JSON is endless
+        return value if math.isfinite(value) else str(value)  # no number in JSON is endless
     return str(value)
 
 

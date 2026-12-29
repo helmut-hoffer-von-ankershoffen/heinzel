@@ -311,21 +311,21 @@ ifeq ($(PARALLEL_HOST_OS),Linux)
 PARALLEL_STEPS := @STEP_TIMEOUT=420 $(patsubst @%,%,$(STEPS))
 endif
 # The integration level is some pytest sessions (--integration-half) of lanes cut by each file's measured cost
-# (tests/integration/lane_costs.toml), each under its own cap: five on Linux, one per job (TEST_LEVELS=integration-1 to
-# integration-5), four on the Mac, two in each of two jobs. INTEGRATION_SESSIONS picks some of them.
-# The unit level is one session, or lanes cut the same way (tests/unit/lane_costs.toml): three on Linux
-# (TEST_LEVELS=unit-1 to unit-3), two on the Mac (unit-1 and unit-2 with UNIT_SHARDS=2), a job each.
-UNIT_LANE := $(filter 1 2 3,$(patsubst unit-%,%,$(TEST_LEVELS)))
-UNIT_SHARDS ?= 3
-INTEGRATION_LANE := $(filter 1 2 3 4 5,$(patsubst integration-%,%,$(TEST_LEVELS)))
-INTEGRATION_SHARDS ?= $(if $(filter Linux,$(PARALLEL_HOST_OS)),5,4)
-INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),$(wordlist 1,$(INTEGRATION_SHARDS),1 2 3 4 5))
+# (tests/integration/lane_costs.toml), each under its own cap: six on Linux, one per job (TEST_LEVELS=integration-1 to
+# integration-6), four on the Mac, two in each of two jobs. INTEGRATION_SESSIONS picks some of them.
+# The unit level is one session, or lanes cut the same way (tests/unit/lane_costs.toml): six on Linux
+# (TEST_LEVELS=unit-1 to unit-6), two on the Mac (unit-1 and unit-2 with UNIT_SHARDS=2), a job each.
+UNIT_LANE := $(filter 1 2 3 4 5 6,$(patsubst unit-%,%,$(TEST_LEVELS)))
+UNIT_SHARDS ?= 6
+INTEGRATION_LANE := $(filter 1 2 3 4 5 6,$(patsubst integration-%,%,$(TEST_LEVELS)))
+INTEGRATION_SHARDS ?= $(if $(filter Linux,$(PARALLEL_HOST_OS)),6,4)
+INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),$(wordlist 1,$(INTEGRATION_SHARDS),1 2 3 4 5 6))
 # At most this many tests at a time go to a worker. Left alone, pytest-xdist hands out up to an eighth of a lane at once:
 # the 44 slow tests of one file ran on one worker for two minutes while the other three had nothing left to do.
 INTEGRATION_BATCH := 8
 test-parallel: ## Unit and integration tests on adaptive workers (PARALLEL_WORKERS), stopping after 25 failures; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(PARALLEL_STEPS) $(if $(filter-out integration $(INTEGRATION_LANE:%=integration-%),$(TEST_LEVELS)),"tests=uv run pytest -m '($(if $(UNIT_LANE),unit,$(TEST_LEVELS))) and not perf' $(if $(UNIT_LANE),--unit-lane=$(UNIT_LANE) $(if $(filter-out 3,$(UNIT_SHARDS)),--unit-shards=$(UNIT_SHARDS) ))-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxschedchunk=$(INTEGRATION_BATCH) --maxfail=25 -q --session-timeout=420 --durations=20"))
+	$(PARALLEL_STEPS) $(if $(filter-out integration $(INTEGRATION_LANE:%=integration-%),$(TEST_LEVELS)),"tests=uv run pytest -m '($(if $(UNIT_LANE),unit,$(TEST_LEVELS))) and not perf' $(if $(UNIT_LANE),--unit-lane=$(UNIT_LANE) $(if $(filter-out 6,$(UNIT_SHARDS)),--unit-shards=$(UNIT_SHARDS) ))-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxschedchunk=$(INTEGRATION_BATCH) --maxfail=25 -q --session-timeout=420 --durations=20"))
 
 commits: ## Commit messages since BASE, and $$TITLE and $$BRANCH when set: conventional, no confidential terms
 	$(STEPS) \

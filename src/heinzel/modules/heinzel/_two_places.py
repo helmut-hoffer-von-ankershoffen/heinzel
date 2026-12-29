@@ -155,7 +155,7 @@ def differ_at(moment: datetime) -> tzinfo | None:
 def clock_of(moment: datetime) -> str:
     """“18:00”; where the clocks differ at that moment “18:00 your time, 19:00 at mine”, with the day if it differs."""
     if (zone := differ_at(moment)) is None:
-        return f"{moment.astimezone():%H:%M}"
+        return f"{theirs(moment):%H:%M}"
     yours, mine = moment.astimezone(zone), moment.astimezone(_known[0].workspace_clock())
     day = f" on {mine:%A}" if mine.date() != yours.date() else ""
     return f"{yours:%H:%M} your time, {mine:%H:%M} at mine{day}"

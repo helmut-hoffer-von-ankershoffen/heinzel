@@ -130,9 +130,9 @@ RELEASE_BUMP = frozenset({"pyproject.toml", "uv.lock"})
 RC_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)rc[1-9][0-9]*")
 WEB_TESTS = tuple(f"Web component tests ({part})" for part in ("1/2", "2/2"))
 """The two halves of the web app's Vitest suite (ci.yml `web-tests`)."""
-UNIT_LEVELS = ("unit-1", "unit-2", "unit-3")
-TEST_LEVELS = (*UNIT_LEVELS, "integration-1", "integration-2", "integration-3", "integration-4", "integration-5")
-"""The Linux test cells (ci.yml `test`): the unit level's three lanes and the integration level's five."""
+UNIT_LEVELS = tuple(f"unit-{lane}" for lane in range(1, 7))
+TEST_LEVELS = (*UNIT_LEVELS, *(f"integration-{lane}" for lane in range(1, 7)))
+"""The Linux test cells (ci.yml `test`): the unit level's six lanes and the integration level's six."""
 UNIT_CELLS = frozenset(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in UNIT_LEVELS)
 FOCUSED_SUCCESS = frozenset(
     {

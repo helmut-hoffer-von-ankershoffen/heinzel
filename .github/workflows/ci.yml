@@ -600,17 +600,17 @@ jobs:
     strategy:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
       matrix:
-        exclude: ${{ fromJSON(needs.changes.outputs.release_only == 'true' && '[{"levels":"integration-1"},{"levels":"integration-2"},{"levels":"integration-3"},{"levels":"integration-4"},{"levels":"integration-5"}]' || needs.changes.outputs.lane_exclude || '[]') }} # main lanes
+        exclude: ${{ fromJSON(needs.changes.outputs.release_only == 'true' && '[{"levels":"integration-1"},{"levels":"integration-2"},{"levels":"integration-3"},{"levels":"integration-4"},{"levels":"integration-5"},{"levels":"integration-6"}]' || needs.changes.outputs.lane_exclude || '[]') }} # main lanes
         os: [ubuntu-24.04]
         # Linux: oldest and newest Python on a pull request, every supported one on main, schedule and dispatch.
         python: ${{ fromJSON('["3.15"]') }}
         # One shard per level on Linux too: the whole suite ran 4m42-6m50 against the 420 s cap on 4 vCPU and hit it
         # under runner contention with every test passing (#585). The unit level alone then took 4 to 6.5 minutes and was
-        # cut off on a slow runner, later one of its two halves too: it is three lanes. The integration level is five
-        # lanes (four reached the cap on a slow runner). A level's lanes have equal measured cost (tests/integration_lanes.py) and run side by side: in one job
+        # cut off on a slow runner, later one of its two halves and two of its three lanes too: it is six. The integration
+        # level is six lanes (four, then two of five came close to the cap on a slow runner). A level's lanes have equal measured cost (tests/integration_lanes.py) and run side by side: in one job
         # the integration level took 8 to 15 minutes and was cut off at 15 with every test passing. Each shard keeps
         # that same cap; CI OK needs all of them.
-        levels: [unit-1, unit-2, unit-3, integration-1, integration-2, integration-3, integration-4, integration-5]
+        levels: [unit-1, unit-2, unit-3, unit-4, unit-5, unit-6, integration-1, integration-2, integration-3, integration-4, integration-5, integration-6]
     env:
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}" # hosted macOS runners are slower; Linux stays at 1
       # Unit-bearing cells need locked Node; integration-only dependency groups stay unchanged.
