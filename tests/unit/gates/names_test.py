@@ -55,6 +55,7 @@ from heinzel.modules.heinzel import (
     _outside_runs,
     _own_files,
     _render,
+    _rule_values,
     _session_crud,
     _session_operations,
     _unanswered,
@@ -138,6 +139,7 @@ from tests.unit.gates import (
     promote_test,
     release_test,
     rule_test,
+    rule_values_test,
     search_test,
     skill_test,
     stores_test,
@@ -162,6 +164,7 @@ TABLES = (
     make_test,
     own_test,
     rule_test,
+    rule_values_test,
     search_test,
     skill_test,
     stores_test,
@@ -287,6 +290,8 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
 OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
     "checks a document, a picture, a tool or a limit": (
         _never_answered.refuse_too_long,
+        _rule_values.refuse_a_clock,  # whether a rule compares like with like; the look itself opens nothing
+        _rule_values.refuse_unlike,
         script("changelog_combines")._refuse_combine_lines,
         script("check_docs").allowed,
         script("notifier")._svg_ready,
