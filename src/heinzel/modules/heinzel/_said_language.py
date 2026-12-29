@@ -172,6 +172,8 @@ _STEPS: Final = {
     "Look for a tool": "Nach einem Werkzeug suchen",
     "Change one of its jobs": "Einen Job ändern",
     "Look at its jobs": "Die Jobs ansehen",
+    "Keep a place you named": "Einen Ort von dir festhalten",
+    "Write in its text file": "In die eigene Textdatei schreiben",
     "Send you a notice": "Dir eine Mitteilung schicken",
     "Read what the Heinzels wrote to each other": "Nachlesen, was die Heinzel einander schrieben",
     "Write to another Heinzel": "An einen anderen Heinzel schreiben",
@@ -309,6 +311,9 @@ _OPERATIONS: Final = {
     ),
     "Show when a Heinzel wakes itself and with which words, each in one line": (
         "Zeigen, wann ein Heinzel von selbst aufwacht"
+    ),
+    "Show the trigger of a task: its rule, what each part says now, and why it did or didn't run": (
+        "Den Auslöser einer Aufgabe zeigen"
     ),
     "Show versions, interpreter, settings, modules and what modules report": (
         "Versionen, Einstellungen und Module zeigen"

@@ -7,9 +7,9 @@ import pytest
 
 from heinzel import Config, HeinzelError, Settings
 from heinzel.modules.system.place import PlaceService
-from heinzel.modules.system.place._kept import Device
+from heinzel.modules.system.place._kept import Device, Measured
 from heinzel.modules.system.place._who_tells import Candidate, leading
-from heinzel.spec._place import Asker, Fix, asking
+from heinzel.spec._place import Asker, asking
 from tests.unit.modules.made_up_devices import CASCAIS, LISBON, PORTO, App, places_in
 
 pytestmark = pytest.mark.unit
@@ -428,7 +428,7 @@ def test_rounded_points_say_only_what_they_can(places, phone) -> None:
 
 
 def test_a_browser_alone_knows_far_away_and_asks_for_the_app(places, clock) -> None:
-    fix = Fix(latitude=38.72, longitude=-9.14, accuracy=50, at=NOW)
+    fix = Measured(latitude=38.72, longitude=-9.14, accuracy=50, at=NOW)
     with places._devices.change(NOW) as known:
         known.devices["page"] = Device(
             credential="x", screen="browser", fix=fix, zone="Europe/Lisbon", used=NOW, seen=NOW

@@ -137,7 +137,7 @@ STAYS: Final = {
     "what it did in the calendar and the files connected here": """
         ai.asked ai.billed artifact.associated chat.place-switched crew.undo-asked crew.undo-offered hand.*
         instructions.*
-        interactive.had interactive.had-words job.instead job.run-handed message.place-first
+        interactive.had interactive.had-words job.instead job.run-handed message.place-first place.forgotten place.set
         model.ledger-initialized model.reserved skill.undo-asked
         subscription.slot""",
 }
