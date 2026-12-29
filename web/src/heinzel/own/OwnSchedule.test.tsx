@@ -74,6 +74,23 @@ it("says that nothing comes by itself only once both were read and hold nothing"
   ).toBeVisible();
 });
 
+it("still offers something to begin with beside what every Heinzel does at night, and not beside a reminder", async () => {
+  const night = washing({ entry_id: "own-hz-dream", line: "Dreams, every day at 03:10", standing: true });
+  const jobs = heinzelJobs({ jobs: [] });
+  const begin = <Timetable sessionId={pip} name="Helga" jobs={jobs} onExample={vi.fn()} />;
+  mockApi(hz(night));
+  const { unmount } = renderPage(begin);
+  expect(await screen.findByText(night.line)).toBeVisible();
+  const examples = screen.getByRole("list", { name: /^You have not given Helga anything to do by itself yet\./ });
+  expect(within(examples).getAllByRole("button")).toHaveLength(3);
+  expect(screen.queryByText(/only answers when you write/)).toBeNull();
+  unmount();
+  mockApi(hz(night, washing()));
+  renderPage(begin);
+  expect(await screen.findByText(LINE)).toBeVisible();
+  expect(screen.queryByText(/^You have not given/)).toBeNull();
+});
+
 it("puts jobs and reminders in one list, the soonest first and what every Heinzel does at night last", async () => {
   const job = view({ next_run: "2026-03-04T08:00:00Z" });
   const night = washing({ entry_id: "own-hz-dream", line: "Dreams, every day at 03:10", standing: true });

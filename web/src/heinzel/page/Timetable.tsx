@@ -461,7 +461,10 @@ function ToBegin({
   );
 }
 
-/** Without any of it yet, three examples are the way to begin; one can also say it in the chat, or fill it in here. */
+/**
+ * With nothing yet but what every Heinzel does (ADR 0223), three examples are the way to begin; one can also say it in
+ * the chat, or fill it in here.
+ */
 export function Timetable({
   sessionId,
   name,
@@ -495,6 +498,7 @@ export function Timetable({
   const entries = retired ? [] : (own.data?.entries ?? []);
   const rows = comings(jobs.jobs, entries, jobs.zone);
   const none = rows.length === 0;
+  const unasked = jobs.jobs.length === 0 && entries.every(({ standing }) => standing);
   const missing = !retired && own.isError && !own.data;
   const fresh = jobs.jobs.some(({ job }) => job.job_id === begun);
   // The example that was pressed is gone, and after Undo so is its row: the keyboard goes on here.
@@ -515,10 +519,10 @@ export function Timetable({
       <h2 id={title} ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
         {t(retired ? "page.self.did" : "page.self", { name })}
       </h2>
-      {none && !writing && !missing && !own.isPending && (
+      {unasked && !writing && !missing && !own.isPending && (
         <div className="flex flex-col items-start gap-2">
           <p id={`${title}-nothing`} className="text-sm text-foreground/80 @lg:text-base">
-            {t("page.self.nothing", { name })}
+            {t(none ? "page.self.nothing" : "page.self.nothingAsked", { name })}
           </p>
           {onExample && (
             <ToBegin sessionId={sessionId} jobs={jobs} labelledBy={`${title}-nothing`} onBegun={onExample} />

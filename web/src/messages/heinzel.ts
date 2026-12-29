@@ -43,6 +43,8 @@ export const heinzel = {
   "page.self": "What {name} does by itself",
   "page.self.did": "What {name} did by itself",
   "page.self.nothing": "Nothing yet. {name} only answers when you write. Try one, or tell {name} in the chat:",
+  "page.self.nothingAsked":
+    "You have not given {name} anything to do by itself yet. Try one, or tell {name} in the chat:",
   "page.self.add": "Add one",
   "page.self.off": "Off until you switch it on",
   "page.self.offUntil": "Off, starts again {when}",
