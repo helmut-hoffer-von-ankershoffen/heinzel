@@ -239,13 +239,9 @@ def _cut_out(line: str, begins: str) -> str:
         return line
     if not isinstance(sensed, dict):
         return line
-    return (
-        before
-        + found
-        + json.dumps(
-            {name: value for name, value in cast("dict[str, Any]", sensed).items() if name != KEY}, ensure_ascii=False
-        )
-    )
+    said = cast("dict[str, Any]", sensed)
+    left = {name: value for name, value in said.items() if name != KEY}
+    return before + found + json.dumps(left, ensure_ascii=False)
 
 
 __all__ = [
