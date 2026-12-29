@@ -344,13 +344,14 @@ class Night:
         for on, line in lines or [(last.at.astimezone().date(), did)]:
             months.setdefault(f"Diary of {pen.name}, {on:%B %Y}", []).append(line)
         for title, its in months.items():
-            self._into_diary(pen, title, "\n".join(its), {entry.where for entry in day.entries})
+            self._into_diary(pen, title, "\n".join(its), day.new_places())
 
     def _into_diary(self, pen: Pen, title: str, text: str, read: set[str]) -> None:
         """Into its own diary. A note of that title may be the person's, or of another Heinzel that had this name.
 
-        A line from one of the places this night has `read` is of a night that was cut off: only such a one leaves them
-        to the next. The line of this night, which knows all of that day, takes its place, however the AI words it now.
+        A line from one of the places this night was the first to `read` is of a night that was cut off: only such a one
+        leaves them to the next. The line of this night, which knows all of that day, takes its place, however the AI
+        words it now.
         """
         for number in range(1, _DIARIES + 1):
             try:

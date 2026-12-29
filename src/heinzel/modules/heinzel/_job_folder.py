@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._folder_space import servers
 from heinzel.modules.heinzel._job_models import Access, MayFolder
-from heinzel.modules.heinzel._job_records import ANSWERED
+from heinzel.modules.heinzel._job_records import ANSWERED, QUESTIONS
 from heinzel.modules.heinzel._turn_pace import TurnPace
 
 if TYPE_CHECKING:
@@ -110,15 +110,46 @@ def refuse_own_words(access: "SessionEvent | None", author: "Author") -> None:
         raise HeinzelError(PERSONS_WORDS)
 
 
-def asked_how(person: str, may: MayFolder | None) -> "dict[str, JsonValue]":
+def servers_asked(ask: "HeinzelAsk") -> dict[str, list[str]] | None:
+    """The servers a yes to this question lets git sign in at, as the folder's settings name them now.
+
+    None where a yes opens none at all.
+    """
+    may = folder_asked(ask)
+    return servers(Path(may.folder)) if may is not None and not may.rehearsal else None
+
+
+def server_names(known: dict[str, list[str]]) -> list[str]:
+    """The servers alone, each once, without who signs in there."""
+    return list(dict.fromkeys(name.rpartition("@")[2] for names in known.values() for name in names))
+
+
+def asked_how(person: str, known: dict[str, list[str]] | None) -> "dict[str, JsonValue]":
     """What stands beside a yes: how the person themself was asked, and the servers git may sign in at from then on.
 
-    A run can write into the folder's git settings, so what stands there later opens no server.
+    `known`: those that stood on the card. A command can write into the folder's git settings, so what came in there
+    before the yes and was not shown opens no server, and neither does what comes later.
     """
     if not person:
         return {}
-    known = servers(Path(may.folder)) if may is not None and not may.rehearsal else {}
     return {"person": person, **({"servers": cast("JsonValue", known)} if known else {})}
+
+
+def as_kept(events: "Iterable[SessionEvent]", ask: "HeinzelAsk") -> "dict[str, JsonValue]":
+    """What an answer says of the digest.
+
+    With servers on the card there are two: what the Heinzel may use is bound to the question as it is stored, and the
+    press named the card.
+    """
+    if not ask.servers:
+        return {"digest": ask.digest}
+    stored = next(event for event in events if event.kind in QUESTIONS and event.key == ask.ask_id)
+    return {"digest": stored.data.get("digest"), "pressed": ask.digest}
+
+
+def digests(answer: "SessionEvent") -> tuple[object, object]:
+    """What a press for this answer may have named: the question as it is stored, or as it was shown."""
+    return answer.data.get("digest"), answer.data.get("pressed")
 
 
 def agreed_servers(events: "Iterable[SessionEvent]", yes: str) -> dict[str, list[str]]:
@@ -138,8 +169,20 @@ def told(folder: str, *, rehearsal: bool) -> str:
     return _WORK.format(folder=folder, net=net, minutes=MINUTES, requests=REQUESTS)
 
 
-def agreed_to(may: MayFolder) -> list[str]:
-    """What the person says yes to beside the folder itself, in full; the card in the app says the same."""
+def _net(known: dict[str, list[str]] | None) -> str:
+    """Where it reaches; without `known` nobody has looked at the settings of git."""
+    if known is None:
+        return "With internet, and git with this Mac's sign-in at the servers its repository names when you say yes."
+    if names := server_names(known):
+        return f"With internet, and git with this Mac's sign-in at: {', '.join(names)}."
+    return "With internet. The folder names no server of git, so git signs in nowhere."
+
+
+def agreed_to(may: MayFolder, known: dict[str, list[str]] | None = None) -> list[str]:
+    """What the person says yes to beside the folder itself, in full; the card in the app says the same.
+
+    `known`: the servers of its git, on a question.
+    """
     if may.rehearsal:
         return [
             "Only a rehearsal: each run works in a fresh copy of the folder, without internet or your sign-ins.",
@@ -148,7 +191,7 @@ def agreed_to(may: MayFolder) -> list[str]:
         ]
     return [
         "With your rights in this folder: it runs any command, reads and changes every file there, hidden ones too.",
-        "With internet, and git with this Mac's sign-in at the servers its repository names when you say yes.",
+        _net(known),
         _READS_SIGN_IN,
         "It asks nobody while it runs, up to an hour. You can stop it at any time.",
         "Closed to it: your other folders, your apps, your other passwords and keys, and background services.",
@@ -167,10 +210,14 @@ __all__ = [
     "UNPROVEN",
     "agreed_servers",
     "agreed_to",
+    "as_kept",
     "asked_how",
+    "digests",
     "folder_asked",
     "folder_of",
     "longest",
     "refuse_own_words",
+    "server_names",
+    "servers_asked",
     "told",
 ]

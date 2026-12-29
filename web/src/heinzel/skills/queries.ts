@@ -38,10 +38,16 @@ export const useSkill = (name: string, number: number | null) =>
     retry: false,
   });
 
+/** Reads anew after a press. A first read that still runs began before it: it would be joined, and tell what stood then. */
+const readAnew = async (client: QueryClient, which: { queryKey: readonly string[] }) => {
+  await client.cancelQueries(which);
+  await client.invalidateQueries(which);
+};
+
 /** What hz answers is what stands now; the lists are read again. */
 function keep(client: QueryClient, skill: Skill) {
   client.setQueryData(keys.heinzel.skills.one(skill.name, null), skill);
-  void client.invalidateQueries({ queryKey: keys.heinzel.skills.lists });
+  void readAnew(client, { queryKey: keys.heinzel.skills.lists });
 }
 
 export type Written = Schemas["heinzel_skill_save_Input"];
@@ -115,7 +121,7 @@ export function useDropSkill() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (name: string) => unwrap(api.POST("/heinzel/skill-drop", { body: { name } })),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.skills.all }),
+    onSettled: () => readAnew(client, { queryKey: keys.heinzel.skills.all }),
   });
 }
 
@@ -125,7 +131,7 @@ export function useDecideLeaving() {
   return useMutation({
     mutationFn: (body: { names: string[]; keep: boolean }) =>
       unwrap(api.POST("/heinzel/skill-deleted-there", { body })),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.skills.all }),
+    onSettled: () => readAnew(client, { queryKey: keys.heinzel.skills.all }),
   });
 }
 

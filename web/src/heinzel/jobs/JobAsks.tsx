@@ -11,7 +11,7 @@ import { WakeAsk } from "@/heinzel/own/WakeAsk";
 import { SkillAsk } from "@/heinzel/skills/SkillAsk";
 import { t } from "@/i18n";
 import { useFollows } from "@/lib/useFollows";
-import { ProfileAsk } from "@/profile/ProfileAsk";
+import { ProfileAsk, ProfileDone } from "@/profile/ProfileAsk";
 import { AccessAsk } from "./AccessAsk";
 import { AskBoundary, Unreadable } from "./AskBoundary";
 import { DayAsk } from "./DayAsk";
@@ -160,7 +160,11 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
       {said?.changed && <ChangedOther changed={said.changed} look={said.face} several={said.several} />}
       {said && !said.changed && !(said.yes && said.heinzel) && (
         <p role="status" className="text-muted-foreground">
-          {said.yes ? t(said.done, { name }) : t(said.heinzel ? "jobs.new.no" : "jobs.done.no")}
+          {said.yes && said.done === "mine.ask.done" ? (
+            <ProfileDone />
+          ) : (
+            t(said.yes ? said.done : said.heinzel ? "jobs.new.no" : "jobs.done.no", { name })
+          )}
         </p>
       )}
       {said?.heinzel && said.created && <CreatedHeinzel sessionId={said.created} heinzel={said.heinzel} />}
@@ -220,6 +224,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       afterReading={ask.after_reading}
                       heard={ask.heard}
                       wantedBy={ask.wanted_by}
+                      servers={ask.servers}
                       onAnswer={(yes) => press(ask, yes, ask.digest)}
                     />
                   )}
@@ -228,6 +233,7 @@ function Asks({ sessionId, name, look, refresh = "", about }: AsksProps) {
                       {...card}
                       ask={ask}
                       access={ask.access}
+                      jobs={jobs.jobs.map(({ job }) => job.title)}
                       home={jobs.home}
                       sources={jobs.sources}
                       name={name}

@@ -205,6 +205,9 @@ export const jobs = {
   "jobs.folder.reaches": "Runs any command there, and reads and changes every file, hidden ones too",
   "jobs.folder.online":
     "Reaches the internet, and git with your sign-in at the servers its repository names when you say yes",
+  "jobs.folder.servers": "Reaches the internet, and git with your sign-in at {servers}",
+  "jobs.folder.noServer": "Reaches the internet. The folder names no server of git, so git signs in nowhere",
+  "jobs.folder.jobs": "What it works on there now: {jobs}",
   "jobs.folder.password":
     "Where git signs in with https, a command can read the password or token git uses there. hz does not check where it goes",
   "jobs.folder.closed":

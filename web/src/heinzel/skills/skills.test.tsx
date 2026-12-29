@@ -1,6 +1,7 @@
 // The skills of your Heinzels: the list, one of them, one brought in, and the question about one. Made-up data only.
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { keys } from "@/api/keys";
@@ -381,6 +382,21 @@ function line(answers: List | Record<string, unknown>, more: { asks?: HeinzelAsk
   );
   return { ...api, ...page, left };
 }
+const SAYS = { sessionId: pip, name: "Pip", jobs: heinzelJobs(), opened: false, leave: (go: () => void) => go };
+/** The line in a chat in which one more message can be said. */
+function Chat() {
+  const [newest, setNewest] = useState("m1");
+  return (
+    <ul>
+      <SkillsLine {...SAYS} newest={newest} />
+      <li>
+        <button type="button" onClick={() => setNewest("m2")}>
+          Say something
+        </button>
+      </li>
+    </ul>
+  );
+}
 /** The closed line, once hz has answered. */
 const closed = () => screen.findByRole("button", { name: /^(Pip (can|has)|Pip's|All skills are).*skill/ });
 async function unfold(title?: string) {
@@ -704,6 +720,38 @@ describe("the open skills of a Heinzel", () => {
     await elsewhere(back, mine("Greet"));
     await waitFor(() => expect(screen.queryByText("In the trash.")).toBeNull());
     expect(screen.getByRole("switch", { name: "Bake" })).toBeVisible();
+  });
+
+  it("shows no skill as alive that was put in the trash while a new message had the list read for the first time", async () => {
+    const before = list(mine("Bake"));
+    let now = before;
+    let late = (_: List) => {};
+    let hangs = false;
+    const { calls } = mockApi({
+      "/api/heinzel/skills": () => {
+        if (!hangs) return now;
+        hangs = false;
+        return new Promise<List>((resolve) => {
+          late = resolve;
+        });
+      },
+      "/api/heinzel/skill-retire": () => {
+        now = list();
+        return skill({ name: "bake", state: "retired" });
+      },
+    });
+    renderPage(<Chat />);
+    await unfold("Bake");
+    hangs = true;
+    await userEvent.click(screen.getByRole("button", { name: "Say something" }));
+    await userEvent.click(screen.getByRole("button", { name: "Put in the trash" }));
+    expect(await screen.findByText("In the trash.")).toBeVisible();
+    await act(async () => late(before));
+    await screen.findByRole("button", { name: "Pip has no skill yet" });
+    expect(screen.getByText("In the trash.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Bring it back" })).toBeVisible();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(calls.filter((one) => one.url.includes("/heinzel/skills"))).toHaveLength(3);
   });
 
   it("keeps the way back where the person's own folder has one of the same name", async () => {

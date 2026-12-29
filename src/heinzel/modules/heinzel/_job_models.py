@@ -356,6 +356,12 @@ class HeinzelAsk(BaseModel):
     wanted_by: str | None = Field(
         default=None, description="The outside agent whose task this came from (ADR 0247); null when there is none."
     )
+    servers: dict[str, list[str]] | None = Field(
+        default=None,
+        description="With a folder: the servers its git settings name now, by the way in, `https` or `ssh`. git may "
+        "sign in there after a yes and nowhere else, and `digest` covers them. Null where it signs in nowhere, as in "
+        "a rehearsal.",
+    )
     digest: str = Field(pattern=r"^[a-f0-9]{64}$", description="What the press must name.")
     asked_at: AwareDatetime = Field(description="When it was asked.")
     state: Literal["open", "yes", "no"] = Field(default="open", description="How it stands.")

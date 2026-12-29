@@ -53,6 +53,7 @@ export function NewHeinzelCard({
   unable,
   afterReading = false,
   wantedBy = null,
+  servers,
   heard,
   place: elsewhere,
   onAnswer,
@@ -68,6 +69,8 @@ export function NewHeinzelCard({
   /** The Heinzel that suggests it had read private data before. */
   afterReading?: boolean;
   wantedBy?: string | null;
+  /** Where git may sign in after a yes to its folder. */
+  servers?: HeinzelAsk["servers"];
   /** Where the words came from that it had read. */
   heard?: HeinzelAsk["heard"];
   /** The other computer where its yes is pressed; here there is only the no. */
@@ -125,7 +128,7 @@ export function NewHeinzelCard({
         {access.may.length === 0 && <Fact icon={ShieldCheck}>{t("jobs.new.noAccess")}</Fact>}
         <MayFacts may={access.may} home={home} sources={sources} />
         <ReadsFact access={access} />
-        <FolderFacts access={access} />
+        <FolderFacts access={access} servers={servers} />
         <BetweenFact access={access} />
         {unable ? (
           <Fact icon={TriangleAlert}>{t("jobs.new.problem", { problem: unable })}</Fact>

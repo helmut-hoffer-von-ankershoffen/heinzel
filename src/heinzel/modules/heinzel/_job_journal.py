@@ -45,10 +45,13 @@ from heinzel.modules.heinzel._job_fields import (
 from heinzel.modules.heinzel._job_folder import (
     NOT_THEMSELF,
     UNPROVEN,
+    as_kept,
     asked_how,
+    digests,
     folder_asked,
     folder_of,
     refuse_own_words,
+    servers_asked,
 )
 from heinzel.modules.heinzel._job_going import goes_on
 from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, JobRun, MayRead, NewHeinzel
@@ -234,6 +237,9 @@ class JobJournal:
         if ask.other is not None:
             return {"has": access, **Others(self, session).as_it_stands(ask)}
         said: dict[str, Any] = {"has": access, "was": None, "was_role": role if ask.role is not None else ""}
+        if known := servers_asked(ask):  # one that comes in after the person looked makes it another card
+            said["digest"] = digest_of([ask.digest, cast("JsonValue", known)])
+        said["servers"] = known
         if ask.role is not None and role not in {ask.was_role, ask.role.words}:
             said["digest"] = digest_of([ask.digest, role])
         if ask.job is not None and (saved := facts.jobs.get(ask.job.job_id)) is not None:
@@ -547,7 +553,7 @@ class JobJournal:
         events = self._events(session)
         self._not_retired(events)
         given = next((e for e in events if e.kind == ANSWERED and e.key == ask_id), None)
-        if given is not None and given.data.get("yes") is yes and given.data.get("digest") == digest:
+        if given is not None and given.data.get("yes") is yes and digest in digests(given):
             asked = next(e for e in events if e.kind in QUESTIONS and e.key == ask_id)  # the press after a lost reply
             made, other = given.data.get("made"), given.data.get("changed")
             return Done(
@@ -558,7 +564,7 @@ class JobJournal:
         ask = self.open_ask(session, ask_id, digest)
         if yes and person not in THEMSELF and folder_asked(ask) is not None:
             raise HeinzelError(NOT_THEMSELF)
-        new, how = ask.heinzel, asked_how(person, folder_asked(ask) if yes else None)
+        new, how = ask.heinzel, asked_how(person, ask.servers if yes else None)
         read = ask.after_reading
         made = self.make(ask_id, new, after_reading=read, asked_in=session, how=how) if yes and new else None
         if new is not None and not yes:
@@ -575,7 +581,7 @@ class JobJournal:
                 self.open_ask(session, ask_id, digest)
             elif ask_id not in facts_of(self._events(session)).open:
                 return Done(changed=changed)  # the same press twice at once: the other one has written it down
-            data: dict[str, JsonValue] = {"yes": yes, "digest": digest, "made": made, **how, **self._who()}
+            data: dict[str, JsonValue] = {"yes": yes, "made": made, **as_kept(events, ask), **how, **self._who()}
             if changed is not None:
                 data["changed"] = changed.model_dump(mode="json")
             writer.append(ANSWERED, key=ask_id, data=data)

@@ -5,6 +5,7 @@ Only a throwaway home, made-up folders and made-up sign-ins; `ssh` and the perso
 
 import secrets
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -200,11 +201,23 @@ def test_the_servers_are_those_of_the_folders_remotes(work):
         "../beside",
         "http://plain.example.org/x",
         "-oProxyCommand=x:y",
+        f"https://{'a' * 300}.example.org/x",
     )
     assert place.servers(work.folder) == {
         "https": ["example.org"],
         "ssh": ["git@example.com", "git@example.net:2222"],
     }
+
+
+@pytest.mark.parametrize("blank", ["\n", " \n", "\r\n", " ", "\t"])
+def test_settings_full_of_blanks_are_read_at_once(work, blank):
+    remotes(work.folder, "https://example.org/a.git")
+    settings = work.folder / ".git/config"
+    url = '\r\n\turl = "https://example.com/b.git" \r\n[core]\n'
+    settings.write_bytes(f"{settings.read_text()}{url}{blank * (200_000 // len(blank))}".encode())
+    began = time.process_time()
+    assert place.servers(work.folder) == {"https": ["example.org", "example.com"]}
+    assert time.process_time() - began < 1
 
 
 def test_a_link_in_place_of_the_settings_of_git_is_not_followed(work):

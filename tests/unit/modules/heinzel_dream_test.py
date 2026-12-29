@@ -888,6 +888,27 @@ def test_the_diary_has_one_line_for_the_day(sleeper, said, place, stands):
     assert f": {stands} (Helga, " in diary
 
 
+def test_a_no_after_a_night_costs_no_line_of_that_night(sleeper):
+    sleeper.talk.said("The choir sings on Tuesdays.", "Shall I sing every morning?")
+    sleeper.things = [fact("The choir sings on Tuesdays.", "The choir sings")]
+    sleeper.day, sleeper.day_places = "You told of the choir.", ["Shall I sing", "The choir sings"]
+    sleeper.night()
+    with sleeper.person.user.local("cli"):
+        journal = JobJournal(sleeper.crud)
+        ask = journal.ask(sleeper.session, HeinzelRole(words="Sing every morning."), by="heinzel")
+        journal.answer(sleeper.session, ask.ask_id, ask.digest, yes=False)  # its place is a message of that night
+    sleeper.talk.said("The boat needs new paint.", "Noted.")
+    sleeper.things = [fact("The boat needs new paint.", "The boat", about="Boat")]
+    sleeper.day, sleeper.day_places = "You told of the boat.", ["The boat"]
+    sleeper.night()
+    with sleeper.person.user.local("cli"), sleeper.book.looking() as look:
+        [diary] = [sleeper.book.opened(each).text for each in look.all() if each.kind == "Diary"]
+    assert [line.split(": ")[1].split(" (")[0] for line in diary.splitlines()] == [
+        "You told of the choir.",
+        "You told of the boat.",
+    ]
+
+
 def test_its_diary_never_goes_on_in_a_note_of_somebody_else_with_that_title(sleeper):
     title = f"Diary of Helga, {datetime.now().astimezone():%B %Y}"
     sleeper.note(title, "- My own diary.", by="you")
