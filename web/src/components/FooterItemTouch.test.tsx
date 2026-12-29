@@ -1,6 +1,6 @@
 // A footer pane under a finger: a tap beside it closes it whatever holds the focus, a scroll does not, and on a phone
 // its title carries a Close.
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Info } from "lucide-react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -42,20 +42,34 @@ function finger(from: Element, to: Element = from, { dy = 0, cancelled = false }
   });
 }
 
-/** Past the moment a tapped pane still holds. */
-const settled = () => act(() => new Promise<void>((done) => setTimeout(done, 400)));
-
 const open = () => screen.queryByRole("region", { name: "Audio" });
+const guarded = () => document.body.hasAttribute("data-pane-closing");
 
-it("closes on a finger's tap beside it, though the focus is inside it", async () => {
+it("closes at once on a finger's tap beside it, and keeps the frames deaf a moment longer", async () => {
   phone(true);
   const { pane } = await openPane();
   expect(pane.closest("[data-pane-kept]")).not.toBeNull();
   finger(screen.getByText("Beside"));
-  // The tap's click still has to come, and with it the mouse events a touch browser sends: the pane waits for both.
-  fireEvent.mouseDown(screen.getByText("Beside"));
-  expect(open()).toBe(pane);
-  await waitFor(() => expect(open()).toBeNull());
+  expect(open()).toBeNull();
+  expect(guarded()).toBe(true);
+  await waitFor(() => expect(guarded()).toBe(false));
+});
+
+it("opens again right after such a tap, and drops the guard for the kept pane", async () => {
+  phone(true);
+  const { user, opener } = await openPane();
+  finger(screen.getByText("Beside"));
+  await user.click(opener);
+  expect(open()).not.toBeNull();
+  expect(guarded()).toBe(false);
+});
+
+it("leaves no guard behind when it is taken off the page", async () => {
+  phone(true);
+  await openPane();
+  finger(screen.getByText("Beside"));
+  cleanup();
+  expect(guarded()).toBe(false);
 });
 
 it("stays open while the page is scrolled, or a press that began inside ends outside", async () => {
@@ -66,7 +80,6 @@ it("stays open while the page is scrolled, or a press that began inside ends out
   finger(beside, beside, { dy: -120 });
   finger(screen.getByText("Words in the pane"), beside);
   finger(screen.getByText("Over the page"));
-  await settled();
   expect(open()).toBe(pane);
 });
 

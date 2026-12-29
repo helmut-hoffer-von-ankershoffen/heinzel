@@ -56,17 +56,34 @@ async function walk(engine) {
     };
     for (const [name, away] of Object.entries(beside)) {
       await opened();
-      await page.evaluate(() => window.pressed.splice(0));
+      await page.evaluate(() => {
+        window.pressed.splice(0);
+        // Asked well before the frames are free again: a pane that waits for them is still there.
+        const ask = () => setTimeout(() => (window.lingers = !!document.querySelector("[data-footer-pane]")), 150);
+        // Playwright's WebKit keeps a frame tap's pointer events in the frame: there the mouse's press is the first.
+        for (const type of ["pointerup", "mousedown"]) addEventListener(type, ask, { capture: true, once: true });
+        window.lingers = undefined;
+      });
       await away();
       await pane
         .waitFor({ state: "detached", timeout: 3000 })
         .catch(() => assert.fail(`${where}: still open after: ${name}`));
       // A frame tells of its presses a moment later.
       await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(() => window.lingers), false, `${where}: not gone at once after: ${name}`);
       const reached = (await got("beneath")).filter((entry) => presses.test(entry));
       assert.deepEqual(reached, [], `${where}: the frame got the tap that closed the pane: ${name}`);
     }
     ways = Object.keys(beside).length;
+    // Right after a tap beside it the next tap counts: the opener opens the pane again.
+    await opened();
+    await beside.words();
+    await page.waitForTimeout(100);
+    await tap(opener);
+    await page.waitForTimeout(600);
+    assert.equal(await pane.count(), 1, `${where}: the opener tapped 100 ms later did not open the pane`);
+    await tap(opener);
+    await pane.waitFor({ state: "detached" });
     // As the app's other bar menus: the tap that closes it also presses what it lands on.
     await page.getByRole("button", { name: "Beneath 1" }).waitFor();
 
