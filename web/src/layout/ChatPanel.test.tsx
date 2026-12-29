@@ -1,12 +1,16 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { keys } from "@/api/keys";
 import { parseEvents } from "@/api/stream";
 import { base, empty } from "@/test/chat";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
-afterEach(() => sessionStorage.clear());
+afterEach(() => {
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+});
 
 describe("ChatPanel", () => {
   it("clears the prior agent links when creating another Heinzel from the switcher", async () => {
@@ -121,6 +125,49 @@ describe("ChatPanel", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/heinzel/${helmi}`));
     press.disconnect();
     expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(helmi);
+  });
+
+  it("leaves somebody on the page who went back to it before hz had confirmed the new Heinzel", async () => {
+    vi.stubGlobal("innerWidth", 390);
+    const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let confirm = () => {};
+    const confirmed = new Promise<void>((resolve) => {
+      confirm = resolve;
+    });
+    let created = false;
+    mockApi({
+      ...base,
+      "/api/heinzel/new-chat": () => {
+        created = true;
+        return { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] };
+      },
+      "/api/heinzel/sessions": () => ({
+        sessions: created ? [{ session_id: helmi, name: "Helmi", state: "awake", last_seq: 0 }] : [],
+      }),
+      "/api/heinzel/session": { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] },
+      "/api/heinzel/set-role": async () => {
+        await confirmed;
+        return { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] };
+      },
+    });
+    const user = userEvent.setup();
+    const { router, client } = renderAt("/doctor");
+    await user.click(await screen.findByRole("tab", { name: "Chat" }));
+    await user.click(await screen.findByRole("button", { name: "Choose a name and a look first" }));
+    await user.type(screen.getByLabelText("What is it there for?"), "The garden");
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(created).toBe(true));
+    // hz tells every window of the new one, before the press on Start has all its answers.
+    await act(() => client.invalidateQueries({ queryKey: keys.heinzel.sessions }));
+    await screen.findByLabelText("Message Helmi");
+    await user.click(screen.getByRole("button", { name: "Back to the page" }));
+    await act(() => router.navigate("/doctor?inside=done", { replace: true }));
+    expect(new URLSearchParams(router.state.location.search).has("chat"), "not confirmed yet").toBe(false);
+    await act(async () => confirm());
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(helmi));
+    expect(new URLSearchParams(router.state.location.search).get("inside")).toBe("done");
+    expect(screen.queryByRole("button", { name: "Back to the page" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Page" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("opens the Heinzel that is open large, not the one talked to before", async () => {

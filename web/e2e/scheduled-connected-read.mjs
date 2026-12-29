@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  cardTakesPresses,
   createHeinzelWith,
   lookInside,
   openAppWithSetupClosed,
@@ -250,6 +251,7 @@ try {
   await panel.getByText("Provider-reported candidate read: Candidate metadata may be filtered locally.").waitFor();
   await pressOnCard(panel.getByRole("button", { name: "Review access" }));
   await panel.getByRole("heading", { name: "Review connected read" }).waitFor();
+  await cardTakesPresses(panel);
   await page.evaluate(axe);
   const violations = await panel.evaluate(async (node) => (await window.axe.run(node)).violations.map(({ id }) => id));
   assert.deepEqual(violations, []);
@@ -275,6 +277,7 @@ try {
   assert.match(await card.innerText(), /fixture-read/);
   if (process.argv[5] === "rolling") assert.match(await card.innerText(), /rolling-window/);
   assert.doesNotMatch(await card.innerText(), /approval_proof/);
+  await cardTakesPresses(schedule);
   await page.evaluate(axe);
   const scheduleViolations = await schedule.evaluate(async (node) =>
     (await window.axe.run(node)).violations.map(({ id }) => id),
