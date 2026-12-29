@@ -13,7 +13,7 @@ related: 0214, 0226, 0236, 0241
 ## Context and Problem Statement
 
 "Show me the most popular cars in Germany, with photos" got a list without photos, and the sentence that this chat can't
-show any. The browser may not load a picture from just any site (`img-src`), and that is to stay: every picture in a text would
+show any. The browser may not load a picture from any site it likes (`img-src`), and that is to stay: every picture in a text would
 tell its site that somebody reads it now. How does an answer show pictures all the same?
 
 ## Decision Drivers

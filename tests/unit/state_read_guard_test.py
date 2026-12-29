@@ -77,6 +77,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_dream_life.py", "made_by"): ONLY_READ,
     ("modules/heinzel/_hands_journal.py", "HandsJournal.of"): ONLY_READ,
     ("modules/heinzel/_made_files.py", "MadeThings.made"): "no list: the line says that no copy is kept",
+    ("modules/heinzel/_rules.py", "forget_gone"): "nothing is written back: the next look tries that Heinzel again",
     ("modules/heinzel/_skill_states.py", "read_lines"): "a damaged list counts every skill as new: both texts stay",
     ("modules/heinzel/_model_versions.py", "claude_watched.watched"): (
         "what a program printed, not a file: a line that is no JSON says nothing about a model"
@@ -216,9 +217,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/ai/access/_service.py", "ResultStore.load"): CACHE,
     ("modules/graph/_schedule.py", "local_zone"): RUNTIME,
     ("modules/heinzel/_calendar_heinzel.py", "ChosenCalendarHeinzel._chosen"): WHOLE,
-    ("modules/heinzel/_rules.py", "forget_gone"): (
-        "a Heinzel whose records or file can't be read is left as it is until the next look; nothing is written for it"
-    ),
     ("modules/org/_attention_store.py", "forget"): "removes the newer facts; nothing is read back from what is removed",
     ("modules/org/_reminder_service.py", "_written_for"): RUNTIME,
     ("modules/org/_selection.py", "CalendarChoice.excluded"): PURE_READ,

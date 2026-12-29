@@ -341,6 +341,9 @@ def signed_out(pusher: Pusher) -> DeviceAction:
     return DeviceAction(None, run, lambda: True)
 
 
+BORROWED = frozenset({"place"})
+"""Actions that ask for the scope of another one: their own switch opens them, but never gives a key that scope."""
+
 ACTIONS: dict[str, DeviceAction] = {}
 """None by default: the notify service passes its `reply` and `decide`, which check their grants (`_notice_actions`)."""
 
@@ -407,8 +410,15 @@ class DeviceActions:
         return stands.model_copy(update={"share": self.has("share")})
 
     def without_push(self, scopes: Sequence[str]) -> list[str]:
-        """The asked scopes that work with `push_notices` off: each has an action that is on by itself."""
-        own = {action.scope for action in self.added.values() if action.enabled is not None and action.enabled()}
+        """The asked scopes that work with `push_notices` off: each has an action that is on by itself.
+
+        Named places don't count: with the countdown switched off, no key may get the countdown's scope through them.
+        """
+        own = {
+            action.scope
+            for name, action in self.added.items()
+            if name not in BORROWED and action.enabled is not None and action.enabled()
+        }
         return [scope for scope in scopes if scope in own]
 
     def has(self, name: str) -> bool:

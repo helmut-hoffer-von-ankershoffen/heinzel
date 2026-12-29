@@ -68,7 +68,7 @@ ADR 0227.
    The effort becomes the nearest one offered.
 5. **The same run goes on.** A run that ends because its model is gone, before anything answered, is recorded as begun
    again, and a new one starts at once on the next model, three times at most. In the chat each leaves one short sentence
-   and no answer of a turn; it says that the next model takes over, which stays true if the job is paused just then. The report says it once; the page as long as it is so, beside what was chosen. The limit of
+   and no answer of a turn; it says that the next model takes over, which stays true if the job is paused at that moment. The report says it once; the page as long as it is so, beside what was chosen. The limit of
    the day counts as before (ADR 0203).
 6. **The Heinzel judges.** `heinzel_make`, `heinzel_change` for a new job and `wake_me` need `model`, `version`,
    `effort` and `why_model`. The tool lists what there is and how to judge. One that is missing or not there is refused

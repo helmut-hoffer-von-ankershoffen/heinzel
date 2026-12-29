@@ -43,7 +43,7 @@ from heinzel.spec._unseen import without_unseen
 type Get = Callable[[str, Room], Brought]
 """Brings what stands at an address, by the guarded way out."""
 
-EDGE: Final = 1_280
+LONGER_SIDE: Final = 1_280
 """The longer side of the picture hz keeps, in pixels: large enough for a tap, and about 200 KB."""
 SECONDS: Final = 25.0
 """After so long hz begins no new look; the answer goes on with what came."""
@@ -64,7 +64,7 @@ _TRIES: Final = 4
 """How many pictures of one page or one search hz tries until one opens."""
 _READING: Final = 15.0
 _STEPS: Final = (960, 500, 330)
-"""The widths Wikimedia keeps ready below `EDGE`. For a narrower file it names the original, and the host of the
+"""The widths Wikimedia keeps ready below `LONGER_SIDE`. For a narrower file it names the original, and the host of the
 originals turns hz away after a few."""
 _AGENT: Final = "Heinzel/1 (https://heinzel.team/)"
 """How hz names itself at Wikimedia, which lets a program that names its page ask far more often."""
@@ -542,7 +542,7 @@ _SAME_KIND: Final = frozenset({"image/jpeg", "image/png"})
 _ABOUT: Final[dict[str, str | int]] = {
     "prop": "imageinfo",
     "iiprop": "url|size|mime|extmetadata",
-    "iiurlwidth": EDGE,
+    "iiurlwidth": LONGER_SIDE,
     "iiextmetadatafilter": "Artist|LicenseShortName|ImageDescription",
 }
 
@@ -661,7 +661,7 @@ def _drawn(wanted: Wanted, candidate: Candidate, raw: bytes) -> Picture | str:
     if (kind := kind_of(raw)) is None:
         return "it is no picture hz opens"
     try:
-        drawn = fence.picture(raw, kind, EDGE)
+        drawn = fence.picture(raw, kind, LONGER_SIDE)
     except HeinzelError as exc:
         return str(exc)
     if drawn.width < _WIDE or drawn.height < _HIGH:
@@ -670,8 +670,8 @@ def _drawn(wanted: Wanted, candidate: Candidate, raw: bytes) -> Picture | str:
 
 
 __all__ = [
-    "EDGE",
     "LANGUAGES",
+    "LONGER_SIDE",
     "Candidate",
     "Finder",
     "Get",
