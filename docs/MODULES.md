@@ -672,6 +672,9 @@ Where you are and where this workspace runs, for the weather, the time and your 
 | Change whether hz knows where a device is, and whether your jobs and alerts use it. | `hz system place switch` | — | — | `POST /api/system/place/switch` | yes |  |
 | Forget the place of a device, or of the workspace, at once. | `hz system place forget` | — | — | `POST /api/system/place/forget` | yes |  |
 | Change whether other programs, such as an agent over MCP, may hear the workspace's town. | `hz system place tell-others` | — | — | `POST /api/system/place/tell-others` | yes |  |
+| List the places you named, whether you are there, and which device tells it. | `hz system place named` | — | — | `GET /api/system/place/named` |  |  |
+| Call a place you named something else, or change how near counts as being there. | `hz system place change-named` | — | — | `POST /api/system/place/change-named` | yes |  |
+| Forget a place you named. | `hz system place forget-named` | — | — | `POST /api/system/place/forget-named` | yes |  |
 
 Settings: [`[system.place]`](CONFIGURATION.md#systemplace).
 

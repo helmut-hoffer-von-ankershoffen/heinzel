@@ -117,6 +117,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz system notify chat",
   "hz system notify list",
   "hz system notify push",
+  "hz system place named",
   "hz system place show",
   "hz system place town",
   "hz system plugin checklist",

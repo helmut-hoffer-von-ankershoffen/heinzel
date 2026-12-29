@@ -7018,6 +7018,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/place/change-named": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Call a place you named something else, or change how near counts as being there.
+         * @description Call a place you named something else, or change how near counts as being there.
+         */
+        post: operations["system_place_change_named"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/place/forget": {
         parameters: {
             query?: never;
@@ -7032,6 +7052,46 @@ export interface paths {
          * @description Forget the place of a device, or of the workspace, at once.
          */
         post: operations["system_place_forget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/forget-named": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget a place you named.
+         * @description Forget a place you named.
+         */
+        post: operations["system_place_forget_named"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/place/named": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the places you named, whether you are there, and which device tells it.
+         * @description List the places you named, whether you are there, and which device tells it.
+         */
+        get: operations["system_place_named"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11935,7 +11995,7 @@ export interface components {
              * @description What it is.
              * @enum {string}
              */
-            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "with_sound" | "thinking" | "skill" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native";
+            what: "role" | "name" | "look" | "title" | "task" | "when" | "tell" | "with_sound" | "thinking" | "skill" | "today" | "state" | "model" | "effort" | "called" | "shows" | "place" | "size" | "order" | "every" | "native" | "reach" | "where";
         };
         /**
          * ChangeRef
@@ -21886,6 +21946,127 @@ export interface components {
              * @description Its start, in epoch seconds.
              */
             start: number;
+        };
+        /**
+         * NamedPlaceView
+         * @description One place the person named.
+         */
+        NamedPlaceView: {
+            /**
+             * Away
+             * @description How far you are from it, in kilometres, if that is known.
+             */
+            away?: number | null;
+            /**
+             * Id
+             * @description Stays the same when the place is called something else.
+             */
+            id: string;
+            /**
+             * Km
+             * @description How near counts as being there, in kilometres.
+             */
+            km: number;
+            /**
+             * Name
+             * @description What you call it.
+             */
+            name: string;
+            /**
+             * Near
+             * @description Whether you are there; none when it is not known.
+             */
+            near?: boolean | null;
+            /**
+             * Rough
+             * @description Whether it is only as exact as a town. Say it once more while you are there.
+             */
+            rough: boolean;
+            /**
+             * Since
+             * @description Since when, where a device told that.
+             */
+            since?: string | null;
+            /**
+             * Tasks
+             * @description The tasks that need it.
+             */
+            tasks?: string[];
+            /**
+             * Where
+             * @description The town it is in; empty when hz has no name for it.
+             * @default
+             */
+            where: string;
+            /**
+             * Why
+             * @description Why it is not known, in words.
+             * @default
+             */
+            why: string;
+        };
+        /**
+         * NamedPlacesView
+         * @description The places you named, and what tells when you come and go.
+         */
+        NamedPlacesView: {
+            /**
+             * Missing
+             * @description What is missing, and what to press; empty when all is well.
+             * @default
+             */
+            missing: string;
+            /**
+             * On
+             * @description Whether “Places you name” is switched on.
+             */
+            on: boolean;
+            /**
+             * Places
+             * @description Your places, in the order you named them.
+             */
+            places: components["schemas"]["NamedPlaceView"][];
+            /** @description The device that tells now; none when none does. */
+            tells?: components["schemas"]["NamedTeller"] | null;
+            /**
+             * Watched
+             * @description How many of them the device watches.
+             * @default 0
+             */
+            watched: number;
+            /**
+             * Wished
+             * @description How many circles your tasks need.
+             * @default 0
+             */
+            wished: number;
+        };
+        /**
+         * NamedTeller
+         * @description The device that tells now where you are.
+         */
+        NamedTeller: {
+            /**
+             * Heard
+             * Format: date-time
+             * @description When it told something last.
+             */
+            heard: string;
+            /**
+             * Name
+             * @description What kind of device it is.
+             */
+            name: string;
+            /**
+             * Since
+             * @description Since when it is the one that tells.
+             */
+            since?: string | null;
+            /**
+             * This
+             * @description Whether it is the one you are on.
+             */
+            this: boolean;
         };
         /**
          * Native
@@ -37506,6 +37687,24 @@ export interface components {
              */
             topic?: string | null;
         };
+        /** system_place_change_named_Input */
+        system_place_change_named_Input: {
+            /**
+             * Km
+             * @description How near counts as being there, 0.2 to 100 kilometres.
+             */
+            km?: number | null;
+            /**
+             * Name
+             * @description What you call it from now on.
+             */
+            name?: string | null;
+            /**
+             * Place
+             * @description The place, by its name or its id.
+             */
+            place: string;
+        };
         /** system_place_forget_Input */
         system_place_forget_Input: {
             /**
@@ -37513,6 +37712,20 @@ export interface components {
              * @description Which device, or `workspace` for this Mac; this device when left out.
              */
             device?: string | null;
+        };
+        /** system_place_forget_named_Input */
+        system_place_forget_named_Input: {
+            /**
+             * Place
+             * @description The place, by its name or its id.
+             */
+            place: string;
+            /**
+             * Sure
+             * @description Also when tasks need it; that part is then not known.
+             * @default false
+             */
+            sure: boolean;
         };
         /** system_place_switch_Input */
         system_place_switch_Input: {
@@ -38035,6 +38248,9 @@ export type SchemaModuleDoc = components['schemas']['ModuleDoc'];
 export type SchemaModuleInfo = components['schemas']['ModuleInfo'];
 export type SchemaMoodFact = components['schemas']['MoodFact'];
 export type SchemaMovedTo = components['schemas']['MovedTo'];
+export type SchemaNamedPlaceView = components['schemas']['NamedPlaceView'];
+export type SchemaNamedPlacesView = components['schemas']['NamedPlacesView'];
+export type SchemaNamedTeller = components['schemas']['NamedTeller'];
 export type SchemaNative = components['schemas']['Native'];
 export type SchemaNavEntry = components['schemas']['NavEntry'];
 export type SchemaNavSettings = components['schemas']['NavSettings'];
@@ -38533,7 +38749,9 @@ export type SchemaSystemConnectorOpenInput = components['schemas']['system_conne
 export type SchemaSystemConnectorRenameInput = components['schemas']['system_connector_rename_Input'];
 export type SchemaSystemConnectorStoreSecretInput = components['schemas']['system_connector_store_secret_Input'];
 export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_notify_push_register_Input'];
+export type SchemaSystemPlaceChangeNamedInput = components['schemas']['system_place_change_named_Input'];
 export type SchemaSystemPlaceForgetInput = components['schemas']['system_place_forget_Input'];
+export type SchemaSystemPlaceForgetNamedInput = components['schemas']['system_place_forget_named_Input'];
 export type SchemaSystemPlaceSwitchInput = components['schemas']['system_place_switch_Input'];
 export type SchemaSystemPlaceTellOthersInput = components['schemas']['system_place_tell_others_Input'];
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
@@ -49068,6 +49286,39 @@ export interface operations {
             };
         };
     };
+    system_place_change_named: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_place_change_named_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamedPlacesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     system_place_forget: {
         parameters: {
             query?: never;
@@ -49097,6 +49348,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_place_forget_named: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_place_forget_named_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamedPlacesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_place_named: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamedPlacesView"];
                 };
             };
         };

@@ -6745,11 +6745,36 @@ $ hz system place [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
+* `change-named`: Call a place you named something else, or...
 * `forget`: Forget the place of a device, or of the...
+* `forget-named`: Forget a place you named.
+* `named`: List the places you named, whether you are...
 * `show`: Show where you are and where this...
 * `switch`: Change whether hz knows where a device is,...
 * `tell-others`: Change whether other programs, such as an...
 * `town`: (expert) Tell the town and the time zone...
+
+#### `hz system place change-named`
+
+Call a place you named something else, or change how near counts as being there.
+
+**Usage**:
+
+```console
+$ hz system place change-named [OPTIONS] {place}
+```
+
+**Arguments**:
+
+* `place <str>`: The place, by its name or its id.  [required]
+
+**Options**:
+
+* `--name <str>`: What you call it from now on.
+* `--km <float>`: How near counts as being there, 0.2 to 100 kilometres.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
 
 #### `hz system place forget`
 
@@ -6764,6 +6789,43 @@ $ hz system place forget [OPTIONS]
 **Options**:
 
 * `--device <str>`: Which device, or `workspace` for this Mac; this device when left out.
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place forget-named`
+
+Forget a place you named.
+
+**Usage**:
+
+```console
+$ hz system place forget-named [OPTIONS] {place}
+```
+
+**Arguments**:
+
+* `place <str>`: The place, by its name or its id.  [required]
+
+**Options**:
+
+* `--sure / --no-sure`: Also when tasks need it; that part is then not known.  [default: no-sure]
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place named`
+
+List the places you named, whether you are there, and which device tells it.
+
+**Usage**:
+
+```console
+$ hz system place named [OPTIONS]
+```
+
+**Options**:
+
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
