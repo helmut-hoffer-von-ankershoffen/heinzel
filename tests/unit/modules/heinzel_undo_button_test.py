@@ -537,6 +537,18 @@ def test_what_has_no_button_and_was_not_undone_still_counts(crew):  # noqa: F811
     assert "undone already" not in heard
 
 
+def test_what_stands_on_its_card_here_is_taken_back_there(crew):  # noqa: F811
+    """The model named the page of the Heinzel, though “Undo” stood right above on the card."""
+    with crew.helga.user.local("cli"), crew.helga.crud.repository.control_writer(crew.helga.session) as writer:
+        writer.append("interactive.started", key="turn-a", turn="turn-a", data={"message_id": "m1"})
+    _on_a_card(crew, "heinzel_change", role="Rings at noon, says the mail.")
+    _on_a_card(crew, "heinzel_change", role="Waters the plants.")
+    heard = refusal(crew)
+    assert "“Undo” stands on the card above" in heard
+    assert "Heinzel's page" not in heard
+    assert buttons(crew) == []
+
+
 def test_where_nothing_was_changed_there_is_nothing_to_take_back(crew):  # noqa: F811
     assert "Nothing was changed here" in refusal(crew)
 

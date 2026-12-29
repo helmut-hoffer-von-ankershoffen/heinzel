@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._card_done",
     "heinzel.modules.heinzel._changes",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._crew_undo",
@@ -24,6 +25,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._card_done import cards_done
 from heinzel.modules.heinzel._change_models import UndoHere
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._commands import Commands
@@ -50,6 +52,10 @@ _NO_SIGN: Final = frozenset({"Cc", "Cf", "Co", "Cs", "Cn"})
 _STANDS: Final = (
     "That change still counts, for nothing was taken back now, and hz puts no Undo button for it here. Tell your "
     "person both, and that they can take it back on the Heinzel's page in the app: every change stands there"
+)
+_ON_ITS_CARD: Final = (
+    "That change still counts, for nothing was taken back now, and hz puts no second button for it here. Tell your "
+    "person both, and that “Undo” stands on the card above in this chat, where they said yes to it"
 )
 _NOTHING: Final = "Nothing was changed here that can be taken back. Say so"
 _ALREADY: Final = "What was done here last was an Undo, and it worked: that change is undone already. "
@@ -183,9 +189,9 @@ class UndoButtons:
             given.update(_key(each) for each in fine)
             if fine:
                 raise HeinzelError(already + which_one(fine, heard, self._heard_name))
-            raise HeinzelError(already + _NO_MORE if already else _STANDS if found else _NOTHING)
+            raise HeinzelError(already + _NO_MORE if already else self._where(found[0]) if found else _NOTHING)
         if not self._may_stand(last):
-            raise HeinzelError(already + _NO_MORE if already else _STANDS)
+            raise HeinzelError(already + _NO_MORE if already else self._where(last))
         with self._crud.repository.control_writer(self._session) as writer:
             data: dict[str, JsonValue] = {"other": last.session, "change": last.key, "language": language}
             writer.append(OFFERED, key=f"{turn}-undo", turn=turn, data=data)
@@ -197,6 +203,15 @@ class UndoButtons:
             "Only your person can press it, and it says “Undo” in every language. Tell them in one short sentence that "
             f"they press “Undo” if they mean this, and never that it is undone. {_ABOUT_YOU if own else ''}".rstrip()
         )
+
+    def _where(self, last: "Last") -> str:
+        """Where the person takes this back themselves: on its card, if that stands in this chat with an Undo."""
+        with contextlib.suppress(HeinzelError, OSError, ValueError):
+            events = self._crud.repository.control_read(self._session).events
+            here = [each for each in cards_done(self._crud, self._session, events) if each.turn_id and each.yes]
+            if any(change.change_id == last.key and change.undo for each in here for change in each.changes):
+                return _ON_ITS_CARD
+        return _STANDS
 
     def seen(self) -> list[UndoHere]:
         """The newest button as it stands now; none once that is undone, or the same thing has changed since."""
