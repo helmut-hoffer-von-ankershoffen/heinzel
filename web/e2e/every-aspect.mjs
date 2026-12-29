@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium, webkit } from "playwright-core";
 import { heinzelComposer, openAppWithSetupClosed } from "./chat-ready.mjs";
-import { measured, pace, restAndTime } from "./pace.mjs";
 import { scaled } from "./timing.mjs";
 
 const [link, session, engine = "chromium"] = process.argv.slice(2);
@@ -14,8 +13,7 @@ const hz = new URL(link);
 const token = decodeURIComponent(/(?:^#|&)token=([^&]+)/.exec(hz.hash)?.[1] ?? "");
 const pictures = process.env.HZ_LOOK_PICTURES;
 if (pictures) mkdirSync(pictures, { recursive: true });
-/** The list is read again after twenty seconds at the earliest: what is there before came by the news. As long as it
- * takes on a person's Mac (`pace.mjs`). */
+/** The list is read again after twenty seconds at the earliest: what is there before came by the news. */
 const MOST_MS = 2_000;
 
 const ask = async (path, body) => {
@@ -51,21 +49,21 @@ const took = {};
 let shown = {};
 /** Change it, and see it at each of these places; how long the last one took after hz had answered. */
 async function seen(what, change, places) {
-  await restAndTime(700);
+  await pause(700);
   await change();
   const began = Date.now();
   await Promise.all(
     Object.entries(places).map(([where, place]) =>
       place
         .first()
-        .waitFor({ state: "attached", timeout: scaled(MOST_MS) * pace() })
+        .waitFor({ state: "attached", timeout: scaled(MOST_MS) })
         .catch(async () => {
           if (pictures)
             await shown[where].screenshot({
               path: `${pictures}/failed-${what}-${where}-${engine}.png`,
               fullPage: true,
             });
-          assert.fail(`${what}: not in ${where} after ${MOST_MS} ms, on a machine of ${JSON.stringify(measured())}`);
+          assert.fail(`${what}: not in ${where} after ${MOST_MS} ms`);
         }),
     ),
   );
@@ -164,7 +162,7 @@ try {
       await main[where]
         .locator(`header svg[data-hat="${hat.toLowerCase()}"]`)
         .first()
-        .waitFor({ timeout: scaled(MOST_MS) * pace() })
+        .waitFor({ timeout: scaled(MOST_MS) })
         .catch(() => assert.fail(`${where}: the press after the answer`));
   }
   assert.deepEqual(refused, [], "no press is refused");

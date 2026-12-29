@@ -7,7 +7,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { chromium, webkit } from "playwright-core";
 import { openAppWithSetupClosed } from "./chat-ready.mjs";
-import { measured, pace, restAndTime } from "./pace.mjs";
 import { scaled } from "./timing.mjs";
 
 const [link, session, engine = "chromium"] = process.argv.slice(2);
@@ -119,7 +118,7 @@ const common = (lists) => {
   const times = (list, path) => list.filter((one) => one === path).length;
   return [...new Set(lists.flat())].flatMap((path) => Array(middle(lists.map((list) => times(list, path)))).fill(path));
 };
-const quiet = () => restAndTime(1_000);
+const quiet = () => new Promise((done) => setTimeout(done, 1_000));
 /** What a window reads as it opens is all there: what is left is less than one read a second, by the clock. */
 const settled = async (pages) => {
   let last = [];
@@ -291,10 +290,8 @@ try {
   assert.deepEqual(errors, []);
   if (pictures) writeFileSync(`${pictures}/took-${engine}.json`, JSON.stringify({ ...took, elsewhere, pressed }));
   console.log(JSON.stringify(took));
-  // The promise is one of a person's Mac; a slower machine gets as much longer as it is slower.
-  const most = scaled(600) * pace();
-  assert.ok(took.elsewhere <= most, `elsewhere: ${elsewhere} ms, on a machine of ${JSON.stringify(measured())}`);
-  assert.ok(took.press <= most, `a press: ${pressed} ms, on a machine of ${JSON.stringify(measured())}`);
+  assert.ok(took.elsewhere <= scaled(600), `elsewhere: ${elsewhere} ms`);
+  assert.ok(took.press <= scaled(600), `a press: ${pressed} ms`);
 } catch (error) {
   process.stderr.write(
     `${String(error?.stack ?? error).replaceAll(token, "<redacted-session>")}\n${errors.join("\n")}\n`,

@@ -298,7 +298,10 @@ def _cli_parameter(parameter: inspect.Parameter) -> inspect.Parameter:
     return parameter.replace(annotation=Annotated[_as_text(annotation), info], kind=inspect.Parameter.KEYWORD_ONLY)
 
 
-TEMPORAL = (datetime, date, time, AwareDatetime, NaiveDatetime, PastDatetime, FutureDatetime, PastDate, FutureDate)
+TEMPORAL = cast(
+    "tuple[type, ...]",
+    (datetime, date, time, AwareDatetime, NaiveDatetime, PastDatetime, FutureDatetime, PastDate, FutureDate),
+)
 """Pydantic's own are classes beside `datetime`, not below it, and only a new Typer reads them by itself."""
 MAX_JSON_FILE = 256 * 1024
 """Bytes of JSON a parameter may take from a file or from standard input."""

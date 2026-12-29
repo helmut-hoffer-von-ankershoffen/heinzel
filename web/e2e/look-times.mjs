@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium, webkit } from "playwright-core";
 import { heinzelComposer, openAppWithSetupClosed, pressOnCard } from "./chat-ready.mjs";
-import { measured, pace, restAndTime } from "./pace.mjs";
 import { scaled } from "./timing.mjs";
 
 const [link, session, engine = "chromium"] = process.argv.slice(2);
@@ -16,7 +15,7 @@ const token = decodeURIComponent(/(?:^#|&)token=([^&]+)/.exec(hz.hash)?.[1] ?? "
 const pictures = process.env.HZ_LOOK_PICTURES;
 if (pictures) mkdirSync(pictures, { recursive: true });
 const ROUNDS = 5;
-/** At rest the last figure is to be new within this, in every window, on a person's Mac (`pace.mjs`). */
+/** At rest the last figure is to be new within this, in every window. */
 const MOST_MS = 500;
 const FILL = {
   green: "#43A047",
@@ -146,7 +145,7 @@ try {
   };
   const go = async (way, hat) => {
     // At rest: what the last change made the windows read is there.
-    await restAndTime(1_500);
+    await pause(1_500);
     const began = await ways[way](hat);
     const all = await Promise.all(
       Object.entries(windows).map(async ([where, page]) => [where, await newAfter(page, hat, began)]),
@@ -179,10 +178,7 @@ try {
   const middle = (some) => some.toSorted((a, b) => a - b)[Math.floor(some.length / 2)];
   for (const [way, by] of Object.entries(took))
     for (const [where, times] of Object.entries(by))
-      assert.ok(
-        middle(times) <= scaled(MOST_MS) * pace(),
-        `${way}, ${where}: ${times} ms, on a machine of ${JSON.stringify(measured())}`,
-      );
+      assert.ok(middle(times) <= scaled(MOST_MS), `${way}, ${where}: ${times} ms`);
 } catch (error) {
   if (pictures)
     for (const [at, page] of browser
