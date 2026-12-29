@@ -515,9 +515,9 @@ Or say it in the chat:
 - "Don't use this skill any more": only this Heinzel stops, the others keep it
 - "Don't make a skill of this", or "Never make skills by yourself"
 
-To have no Heinzel write any unasked, switch off *Make skills from what you say* in Settings, *Heinzels*. When you ask
-for a skill in plain words, like "Make a skill of that", it still writes one. Where hz is not sure that you did, you get
-a card.
+To have no Heinzel write any unasked, switch off *Make skills from what you say* in Settings, *Heinzels*. When your
+whole message is a plain wish, like "Make a skill of that" or "Change the skill", it still writes one. With more in the
+message you get a card.
 
 ```bash
 hz heinzel skills                               # which there are, who made each, and how they did

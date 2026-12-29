@@ -3,7 +3,7 @@
 The model has the idea, and hz decides what becomes of it: it counts at once, it stands on a card, or it is not
 written. The model names what its person said, letter for letter, and hz looks that up among the messages the person
 typed here themselves. Whether they asked for a skill, and whether something shall hold, hz reads from fixed words
-(`_skill_wish`, `_skill_words`).
+(`_skill_plain`, `_skill_wish`, `_skill_words`).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._rewind",
     "heinzel.modules.heinzel._skill_ask",
+    "heinzel.modules.heinzel._skill_plain",
     "heinzel.modules.heinzel._skill_wish",
     "heinzel.modules.heinzel._skill_words",
 ]
@@ -37,10 +38,21 @@ from heinzel.modules.heinzel._job_journal import digest_of
 from heinzel.modules.heinzel._job_records import ANSWERED
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._rewind import gone
-from heinzel.modules.heinzel._skill_ask import ASKED
+from heinzel.modules.heinzel._skill_ask import (
+    ASKED,
+    _open,  # pyright: ignore[reportPrivateUsage] - one rule for which cards wait
+)
+from heinzel.modules.heinzel._skill_plain import allows_again, asks_plainly, wants_it_used
 from heinzel.modules.heinzel._skill_reason import Reason, SkillSaid
-from heinzel.modules.heinzel._skill_wish import wish
-from heinzel.modules.heinzel._skill_words import holds, is_among, only_theirs, places, with_their_links
+from heinzel.modules.heinzel._skill_wish import speaks_of_one, wish
+from heinzel.modules.heinzel._skill_words import (
+    holds,
+    is_among,
+    may_be_pasted,
+    only_theirs,
+    places,
+    with_their_links,
+)
 
 if TYPE_CHECKING:
     from heinzel import SessionEvent
@@ -55,8 +67,6 @@ WROTE: Final = "skill.wrote"
 """An answer wrote a skill at once: which one, which version, and whose idea it was."""
 _LOOKED_AT: Final = 60
 """So many of the person's newest messages a skill can rest on."""
-_LONG: Final = 1_000
-"""A message with more letters may be pasted: a piece that stands only there is not surely the person's own."""
 _LEAST: Final = 8
 """Fewer letters than this say nothing, unless they are the whole message."""
 _LATELY: Final = timedelta(days=30)
@@ -65,9 +75,14 @@ _PAUSE: Final = timedelta(hours=1)
 _NEW_A_DAY: Final = 1
 _CHANGES_A_DAY: Final = 3
 _NOT_SURE: Final = "hz is not sure that they asked for it in this message"
+_LIMITED: Final = (
+    "they spoke of a skill in other words than a plain wish, and what this rests on is not from after that, so it may "
+    "be what they set a limit to"
+)
+_WAITS: Final = "a card about it waits for their yes already, and they did not say since then that it shall hold"
 _SAY_IT: Final = (
-    "If they asked for it just now, tell them that it counts when they say it plainly, like “make a skill of that” or "
-    "“change the skill: ...”. Else don't bring it up"
+    "If they asked for it just now, tell them that it counts when they say it plainly, in a message of its own, like "
+    "“make a skill of that” or “change the skill”. Else don't bring it up"
 )
 _BY_HAND: Final = frozenset({"made", "changed", "by-hand"})
 
@@ -130,8 +145,8 @@ class Found:
     """The messages, the first one first."""
     missing: str = ""
     """The first piece that stands nowhere."""
-    is_long: bool = False
-    """Whether one of them stands only in a message that may be pasted."""
+    pasted: bool = False
+    """Whether one of them stands only in a message a part of which may be pasted."""
     holds: bool = False
     """Whether one of those messages says that it shall hold."""
     elsewhere: bool = False
@@ -161,18 +176,18 @@ def found(session: str, messages: Iterable[Typed], pieces: Sequence[str]) -> Fou
     """Look up what the person is said to have written, letter for letter but for its spaces and capitals."""
     own = [(each, _plain(only_theirs(each.text))) for each in messages]
     places = dict[int, Typed]()
-    is_long = False
+    pasted = False
     for piece in pieces:
         wanted = _plain(only_theirs(piece)).strip(" .,;:!?…")
         there = [each for each, text in own if _stands_in(wanted, text)]
         if not there:
             return Found(missing=piece)
-        best = next((each for each in there if len(each.text) <= _LONG), there[0])
-        is_long = is_long or len(best.text) > _LONG
+        best = next((each for each in there if not may_be_pasted(each.text)), there[0])
+        pasted = pasted or may_be_pasted(best.text)
         places[best.seq] = best
     return Found(
         said=tuple(SkillSaid(session=session, seq=seq) for seq in sorted(places)),
-        is_long=is_long,
+        pasted=pasted,
         holds=any(holds(each.text) for each in places.values()),
         elsewhere=any(each.elsewhere for each in places.values()),
     )
@@ -239,25 +254,35 @@ class Ideas:
     heard: str = ""
     """The newest message as the model hears it, whoever wrote it."""
     run: bool = False
+    called: str = ""
+    """What the person calls this Heinzel: a wish may begin with it."""
 
     def learns(self) -> "Learns":
         """Whether it may have such an idea at all."""
         return learns(self.crud, self.session)
 
     def _wish(self) -> str:
-        return wish(self.message if self.run or self.message.strip() else self.heard)
+        return wish(self.message if self.run or self.message.strip() else self.heard, self.called)
 
     def asked(self) -> bool:
-        """Whether the newest message asks for a skill in so many words."""
+        """Whether the whole newest message asks for a skill."""
         return self._wish() == "asked"
+
+    def allowed_again(self) -> bool:
+        """Whether the whole newest message takes back that no skill comes by itself here."""
+        return allows_again(self.message, self.called)
+
+    def wanted_again(self, name: str) -> bool:
+        """Whether the whole newest message says that this skill, which is off here, shall be used again."""
+        return wants_it_used(self.message, name, self.called)
 
     def judge(
         self, shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", pieces: Sequence[str], *, repeats: bool
     ) -> Judged:
         """Whose idea this is, and whether hz lets it count at once.
 
-        A plain wish counts whatever else is so. A message that may be one is a card, but where the same thing would
-        count as an idea of the Heinzel's own; what the person said no to stays so.
+        A plain wish counts whatever else is so. A message that may be one is a card, never more; what the person said
+        no to stays so. Nothing counts at once while they speak of skills in other words: they may have set a limit.
 
         `repeats`: it opened a skill that was written after a read, and may repeat it.
 
@@ -274,7 +299,8 @@ class Ideas:
         if wished == "maybe":
             return self._maybe(shelf, known, wanted, pieces, repeats=repeats)
         self._may(events)
-        return self._own(shelf, known, wanted, pieces, repeats=repeats)
+        own = self._own(shelf, known, wanted, pieces, repeats=repeats)
+        return Judged(own.reason, own.card or _NOT_SURE) if speaks_of_one(self.message) else own
 
     def _maybe(
         self, shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", pieces: Sequence[str], *, repeats: bool
@@ -288,7 +314,8 @@ class Ideas:
         self._refused_before(shelf, known, wanted, events, _SAY_IT)
         with contextlib.suppress(HeinzelError):
             self._may(events)
-            return self._own(shelf, known, wanted, pieces, repeats=repeats)
+            own = self._own(shelf, known, wanted, pieces, repeats=repeats)
+            return Judged(own.reason, own.card or _NOT_SURE)
         return Judged(card=_NOT_SURE)
 
     def _own(
@@ -306,10 +333,34 @@ class Ideas:
         messages = list(typed(self.crud, self.session, events, self._no_source(events)))
         place = self._found(messages, pieces)
         self._refused_before(shelf, known, wanted, events)
-        why = _for_a_card(shelf, known, wanted, place, messages)
+        why = _for_a_card(shelf, known, wanted, place, messages) or self._limit(shelf, known, wanted, place, messages)
         if not why and repeats:
             why = "you opened a skill here that was written after reading something private or from outside"
         return Judged(Reason("own", said=place.said), why or self._too_many(wanted, events))
+
+    def _limit(
+        self,
+        shelf: "SkillShelf",
+        known: "Known | None",
+        wanted: "SkillAsk",
+        place: Found,
+        messages: Sequence[Typed],
+    ) -> str:
+        """Why an idea waits for a yes because of what came before it, for the model; empty when it need not.
+
+        “Change the skill, but ask me first” holds beyond its own message: whatever stands in it or before it is no
+        source any more that counts at once. And while a card about the same skill waits, only a rule they said after it
+        does; else the answer after the card would do what the card asks.
+        """
+        first = min((each.seq for each in place.said), default=0)
+        if any(
+            each.seq >= first and speaks_of_one(each.text) and not asks_plainly(each.text, self.called)
+            for each in messages
+        ):
+            return _LIMITED
+        events = self.crud.repository.control_read(self.session).events
+        cards = self._about(shelf, known, wanted, _open(events))
+        return _WAITS if any(each.seq >= first or not place.holds for each in cards) else ""
 
     def _may(self, events: "Sequence[SessionEvent]") -> None:
         """Raises where the person wants none made by itself.
@@ -322,7 +373,7 @@ class Ideas:
             where = "switched that off in Settings" if now == "off" else "told you here to make none by yourself"
             msg = (
                 f"Nothing was written: your person {where}. You write or change a skill only when they ask for it in "
-                "so many words, like “make a skill of that”. Do the work, and don't bring it up"
+                "a message of its own, like “make a skill of that”. Do the work, and don't bring it up"
             )
             raise HeinzelError(msg)
         if self._same_talk(events):
@@ -409,16 +460,29 @@ class Ideas:
             return False
         cards = [e for e in events if e.kind == ASKED and e.key in said_no and e.data.get("did") != "retire"]
         digest = digest_of(wanted.model_dump(mode="json"))
-        if any(e.data.get("digest") == digest for e in cards):
-            return True
+        return any(e.data.get("digest") == digest for e in cards) or bool(self._about(shelf, known, wanted, cards))
+
+    def _about(
+        self, shelf: "SkillShelf", known: "Known | None", wanted: "SkillAsk", cards: "Sequence[SessionEvent]"
+    ) -> "list[SessionEvent]":
+        """Those of the cards about this skill, under any name it had; for a new one also about one near to it."""
+        if not cards:
+            return []
         if known is None:
-            new = [Near(*self._on_the_card(e), "waits") for e in cards if e.data.get("did") == "new"]
-            return any(e.data.get("skill") == wanted.name for e in cards) or (
-                near(wanted.name, wanted.description, new) is not None
-            )
+            return [
+                e
+                for e in cards
+                if e.data.get("skill") == wanted.name
+                or (
+                    e.data.get("did") == "new"
+                    and near(wanted.name, wanted.description, [Near(*self._on_the_card(e), "waits")]) is not None
+                )
+            ]
         versions = shelf.versions(known)
-        names, made = {known.name, *(each.name for each in versions)}, min((v.at for v in versions), default=since)
-        return any(e.data.get("skill") in names and e.ts >= made for e in cards)  # not of another one before it
+        names = {known.name, *(each.name for each in versions)}
+        made = min((each.at for each in versions), default=None)
+        # not of another one before it
+        return [e for e in cards if e.data.get("skill") in names and (made is None or e.ts >= made)]
 
     def _on_the_card(self, asked: "SessionEvent") -> tuple[str, str]:
         """The name and the purpose of the skill on a card; the name alone where the rest can't be read."""
@@ -469,12 +533,17 @@ def _for_a_card(
 ) -> str:
     """Why an idea of its own waits for a yes, for the model; empty when it need not."""
     fine = places(f"{wanted.was_description}\n{wanted.was_text}")
-    fine |= {place for each in messages if len(each.text) <= _LONG for place in places(with_their_links(each.text))}
+    fine |= {
+        place for each in messages if not may_be_pasted(each.text) for place in places(with_their_links(each.text))
+    }
     versions = shelf.versions(known) if known is not None else []
     by_hand = any(each.by.heinzel is None and each.what in _BY_HAND for each in versions)
     against = (
         (place.elsewhere, "they wrote it at another computer"),
-        (place.is_long, "they said it only in a long message, which may be pasted"),
+        (
+            place.pasted,
+            "they said it only in a long message, or in one with several lines or a colon, which may be pasted",
+        ),
         (
             known is None and len(place.said) < _TWO and not place.holds,
             "they said it only once, and not that it shall hold from now on",

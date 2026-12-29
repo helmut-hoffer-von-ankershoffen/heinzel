@@ -11,7 +11,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_said",
     "heinzel.modules.heinzel._skill_text",
-    "heinzel.modules.heinzel._skill_wish",
     "heinzel.modules.heinzel._two_places",
 ]
 
@@ -33,7 +32,6 @@ from heinzel.modules.heinzel._skill_reason import NO_REASON, Reason
 from heinzel.modules.heinzel._skill_said import LINES
 from heinzel.modules.heinzel._skill_shelf import Known, Opened, SkillShelf
 from heinzel.modules.heinzel._skill_text import name_for, title_of
-from heinzel.modules.heinzel._skill_wish import allows_again, wants_it_used
 from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._model import BaseModel
 from heinzel.spec._skill_declarations import MAX_DESCRIPTION, SKILL_FILE, Skills
@@ -606,11 +604,11 @@ class SkillKit:
         if wish == "again" and not self.turn.at_once(None):
             msg = "This needs your person's own words with nobody else's in this chat. Say so"
             raise HeinzelError(msg)
-        if wish == "again" and not (self.turn.ideas is not None and allows_again(self.turn.ideas.message)):
+        if wish == "again" and not (self.turn.ideas is not None and self.turn.ideas.allowed_again()):
             msg = (
-                "Nothing is different: your person said never, and only they take that back, in so many words in their "
-                "newest message, like “you may make skills by yourself again”. This one says nothing of it. Don't "
-                "bring it up, unless they just asked about it"
+                "Nothing is different: your person said never, and only they take that back, in a message that says "
+                "just this, like “you may make skills by yourself again”. Their newest one does not. Don't bring it "
+                "up, unless they just asked about it"
             )
             raise HeinzelError(msg)
         self.turn.by_itself(wish)
@@ -634,7 +632,7 @@ class SkillKit:
         on = said.for_me is True
         known = self.shelf.named(said.name, "on") if on else self.mine(said.name)
         # What they switched off goes on again only by their own words, not because the model finds it useful.
-        said_so = not on or (self.turn.ideas is not None and wants_it_used(self.turn.ideas.message, known.name))
+        said_so = not on or (self.turn.ideas is not None and self.turn.ideas.wanted_again(known.name))
         if not said_so or not self.turn.at_once(known):
             msg = f"This has to be your person's own press now, on its page: {link_of(known)}. Give them this link"
             raise HeinzelError(msg)

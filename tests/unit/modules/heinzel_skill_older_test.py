@@ -52,6 +52,7 @@ HELD: Final = {
 """What the files such an hz has in memory from its start have for others, by the tag v0.9.99rc91."""
 LOADED_LATER: Final = (
     *("_skill_shown", "_skill_ask", "_skill_learn", "_skill_made", "_skill_words", "_skill_reason", "_skill_between"),
+    *("_skill_plain", "_skill_wish"),
 )
 
 
