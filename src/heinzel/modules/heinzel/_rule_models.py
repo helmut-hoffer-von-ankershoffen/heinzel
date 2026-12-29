@@ -85,6 +85,7 @@ class RuleWords(BaseModel):
 
     en: str = Field(description="In English.")
     de: str = Field(description="In German.")
+    expression: str = Field(default="", description="The expression, one part a line, as `task-rule` shows it.")
 
 
 class Rule(BaseModel):

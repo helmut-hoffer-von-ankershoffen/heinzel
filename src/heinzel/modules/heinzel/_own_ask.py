@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_journal",
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._session_bodies",
 ]
 
@@ -37,6 +38,7 @@ from heinzel.modules.heinzel._own_journal import OwnJournal, as_kept, seen_whole
 from heinzel.modules.heinzel._own_models import OwnEntry
 from heinzel.modules.heinzel._own_records import OWN_DROPPED
 from heinzel.modules.heinzel._own_times import Kept, line_of
+from heinzel.modules.heinzel._rule_models import rule_in
 from heinzel.modules.heinzel._session_bodies import immutable_body
 
 if TYPE_CHECKING:
@@ -199,10 +201,11 @@ def _would(asked: _Asked, today: OwnEntry | None) -> OwnEntry:
     return today.model_copy(update={**wanted, "after_reading": True, "alone": False})
 
 
-def _in_words(entry: OwnEntry) -> dict[str, str]:
+def _in_words(entry: OwnEntry) -> dict[str, Any]:
     now = datetime.now(UTC)
     line = line_of(Kept.new(entry.model_copy(update={"pause": None}), now), now)
-    return {"line": f"{line[:1].upper()}{line[1:]}", "prompt": entry.prompt, "tell": entry.tell}
+    said = {"line": f"{line[:1].upper()}{line[1:]}", "prompt": entry.prompt, "tell": entry.tell}
+    return {**said, "rule": rule_in(entry.when)}
 
 
 def _card(crud: "SessionCrud", session: str, asked: _Asked) -> HeinzelAsk:

@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from heinzel.modules.heinzel._rule_models import Rule
 from heinzel.spec._model import BaseModel
 
 
@@ -16,6 +17,7 @@ class WakeWords(BaseModel):
     line: str = Field(description="What it does then, when and until when, in one line.")
     prompt: str = Field(description="The words it wakes with, in full.")
     tell: Literal["needs-you", "every-time", "never"] = Field(description="When it sends a notification.")
+    rule: Rule | None = Field(default=None, description="Its trigger, when it runs on one; null: on a schedule.")
 
 
 class WakeAsk(WakeWords):
