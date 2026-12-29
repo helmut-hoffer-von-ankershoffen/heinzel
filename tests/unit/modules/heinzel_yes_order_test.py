@@ -1,0 +1,316 @@
+"""A plain yes to what the Heinzel has just offered is an order: it is done at the first yes (ADR 0239)."""
+
+import asyncio
+import time
+
+import pytest
+
+from heinzel.modules.heinzel._crew_tools import CrewTools
+from heinzel.modules.heinzel._session_models import MessageRequest
+from heinzel.modules.heinzel._yes_order import is_yes, left_undone, the_offer
+from heinzel.testing._timing import scaled
+from tests.unit.modules.heinzel_message_test import Crew, crew  # noqa: F401 - the fixture
+from tests.unit.modules.heinzel_own_schedule_test import berlin  # noqa: F401 - the fixture
+from tests.unit.modules.heinzel_owner_cases_test import world  # noqa: F401 - the fixture
+
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+
+OFFER = "A fine town.\n\nShall I save Porto as your place “home”?"
+OFFER_DE = "Eine schöne Stadt.\n\nSoll ich Porto als deinen Ort „Zuhause“ speichern?"
+NOT_YET = "Nothing has been saved yet, I only asked.\n\nShall I save Porto as your place “home”?"
+NOT_YET_DE = "Es ist noch nichts gespeichert.\n\nSoll ich Porto als deinen Ort „Zuhause“ speichern?"
+SAVES = ("named_place", {"do": "town", "place": "home", "town": "Porto"})
+PRESSED = "You had offered them"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *(
+            "Yes",
+            "Yes!",
+            "yes please",
+            "ok",
+            "OK.",
+            "sure",
+            "Sure, go ahead!",
+            "please do",
+            "go ahead",
+            "👍",
+            "Yes, thanks",
+        ),
+        *(
+            "Ja",
+            "Ja!",
+            "Ja bitte",
+            "Ja, bitte.",
+            "mach das",
+            "Ja, mach das bitte",
+            "Gerne",
+            "Klar, mach mal",
+            "Ja, danke",
+        ),
+    ],
+)
+def test_only_a_yes(text):
+    assert is_yes(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *("", "No", "Yes?", "Yes, but as work", "ok, and what is on today?", "thanks", "Not now", "yes " * 30),
+        *("Nein", "danke", "Ja, aber Lisbon", "Ja oder nein", "bitte nicht", "mach das nicht"),
+    ],
+)
+def test_no_yes_or_more_than_one(text):
+    assert not is_yes(text)
+
+
+@pytest.mark.parametrize(
+    ("answer", "offer"),
+    [
+        (OFFER, "Shall I save Porto as your place “home”?"),
+        (OFFER_DE, "Soll ich Porto als deinen Ort „Zuhause“ speichern?"),
+        (
+            "**Do you want me to note that the bike is in the cellar?**",
+            "Do you want me to note that the bike is in the cellar?",
+        ),
+        ("Good idea. If you like, I can remind you every day at 9.", "If you like, I can remind you every day at 9."),
+        ("Shall I wear a green hat?", "Shall I wear a green hat?"),
+        ("Möchtest du, dass ich dich jeden Tag um 9 erinnere?", "Möchtest du, dass ich dich jeden Tag um 9 erinnere?"),
+        ("The bike stands in the cellar. Shall I do that?", "Shall I do that?"),
+    ],
+)
+def test_the_one_thing_it_offered(answer, offer):
+    assert the_offer(answer) == offer
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "",
+        "Porto is a fine town.",
+        "Shall I save Porto as home or work?",
+        "Soll ich es als Zuhause oder als Arbeit speichern?",
+        "Shall I save Porto as home? Shall I remind you to pack?",
+        "Shall I save Porto? And what shall it be called?",
+        "Shall I send Ada the note?",
+        "Shall I delete the note?",
+        "Soll ich die Notiz löschen?",
+        "Shall I book the hotel?",
+        "It costs 20 euros. Shall I do that?",
+        "Then the folder is gone for good. Shall I go ahead?",
+        "Shall I explain how that works?",
+        "Soll ich dir das erklären?",
+        "Shall I save " + "Porto " * 100 + "?",
+    ],
+)
+def test_no_offer_or_one_that_is_not_pressed_for(answer):
+    assert the_offer(answer) == ""
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        NOT_YET,
+        NOT_YET_DE,
+        "Shall I save Porto as your place “home”?",
+        "I haven't saved it yet.",
+        "I keep such things with named_place.",
+        "Dafür muss ich named_place benutzen, das habe ich nicht getan. Soll ich Porto speichern?",
+    ],
+)
+def test_an_answer_that_leaves_the_offer_undone(answer):
+    assert left_undone(answer, "Shall I save Porto as your place “home”?", {"named_place", "run"})
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "I can't do that here: this app keeps no places.",
+        "Nothing is saved yet. Which Porto do you mean?",
+        "Nothing is saved yet. Shall I save it as home or as work?",
+        "Es ist noch nichts gespeichert. Wie soll der Ort heißen?",
+        "It is noon. Shall I also remind you to drink?",
+        "In the long run that is fine.",
+    ],
+)
+def test_an_answer_that_may_stand(answer):
+    assert not left_undone(answer, "Shall I save Porto as your place “home”?", {"named_place", "run"})
+
+
+def talk(world, *answers):  # noqa: F811
+    """Its Heinzel gives these answers, the last one again and again; what it heard before each."""
+    heard, left = list[str](), ["Hello!", *answers]
+
+    def model(messages, info):
+        from pydantic_ai.messages import ModelResponse, ToolCallPart
+
+        heard.append(str(messages[-1].parts[-1].content))
+        said = left.pop(0) if len(left) > 1 else left[0]
+        name, given = said if isinstance(said, tuple) else (info.output_tools[0].name, {"report": said})
+        return ModelResponse(parts=[ToolCallPart(name, given)])
+
+    world.model = model
+    for each in world.places.all():
+        world.places.forget(each.id)
+    return heard
+
+
+def writes(world, *texts: str) -> str:  # noqa: F811
+    said = ""
+    if not getattr(world, "greeted", False):
+        asyncio.run(world.chat.answer(world.session, "hello"))
+        world.greeted = True
+    for text in texts:
+        world.wait(minutes=1)
+        request = f"said-{time.time_ns()}"
+        world.crud.accept(world.session, MessageRequest(request_id=request, text=text))
+        with world.phone.asks():
+            said = asyncio.run(world.chat.answer(world.session, request)).message.text
+    return said
+
+
+def homes(world) -> list[str]:  # noqa: F811
+    return [each.where for each in world.places.all()]
+
+
+@pytest.mark.parametrize(
+    ("offer", "yes", "undone", "language"),
+    [
+        (OFFER, "Yes", NOT_YET, "English"),
+        (OFFER_DE, "Ja, bitte", NOT_YET_DE, "German"),
+        (OFFER, "ok", NOT_YET, "English"),
+    ],
+)
+def test_the_first_yes_saves_the_place(world, offer, yes, undone, language):  # noqa: F811
+    heard = talk(world, offer, undone, SAVES, "It is kept.")
+    assert "It is kept." in writes(world, "I live in Porto", yes)
+    assert homes(world) == ["Porto, Portugal"]
+    [pressed] = [each for each in heard if PRESSED in each]
+    assert offer.split("\n\n")[1] in pressed
+    assert f"Write in {language}." in pressed
+    assert "Never write the name of a tool" in pressed
+
+
+def test_where_they_are_now_is_saved_as_well(world):  # noqa: F811
+    offer = "Shall I save where you are now as “home”?"
+    talk(world, offer, NOT_YET, ("named_place", {"do": "here", "place": "home"}), "It is kept.")
+    writes(world, "I'm here", "Yes!")
+    assert len(homes(world)) == 1
+
+
+def test_it_is_done_too_when_the_look_at_deeds_asked_first(world):  # noqa: F811
+    """What a small model does with “or say plainly that it is not done”."""
+    heard = talk(world, OFFER, "I've saved Porto as your home.", NOT_YET, SAVES, "It is kept.")
+    writes(world, "I live in Porto", "Yes")
+    assert homes(world) == ["Porto, Portugal"]
+    assert ["reads as if" in each for each in heard[3:5]] == [True, False]
+    assert PRESSED in heard[4]
+
+
+@pytest.mark.parametrize(
+    ("answers", "requests"),
+    [((NOT_YET,), 2), (("I've saved it.", NOT_YET), 3), ((NOT_YET, "I've saved it.", NOT_YET), 3)],
+)
+def test_it_is_never_asked_for_without_end(world, answers, requests):  # noqa: F811
+    heard = talk(world, OFFER, *answers)
+    assert "Shall I" in writes(world, "I live in Porto", "Yes")  # the turn ends with an answer
+    assert len(heard) == 2 + requests
+    assert sum(PRESSED in each for each in heard) == 1
+
+
+@pytest.mark.parametrize(
+    ("offer", "answer"),
+    [
+        ("Shall I save Porto as home or work?", NOT_YET),
+        ("Shall I send Ada the note?", "Nothing is sent yet. Shall I send Ada the note?"),
+        ("Porto is a fine town.", NOT_YET),
+        (OFFER, "Nothing is saved yet. Which Porto do you mean?"),
+    ],
+)
+def test_what_is_not_pressed_for(world, offer, answer):  # noqa: F811
+    heard = talk(world, offer, answer)
+    writes(world, "I live in Porto", "Yes")
+    assert len(heard) == 3
+
+
+def test_only_the_answer_right_before_counts(world):  # noqa: F811
+    heard = talk(world, OFFER, "It is noon.", NOT_YET)
+    writes(world, "I live in Porto", "What time is it?", "Yes")
+    assert not any(PRESSED in each for each in heard)
+
+
+def test_a_yes_written_while_the_offer_was_still_being_written_is_none_to_it(world):  # noqa: F811
+    heard = talk(world, "Good morning!", OFFER, NOT_YET)
+    writes(world, "Good morning")
+    for request, text in (("first", "I live in Porto"), ("second", "Yes")):
+        world.wait(minutes=1)
+        world.crud.accept(world.session, MessageRequest(request_id=request, text=text))
+    for request in ("first", "second"):
+        asyncio.run(world.chat.answer(world.session, request))
+    assert not any(PRESSED in each for each in heard)
+
+
+def test_nothing_is_pressed_for_beside_a_strangers_words(world, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(CrewTools, "_heard_a_stranger", lambda _: True)
+    heard = talk(world, OFFER, NOT_YET)
+    writes(world, "I live in Porto", "Yes")
+    assert len(heard) == 3
+
+
+def test_a_yes_opens_nothing_beside_a_strangers_words(world, monkeypatch):  # noqa: F811
+    """The guard of the places stays: there the person's own message has to name the place."""
+    monkeypatch.setattr(CrewTools, "_heard_a_stranger", lambda _: True)
+    heard = talk(world, OFFER, SAVES, "Please write that yourself.")
+    writes(world, "I live in Porto", "Yes")
+    assert homes(world) == []
+    assert "somebody else's words are in this chat" in heard[-1]
+
+
+def test_a_yes_of_an_agent_is_none(crew: Crew):  # noqa: F811
+    heard = list[str]()
+    said = [OFFER, NOT_YET]
+    crew.minds = {"Helmi": lambda turn: heard.append(turn.last) or said[min(len(heard), 2) - 1]}
+    crew.says("I live in Porto")
+    with crew.user.local("api-bearer"):
+        crew.says("Yes")
+    assert len(heard) == 2
+
+
+@pytest.mark.parametrize(
+    ("offer", "undone", "does"),
+    [
+        (
+            "Shall I note that the bike is in the cellar?",
+            "I haven't noted that the bike is in the cellar yet. Shall I?",
+            ("note_write", {"title": "Bike", "text": "It is in the cellar."}),
+        ),
+        (
+            "Soll ich dich jeden Tag um 9 ans Trinken erinnern?",
+            "Das ist noch nicht eingerichtet. Soll ich dich jeden Tag um 9 ans Trinken erinnern?",
+            ("wake_me", {"do": "list"}),
+        ),
+        (
+            "Shall I wear a green hat?",
+            "I still look as before. Shall I wear a green hat?",
+            ("heinzel_change", {"look": {"hat_color": "green"}}),
+        ),
+    ],
+)
+def test_notes_tasks_and_looks_are_ordered_by_a_yes_too(world, offer, undone, does):  # noqa: F811
+    heard = talk(world, offer, undone, does, "There you are.")
+    writes(world, "Good morning", "Yes")
+    assert PRESSED in heard[3]
+    assert offer in heard[3]
+    assert len(heard) == 5  # and what it then called was answered
+
+
+def test_long_texts_cost_no_time():
+    long = "Shall I save it, if you like, I can not " * 2_000
+    began = time.perf_counter()
+    is_yes(long)
+    the_offer(long)
+    left_undone(long, "Shall I save Porto as your place “home”?", {"named_place"})
+    assert time.perf_counter() - began < scaled(0.2)

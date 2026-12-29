@@ -45,6 +45,14 @@ one thing that is missing. The step stands in the record of the answer. hz never
 leave this Mac or delete for good, when the answer leaves a choice to the person, when a card or a refusal is why it
 asks, when a stranger's words are in the turn, or in a run.
 
+**A yes to its own offer is an order, too.** “Shall I save Porto as your place home?” “Yes.” When the answer to a message
+that is only a yes leaves that undone and called nothing, hz gives it back once, with the offer word for word as the
+order. The offer comes from hz's own record of the answer right before, never from what the model says it was. It has to
+be the one thing offered there; with a choice, another question or an answer still being written there is none, and all
+exceptions of a plain order hold. This look also asks when the one for deeds has asked first, since a small model then
+says “nothing is saved yet, shall I?”. Both together stay within the two repeats an answer has. Neither note lets the
+answer change its language or name a tool.
+
 **An earlier answer comes with what was done for it.** The model reads its old answers without the calls behind them. A
 small one then takes a true “I asked all three” for something it made up, takes it back and does nothing more. So hz puts
 the names of the finished steps beside each earlier answer (`done_for_it`), and says that they happened. They never
@@ -60,7 +68,7 @@ often than before, once in a run, and gives no new right. It leaves the wish out
 person has it, when a stranger's words were read in that talk, when a change waits on a card, and when the wish spends
 money, sends something out of hz or deletes for good.
 
-**Once for each turn, never a loop.** The second answer stands, whatever it says.
+**Each look asks once in a turn, never in a loop.** The answer after that stands, whatever it says.
 
 ### Consequences
 
@@ -75,5 +83,6 @@ money, sends something out of hz or deletes for good.
 - `tests/unit/modules/heinzel_deed_check_test.py`: what reads like a deed and what does not, and what follows in a chat.
 - `tests/unit/modules/heinzel_plain_order_test.py`: what is a plain order, when it is pressed for, and what the next turn
   hears of an earlier answer.
+- `tests/unit/modules/heinzel_yes_order_test.py`: what is only a yes, what is one offer, and what is not pressed for.
 - `tests/unit/modules/heinzel_nothing_to_do_test.py`: which answers are taken with that tick, and which are not.
 - `tests/unit/modules/heinzel_message_test.py`: a woken turn that sent nothing.

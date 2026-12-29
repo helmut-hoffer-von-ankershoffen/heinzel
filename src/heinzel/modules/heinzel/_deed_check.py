@@ -43,7 +43,7 @@ _AGAIN: Final = (
     "this turn nothing was. If your person asked for that, do it now with its tool; only if no tool can do it, say "
     "plainly that it is not done. If they did not, or the words stand in a text you drafted, or mean something from "
     "before: write the same answer again, clear about who did what and when, and do not say that nothing was done. "
-    "Never mention this note."
+    "Keep to the language of the talk, never write the name of a tool, and never mention this note."
 )
 _ONLY_READS: Final = re.compile(r"_(?:list|read|search|find|count|look|details)$")
 """How hz's own tools are named that change nothing. Any other call may be the deed the answer speaks of."""
