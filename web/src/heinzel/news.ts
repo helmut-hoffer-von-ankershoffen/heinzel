@@ -288,6 +288,16 @@ export function useNow(id: string | null | undefined, then: Partial<Now>): Parti
   return { name, look: appearance, mood, state };
 }
 
+/**
+ * The tags on its page: those that came with the news where they are newer than what was read. So they are there with
+ * the change, and do not wait until the whole page is read anew.
+ */
+export function useTagsNow(id: string, read: { row: { tags: string[] } } | undefined): string[] {
+  useSyncExternalStore(listen, () => version);
+  const now = newest.get(id);
+  return (now?.tags && now.number > (numberOf(read) ?? 0) ? now.tags : read?.row.tags) ?? [];
+}
+
 // Cards --------------------------------------------------------------------------------------------------------------
 
 /** How much this page had heard when each card was first drawn: news from before it can't know the card. */

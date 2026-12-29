@@ -224,7 +224,8 @@ async function journey(width, colorScheme) {
     }, words);
   numbers[`search ms ${key}`] = [await looksFor("teapot")];
   await until("the one teapot", () => chat.getByText(tuesday, { exact: true }).last().isVisible());
-  assert.match(await search.getByRole("status").textContent(), /^1 of 1$/);
+  // "1 result" stands there for a moment, until the talk is at it.
+  await until("the one of one", async () => (await search.getByRole("status").textContent()) === "1 of 1");
   for (const words of ["plum", "crumbs", "wall shelf", "e"]) numbers[`search ms ${key}`].push(await looksFor(words));
   numbers[`search ms ${key}`].push(await looksFor("boat after"));
   await until("the first of many", async () => /^1 of \d+$/.test(await search.getByRole("status").textContent()));

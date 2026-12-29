@@ -52,7 +52,7 @@ const Meet = () => (
   </section>
 );
 
-/** The page, and the chat beside it once it is opened; on a phone it stands instead, as low as the app's Chat tab is. */
+/** The page, and the chat beside it once it is opened; on a phone it stands instead, on the whole screen as in the app. */
 function Beside({ children }: { children: ReactNode }) {
   const [params, setParams] = useSearchParams();
   const chat = params.get("chat");
@@ -60,10 +60,7 @@ function Beside({ children }: { children: ReactNode }) {
     <div className="flex">
       <div className={chat ? "hidden min-w-0 flex-1 sm:block" : "min-w-0 flex-1"}>{children}</div>
       {chat && (
-        <section
-          aria-label="Chat"
-          className="flex h-[31rem] w-full flex-col border-border sm:h-screen sm:w-96 sm:border-l"
-        >
+        <section aria-label="Chat" className="flex h-screen w-full flex-col border-border sm:w-96 sm:border-l">
           <DurableSession sessionId={chat} onClose={() => setParams({})} />
         </section>
       )}

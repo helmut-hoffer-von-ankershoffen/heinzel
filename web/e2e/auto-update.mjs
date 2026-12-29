@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { appIsOpen, toPage } from "./chat-ready.mjs";
+import { appIsOpen, appTakesInput, toPage } from "./chat-ready.mjs";
 import { until } from "./until.mjs";
 
 const [url, folder] = process.argv.slice(2);
@@ -27,6 +27,8 @@ try {
   const profileFields = (profile) => [profile.handle, profile.name, profile.role, profile.timezone];
   assert.deepEqual(profileFields(installedProfile), ["mira", "Mira Example", "engineering-manager", "Europe/Berlin"]);
   await appIsOpen(page).waitFor({ timeout: 30000 });
+  // The app is drawn behind the splash already, where no press counts: the way back from the chat would stay unpressed.
+  await appTakesInput(page);
   await toPage(page); // the pane of the updates is in the bar below the page
   const api = (path, method = "GET") =>
     page.evaluate(

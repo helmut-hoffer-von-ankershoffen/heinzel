@@ -32,7 +32,9 @@ try {
           .locator(`${place} svg[data-view][data-hat="${hat}"]`)
           .first()
           .waitFor({ timeout: scaled(30_000) });
-      await page.getByRole("heading", { level: 1, name, exact: true }).waitFor({ timeout: scaled(30_000) });
+      await page
+        .getByRole("heading", { level: 1, name: `Inside ${name}`, exact: true })
+        .waitFor({ timeout: scaled(30_000) });
     }
     if (pictures) {
       await computer.screenshot({ path: `${pictures}/elsewhere-${at / 2}-computer.png` });
