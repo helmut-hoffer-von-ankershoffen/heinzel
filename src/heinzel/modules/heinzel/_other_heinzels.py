@@ -321,7 +321,7 @@ class Others:
             wanted = changed_in(ask.was or now, other.job)
             try:
                 wanted = self._keeping_the_model(one.session, now, wanted)
-                getattr(self._crud, "for_this_ai", lambda *_: None)(one.session, wanted.get("runs_on"))  # or older hz
+                self._for_this_ai(one.session, wanted.get("runs_on"))
             except HeinzelError as exc:
                 said["problem"] = f"{str(exc).removesuffix('.')}. So nothing would change."
             said |= {"was": now, "other": other.model_copy(update={"job": now.model_copy(update=wanted)})}
@@ -337,6 +337,15 @@ class Others:
         elif not words and other.state != "retire" and other.job_is is None and so:
             said["problem"] = f"{one.name} is like this already, so nothing would change."
         return said
+
+    def _for_this_ai(self, session: str, chosen: Any) -> None:  # noqa: ANN401 - a `JobModel`, if any
+        """Ask whether the AI of this Heinzel can take the choice; an older hz in memory has no such question.
+
+        Raises:
+            HeinzelError: If it can't.
+        """
+        if (asked := getattr(self._crud, "for_this_ai", None)) is not None:
+            asked(session, chosen)
 
     def _keeping_the_model(self, session: str, now: HeinzelJob, wanted: dict[str, Any]) -> dict[str, Any]:
         """What a card wants, where an effort alone goes with the model the job has got since it was asked (ADR 0227).

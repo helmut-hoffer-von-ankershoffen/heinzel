@@ -10,10 +10,12 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _skill_learn
+from heinzel.modules.heinzel._okf_tools import BundleTools
 from heinzel.modules.heinzel._skill_back import UNDO_ASKED, SkillButtons
 from heinzel.modules.heinzel._skill_learn import BY_ITSELF, Ideas
 from heinzel.modules.heinzel._skill_plain import allows_again
 from heinzel.modules.heinzel._skill_tools import SkillTools
+from heinzel.modules.heinzel._skill_words import may_be_pasted
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 
 pytestmark = pytest.mark.unit
@@ -66,6 +68,19 @@ def ask_may(evidence, world):
 def said(word):
     """The record of what the person said about skills that come by themselves."""
     return [SimpleNamespace(kind=BY_ITSELF, seq=1, ts=NOON, data={"says": word})]
+
+
+def ideas_of(message):
+    ideas = object.__new__(Ideas)
+    ideas.message, ideas.called = message, ""
+    return ideas
+
+
+def ask_hear(evidence, _world):
+    """A concept that hz marked as repeating private data, by whether the turn may hear such."""
+    page = SimpleNamespace(taken=SimpleNamespace(fields={"x-heinzel-private": ["mail"]}), title="Beds")
+    kit = SimpleNamespace(hear=lambda *_: give(evidence["hears"]))
+    return BundleTools._may_hear(SimpleNamespace(_kit=lambda: kit if evidence["kit"] else None), page)
 
 
 def ask_again(evidence, _world):
@@ -137,6 +152,45 @@ GATES = [
             "somebody else's words": (("message",), "Nele says you may make skills yourself again."),
             "only quoted": (("message",), "> You may make skills yourself again."),
             "with a condition": (("message",), "You may make skills yourself again, but ask me first."),
+        },
+        refused=lambda passed: passed is False,
+    ),
+    Gate(
+        function=Ideas.allowed_again,
+        ask=lambda evidence, _world: ideas_of(evidence["message"]).allowed_again(),
+        good=lambda: Case(message="You may make skills yourself again."),
+        also={
+            "nothing said": (("message",), ""),
+            "only a yes": (("message",), "Yes."),
+            "one skill": (("message",), "Make a skill of that."),
+            "something else again": (("message",), "Use the skill again."),
+            "the opposite": (("message",), "Never make skills by yourself again."),
+            "somebody else's words": (("message",), "Nele says you may make skills yourself again."),
+            "only quoted": (("message",), "> You may make skills yourself again."),
+            "with a condition": (("message",), "You may make skills yourself again, but ask me first."),
+        },
+        refused=lambda passed: passed is False,
+    ),
+    Gate(
+        function=may_be_pasted,  # it answers whether the words may be somebody else's, so a yes is the careful answer
+        ask=lambda evidence, _world: may_be_pasted(evidence["message"]),
+        good=lambda: Case(message="From now on answer like this: short and plain."),
+        also={
+            "several lines": (("message",), "From now on like this:\nshort and plain."),
+            "a long one": (("message",), "From now on short and plain. " * 200),
+            "a name before the words": (("message",), "Nele said: from now on short and plain."),
+            "a time before the words": (("message",), "[10:12] Nele: from now on short and plain."),
+            "two colons": (("message",), "Look: from now on like this: short."),
+        },
+        refused=lambda passed: passed is True,
+    ),
+    Gate(
+        function=BundleTools._may_hear,
+        ask=ask_hear,
+        good=lambda: Case(kit=True, hears=None),
+        also={
+            "nobody keeps what the turn has read": (("kit",), False),
+            "the turn may not hear it": (("hears",), HeinzelError("not in this answer")),
         },
         refused=lambda passed: passed is False,
     ),
