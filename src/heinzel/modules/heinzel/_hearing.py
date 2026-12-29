@@ -185,10 +185,14 @@ def fetch(language: Language) -> Fetch:
     with _mac.lock:
         if (now := _mac.fetch) is not None and not now.over:
             return now
+        # Said before the look, which may take a while: Stop pressed meanwhile finds it.
+        begun = _mac.fetch = Fetch(language)
         if (kind := here().missing.get(language)) is None:
+            _mac.fetch = now
             msg = "There is nothing to get: this Mac has that language, or Apple doesn't offer it for this Mac"
             raise HeinzelError(msg)
-        begun = _mac.fetch = Fetch(language)
+        if begun.over:
+            return begun
     threading.Thread(target=_fetch, args=(begun, kind), name="heinzel-hearing-fetch", daemon=True).start()
     return begun
 

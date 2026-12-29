@@ -264,3 +264,28 @@ def test_the_surer_language_is_kept():
     assert surest([english, german]) is german
     assert surest([_Heard(language="de-DE", text=" ", sure=1, reads=1), english]) is english
     assert surest([]) is None
+
+
+def test_stop_pressed_during_the_look_at_the_languages_holds(english, through):
+    looking, go = threading.Event(), threading.Event()
+    said = english["languages"]
+
+    def look(_command, **_given):
+        looking.set()
+        assert go.wait(scaled(10))
+        return ProcessOutcome(0, json.dumps(said), "")
+
+    english["languages"] = look
+    english["fetch"] = ProcessOutcome(0, '{"part": 1}', "")
+    press = threading.Thread(target=_hearing.fetch, args=("de",))
+    press.start()
+    try:
+        assert looking.wait(scaled(10))
+        _hearing.stop_fetch()
+    finally:
+        go.set()
+        press.join(scaled(10))
+    _over()
+    now = _hearing.fetching()
+    assert (now.over, now.problem) == (True, "stopped")
+    assert all(call[0][1] != "fetch" for call in english["calls"])
