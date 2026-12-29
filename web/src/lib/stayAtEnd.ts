@@ -79,6 +79,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   let follows = false;
   let untouched = false;
   let reads = false;
+  let hand = false; // a wheel, a finger or a key moves the list, and it has not come back to its end since
   let moved = false; // by the person's own hand, since they opened what they read
   const opened = new Set<Node>(); // what they opened since they last were at the end
   let hidden = list.clientHeight === 0;
@@ -119,6 +120,10 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     const visible = Math.max(height, list.clientHeight);
     // The same lines at the lower edge: this reports the scroll made below, not the person's.
     if (atEnd && Math.abs(list.scrollTop + visible - bottom) <= 1) return;
+    // A list that got taller is moved up by the browser itself, and further than it grew where the browser laid the page
+    // out twice for one change (WebKit does, for what stands in a CSS container, as the message field): the lines at the
+    // lower edge stay the noted ones, and the observer, which is about to see the new height, puts them there.
+    if (follows && !hand && list.clientHeight > height && list.scrollTop + visible >= bottom - SLACK) return;
     // A browser moves the list down by itself when a row above what it shows grows, often less than all that has grown;
     // so does a card that is brought into view. `long` stays as it was: `loaded` has yet to go along with the rest.
     if (untouched && follows && list.scrollHeight > long && list.scrollTop + visible >= bottom) {
@@ -137,7 +142,10 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     remember(visible);
     follows = atEnd && !up;
     if (!atEnd) note();
-    if (follows) reads = false;
+    if (follows) {
+      reads = false;
+      hand = false;
+    }
   };
   const loaded = () => {
     if (reads) long = list.scrollHeight;
@@ -197,6 +205,8 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   const rows = new MutationObserver(watch);
   const touched = (event: Event) => {
     untouched = false;
+    if (event.type === "wheel" || event.type === "touchmove" || (event.type === "keydown" && !presses(event, list)))
+      hand = true;
     if (presses(event, list)) moved = false;
     else if (MOVES.has(event.type)) moved = true;
   };
