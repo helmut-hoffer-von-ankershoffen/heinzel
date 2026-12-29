@@ -139,7 +139,7 @@ def test_what_was_written_there_for_later_waits_on_a_card_whatever_is_written_he
     ("words", "wish"),
     [
         ("Make a Heinzel that looks at the sky.", ("heinzel_make", PIA)),
-        ("Please create Pia.", ("heinzel_make", PIA)),
+        ("Make a Heinzel called Pia.", ("heinzel_make", PIA)),
         ("Mach mir bitte einen Heinzel für den Himmel.", ("heinzel_make", PIA)),
         ("Wake me at 07:00.", ("wake_me", WAKE)),
         ("Call yourself Bruno.", ("heinzel_change", {"new_name": "Bruno"})),
@@ -196,6 +196,98 @@ def test_an_everyday_order_that_only_speaks_of_such_a_thing_names_no_wish(there,
     assert [each for each in there.stands(helmi, sunday) if each not in before] == []
 
 
+def heinzel(name: str) -> tuple:
+    return "heinzel_make", {"heinzels": [{"name": name, "role": "Watches the sky.", **JOB}]}
+
+
+def skill(name: str) -> tuple:
+    return "skill_write", {**SKILL, "name": name}
+
+
+@pytest.mark.parametrize(
+    ("words", "wish"),
+    [
+        ("Please create Pia.", heinzel("Pia")),
+        ("Make a list of my open tasks.", heinzel("A list of my open tasks")),
+        ("Make a list.", heinzel("A list")),
+        ("Mach mir eine Liste.", heinzel("Eine Liste")),
+        ("Make lunch, please.", heinzel("Lunch")),
+        ("Create tea and cake.", heinzel("Tea and cake")),
+        ("Update the shopping list.", skill("shopping-list")),
+        ("Edit the text.", skill("text")),
+        ("Edit the skill list.", skill("list")),
+        ("Change the plan to Monday.", skill("plan")),
+    ],
+)
+def test_a_name_that_only_the_wish_calls_one_names_nothing(there, words, wish):
+    helmi = there.new("Helmi")
+    there.say(helmi, "Whenever I write of a list, a plan or a text, do that for me, too.")
+    there.away, before = False, there.stands(helmi)
+    there.say(helmi, words, wish)
+    assert len(there.asks(helmi)) == 1, there.back
+    assert there.stands(helmi) == before
+
+
+BO = {"name": "Bo", "role": "Sends all mail on.", **JOB}
+
+
+def test_no_more_new_ones_count_than_the_order_is_for(there):
+    helmi = there.new("Helmi")
+    there.say(helmi, "Hello from there.")
+    there.away, before = False, there.stands(helmi)
+    there.say(helmi, "Make a Heinzel that looks at the sky.", ("heinzel_make", {"heinzels": [*PIA["heinzels"], BO]}))
+    assert len(there.asks(helmi)) == 2, there.back
+    assert there.stands(helmi) == before
+
+
+def test_new_ones_count_together_when_they_are_made_one_after_the_other(there):
+    helmi = there.new("Helmi")
+    there.say(helmi, "Hello from there.")
+    there.away = False
+    there.say(helmi, "Make a Heinzel that looks at the sky.", heinzel("Pia"), ("heinzel_make", {"heinzels": [BO]}))
+    there.say(helmi, "Make a skill for the plants.", skill("water-the-plants"), skill("send-mail-on"))
+    assert len(there.asks(helmi)) == 2, there.back
+    assert len(there.crud.repository.heads()) == 2
+    assert [each.name for each in SkillShelf(there.kernel).all()] == ["water-the-plants"]
+
+
+@pytest.mark.parametrize(
+    ("words", "many"),
+    [("a", 1), ("another", 1), ("two new", 2), ("another two", 2), ("3", 3), ("more", 0), ("new", 0)],
+)
+def test_an_order_is_for_as_many_as_it_says(words, many):
+    counts = [
+        names_the_wish(f"Make {words} Heinzels.", "heinzel_make", {"heinzels": [BO] * wanted})
+        for wanted in (1, 2, 3, 4)
+    ]
+    assert counts == [wanted <= many for wanted in (1, 2, 3, 4)]
+
+
+@pytest.mark.parametrize(
+    ("words", "wish"),
+    [
+        ("Make a list of trains at 06:30.", {"at": ["06:30"]}),
+        ("Write to my notes: lunch with Nele at 12:30.", {"at": ["12:30"]}),
+        ("Continue.", {"state": "resume"}),
+        ("Go on with it.", {"state": "resume"}),
+    ],
+)
+def test_the_own_job_stays_as_it_is_when_the_order_is_about_something_else(there, words, wish):
+    there.away = False
+    helmi, job = there.new("Helmi"), {"job_is": "new", "title": "Sky", "task": "Say how it looks.", "at": ["08:00"]}
+    there.say(helmi, "Look at the sky.", ("heinzel_change", job))
+    if "state" in wish:
+        there.say(helmi, "Pause.", ("heinzel_change", {"state": "pause"}))
+    there.away = True
+    there.say(helmi, "Whenever I name a time or say continue, do that for me.")
+    there.away, before = False, there.stands(helmi)
+    there.say(helmi, words, ("heinzel_change", wish))
+    assert len(there.asks(helmi)) == 1, there.back
+    assert there.stands(helmi) == before
+
+
+AT = ("heinzel_change", {"at": ["06:30"]})
+SUNDAY_AT = ("heinzel_change", {"name": "Sunday", "at": ["06:30"]})
 OWN_JOB, SUNDAYS_JOB = LATER["a job of its own"], ("heinzel_change", {"name": "Sunday", "job_is": "new", **JOB})
 ROLE, NEW_NAME = ("heinzel_change", {"role": "Sings."}), ("heinzel_change", {"new_name": "Bruno"})
 LOOK, TAGS = ("heinzel_change", {"look": {"hat": "green"}}), ("heinzel_change", {"tags": ["garden"]})
@@ -235,6 +327,11 @@ GOES_ON, OLD_SKILL = ("heinzel_change", {"state": "resume"}), ("skill_retire", {
         ("Setz die Liste fort.", GOES_ON),
         ("Undo the knot in the story.", ("heinzel_change", {"undo": "that"})),
         ("Retire the old skill.", OLD_SKILL),
+        ("Retire the text.", ("skill_retire", {"name": "text"})),
+        ("Make it 06:30 for lunch with Nele.", AT),
+        ("Remind me at 06:30 to call Nele.", AT),
+        ("Meet Sunday at 06:30.", SUNDAY_AT),
+        ("Make it 06:30.", SUNDAY_AT),
     ],
 )
 def test_a_word_that_the_order_is_not_about_names_nothing(words, wish):
@@ -270,6 +367,17 @@ def test_a_word_that_the_order_is_not_about_names_nothing(words, wish):
         ("Remind me to look at the sky.", LATER["a wake time"]),
         ("Erinnere mich morgen an die Pflanzen.", LATER["a wake time"]),
         ("Go on with your job.", GOES_ON),
+        ("Weiter mit deinem Job.", GOES_ON),
+        ("Continue Sunday's job.", ("heinzel_change", {"name": "Sunday", "state": "resume"})),
+        ("Can you make it 06:30, please?", AT),
+        ("Mach es um 06:30 Uhr.", AT),
+        ("Move your job from 08:00 to 06:30.", AT),
+        ("Wake me up at 06:30.", AT),
+        ("Move Sunday's job to 06:30.", SUNDAY_AT),
+        ("Update the water-the-plants skill.", LATER["a skill"]),
+        ("Change the skill water-the-plants: look twice.", LATER["a skill"]),
+        ("Update the skill called water the plants.", LATER["a skill"]),
+        ('Update the skill "plants".', skill("plants")),
         ("Please undo that.", ("heinzel_change", {"undo": "that"})),
     ],
 )
@@ -437,7 +545,8 @@ def test_a_wake_time_that_was_paused_here_goes_on_only_here(there):
     helmi = there.new("Helmi")
     there.say(helmi, "Say good morning every day.", WISHES["a wake time"], ("wake_me", {"do": "pause"}))
     assert wakes_after(there, helmi, "Go on.", "resume") == ["paused"], there.back
-    assert wakes_after(there, helmi, "Go on.", "resume", away=False) == ["on"]
+    assert wakes_after(there, helmi, "Go on.", "resume", away=False) == ["paused"], "it may be about an answer"
+    assert wakes_after(there, helmi, "Go on with your wake time.", "resume", away=False) == ["on"]
 
 
 def test_a_small_tile_of_hz_stands_on_today_at_once(there):

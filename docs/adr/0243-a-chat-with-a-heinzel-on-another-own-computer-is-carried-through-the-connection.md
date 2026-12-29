@@ -65,8 +65,11 @@ Larch is where the person sits, birch is where the Heinzel lives.
      person writes something harmless at birch. While such a message, or an answer to one, is in what the model hears,
      each of these wishes waits on a card, unless the message typed at birch names the wish itself: "Make a Heinzel that
      ..." does, "Good morning" does not. The thing has to be what the order is about: "Make a list of my tasks" names no
-     job, and "Make a Heinzel picture" no Heinzel. All that would be different has to be named, in one plain order in
-     English or German; whatever hz does not understand is one press more. A command then has the network or a given
+     job, and "Make a Heinzel picture" no Heinzel. The name of a new Heinzel or of a skill is chosen by the model, so it
+     counts only beside the word: "Create Pia" waits, "Make a Heinzel called Pia" does not. "A Heinzel" is one, however
+     many the answer wants to make. A clock time counts in an order about the job or a wake time, such as "Make it 9",
+     and what is paused goes on when it is named: a bare "Continue" may be about an answer. All that would be different
+     has to be named, in one plain order in English or German; whatever hz does not understand is one press more. A command then has the network or a given
      folder only with a press, and an address that was typed at larch opens like any other address. One file
      (`_came_through.py`) says whose words count, and whoever reads the history asks it. The mark goes along when such an
      answer writes to another Heinzel, and it goes when the person goes back in the talk to before those words.

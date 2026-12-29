@@ -4,8 +4,9 @@ Those words may ask for something later, and hz can't tell whose wish a change i
 (`_came_through.py`). What a plain order typed here names is its person's own wish all the same. The thing has to be
 what the order is about: “Make a Heinzel that ...” names one, “Make a list of my tasks” and “Make a Heinzel picture”
 name none. So a sentence begins with the verb, then says for whom, then the thing, and nothing may stand between them
-but a few words hz knows. hz goes by these short forms, never by what the model says; a wish in other words, or in
-another language, is one press more.
+but a few words hz knows. hz goes by these short forms, never by what the model says. A name in the wish is what the
+model says, too: it only counts beside the word for the thing, “the water-the-plants skill”. A wish in other words, or
+in another language, is one press more.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -53,10 +54,26 @@ _JOB: Final = r"(?:jobs?|task|aufgabe)"
 _ROLE: Final = r"(?:role|rolle)"
 _LOOK: Final = r"(?:look|hat|colou?r|beard|dress|aussehen|hut|farbe|bart|kleid)"
 _TAGS: Final = r"(?:tags?|schlagw[oö]rte?r?)"
+_MANY: Final[Mapping[str, int]] = {
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "zwei": 2,
+    "drei": 3,
+    "vier": 4,
+    "fünf": 5,
+}
+_A: Final = re.compile(r"an?|one|another|eine?[nrs]?")
 _LIMIT: Final = r"(?:daily\s+(?:limit|budget)|tageslimit|tagesbudget)"
 """Of a day: “Set yourself a limit of 200 words” is about an answer."""
 _EFFORT: Final = r"(?:(?:thinking\s+)?effort|thinking|denken|nachdenken|denkaufwand)"
 _WAKING: Final = r"(?:wake(?:-up)?\s+times?|weckzeit(?:en)?)"
+_CLOCKS: Final = (
+    r"(?:\W+(?:\d+(?:am|pm|uhr)?|at|to|from|and|instead|of|now|again|please|in|the|morning|afternoon|evening|o\Wclock|"
+    r"am|pm|uhr|um|auf|von|ab|und|statt|jetzt|wieder|bitte))+\W*$"
+)
+"""Clock times and what stands around them, up to the end: “at 9, please”, “from 08:00 to 06:30”."""
 _LAST: Final = r"(?:\W+(?:please|bitte|now|jetzt|again|wieder))*\W*$"
 _WAKES: Final = re.compile(
     rf"{_BEGINS}(?:wake\s+(?:me|us)|weck\w*\s+(?:mich|uns)|(?:remind\s+(?:me|us)|erinner\w*\s+(?:mich|uns))\s+{_FILL}"
@@ -98,29 +115,34 @@ def _changes(sentence: str, thing: str, name: object = None) -> bool:
 
 
 def _only_times(sentence: str, wish: Mapping[str, Any]) -> bool:
-    """Whether nothing but clock times would be different, and each of them stands there."""
-    at = wish.get("at")
+    """Whether nothing but clock times would be different, and the order is about them and names each."""
+    at, name = wish.get("at"), wish.get("name")
     parts = {part for part, value in wish.items() if value is not None} - _BESIDE
-    return (
-        parts == {"at"}
-        and isinstance(at, list)
-        and names_times(sentence, map(str, cast("list[object]", at)))
-        and at != []
+    if parts != {"at"} or not isinstance(at, list) or not at:
+        return False
+    whose = (
+        rf"(?:{_CHANGE}|make|move|put|start|mach\w*|leg\w*|verschieb\w*)\s+{_FILL}{_whose(name)}\s+(?:{_JOB}|{_WAKING})"
+    )
+    own = r"(?:make|mach\w*)\s+(?:it|that|es|das)|wake\s+(?:me|us)(?:\s+up)?|weck\w*\s+(?:mich|uns)"
+    about = whose if name else f"{whose}|{own}"
+    return _is(sentence, rf"(?:{about}){_CLOCKS}") and names_times(sentence, map(str, cast("list[object]", at)))
+
+
+def _how_many(sentence: str, thing: str) -> int:
+    """How many new ones the order is for: “a”, “another two”, “3”; none when it doesn't say, as in “more”."""
+    found = re.search(rf"{_BEGINS}{_MAKE}\s+(?:daraus\s+)?{_FOR_ME}(?P<many>{_ONE}){thing}", sentence, re.IGNORECASE)
+    words = found["many"].casefold().split() if found else []
+    return max(
+        (int(each) if each.isdecimal() else _MANY.get(each, int(_A.fullmatch(each) is not None)) for each in words),
+        default=0,
     )
 
 
-def _names_new_ones(sentence: str, wish: Mapping[str, Any]) -> bool:
-    """Whether it is about a new Heinzel: with the word, or with the name of each."""
-    if _is(sentence, rf"{_MAKE}\s+{_FOR_ME}{_ONE}heinzel(?:s|männchen)?{_AFTER}"):
-        return True
+def _names_new_ones(sentence: str, wish: Mapping[str, Any], made: int) -> bool:
+    """Whether it is about new Heinzels, and for as many as there would be with those `made` already."""
     many = wish.get("heinzels", [wish])
-    each_one = cast("list[object]", many) if isinstance(many, list) else []
-    names = [_plain(cast("Mapping[str, object]", one).get("name")) for one in each_one if isinstance(one, Mapping)]
-    if not names or not all(re.search(rf"(?<!\w){each}", sentence, re.IGNORECASE) for each in names):
-        return False
-    one = f"(?>{'|'.join(sorted(names, key=len, reverse=True))})"  # read in one way only, also when two are alike
-    joined = rf"{one}(?:(?:\s*,)?\s+(?:(?:and|und)\s+)?{one})*"
-    return _is(sentence, rf"(?:create|make|mach\w*|erstell\w*)\s+{_FOR_ME}{joined}{_AFTER}")
+    wanted = len(cast("list[object]", many)) if isinstance(many, list) else 1
+    return made + wanted <= _how_many(sentence, rf"heinzel(?:s|männchen)?{_AFTER}")
 
 
 def _names_the_state(sentence: str, state: object, name: object = None) -> bool:
@@ -128,12 +150,14 @@ def _names_the_state(sentence: str, state: object, name: object = None) -> bool:
     whom = _plain(name) if name else r"(?:it|that|this|yourself|es|das|dies|dich)\b"
     thing = rf"(?:{whom}|{_whose(name)}\s+(?:{_JOB}|{_WAKING}))"
     maybe = rf"\s+{thing}" if name else rf"(?:\s+{thing})?"
+    # A bare “Continue.” or “Go on with it.” may be about an answer.
+    paused = thing if name else rf"{_whose(name)}\s+(?:{_JOB}|{_WAKING})"
     forms = {
         "undo": r"undo(?:\s+(?:it|that|this|(?:the|your)\s+(?:last\s+)?change))?|take\s+(?:it|that|this)\s+back|"
         r"(?:mach|nimm)\w*\s+(?:es|das|dies)\s+(?:wieder\s+)?(?:rückgängig|zurück)",
         "pause": rf"(?:pause|pausier\w*){maybe}",
-        "resume": rf"(?:resume|continue|start|starte|go\s+on(?:\s+with)?|(?:mach\w*\s+)?weiter(?:\s+mit)?){maybe}|"
-        rf"setz\w*\s+{thing}\s+fort",
+        "resume": rf"(?:resume|continue|start|starte|go\s+on\s+with|(?:mach\w*\s+)?weiter\s+mit)\s+{paused}|"
+        rf"setz\w*\s+{paused}\s+fort",
         "retire": rf"retire\s+{whom}|schick\w*\s+{whom}\s+in\s+(?:den\s+)?(?:ruhestand|rente)",
     }
     return (form := forms.get(str(state))) is not None and _is(sentence, rf"(?:{form}){_LAST}")
@@ -176,7 +200,7 @@ def _names_the_change(sentence: str, wish: Mapping[str, Any]) -> bool:
         whose = not name or re.search(rf"(?<!\w){_plain(name)}", sentence, re.IGNORECASE) is not None
         return whose and _names_the_state(sentence, "undo")
     if _only_times(sentence, wish):
-        return not name or re.search(rf"(?<!\w){_plain(name)}", sentence, re.IGNORECASE) is not None
+        return True
     named = {
         "new_name": lambda: _names_the_name(sentence, wish.get("new_name"), name),
         "role": lambda: _names_the_role(sentence, name),
@@ -194,13 +218,23 @@ def _names_a_waking(sentence: str, wish: Mapping[str, Any]) -> bool:
     return _WAKES.search(sentence) is not None or _changes(sentence, _WAKING) or _only_times(sentence, wish)
 
 
-def _names_a_skill(sentence: str, wish: Mapping[str, Any]) -> bool:
-    """A new one by the word, one that is there by its name."""
-    known = rf"(?:(?:the|your|den|deinen)\s+)?(?:skill\s+)?{_plain(wish.get('name'))}(?:\s+skill)?{_TO}"
+def _the_skill(name: object) -> str:
+    """A skill that is there, by its name and the word: “the shopping list” and “the skill list” may be anything.
+
+    After the word a name has to look like one: “the skill water-the-plants”, “the skill called plants”.
+    """
+    plain, slug = _plain(name), str(name or "")
+    after = rf"(?:called|named|namens)\s+{plain}|[\"'\u2018\u201c\u201e]{plain}[\"'\u2018\u2019\u201c\u201d]"
+    if "-" in slug:
+        after += rf"|{re.escape(slug)}(?!\w)"
+    return rf"(?:(?:the|your|den|deinen)\s+)?(?:{plain}\s+skill|skill\s+(?:{after}))"
+
+
+def _names_a_skill(sentence: str, wish: Mapping[str, Any], made: int) -> bool:
+    """As many new ones as it says, or one that is there."""
     of_it = r"(?=\s+(?:(?:of|from|out\s+of)\s+(?:it|this|that)|daraus)\b)"
-    return _is(
-        sentence,
-        rf"{_MAKE}\s+(?:daraus\s+)?{_FOR_ME}{_ONE}skills?(?:{_AFTER}|{of_it})|(?:{_CHANGE}|update)\s+{known}",
+    return made < _how_many(sentence, rf"skills?(?:{_AFTER}|{of_it})") or _is(
+        sentence, rf"(?:{_CHANGE}|update)\s+{_the_skill(wish.get('name'))}{_TO}"
     )
 
 
@@ -209,36 +243,42 @@ def _names_the_effort(sentence: str) -> bool:
 
 
 def _names_the_old_skill(sentence: str, wish: Mapping[str, Any]) -> bool:
-    skill = rf"(?:(?:the|your|den|deinen)\s+)?(?:skill\s+)?{_plain(wish.get('name'))}(?:\s+skill)?"
-    return _is(sentence, rf"(?:retire|end)\s+{skill}{_LAST}")
+    return _is(sentence, rf"(?:retire|end)\s+{_the_skill(wish.get('name'))}{_LAST}")
 
 
-_KINDS: Final[Mapping[str, Callable[[str, Mapping[str, Any]], bool]]] = {
+_NEW: Final[Mapping[str, Callable[[str, Mapping[str, Any], int], bool]]] = {
     "heinzel_make": _names_new_ones,
     "heinzel_propose": _names_new_ones,
+    "skill_write": _names_a_skill,
+}
+_KINDS: Final[Mapping[str, Callable[[str, Mapping[str, Any]], bool]]] = {
     "heinzel_change": _names_the_change,
     "wake_me": _names_a_waking,
     "job_change": lambda sentence, wish: _only_times(sentence, wish) or _changes(sentence, _JOB),
     "role_change": lambda sentence, _: _names_the_role(sentence, None),
     "day_limit": lambda sentence, _: _changes(sentence, _LIMIT),
     "think_change": lambda sentence, _: _names_the_effort(sentence),
-    "skill_write": _names_a_skill,
     "skill_retire": _names_the_old_skill,
 }
 """How each kind of wish is named; any other kind waits on a card."""
 
 
-def names_the_wish(message: str, tool: str, wish: Mapping[str, Any]) -> bool:
+def names_the_wish(message: str, tool: str, wish: Mapping[str, Any], made: int = 0) -> bool:
     """Whether the person's own `message` orders just this: hz carries it out, whatever else stands in the talk.
 
-    One sentence has to be a plain order, say no to nothing, and name all that would be different.
+    One sentence has to be a plain order, say no to nothing, and name all that would be different. `made`: how many new
+    ones of this kind the answer to it has made before.
     """
-    if (names := _KINDS.get(tool)) is None:
-        return False
     return any(
-        wished(each) and not _NONE.search(each) and not wants_a_yes(each) and names(each, wish)
+        wished(each) and not _NONE.search(each) and not wants_a_yes(each) and _names(each, tool, wish, made)
         for each in _SENTENCE.findall(message)
     )
+
+
+def _names(sentence: str, tool: str, wish: Mapping[str, Any], made: int) -> bool:
+    if (new := _NEW.get(tool)) is not None:
+        return new(sentence, wish, made)
+    return (names := _KINDS.get(tool)) is not None and names(sentence, wish)
 
 
 __all__ = ["names_the_wish"]
