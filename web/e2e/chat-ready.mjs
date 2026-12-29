@@ -326,6 +326,19 @@ export async function openAppWithSetupClosed(page, url) {
   await appTakesInput(page);
 }
 
+/** Wait until every button of a card takes a press. For half a second after it came or moved by itself hz takes none on it
+ * and draws it half as strong (`data-rests`, web/src/lib/steadyPress.ts), as a disabled one: what is measured is the card
+ * a person can answer. hz looks every 100 ms, so none may rest for 300 ms on end. A card that never comes to rest fails. */
+export async function cardTakesPresses(card) {
+  const deadline = Date.now() + 5000;
+  let since = Date.now();
+  while (Date.now() - since < 300) {
+    if (await card.locator("button[data-rests]").count()) since = Date.now();
+    if (Date.now() > deadline) throw new Error("a button of the card still takes no press after 5 seconds");
+    await card.page().waitForTimeout(50);
+  }
+}
+
 /** Press a button of a card that asks for something, as a person does: once it stands still and could be read. hz takes no
  * press on it in the half second after it came or moved by itself (web/src/lib/steadyPress.ts). */
 export async function pressOnCard(button, press = () => button.click()) {
