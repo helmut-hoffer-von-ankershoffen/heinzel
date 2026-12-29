@@ -77,8 +77,8 @@ def drawn(monkeypatch):
     """The fence as a Mac has it, for a test that is not about it; what it was given."""
     given = []
 
-    def picture(raw: bytes, kind: str, edge: int) -> fence.Picture:
-        given.append((raw, kind, edge))
+    def picture(raw: bytes, kind: str, longest: int) -> fence.Picture:
+        given.append((raw, kind, longest))
         return fence.Picture(b"\xff\xd8" + raw[:4], 400, 300, 1)
 
     monkeypatch.setattr(finding.fence, "picture", picture)
