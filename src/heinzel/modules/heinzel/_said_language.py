@@ -587,7 +587,8 @@ def called(crud: "SessionCrud", session: str, message: str = "", *, by_name: boo
     It never stops a change. `by_name`: the chat may hear the name.
     """
     # Once the answer is there, it counts before a guess: "Rosa" may be a name, and "Rasieren!" is in no list.
-    name, language = NAMELESS, named(message) or getattr(message, "answered_in", "") or _guessed(message)
+    answered: str = getattr(message, "answered_in", "")
+    name, language = NAMELESS, named(message) or answered or _guessed(message)
     with contextlib.suppress(HeinzelError, OSError, ValidationError):
         name = profile_of(crud, session).name if by_name else NAMELESS
         # A Heinzel its person made in another chat is described in their language, before they said a word here.
