@@ -151,8 +151,8 @@ def change_schema(job: dict[str, JsonValue]) -> dict[str, JsonValue]:
                 "maxLength": 100,
                 "description": "For “undo”, “take that back”, “back to how you were” or “undo funnier”: `last` for "
                 "what the last answer here changed, also with wake_me or by a press on a card, or the words they used "
-                "for the one they mean, like `funnier`. hz finds it and puts back what was before. Nothing else goes "
-                "with it.",
+                "for the one they mean, like `funnier`. hz finds it and puts back what was before. Only the part "
+                "they name goes, and where more would go hz has you ask first.",
             },
             "why": {"type": "string", "maxLength": MAX_WHY, "description": "Why, in one sentence the person reads."},
         },

@@ -231,7 +231,8 @@ def with_runs(
 
 def _by_the_heinzel(event: SessionEvent) -> bool:
     """Also what its person had taken back with a word: that can be taken back below the answer, like any change."""
-    return event.kind in {CREW, OFFERED} or event.data.get("by") == "heinzel" or bool(event.data.get("undoes"))
+    back = event.data.get("undoes") or event.data.get("undoes_part")
+    return event.kind in {CREW, OFFERED} or event.data.get("by") == "heinzel" or bool(back)
 
 
 def _message_runs(events: Iterable[SessionEvent], now: datetime) -> dict[str, MessageJobRun]:

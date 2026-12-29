@@ -29,6 +29,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._task_times",
     "heinzel.modules.heinzel._undo_button",
+    "heinzel.modules.heinzel._undo_here",
+    "heinzel.modules.heinzel._undo_names",
     "heinzel.modules.heinzel._what_holds",
 ]
 
@@ -60,7 +62,7 @@ from heinzel.modules.heinzel._crew_schemas import (
     make_schema,
     properties,
 )
-from heinzel.modules.heinzel._crew_undo import TAKEN, Last, Lasts, meant, refused, take_back, unasked, which_one
+from heinzel.modules.heinzel._crew_undo import TAKEN, Last, Lasts, refused, which_one
 from heinzel.modules.heinzel._crew_wish import Wish, fitting
 from heinzel.modules.heinzel._crew_words import (
     Stand,
@@ -91,6 +93,8 @@ from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
 from heinzel.modules.heinzel._todo_tools import TodoTool, TodoTurn
 from heinzel.modules.heinzel._undo_button import UndoButtons
+from heinzel.modules.heinzel._undo_here import AskFirstError, Settles, of_another, take_that_back
+from heinzel.modules.heinzel._undo_names import naming
 from heinzel.modules.heinzel._what_holds import what_holds
 from heinzel.spec._model import BaseModel
 
@@ -245,6 +249,7 @@ class CrewTools(NoteTools):
                 one = name == "heinzel_propose"
                 return self._make_all([arguments] if one else _New.model_validate(arguments).heinzels)
             case _ if name == TODO and self._todo is not None:
+                self.recorded |= {TODO: f"{TODO}:read"} if arguments.get("items") is None else {}
                 return self._todo.do(arguments)
             case _:
                 return super()._do(name, arguments)
@@ -620,6 +625,7 @@ class CrewTools(NoteTools):
         stopped. Then it is the person's press.
 
         Raises:
+            AskFirstError: If the person is asked first.
             HeinzelError: If it is not to be, or hz can't tell which change; the text is for the model.
         """
         if not self._at_once():
@@ -628,19 +634,18 @@ class CrewTools(NoteTools):
             raise HeinzelError(why)
         lasts, now = Lasts(self._journal.crud, self._session, self._turn), datetime.now(UTC)
         if name.strip() and not self._is_itself(name):
-            found = [each for each in lasts.here() if plain(each.name) == plain(name)]  # a retired one is only there
-            with contextlib.suppress(HeinzelError):
-                found += lasts.of(self._crew.others.named(name, "").session)
-            last, asked = meant(found, words, now, whom=True), lasts.asked(words, found)
+            found, last, asked = of_another(lasts, self._crew.others, name, words, now)
         else:
             found, last, asked = lasts.choice(words, now, itself=bool(name.strip()))
         who = partial(lasts.heard_name, hears_all=self._hears_all)
-        if not (last := last or asked):
-            raise HeinzelError(which_one(found, self._heard_line, who))
-        wanted = asked if unasked(last, words, self._message, lasts) else last
+        settles = Settles(self._journal.crud, self._session, self._turn, self._heard_line, who)
+        try:
+            wanted = settles.of(lasts, words, self._message, last, asked)
+        except AskFirstError as exc:
+            self._taken = str(exc)
+            raise
         if not wanted:
-            self._taken = lasts.ask_first(last, self._heard_line, who)
-            raise HeinzelError(self._taken)
+            raise HeinzelError(which_one(found, self._heard_line, who))
         said = list[str]()
         for each in wanted:
             try:
@@ -649,7 +654,7 @@ class CrewTools(NoteTools):
                 if not self._taken:
                     raise
                 said.append(f"{who(each)}: {exc}")  # the others are taken back all the same
-        return once_said(said)
+        return once_said(said) + ("" if naming(words) else settles.left_there(wanted))
 
     def _offer_undo(self, words: str) -> str:
         """Let hz put one button under this answer, where the person wrote something; words alone undo nothing here.
@@ -691,8 +696,7 @@ class CrewTools(NoteTools):
         if last.change is not None and last.change.undo is not None:
             here = (self._session, self._turn or "")
             by = Author(turn=self._turn) if session == self._session else Author(said_to=here)
-            going = [each.change_id for each in last.change.undo.also]
-            take_back(self._kernel, crud, session, last.change.change_id, going, by)
+            take_that_back(self._kernel, crud, last, by)
             self._taken = TAKEN  # it is done, whatever is said of it
             if self._crew.stand(session) == before:
                 return self._undone(last)
