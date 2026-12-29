@@ -20,6 +20,7 @@
 "integration/apple_app_follower_test.py" = 0.1
 "integration/apple_attention_test.py" = 6.0
 "integration/apple_audio_samples_test.py" = 0.1
+"integration/apple_browser_agent_test.py" = 0.1
 "integration/apple_browser_clear_test.py" = 0.1
 "integration/apple_chrome_cookie_import_test.py" = 0.1
 "integration/apple_cookie_handoff_test.py" = 0.1
@@ -43,10 +44,13 @@
 "integration/apple_push_payload_test.py" = 0.1
 "integration/apple_screenshot_test.py" = 0.1
 "integration/apple_share_outbox_test.py" = 0.1
+"integration/apple_shared_keys_test.py" = 0.1
 "integration/apple_where_i_am_test.py" = 0.1
 "integration/apple_widget_credential_test.py" = 0.1
 "integration/apple_widget_enrollment_transport_test.py" = 1.4
+"integration/apple_widget_gallery_test.py" = 0.1
 "integration/apple_widget_navigation_test.py" = 0.1
+"integration/apple_widget_renewal_test.py" = 0.1
 "integration/apple_window_buttons_test.py" = 0.1
 "integration/apple_workspace_alert_access_test.py" = 0.1
 "integration/apple_workspace_footer_geometry_test.py" = 0.1
@@ -95,6 +99,7 @@
 "integration/connector_test.py" = 4.5
 "integration/connectors_mcp_stdio_test.py" = 39.3
 "integration/contributions_test.py" = 14.7
+"integration/countdown_by_default_test.py" = 111.3
 "integration/credential_test.py" = 14.4
 "integration/cross_history_test.py" = 1.2
 "integration/daemon_mutation_process_test.py" = 0.8
@@ -131,6 +136,7 @@
 "integration/heinzel_job_app_answer_test.py" = 1.0
 "integration/heinzel_job_places_web_test.py" = 1.2
 "integration/heinzel_job_web_test.py" = 2.9
+"integration/heinzel_rules_shown_test.py" = 7.4
 "integration/heinzel_test.py" = 20.4
 "integration/hints_test.py" = 7.2
 "integration/hook_git_environment_process_test.py" = 1.2
@@ -141,6 +147,7 @@
 "integration/invitations_test.py" = 49.8
 "integration/journey_test.py" = 13.0
 "integration/kept_plugin_real_uv_test.py" = 295.4
+"integration/last_words_test.py" = 6.3
 "integration/layer_test.py" = 9.7
 "integration/left_copy_real_uv_test.py" = 34.0
 "integration/levels_claude_test.py" = 1.7
@@ -270,6 +277,8 @@
 "integration/web_widget_apple_contract_test.py" = 0.1
 "integration/web_widget_cards_test.py" = 6.0
 "integration/web_widget_fence_test.py" = 2.2
+"integration/web_widget_push_test.py" = 21.4
+"integration/web_widget_renew_test.py" = 39.1
 "integration/web_widget_test.py" = 13.2
 "integration/web_widget_webkit_contract_test.py" = 0.1
 "integration/work_boundary_gate_test.py" = 1.3
@@ -297,6 +306,7 @@
 "integration/apple_app_follower_test.py" = 3.5
 "integration/apple_attention_test.py" = 11.4
 "integration/apple_audio_samples_test.py" = 0.9
+"integration/apple_browser_agent_test.py" = 601.0
 "integration/apple_browser_clear_test.py" = 6.5
 "integration/apple_chrome_cookie_import_test.py" = 1.7
 "integration/apple_cookie_handoff_test.py" = 4.9
@@ -320,10 +330,13 @@
 "integration/apple_push_payload_test.py" = 2.1
 "integration/apple_screenshot_test.py" = 4.4
 "integration/apple_share_outbox_test.py" = 2.4
+"integration/apple_shared_keys_test.py" = 11.9
 "integration/apple_where_i_am_test.py" = 2.9
 "integration/apple_widget_credential_test.py" = 14.1
 "integration/apple_widget_enrollment_transport_test.py" = 0.1
+"integration/apple_widget_gallery_test.py" = 39.4
 "integration/apple_widget_navigation_test.py" = 0.1
+"integration/apple_widget_renewal_test.py" = 11.0
 "integration/apple_window_buttons_test.py" = 1.0
 "integration/apple_workspace_alert_access_test.py" = 4.2
 "integration/apple_workspace_footer_geometry_test.py" = 27.7
@@ -372,6 +385,7 @@
 "integration/connector_test.py" = 1.2
 "integration/connectors_mcp_stdio_test.py" = 37.0
 "integration/contributions_test.py" = 2.4
+"integration/countdown_by_default_test.py" = 111.3
 "integration/credential_test.py" = 8.7
 "integration/cross_history_test.py" = 0.6
 "integration/daemon_mutation_process_test.py" = 0.6
@@ -408,6 +422,7 @@
 "integration/heinzel_job_app_answer_test.py" = 1.1
 "integration/heinzel_job_places_web_test.py" = 2.0
 "integration/heinzel_job_web_test.py" = 2.3
+"integration/heinzel_rules_shown_test.py" = 7.4
 "integration/heinzel_test.py" = 7.1
 "integration/hints_test.py" = 3.6
 "integration/hook_git_environment_process_test.py" = 4.7
@@ -418,6 +433,7 @@
 "integration/invitations_test.py" = 4.9
 "integration/journey_test.py" = 12.4
 "integration/kept_plugin_real_uv_test.py" = 142.7
+"integration/last_words_test.py" = 6.3
 "integration/layer_test.py" = 6.2
 "integration/left_copy_real_uv_test.py" = 16.7
 "integration/levels_claude_test.py" = 1.9
@@ -547,6 +563,8 @@
 "integration/web_widget_apple_contract_test.py" = 0.1
 "integration/web_widget_cards_test.py" = 5.4
 "integration/web_widget_fence_test.py" = 0.8
+"integration/web_widget_push_test.py" = 21.4
+"integration/web_widget_renew_test.py" = 39.1
 "integration/web_widget_test.py" = 4.2
 "integration/web_widget_webkit_contract_test.py" = 0.1
 "integration/work_boundary_gate_test.py" = 0.1

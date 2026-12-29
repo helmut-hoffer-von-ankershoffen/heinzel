@@ -20,7 +20,7 @@ import contextlib
 import re
 from bisect import bisect_left
 from collections.abc import Iterator
-from itertools import chain, islice
+from itertools import islice
 from typing import TYPE_CHECKING, Final, Self
 
 from pydantic import ValidationError
@@ -554,13 +554,8 @@ def _most(found: dict[str, int]) -> str:
     return first if found[first] > found[second] else ""
 
 
-def _wished_in(text: str) -> str:
-    """The language of what a person wrote to a Heinzel, also of a wish of two words."""
-    return named(text) or _guessed(text)
-
-
 def _guessed(text: str) -> str:
-    """The same by words that may also be a name, or stand in both languages."""
+    """The language of a wish of two words, by words that may also be a name, or stand in both languages."""
     text = text.lower()
     return _most({name: len(words.findall(text)) for name, words in _WISHED.items()}) or language_of_look(text)
 
@@ -598,9 +593,9 @@ def called(crud: "SessionCrud", session: str, message: str = "", *, by_name: boo
         # A Heinzel its person made in another chat is described in their language, before they said a word here.
         now = JobJournal(crud).standing(session)
         wrote = list(islice(_wrote(crud, session), _BACK))
-        sure = map(named, chain(wrote, [now.role], (each.job.task for each in now.jobs)))
+        sure = [named(text) for text in (*wrote, now.role, *(each.job.task for each in now.jobs))]
         # A guess comes last: a mere "Hello" says less than a job that is written in German.
-        language = language or next(filter(None, chain(sure, map(_guessed, [*wrote, now.role]))), "")
+        language = language or next(filter(None, (*sure, *map(_guessed, (*wrote, now.role)))), "")
     return Called(NAMELESS_IN_GERMAN if name == NAMELESS and language == "German" else name, language)
 
 

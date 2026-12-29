@@ -63,6 +63,7 @@ be replayed from a log.
   takes a push device's token away, and a later full registration of the same device replaces it. The app makes the
   key and the device id with the push keychain alone (bridge action `key`) and the paired page registers it on load
   while the feature is on; with it off, hz refuses the registration and the route answers 404.
+  Named places (ADR 0264) use the countdown's scope but never give it: their switch opens their own route only.
 - Settings > Notifications has one switch on a registered device, "Answer from notifications on this device" (on by
   default, kept by the page on that device): off, the page registers without `notice.reply` and `notice.decide`, and
   without the key when no other scope is left.
