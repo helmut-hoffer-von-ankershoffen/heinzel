@@ -679,7 +679,7 @@ class NoteKit:
         if did.did != "away":
             said["link"] = f"{PAGE}{did.note}"
             text = taken_off(self.book.folder.read(did.file))[1]
-            said |= not_found(self.book.folder.root, text, did.file.rpartition("/")[0])
+            said |= not_found(self.book.kernel, self.book.folder.root, text, did.file.rpartition("/")[0])
         said["done"] = SAID_FOR_GOOD
         if did.missing and not self.turn.only_one:
             said["not_written_yet"] = list[JsonValue](did.missing)

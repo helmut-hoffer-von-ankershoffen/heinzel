@@ -36,6 +36,8 @@ from heinzel.modules.heinzel._space_changes import Page
 from heinzel.modules.heinzel._thing_folder import SharedFolder, is_here
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from pydantic import JsonValue
 
     from heinzel import Kernel
@@ -48,7 +50,7 @@ _LOOKING: Final = 3.0
 _MOVES: Final = 5
 """So many new names of a file are followed, one after the other."""
 _AT_ONCE: Final = 200
-"""So many files that came in one look are compared with one that went."""
+"""So many files of the same size that came in one look are compared with one that went."""
 _NAMED: Final = 6
 _MOST: Final = 200
 """So many files of one note are looked up; a link beyond them is its words. A long text could keep hz busy else."""
@@ -87,8 +89,16 @@ class SharedFiles:
                     by_name[_folded(each.path.rpartition("/")[2])].append(each.path)
         return by_name
 
+    def linked(self, link: FileLink) -> Found:
+        """The file a link means. A way to a file means that place alone, never another file with the same name."""
+        return self.find(link.path) if link.typed else self.at(link.path)
+
+    def at(self, path: str) -> Found:
+        """The file at this very place."""
+        return self._at(path) or Found("missing", path)
+
     def find(self, path: str) -> Found:
-        """The file with this way; else, for a mere name, the only one that is called so in any folder."""
+        """The file that double brackets mean: at this place; else, for a mere name, the only one called so anywhere."""
         if self._folder is None:
             return Found("missing", path)
         if (there := self._at(path)) is not None:
@@ -157,16 +167,18 @@ def files_of(kernel: "Kernel", notes: Path, text: str, here: str, *, mine: bool)
     if not mine:
         return [NoteFile(named=named, path=link.path, how="elsewhere") for named, link in links.items()]
     files, past = SharedFiles(notes), _Past(kernel)
-    return [_as_it_is(files, past, link) for link in links.values()]
+    found = [_as_it_is(files, past, link) for link in links.values()]
+    past.begin({each.path for each in found if each.how == "here"})
+    return found
 
 
 def _as_it_is(files: SharedFiles, past: "_Past", link: FileLink) -> NoteFile:
-    there, path, went = files.find(link.path), link.path, None
+    there, path, went = files.linked(link), link.path, None
     for _ in range(_MOVES):
         if there.how != "missing" or (went := past.of(path)) is None or not went.to:
             break
         path = went.to
-        there = files.find(path)
+        there = files.at(path)
     if there.how == "missing" and went is not None:
         now: How = "deleted" if went.back is not None else "gone"
         return NoteFile(named=link.named, path=went.path, how=now, back=went.back)
@@ -194,25 +206,34 @@ class _Went:
 
 
 class _Past:
-    """What hz noted of files that are gone; looked up only for a link that leads nowhere."""
+    """What hz noted of the files that notes link: it begins with a link to one, and is asked when one is gone."""
 
     def __init__(self, kernel: "Kernel") -> None:
         self._kernel = kernel
 
+    def _list(self) -> "SpaceRecord | None":
+        """The list of changes; None for somebody who is only signed in here."""
+        crud = self._kernel.resolve(SessionCrud)
+        return Commands(self._kernel, crud, "").record() if Commands.its_owners(self._kernel, crud) else None
+
     @cached_property
     def _record(self) -> "SpaceRecord | None":
         """The list of changes, with what is different by now; None where hz keeps none."""
-        crud = self._kernel.resolve(SessionCrud)
-        if not Commands.its_owners(self._kernel, crud):
-            return None
-        record = Commands(self._kernel, crud, "").record()
+        record = self._list()
         try:
-            if not record.looked():
+            if record is None or not record.looked():
                 return None
             record.look()
         except HeinzelError:
             return None  # the list can't be used now, and a note is shown all the same
         return record
+
+    def begin(self, there: "Collection[str]") -> None:
+        """Look once if a file that is there is not in the list yet, so that it is found again under another name."""
+        if there and (record := self._list()) is not None:
+            with contextlib.suppress(HeinzelError):  # as above
+                if len(record.marks_of([*there])) < len(there):
+                    record.look()
 
     def of(self, path: str) -> _Went | None:
         if (record := self._record) is None:
@@ -230,12 +251,12 @@ class _Past:
     @staticmethod
     def _new_name(record: "SpaceRecord", gone: "Change") -> str:
         """The file with the same content that came in the very look that missed this one."""
-        beside = record.page(Page(_AT_ONCE, before=(gone.at, 2**62)))
-        made = [each for each in beside if each.at == gone.at and each.what == "made"]
-        raw = record.states(gone.number)[1].raw if made else None
-        if not raw:
+        if not (raw := record.states(gone.number)[1].raw):
             return ""
-        same = [each.path for each in made if each.size == len(raw) and record.states(each.number)[2].raw == raw]
+        name = gone.path.rpartition("/")[2]
+        made = record.made_with(gone, len(raw))
+        made.sort(key=lambda each: each.path.rpartition("/")[2] != name)  # first what only changed its folder
+        same = [each.path for each in made[:_AT_ONCE] if record.states(each.number)[2].raw == raw]
         return same[0] if len(same) == 1 else ""
 
 
@@ -254,22 +275,23 @@ def told_of_files(notes: Path, text: str, here: str, *, mine: bool) -> "dict[str
     """What a Heinzel hears of the files a note links: their names, as they stand in its text, and never more."""
     files, said = SharedFiles(notes), dict[str, None]()
     for link in file_links(text, here)[:_MOST]:
-        said[f"{link.path}{_SAYS[files.find(link.path).how if mine else 'elsewhere']}"] = None
+        said[f"{link.path}{_SAYS[files.linked(link).how if mine else 'elsewhere']}"] = None
     if not said:
         return {}
     how = "Only their names. If you need what is in one and have file_read: `file` is “files”, with this `path`."
     return {"links_files": [*said], "of_these_files": how}
 
 
-def not_found(notes: Path, text: str, here: str) -> "dict[str, JsonValue]":
+def not_found(kernel: "Kernel", notes: Path, text: str, here: str) -> "dict[str, JsonValue]":
     """What the writer of a note has to put right in its links to files; nothing when each leads to one."""
     files = SharedFiles(notes)
-    links = {link.path: files.find(link.path).how for link in file_links(text, here)[:_MOST]}
-    wrong: list[JsonValue] = [f"{path}{_SAYS[how]}" for path, how in links.items() if how in {"several", "missing"}]
+    found = [(link.path, files.linked(link)) for link in file_links(text, here)[:_MOST]]
+    _Past(kernel).begin({there.path for _, there in found if there.how == "here"})
+    wrong = dict.fromkeys(f"{path}{_SAYS[there.how]}" for path, there in found if there.how in {"several", "missing"})
     if not wrong:
         return {}
     how = "Put it right now: file_find in `files` finds the name, and a file of the chat first goes into `Files`."
-    return {"files_not_found": wrong, "about_these_files": how}
+    return {"files_not_found": [*wrong], "about_these_files": how}
 
 
 __all__ = ["Found", "SharedFiles", "files_of", "not_found", "told_of_files", "with_ways_to_files"]

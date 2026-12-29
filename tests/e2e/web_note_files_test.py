@@ -10,10 +10,9 @@ from pathlib import Path
 import pytest
 
 from heinzel import Config, CurrentUser, Settings
-from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
-from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._note_shown import shown
 from tests.e2e._browser_result import check_browser, require_browser, wait_browser
 from tests.e2e._mounted import MountedServer
 from tests.e2e._person import known_person, no_claude
@@ -67,8 +66,6 @@ def written(kernel) -> dict[str, str]:
         (files / "Old name.txt").write_text("The one that gets another name.")
         (files / "Letter.txt").write_text("The one that is deleted.")
         (files / "Packed.zip").write_bytes(b"PK\x03\x04 made up")
-        record = Commands(kernel, kernel.resolve(SessionCrud), "").record()
-        record.look()
         text = (
             "A week in Porto.\n\n![[Photo.png]]\n\nTake [[Packing list.txt]] along, and [[Packed.zip|the maps]].\n\n"
             "- Then: [[Old name.txt]]\n- Post: [[Letter.txt]]\n- Which: [[Plan.txt]]\n- Never: ![[Beach.jpg]]\n\n"
@@ -76,6 +73,7 @@ def written(kernel) -> dict[str, str]:
         )
         trip = book.make(Whose(HELMI), "Trip to Porto", text).note
         marked = book.make(Whose(HELMI, NoteMark(strangers=True)), "Ada", "A copy is here:\n\n![[Photo.png]]").note
+        shown(book, trip)  # the page was open once, so hz knows the files that go now
         (files / "Old name.txt").rename(files / "New name.txt")
         (files / "Letter.txt").unlink()
         copy = book.folder.root / "birch/Boat.md"

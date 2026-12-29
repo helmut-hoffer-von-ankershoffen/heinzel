@@ -464,6 +464,16 @@ class SpaceRecord:
             ).fetchall()
         return [change_of(row) for row in rows]
 
+    def made_with(self, gone: Change, size: int) -> list[Change]:
+        """The files of this size that came in the very look that missed `gone`: one may be that file, moved."""
+        with self._list() as db:
+            rows = db.execute(
+                f"SELECT number, at, what, path, size, copy, {SINCE}, whose FROM changes AS it "  # noqa: S608 - as above
+                "WHERE at = ? AND what = 'made' AND size = ? ORDER BY number",
+                (gone.at, size),
+            ).fetchall()
+        return [change_of(row) for row in rows]
+
     def looked(self) -> bool:
         """Whether hz ever looked at the files in here, as it does before the first command."""
         with self._list() as db:

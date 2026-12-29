@@ -35,9 +35,10 @@ Chosen option: **a link**, because there is one file and one place that says who
    alone.
 2. **The ending decides between a note and a file.** A name that ends as only files do is a file, also when a note has
    that title; `[[Files/Node.js]]` says it for any other ending, and `[[Photo.jpg.md]]` means the note.
-3. A mere name leads to the file at the top of `Files`, else to the only one of that name in any folder. If there are
+3. In double brackets a mere name leads to the file at the top of `Files`, else to the only one of that name in any folder. If there are
    several, hz takes none: the link stays as written, the page names them, and the Heinzel that wrote it hears it at
-   once. So it does of a name that no file has.
+   once. So it does of a name that no file has. A link that has the way to a file means that place alone, never
+   another file with the same name.
 4. It is a line of a note like any other: done at once, with the versions and the Undo of 0218.
 
 **How it is seen**
@@ -49,7 +50,9 @@ Chosen option: **a link**, because there is one file and one place that says who
 7. In lists, the net, the page of a Heinzel and what was noted, a file is only its name.
 8. **What is not there says how it is**: renamed (the new name is followed if the content is the same), deleted (with
    “Bring back”), gone for good, never there, several of that name, only in iCloud, or on another Mac. hz looks for a
-   file as it is at that moment. It looks for 200 files of a note at most.
+   file as it is at that moment. It looks for 200 files of a note at most. The list of changes of
+   [0224](0224-a-heinzel-runs-commands-behind-a-fence.md) knows what became of a file; a link to a file that is
+   not in it yet makes hz look once, when a Heinzel writes the note or its page is shown.
 
 **Who gets what**
 
@@ -68,7 +71,8 @@ Chosen option: **a link**, because there is one file and one place that says who
 
 - Good: a note stays a small text, and the file is there once.
 - Good: an editor that has `~/Heinzel` open shows the pictures as well.
-- Bad: a file that is renamed and changed at once is not found again.
+- Bad: a file that is renamed and changed at once is not found again, nor is a renamed one over 10 MB, of which hz
+  keeps no copy to compare.
 - Bad: hz draws JPEG, PNG and WebP. A HEIC or GIF picture is a button, and a press says why it can't be shown.
 - Bad: on Linux hz opens no pictures yet; the button and the reason stand in its place.
 

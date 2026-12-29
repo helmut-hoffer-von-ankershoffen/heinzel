@@ -19,6 +19,7 @@ from heinzel.modules.heinzel._note_kit import NoteKit, Turn
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_text import links_in, plain
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._space_record import SpaceRecord
 from heinzel.modules.heinzel._thing_fence import can_open
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -185,6 +186,62 @@ def test_a_renamed_file_is_followed_by_what_is_in_it(through, book, files, recor
     assert (seen.how, seen.path, seen.renamed) == ("here", "Offer of May.txt", True)
     (files / "Offer of May.txt").rename(files / "Offer of June.txt")
     assert one(through, note).path == "Offer of June.txt"
+
+
+@pytest.mark.parametrize("new", ["", "Beach.jpg"])
+def test_another_file_with_the_same_name_never_takes_the_place_of_one_that_is_gone(through, book, files, record, new):
+    (files / "Old").mkdir()
+    (files / "Old/Photo.jpg").write_bytes(b"\xff\xd8\xff quite another picture")
+    note = book.make(HELMI, "Bo", "![[Photo.jpg]]").note
+    if new:
+        (files / "Photo.jpg").rename(files / new)
+    else:
+        (files / "Photo.jpg").unlink()
+    seen = one(through, note)
+    assert (seen.how, seen.path, seen.renamed) == (("here", new, True) if new else ("deleted", "Photo.jpg", False))
+    assert json.loads(kit(book).do("note_read", {"note": "Bo"}))["links_files"] == [
+        "Photo.jpg (no such file in `Files`)"
+    ]
+    done = json.loads(kit(book).do("note_write", {"note": "Bo", "add": "She likes the sea."}))
+    assert done["files_not_found"] == ["Photo.jpg (no such file in `Files`)"]
+
+
+def test_a_file_of_a_renamed_folder_is_followed_however_many_are_in_it(through, book, files, record):
+    (files / "Trip/Copy of the offer.txt").write_text(SECRET)
+    for at in range(300):
+        (files / f"Trip/{at}.txt").write_text(f"{at:{len(SECRET)}}")
+    record.look()
+    note = book.make(HELMI, "Bo", "[[Trip/Offer.txt]] [[Trip/299.txt]]").note
+    (files / "Trip").rename(files / "Porto")
+    seen = through("note", note=note).files
+    assert [(each.how, each.path) for each in seen] == [("here", "Porto/Offer.txt"), ("here", "Porto/299.txt")]
+
+
+@pytest.mark.parametrize("by", ["page", "heinzel"])
+@pytest.mark.parametrize("before", ["never looked", "looked before it came"])
+def test_a_link_is_enough_for_hz_to_know_a_file_somebody_put_there(through, book, files, by, before):
+    if before == "looked before it came":
+        Commands(book.kernel, book.kernel.resolve(SessionCrud), "").record().look()
+    for name in ("Letter.txt", "Card.txt"):
+        (files / name).write_text(f"{name}, put there by hand")
+    text = "[[Letter.txt]] [[Card.txt]]"
+    if by == "page":
+        note = through("note-save", title="Bo", text=text).row.note
+    else:
+        note = json.loads(kit(book).do("note_write", {"title": "Bo", "text": text}))["note"]
+    (files / "Letter.txt").rename(files / "Letter to Nele.txt")
+    (files / "Card.txt").unlink()
+    letter, card = through("note", note=note).files
+    assert (letter.how, letter.path, letter.renamed) == ("here", "Letter to Nele.txt", True)
+    assert (card.how, card.back is not None) == ("deleted", True)
+
+
+def test_hz_looks_once_for_a_file_it_does_not_know_and_not_again(through, book, files, monkeypatch):
+    looks, look = [], SpaceRecord.look
+    monkeypatch.setattr(SpaceRecord, "look", lambda *a, **more: looks.append(1) or look(*a, **more))
+    note = book.make(HELMI, "Bo", "![[Photo.jpg]]").note
+    assert [one(through, note).how for _ in range(3)] == ["here"] * 3
+    assert looks == [1]
 
 
 def test_a_deleted_file_can_come_back_until_its_copy_is_gone(through, book, files, record):
