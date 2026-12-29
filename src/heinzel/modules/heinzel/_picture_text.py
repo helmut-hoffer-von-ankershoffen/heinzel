@@ -20,12 +20,25 @@ _TITLE: Final = rf"""(?:"(?:{_IN}[^"\\])*"|'(?:{_IN}[^'\\])*'|\((?:{_IN}[^()\\])
 _REF: Final = re.compile(rf"""{_ONE}(?:\s+(?:"(?P<source>[^"\n\\]*)"|{_TITLE}))?\s*\)""")
 _LINKED: Final = re.compile(rf"""\[({_ONE}(?:\s+{_TITLE})?\s*\))\]\([^)\n]*\)""")
 """A picture inside a link: hz shows the way to its source itself."""
+_NAMES: Final = (
+    "(?i:"
+    + "".join(
+        rf"(?:\\?{each}|&\#0*(?:{ord(each)}|{ord(each.upper())});?|&\#x0*(?:{ord(each):x}|{ord(each.upper()):x});?)"
+        for each in "picture"
+    )
+    + r"(?:\\?:|&\#0*58;?|&\#x0*3a;?|&colon;))"
+)
+"""`picture:` in each way Markdown reads as that: in capitals, with a backslash, or with its letters as numbers."""
 _ODD: Final = re.compile(
-    rf"""{_REF.pattern}|!\[(?P<odd>[^\]\n]*)\]\(\s*<?picture:[^)\n]*\)?|\]\(\s*<?picture:[^)\n]*\)?"""
+    rf"""{_REF.pattern}|!\[(?P<odd>[^\]\n]*)\]\(\s*<?{_NAMES}[^)\n]*\)?|\]\(\s*<?{_NAMES}[^)\n]*\)?"""
 )
 """A picture as hz reads it, or written in any other way: of that one only the words stay."""
-_DEFINED: Final = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*<?picture:[^\n]*$", re.MULTILINE)
-"""The address of a picture somewhere below its words, for `![x][1]`; hz gives no such line."""
+_DEFINED: Final = re.compile(
+    rf"^[ \t>]*(?:(?:[-*+]|\d{{1,9}}[.)])[ \t>]+)*\[[^\]\n]+\]:[\s>]*<?{_NAMES}[^\n]*$", re.MULTILINE
+)
+"""The address of a picture somewhere below its words, for `![x][1]`, also in a quote or a list; hz gives no such
+line."""
+_ANY: Final = re.compile(_NAMES)
 _BROKEN: Final = re.compile(r"!\[[^\]\n]*\]\((?:pict[^)\n]*)?\Z")
 """One that was cut off before it was whole."""
 
@@ -46,6 +59,11 @@ def reference(alt: str, file: str, placed: Placed, *, whole: bool = False) -> st
 
 def _alt(words: str) -> str:
     return " ".join(re.sub(r"[\[\]\\`|<>*]", " ", words).split())[:200]
+
+
+def may_name_one(text: str) -> bool:
+    """Whether a picture may be named in it, in any way of writing."""
+    return _ANY.search(text) is not None
 
 
 def named_in_text(text: str) -> list[str]:
@@ -74,4 +92,4 @@ def _way(source: str | None) -> str:
     return f"({source})" if source else ""
 
 
-__all__ = ["Placed", "in_words", "named_in_text", "reference", "with_sources"]
+__all__ = ["Placed", "in_words", "may_name_one", "named_in_text", "reference", "with_sources"]

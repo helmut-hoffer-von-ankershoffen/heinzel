@@ -30,7 +30,8 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel import _picture_find as finding
 from heinzel.modules.heinzel._picture_journal import WebPictures, most_mb
 from heinzel.modules.heinzel._picture_models import MOST, MOST_OF_ONE, WebPicture
-from heinzel.modules.heinzel._picture_text import Placed, named_in_text, reference, with_sources
+from heinzel.modules.heinzel._picture_signs import means_a_sign
+from heinzel.modules.heinzel._picture_text import Placed, may_name_one, named_in_text, reference, with_sources
 from heinzel.modules.heinzel._search_journal import approved, note_asked, note_done, note_page
 from heinzel.modules.heinzel._search_models import MOST_ASKED, PageRead, Searched
 from heinzel.modules.heinzel._thing_fence import can_open
@@ -55,6 +56,10 @@ _FREE_NAMES: Final = 10
 _AN_ADDRESS: Final = "://"
 """No name has it, and each address on a card does: so one is never taken for the other."""
 _ONE_CARD: Final = "Not shown: something waits for your person's press already, and there is one card at a time"
+_DRAWN: Final = (
+    "By their kind or name these may be a drawing, a flag, arms, a logo or a map, for hz found no photo. Where your "
+    "person asked for photos, say so in a few words beside them:"
+)
 _PUT: Final = (
     "Put each of these lines into your answer exactly as it is, once, where the picture belongs: on a line of its own "
     "right under the words about it, at its entry of a list, or in a cell of a table. For several of one thing put "
@@ -203,10 +208,11 @@ class TurnPictures:
             fits.append(each)
         kept = self._journal.keep(fits, self._turn)
         self._count += len(kept)
-        self._note(wanted, found, finder.searched, _wikipedia(asked.language))
+        self._note(wanted, found, finder.searched, asked.language)
         rows = [(each.wanted.of, its) for each, its in zip(fits, kept, strict=True)]
         missing = [each for each in found if isinstance(each, finding.Missing)]
-        return self._told(rows, missing, full=len(fits) < len(had))
+        drawn = [each.wanted.of for each in fits if each.said.drawing and not means_a_sign(each.wanted.of)]
+        return self._told(rows, missing, drawn, full=len(fits) < len(had))
 
     def _full(self) -> str:
         return (
@@ -296,14 +302,20 @@ class TurnPictures:
         wanted: Sequence[finding.Wanted],
         found: "Sequence[finding.Picture | finding.Missing]",
         searched: "Mapping[finding.Wanted, str]",
-        wikipedia: str,
+        language: str,
     ) -> None:
-        """Write down what went out: the names in one line, and each page; `searched`: the words for those with one."""
+        """Write down what went out: the names for each Wikipedia in one line, and each page.
+
+        `searched`: the words for those with a page; `language`: the Wikipedia for whatever names none itself.
+        """
         number, now = secrets.token_hex(4), datetime.now(UTC)
-        if names := {each: searched.get(each, each.of) for each in wanted if not each.at or searched.get(each)}:
-            had = sum(isinstance(each, finding.Picture) and each.wanted in names for each in found)
-            looked = Searched(words=", ".join(names.values()), goes_to=wikipedia, found=had, at=now)
-            note_done(self._crud, self._session, self._turn, f"pictures-{number}", looked)
+        names = {each: searched.get(each, each.of) for each in wanted if not each.at or searched.get(each)}
+        asked = {each: finding.asked_at(each, language) for each in names}
+        for its in dict.fromkeys(asked.values()):
+            there = {each: words for each, words in names.items() if asked[each] == its}
+            had = sum(isinstance(each, finding.Picture) and each.wanted in there for each in found)
+            looked = Searched(words=", ".join(there.values()), goes_to=_wikipedia(its), found=had, at=now)
+            note_done(self._crud, self._session, self._turn, f"pictures-{number}-{its}", looked)
         whys = {each.wanted: each.why for each in found if isinstance(each, finding.Missing) and not each.lacks}
         for at, each in enumerate(wanted):
             if each.at:
@@ -312,10 +324,14 @@ class TurnPictures:
 
     # What the model hears ---------------------------------------------------------------------------------------------
 
-    def _told(self, rows: "Sequence[_Row]", missing: Sequence[finding.Missing], *, full: bool) -> str:
+    def _told(
+        self, rows: "Sequence[_Row]", missing: Sequence[finding.Missing], drawn: Sequence[str], *, full: bool
+    ) -> str:
         lines = list[str]()
         if rows:
             lines = [_PUT, *(reference(of, each.file, _placed(each)) for of, each in rows)]
+        if drawn:
+            lines += [_DRAWN, *dict.fromkeys(drawn)]
         if missing:
             lines.append("Not had. Say so in a few words at its place, with a link if you know a page that shows it:")
             lines += [f"{each.wanted.of}: {_how_many(each)}{each.why}" for each in missing]
@@ -385,7 +401,7 @@ class PictureTools(WebTools):
         return super().with_changes(self._with_pictures(text))
 
     def _with_pictures(self, text: str) -> str:
-        if self._run or not self._turn or ("picture:" not in text and self._pictures is None):
+        if self._run or not self._turn or (self._pictures is None and not may_name_one(text)):
             return text
         journal = WebPictures(self._journal.crud, self._session)
         if not (known := journal.known()):

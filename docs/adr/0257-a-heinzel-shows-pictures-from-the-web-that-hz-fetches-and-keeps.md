@@ -42,7 +42,13 @@ for what goes out.
 2. **A name goes to Wikipedia**, whose public interface names the picture of each article, in one question for all, and
    then to Wikimedia Commons. **An address** gives the picture the page names for itself (`og:image`), else its first
    large one. What can't be had is told in a few words, with the true reason: a search that does not work is not “there
-   is none”. Then the other photos of the article stand in. A site that wants hz to come less often is asked again.
+   is none”. Then the other photos of the article stand in.
+   Wikipedia often begins a town with its arms and a company with its logo. Then a photo goes first: the one Wikidata
+   names, else one in the article whose name or words say that it shows the thing. If there is none, the drawing stands
+   there and the AI hears that it is one. Who asks for a flag gets the flag.
+   Wikimedia counts the questions, so one is for all things of a call, and hz names itself with the address of its own
+   page there, `Heinzel/1 (https://heinzel.team/)`; other sites get `Heinzel/1`. A host that wants hz to come less often
+   has one pause for all chats, as long as it says; if that is longer than there is time, hz doesn't ask it.
 3. **What goes out follows the rules there are.** A page is let out as `web_fetch` lets it out, a name as the words of a
    search. After something private was read, all that needs a press stands on **one** card, with the names, the
    addresses and the sites; the press lets out these, to these sites, and no others. Of an entry with an address only
@@ -50,6 +56,8 @@ for what goes out.
    too. A name goes only to a Wikipedia of a fixed list. Everything goes through the guard of ADR 0241.
    A page may keep its picture at another site, and hz fetches it there, also after something private was read: the
    page wrote that address, not the AI, so nothing private goes along. Neither the card nor the record names that site.
+   “Wikipedia” on the card and in the record means Wikimedia with its Commons and Wikidata; the record names the language
+   of the Wikipedia that was asked. Wikidata gets only the number of a thing.
 4. **hz tells the kind by the first bytes** (JPEG, PNG, WebP, GIF, AVIF; no SVG) and draws the picture anew behind the
    fence of ADR 0214: at most 1,280 pixels, no notes in it. So it needs a Mac; elsewhere the tool is not there.
 5. **It is a file of the chat**: it goes when the chat goes. One that stands in no answer goes after 30 days. How much

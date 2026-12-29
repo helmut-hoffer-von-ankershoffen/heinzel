@@ -10,7 +10,8 @@ from heinzel.modules.heinzel import _picture_find as finding
 from heinzel.modules.heinzel import _thing_fence as fence
 from heinzel.modules.heinzel._page_fetch import Brought
 from heinzel.modules.heinzel._picture_find import Finder, Missing, Picture, Wanted, kind_of
-from heinzel.modules.heinzel._picture_text import Placed, in_words, named_in_text, reference, with_sources
+from heinzel.modules.heinzel._picture_pause import ALL, Pauses
+from heinzel.modules.heinzel._picture_text import Placed, in_words, may_name_one, named_in_text, reference, with_sources
 from tests.unit.modules.heinzel_thing_fence_test import WEBP, with_notes
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac, png
 
@@ -83,6 +84,14 @@ def drawn(monkeypatch):
     return given
 
 
+@pytest.fixture(autouse=True)
+def nobody_is_left_alone():
+    """The pauses are those of the whole process."""
+    ALL._until.clear()
+    yield
+    ALL._until.clear()
+
+
 @pytest.fixture
 def web():
     return MadeWeb()
@@ -110,21 +119,35 @@ def test_several_of_one_thing_are_different_ones(web):
     assert [each.said.source.rpartition(":")[2] for each in found] == ["Wren.jpg", "Lark1.jpg", "Lark2.jpg"]
 
 
-def test_a_narrow_file_is_asked_for_smaller_for_its_original_is_soon_refused(web):
+def test_a_narrow_file_is_taken_smaller_without_another_question_for_its_original_is_soon_refused(web):
     original = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Lark1.jpg"
     web.commons = [file_of("Lark1", width=800, thumburl=f"{original}?a", url=f"{original}?b")]
-    smaller = file_of("Lark1", width=800, thumburl=f"{FILES}/Lark1.jpg/500px-Lark1.jpg", url=original)
-    answers = web.answers
-    web.answers = lambda host, said: (
-        {"pages": [smaller]} if said.get("iiurlwidth") == "500" and "titles" in said else answers(host, said)
-    )
     [lark] = Finder(web).find([Wanted("Lark")])
-    assert lark.said.address == f"{FILES}/Lark1.jpg/500px-Lark1.jpg"
+    assert lark.said.address == "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Lark1.jpg/500px-Lark1.jpg"
     assert original not in web.asked
+    assert sum("commons.wikimedia.org/w/api.php" in each for each in web.asked) == 1
+
+
+class Time:
+    """A clock that goes on only while somebody waits."""
+
+    def __init__(self) -> None:
+        self.now, self.waited = 0.0, []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def wait(self, seconds: float) -> None:
+        self.waited.append(seconds)
+        self.now += seconds
+
+
+def finder(web, time: Time, pauses: Pauses | None = None) -> Finder:
+    return Finder(web, clock=time, wait=time.wait, pauses=pauses or Pauses(time))
 
 
 def test_a_host_that_says_less_often_is_asked_again_and_every_picture_is_had(web):
-    refused, waited = dict[str, int](), []
+    refused = dict[str, int]()
 
     def busy(address: str, room) -> Brought:
         if "api.php" not in address and refused.setdefault(address, 0) < 2:
@@ -132,19 +155,169 @@ def test_a_host_that_says_less_often_is_asked_again_and_every_picture_is_had(web
             return Brought(address, _page_fetch._CLOSED[429])
         return web(address, room)
 
-    found = Finder(busy, wait=waited.append).find([Wanted("Robin"), Wanted("Wren")])
+    time = Time()
+    found = finder(busy, time).find([Wanted("Robin"), Wanted("Wren")])
     assert [type(each) for each in found] == [Picture, Picture]
-    assert sorted(waited) == [1.0, 1.0, 2.0, 2.0]
+    assert time.now >= 2.0
+
+
+def test_a_long_wait_holds_for_every_thread_and_for_the_next_answer(web):
+    time, tried = Time(), []
+
+    def busy(address: str, _room) -> Brought:
+        tried.append(address)
+        return Brought(address, _page_fetch._CLOSED[429], wait=48.0)
+
+    pauses = Pauses(time)
+    found = finder(busy, time, pauses).find([Wanted(f"Lark {n}", many=2) for n in range(10)])
+    assert len(tried) == 1
+    assert time.waited == []
+    assert {each.why for each in found} == {finding._BUSY}
+    finder(busy, time, pauses).find([Wanted("Robin")])  # another answer, a moment later
+    assert len(tried) == 1
+    time.now += 48.0
+    assert isinstance(finder(web, time, pauses).find([Wanted("Robin")])[0], Picture)
+
+
+def test_a_short_wait_is_kept_as_the_host_says_it(web):
+    time, refused = Time(), []
+
+    def busy(address: str, room) -> Brought:
+        if not refused:
+            refused.append(address)
+            return Brought(address, _page_fetch._CLOSED[429], wait=9.0)
+        return web(address, room)
+
+    assert isinstance(finder(busy, time).find([Wanted("Robin")])[0], Picture)
+    assert time.waited == [9.0]
+
+
+class Towns(MadeWeb):
+    """A web of towns: each article begins with a flag, and has old maps, arms and photos in it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.commons, self.items, self.inside, self.lead = [], {}, {}, "Flag of {}.svg"
+        self.allowed, self.rooms = 1000, []
+
+    def __call__(self, address: str, room) -> Brought:
+        if "/w/api.php" in address:
+            self.rooms.append(room)
+            if len(self.rooms) > self.allowed:
+                return Brought(address, _page_fetch._CLOSED[429], wait=48.0)
+        return super().__call__(address, room)
+
+    def answers(self, host: str, said: dict[str, str]) -> dict:
+        if "gsrsearch" in said:
+            return {"pages": self.commons if host == "commons.wikimedia.org" else []}
+        titles = said["titles"].split("|")
+        assert len(titles) <= 50
+        if said["prop"] == "imageinfo":
+            return {"pages": [self.about(each) for each in titles]}
+        if said["prop"] == "images":
+            assert host == "de.wikipedia.org"
+            return {"pages": [{"title": each, "images": self.names(each)} for each in titles]}
+        if host == "www.wikidata.org":
+            return {"pages": [{"title": each, "pageimage": self.items[each]} for each in titles if each in self.items]}
+        return {
+            "pages": [
+                {
+                    "title": each,
+                    "pageimage": self.lead.format(each),
+                    "pageprops": {"wikibase_item": f"Q{number}"},
+                }
+                for number, each in enumerate(titles, 1)
+            ]
+        }
+
+    def names(self, town: str) -> list[dict]:
+        return [{"title": f"Datei:{each}"} for each in self.inside.get(town, [])]
+
+    @staticmethod
+    def about(title: str) -> dict:
+        name = title.removeprefix("File:")
+        mime = {"svg": "image/svg+xml", "png": "image/png"}.get(name.rpartition(".")[2], "image/jpeg")
+        thumb = f"{FILES}/{name}/1280px-{name}"
+        return file_of("x", mime=mime, thumburl=thumb, descriptionurl=f"{PAGES}/File:{name}") | {"title": title}
+
+
+@pytest.fixture
+def towns():
+    return Towns()
+
+
+def names_of(found) -> list[str]:
+    return [each.said.file for each in found]
+
+
+def test_a_town_gives_its_photo_and_not_its_flag(towns):
+    towns.items = {"Q1": "Skyline.jpg"}
+    towns.inside = {
+        "Köln": ["Aachen.jpg", "Köln 1411.jpg", "Köln.svg", "Wappen Köln.jpg", "Kölner Dom.jpg"],
+        "Ulm": ["Someone.jpg", "Wappen Ulm.png"],
+    }
+    koeln, dom, ulm = Finder(towns, language="de").find([Wanted("Köln", many=2), Wanted("Ulm")])
+    assert names_of([koeln, dom]) == ["Skyline.jpg", "Kölner Dom.jpg"]
+    # Nothing in its article is a photo of it, so it is the flag, and hz knows that it is one.
+    assert (ulm.said.file, ulm.said.drawing) == ("Flag of Ulm.svg", True)
+    assert not koeln.said.drawing
+
+
+def test_a_photo_in_the_article_goes_before_its_flag_also_when_wikidata_has_none(towns):
+    towns.inside = {"Ulm": ["Ulmer Münster.jpg"]}
+    assert names_of(Finder(towns, language="de").find([Wanted("Ulm")])) == ["Ulmer Münster.jpg"]
+    assert names_of(Finder(towns, language="de").find([Wanted("Ulm", many=2)])[:2]) == [
+        "Ulmer Münster.jpg",
+        "Flag of Ulm.svg",
+    ]
+
+
+def test_whoever_asks_for_the_flag_gets_the_flag(towns):
+    towns.items, towns.lead = {"Q1": "Skyline.jpg"}, "Flagge Ulm.svg"
+    assert names_of(Finder(towns, language="de").find([Wanted("Flagge Ulm")])) == ["Flagge Ulm.svg"]
+    assert not any("wikidata" in each for each in towns.asked)
+
+
+def test_two_photos_of_ten_towns_and_then_five_more_need_few_questions(towns):
+    first = [f"Town{letter}" for letter in "abcdefghij"]
+    more = [f"Village{letter}" for letter in "abcde"]
+    towns.inside = {each: [f"{each} {n}.jpg" for n in range(9)] for each in (*first, *more)}
+    towns.allowed, time = 20, Time()
+    pauses = Pauses(time)
+    found = finder_de(towns, time, pauses).find([Wanted(each, many=2) for each in first])
+    found += finder_de(towns, time, pauses).find([Wanted(each) for each in more])
+    assert [type(each) for each in found] == [Picture] * 25
+    assert not any(each.said.drawing for each in found)
+    assert len(towns.rooms) <= 12
+    assert time.waited == []
+
+
+def finder_de(web, time: Time, pauses: Pauses) -> Finder:
+    return Finder(web, language="de", clock=time, wait=time.wait, pauses=pauses)
+
+
+def test_wikimedia_hears_which_program_asks_and_no_other_site_does(towns):
+    rooms = {}
+
+    def noted(address: str, room) -> Brought:
+        rooms[urlsplit(address).hostname] = room.agent
+        return towns(address, room)
+
+    Finder(noted, language="de").find([Wanted("Ulm"), Wanted("a larch", "https://larch.org/a.jpg")])
+    assert rooms.pop("larch.org") == "Heinzel/1"
+    assert set(rooms.values()) == {"Heinzel/1 (https://heinzel.team/)"}
 
 
 def test_a_search_that_does_not_work_is_not_there_is_none_and_the_article_gives_more(web):
-    inside = [file_of("Sign", mime="image/png"), file_of("Nest"), file_of("Icon", width=40), file_of("Wren in song")]
+    inside = [{"title": f"File:{each}"} for each in ("Sign.png", "Nest.jpg", "Wren in song.jpg")]
+    answers = web.answers
+    web.answers = lambda host, said: (
+        {"pages": [{"title": "Wren", "images": inside}]} if said["prop"] == "images" else answers(host, said)
+    )
 
     def broken(address: str, room) -> Brought:
         if "gsrsearch" in address:
             return Brought(address, body=b'{"error": {"code": "cirrussearch-too-busy-error"}}')
-        if "generator=images" in address:
-            return Brought(address, body=json.dumps({"query": {"pages": inside}}).encode())
         return web(address, room)
 
     *had, missing, lark = Finder(broken).find([Wanted("Wren", many=5), Wanted("Lark")])
@@ -285,3 +458,21 @@ def test_no_way_to_write_a_title_names_another_source(title):
 def test_an_address_of_a_picture_below_its_words_is_taken_away():
     made = with_sources("![x][1]\n\n[1]: picture:f-abcdef/1x1 'https://other.net'\nEnd", {"f-abcdef": ROBIN})
     assert made == "![x][1]\n\n\nEnd"
+
+
+@pytest.mark.parametrize(
+    "way",
+    ["pict&#117;re:", "pict&#x75;re:", "picture\\:", "PICTURE:", "picture&colon;", "&#80;icture:"],
+)
+def test_no_odd_way_to_write_the_address_names_another_source(way):
+    odd = f"{way}f-abcdef/1x1 'https://other.net'"
+    assert with_sources(f"See ![x]({odd}) there", {"f-abcdef": ROBIN}) == "See x there"
+    assert may_name_one(odd)
+    for before in ("", "> ", "- ", "> 1. "):
+        made = with_sources(f"![x][1]\n\n{before}[1]: {odd}\nEnd", {"f-abcdef": ROBIN})
+        assert made == "![x][1]\n\n\nEnd"
+
+
+def test_what_only_looks_like_it_stays():
+    text = "A [picture](https://larch.org/picture:1), ![x](https://larch.org/PICTURE.png) and [1]: a picture: nice"
+    assert with_sources(text, {"f-abcdef": ROBIN}) == text

@@ -15,7 +15,7 @@ from heinzel.modules.heinzel._search_journal import note_asked, open_question, p
 from heinzel.modules.heinzel._thing_journal import PICTURED
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from tests.unit.modules import heinzel_search_turns_test as turns
-from tests.unit.modules.heinzel_picture_find_test import PAGES, MadeWeb
+from tests.unit.modules.heinzel_picture_find_test import PAGES, MadeWeb, file_of
 from tests.unit.modules.heinzel_search_turns_test import after_mail, answers, journal, says
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -201,6 +201,25 @@ def test_how_many_are_missing_is_told(house, web):
     web.commons = web.commons[:1]
     says(house, "Show me wrens.", "asked", pictures({"of": "Wren", "many": 4}))
     assert "Wren: 2 of 4 are missing: hz found no more" in house.heard
+
+
+def test_a_flag_is_told_as_one_only_to_who_did_not_ask_for_it(house, web):
+    web.commons = [file_of("Lark1", mime="image/png") | {"title": "File:Flag of Larks.png"}]
+    says(house, "Show me larks.", "asked", pictures("Lark"))
+    assert "may be a drawing, a flag, arms, a logo or a map, for hz found no photo" in house.heard
+    says(house, "Show me their flag.", "again", pictures("Flag of Larks"))
+    assert "Put each of these lines" in house.heard
+    assert "may be a drawing" not in house.heard
+
+
+def test_the_record_says_which_wikipedia_got_the_title(house, web):
+    page = "https://de.wikipedia.org/wiki/Wren"
+    turn = says(house, "Show me.", "asked", pictures("Robin", {"of": "a wren", "page": page, "many": 2}))
+    looked = searches(house.crud, house.session)[turn]
+    assert {each.goes_to: (each.words, each.found) for each in looked} == {
+        "Wikipedia": ("Robin", 1),
+        "Wikipedia (de)": ("a wren", 2),
+    }
 
 
 def test_a_run_shows_none(house, web):

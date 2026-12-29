@@ -21,7 +21,7 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _web_count, _web_fetch, _web_save
-from heinzel.modules.heinzel._page_fetch import Net, Room
+from heinzel.modules.heinzel._page_fetch import Net, Room, bring
 from heinzel.modules.heinzel._page_text import whole_of, words_of
 from heinzel.modules.heinzel._search_models import Searched
 from heinzel.modules.heinzel._web_document import PART, _in_parts
@@ -174,6 +174,17 @@ def test_a_page_comes_with_its_title_its_day_its_words_and_whole_links(site, tur
     assert turn.marks == ["web"]
     [page] = turn.notes.pages
     assert (page.address, page.why, page.saved) == (f"{SITE}/prices", "", "")
+
+
+@pytest.mark.parametrize(
+    ("status", "said", "wait"), [(429, "48", 48.0), (429, "", 0.0), (503, "7", 7.0), (404, "48", 0.0)]
+)
+def test_what_a_site_says_of_when_to_come_again_is_told(site, status, said, wait):
+    site.pages["/busy"] = (status, {"Retry-After": said} if said else {}, b"")
+    brought = bring(f"{SITE}/busy", Room(agent="Other/2"), lambda address: address, net=site.net)
+    assert brought.why
+    assert brought.wait == wait
+    assert site.asked[0][2]["User-Agent"] == "Other/2"
 
 
 def test_nothing_about_the_person_or_this_computer_goes_along(site, turn):
