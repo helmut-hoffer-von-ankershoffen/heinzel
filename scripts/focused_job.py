@@ -43,10 +43,10 @@ JOURNEY = "journey"  # the browser-journey kind's one selector: the whole journe
 JOURNEY_TALLY = "HZ_JOURNEY_TALLY"  # where the journey runner writes its in-frame tally (ci.yml sets it the same)
 JOURNEY_OS = "ubuntu-24.04"  # the runner of ci.yml's Browser journey (Xvfb) job; the recipe refuses any other host
 LANES = ("cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6")
-MAX_IDS = 4096
+MAX_IDS = 8192
 """The limit on ids in a non-Python lane: above any number of test files, so it never binds (owner rule, 2026-11-14:
 focused tests for PRs of any size). The key stays until the steuermaschine stops reading it, then goes."""
-PYTHON_CI_MAX_IDS = 4096
+PYTHON_CI_MAX_IDS = 8192
 """The canonical Python lane's limit: above any number of test files, so it never binds (owner rule, 2026-11-14: focused
 tests for PRs of any size). A head's selection may name every test it needs; the key stays until the steuermaschine
 stops reading it, then goes."""

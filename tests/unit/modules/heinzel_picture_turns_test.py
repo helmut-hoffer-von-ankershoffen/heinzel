@@ -29,7 +29,7 @@ def web(monkeypatch):
     made = MadeWeb()
     count = iter(range(1000))
 
-    def picture(raw: bytes, _kind: str, _edge: int) -> fence.Picture:
+    def picture(raw: bytes, _kind: str, _longest: int) -> fence.Picture:
         return fence.Picture(b"\xff\xd8" + raw[:4] + str(next(count)).encode(), 400, 300, 1)
 
     monkeypatch.setattr(_page_fetch, "bring", lambda address, room, _plain, **_: made(address, room))

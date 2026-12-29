@@ -136,6 +136,7 @@
 "integration/heinzel_job_app_answer_test.py" = 1.0
 "integration/heinzel_job_places_web_test.py" = 1.2
 "integration/heinzel_job_web_test.py" = 2.9
+"integration/heinzel_news_told_test.py" = 6.1
 "integration/heinzel_rules_shown_test.py" = 7.4
 "integration/heinzel_test.py" = 20.4
 "integration/hints_test.py" = 7.2
@@ -422,6 +423,7 @@
 "integration/heinzel_job_app_answer_test.py" = 1.1
 "integration/heinzel_job_places_web_test.py" = 2.0
 "integration/heinzel_job_web_test.py" = 2.3
+"integration/heinzel_news_told_test.py" = 6.1
 "integration/heinzel_rules_shown_test.py" = 7.4
 "integration/heinzel_test.py" = 7.1
 "integration/hints_test.py" = 3.6

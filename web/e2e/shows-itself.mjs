@@ -230,7 +230,7 @@ async function everywhere(hz, step, windows) {
   return Date.now() - began;
 }
 
-const at_ = (place) => `${root}/e2e/crew.html?at=${encodeURIComponent(place)}`;
+const show = (page, place) => page.goto(`${root}/e2e/crew.html?at=${encodeURIComponent(place)}`);
 const PAGE = `/heinzel/${helmi}?chat=${helmi}`;
 const press = async (page, name, from = page) => from.getByRole("button", { name, exact: true }).first().click();
 
@@ -253,14 +253,14 @@ async function desk() {
   const own = { page: mine, many: 5, words: ["{name}"] };
   /** The other window is at `place` before anything changes. */
   const beside = async (place, many, words = [], opens = async () => {}) => {
-    await other.goto(at_(place));
+    await show(other, place);
     await opens();
     const window = { page: other, many, words };
     await everywhere(hz, `before-${place.split("?")[0].split("/").at(-1)}`, [window]);
     return window;
   };
   hz.asks({ ...hz.now.look, hat: "blue" }, "a blue hat");
-  await mine.goto(at_(PAGE));
+  await show(mine, PAGE);
   await mine.getByRole("button", { name: "Change Helmi", exact: true }).waitFor();
   await everywhere(hz, "begins", [{ ...own, many: 4 }]);
   await picture("0-card");
@@ -342,7 +342,7 @@ async function phone() {
   page.setDefaultTimeout(scaled(20_000));
   await hz.serve(page);
   hz.asks({ ...hz.now.look, hat: "blue" }, "a blue hat");
-  await page.goto(at_(`/?chat=${helmi}`));
+  await show(page, `/?chat=${helmi}`);
   await press(page, "Change Helmi");
   await page.getByText("Saved: a blue hat.").first().waitFor();
   took["on a phone"] = await everywhere(hz, "phone-chat", [{ page, many: 3, words: ["a blue hat"] }]);
