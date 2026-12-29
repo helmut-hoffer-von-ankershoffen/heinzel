@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_places",
     "heinzel.modules.heinzel._outside_room",
     "heinzel.modules.heinzel._outside_runs",
+    "heinzel.modules.heinzel._outside_shut",
     "heinzel.modules.heinzel._outside_turn",
     "heinzel.modules.heinzel._own_reach",
     "heinzel.modules.heinzel._rule_sides",
@@ -49,6 +50,7 @@ from heinzel.modules.heinzel._outside_journal import LONG_AGO, Known, OutsideJou
 from heinzel.modules.heinzel._outside_places import LOST, NOT_DONE, not_heard, not_made, placed, pressed_at
 from heinzel.modules.heinzel._outside_room import on_no_card, stop
 from heinzel.modules.heinzel._outside_runs import OutsideTasks, open_cards, pressed, pressed_words, role_outside
+from heinzel.modules.heinzel._outside_shut import shut_out
 from heinzel.modules.heinzel._outside_turn import NOT_SUGGESTED, SUGGESTED, question_of, step_words
 from heinzel.modules.heinzel._own_reach import service_runs
 from heinzel.modules.heinzel._rule_sides import LEFT_OUT, for_others, title_for_others
@@ -328,9 +330,8 @@ class OutsideDesk:
         same = [
             each for each in self._journal.all().values() if each.heinzel == known.heinzel and each.key != known.key
         ]
-        before = sum(
-            each.running is not None or (each.waits and (each.changed or each.given.ts) < since) for each in same
-        )
+        earlier = [each for each in same if each.waits and (each.changed or each.given.ts) < since]
+        before = sum(each.running is not None for each in same) + len(earlier) - len(shut_out(earlier))
         if before:
             return f"It begins after {before} other task{'s' if before > 1 else ''}"
         if self._tasks.is_busy(known.heinzel):
