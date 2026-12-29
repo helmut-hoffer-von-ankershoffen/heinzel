@@ -18,8 +18,18 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.mark.timeout(120)  # A cold Swift compiler.
 def test_the_app_asks_macos_seldom_and_never_after_a_no(tmp_path: Path) -> None:
-    binary = tmp_path / "where-i-am"
-    sources = ["apple/App/WhereIAm.swift", "apple/tests/WhereIAmTests.swift"]
+    _run(tmp_path, ["apple/App/WhereIAm.swift", "apple/tests/WhereIAmTests.swift"])
+
+
+@pytest.mark.timeout(120)  # A cold Swift compiler.
+def test_a_crossing_is_told_once_and_the_exact_middle_never(tmp_path: Path) -> None:
+    """The places the person named (ADR 0264), with a made-up hz and a made-up system."""
+    own = ["apple/App/NamedPlaces.swift", "apple/tests/NamedPlacesTests.swift"]
+    _run(tmp_path, ["apple/App/WhereIAm.swift", *own])
+
+
+def _run(tmp_path: Path, sources: list[str]) -> None:
+    binary = tmp_path / "test"
     subprocess.run(
         ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", *sources, "-o", str(binary)],
         cwd=ROOT,

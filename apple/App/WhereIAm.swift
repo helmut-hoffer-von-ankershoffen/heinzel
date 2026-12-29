@@ -11,12 +11,16 @@ import UIKit
 /// What the system allows this app.
 enum PlacePermission { case notAsked, given, denied }
 
+/// The same, as a workspace needs it to say what its person has to press (`NamedPlaces`). On a Mac a yes is `always`:
+/// its app runs on behind the others.
+enum PlaceMay: String { case always, open, no, notPrecise = "not-precise", notAsked = "not-asked" }
+
 /// A place as the system measured it.
 struct PlaceFix: Equatable, Sendable {
     let latitude: Double, longitude: Double, accuracy: Double
     let at: Date
 
-    /// Two decimals, about a kilometre: nothing closer leaves this file.
+    /// Two decimals, about a kilometre: nothing closer leaves this device.
     var rounded: Self {
         Self(latitude: (latitude * 100).rounded() / 100, longitude: (longitude * 100).rounded() / 100,
              accuracy: max(accuracy, 1_000), at: at)
@@ -36,12 +40,15 @@ struct PlaceFix: Equatable, Sendable {
 /// Where a place comes from: the system in the app, a made-up one in the tests.
 @MainActor protocol PlaceSource: AnyObject {
     var permission: PlacePermission { get }
+    var may: PlaceMay { get }
     /// The person answered the system, or changed it in its settings.
     var onPermission: () -> Void { get set }
     /// The device moved, as the system notices without measuring for it.
     var onMove: (PlaceFix) -> Void { get set }
     /// The system's own question; it shows once, and never after a no.
     func ask()
+    /// The system's second question, on iPhone and iPad: also while the app is closed.
+    func askAlways()
     func fix() async throws -> PlaceFix
     func watch(_ on: Bool)
 }
@@ -70,7 +77,7 @@ enum PlaceConsent: String { case mine, guest, never }
         #endif
     }()
     static func whose(_ name: String) -> String { "Is \(name) your own workspace?" }
-    static let whoseMore = "It would then know the town you are in, for the weather and the time. Whoever uses that workspace can see your town."
+    static let whoseMore = "It would then know the town you are in, for the weather and the time. Whoever uses that workspace can see your town. If it is yours, it also learns when you come to a place you named there, or leave it."
     static let choices: [(title: String, consent: PlaceConsent)] = [
         ("Yes, it is mine", .mine), ("No, but it may know my town", .guest), ("Don't tell it", .never),
     ]
@@ -85,9 +92,13 @@ enum PlaceConsent: String { case mine, guest, never }
     var onNew: () -> Void = {}
     /// The page of this Mac's own hz changed a switch, or the person pressed there.
     var onSwitch: () -> Void = {}
+    /// The system measured a place or allows another thing now, for the places the person named (`NamedPlaces`).
+    var onFix: (PlaceFix) -> Void = { _ in }
+    var onChange: () -> Void = {}
     var clock: () -> Date = { .now }
 
-    private var last: PlaceFix?
+    /// As exact as it was measured; what a workspace hears is rounded.
+    private(set) var last: PlaceFix?
     private var waiting: [CheckedContinuation<Void, Never>] = []
     /// Another workspace than this Mac's own hears of moves, whatever is switched off here.
     private var toldElsewhere = false
@@ -96,7 +107,9 @@ enum PlaceConsent: String { case mine, guest, never }
         (self.source, self.kept) = (source, kept)
         source.onPermission = { [weak self] in self?.permissionChanged() }
         source.onMove = { [weak self] fix in
-            guard let self, let last, last.metres(to: fix) >= Self.clearMove else { return }
+            guard let self else { return }
+            onFix(fix)
+            guard let last, last.metres(to: fix) >= Self.clearMove else { return }
             again()
         }
     }
@@ -128,12 +141,31 @@ enum PlaceConsent: String { case mine, guest, never }
             return ["word": "denied"]
         case .given:
             source.watch(true)
-            if last.map({ clock().timeIntervalSince($0.at) >= Self.fresh }) ?? true {
-                guard let fix = try? await source.fix().rounded else { return ["word": "unknown"] }
-                last = fix
-            }
-            return last.map { ["word": "given", "place": $0.said] }
+            guard let fix = await measured(within: Self.fresh) else { return ["word": "unknown"] }
+            return ["word": "given", "place": fix.rounded.said]
         }
+    }
+
+    /// Where this device is, not older than so many seconds and as exact as the system says; it stays on this device.
+    func measured(within age: TimeInterval) async -> PlaceFix? {
+        guard mayMeasure, source.permission == .given else { return nil }
+        if let last, clock().timeIntervalSince(last.at) < age { return last }
+        guard let fix = try? await source.fix() else { return nil }
+        last = fix
+        return fix
+    }
+
+    var may: PlaceMay { mayMeasure ? source.may : .notAsked }
+
+    /// Whether the person said that this workspace is their own.
+    func isMine(_ workspace: String) -> Bool { kept.string(forKey: Self.key(workspace)) == PlaceConsent.mine.rawValue }
+
+    /// The system's question whether it may tell also while the app is closed. It shows once; false when it did before.
+    func askAlways() -> Bool {
+        guard may == .open, inFront(), !kept.bool(forKey: Self.askedAlways) else { return false }
+        kept.set(true, forKey: Self.askedAlways)
+        source.askAlways()
+        return true
     }
 
     /// Whether anybody may ask the system at all: the person said yes to some workspace.
@@ -149,7 +181,9 @@ enum PlaceConsent: String { case mine, guest, never }
     /// The device woke, the network is another one, or it moved: the last place may be wrong now.
     func again() {
         last = nil
-        if hasSomeYes { onNew() }
+        guard hasSomeYes else { return }
+        onNew()
+        onChange()
     }
 
     private func consent(ask: Bool, workspace: String, name: String, isOwn: Bool) async -> PlaceConsent? {
@@ -182,6 +216,7 @@ enum PlaceConsent: String { case mine, guest, never }
     }
 
     private static let someYes = "place.yes"
+    private static let askedAlways = "place.always"
     private static func key(_ workspace: String) -> String { "place.consent.\(workspace)" }
 
     /// This device's name at one workspace: random, and another at each, so two of them can't compare it.
@@ -202,7 +237,7 @@ enum PlaceConsent: String { case mine, guest, never }
     }
 
     /// As the page names it (`web/src/api/screen.ts`).
-    private static var screen: String {
+    static var screen: String {
         #if os(macOS)
         "mac-app"
         #else
@@ -211,7 +246,7 @@ enum PlaceConsent: String { case mine, guest, never }
     }
 }
 
-/// The system's own answer, no closer than it must be.
+/// The system's own answer, to a hundred metres: the middle of a place the person names must be no farther off.
 @MainActor final class SystemPlaceSource: NSObject, PlaceSource, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var waiting: [CheckedContinuation<PlaceFix, any Error>] = []
@@ -221,7 +256,7 @@ enum PlaceConsent: String { case mine, guest, never }
 
     override init() {
         super.init()
-        manager.desiredAccuracy = kCLLocationAccuracyReduced
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.delegate = self
     }
 
@@ -233,7 +268,23 @@ enum PlaceConsent: String { case mine, guest, never }
         }
     }
 
+    var may: PlaceMay {
+        switch manager.authorizationStatus {
+        case .notDetermined: return .notAsked
+        case .denied, .restricted: return .no
+        case let status:
+            guard manager.accuracyAuthorization == .fullAccuracy else { return .notPrecise }
+            return status == .authorizedAlways ? .always : .open
+        }
+    }
+
     func ask() { manager.requestWhenInUseAuthorization() }
+
+    func askAlways() {
+        #if os(iOS)
+        manager.requestAlwaysAuthorization()
+        #endif
+    }
 
     func fix() async throws -> PlaceFix {
         try await withCheckedThrowingContinuation { continuation in

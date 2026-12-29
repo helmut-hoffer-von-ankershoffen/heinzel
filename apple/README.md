@@ -44,6 +44,13 @@ Add **Workspace**, **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, 
 
 Draw every sample card without a simulator (one sheet each, light, dark, tinted and Lock Screen): build `apple/tests/HeinzelCardDrawing.swift` with the model and view files as `tests/integration/apple_heinzel_card_test.py` does, then run `cards sheet apple/tests/fixtures/heinzel-cards OUT`.
 
+**Places you name** ([ADR 0264](../docs/adr/0264-a-task-runs-on-a-schedule-or-on-a-trigger-that-hz-checks-without-ai.md)): a Heinzel can wake when you come home, leave work or cross any other distance around a place you named. The app keeps the exact middle of each place on this device alone and tells hz only on which side of a line you are, when you crossed it, and where you are to about a kilometre.
+
+- hz names places and lines by ids. An iPhone or iPad has the system watch the 20 nearest lines of all its workspaces (`PlaceWatch.swift`); a Mac measures about every five minutes, on battery about every fifteen, and takes a crossing only from two looks that agree.
+- After you named the first place the app asks once for **Always**. Without it, crossings are noticed only while the app is open, and one found on opening is marked as late.
+- Crossings wait on the device, up to 200, until hz has them. A place you forget goes with its lines at once and with its middle after a day, for Undo; signing out of a workspace removes all of it.
+- To try it in a simulator without hz: run `python3 apple/tests/places_stand_in.py 8931`, launch a Debug build with `-HeinzelDemoPlaces http://127.0.0.1:8931`, set the simulator to Lisbon (`xcrun simctl location DEVICE set 38.72231,-9.13934`), then `curl -X POST http://127.0.0.1:8931/here/lisbon`. Move it to Porto and read `http://127.0.0.1:8931/`. A simulator shows neither the battery it costs nor how late a real phone notices a line.
+
 **Live Activities** (iPhone and iPad, [ADR 0182](../docs/adr/0182-live-activities-show-the-next-meeting-and-a-heinzel-at-work-sealed.md)) are dark behind the feature `live_activities`: the views exist, and no release build starts one. To see them from a Debug build, launch it with `-HeinzelDemoActivity meeting` or `work`; add `-HeinzelDemoPhase now`, `generic`, `done`, `waiting` or `end` for another state, and `-HeinzelDemoStartIn 60` to schedule the start on iOS 26 or newer.
 
 On Mac, the Heinzel in the menu bar has a large window and a short menu.
