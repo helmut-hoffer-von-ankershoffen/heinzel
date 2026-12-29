@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { takeIn } from "@/api/overlay";
-import { heinzelChanged, readAnew } from "@/heinzel/changed";
+import { heinzelChanged } from "@/heinzel/changed";
 import type { Example } from "@/heinzel/examples";
 import { takeSnapshot } from "@/heinzel/news";
 import { comesSoon, useOwnSchedule } from "@/heinzel/own/queries";
@@ -76,7 +76,7 @@ async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs
 /** hz took it not: what was on the screen is old, whatever news have come, so this is there anew before the next press. */
 async function settleRefused(client: QueryClient, sessionId: string) {
   void heinzelChanged(client, [sessionId]);
-  await readAnew(client, keys.heinzel.jobs(sessionId));
+  await client.refetchQueries({ queryKey: keys.heinzel.jobs(sessionId), exact: true });
 }
 
 /** One press on a question: it names the exact text that was on the screen. A yes to a new Heinzel says which it is. */

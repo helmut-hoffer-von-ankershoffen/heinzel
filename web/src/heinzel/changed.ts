@@ -72,10 +72,6 @@ export async function heinzelChanged(
   await readEverything(client, ids, known);
 }
 
-/** Read this now, though no news say that it is old: hz has just refused what the person saw in it. */
-export const readAnew = (client: QueryClient, queryKey: QueryKey): Promise<void> =>
-  client.refetchQueries({ queryKey, exact: true });
-
 /** An answer of its chat has ended with this entry of its record, and may have changed this Heinzel and any other. */
 export async function heinzelAnswered(client: QueryClient, id: string, seq: number): Promise<void> {
   tellOtherWindows();

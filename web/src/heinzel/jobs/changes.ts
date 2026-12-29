@@ -5,7 +5,7 @@ import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { takeIn, takeInAll } from "@/api/overlay";
 import type { components } from "@/api/schema";
-import { heinzelChanged, readAnew } from "@/heinzel/changed";
+import { heinzelChanged } from "@/heinzel/changed";
 import { tookNews } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import type { CardDone, Full, HeinzelJobs } from "./types";
@@ -76,7 +76,7 @@ const pressedNow = ({ turn_id, session_id, done }: HeinzelChanges["offered"][num
 /** hz refused an Undo, so the list on the screen is old, whatever news have come: it is there anew before the next one. */
 async function lookAgain(client: QueryClient, sessionId: string) {
   void heinzelChanged(client, [sessionId]);
-  await readAnew(client, keys.heinzel.changes(sessionId));
+  await client.refetchQueries({ queryKey: keys.heinzel.changes(sessionId), exact: true });
 }
 
 /** Press the button hz put under an answer (ADR 0220): it names what it says, so an old one does nothing. */

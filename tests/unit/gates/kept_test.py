@@ -323,6 +323,7 @@ WHOLE_PROCESS = {
     "modules/heinzel/_native_tree.py:icons": "reads a list that ships with hz; a failed read raises and is not kept",
     "modules/heinzel/_senses.py:_model": "what this Mac is; a failed read raises and is not kept",
     "modules/heinzel/_page_fetch.py:_read_roots": "a list that comes with macOS; a failed read raises and is not kept",
+    "modules/heinzel/_look_language.py:_known": "words made of hz's own lists; asks nobody",
     "modules/heinzel/_look_words.py:looks": "words made of hz's own lists; asks nobody",
     "modules/heinzel/_look_words.py:known_words": "words made of hz's own lists; asks nobody",
     "modules/ai/access/_discovery.py:_opener": "builds what sends a request; asks nobody",
