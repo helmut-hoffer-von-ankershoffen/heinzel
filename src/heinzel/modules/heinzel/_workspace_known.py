@@ -15,7 +15,7 @@ __lazy_modules__ = [
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import JsonValue
 
@@ -240,7 +240,11 @@ def _cut_out(line: str, begins: str) -> str:
     if not isinstance(sensed, dict):
         return line
     return (
-        before + found + json.dumps({name: value for name, value in sensed.items() if name != KEY}, ensure_ascii=False)
+        before
+        + found
+        + json.dumps(
+            {name: value for name, value in cast("dict[str, Any]", sensed).items() if name != KEY}, ensure_ascii=False
+        )
     )
 
 

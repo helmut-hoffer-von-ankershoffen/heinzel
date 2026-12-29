@@ -15,7 +15,7 @@ import re
 from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from datetime import datetime
-from typing import Annotated, Any, Final, Literal, get_args
+from typing import Annotated, Any, Final, Literal, cast, get_args
 
 from packaging.version import InvalidVersion, Version
 from pydantic import AfterValidator, ConfigDict, Field, JsonValue, ValidationError
@@ -262,7 +262,7 @@ def differ(now: Sequence[str], before: object) -> bool:
     def calm(lines: Sequence[object]) -> list[str]:
         return [re.sub(", (busy|fine)(?=,|$)", "", str(each)) for each in lines]
 
-    return not isinstance(before, list) or calm(now) != calm(before)
+    return not isinstance(before, list) or calm(now) != calm(cast("list[object]", before))
 
 
 __all__ = [
