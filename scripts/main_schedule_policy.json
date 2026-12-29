@@ -76,6 +76,8 @@
     "End-to-end web-5 (ubuntu-24.04)": "e2e",
     "End-to-end web-6 (ubuntu-24.04)": "e2e",
     "End-to-end web-7 (ubuntu-24.04)": "e2e",
+    "End-to-end web-8 (ubuntu-24.04)": "e2e",
+    "End-to-end web-9 (ubuntu-24.04)": "e2e",
     "Focused tests (${{ matrix.lane }})": "focused-tests",
     "Lint, contracts and types": "lint",
     "Main batch admission": "admission",
@@ -330,6 +332,28 @@
       "Install browser runtimes and host dependencies",
       "Run make test-e2e SUITE=web-7"
     ],
+    "End-to-end web-8 (ubuntu-24.04)": [
+      "Reuse the browsers this lockfile's Playwright installs",
+      "Use Ubuntu's primary archive for browser dependencies",
+      "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Keep the Ubuntu packages of the browser dependencies for the cache",
+      "Reuse the Ubuntu packages of the browser dependencies",
+      "Check the restored Ubuntu packages against the signed index on use",
+      "Fetch the pinned pnpm for the browser installer",
+      "Install browser runtimes and host dependencies",
+      "Run make test-e2e SUITE=web-8"
+    ],
+    "End-to-end web-9 (ubuntu-24.04)": [
+      "Reuse the browsers this lockfile's Playwright installs",
+      "Use Ubuntu's primary archive for browser dependencies",
+      "Select the verified alternate mirror for Ubuntu browser dependencies",
+      "Keep the Ubuntu packages of the browser dependencies for the cache",
+      "Reuse the Ubuntu packages of the browser dependencies",
+      "Check the restored Ubuntu packages against the signed index on use",
+      "Fetch the pinned pnpm for the browser installer",
+      "Install browser runtimes and host dependencies",
+      "Run make test-e2e SUITE=web-9"
+    ],
     "Lint, contracts and types": [
       "Require the confidential terms",
       "Run make lint",
@@ -453,12 +477,13 @@
       "Run make test-e2e SUITE=supervised",
       "Run make test-e2e SUITE=web-2",
       "Run make test-e2e SUITE=web-4",
-      "Run make test-e2e SUITE=web-7"
+      "Run make test-e2e SUITE=web-7",
+      "Run make test-e2e SUITE=web-9"
     ],
     "macOS tests": [
       "Install what the tests need, and no more",
       "Prepare the Debug Mac app outside the timed integration sessions",
-      "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)",
+      "Integration tests, sessions 1, 3 and 5 (4 workers, stop at the first failure)",
       "Build Heinzel Notifier for the real-launch tests",
       "Tests that only exercise macOS behaviour (marker macos_specific)"
     ],
@@ -481,7 +506,8 @@
       "Run make test-e2e SUITE=web-1",
       "Run make test-e2e SUITE=web-3",
       "Run make test-e2e SUITE=web-5",
-      "Run make test-e2e SUITE=web-6"
+      "Run make test-e2e SUITE=web-6",
+      "Run make test-e2e SUITE=web-8"
     ],
     "make setup (ubuntu-24.04)": [
       "Run make setup",
@@ -516,5 +542,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "5f97ea8334924ef0b905b5b83d31915d325430e1d6132a63bcef1bad180abfca"
+  "workflow_sha256": "3935bd32adba5e06e2a9f759b9ae2c62f1dcd63edf1c20ad401a055c3ce149b4"
 }

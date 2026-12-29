@@ -17,10 +17,14 @@ slack = 60
 [job."macOS tests"]
 workflow_job = "macos-tests"
 before = 222
-# unit and integration p95 from the four former cells, macOS-only from 150 runs (13 hit the old 420 s budget).
+# macOS-only: p95 from 150 runs (13 hit the old 420 s budget).
+# Integration: five sessions instead of four since 29 December 2026. The third of the four was cut off after 420 s with
+# 1,415 of its 1,577 tests run, all green (job 162584777550), so it needed 470 to 490 s. The slowest time seen of each of
+# the four (299, 300, 490, 309 s), shared out over the five by the cost of each file, makes 241 to 296 s. An estimate.
 sessions = [
-    { name = "integration-1", target = "test-parallel", levels = "integration", p95 = 324 },
-    { name = "integration-3", target = "test-parallel", levels = "integration", p95 = 320 },
+    { name = "integration-1", target = "test-parallel", levels = "integration", p95 = 300 },
+    { name = "integration-3", target = "test-parallel", levels = "integration", p95 = 300 },
+    { name = "integration-5", target = "test-parallel", levels = "integration", p95 = 300 },
     { name = "macos", target = "test-macos-specific", p95 = 436 },
 ]
 
@@ -35,8 +39,8 @@ workflow_job = "macos-units"
 before = 222
 sessions = [
     { name = "unit-1", target = "test-parallel", levels = "unit-1", p95 = 520 },
-    { name = "integration-2", target = "test-parallel", levels = "integration", p95 = 302 },
-    { name = "integration-4", target = "test-parallel", levels = "integration", p95 = 237 },
+    { name = "integration-2", target = "test-parallel", levels = "integration", p95 = 300 },
+    { name = "integration-4", target = "test-parallel", levels = "integration", p95 = 300 },
 ]
 
 [job."macOS unit tests"]
@@ -49,7 +53,8 @@ sessions = [
 ]
 
 # The browser files are in six lanes instead of four since 27 December 2026: web-1 to web-4 keep the p95 of before and
-# now run less than that, web-5 and web-6 have the estimate of ci_e2e_lanes_test.py.
+# now run less than that, web-5 and web-6 have the estimate of ci_e2e_lanes_test.py. Eight lanes, and web-7, since
+# 29 December, for the time they take on Linux: web-8 and web-9 have that estimate, the others keep their p95.
 # The e2e sessions keep the p95 of their former one-suite jobs; `before` is the slowest of them.
 [job."macOS web end-to-end"]
 workflow_job = "macos-web"
@@ -59,6 +64,7 @@ sessions = [
     { name = "web-3", target = "test-e2e", p95 = 597 },
     { name = "web-5", target = "test-e2e", p95 = 446 },
     { name = "web-6", target = "test-e2e", p95 = 389 },
+    { name = "web-8", target = "test-e2e", p95 = 398 },
 ]
 
 # Split from the two jobs around it so the three end-to-end jobs end together; `before` is the web job's.
@@ -72,6 +78,7 @@ sessions = [
     { name = "web-2", target = "test-e2e", p95 = 576 },
     { name = "web-4", target = "test-e2e", p95 = 576 },
     { name = "web-7", target = "test-e2e", p95 = 60, shared = true },
+    { name = "web-9", target = "test-e2e", p95 = 239, shared = true },
 ]
 
 [job."macOS apps and CLI end-to-end"]

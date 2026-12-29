@@ -1,9 +1,9 @@
 """The integration level's CI lanes: which pytest session runs which file, cut by each file's measured cost.
 
 CI runs the integration level in sessions, each under its own 420 s cap: on Linux INTEGRATION_LANES (integration-1 to
-integration-6), one job each, side by side; on the Mac MAC_INTEGRATION_LANES, two in each of two jobs (1 and 3 beside
-the macOS-only tests, 2 and 4 after a quarter of the unit tests). The Coverage tests job runs it as two parts, lanes
-1+2 and lanes 3+4 of a cut into those four.
+integration-6), one job each, side by side; on the Mac MAC_INTEGRATION_LANES in two jobs (1, 3 and 5
+beside the macOS-only tests, 2 and 4 after a quarter of the unit tests). The Coverage tests job runs it as two parts,
+lanes 1+2 and lanes 3+4 of a cut into COVERAGE_LANES.
 tests/integration/lane_costs.toml holds every file's measured worker-seconds per platform (scripts/lane_costs.py writes
 it from JUnit reports), and the files go heaviest first to the cheapest lane (longest processing time first), so every
 lane costs about the same no matter which unrelated file a pull request adds. Standard library only:
@@ -26,7 +26,8 @@ COSTS = ROOT / "tests" / "integration" / "lane_costs.toml"
 UNIT_COSTS = ROOT / "tests" / "unit" / "lane_costs.toml"
 PLATFORMS = ("linux", "macos")
 INTEGRATION_LANES = 6
-MAC_INTEGRATION_LANES = 4
+MAC_INTEGRATION_LANES = 5
+COVERAGE_LANES = 4
 UNIT_LANES = 6
 MAC_UNIT_LANES = 4
 
@@ -84,14 +85,14 @@ def lanes(files: list[str], costs: dict[str, float], count: int = INTEGRATION_LA
 
 
 def sessions(files: list[str], costs: dict[str, float], shards: int) -> dict[str, int]:
-    """1 to SHARDS per file: Linux's lanes, or the Mac's in SHARDS contiguous groups (2: lanes 1+2 and 3+4)."""
-    if shards == INTEGRATION_LANES:
-        return lanes(files, costs)
-    if shards < 1 or MAC_INTEGRATION_LANES % shards:
-        message = f"{shards} sessions do not divide the {MAC_INTEGRATION_LANES} integration lanes"
+    """1 to SHARDS per file: Linux's or the Mac's lanes, or coverage's in SHARDS groups (2: lanes 1+2 and 3+4)."""
+    if shards in {INTEGRATION_LANES, MAC_INTEGRATION_LANES}:
+        return lanes(files, costs, shards)
+    if shards < 1 or COVERAGE_LANES % shards:
+        message = f"{shards} sessions do not divide the {COVERAGE_LANES} integration lanes of the coverage run"
         raise ValueError(message)
-    group = MAC_INTEGRATION_LANES // shards
-    return {name: (lane - 1) // group + 1 for name, lane in lanes(files, costs, MAC_INTEGRATION_LANES).items()}
+    group = COVERAGE_LANES // shards
+    return {name: (lane - 1) // group + 1 for name, lane in lanes(files, costs, COVERAGE_LANES).items()}
 
 
 def loads(placed: dict[str, int], costs: dict[str, float]) -> dict[int, float]:
