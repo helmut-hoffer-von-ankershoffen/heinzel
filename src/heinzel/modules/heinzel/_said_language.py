@@ -554,8 +554,13 @@ def _most(found: dict[str, int]) -> str:
     return first if found[first] > found[second] else ""
 
 
+def _wished_in(text: str) -> str:
+    """The language of what a person wrote to a Heinzel, also of a wish of two words."""
+    return named(text) or _guessed(text)
+
+
 def _guessed(text: str) -> str:
-    """The language of a wish of two words, by words that may also be a name, or stand in both languages."""
+    """The same by words that may also be a name, or stand in both languages."""
     text = text.lower()
     return _most({name: len(words.findall(text)) for name, words in _WISHED.items()}) or language_of_look(text)
 
@@ -587,8 +592,7 @@ def called(crud: "SessionCrud", session: str, message: str = "", *, by_name: boo
     It never stops a change. `by_name`: the chat may hear the name.
     """
     # Once the answer is there, it counts before a guess: "Rosa" may be a name, and "Rasieren!" is in no list.
-    answered: str = getattr(message, "answered_in", "")
-    name, language = NAMELESS, named(message) or answered or _guessed(message)
+    name, language = NAMELESS, named(message) or getattr(message, "answered_in", "") or _guessed(message)
     with contextlib.suppress(HeinzelError, OSError, ValidationError):
         name = profile_of(crud, session).name if by_name else NAMELESS
         # A Heinzel its person made in another chat is described in their language, before they said a word here.
@@ -596,7 +600,7 @@ def called(crud: "SessionCrud", session: str, message: str = "", *, by_name: boo
         wrote = list(islice(_wrote(crud, session), _BACK))
         sure = [named(text) for text in (*wrote, now.role, *(each.job.task for each in now.jobs))]
         # A guess comes last: a mere "Hello" says less than a job that is written in German.
-        told: list[str] = [*sure, *(_guessed(text) for text in (*wrote, now.role))]
+        told = [*sure, *(_wished_in(text) for text in (*wrote, now.role))]
         language = language or next((each for each in told if each), "")
     return Called(NAMELESS_IN_GERMAN if name == NAMELESS and language == "German" else name, language)
 
