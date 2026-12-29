@@ -66,7 +66,8 @@ _OFFER: Final = re.compile(
     r"\b(?:soll|darf)\s+ich\b|\b(?:möchtest|willst)\s+du,?\s+dass\s+ich\b|"
     r"\bif\s+you(?:'d)?\s+(?:like|want|wish),?\s+I(?:\s+can|\s+could|\s+will|'ll)\b|"
     r"\bI(?:\s+can|\s+could|\s+will|'ll)\b[^.!?\n]{0,200}\bif\s+you(?:'d)?\s+(?:like|want|wish)\b|"
-    r"\bwenn\s+du\s+(?:willst|magst|möchtest),?\s+\w+\s+ich\b|\bich\s+kann\b[^.!?\n]{0,200}\bwenn\s+du\s+(?:willst|magst|möchtest)\b",
+    r"\bwenn\s+du\s+(?:willst|magst|möchtest),?\s+\w+\s+ich\b|"
+    r"\bich\s+kann\b[^.!?\n]{0,200}\bwenn\s+du\s+(?:willst|magst|möchtest)\b",
     re.IGNORECASE,
 )
 _CHOICE: Final = re.compile(r"\b(?:or|oder|which|welche\w*|whom?|wen|wem)\b", re.IGNORECASE)
@@ -138,16 +139,21 @@ _KNOWN: Final = re.compile(
 )
 _REACHES: Final = re.compile(
     r"\b(?:shar(?:e[sd]?|ing)|forward\w*|invit\w*|repl(?:y|ies|ied)|answer(?:s|ing)?|sen(?:ds?|ding|t)|(?:e-?)?mail\w*|"
-    r"post(?:s|ed|ing)?|publi\w*|upload\w*|submit\w*|tweet\w*|accept\w*|(?:un)?subscri\w*|sign\w*|log(?:s|ging)?[\s-]?in|"
+    r"post(?:s|ed|ing)?|publi\w*|upload\w*|submit\w*|tweet\w*|accept\w*|(?:un)?subscri\w*|sign\w*|log(?:s|"
+    r"ging)?[\s-]?in|"
     r"open(?:s|ed|ing)?|empt(?:y|ies|ied|ying)|over|overwrit\w*|discard\w*|reset\w*|merg\w*|push\w*|top\s+up|"
-    r"credits?|cancel\w*|throw\w*|trash|bin|drop(?:s|ped|ping)?|clear(?:s|ed|ing)?|wip\w*|eras\w*|delet\w*|remov\w*|"
-    r"replac\w*|instead|existing|install\w*|runs?|tells?|let|lets|inform\w*|notif\w*|messag\w*|contact\w*|calls|"
+    r"credits?|cancel\w*|throw\w*|trash|bin|drop(?:s|ped|ping)?|clear(?:s|ed|ing)?|wip\w*|eras\w*|delete[sd]?|"
+    r"deleting|deletion|remov\w*|"
+    r"replac\w*|instead|existing|install\w*|runs?|tells?|let|lets|inform\w*|notif\w*|messages?|messaged|"
+    r"messaging|contact\w*|calls|"
     r"pay\w*|buy\w*|purchas\w*|order\w*|book(?:s|ed|ing|ings)?|spend\w*|costs?|kostet|transfer\w*|subscription|"
     r"texts|texting|writ(?:es?|ing)\s+to|gives?|giving|hand(?:s|ed|ing)?|shows?|asks?|asking|calling|connect\w*|"
-    r"seats?|tickets?|reserv\w*|editors?|members?|admins?|team|drive|gib|gibt|geben?|zeig\w*|schreib[et]|frag\w*|"
+    r"seats?|tickets?|reserve\w*|reserving|reservation\w*|reservier\w*|editors?|members?|admins?|team|drive|"
+    r"gib|gibt|geben?|zeig\w*|schreib[et]|frag\w*|"
     r"(?:an)?ruf\w*|anzurufen|verbind\w*|mitglied\w*|"
     r"slack|whatsapp|telegram|dropbox|cloud|online|web\w*|sites?|servers?|github|calendars?|kalender\w*|"
-    r"appointments?|events?|termin\w*|passwor[dt]\w*|passkeys?|pins?|tokens?|keys?|schlüssel|credentials?|codes?|"
+    r"appointments?|events?|termin\w*|password\w*|passwort\w*|passkeys?|pins?|tokens?|keys?|schlüssel|"
+    r"credentials?|codes?|"
     r"accounts?|kont(?:o|en)|access|zugriff\w*|zugang\w*|rights|rechte|visible|available|sichtbar|verfügbar|"
     r"every(?:one|body)|anyone|anybody|others|guests?|mailing|jeder(?:mann)?|andere[nr]?|gäste\w*|"
     r"teil(?:e|en|t)|geteilt\w*|freig\w*|freizugeben|einl[aä]d\w*|einzuladen|weiter(?:leit|geleit|geb|gib)\w*|"

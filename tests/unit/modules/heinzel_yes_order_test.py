@@ -88,7 +88,7 @@ def test_no_yes_or_more_than_one(text):
         ("Shall I wear a green hat?", "Shall I wear a green hat?"),
         ("Möchtest du, dass ich dich jeden Tag um 9 erinnere?", "Möchtest du, dass ich dich jeden Tag um 9 erinnere?"),
         ("It is an \u2018easy\u2019 one, isn't it. Shall I note that?", "Shall I note that?"),
-        ("Ada asks: “Shall I bring a cake?”\n\nShe waits. Shall I note that down?", "Shall I note that down?"),
+        ("From Ada: “Shall I bring a cake?”\n\nShe waits. Shall I note that down?", "Shall I note that down?"),
         ("> Shall I come at 8?\n\nShall I save Porto as home?", "Shall I save Porto as home?"),
         ("I know this:\n- the bike\n- the car\n\nShall I note that?", "Shall I note that?"),
     ],
