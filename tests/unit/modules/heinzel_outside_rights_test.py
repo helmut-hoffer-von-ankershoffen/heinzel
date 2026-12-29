@@ -155,6 +155,25 @@ def test_a_task_says_how_many_stand_before_it(outside, monkeypatch):  # noqa: F8
     assert outside("task_give", task="Count the leaves", to="Birch")["why"] == "It begins after 1 other task"
 
 
+def test_a_task_of_an_agent_that_is_not_let_in_holds_up_nobody_elses(outside, monkeypatch):  # noqa: F811
+    far = Agent("token:Far agent", "Far agent")
+    with monkeypatch.context() as before:
+        before.setattr(OutsideTasks, "look", lambda *_: [])
+        before.setenv("HZ_HEINZEL__OUTSIDE_AGENTS_OVER_HTTP", "true")
+        shut = outside("task_give", far, task="Count the trees", to="Birch")["task"]
+        assert outside("task_give", task="Count the leaves", to="Birch")["why"] == "It begins after 1 other task"
+        before.setenv("HZ_HEINZEL__OUTSIDE_AGENTS_OVER_HTTP", "false")
+        assert "why" not in outside("task_look")["tasks"][0]
+    assert outside.done(task="Count the songs", to="Birch")["state"] == "done"
+    assert {each["state"] for each in outside("task_look")["tasks"]} == {"done"}
+    with outside.at_home():
+        assert outside.tasks.journal.all()[shut].state == "waiting"
+    monkeypatch.setenv("HZ_HEINZEL__OUTSIDE_AGENTS_OVER_HTTP", "true")
+    outside.tasks.look([outside.crew.ids["Birch"]])
+    outside.settle()
+    assert outside("task_look", far, task=shut)["tasks"][0]["state"] == "done", "let in again, it is done"
+
+
 def test_once_switched_off_no_call_counts_and_nothing_begins(outside, monkeypatch):  # noqa: F811
     monkeypatch.setattr(OutsideTasks, "look", lambda *_: [])
     outside("task_give", task="Count the songs", to="Birch")

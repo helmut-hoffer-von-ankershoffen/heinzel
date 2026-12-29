@@ -214,8 +214,10 @@ class OutsideTasks(JobRuns):
                 log_event(logger, "heinzel.task.broke", level=logging.ERROR, error=broke(exc))
 
     def _next(self, heinzel: str) -> Known | None:
+        """The oldest that waits; one whose agent is not let in comes last, so that it holds up nobody else's."""
         waiting = [each for each in self.journal.all().values() if each.heinzel == heinzel and each.waits]
-        return min(waiting, key=lambda each: each.changed or each.given.ts, default=None)
+        out = shut_out(waiting)
+        return min(waiting, key=lambda each: (each.key in out, each.changed or each.given.ts), default=None)
 
     def _why_not(self, session: str, by: "Agent", *, at_most: bool = False) -> str:
         """Why it can't begin now, for the agent; empty when it can."""
@@ -524,6 +526,13 @@ def _why_failed(said: SessionMessage, tools: OutsideTools) -> str:
     return _not_done(said, tools)
 
 
+def shut_out(tasks: "Iterable[Known]") -> set[str]:
+    """Those of the `tasks`, by their ids, whose agent the person's settings do not let in now."""
+    by_token = {task.key: task.by.by_token for task in tasks}
+    ways = {token: lets_in(token=token) for token in set(by_token.values())}
+    return {key for key, token in by_token.items() if not ways[token]}
+
+
 def share_used(crud: "SessionCrud", session: str, *, at_most: bool = False) -> bool:
     """Whether tasks from outside used up their half of the day: the rest is for the person's own jobs."""
     limit = limit_of(crud, session, at_most=at_most).usd
@@ -596,4 +605,14 @@ def role_outside(journal: JobJournal, living: Any) -> str:  # noqa: ANN401 - a L
     return journal.role(living.session, living.events)
 
 
-__all__ = ["CUT_OFF", "JOB", "OutsideTasks", "open_cards", "pressed", "pressed_words", "quoted", "role_outside"]
+__all__ = [
+    "CUT_OFF",
+    "JOB",
+    "OutsideTasks",
+    "open_cards",
+    "pressed",
+    "pressed_words",
+    "quoted",
+    "role_outside",
+    "shut_out",
+]
