@@ -558,7 +558,8 @@ class ChatStore(McpChatSessions):
         if not path.is_file():
             return []
         actions: list[ChatAction] = []
-        for line in path.read_text(encoding="utf-8").split("\n"):  # a text may hold other line breaks as they are
+        # A text may hold other line breaks as they are, and a line that was cut off may end inside a letter.
+        for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
             with contextlib.suppress(ValidationError):
                 actions.append(ChatAction.model_validate_json(line))
         return actions

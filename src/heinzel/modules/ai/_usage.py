@@ -183,7 +183,7 @@ class UsageLedger(UsageLog):
     def entries(self, since: datetime | None = None) -> list[UsageEntry]:
         """The entries since `since` (all when none); unreadable lines are skipped."""
         try:
-            text = self.path.read_text(encoding="utf-8")
+            text = self.path.read_text(encoding="utf-8", errors="replace")  # a line may end inside a letter
         except OSError:
             return []
         return self._parsed(text, since)

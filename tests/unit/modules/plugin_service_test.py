@@ -2851,6 +2851,14 @@ def test_the_history_folds_into_the_recorded_set_last_add_wins_and_a_remove_dele
     assert service.recorded() == {"heinzel-crm": "heinzel-crm"}
 
 
+def test_half_a_line_cut_inside_a_letter_costs_that_line_and_not_the_plugin_history(make_kernel, tmp_path):
+    service = service_for(make_kernel, tmp_path)
+    service._record("add", "heinzel-crm", requirement="heinzel-crm==1.0.0")
+    with service._history_path().open("ab") as file:
+        file.write('{"action": "develop", "requirement": "/work/\u00fc'.encode()[:-1])
+    assert [event.distribution for event in service.history()] == ["heinzel-crm"]
+
+
 def test_a_folder_with_an_unusual_line_break_in_its_name_keeps_the_history_readable(make_kernel, tmp_path):
     service = service_for(make_kernel, tmp_path)
     service._record("add", "heinzel-crm", requirement="heinzel-crm==1.0.0")
