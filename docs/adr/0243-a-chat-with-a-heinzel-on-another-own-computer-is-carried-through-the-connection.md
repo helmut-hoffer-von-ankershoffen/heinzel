@@ -67,8 +67,14 @@ Larch is where the person sits, birch is where the Heinzel lives.
      ..." does, "Good morning" does not. The thing has to be what the order is about: "Make a list of my tasks" names no
      job, and "Make a Heinzel picture" no Heinzel. The name of a new Heinzel or of a skill is chosen by the model, so it
      counts only beside the word: "Create Pia" waits, "Make a Heinzel called Pia" does not. "A Heinzel" is one, however
-     many the answer wants to make. A clock time counts in an order about the job or a wake time, such as "Make it 9",
-     and what is paused goes on when it is named: a bare "Continue" may be about an answer. All that would be different
+     many the answer wants to make; new skills, jobs and wake times are counted over the whole answer in the same way,
+     and "Remind me at 7" is for one, with one clock time or those it names. **The wish is compared with what stands
+     there.** An order for a new Heinzel, skill, job or wake time counts only for a name that was not there when the
+     answer began, or for what this answer has made itself. An order to change, rename or retire counts only for one
+     that was there and is named; "your job" and "your wake time" name one only when there is no other. So "Make a skill
+     for the plants" leaves the skill "mail" as it is, and "Update the plants skill" makes none. An undo of a skill, and
+     the end of a job, always need the press. A clock time counts in an order about the job or a wake time, such as "Make
+     it 9", and what is paused goes on when it is named: a bare "Continue" may be about an answer. All that would be different
      has to be named, in one plain order in English or German; whatever hz does not understand is one press more. A command then has the network or a given
      folder only with a press, and an address that was typed at larch opens like any other address. One file
      (`_came_through.py`) says whose words count, and whoever reads the history asks it. The mark goes along when such an
@@ -119,7 +125,7 @@ Larch is where the person sits, birch is where the Heinzel lives.
   hold, for each day and Heinzel, and a press at larch can't raise them.
 - Bad: some ways stay open to words from larch: a note an answer to them wrote is a note like any other, the page a
   Heinzel writes at night has read them, and when the person names a kind of wish at birch, details of it can come from
-  the talk. What was made is shown right below the answer, with an undo.
+  the talk, such as the steps of a new skill or how often a new wake time comes. What was made is shown right below the answer, with an undo.
 - Bad: a job that stands at birch already reads the notes and files it always reads, also those that were written from
   larch.
 - Bad: files can't be added from larch yet, and undo, jobs and settings open at birch only. So do the view inside a
