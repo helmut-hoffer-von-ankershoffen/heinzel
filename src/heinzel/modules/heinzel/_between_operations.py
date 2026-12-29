@@ -61,6 +61,7 @@ Share = Annotated[
     Field(description="`everything`: messages, the list and all notes; `handed-over`: only what you hand over."),
 ]
 CodeText = Annotated[str, Field(min_length=1, max_length=2_000, description="The code the other workspace shows.")]
+OnOrOff = Annotated[bool, Field(description="true: from now on; false: that ends at once.")]
 
 
 def _yours(current: CurrentUser) -> str:
@@ -273,15 +274,13 @@ def _connected(module: Module) -> None:
 
 def _chatting(module: Module) -> None:
     """Chats with Heinzels of other workspaces (ADR 0243): the two switches, and what waits for one that is away."""
-    on_or_off = Annotated[bool, Field(description="true: from now on; false: that ends at once.")]
-    lives = Annotated[SessionId, Field(description="The Heinzel over there.")]
 
     @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
     def workspace_chats_let(
         service: Between,
         current: CurrentUser,
         connection: Which,
-        on: on_or_off,
+        on: OnOrOff,
         shown: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$", description="`shown` of what you saw.")],
     ) -> WorkspaceView:
         """Let another workspace of yours open the chats of this one without a sign-in, or end that.
@@ -293,7 +292,7 @@ def _chatting(module: Module) -> None:
         return service.let_chats(connection, shown, on=on)
 
     @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
-    def workspace_chats_show(service: Between, current: CurrentUser, connection: Which, on: on_or_off) -> WorkspaceView:
+    def workspace_chats_show(service: Between, current: CurrentUser, connection: Which, on: OnOrOff) -> WorkspaceView:
         """Open the chats of another workspace here, or not; then what waits for it never goes.
 
         Raises:
@@ -303,7 +302,12 @@ def _chatting(module: Module) -> None:
         return service.show_chats(connection, on=on)
 
     @module.operation(private=True, heads={"web"}, audience="everyday")
-    def kept_messages(service: Between, current: CurrentUser, connection: Which, lives: lives) -> KeptMessages:
+    def kept_messages(
+        service: Between,
+        current: CurrentUser,
+        connection: Which,
+        lives: Annotated[SessionId, Field(description="The Heinzel over there.")],
+    ) -> KeptMessages:
         """Show what you wrote to a Heinzel of another workspace that waits here until that one is there.
 
         Raises:

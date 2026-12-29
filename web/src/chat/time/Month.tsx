@@ -86,6 +86,7 @@ export function Month({
       size="icon"
       className="size-11 aria-disabled:opacity-40"
       aria-label={t(by < 0 ? "chatTime.month.before" : "chatTime.month.next")}
+      title={t(by < 0 ? "chatTime.month.before" : "chatTime.month.next")}
       aria-disabled={by < 0 ? month <= first : month >= last}
       onClick={() => (by < 0 ? month > first : month < last) && onMonth(addMonths(month, by))}
     >
@@ -127,8 +128,9 @@ export function Month({
                 const said = known.get(day);
                 return (
                   <td key={day} className="p-0 text-center">
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
                       tabIndex={day === on ? 0 : -1}
                       aria-disabled={!said}
                       aria-current={day === here ? "date" : undefined}
@@ -136,9 +138,9 @@ export function Month({
                       onFocus={() => setAt(day)}
                       onClick={() => said && onDay(said)}
                       className={cn(
-                        "relative mx-auto flex h-10 w-full max-w-11 items-center justify-center rounded-lg pb-1.5 text-sm tabular-nums",
+                        "relative mx-auto flex h-10 w-full max-w-11 px-0 pb-1.5 tabular-nums",
                         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        said ? "font-medium hover:bg-accent" : "cursor-default text-muted-foreground",
+                        said ? "font-medium" : "cursor-default font-normal text-muted-foreground hover:bg-transparent",
                         day === here && "bg-accent text-accent-foreground",
                         day === today && "border border-border",
                       )}
@@ -154,7 +156,7 @@ export function Month({
                           )}
                         />
                       )}
-                    </button>
+                    </Button>
                   </td>
                 );
               })}

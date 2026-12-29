@@ -10,7 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, cast
 
 STREAM: Final = "stream/"
 CHAT: Final = "heinzel/chat"
@@ -97,10 +97,10 @@ def stays(module: str) -> bool:
 
 def _said(body: bytes) -> dict[str, Any] | None:
     try:
-        said = json.loads(body) if body else {}
+        said: object = json.loads(body) if body else {}
     except (ValueError, RecursionError):
         return None
-    return said if isinstance(said, dict) else None
+    return cast("dict[str, Any]", said) if isinstance(said, dict) else None
 
 
 def refusal(  # noqa: PLR0911, PLR0913, PLR0917 - every part of a request, and one reason for each

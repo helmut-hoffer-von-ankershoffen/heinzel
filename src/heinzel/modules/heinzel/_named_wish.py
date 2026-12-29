@@ -17,7 +17,7 @@ __lazy_modules__ = [
 
 import re
 from collections.abc import Callable, Mapping
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from heinzel.modules.heinzel._asked_for import names_times, wished
 from heinzel.modules.heinzel._plain_order import wants_a_yes
@@ -84,7 +84,7 @@ def _whom(name: object) -> str:
 
 
 def _whose(name: object) -> str:
-    return rf"{_plain(name)}(?:['\u2019]?s?)" if name else r"(?:your|deine?[nrms]?)"
+    return rf"{_plain(name)}(?:['\u2019]?s?)" if name else r"(?:your|dein(?:e[nrms]?)?)"
 
 
 def _changes(sentence: str, thing: str, name: object = None) -> bool:
@@ -101,7 +101,12 @@ def _only_times(sentence: str, wish: Mapping[str, Any]) -> bool:
     """Whether nothing but clock times would be different, and each of them stands there."""
     at = wish.get("at")
     parts = {part for part, value in wish.items() if value is not None} - _BESIDE
-    return parts == {"at"} and isinstance(at, list) and bool(at) and names_times(sentence, map(str, at))
+    return (
+        parts == {"at"}
+        and isinstance(at, list)
+        and names_times(sentence, map(str, cast("list[object]", at)))
+        and at != []
+    )
 
 
 def _names_new_ones(sentence: str, wish: Mapping[str, Any]) -> bool:
@@ -109,7 +114,8 @@ def _names_new_ones(sentence: str, wish: Mapping[str, Any]) -> bool:
     if _is(sentence, rf"{_MAKE}\s+{_FOR_ME}{_ONE}heinzel(?:s|männchen)?{_AFTER}"):
         return True
     many = wish.get("heinzels", [wish])
-    names = [_plain(each.get("name")) for each in many if isinstance(each, Mapping)] if isinstance(many, list) else []
+    each_one = cast("list[object]", many) if isinstance(many, list) else []
+    names = [_plain(cast("Mapping[str, object]", one).get("name")) for one in each_one if isinstance(one, Mapping)]
     if not names or not all(re.search(rf"(?<!\w){each}", sentence, re.IGNORECASE) for each in names):
         return False
     one = f"(?>{'|'.join(sorted(names, key=len, reverse=True))})"  # read in one way only, also when two are alike
@@ -146,9 +152,9 @@ def _names_the_name(sentence: str, new: object, name: object) -> bool:
 
 def _names_the_role(sentence: str, name: object) -> bool:
     is_there = rf"{_plain(name)}\s+is" if name else r"you(?:\s+a|['\u2019])re"
-    ist_da = rf"{_plain(name)}\s+(?:da|zuständig)\s+i[s]t" if name else r"du\s+(?:da|zuständig)\s+bist"
+    stands = rf"{_plain(name)}\s+(?:da|zuständig)\s+i[s]t" if name else r"du\s+(?:da|zuständig)\s+bist"
     return _changes(sentence, _ROLE, name) or _is(
-        sentence, rf"{_CHANGE}\s+what\s+{is_there}\s+there\s+for{_TO}|änder\w*,?\s+wofür\s+{ist_da}{_AFTER}"
+        sentence, rf"{_CHANGE}\s+what\s+{is_there}\s+there\s+for{_TO}|änder\w*,?\s+wofür\s+{stands}{_AFTER}"
     )
 
 

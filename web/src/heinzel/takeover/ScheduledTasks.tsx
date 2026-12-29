@@ -114,13 +114,16 @@ function ReadPlan({ plan }: { plan: Plan }) {
       {plan.job === null ? (
         <p role="alert">{seen(plan.problem)}</p>
       ) : (
-        <div className="space-y-1 border-t border-border pt-3">
-          <p className="text-muted-foreground">{t("takeover.after")}</p>
-          <Problem error={take.error} />
-          <Button type="button" size="sm" disabled={take.isPending} onClick={() => take.mutate(undefined)}>
-            {t(plan.needs.every((need) => need.has) ? "takeover.take" : "takeover.takeAnyway")}
-          </Button>
-        </div>
+        <>
+          <hr className="border-border" />
+          <div className="space-y-1">
+            <p className="text-muted-foreground">{t("takeover.after")}</p>
+            <Problem error={take.error} />
+            <Button type="button" size="sm" disabled={take.isPending} onClick={() => take.mutate(undefined)}>
+              {t(plan.needs.every((need) => need.has) ? "takeover.take" : "takeover.takeAnyway")}
+            </Button>
+          </div>
+        </>
       )}
     </div>
   );

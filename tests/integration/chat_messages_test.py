@@ -3,14 +3,13 @@ their yes and sends as a card they press; a program connected over MCP gets no w
 
 import anyio
 import pytest
-from mcp import Client
 
 from heinzel import Config, Module
-from heinzel.heads import mcp as heads
 from heinzel.kernel import ChatToolError, CurrentUser
 from heinzel.modules.heinzel._job_reads import readable
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.spec._own_turns import OWN_TURN
+from heinzel.testing.transports import McpHarness
 from tests.integration.work_items_test import Turns
 
 pytestmark = pytest.mark.integration
@@ -73,7 +72,7 @@ def test_a_heinzel_reads_chats_only_after_the_yes_and_sends_only_what_the_person
 
 def test_a_connected_program_reads_no_chat_and_sends_nothing(kernel, larch):
     async def scenario():
-        async with Client(heads.build(kernel, transport="stdio")) as program:
+        async with McpHarness(kernel).client() as program:
             names = {tool.name for tool in (await program.list_tools()).tools}
             return names, await program.call_tool("larch_send", {"to": "#general", "text": "By itself"})
 
