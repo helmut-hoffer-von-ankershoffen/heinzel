@@ -79,7 +79,9 @@ export function DataQuestions({
   const rights = useDataRights(sessionId, newest);
   const answer = useAnswerDataQuestion(sessionId);
   const box = useRef<HTMLElement>(null);
-  if (rights.isError) return <p role="alert">{t("data.unavailable")}</p>;
+  // While it is read again these words stay: gone for a moment, they would move the cards under a finger.
+  if (rights.isError || (rights.errorUpdateCount > 0 && !rights.data))
+    return <p role="alert">{t("data.unavailable")}</p>;
   const open = busy ? [] : (rights.data?.questions ?? []);
   if (open.length === 0 && !answer.isSuccess && !answer.isError) return null;
   return (

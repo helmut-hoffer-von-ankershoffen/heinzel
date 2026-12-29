@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { keys } from "@/api/keys";
 import { Providers, queryClient } from "@/app/providers";
 import { Timetable } from "@/heinzel/page/Timetable";
 import answered from "@/test/heinzelJobsAnswer.json";
@@ -73,6 +74,17 @@ it("tells what is new from what it has, and names what it would lose", async () 
   expect(await list("New")).toEqual(["Reads your issues"]);
   expect(await list("It may use already")).toEqual(["Reads your calendars"]);
   expect(await list("No longer after your yes")).toEqual(["Reads your mail"]);
+});
+
+it("leaves the way the conversation and the list are kept as it is, though it only looks at them", async () => {
+  hz(heinzelJobs({ asks: [ask()] }), () => null);
+  const { client } = show({ refresh: "1" });
+  await screen.findByRole("button", { name: "Allow" });
+  const kept = (queryKey: readonly unknown[]) => client.getQueryCache().find({ queryKey, exact: true })?.options;
+  // Without it a read from before a change would bring the old look back.
+  expect(kept(keys.heinzel.session(pip))?.structuralSharing).toBeTypeOf("function");
+  expect(kept(keys.heinzel.session(pip))?.queryFn).toBeDefined();
+  expect(kept(keys.heinzel.sessions)?.queryFn).toBeDefined();
 });
 
 it("is gone after a no", async () => {

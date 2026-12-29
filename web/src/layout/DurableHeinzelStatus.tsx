@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Bot, ChevronRight, MessageSquare, Plus, RefreshCw } from "lucide-react";
 import { Fragment, useContext } from "react";
 import { useSearchParams } from "react-router";
-import { api, type SchemaSessionSummary, unwrap } from "@/api/client";
-import { keys } from "@/api/keys";
+import type { SchemaSessionSummary } from "@/api/client";
+import { sessionsOptions } from "@/api/queries";
 import { FooterItem, type State } from "@/components/FooterItem";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction, PaneLeave } from "@/components/PaneActions";
@@ -17,11 +17,9 @@ import { createDraftPath, useOpenChat } from "@/lib/chatIntent";
 /** The clock of the list, on every page: what another device, the CLI or another Heinzel changed comes with it. */
 const useDurableHeinzels = () =>
   useQuery({
-    queryKey: keys.heinzel.sessions,
-    queryFn: () => unwrap(api.GET("/heinzel/sessions")),
+    ...sessionsOptions,
     refetchInterval: 30_000,
     refetchOnWindowFocus: "always", // who comes back sees how each one is now, not how it was half a minute ago
-    retry: false,
   });
 
 /** One Heinzel of the pane; a press on the whole row closes the pane and opens the chat with exactly this one. */

@@ -1,6 +1,6 @@
 // One query per operation the screens read; TanStack Query caches them, so screens share what they fetched.
 
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { layOver, takeIn } from "@/api/overlay";
 import { heinzelChanged, tellOtherWindows } from "@/heinzel/changed";
 import { usePress } from "@/heinzel/press";
@@ -22,16 +22,20 @@ export const askDoctorAgain = (client: QueryClient) =>
   void client.invalidateQueries({ queryKey: keys.system.doctor, exact: true });
 export const useConfig = () =>
   useQuery({ queryKey: keys.system.config.show, queryFn: () => unwrap(api.GET("/system/config/show")) });
+/** How that list is read, everywhere the same way. */
+export const sessionsOptions = queryOptions({
+  queryKey: keys.heinzel.sessions,
+  queryFn: () => unwrap(api.GET("/heinzel/sessions")),
+  retry: false,
+});
 /** `hz heinzel sessions`: your durable Heinzels, newest first; the chat's header and default Heinzel read it. */
 export const useHeinzelSessions = (
   enabled = true,
   pollMs: number | false | ((list: components["schemas"]["SessionList"] | undefined) => number) = false,
 ) =>
   useQuery({
-    queryKey: keys.heinzel.sessions,
-    queryFn: () => unwrap(api.GET("/heinzel/sessions")),
+    ...sessionsOptions,
     enabled,
-    retry: false,
     refetchInterval: typeof pollMs === "function" ? ({ state }) => pollMs(state.data) : pollMs,
   });
 /** `hz heinzel level`: a Heinzel's level, AI provider and exact model, and what a turn would run on now (ADR 0158). */

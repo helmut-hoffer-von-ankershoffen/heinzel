@@ -4,8 +4,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { SchemaSessionList, SchemaSessionSnapshot } from "@/api/client";
-import { keys } from "@/api/keys";
+import { sessionsOptions } from "@/api/queries";
 import { useSteadyCards } from "@/chat/firstClick";
+import { sessionOptions } from "@/chat/sessionQuery";
 import type { HeinzelLook } from "@/components/heinzel";
 import { standsOpen, useNow } from "@/heinzel/news";
 import { HearsAsk } from "@/heinzel/outside/HearsAsk";
@@ -74,7 +75,7 @@ export const JobAsks = (props: AsksProps) => (
 /** What came of the cards that were pressed here. In the chat it stands under the answer that asked, once that is there. */
 function usePressedHere(sessionId: string, inChat: boolean, pressed: readonly string[]) {
   const { data: answered } = useQuery({
-    queryKey: keys.heinzel.session(sessionId),
+    ...sessionOptions(sessionId), // the last to ask says how it is kept: also that an older read is not taken
     enabled: false,
     select: ({ messages }: SchemaSessionSnapshot) =>
       (messages ?? []).flatMap(({ role, turn_id }) => (role === "assistant" && turn_id ? [turn_id] : [])),
@@ -89,7 +90,7 @@ function usePressedHere(sessionId: string, inChat: boolean, pressed: readonly st
 function useFollowsOthers(sessionId: string, reread: () => unknown) {
   const others = useCardsDone(sessionId).map(({ session_id }) => session_id);
   const { data: now } = useQuery({
-    queryKey: keys.heinzel.sessions,
+    ...sessionsOptions,
     enabled: false,
     select: ({ sessions }: SchemaSessionList) =>
       JSON.stringify(
@@ -145,7 +146,8 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
       (box.current ?? document.querySelector<HTMLElement>(`[data-came-of="${id}"]`))?.focus();
     });
   });
-  if (query.isError && !jobs) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
+  // While it is read again these words stay: gone for a moment, they would move the cards under a finger.
+  if (query.errorUpdateCount > 0 && !jobs) return <p role="alert">{t("jobs.ask.unavailable")}</p>;
   const gone = refused && !open.some((ask) => place(ask) === refused.place);
   if (!jobs || (open.length === 0 && done.length === 0 && !gone)) return null;
   const press = (ask: HeinzelAsk, yes: boolean, digest: string) => {

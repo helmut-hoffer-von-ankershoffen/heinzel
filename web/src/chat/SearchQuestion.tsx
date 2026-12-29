@@ -35,7 +35,9 @@ export function SearchQuestion({
   const box = useRef<HTMLElement>(null);
   const title = useId();
   const goes = useId();
-  if (searches.isError) return <p role="alert">{t("data.unavailable")}</p>;
+  // While it is read again these words stay: gone for a moment, they would move the cards under a finger.
+  if (searches.isError || (searches.errorUpdateCount > 0 && !searches.data))
+    return <p role="alert">{t("data.unavailable")}</p>;
   const question = busy ? null : (searches.data?.question ?? null);
   if (!question && !answer.isSuccess && !answer.isError) return null;
   const asks = question ? (`data.${question.kind}` as const) : "data.search";
