@@ -182,6 +182,15 @@ try {
   took.elsewhere = middle(elsewhere);
   took.reads = [...reading.elsewhere];
   assert.ok(took.reads.length <= 3, `reads after a change elsewhere: ${took.reads}`);
+  // No card is open here: then neither answer draws the look, and reading them in every window only keeps hz busy.
+  const needless = ["/api/heinzel/jobs", "/api/heinzel/latest-profile-proposal"];
+  const none = (paths, when) =>
+    assert.deepEqual(
+      paths.filter((path) => needless.includes(path)),
+      [],
+      when,
+    );
+  none(took.reads, "read for a look alone");
   if (pictures) {
     await mine.screenshot({ path: `${pictures}/elsewhere-computer-${engine}.png` });
     await phone.screenshot({ path: `${pictures}/elsewhere-phone-${engine}.png` });
@@ -229,6 +238,7 @@ try {
   }
   took.press = middle(pressed);
   took["reads after a press"] = common(reading.pressed);
+  none(took["reads after a press"], "read for a press on the look");
   assert.ok(took["reads after a press"].length <= 6, `reads after a press: ${JSON.stringify(reading.pressed)}`);
 
   // Pressed faster than hz answers: what was pressed last stays.

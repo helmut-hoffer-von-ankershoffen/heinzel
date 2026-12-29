@@ -46,7 +46,7 @@ describe("what is read anew for what was told", () => {
     chat: ["session", "profile-proposal", "web-searches", "chat-times", "hands", "calendar-suggestions"],
     jobs: ["jobs", "job-runs", "coming", "job-model", "job-places", "task-rule"],
     asks: ["jobs"],
-    changes: ["changes", "jobs", "profile-proposal"],
+    changes: ["changes", "jobs"],
     own: ["own-schedule", "coming"],
     talk: ["chat-model", "inside", "room", "job-model"],
     level: ["level", "chat-model", "job-model", "room"],
@@ -147,6 +147,45 @@ describe("what is read anew for what was told", () => {
     hz.change({ name: "Rosa" });
     takeNews(client, { ...news(hz, 1001, ["self", "changes", "level"]), shared: ["level"] }, 1001); // both in one look
     await waitFor(() => expect(level.reads).toBe(2));
+  });
+
+  it("reads no jobs and no suggestion for a new look, unless a card or what came of one draws it", async () => {
+    const hz = changingHeinzel();
+    const client = queryClient();
+    takeNews(client, { number: 1000, all: false, heinzels: [], shared: [] }, 0);
+    const answer = (more: object) => {
+      const one = { session_id: sessionId, asks: [], done: [], ...more };
+      isAsNewAs(one, newsNumber());
+      return one;
+    };
+    let cards: object = {};
+    const level = { level: "auto", problem: null, profile_revision: 1 };
+    watched(client, keys.heinzel.level(sessionId), () => answer(level));
+    const jobs = watched(client, keys.heinzel.jobs(sessionId), () => answer(cards));
+    const changes = watched(client, keys.heinzel.changes(sessionId), () => answer({}));
+    const suggested = watched(client, keys.heinzel.profileProposal(sessionId), () => answer({}));
+    /** What is read anew for these news. */
+    const readFor = async (parts: string[], look?: object) => {
+      if (look) hz.change({ appearance: { ...BLUE, ...look } });
+      else hz.tell(...parts);
+      const all = [jobs, changes, suggested];
+      const before = all.map(({ reads }) => reads);
+      takeNews(client, news(hz, newsNumber(), parts), newsNumber());
+      await soon();
+      return all.map(({ reads }, at) => reads - (before[at] ?? 0));
+    };
+    await waitFor(() => expect([jobs, changes, suggested].every(({ reads }) => reads === 1)).toBe(true));
+    await soon();
+
+    const LOOK = ["self", "changes", "level"];
+    expect(await readFor(LOOK, { hat: "blue" })).toEqual([0, 1, 0]);
+    expect(await readFor([...LOOK, "jobs"], { hat: "red" })).toEqual([1, 1, 0]); // as hz tells an Undo of a look
+    expect(await readFor(["changes", "chat"])).toEqual([1, 1, 1]); // more than a look
+    for (const one of [{ asks: [{ ask_id: "ask-1" }] }, { done: [{ session_id: sessionId }] }]) {
+      cards = one;
+      await client.refetchQueries({ queryKey: keys.heinzel.jobs(sessionId) });
+      expect(await readFor(LOOK, { hat: "asks" in one ? "teal" : "rust" })).toEqual([1, 1, 0]);
+    }
   });
 
   it("asks for few things at once, so that a press finds a free line", async () => {

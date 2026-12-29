@@ -61,8 +61,10 @@ Chosen option: **tell each change where it is written, with a number, and send h
 - **Every answer** carries the number up to which hz had told when it was read (`X-Heinzel-News`); the answer to a press the one
   of its own change. So the page takes an answer for new only when it is: an older one that comes late never goes over it.
 - **One door in the page.** News are laid over every answer that shows the Heinzel, and only what the change is about is read
-  anew, three at a time. What the person pressed lies on top until hz has counted it: the news name the last requests that
-  changed the look or the name. So what another window changes is drawn at once, also while the answer is still on its way.
+  anew, three at a time. Another look alone reads its jobs only while a card, or what came of one, draws it; an Undo of a
+  look is told with the jobs, for they say what came of the button. What the person pressed lies on top until hz has
+  counted it: the news name the last requests that changed the look or the name. So what another window changes is drawn at
+  once, also while the answer is still on its way.
 - **A press goes first.** All windows of a browser together have at most three reads on their way, the conversation before the
   rest; a read that takes long gives its turn on. So a connection is free for a press and for the stream, also when hz is slow.
   A press whose answer is lost is saved all the same when the news name it.
