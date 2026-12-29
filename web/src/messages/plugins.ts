@@ -279,6 +279,11 @@ export const plugins = {
   "webSearch.keyNote": "It goes into your keychain and is never shown again.",
   "webSearch.keyPage": "Get a key",
   "webSearch.saveKey": "Keep this key",
+  "webSearch.kept": "The key is kept.",
+  "webSearch.try": "Try this key",
+  "webSearch.trying": "Trying the key…",
+  "webSearch.tryNote":
+    "Trying it makes one paid search for fixed words, which costs {cents} cents. Nothing of the answer is kept.",
   "webSearch.removeKey": "Remove key",
   "webSearch.month": "{left} of {most} searches left this month. Each costs {cents} cents.",
   "webSearch.unavailable": "Couldn't load who searches the web. Reload to try.",

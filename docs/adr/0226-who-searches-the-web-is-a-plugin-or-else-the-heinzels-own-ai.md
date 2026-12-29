@@ -36,11 +36,13 @@ key, take money for each search, and some forbid keeping what they found. How do
 Chosen option: **a capability with plugins**, because Core then knows no service and keeps all the rules in one place.
 
 1. **The contract** is `service()`, which asks nobody, and `search(words, count, country, language, since)`. A plugin that
-   needs a key also has `keep_key` and `forget_key`. It says by one of five words why it did not search; hz has the
-   sentences.
+   needs a key also has `keep_key` and `forget_key`. It says by one code why it did not search; hz has the
+   sentences, and takes a code it does not know for no answer. A wrong key and a plan without this search are two codes,
+   and a refusal nobody can explain blames neither. In Settings a person can try the kept key: one paid search for fixed
+   words, counted like any other, whose answer is dropped. No agent presses that.
 2. **Order.** The bound plugin, or the only one there is; else the AI's own search; else one plain sentence. A service
    without its key is passed over while the AI can search, and Settings says so. When a service fails, the AI does this
-   search and the line below the answer says why.
+   search and the line below the answer says why, once however many searches heard it.
 3. **After a press on a card** the words may go to the service the card named. If that one fails, the AI the Heinzel
    already runs on may search for the same words.
 4. **Nothing found is written down.** The record holds the words, the time, how many results and who searched. Once a turn

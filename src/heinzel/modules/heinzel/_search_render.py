@@ -20,11 +20,12 @@ if TYPE_CHECKING:
 
 def render_searches(result: "HeinzelSearches") -> RenderableType:
     """The search that waits for a press, and what the last answers searched for."""
-    lines = [
-        line
-        for turn in result.turns
-        for line in [*(line for each in turn.searched for line in _lines(each)), *(_read(each) for each in turn.read)]
-    ]
+    lines = list[str]()
+    for turn in result.turns:
+        told = set[str]()  # a reason stands once below an answer
+        for each in turn.searched:
+            lines += _lines(each, told)
+        lines += [_read(each) for each in turn.read]
     if (asks := result.question) is not None:
         search = asks.kind == "search"
         goes = f"These words would go to {asks.goes_to}" if search else f"This address would go to {asks.goes_to}"
@@ -40,12 +41,15 @@ def _read(page: "PageRead") -> str:
     return f"Read: {page.address}" + (f", saved in Files as “{page.saved}”" if page.saved else "")
 
 
-def _lines(searched: "Searched") -> list[str]:
-    """One search as it was; what it found is not kept."""
+def _lines(searched: "Searched", told: set[str]) -> list[str]:
+    """One search as it was; what it found is not kept. A reason already in `told` is left out."""
+    reasons = [each for each in (searched.why or searched.instead).split(". ") if each and each not in told]
+    told.update(reasons)
+    said = ". ".join(reasons)
     if searched.why:
-        how = f"Not found out: {searched.why}."
+        how = f"Not found out: {said}." if said else "Not found out."
     else:
-        instead = f" {searched.instead}." if searched.instead else ""
+        instead = f" {said}." if said else ""
         how = f"{searched.goes_to} searched, {searched.found} found, {searched.read} opened.{instead}"
     return [*labelled("Searched for:", searched.words), f"  {how}"]
 

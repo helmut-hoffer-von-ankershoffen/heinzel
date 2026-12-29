@@ -377,6 +377,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | List what a message can point at with an @: files, folders, notes, Heinzels and connectors, by name. | — | — | — | `GET /api/heinzel/point-list` |  |  |
 | Give your search service the key you typed; it is kept in your keychain and never shown again. | — | — | — | `POST /api/heinzel/set-web-search-key` | yes |  |
 | Remove the key of your search service from your keychain. | — | — | — | `POST /api/heinzel/remove-web-search-key` | yes |  |
+| Try your search key with one paid search for fixed words, and keep nothing of the answer. | — | — | — | `POST /api/heinzel/try-web-search-key` | yes |  |
 | Allow a Heinzel the search or the page on its card, or not; only your own press counts. | — | — | — | `POST /api/heinzel/answer-web-search` | yes |  |
 | Show this workspace and the ones it is connected to. | — | — | — | `GET /api/heinzel/workspaces` |  |  |
 | Show the Heinzels that live in your other workspaces, as each was heard of last. | — | — | — | `GET /api/heinzel/neighbours` |  |  |
