@@ -35,8 +35,9 @@ type Known = { seq: number; number: number; shown: Shown; mood?: Row["mood"]; re
 
 /** How many reads one change may have on their way: a browser asks one hz for six things at once, a press among them. */
 const AT_ONCE = 3;
-/** The conversation, its cards and its Undo: what the person looks at is read before the rest, and waits for none of it. */
-const FIRST = ["session", "jobs", "changes"];
+/** The conversation, its cards, its Undo and its AI: what the person looks at is read before the rest, and waits for none
+ * of it. Behind the rest of an answer before it, a new AI stood there two seconds late. */
+const FIRST = ["session", "jobs", "changes", "level"];
 const placeOf = ({ queryKey }: Query) => {
   const at = FIRST.indexOf(String(queryKey[1]));
   return at < 0 ? FIRST.length : at;
