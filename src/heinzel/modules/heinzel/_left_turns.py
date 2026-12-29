@@ -28,6 +28,7 @@ _READS = frozenset(
         "agent:current",
         "connected_read",
         "connected_read_set",
+        "deeds:list",
         "heinzel:list",
         "heinzel:read",
         "hz.read",

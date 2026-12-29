@@ -28,6 +28,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._long_turn",
     "heinzel.modules.heinzel._never_answered",
     "heinzel.modules.heinzel._note_tools",
+    "heinzel.modules.heinzel._own_deeds",
     "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._plain_order",
     "heinzel.modules.heinzel._priced_model",
@@ -103,6 +104,7 @@ from heinzel.modules.heinzel._model_admission import ConnectedModelFactory, conn
 from heinzel.modules.heinzel._model_grants import ModelGrant, ModelGrants
 from heinzel.modules.heinzel._never_answered import refuse_too_long, said_before
 from heinzel.modules.heinzel._note_tools import ThingsAndNotes, tell_of_strangers
+from heinzel.modules.heinzel._own_deeds import DeedTools
 from heinzel.modules.heinzel._own_files import require_own_files
 from heinzel.modules.heinzel._person_profile import profile_line
 from heinzel.modules.heinzel._plain_order import ASKED_AGAIN
@@ -115,7 +117,7 @@ from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, BackendBinding, SessionMessage
 from heinzel.modules.heinzel._skill_moment import skill_moment
-from heinzel.modules.heinzel._skill_tools import SkillTools, skills_line
+from heinzel.modules.heinzel._skill_tools import skills_line
 from heinzel.modules.heinzel._stop_now import message_in, reply_in
 from heinzel.modules.heinzel._tool_words import ToolWords, details_tool, through_use_tool
 from heinzel.modules.heinzel._turn_activity import (
@@ -446,7 +448,7 @@ class InteractiveTurn(TurnRecords):
             job_tools = (
                 job.tools
                 if job is not None
-                else SkillTools(
+                else DeedTools(
                     things,
                     self._crud,
                     session_id,
@@ -471,7 +473,7 @@ class InteractiveTurn(TurnRecords):
             tell_of_strangers(things, job_tools, heard_from, repo, turn)
             if passed_on(accepted):
                 heard_from("")
-            if job is None and isinstance(job_tools, SkillTools) and came_through(accepted):
+            if job is None and isinstance(job_tools, DeedTools) and came_through(accepted):
                 job_tools.written_elsewhere()
 
             deps = TurnDeps(

@@ -190,10 +190,13 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_job_left.py", "at_work"): "the same notes, only counted; each run writes and removes its own",
     ("modules/heinzel/_job_left.py", "going"): "the same notes, only read; a run whose Heinzel is gone ends by itself",
     ("modules/heinzel/_folder_space.py", "servers"): "git's settings, never written: unreadable, git signs in nowhere",
+    ("modules/heinzel/_note_book.py", "NoteBook._by_the_way"): "only the lock: whoever holds it does the same instead",
     ("modules/heinzel/_note_head.py", "_as_hz_writes_it"): "no head as hz writes it: it is then read as any YAML",
     ("modules/heinzel/_note_head.py", "_fields"): (
         "the file was read completely; a head that makes no sense is `broken`, and hz never writes over that file"
     ),
+    ("modules/heinzel/_thing_folder.py", "_content"): "a file of the person's folder that hz only reads: told as gone",
+    ("modules/heinzel/_thing_tools.py", "words_of_the_person"): "a message that is gone counts as no word of theirs",
     ("modules/heinzel/_turn_history.py", "kept_summary"): (
         "the summary before it is taken, the messages since then are read again; a new one is added, none is replaced"
     ),

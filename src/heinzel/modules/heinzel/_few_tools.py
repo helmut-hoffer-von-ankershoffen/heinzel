@@ -27,11 +27,12 @@ _TOGETHER: Final[dict[str, tuple[str, dict[str, str]]]] = {
         {"write": "note_write", "delete": "note_delete", "join_tags": "tag_join", "follow_tag": "tag_follow"},
     ),
     "history": (
-        "What was said, from hz's own records.",
+        "What was said and done, from hz's own records.",
         {
             "search": "transcript_search",
             "read": "transcript_read",
             "days": "transcript_timeline",
+            "deeds": "deeds_list",
             "messages": "message_list",
         },
     ),
