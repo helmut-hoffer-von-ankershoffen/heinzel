@@ -138,8 +138,8 @@ CASES: Final[dict[int, Case]] = {
     13: Case(
         "Warn me when I spend over 500 euros this month, or over 100 on eating out while more than 10 bills in "
         "bills.yaml are open. My spending is in spending.csv",
-        "Warne mich, wenn ich diesen Monat über 500 Euro ausgebe oder über 100 fürs Essengehen, während in bills.yaml "
-        "mehr als 10 Rechnungen offen sind. Meine Ausgaben stehen in spending.csv",
+        "Warne mich, wenn ich diesen Monat über 500 Euro ausgebe, oder aber wenn ich über 100 fürs Essengehen ausgebe "
+        "und dabei in bills.yaml mehr als 10 Rechnungen offen sind. Meine Ausgaben stehen in spending.csv",
         {"any": [{"of": SPENT, "more": 500}, {"all": [{"of": _EATING, "more": 100}, {"of": _BILLS, "more": 10}]}]},
     ),
     14: Case(

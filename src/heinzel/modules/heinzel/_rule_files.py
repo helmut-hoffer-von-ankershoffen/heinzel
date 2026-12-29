@@ -168,8 +168,8 @@ class FileSource(Source):
     how = (
         '{"file": "Files/todo.md", "take": "open"}: a file in Files, in Notes or in a folder your person gave you '
         "(Folder/name.csv), up to 1 MB. Of Markdown take is open or done (tick boxes) or lines, under: a heading; or "
-        "instead of take has: words that stand in it, heading: one that is there (both true or false), front: a field "
-        "of its front matter. Of a CSV, or a table in Markdown: way is the column, where which rows "
+        "instead of take has: letters that stand in it, heading: one that is there (both true or false), front: a "
+        "field of its front matter. Of a CSV, or a table in Markdown: way is the column, where which rows "
         '({"date": "$month", "category": "eating out"}; $today, $month, $year for a column of days), take is count, '
         "sum, min, max, average, first or last. Of YAML and JSON: way leads to the value, "
         '["builds", 0, "state"], and to rows as in a CSV'

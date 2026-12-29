@@ -195,15 +195,23 @@ def _part(said: object, depth: int, *, turned: bool = False) -> Part:
     return Group(how, tuple(_part(each, depth + 1, turned=turned) for each in cast("list[object]", parts)))
 
 
+_LIKE: Final = (
+    'What hz looks at stands in of: {"of": "near", "at": "home", "is": false}, {"of": {"file": "todo.md", "take": '
+    '"open"}, "more": 10}, {"of": {"judge": {…}}, "is": "angry"}'
+)
+"""The right form, said at once: models leave `of` out."""
+
+
 def _comparison(said: Mapping[str, object], *, turned: bool) -> Comparison:
     if unknown := sorted(set(said) - _BESIDE):
         msg = (
-            f"A comparison has no “{unknown[0][:40]}”; it has of, at, one of {', '.join(_WAYS)}, and back, unit, within"
+            f"A comparison has no “{unknown[0][:40]}” beside of; it has of, at, one of {', '.join(_WAYS)}, and back, "
+            f"unit, within. {_LIKE}"
         )
         raise ValueError(msg)
     ways = [name for name in _WAYS if name in said]
     if "of" not in said or len(ways) != 1:
-        msg = f'A comparison says "of" and one of {", ".join(_WAYS)}'
+        msg = f'A comparison says "of" and one of {", ".join(_WAYS)}. {_LIKE}'
         raise ValueError(msg)
     way = cast("Way", ways[0])
     of, spec = _asked(said["of"])

@@ -172,6 +172,7 @@ def test_a_list_and_two_whose_circles_touch(chat):
     assert "- home: in Lisbon, Portugal, up to 1 km; they are there now" in said
     assert "- parents: in Porto, Portugal, only as exact as that town, up to 8 km; they are about 27" in said
     assert "38.7" not in said
+    assert chat.does(do="list", why="to see which there are") == said  # some models say why; that stops nothing
 
 
 # The line -------------------------------------------------------------------------------------------------------------

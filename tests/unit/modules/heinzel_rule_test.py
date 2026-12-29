@@ -94,6 +94,8 @@ def test_what_counts_only_for_a_while_ends_by_itself():
         ({"of": "battery", "more": 20, "back": 30}, "below"),
         ({"of": "battery", "is": True, "back": 3}, "beside more or less"),
         ({"of": "battery", "less": 5, "code": "import os"}, "has no"),
+        ({"near": True, "at": "home"}, 'stands in of: {"of": "near", "at": "home"'),
+        ({"judge": {}, "is": "angry"}, 'stands in of: {"of": "near"'),
         ({"all": [one()]}, "2 to 8"),
         ({"all": [one()] * 9}, "2 to 8"),
         ({"all": [one(), one()], "of": "battery"}, "nothing else"),

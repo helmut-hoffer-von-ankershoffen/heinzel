@@ -108,8 +108,9 @@ class JudgeSource(Source):
     private = True
     how = (
         '{"judge": {"text": {"file": …}, "ask": "How does the customer feel?", "words": ["angry", "neutral", '
-        '"happy"]}} with is and one of the words: a small model on this Mac chooses it for each new row or line of '
-        'that file or tool, or with "each": "now" for its one value. With "count": "bad", "hours": 24 it is how many '
+        '"happy"]}} with is and one of the words: for what a text means, like angry, urgent or bad. A small model '
+        'on this Mac chooses it for each new row or line of that file or tool, or with "each": "now" for its one '
+        'value. With "count": "bad", "hours": 24 it is how many '
         "new ones got that word in that time, with more or less. Nothing goes to a cloud. It errs: say so. Only if "
         "they want to be woken when in doubt, add a word like unsure and compare with both"
     )

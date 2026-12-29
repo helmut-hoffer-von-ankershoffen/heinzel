@@ -177,3 +177,12 @@ judgement of a small model. The places are held by `system_named_places_test.py`
 
 Built are the engine, all sources and the web page. The part of the apps that tells of the places follows in its own
 change.
+
+The owner's 22 cases are tests from the typed sentence to the run (`heinzel_owner_cases_test.py`), with a made-up model.
+On 29 December 2026 a real one, Claude Haiku, heard the same 44 sentences, 22 in English and 22 in German, with hz's own
+instructions and tools in a made-up world. With the first words of the tool it built the right rule for 18 of 44; the
+words were then mended after what it got wrong. Of the sentences as last tried with the mended words, 37 of 44 gave the
+right rule, 20 of them at the first call and the others after hz said what did not fit; two of the 37 stood on a card.
+“Freezing at home or at work” was right at the first call each time. Four sentences about time alone stayed schedules.
+The seven others: Haiku asked back, left out a part, made two tasks of one or gave no answer. Only Haiku was tried, and the last small
+change of the words after that was not.
