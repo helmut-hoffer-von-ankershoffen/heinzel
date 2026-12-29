@@ -35,12 +35,17 @@ ADR 0227.
 
 1. **Named everywhere.** `runs_on` of a job in the page, the list, the CLI, the API and the tools of a Heinzel is a
    sentence such as "Sonnet 5.6, medium". Each run keeps `ran_on`, what really answered, and nothing where nothing did.
-   Where a version isn't known yet, the AI names no model, or it takes no effort, the words say that. The same holds for
-   a Heinzel's own schedule. An AI may answer with another model than it was asked for, without an error. hz keeps for
-   each model which one answered (`models-answered.json`, on this machine alone), so `runs_on` names that one with the
-   reason, and the next report says it once. A card names it beside its cost. hz goes on asking for the one that was
-   chosen, or, where that one is gone, for the next one, and then says both. A line or a card about what a job runs on
-   names the job, also the only one of a Heinzel, whose own chat stays on what it has.
+   A job for which nobody chose an effort has the one of its level, low, medium or high, on Claude Code as on a plugin,
+   and hz asks for it; only in a talk Claude Code still sets the effort itself. An older job had none on Claude Code:
+   its next report says once that it has one now. Where a version isn't known yet, the AI names no model, or it takes no
+   effort, the words say that: "Opus (version not known yet), max", on the page of the job, in hz's lines in the chat,
+   on the cards and in the list of changes. The same holds for a Heinzel's own schedule. An AI may answer with another
+   model than it was asked for, without an error. hz keeps for each model which one answered (`models-answered.json`, on
+   this machine alone), so `runs_on` names that one with the reason, and the next report says it once. A card names it
+   beside its cost, and hz's line in the chat names it, too: "Opus 5.6 (it answers for Sonnet 5.6), high". A tag that
+   only one of the two names has, as in `qwen3:8b`, makes no other model. hz goes on asking for the one that was chosen,
+   or, where that one is gone, for the next one, and then says both. A line or a card about what a job runs on names the
+   job, also the only one of a Heinzel, whose own chat stays on what it has.
 2. **Held to a version.** Claude Code takes a family by its name. The first run that is done writes down the version
    that answered (`job.kept`), and the job stays on it when a newer one appears. A job nobody chose a model for goes on
    as before; when hz's own choice becomes another version, model or effort, the next report says so. An exact model of

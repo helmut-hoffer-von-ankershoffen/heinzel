@@ -1,17 +1,18 @@
 """What a job runs on, by name, for everyone who tells of a job (ADR 0256).
 
 A model, its version and its effort: “Sonnet 5.6, medium”. What a job runs on without a choice is named as well. Where
-the AI tells no version, or takes no effort, that is said in so many words.
+the AI tells no version, or takes no effort, that is said in so many words. hz's own lines in a chat say what does the
+work, too, and not only what was asked for.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
-    "heinzel.modules.heinzel._chat_access",
     "heinzel.modules.heinzel._job_choice",
     "heinzel.modules.heinzel._job_model",
-    "heinzel.modules.heinzel._model_versions",
+    "heinzel.modules.heinzel._model_names",
+    "heinzel.modules.heinzel._said_changes",
 ]
 
 from dataclasses import replace
@@ -19,28 +20,30 @@ from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld, without_words
-from heinzel.modules.heinzel._chat_access import CLAUDE_CODE
 from heinzel.modules.heinzel._job_choice import JobChoices
-from heinzel.modules.heinzel._job_model import JobModel, JobRunsOn, in_words
-from heinzel.modules.heinzel._model_versions import version_of
+from heinzel.modules.heinzel._job_model import JobModel, JobRunsOn, in_words, runs_line, same_version, with_version
+from heinzel.modules.heinzel._model_names import short, title_of
+from heinzel.modules.heinzel._said_changes import quoted
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from heinzel import Kernel
     from heinzel.modules.heinzel._crew_words import Stand
+    from heinzel.modules.heinzel._job_journal import StandingJob
     from heinzel.modules.heinzel._job_models import Access, HeinzelJob
     from heinzel.modules.heinzel._model_names import RanOn
+    from heinzel.modules.heinzel._own_models import OwnEntry
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._user_chat import UserChatService
 
 
-def named_fully(ran: "RanOn | None", access: str | None) -> str:
+def named_fully(ran: "RanOn | None") -> str:
     """“Sonnet 5.6, medium”, and in so many words what its AI does not tell."""
     if ran is None:
         return "a model its AI doesn't name"
-    title = ran.title if version_of(ran.model).number else f"{ran.title} (its version is not known yet)"
-    if ran.effort_title:
-        return f"{title}, {ran.effort_title.lower()}"
-    return f"{title}, {'the effort Claude Code sets itself' if access == CLAUDE_CODE else 'no effort to choose'}"
+    effort = ran.effort_title.lower() if ran.effort_title else "no effort to choose"
+    return f"{with_version(ran.model, ran.title)}, {effort}"
 
 
 class RunsOn:
@@ -56,9 +59,35 @@ class RunsOn:
         try:
             choices = JobChoices(self._chat, self._crud, self._session, self._may, job)
             now, instead = choices.runs(job), choices.instead(job)
+            words = in_words(choices.pinned(job)) if chosen is not None else ""
         except HeinzelError as exc:
             return JobRunsOn(words=words or "not known now", chosen=words, why=why, problem=str(exc))
-        return JobRunsOn(now=now, words=named_fully(now, choices.access), chosen=words, why=why, instead=instead)
+        return JobRunsOn(now=now, words=named_fully(now), chosen=words, why=why, instead=instead)
+
+    def as_it_runs(self, job: "HeinzelJob", language: str) -> "HeinzelJob":
+        """The job, whose choice is called by what does the work: “Opus 5.6 (it answers for Sonnet 5.6)”.
+
+        Only for words: its times and all the rest are as they were, and nobody keeps this.
+        """
+        chosen: JobModel | None = getattr(job, "runs_on", None)
+        if chosen is None or chosen.model is None:
+            return job
+        try:
+            choices = JobChoices(self._chat, self._crud, self._session, self._may, job)
+            now, asked = choices.runs(job), choices.asks(job)
+        except HeinzelError:  # its page says why nothing can run now
+            return job
+        if now is None or asked is None:
+            return job
+        german, title, effort = language == "German", now.title, chosen.effort
+        if not same_version(chosen.model, asked.model):
+            was = short(chosen.title or title_of(chosen.model))
+            title += f" ({was} gibt es nicht mehr)" if german else f" ({was} is not offered any more)"
+            effort = now.effort if effort is not None else None
+        elif now != asked:
+            title += f" (antwortet für {asked.title})" if german else f" (it answers for {asked.title})"
+        named = chosen.model_copy(update={"model": now.model, "title": title, "effort": effort})
+        return job.model_copy(update={"runs_on": named})
 
 
 def runs_on_in(
@@ -72,6 +101,30 @@ def runs_on_in(
         return None
     may = may if may is not None else JobJournal(crud).access(session)
     return RunsOn(kernel.resolve(UserChatService), crud, session, may)
+
+
+def as_they_run(  # noqa: PLR0913, PLR0917 - whose jobs, how they stood and stand, and for whom that is said
+    kernel: "Kernel | None", crud: "SessionCrud", session: str, before: "Stand | None", now: "Stand", language: str
+) -> "Stand":
+    """How it stands `now` for hz's lines about it, in which each new choice is called by what does the work."""
+    old: Mapping[str, StandingJob] = before.jobs if before is not None else {}
+    new = {
+        job_id: stands
+        for job_id, stands in now.jobs.items()
+        if (on := getattr(stands.job, "runs_on", None)) is not None
+        and (job_id not in old or getattr(old[job_id].job, "runs_on", None) != on)
+    }
+    if not new or (runs := runs_on_in(kernel, crud, session)) is None:
+        return now
+    called = {job_id: replace(stands, job=runs.as_it_runs(stands.job, language)) for job_id, stands in new.items()}
+    return replace(now, jobs={**now.jobs, **called})
+
+
+def wakes_line(kernel: "Kernel | None", crud: "SessionCrud", session: str, entry: "OwnEntry", language: str) -> str:
+    """Hz's own line in the chat on what a Heinzel wakes on, and why."""
+    job, runs = entry.as_job, runs_on_in(kernel, crud, session)
+    called = runs.as_it_runs(job, language) if runs is not None else job
+    return runs_line(called.runs_on, language, quoted(entry.what, language))
 
 
 def titles_heard(crud: "SessionCrud", session: str, before: "Stand", now: "Stand") -> "tuple[Stand, Stand]":
@@ -92,4 +145,4 @@ def titles_heard(crud: "SessionCrud", session: str, before: "Stand", now: "Stand
     )
 
 
-__all__ = ["JobRunsOn", "RunsOn", "named_fully", "runs_on_in", "titles_heard"]
+__all__ = ["JobRunsOn", "RunsOn", "as_they_run", "named_fully", "runs_on_in", "titles_heard", "wakes_line"]

@@ -20,16 +20,28 @@ from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
 from heinzel.modules.heinzel._own_times import in_plain_words, pause_of, when_of, where_of
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from pydantic import JsonValue
 
     from heinzel import SessionWriter
+    from heinzel.modules.heinzel._job_model import JobModel
+    from heinzel.modules.heinzel._job_models import HeinzelJob
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 OWN_KINDS: Final = frozenset({OWN_SAVED, OWN_DROPPED})
 
 
-def words_of_entry(body: object, tells: Mapping[str, str], beside: Mapping[str, Any]) -> dict[str, tuple[Any, str]]:
-    """Each thing that can be different about an entry: as it is kept, and in words."""
+def words_of_entry(
+    body: object,
+    tells: Mapping[str, str],
+    beside: Mapping[str, Any],
+    known: "Callable[[HeinzelJob], JobModel | None]",
+) -> dict[str, tuple[Any, str]]:
+    """Each thing that can be different about an entry: as it is kept, and in words.
+
+    `known`: the choice of a job with the version that came out since.
+    """
     entry = with_its_model(body, beside)
     return {
         "title": (entry.what, in_plain_words(entry.what)),
@@ -37,7 +49,7 @@ def words_of_entry(body: object, tells: Mapping[str, str], beside: Mapping[str, 
         "when": (entry.when, when_of(entry.when)),
         "tell": ((entry.tell, entry.where), f"{tells[entry.tell]}{where_of(entry)}"),
         "skill": (entry.skill, in_plain_words(entry.skill) if entry.skill else ""),
-        "runs_on": (entry.runs_on, in_words(entry.runs_on)),
+        "runs_on": (entry.runs_on, in_words(known(entry.as_job))),
         "state": (entry.pause or False, pause_of(entry.pause)),
     }
 

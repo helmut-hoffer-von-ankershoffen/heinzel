@@ -87,6 +87,7 @@ def stands(nele):  # noqa: F811
         ("thorough", with_model(HIGH, "haiku"), ("opus", "high")),
         ("thorough", LOW, ("opus", "low")),
         ("thorough", ITSELF_LOW, ("opus", "low")),
+        ("thorough", ITSELF_HIGH, ("opus", "high")),  # what it thinks at already, so it costs no more
         (OPUS, HIGH, ("opus", "high")),
         (OPUS, with_model(HIGH, "opus"), ("opus", "high")),
         (OPUS, with_model(HIGH, "sonnet"), ("opus", "high")),
@@ -106,7 +107,6 @@ def test_an_effort_alone_changes_only_the_effort_of_what_the_job_runs_on_now(nel
     [
         (None, ITSELF_HIGH, (None, "high")),
         (None, MAX, (None, "max")),
-        ("thorough", ITSELF_HIGH, ("opus", "high")),
         ("thorough", MAX, ("opus", "max")),
         ("normal", MAX, ("sonnet", "max")),
         (OPUS, MAX, ("opus", "max")),
@@ -333,7 +333,7 @@ def test_a_card_for_an_effort_that_the_model_chosen_after_it_refuses_says_so(nel
 def test_a_card_for_an_effort_stays_the_persons_once_the_job_has_another_model(nele):  # noqa: F811
     said(nele, THEIR_MAX[0], **THEIR_MAX[2])
     has(nele, OPUS)
-    with pytest.raises(HeinzelError, match="Opus, max still waits on a card"):
+    with pytest.raises(HeinzelError, match=r"Opus \(version not known yet\), max still waits on a card"):
         said(nele, ITSELF_HIGH[0], **ITSELF_HIGH[1])
     assert (stands(nele), on_cards(nele)) == (OPUS, [("opus", "max")])
 
@@ -420,19 +420,19 @@ def test_what_the_model_hears_says_what_counts_and_what_waits(nele):  # noqa: F8
     said(nele, THEIR_FABLE[0], **THEIR_FABLE[2])
     heard, line = said(nele, HIGH[0], **HIGH[1])
     assert (line, "counts at once" in heard) == (f"“{BRIEF.title}” runs on high effort now.", True)
-    assert "The card for Fable, high still waits for a press" in heard
+    assert "The card for Fable (version not known yet), high still waits for a press" in heard
     heard, line = said(nele, "Take Fable at high effort", model="fable", effort="high")
     assert "stands on a card" in heard
     has(nele, OPUS)
     heard, line = said(nele, USE_OPUS[0], **USE_OPUS[1])
-    assert "That is so already: it runs on Opus, and nothing changes there" in heard
-    assert "The card for Fable, high is gone, for this answers it" in heard
+    assert "That is so already: it runs on Opus (version not known yet), and nothing changes there" in heard
+    assert "The card for Fable (version not known yet), high is gone, for this answers it" in heard
     assert (line, on_cards(nele)) == ("", [])
 
 
 def test_a_simple_choice_is_named_with_its_model_once_only_the_effort_changes(nele):  # noqa: F811
     has(nele, "thorough")
-    assert said(nele, HIGH[0], **HIGH[1])[1] == f"“{BRIEF.title}” runs on Opus, high now."
+    assert said(nele, HIGH[0], **HIGH[1])[1] == f"“{BRIEF.title}” runs on Opus (version not known yet), high now."
 
 
 def test_the_effort_goes_with_what_runs_in_the_place_of_a_model_that_is_gone(nele):  # noqa: F811

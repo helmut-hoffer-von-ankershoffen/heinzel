@@ -6,6 +6,7 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._model_names import remember
+from heinzel.modules.heinzel._model_versions import note_answer
 from heinzel.modules.heinzel._user_chat import UserChatService
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
 from tests.unit.modules.heinzel_crew_test import Crew
@@ -102,6 +103,52 @@ def test_the_chat_itself_says_what_a_new_job_runs_on(crew, wish, line, told):
     assert "from hz, right above your answer: leave it out" in heard
 
 
+NEWEST = {"model": "Opus", "version": "newest", "effort": "high", "why_model": "A mistake is dear."}
+
+
+@pytest.mark.parametrize(
+    ("wish", "it", "wakes"),
+    [
+        (
+            "Please make this.",
+            "It runs on Opus (version not known yet), high: A mistake is dear.",
+            "“greets you” runs on Opus (version not known yet), high: A mistake is dear.",
+        ),
+        (
+            "Mach das bitte für mich.",
+            "Der Job läuft mit Opus (Version noch nicht bekannt), high: A mistake is dear.",
+            "„greets you“ läuft mit Opus (Version noch nicht bekannt), high: A mistake is dear.",
+        ),
+    ],
+)
+@pytest.mark.parametrize("tool", ["heinzel_make", "heinzel_change", "wake_me"])
+def test_the_chat_says_that_the_version_is_not_known_yet(crew, tool, wish, it, wakes):
+    arguments = {
+        "heinzel_make": {"heinzels": [ANTON | NEWEST]},
+        "heinzel_change": MORE | NEWEST,
+        "wake_me": WAKE | NEWEST,
+    }
+    chat = crew.tools(wish)
+    with crew.helga.user.local("cli"):
+        chat.raw(tool, arguments[tool])
+    assert (wakes if tool == "wake_me" else it) in chat.answers("I greet you at 8.")
+
+
+@pytest.mark.parametrize("tool", ["heinzel_make", "heinzel_change", "wake_me"])
+def test_the_chat_names_the_model_that_answers_for_a_new_job(crew, tmp_path, tool):
+    note_answer(tmp_path, "claude-code", "claude-sonnet-5-6", "claude-opus-5-5")
+    sonnet = SMALL | {"model": "Sonnet", "version": "5.6", "effort": "medium"}
+    arguments = {
+        "heinzel_make": {"heinzels": [ANTON | sonnet]},
+        "heinzel_change": MORE | sonnet,
+        "wake_me": WAKE | sonnet,
+    }
+    chat = crew.tools("Please make this.")
+    with crew.helga.user.local("cli"):
+        chat.raw(tool, arguments[tool])
+    assert "runs on Opus 5.5 (it answers for Sonnet 5.6), medium" in chat.answers("I greet you at 8.")
+
+
 def test_a_new_job_of_its_own_too(crew):
     said = call(crew, "heinzel_change", **MORE, **SMALL | {"model": "sonnet", "version": "5.6", "effort": "medium"})
     assert "It runs on Sonnet 5.6, medium" in said
@@ -155,7 +202,9 @@ def test_the_dearest_takes_the_persons_word_and_a_press(crew):
     [ask] = crew.helga("jobs").asks
     assert ask.heinzel.jobs[0].runs_on.title == "Fable"
     call(crew, "wake_me", "Greet me at 8, with Fable.", **WAKE | dear)
-    assert [each.wake.runs_on for each in crew.helga("jobs").asks if each.wake] == ["Fable, high"]
+    assert [each.wake.runs_on for each in crew.helga("jobs").asks if each.wake] == [
+        "Fable (version not known yet), high"
+    ]
     assert not [each for each in crew.helga("own-schedule").entries if not each.standing]
 
 

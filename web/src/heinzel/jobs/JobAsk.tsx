@@ -8,22 +8,27 @@ import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import { type Piece, sideBySide } from "./sideBySide";
 import type { HeinzelJob } from "./types";
 import { whenWords } from "./when";
-import { lines, seen } from "./words";
+import { lines, seen, withVersion } from "./words";
 
-/** A model or an effort by name, as somebody chose it: "Opus 5.6 · High". */
-export const chosenWords = (on: HeinzelJob["runs_on"] | undefined): string | null =>
-  on ? [on.title || on.model, on.effort && t(`jobs.effort.${on.effort}`)].filter(Boolean).join(" · ") : null;
+/** A model or an effort by name, as somebody chose it: "Opus 5.6 · High". `over`: a choice of before, which has run. */
+export const chosenWords = (on: HeinzelJob["runs_on"] | undefined, over = false): string | null => {
+  if (!on) return null;
+  const title = on.title || on.model;
+  const model = title && !over ? withVersion(on.model ?? "", title) : title;
+  return [model, on.effort && t(`jobs.effort.${on.effort}`)].filter(Boolean).join(" · ");
+};
 
 /** The same with the Heinzel's reason, where it judged that itself (ADR 0256). */
-const chosenAndWhy = (on: HeinzelJob["runs_on"]): string | null => {
-  const words = chosenWords(on);
+const chosenAndWhy = (on: HeinzelJob["runs_on"], over: boolean): string | null => {
+  const words = chosenWords(on, over);
   return words && on?.why ? `${words}: ${seen(on.why)}` : words;
 };
 
 /** Each part of a job in words, in the order a person asks for them. */
 const PARTS: readonly {
   part: "task" | "when" | "title" | "tell" | "thinking" | "skill" | "today";
-  words: (job: HeinzelJob) => string;
+  /** `over`: as it was until now. */
+  words: (job: HeinzelJob, over?: boolean) => string;
 }[] = [
   { part: "task", words: ({ task }) => lines(task) },
   { part: "when", words: ({ when }) => whenWords(when) },
@@ -31,7 +36,8 @@ const PARTS: readonly {
   { part: "tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
   {
     part: "thinking",
-    words: ({ thinking, runs_on }) => chosenAndWhy(runs_on) ?? t(`jobs.field.thinking.${thinking ?? "auto"}`),
+    words: ({ thinking, runs_on }, over = false) =>
+      chosenAndWhy(runs_on, over) ?? t(`jobs.field.thinking.${thinking ?? "auto"}`),
   },
   { part: "skill", words: ({ skill }) => (skill ? seen(skill) : t("jobs.field.skill.none")) },
   { part: "today", words: ({ today }) => t(today ? "jobs.other.today.yes" : "jobs.other.today.no") },
@@ -102,7 +108,7 @@ export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null
           key={part}
           label={t(`jobs.other.${part}`)}
           now={words(job)}
-          before={was && changed.length > 0 ? words(was) : null}
+          before={was && changed.length > 0 ? words(was, true) : null}
           chosen={part === "thinking" && !!was?.runs_on}
         />
       ))}

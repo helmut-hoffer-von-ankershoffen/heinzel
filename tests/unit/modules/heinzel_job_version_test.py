@@ -9,6 +9,7 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.kernel import ModelOffer
+from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew import Crew as Everybody
 from heinzel.modules.heinzel._crew_words import lines
 from heinzel.modules.heinzel._job_choice import JobChoices
@@ -108,7 +109,7 @@ def home(tmp_path, monkeypatch) -> Home:
 
 def test_a_job_is_held_to_the_version_that_answered_first(home):
     job = home.job(runs_on=JobModel(model="sonnet", effort="medium", access="claude-code", title="Sonnet"))
-    assert home.on(job).words == "Sonnet (its version is not known yet), medium"
+    assert home.on(job).words == "Sonnet (version not known yet), medium"
     first = home.run()
     assert (first.ran_on.title, first.ran_on.effort) == ("Sonnet 5.5", "medium")
     home.claude.has(sonnet="claude-sonnet-5-6", older="claude-sonnet-5-5")
@@ -316,6 +317,71 @@ def test_the_only_job_is_named_and_not_its_heinzel(nele, tmp_path, monkeypatch, 
     assert said(nele, message, model="haiku", effort="low")[1] == line.format(title=nele.job().title)
 
 
+@pytest.mark.parametrize(
+    ("message", "line"),
+    [
+        ("Do this one with Opus, high effort.", "“{title}” runs on Opus (version not known yet), high now."),
+        (
+            "Mach den Job bitte mit Opus und hohem Aufwand.",
+            "„{title}“ läuft ab jetzt mit Opus (Version noch nicht bekannt), high.",
+        ),
+    ],
+)
+def test_the_line_about_a_change_says_that_the_version_is_not_known(nele, tmp_path, monkeypatch, message, line):  # noqa: F811
+    monkeypatch.setattr(UserChatService, "names_kept", property(lambda _: tmp_path))
+    assert said(nele, message, model="opus", effort="high")[1] == line.format(title=nele.job().title)
+
+
+def test_what_was_saved_says_it_until_the_version_is_known(home):
+    """The Saved card reads its words from the list of changes."""
+
+    def newest() -> str:
+        with home.user.local("cli"):
+            return Changes(home.crud, home.session).seen(limit=5).changes[0].line
+
+    job = home.job()
+    opus = JobModel(model="opus", effort="max", access="claude-code", title="Opus")
+    with home.user.local("web-session"):
+        home.journal.save(home.session, job.model_copy(update={"runs_on": opus}))
+    assert newest() == f"“{job.title}”: runs on Opus (version not known yet), max"
+    home.run()
+    assert newest() == f"“{job.title}”: runs on Opus 5.5, max"
+
+
+@pytest.mark.parametrize(
+    ("message", "line"),
+    [
+        (
+            "Do this one with Sonnet, high effort.",
+            "“{title}” runs on Opus 5.5 (it answers for Sonnet 5.5), high now.",
+        ),
+        (
+            "Mach den Job bitte mit Sonnet und hohem Aufwand.",
+            "„{title}“ läuft ab jetzt mit Opus 5.5 (antwortet für Sonnet 5.5), high.",
+        ),
+    ],
+)
+def test_the_line_names_the_model_that_answers(nele, tmp_path, monkeypatch, message, line):  # noqa: F811
+    monkeypatch.setattr(UserChatService, "names_kept", property(lambda _: tmp_path))
+    remember(tmp_path, "claude-sonnet-5-5")
+    note_answer(tmp_path, "claude-code", "claude-sonnet-5-5", "claude-opus-5-5")
+    saves(nele, model="opus", effort="max")
+    assert said(nele, message, model="sonnet", effort="high")[1] == line.format(title=nele.job().title)
+    assert chosen(nele) == ("claude-sonnet-5-5", "high")  # what was asked for stays the choice
+
+
+@pytest.mark.parametrize(
+    ("language", "why"), [("", "Sonnet 5.5 is not offered any more"), ("German", "Sonnet 5.5 gibt es nicht mehr")]
+)
+def test_the_line_names_what_stands_in_for_a_choice_that_came_back(home, language, why):
+    job = home.job(runs_on=SONNET)
+    remember(home.state, "claude-sonnet-5-6")
+    note_gone(home.state, "claude-code", "claude-sonnet-5-5")
+    with home.user.local("cli"):
+        on = RunsOn(home.chat, home.crud, home.session, Access()).as_it_runs(job, language).runs_on
+    assert (on.title, on.effort) == (f"Sonnet 5.6 ({why})", "medium")
+
+
 @pytest.mark.parametrize(("name", "whose"), [("Helga", "The job of Helga runs"), ("de", "Der Job von Helga läuft")])
 def test_a_title_this_chat_may_not_hear_is_not_said(nele, monkeypatch, name, whose):  # noqa: F811
     saves(nele, model="opus")
@@ -396,12 +462,85 @@ def test_the_exact_model_of_the_heinzel_goes_up_too(tmp_path, monkeypatch, acces
 
 def test_an_old_job_says_what_it_runs_on_and_when_that_changes(home):
     job = home.job()
-    assert home.on(job).words == "Haiku (its version is not known yet), the effort Claude Code sets itself"
+    assert home.on(job).words == "Haiku (version not known yet), low"
     assert home.run().report == "All is well."
     home.claude.has(haiku="claude-haiku-5-6")
     run = home.run()
-    assert (run.ran_on.title, home.claude.asked) == ("Haiku 5.6", ["haiku None", "haiku None"])
-    assert run.report.startswith("This job ran on Haiku 5.5 until now. From now on it runs on Haiku 5.6.")
+    assert (run.ran_on.title, home.claude.asked) == ("Haiku 5.6", ["haiku low", "haiku low"])
+    assert run.report.startswith("This job ran on Haiku 5.5, low until now. From now on it runs on Haiku 5.6, low.")
+    assert home.run().report == "All is well."
+
+
+@pytest.mark.parametrize(
+    ("thinking", "asked", "words"),
+    [
+        (None, "haiku low", "Haiku 5.5, low"),
+        ("quick", "haiku low", "Haiku 5.5, low"),
+        ("normal", "sonnet medium", "Sonnet 5.5, medium"),
+        ("thorough", "opus high", "Opus 5.5, high"),
+    ],
+)
+def test_a_job_nobody_chose_an_effort_for_has_the_one_of_its_level(home, thinking, asked, words):
+    job = home.job(thinking=thinking)
+    run = home.run()
+    assert home.claude.asked == [asked]
+    assert f"{run.ran_on.title}, {run.ran_on.effort}" == home.on(job).words == words
+
+
+def test_the_effort_of_the_talk_stays_with_claude_code(home):
+    home.job()
+    with home.user.local("cli"):
+        assert home.chat.claude_level(home.session).effort is None
+
+
+@pytest.fixture
+def of_before(home, monkeypatch):
+    """A run as an hz of before made it: without an effort, and without a record of what the job ran on."""
+
+    def run() -> JobRun:
+        with monkeypatch.context() as before:
+            before.setattr(
+                "heinzel.modules.heinzel._turn_access.LEVEL_EFFORT", dict.fromkeys(("low", "medium", "high"))
+            )
+            before.setattr("heinzel.modules.heinzel._job_choice.keep", lambda *_: None)
+            return home.run()
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("words", "line"),
+    [
+        ({}, "Until now no effort was set for this job. From now on it runs on Haiku 5.5, low."),
+        (
+            {"title": "Wetter", "task": "Sag mir, wie das Wetter heute wird."},
+            "Bisher war für diesen Job kein Aufwand festgelegt. Ab jetzt läuft er mit Haiku 5.5, low.",
+        ),
+    ],
+)
+def test_an_older_job_says_once_that_it_has_an_effort_now(home, of_before, words, line):
+    job = home.job(**words)
+    assert of_before().report == "All is well."
+    assert home.claude.asked == ["haiku None"]
+    assert home.on(job).instead == "Until now no effort was set for this job. From now on it runs on Haiku 5.5, low."
+    assert home.run().report.startswith(line)
+    assert home.run().report == "All is well."
+    assert home.on(job).instead == ""
+
+
+def test_an_older_job_says_a_newer_version_and_the_effort_together(home, of_before):
+    home.job()
+    of_before()
+    home.claude.has(haiku="claude-haiku-5-6")
+    line = "This job ran on Haiku 5.5 until now. From now on it runs on Haiku 5.6, low."
+    assert home.run().report.startswith(line)
+
+
+def test_an_older_job_somebody_has_chosen_for_since_says_nothing(home, of_before):
+    job = home.job()
+    of_before()
+    with home.user.local("web-session"):
+        home.journal.save(home.session, job.model_copy(update={"thinking": "thorough"}))
     assert home.run().report == "All is well."
 
 
@@ -455,7 +594,7 @@ def test_the_page_the_terminal_and_the_heinzel_name_it(nele, tmp_path, monkeypat
     remember(tmp_path, "claude-haiku-4-5-20251001")
     jobs = nele("jobs")
     view: JobView = jobs.jobs[0]
-    named = "Haiku 4.5, the effort Claude Code sets itself"
+    named = "Haiku 4.5, low"
     assert (view.runs_on.words, view.runs_on.now.model) == (named, "claude-haiku-4-5-20251001")
     assert f"Runs on: {named}" in text(render_jobs(jobs))
     with nele.user.local("cli"):
@@ -469,5 +608,5 @@ def test_a_run_says_what_it_really_ran_on():
     assert "on Sonnet 5.6, medium" in text(
         render_run(run.model_copy(update={"ran_on": ran_on("claude-sonnet-5-6", "Sonnet 5.6", "medium")}))
     )
-    assert named_fully(None, "acme") == "a model its AI doesn't name"
-    assert named_fully(ran_on("gpt-5.6-mini", "GPT 5.6 mini", None), "acme") == "GPT 5.6 mini, no effort to choose"
+    assert named_fully(None) == "a model its AI doesn't name"
+    assert named_fully(ran_on("gpt-5.6-mini", "GPT 5.6 mini", None)) == "GPT 5.6 mini, no effort to choose"

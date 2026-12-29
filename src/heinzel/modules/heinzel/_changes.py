@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_undo",
     "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_kept",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_times",
@@ -35,6 +36,7 @@ import contextlib
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from pydantic import ValidationError
@@ -54,6 +56,7 @@ from heinzel.modules.heinzel._change_models import (
 )
 from heinzel.modules.heinzel._job_fields import as_read
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
+from heinzel.modules.heinzel._job_kept import by_then
 from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED, Facts, apply
@@ -389,6 +392,7 @@ class Changes:
             return {"role": ("", "")} if thing[0] == "role" else {}
         if (body := self._bodies.get(state.saved.seq)) is None:
             body = self._bodies[state.saved.seq] = self._crud.read_body(self._session, state.saved)
+        known = partial(by_then, self._crud, self._session, saved=state.saved.seq)
         match thing[0]:
             case "role":
                 return {"role": (body, str(body))}
@@ -398,7 +402,9 @@ class Changes:
             case "entry" | "artifact" as kind:
                 return cast(
                     "Fields",
-                    words_of_entry(body, _TELLS, state.saved.data) if kind == "entry" else words_of_artifact(body),
+                    words_of_entry(body, _TELLS, state.saved.data, known)
+                    if kind == "entry"
+                    else words_of_artifact(body),
                 )
             case "job":
                 job = HeinzelJob.model_validate(as_read(HeinzelJob, body, state.saved.data))
@@ -410,7 +416,7 @@ class Changes:
                     "tell": (job.tell, _TELLS[job.tell]),
                     "thinking": (level, _THINKS[level]),
                     "skill": (skill := getattr(job, "skill", None), skill or ""),
-                    "runs_on": (on := getattr(job, "runs_on", None), in_words(on)),
+                    "runs_on": (getattr(job, "runs_on", None), in_words(known(job))),
                     "today": (job.today, "yes" if job.today else "no"),
                     "state": (state.until or state.paused, paused_in_words(state.until) if state.paused else "on"),
                 }

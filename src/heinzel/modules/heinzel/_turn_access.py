@@ -18,7 +18,7 @@ __lazy_modules__ = [
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,7 +29,14 @@ from heinzel.modules.heinzel._chat_access import CLAUDE_CODE, key_pays, no_chat_
 from heinzel.modules.heinzel._job_model import given, held_to, nearest_effort, on_this_way
 from heinzel.modules.heinzel._job_turn import intelligence_of
 from heinzel.modules.heinzel._key_limit import used_up
-from heinzel.modules.heinzel._levels import HeinzelIntelligence, Level, LevelChoice, declared_levels, resolve
+from heinzel.modules.heinzel._levels import (
+    LEVEL_EFFORT,
+    HeinzelIntelligence,
+    Level,
+    LevelChoice,
+    declared_levels,
+    resolve,
+)
 from heinzel.modules.heinzel._model_versions import (
     by_version,
     claude_job_offers,
@@ -329,7 +336,8 @@ class TurnAccess:
         """The Claude Code model a turn of the Heinzel runs on, by Claude Code's own levels (ADR 0158).
 
         None without a Heinzel, or when the access isn't Claude Code. `wanted`: the model and effort of a talk or a
-        helper (ADR 0227); then the effort is said in every case, as the level has it where nobody chose one.
+        helper (ADR 0227); then the effort is said in every case, as the level has it where nobody chose one. So it
+        is for a `job`, which names all it runs on (ADR 0256); in a talk Claude Code sets the effort itself.
 
         Raises:
             HeinzelError: If the Heinzel has an exact model, which Claude Code's chat can't be held to.
@@ -354,7 +362,8 @@ class TurnAccess:
         asked = wanted.on(provider) if wanted is not None else Wanted()
         asked, run = on_this_way(chosen, asked, CLAUDE_CODE, offers, marked)
         if wanted is None and asked == Wanted():
-            return resolve(provider, intelligence.level, marked, [], exact=intelligence.model)
+            usual = resolve(provider, intelligence.level, marked, [], exact=intelligence.model)
+            return usual if job is None else replace(usual, effort=LEVEL_EFFORT[usual.record.ran])
         wanted = asked
         exact = named(offers, wanted.model).id if wanted.model else intelligence.model
         picked = resolve(provider, intelligence.level, marked, offers, exact=exact)

@@ -229,9 +229,9 @@ def answers(folder: Path | None, access: str | None) -> dict[str, str]:
     return _kept(folder, _ANSWERED).get(access, {}) if folder is not None and access is not None else {}
 
 
-def untagged(asked: str, answered: str) -> str:
-    """`qwen3:8b` as `qwen3` where the answer has no tag either: a server may leave out which build it is."""
-    return asked if ":" in answered else asked.partition(":")[0]
+def untagged(one: str, other: str) -> str:
+    """`qwen3:8b` as `qwen3` where the other name has no tag: a server may leave out which build it is, or add it."""
+    return one if ":" in _DATE.sub("", other) else _DATE.sub("", one).partition(":")[0]
 
 
 def another(asked: str, answered: str) -> bool:
@@ -240,7 +240,7 @@ def another(asked: str, answered: str) -> bool:
     A family's name alone is answered by any version of it. Of an AI with names of its own hz says nothing where both
     don't begin alike: one may be only what a server calls the other.
     """
-    was, now = version_of(untagged(asked, answered)), version_of(answered)
+    was, now = version_of(untagged(asked, answered)), version_of(untagged(answered, asked))
     if was == now or not now.number:
         return False
     if was.family in FAMILIES:

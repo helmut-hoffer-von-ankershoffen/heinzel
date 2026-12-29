@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_kept",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_records",
@@ -31,6 +32,7 @@ from pydantic import ValidationError
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_journal import digest_of
+from heinzel.modules.heinzel._job_kept import by_then
 from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_models import HeinzelAsk
 from heinzel.modules.heinzel._job_records import ANSWERED
@@ -198,10 +200,11 @@ def _would(asked: _Asked, today: OwnEntry | None) -> OwnEntry:
     return today.model_copy(update={**wanted, "after_reading": True, "alone": False})
 
 
-def _in_words(entry: OwnEntry) -> dict[str, str]:
+def _in_words(crud: "SessionCrud", session: str, entry: OwnEntry, seq: int) -> dict[str, str]:
+    """What a card says of an entry; `seq`: the record of the question."""
     now = datetime.now(UTC)
     line = line_of(Kept.new(entry.model_copy(update={"pause": None}), now), now)
-    on = in_words(entry.runs_on) if entry.runs_on is not None else ""
+    on = in_words(by_then(crud, session, entry.as_job, seq)) if entry.runs_on is not None else ""
     why = entry.runs_on.why if entry.runs_on is not None else ""
     return {
         "line": f"{line[:1].upper()}{line[1:]}",
@@ -226,9 +229,11 @@ def _card(crud: "SessionCrud", session: str, asked: _Asked) -> HeinzelAsk:
         by="heinzel",
         wake=WakeAsk.model_validate(
             {
-                **_in_words(_would(asked, today)),
+                **_in_words(crud, session, _would(asked, today), asked.event.seq),
                 "entry_id": asked.entry.entry_id,
-                "today": WakeWords.model_validate(_in_words(today)) if today is not None else None,
+                "today": WakeWords.model_validate(_in_words(crud, session, today, asked.event.seq))
+                if today is not None
+                else None,
             }
         ),
         after_reading=True,

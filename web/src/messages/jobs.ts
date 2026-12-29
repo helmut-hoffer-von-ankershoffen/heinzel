@@ -94,6 +94,7 @@ export const jobs = {
   "jobs.costs.asking": "hz is looking at what this costs.",
   "jobs.costs.now": "Now it runs on {model}.",
   "jobs.costs.unknown": "hz can't say now whether this costs more than before.",
+  "jobs.model.noVersion": "{model} (version not known yet)",
   "jobs.effort.low": "Low",
   "jobs.effort.medium": "Medium",
   "jobs.effort.high": "High",

@@ -802,7 +802,7 @@ async function ranOn(options) {
   const view = (job, runs_on, hours) => ({ job, state: "on", next_run: at(hours), last_run: run("run-1"), runs_on });
   const hz = workspace({
     jobs: [
-      view(meals, named("Haiku 5.5, the effort Claude Code sets itself"), 2),
+      view(meals, named("Haiku 5.5, low"), 2),
       view(talks, named("Opus 5.6, high", { chosen: "Opus 5.6, high", why: "A wrong question hurts." }), 4),
       view(
         blog,
@@ -827,7 +827,7 @@ async function ranOn(options) {
     run("run-0", { ran_on: runsOn("claude-sonnet-5-5", "Sonnet 5.5", "medium") }),
   ];
   const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "ran-on", hz });
-  await rowOf(page, meals.title).getByText("Runs on Haiku 5.5, the effort Claude Code sets itself").waitFor();
+  await rowOf(page, meals.title).getByText("Runs on Haiku 5.5, low").waitFor();
   await rowOf(page, talks.title).getByText("Runs on Opus 5.6, high").waitFor();
   const card = rowOf(page, blog.title);
   await card.getByText(GONE).waitFor();
@@ -855,11 +855,12 @@ async function ranOn(options) {
 async function chosenBefore(options) {
   const chosen = (model, title, effort) => ({ model, title, effort, access: "claude-code", tier: null, why: "" });
   const was = { ...talks, runs_on: chosen("claude-haiku-5-4", "Haiku 5.4", "low") };
-  const wish = asked("f", { was, job: { ...talks, runs_on: chosen("opus", "Opus 5.6", "high") } });
+  const wish = asked("f", { was, job: { ...talks, runs_on: chosen("opus", "Opus", "max") } });
   const hz = workspace({ jobs: [{ job: was, state: "on", next_run: at(5), last_run: null }], asks: [wish] });
   const opening = { ...options, view: "today", name: "ran-on-card", hz };
   const { page, context, sound, errors } = await opened(options.browser, opening);
   const card = page.getByRole("region", { name: `Pip wants to change its job “${talks.title}”` });
+  await card.getByText("Opus (version not known yet) · Max").waitFor();
   await card.getByText("Chosen until now: Haiku 5.4 · Low").waitFor();
   await card.getByText("Now it runs on Haiku 5.5.").waitFor();
   await sound("asks");

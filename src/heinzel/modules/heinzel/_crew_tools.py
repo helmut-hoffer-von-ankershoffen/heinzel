@@ -79,7 +79,7 @@ from heinzel.modules.heinzel._job_model import one_of_both
 from heinzel.modules.heinzel._job_model_tool import JobModelTool
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, NewHeinzel
 from heinzel.modules.heinzel._job_records import PRESSES, REMOVED
-from heinzel.modules.heinzel._job_runs_on import titles_heard
+from heinzel.modules.heinzel._job_runs_on import as_they_run, titles_heard
 from heinzel.modules.heinzel._job_tool_words import OtherChange
 from heinzel.modules.heinzel._new_job import fields_of, new_job
 from heinzel.modules.heinzel._new_self import SO_ALREADY, SoAlreadyError, ask_itself, ask_job
@@ -520,9 +520,10 @@ class CrewTools(NoteTools):
         now, language = self._crew.stand(session), language_of(self._name())
         told = self._did.setdefault(session, _Told(before))
         if told.before is None:  # made in this very answer: its line is about how it stands
-            told.lines = new_lines(Called(now.profile.name, language), now)
+            told.lines = new_lines(Called(now.profile.name, language), self._runs(session, None, now))
         else:
-            told.lines = lines(*titles_heard(self._journal.crud, session, told.before, now), language, words=words)
+            heard = titles_heard(self._journal.crud, session, told.before, self._runs(session, told.before, now))
+            told.lines = lines(*heard, language, words=words)
         if now == before:
             raise SoAlreadyError(SO_ALREADY)
         if session != self._session:
@@ -536,6 +537,9 @@ class CrewTools(NoteTools):
             "If they wished for something nobody can wear, say in one short sentence what is missing. " if look else ""
         )
         return f"Done, and it counts at once. {said} {left}{SAID}"
+
+    def _runs(self, session: str, before: Stand | None, now: Stand) -> Stand:
+        return as_they_run(self._kernel, self._journal.crud, session, before, now, language_of(self._name()))
 
     def _on_a_card(self, wish: Wish, about_job: dict[str, JsonValue]) -> str:
         """The change of another one as a card, for this turn holds words that may not be the person's.
@@ -760,7 +764,8 @@ class CrewTools(NoteTools):
         session = self._journal.make(born, asked, after_reading=False)
         self._crew.note(self._turn, session, "made")
         now = self._crew.stand(session)
-        self._did[session] = _Told(None, new_lines(Called(now.profile.name, language_of(self._name())), now))
+        called, runs = Called(now.profile.name, language_of(self._name())), self._runs(session, None, now)
+        self._did[session] = _Told(None, new_lines(called, runs))
         self._changed()
         self._first_runs(session, asked)
         self._made.append(

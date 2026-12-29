@@ -29,7 +29,7 @@ it("names the model, its version and the effort of a job nobody chose one for", 
 });
 
 it("says in hz's words what isn't known", async () => {
-  const words = "Osprey (its version is not known yet), no effort to choose";
+  const words = "Osprey (version not known yet), no effort to choose";
   expect(await show({ words, now: null })).toHaveTextContent(`Runs on ${words}`);
 });
 
@@ -61,6 +61,14 @@ it("shows on the card of a new Heinzel what was judged and why", async () => {
   const heinzel = { ...kuno, jobs: [job({ runs_on: on })] };
   renderPage(<NewHeinzelCard heinzel={heinzel} busy={false} onAnswer={vi.fn()} />);
   expect(await screen.findByText("Runs on Haiku 4.5 · Low: It only counts.")).toBeVisible();
+});
+
+it("says on the card of a new Heinzel that the version is not known yet", async () => {
+  mockApi({});
+  const on = { model: "opus", title: "Opus", effort: "max", access: "claude-code", tier: null, why: "" } as const;
+  const heinzel = { ...kuno, jobs: [job({ runs_on: on })] };
+  renderPage(<NewHeinzelCard heinzel={heinzel} busy={false} onAnswer={vi.fn()} />);
+  expect(await screen.findByText("Runs on Opus (version not known yet) · Max")).toBeVisible();
 });
 
 it("says it of what a Heinzel does by its own schedule too", async () => {

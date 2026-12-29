@@ -7,6 +7,7 @@ import type { SchemaJobModelView } from "@/api/schema";
 import { runsOnWords } from "@/chat/model/effort";
 import { t } from "@/i18n";
 import type { HeinzelJob } from "./types";
+import { withVersion } from "./words";
 
 /** A job has one of the two: a simple choice, or a model and an effort by name. */
 export type RunsOnChoice = Pick<HeinzelJob, "thinking" | "runs_on">;
@@ -54,7 +55,11 @@ export function JobCosts({ sessionId, job, was }: { sessionId: string; job: Hein
     <>
       {/* Not twice: the model named above as "until now" is mostly the one that does it now. */}
       {data?.now && data.now.title !== was.runs_on?.title && (
-        <p className="text-muted-foreground">{t("jobs.costs.now", { model: runsOnWords(data.now) })}</p>
+        <p className="text-muted-foreground">
+          {t("jobs.costs.now", {
+            model: runsOnWords({ ...data.now, title: withVersion(data.now.model, data.now.title) }),
+          })}
+        </p>
       )}
       {says && <p className="text-warn">{says}</p>}
     </>

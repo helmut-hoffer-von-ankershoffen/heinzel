@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._chat_access import CLAUDE_CODE
 from heinzel.modules.heinzel._job_again import language_for
-from heinzel.modules.heinzel._job_kept import another_one, keep, last, pinned
+from heinzel.modules.heinzel._job_kept import another_one, before_records, keep, last, pinned
 from heinzel.modules.heinzel._job_model import JobModel, answered_by, given, instead, nearest, same_version
 from heinzel.modules.heinzel._job_turn import JobTurn, kinds_of, places_of
 from heinzel.modules.heinzel._levels import declared_levels
@@ -181,7 +181,10 @@ class JobChoices:
             dearer = (self._times(was, now.model) or 0) >= _CLEARLY
             return answered_by(asked, now, lost=lost, dearer=dearer, language=language)
         if chosen is None or chosen.model is None:
-            by_hz = another_one(last(self._events, job, self.access), now, language)
+            before = last(self._events, job, self.access) or before_records(
+                self._crud, self._session, self._events, job, self.access
+            )
+            by_hz = another_one(before, now, language)
             return by_hz or instead(chosen, self.access, now, language=language)
         dearer = now is not None and (self._times(chosen.model, now.model) or 0) >= _CLEARLY
         there = nearest(chosen, self.offers, declared_levels(self.offers))

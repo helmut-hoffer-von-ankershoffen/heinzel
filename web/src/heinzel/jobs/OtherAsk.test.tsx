@@ -154,6 +154,27 @@ it("names the only job, too, where a yes changes what it runs on: Anton himself 
   await expectAccessible(card);
 });
 
+it("says on the card and once it is saved that the version is not known yet, but not of what was before", async () => {
+  const opus = (effort: "high" | "max") =>
+    ({ model: "opus", effort, access: null, title: "Opus", tier: null, why: "" }) as const;
+  const was = { ...clock, runs_on: opus("high") };
+  const now = { model: "opus", title: "Opus", effort: "high", effort_title: "High" };
+  hz(
+    wish({ job: { ...clock, runs_on: opus("max") }, job_id: clock.job_id }, { was }),
+    did,
+    { "/api/heinzel/job-model": { now, warning: "", problem: null } },
+    "runs on Opus (version not known yet), max",
+    "title",
+  );
+  const card = await screen.findByRole("region", { name: "Change Anton, “The time”?" });
+  const runs = within(card).getByRole("region", { name: "What it runs on" });
+  expect(runs).toHaveTextContent("Opus (version not known yet) · Max");
+  expect(runs).toHaveTextContent("Chosen until now: Opus · High");
+  await expectAccessible(card);
+  await userEvent.click(within(card).getByRole("button", { name: "Change Anton" }));
+  expect(await screen.findByText("“The time”: runs on Opus (version not known yet), max")).toBeVisible();
+});
+
 it("says what was saved, not what the card asked", async () => {
   hz(slower(), did, {}, "every 3 hours");
   await userEvent.click(await screen.findByRole("button", { name: "Change Anton" }));

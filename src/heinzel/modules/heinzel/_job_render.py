@@ -85,13 +85,18 @@ def _wrapped(line: str, room: int) -> list[str]:
     return [piece for each in words for piece in chop_cells(each, room)] or [""]
 
 
-def _job_lines(job: HeinzelJob) -> list[str]:
+def _job_lines(job: HeinzelJob, *, new: bool = True) -> list[str]:
+    """What a job does and how; `new`: it may never have run, so that nobody knows the version of its model."""
     return [
         *labelled("What to do:", job.task),
         f"  Runs: {when_in_words(job.when)}",
         f"  Tells you: {_TELLS[job.tell]}",
         *([f"  Thinks: {_THINKS[level]}"] if (level := getattr(job, "thinking", None)) is not None else []),
-        *([f"  Runs on: {in_words(chosen)}"] if (chosen := getattr(job, "runs_on", None)) is not None else []),
+        *(
+            [f"  Runs on: {in_words(chosen, version=new)}"]
+            if (chosen := getattr(job, "runs_on", None)) is not None
+            else []
+        ),
         *(labelled("Why this one:", chosen.why) if chosen is not None and chosen.why else []),
         *([f"  Goes by the skill: {skill}"] if (skill := getattr(job, "skill", None)) else []),
     ]
@@ -162,7 +167,7 @@ def _other_lines(who: str, ask: HeinzelAsk, other: OtherHeinzel) -> list[str]:
         lines += labelled("Today it is there for:", ask.was_role) if ask.was_role else []
     if ask.touches and other.job_is is None:
         lines.append("  Today it is:")
-    today = (line for job in ask.touches for line in [*labelled("Its job:", job.title), *_job_lines(job)])
+    today = (line for job in ask.touches for line in [*labelled("Its job:", job.title), *_job_lines(job, new=False)])
     return [*lines, *(f"  {line}" for line in today)]
 
 
@@ -182,7 +187,7 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
         if ask.was is not None:
             lines += [
                 "  Today it is:",
-                *(f"  {line}" for line in [*labelled("Its job:", ask.was.title), *_job_lines(ask.was)]),
+                *(f"  {line}" for line in [*labelled("Its job:", ask.was.title), *_job_lines(ask.was, new=False)]),
             ]
     elif ask.day is not None or ask.talk is not None or ask.wake is not None:
         lines = _lines_beside(who, ask)

@@ -106,11 +106,23 @@ def one_of_both(fields: "dict[str, Any]") -> "dict[str, Any]":
     return fields | {"runs_on": None} if "thinking" in fields else fields
 
 
-def in_words(chosen: JobModel | None, language: str = "English") -> str:
-    """The choice as a person reads it: “Opus 5.6, high”, “high effort”."""
+def with_version(model: str, title: str, language: str = "") -> str:
+    """The name of a model, which says so where nobody knows its version yet: “Opus (version not known yet)”."""
+    if version_of(model).number or version_of(title).number:
+        return title
+    return f"{title} ({'Version noch nicht bekannt' if language == 'German' else 'version not known yet'})"
+
+
+def in_words(chosen: JobModel | None, language: str = "English", *, version: bool = True) -> str:
+    """The choice as a person reads it: “Opus 5.6, high”, “high effort”.
+
+    `version`: it also says where that is not known yet; not of a choice that is over, for which it doesn't matter.
+    """
     if chosen is None:
         return "what hz finds right for it"
     title = chosen.title or (title_of(chosen.model) if chosen.model else "")
+    if version and chosen.model:
+        title = with_version(chosen.model, title, language)
     effort = EFFORT_TITLES[chosen.effort].lower() if chosen.effort is not None else ""
     return (
         ", ".join(filter(None, [title, effort]))
@@ -228,7 +240,7 @@ def instead(  # noqa: PLR0913 - the choice, what came of it, and how that is sai
         return ""
     german, runs = language == "German", runs_words(got)
     if chosen.access is not None and chosen.access != access:
-        what = _sentence(in_words(chosen, language or "English"))
+        what = _sentence(in_words(chosen, language or "English", version=False))
         return (
             f"{what} wurde für eine andere KI gewählt; dieser Heinzel hat eine neue. Darum läuft dieser Job mit {runs}."
             if german
@@ -304,5 +316,6 @@ __all__ = [
     "runs_line",
     "runs_words",
     "same_version",
+    "with_version",
     "words_in",
 ]

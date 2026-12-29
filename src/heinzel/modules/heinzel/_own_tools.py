@@ -12,7 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._answer_said",
     "heinzel.modules.heinzel._crew_schemas",
     "heinzel.modules.heinzel._job_judged",
-    "heinzel.modules.heinzel._job_model",
+    "heinzel.modules.heinzel._job_runs_on",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._own_end",
@@ -40,8 +40,8 @@ from heinzel.modules.heinzel._answer_said import is_stray
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._crew_schemas import FIELDS
 from heinzel.modules.heinzel._job_judged import Judged, judged_words
-from heinzel.modules.heinzel._job_model import runs_line
 from heinzel.modules.heinzel._job_models import ClockTime, JobWhen, Tell, Weekday
+from heinzel.modules.heinzel._job_runs_on import wakes_line
 from heinzel.modules.heinzel._job_times import changed, next_time
 from heinzel.modules.heinzel._one_day import ONE_DAY, SaidDay, refuse_a_pause_for_one_day
 from heinzel.modules.heinzel._own_ask import ask_for_wake, open_own_asks
@@ -63,7 +63,7 @@ from heinzel.modules.heinzel._own_months import MonthDay
 from heinzel.modules.heinzel._own_reach import what_is_off
 from heinzel.modules.heinzel._own_standing import standing_entry, switch_standing
 from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at, next_own, when_of, with_days
-from heinzel.modules.heinzel._said_changes import one_press, quoted
+from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._said_language import called, language_of
 from heinzel.modules.heinzel._senses_so import CONDITIONS, IN_WORDS, Condition, cannot_tell
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -737,7 +737,7 @@ class OwnTools:
             said.append(judged_words(self._runs_on))
             if self._watched:
                 language = language_of(called(self._crud, self._session, self._words))
-                self._lines[entry.entry_id] = runs_line(self._runs_on, language, quoted(entry.what, language))
+                self._lines[entry.entry_id] = wakes_line(self._kernel, self._crud, self._session, entry, language)
                 said.append(
                     "Your person reads which model it is and why from hz, right above your answer: leave it out."
                 )
