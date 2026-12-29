@@ -241,7 +241,7 @@ class Sensors:
     def read(self) -> Heat:
         """How warm it is now. It takes a few thousandths of a second, and what can't be read is not known."""
         now = clock()
-        if sys.platform != "darwin" or platform.machine() != "arm64":
+        if str(sys.platform) != "darwin" or platform.machine() != "arm64":
             return Heat(now)
         try:
             return self._read(_iokit(), _system(), now)

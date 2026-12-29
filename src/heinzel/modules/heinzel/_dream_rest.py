@@ -50,7 +50,7 @@ def on_battery() -> bool:
 
 def untouched_for() -> timedelta | None:
     """How long nobody has used the keyboard, the mouse or the trackpad of this Mac; None where that can't be asked."""
-    if sys.platform != "darwin":
+    if str(sys.platform) != "darwin":
         return None
     try:
         ask = ctypes.CDLL(_GRAPHICS).CGEventSourceSecondsSinceLastEventType

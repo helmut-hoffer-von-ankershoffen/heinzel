@@ -85,7 +85,7 @@ _reading = threading.Lock()
 
 def _kernel_says(name: str) -> bytes:
     """What the kernel of macOS says of one of its facts; empty where there is none."""
-    if sys.platform != "darwin":
+    if str(sys.platform) != "darwin":
         return b""
     room, size = ctypes.create_string_buffer(64), ctypes.c_size_t(64)
     asked = _libc().sysctlbyname(name.encode(), room, ctypes.byref(size), None, 0)
@@ -179,7 +179,7 @@ def in_a_line(now: float | None = None) -> str:
 
 def system() -> str:
     """The name of the system, its version and its build: macOS 27.2.1 (26B131)."""
-    if sys.platform != "darwin":
+    if str(sys.platform) != "darwin":
         return " ".join(filter(None, (platform.system(), platform.release())))
     build = _kernel_says("kern.osversion").rstrip(b"\0").decode("ascii", "ignore")
     return f"macOS {platform.mac_ver()[0]}{f' ({build})' if build else ''}"
@@ -235,7 +235,7 @@ def look_ahead(wait: float = 0.0) -> None:
     warm it is when nobody knows that yet: otherwise the first answer after a pause would often go without it.
     """
     warm = _heat is not None and _mac_heat.clock() - _heat.at < FRESH  # counts sleep too, so a Mac that woke is asked
-    if sys.platform != "darwin" or (warm and _known(FRESH) is not None) or not _reading.acquire(blocking=False):
+    if str(sys.platform) != "darwin" or (warm and _known(FRESH) is not None) or not _reading.acquire(blocking=False):
         return
     look = threading.Thread(target=_look, name="heinzel-this-mac", daemon=True)
     try:

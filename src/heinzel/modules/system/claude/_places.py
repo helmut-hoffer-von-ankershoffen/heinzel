@@ -351,7 +351,7 @@ class PlacesHere(McpPlaces):
         Raises:
             HeinzelError: If this computer has none.
         """
-        if sys.platform != "darwin":
+        if str(sys.platform) != "darwin":
             raise HeinzelError(NO_PAGE)
         self.opener(FILES_PAGE)
 

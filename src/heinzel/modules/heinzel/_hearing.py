@@ -118,7 +118,7 @@ def switched_on() -> bool:
 
 
 def _possible() -> bool:
-    if sys.platform != "darwin" or not PROGRAM.is_file() or not Path(SANDBOX).is_file():
+    if str(sys.platform) != "darwin" or not PROGRAM.is_file() or not Path(SANDBOX).is_file():
         return False
     first = platform.mac_ver()[0].split(".")[0]
     return first.isdigit() and int(first) >= FIRST_MACOS
