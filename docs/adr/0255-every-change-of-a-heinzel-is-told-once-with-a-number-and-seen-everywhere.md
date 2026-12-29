@@ -48,6 +48,8 @@ Chosen option: **tell each change where it is written, with a number, and send h
   second. The file holds numbers, ids and names of parts, and no words of anybody.
 - **How it stands.** `news` says for each Heinzel that changed since a number: its row of the list, its revision, its AI, and to
   its person also what it is there for, its tags and its open questions. When the numbers don't reach back so far, it says "all".
+  One that was deleted for good stands there by its number alone, as gone: every window takes it away, and no late answer
+  brings it back.
   It is for the web only and never a tool.
 - **The stream** asks `news` as the one who opened it, so it says what that sign-in may read and no more, and ends with it. It
   pings every two seconds. A stream that is silent for six is given up, and the next one begins from the number the page has.
