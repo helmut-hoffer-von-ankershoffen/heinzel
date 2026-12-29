@@ -49,6 +49,8 @@ const below = (page) =>
   });
 
 async function accessible(page) {
+  // A card that an answer has just moved takes no press for half a second and is dimmed (lib/steadyPress.ts).
+  await page.waitForFunction(() => !document.querySelector("[data-rests]"), null, waits);
   await page.evaluate(axe);
   const violations = await page.evaluate(async () => {
     const found = await window.axe.run(document.querySelector('[aria-label="Chat"]'), {
@@ -169,6 +171,10 @@ async function journey(page, width) {
   const moved = Math.abs((await topOf(read)) - stands);
   assert.ok(moved <= 2, `what was opened stays where it is while more comes, but moved ${moved} px`);
   if (phone) assert.ok((await below(page)) > 0, "the talk has grown past the edge of the window");
+  // What was opened while it ran tells its end by itself, before the answer is there.
+  await didOf(page)
+    .getByText("Not back yet.")
+    .waitFor({ state: "detached", ...waits });
   const [before, theirs] = [await told(page), await told(other)];
   await picture("written");
   looked("answer");

@@ -75,16 +75,31 @@ async function journey(width, colorScheme) {
     return violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html}`);
   });
   assert.deepEqual(faults, [], "the panel is for everybody");
+  const handle = chat.locator("[data-time-grip]");
+  // It comes with the movement and can be taken from then on: asked before that, it is not there yet, and not gone either.
+  if (touch)
+    await handle.evaluate((node) => {
+      const came = () => {
+        window.handleCame ||= getComputedStyle(node).pointerEvents === "auto";
+      };
+      window.handleCame = false;
+      document.querySelector("[data-conversation]").addEventListener("scroll", () => requestAnimationFrame(came));
+    });
   await dialog.getByRole("button", { name: "Last week", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   await until("last week is on the screen, with the way to the end", () => newest.isVisible());
   await picture("3-last-week");
 
   // The handle leaves the talk alone once nothing moves.
-  if (touch)
+  if (touch) {
+    await until("the handle came with the movement", () => page.evaluate(() => window.handleCame));
     await until("the handle is gone", () =>
-      chat.locator("[data-time-grip]").evaluate((grip) => getComputedStyle(grip).opacity === "0"),
+      handle.evaluate((node) => {
+        const { opacity, pointerEvents } = getComputedStyle(node);
+        return pointerEvents === "none" && opacity === "0";
+      }),
     );
+  }
   await picture("3-rests");
 
   // The way back is one press, and leads to the end it came from.
