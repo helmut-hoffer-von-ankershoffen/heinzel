@@ -110,17 +110,22 @@ def test_every_press_in_the_look_editor_is_saved_by_a_real_hz(make_kernel, tmp_p
     kernel = make_kernel(builtins=True)
     kernel.bind(Notifications, MountedNotices())
     client = web_client(kernel, tmp_path)
-    created = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": "new", "name": "Helmi"})
-    session = created.json()["session_id"]
-    with kernel.resolve(CurrentUser).local("cli"):
-        keep_thanks(kernel.resolve(SessionCrud), session, "thanks")
     run = [sys.executable, str(ROOT / "scripts/web_build.py"), "exec"]
     install = [*run, "playwright-core", "install", engine]
     subprocess.run(install, cwd=ROOT, capture_output=True, check=True, timeout=scaled(300))
     with MountedServer(kernel, monkeypatch) as server:
-        walk = [*run, "node", "e2e/look-editor.mjs", server.url, session, engine]
-        result = require_browser(run_browser(walk, cwd=ROOT, capture_output=True, text=True, timeout=scaled(240)))
-        check_browser(
-            result.returncode, f"{result.stderr}\n{result.stdout}".replace(server.token, "<redacted-session>")
-        )
-    assert json.loads(result.stdout.strip().splitlines()[-1]) == {"engine": engine, "widths": [1280, 390]}
+
+        def walked(session: str) -> dict:
+            walk = [*run, "node", "e2e/look-editor.mjs", server.url, session, engine]
+            result = require_browser(run_browser(walk, cwd=ROOT, capture_output=True, text=True, timeout=scaled(240)))
+            check_browser(
+                result.returncode, f"{result.stderr}\n{result.stdout}".replace(server.token, "<redacted-session>")
+            )
+            return json.loads(result.stdout.strip().splitlines()[-1])
+
+        assert walked("-") == {"engine": engine, "widths": [390]}  # the first start, while there is no Heinzel yet
+        created = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": "new", "name": "Helmi"})
+        session = created.json()["session_id"]
+        with kernel.resolve(CurrentUser).local("cli"):
+            keep_thanks(kernel.resolve(SessionCrud), session, "thanks")
+        assert walked(session) == {"engine": engine, "widths": [1280, 390]}

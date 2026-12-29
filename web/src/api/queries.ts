@@ -51,19 +51,18 @@ export const useSetHeinzelLevel = (sessionId: string) => {
     scope: inTurn(sessionId),
     networkMode: "always", // hz is on this computer: without the net, too, or every look after it would wait
     mutationFn: async (variables: LevelChange & { expectedRevision: number }) => {
-      const view = await unwrap(
-        api.POST("/heinzel/set-level", {
-          body: {
-            session_id: sessionId,
-            // Its name and look count the same revision: a press there a moment ago is no change from elsewhere.
-            expected_revision: newestSeen(client, sessionId, variables.expectedRevision),
-            request_id: crypto.randomUUID(),
-            level: variables.level,
-            provider: variables.provider,
-            model: variables.model,
-          },
-        }),
-      );
+      const body = {
+        session_id: sessionId,
+        // Its name and look count the same revision: a press there a moment ago is no change from elsewhere.
+        expected_revision: newestSeen(client, sessionId, variables.expectedRevision),
+        request_id: crypto.randomUUID(),
+        level: variables.level,
+        provider: variables.provider,
+        model: variables.model,
+      };
+      const ask = () => api.POST("/heinzel/set-level", { body });
+      // No answer may be a lost one: hz counts the same request once, however often it comes.
+      const view = await unwrap(ask().catch(ask));
       keepOwn(client, sessionId, view.profile_revision);
       return view;
     },

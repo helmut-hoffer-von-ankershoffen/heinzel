@@ -13,6 +13,7 @@ import { type HeinzelMood, knownMood } from "@/heinzel/mood";
 import { surpriseLook } from "@/heinzel/surprise";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
+import { cn } from "@/lib/utils";
 import { HelpsWith } from "./HelpsWith";
 import { SuggestedLook } from "./SuggestedLook";
 import { type ProfileSaving, useProfile } from "./useProfile";
@@ -121,7 +122,8 @@ export function Head({
   const face = { look: appearance, state: activityPose(activity, true), mood: knownMood(mood) };
   return (
     <header className="flex flex-col gap-4">
-      <div className="flex items-start gap-4 @lg:gap-6">
+      {/* While the look is changed, as high as the highest figure (old, with an umbrella): what is below stays in its place. */}
+      <div className={cn("flex items-start gap-4 @lg:gap-6", part && "min-h-69")}>
         {part ? (
           <LookFigure name={name} {...face} part={part} onPart={setPart} />
         ) : (
@@ -182,14 +184,15 @@ export function Head({
         </section>
       )}
       <div className="flex flex-wrap items-center gap-2 text-sm empty:hidden">
-        {failed && <p role="alert">{failed}</p>}
-        {state && <p role="status">{t(state === "undone" ? "page.undone" : "jobs.save.saved")}</p>}
+        {/* Before the words, which change with each press: the button stays under the finger. */}
         {canUndo && (
           <Button type="button" variant="ghost" className="min-h-11" onClick={undo}>
             <Undo2 aria-hidden />
             {t("page.undo")}
           </Button>
         )}
+        {failed && <p role="alert">{failed}</p>}
+        {state && <p role="status">{t(state === "undone" ? "page.undone" : "jobs.save.saved")}</p>}
       </div>
       <SuggestedLook snapshot={snapshot} onUse={change} />
     </header>

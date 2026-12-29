@@ -142,14 +142,12 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
       },
     );
   };
+  // The newest press, also while an earlier one is being saved: hz gets them one after the other. So the control is
+  // never busy, which would drop a press; the pressed level shows at once.
+  const wanted = (pending && save.variables?.level) || view.level;
   const pickLevel = (next: Level) => {
-    if (next === view.level || pending) return;
-    change(
-      "level",
-      { level: next },
-      { level: view.level },
-      t("intelligence.saved.level", { level: t(LEVEL_WORD[next]) }),
-    );
+    if (next === wanted) return;
+    change("level", { level: next }, { level: wanted }, t("intelligence.saved.level", { level: t(LEVEL_WORD[next]) }));
   };
   const pickProvider = (next: string) => {
     if ((view.provider ?? "") === next || pending) return;
@@ -209,10 +207,9 @@ export function IntelligenceSection({ sessionId }: { readonly sessionId: string 
         <SegmentedControl
           legend={t("intelligence.level")}
           segments={LEVELS}
-          value={view.level}
+          value={wanted}
           onSelect={pickLevel}
           selectOnArrow
-          busy={pending && save.variables?.level ? save.variables.level : null}
         />
         <p className="text-ui text-muted-foreground">{t(MEANS[view.level])}</p>
         {sentence && <p className="text-ui">{sentence}</p>}
