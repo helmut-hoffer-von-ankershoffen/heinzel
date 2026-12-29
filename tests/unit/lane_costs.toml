@@ -712,6 +712,7 @@
 "unit/modules/heinzel_promises_test.py" = 0.1
 "unit/modules/heinzel_read_by_name_test.py" = 17.8
 "unit/modules/heinzel_replaced_files_test.py" = 0.3
+"unit/modules/heinzel_restyled_test.py" = 2.2
 "unit/modules/heinzel_retention_test.py" = 0.1
 "unit/modules/heinzel_rewind_test.py" = 10.4
 "unit/modules/heinzel_rule_files_test.py" = 4.4
