@@ -139,8 +139,8 @@ def _of_it(chosen: JobModel | None, ran: RanOn) -> bool:
     return chosen is not None and version_of(chosen.model or "").family == version_of(ran.model).family
 
 
-def keep(  # noqa: PLR0913 - the job, and what its run went on
-    crud: "SessionCrud", session: str, job: "HeinzelJob", access: str | None, ran: RanOn, *, run: str
+def keep(  # noqa: PLR0913, PLR0917 - the job, and what its run went on
+    crud: "SessionCrud", session: str, job: "HeinzelJob", access: str | None, ran: RanOn, run: str
 ) -> None:
     """Remember what a run went on, if the one before it went on something else.
 

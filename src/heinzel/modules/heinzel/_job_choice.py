@@ -367,7 +367,7 @@ class RunSays:
             return
         if ran is not None:
             backend = binding.backend if binding is not None else None
-            keep(self._crud, self._session, self._job, backend, ran, run=self._run)
+            keep(self._crud, self._session, self._job, backend, ran, self._run)
         if self._line:
             with self._crud.repository.control_writer(self._session) as writer:
                 writer.append(SAID, data={"job_id": self._job.job_id, "line": self._line, "run_id": self._run})
