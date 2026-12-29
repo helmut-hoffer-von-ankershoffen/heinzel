@@ -48,7 +48,7 @@ from heinzel.spec._update_standing import UpdateStanding
 from tests.unit.modules.heinzel_between_support import START, Side, Two, invoke, two  # noqa: F401
 from tests.unit.modules.heinzel_change_test import helga  # noqa: F401
 from tests.unit.modules.heinzel_crew_test import Crew, crew  # noqa: F401
-from tests.unit.modules.long_turn_test import desk_on, say
+from tests.unit.modules.long_turn_test import desk_on, results, say
 from tests.unit.modules.turn_talk_test import lines as lines_sent
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -389,6 +389,7 @@ def test_a_whole_turn_has_the_lines_and_the_tool(two: Two, make_kernel, monkeypa
     kernel = make_kernel(builtins=True)
     kernel.bind(Between, two.larch.between)
     for desk in desk_on(kernel):
+        desk.chat._playbook_kernel = kernel
 
         def respond(messages, info):
             done = [part for each in messages for part in each.parts if isinstance(part, ToolReturnPart)]
@@ -402,7 +403,7 @@ def test_a_whole_turn_has_the_lines_and_the_tool(two: Two, make_kernel, monkeypa
         prompt = "\n".join(lines_sent(desk.sent[-1]))
         there = "not there now" if two.cable.off else f"there, {OLD}, one behind this one"
         assert f"birch: {there}" in prompt
-        told = json.dumps([str(part.content) for each in desk.sent[-1] for part in each.parts])
+        told = json.dumps(results(desk.sent[-1]))
         assert "what_can_be_known" in told
         assert TOOL in {each.name for each in desk.asked[-1].function_tools}
 
