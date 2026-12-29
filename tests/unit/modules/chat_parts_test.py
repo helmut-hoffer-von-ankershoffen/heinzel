@@ -127,6 +127,7 @@ NOTHING: Final = {
     "modules/system/notify/_macos.py": "the app that shows notices",
     "modules/system/notify/_notice_actions.py": "hashes and ids, for as long as a notice can be answered",
     "modules/system/notify/_push.py": "ids of notices and devices; the notice itself is sealed and not kept",
+    "modules/system/notify/_push_widgets.py": "tokens of devices, and digests that say whether a card changed",
     "modules/system/notify/_told.py": "names of damaged files",
     "modules/system/notify/_upkeep.py": "the moment of the last look",
     "modules/system/runner/__init__.py": "a temporary folder that goes with the run",

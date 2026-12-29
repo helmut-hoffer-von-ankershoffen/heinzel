@@ -97,6 +97,9 @@ const speakerIcon = () => {
   return [...(icon?.classList ?? [])].find((name) => /^lucide-volume/.test(name))?.replace("lucide-", "");
 };
 
+/** The mixers' own audio: the first gesture also readies one for the sound of a notice, which plays nothing here. */
+const mixed = (contexts: FakeContext[]) => contexts.filter((context) => context.gains.length > 0);
+
 /** The layers' files, for a pick that plays at once: any answer decodes in the fake audio. */
 function serveLayers() {
   const answer = globalThis.fetch;
@@ -210,8 +213,8 @@ describe("Sound", () => {
     await waitFor(() =>
       expect(api.calls.some((call) => call.url.includes("/sound-assets/snow/layer-0.ogg"))).toBe(true),
     );
-    expect(contexts).toHaveLength(1);
-    expect(contexts[0]?.sources).toHaveLength(1);
+    expect(mixed(contexts)).toHaveLength(1);
+    expect(mixed(contexts)[0]?.sources).toHaveLength(1);
     expect(soundState()).toMatchObject({ playing: true, started: true });
 
     const dialog = await screen.findByRole("dialog", { name: "Sound" });
@@ -224,9 +227,9 @@ describe("Sound", () => {
     expect(screen.queryByRole("dialog", { name: "Sound" })).toBeNull();
     await openSoundChoices(user);
     expect(soundState()).toMatchObject({ playing: true, started: true, soundscape: "rain", problem: null });
-    expect(contexts[0]?.close).toHaveBeenCalledOnce();
-    expect(contexts).toHaveLength(2);
-    expect(contexts[1]?.sources).toHaveLength(1);
+    expect(mixed(contexts)[0]?.close).toHaveBeenCalledOnce();
+    expect(mixed(contexts)).toHaveLength(2);
+    expect(mixed(contexts)[1]?.sources).toHaveLength(1);
     const choices = await screen.findByRole("dialog", { name: "Sound" });
     await waitFor(() =>
       expect(within(choices).getByRole("switch", { name: "Follow my theme" })).toHaveAttribute("aria-checked", "false"),
@@ -441,7 +444,7 @@ describe("Sound", () => {
     dialog = await openSoundChoices(user);
     rainChoice = within(dialog).getByRole("radio", { name: /^Rain/ });
     expect(within(dialog).getByRole("button", { name: "Pause Rain" })).toBeInTheDocument();
-    await waitFor(() => expect(contexts).toHaveLength(1));
+    await waitFor(() => expect(mixed(contexts)).toHaveLength(1));
     expect(speakerIcon()).toBe("volume-2");
     await user.click(within(dialog).getByRole("button", { name: "Pause Rain" }));
     expect(soundState().playing).toBe(false);
@@ -663,7 +666,7 @@ describe("a layered soundscape", () => {
     expect(contexts).toHaveLength(0);
     await playSound(user, "Rain");
     await waitFor(() => expect(calls.some((call) => call.url.includes("/sound-assets/rain/layer-0.ogg"))).toBe(true));
-    const context = contexts.at(-1) as FakeContext;
+    const context = mixed(contexts).at(-1) as FakeContext;
     await waitFor(() => expect(context.gains[0]?.gain.target).toBeCloseTo(0.5)); // the master, to the volume
     expect(context.sources[0]?.loop).toBe(true);
     await user.click(
@@ -694,7 +697,7 @@ describe("a layered soundscape", () => {
     renderAt("/");
     await playSound(user, "Rain");
     await waitFor(() => expect(soundState().problem).toBe("Rain couldn't be loaded."));
-    await waitFor(() => expect(contexts.at(-1)?.close).toHaveBeenCalled());
+    await waitFor(() => expect(mixed(contexts).at(-1)?.close).toHaveBeenCalled());
   });
 });
 
