@@ -8,7 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 import math
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Final
 
 _HORIZON: Final = -0.833
@@ -107,8 +107,17 @@ def _phase(latitude: float, longitude: float, now: datetime) -> str:
     return "dawn" if _hour_angle(now, longitude) < 0 else "dusk"
 
 
-def _clock(at: datetime) -> str:
-    return f"{at + timedelta(seconds=30):%H:%M}"
+def _clock(at: datetime, today: date) -> str:
+    """“00:04”, with the day where that isn't `today`: a sun that sets after midnight has not set yet."""
+    said = at + timedelta(seconds=30)
+    return f"{said:%H:%M}" if said.date() == today else f"{said:%H:%M} on {said:%A}"
+
+
+def _still_ahead(latitude: float, longitude: float, now: datetime) -> list[tuple[str, datetime]]:
+    """What of yesterday's evening comes only after `now`: a sunset or a last light after midnight."""
+    before = sun_times(latitude, longitude, now - timedelta(days=1))
+    evening = (("sunset", before.sunset), ("last light", before.last_light))
+    return [(name, at) for name, at in evening if at is not None and at > now]
 
 
 def sun_words(latitude: float, longitude: float, now: datetime) -> str:
@@ -124,7 +133,8 @@ def sun_words(latitude: float, longitude: float, now: datetime) -> str:
         ("sunset", sun.sunset),
         ("last light", sun.last_light),
     )
-    words += [f"{name} {_clock(at)}" for name, at in named if at is not None]
+    ahead = _still_ahead(latitude, longitude, now)
+    words += [f"{name} {_clock(at, now.date())}" for name, at in (*ahead, *named) if at is not None]
     if sun.first_light is None and sun.last_light is None and sun.noon_altitude > _CIVIL and sun.sunset is not None:
         words.append("it does not get dark")
     return "; ".join([*said, ", ".join(words)])

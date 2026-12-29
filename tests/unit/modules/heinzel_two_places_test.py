@@ -28,7 +28,7 @@ from heinzel.modules.heinzel._own_tools import moment
 from heinzel.modules.heinzel._said_changes import day_or_time, soon
 from heinzel.modules.heinzel._sun import sun_times, sun_words
 from heinzel.modules.heinzel._transcript_tools import _moment
-from heinzel.modules.heinzel._turn_talk import moment_said
+from heinzel.modules.heinzel._turn_talk import line, moment_said
 from heinzel.modules.heinzel._two_places import (
     answering,
     by_whose_clock,
@@ -38,6 +38,7 @@ from heinzel.modules.heinzel._two_places import (
     places_line,
     said_at,
     with_line,
+    without_line,
     workspace_town,
 )
 from heinzel.modules.system.place import PlaceService
@@ -449,3 +450,22 @@ def test_a_note_written_near_midnight_has_the_date_of_the_persons_day() -> None:
     with answering(desk(Known(LISBON, MADRID)), {}, NOW):
         assert day(late) == "2026-12-28"
     assert day(late) == "2026-12-29"
+
+
+def test_a_sun_that_fails_takes_neither_the_clock_nor_the_towns(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fails(*_args: object) -> str:
+        msg = "no sun"
+        raise ImportError(msg)
+
+    monkeypatch.setattr(_two_places, "sun_words", fails)
+    line = places_line(desk(Known(LISBON, LISBON, BothPlaces(workspace=AT_PORTO))))
+    assert "Porto" in line
+    assert "sun" not in line
+
+
+def test_what_is_kept_leaves_the_line_out_wherever_it_stands() -> None:
+    where = 'Right now. "here"'
+    note = line({"role": "system", "text": where})
+    kept = {"parts": [{"content": ["Do it.", note]}, {"content": f"a\n{note}\nb"}, {"content": with_line(where, "c")}]}
+    assert without_line(kept, where) == {"parts": [{"content": ["Do it."]}, {"content": "a\nb"}, {"content": "c"}]}
+    assert without_line(kept, "") == kept

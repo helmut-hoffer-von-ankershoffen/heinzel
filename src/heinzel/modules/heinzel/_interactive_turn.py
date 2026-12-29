@@ -116,7 +116,7 @@ from heinzel.modules.heinzel._turn_summary import SummedUp, sum_up
 from heinzel.modules.heinzel._turn_talk import HOW, Prompt, in_front
 from heinzel.modules.heinzel._turn_use import TurnMeter, paid_by, price_of
 from heinzel.modules.heinzel._turn_words import steps_of
-from heinzel.modules.heinzel._two_places import answering, places_line, said_at, with_line
+from heinzel.modules.heinzel._two_places import answering, places_line, said_at, with_line, without_line
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import WHO, began_in, rules_of
 from heinzel.modules.heinzel._who_made_it import creator_here
@@ -467,7 +467,8 @@ class InteractiveTurn(TurnRecords):
                 if job is not None or self._searched() or (toolbox is not None and toolbox.holds_a_text()):
                     return
                 with repo.control_writer(session_id) as writer:
-                    body = immutable_body(writer, "turn-checkpoint", item.body(), control=True)
+                    kept_copy = without_line(item.body(), where)  # where a person was is kept nowhere (ADR 0251)
+                    body = immutable_body(writer, "turn-checkpoint", kept_copy, control=True)
                     data = body.model_dump(mode="json")
                     writer.append("interactive.checkpoint", turn=turn, key=f"{turn}-{item.step}", data=data)
 

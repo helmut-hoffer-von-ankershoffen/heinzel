@@ -1,8 +1,9 @@
 """What a Heinzel hears of the two places and the two clocks, and on whose clock a time is (ADR 0251).
 
 The line goes out with one question and is kept nowhere: what stands beside a message stays in the talk for good
-(`_beside`), and hz keeps no record of where a person was. So the message holds only the device and the minutes of its
-clock. Times are worked out here, never by the AI.
+(`_beside`), the copy of a turn that may be taken up again leaves the line out (`without_line`), and hz keeps no record
+of where a person was. So the message holds only the device and the minutes of its clock. Times are worked out here,
+never by the AI.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -24,6 +25,8 @@ from heinzel.services.core._logging import log_event
 from heinzel.spec._place import BothPlaces, Place, Places, asker_of, asking, fixed, from_outside, minutes_of, who_asks
 
 if TYPE_CHECKING:
+    from pydantic import JsonValue
+
     from heinzel import Kernel
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._turn_talk import Prompt
@@ -226,6 +229,27 @@ def with_line(where: str, said: "Prompt") -> "Prompt":
     return f"{where}\n{said}" if isinstance(said, str) else [where, *said]
 
 
+def without_line(kept: "JsonValue", where: str) -> "JsonValue":
+    """What is kept of a turn, without the line, as a note or in front of what was heard; a part left empty goes."""
+    from heinzel.modules.heinzel._turn_talk import line  # noqa: PLC0415 - it needs this file itself
+
+    if not where:
+        return kept
+    forms = (line({"role": "system", "text": where}), where)
+
+    def left(value: "JsonValue") -> "JsonValue":
+        if isinstance(value, dict):
+            return {key: left(each) for key, each in value.items()}
+        if isinstance(value, list):
+            return [after for each in value if (after := left(each)) != "" or each == ""]
+        if isinstance(value, str):
+            for form in forms:
+                value = value.replace(f"{form}\n", "").replace(f"\n{form}", "").replace(form, "")
+        return value
+
+    return left(kept)
+
+
 def _for_outside() -> bool:
     """Whether what is heard now may reach an agent that is no Heinzel."""
     caller = caller_or_none()
@@ -240,14 +264,18 @@ def _suns(both: BothPlaces, yours: datetime, mine: datetime) -> str:
     person, workspace = (
         place if place is not None and place.age != "last" else None for place in (both.person, both.workspace)
     )
-    if both.together and person is not None:
-        by = "" if yours.utcoffset() == mine.utcoffset() else ", by their clock"
-        return f" Sun there{by}: {sun_words(person.latitude, person.longitude, yours)}."
-    return "".join(
-        f" {whose} sun: {sun_words(place.latitude, place.longitude, now)}."
-        for whose, place, now in (("YOUR PERSON's", person, yours), ("YOUR", workspace, mine))
-        if place is not None
-    )
+    try:
+        if both.together and person is not None:
+            by = "" if yours.utcoffset() == mine.utcoffset() else ", by their clock"
+            return f" Sun there{by}: {sun_words(person.latitude, person.longitude, yours)}."
+        return "".join(
+            f" {whose} sun: {sun_words(place.latitude, place.longitude, now)}."
+            for whose, place, now in (("YOUR PERSON's", person, yours), ("YOUR", workspace, mine))
+            if place is not None
+        )
+    except Exception as exc:  # noqa: BLE001 - also a file that can't be loaded: the clocks and the towns still go out
+        log_event(logger, "heinzel.places.no_sun", level=logging.WARNING, error=broke(exc))
+        return ""
 
 
 def _time(at: datetime) -> str:

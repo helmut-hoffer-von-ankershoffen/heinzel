@@ -65,12 +65,14 @@ Chosen option: **both places, each from its own device, the person's bound to th
    be written. Which device said the forgotten place of the workspace stands with the switches, so that one press brings
    it back also after the cache was cleaned.
 8. A message keeps the device's random name and the minutes of its clock from UTC, and no place. What the AI hears of
-   both places goes out with one question and stays in no talk (`_two_places`).
+   both places goes out with one question and stays in no talk (`_two_places`). The copy of a turn that is kept to take
+   it up again leaves it out too; a turn that is taken up hears a fresh line.
 
 **The sun**
 
 9. The line of every question also tells, for each place, whether it is night, dawn, day or dusk there now, and today's
-   first light, sunrise, sunset and last light on that place's clock and date (`_sun`): “YOUR PERSON's sun” and “YOUR
+   first light, sunrise, sunset and last light on that place's clock and date (`_sun`), with the day named where a time
+   falls on another one, and with what of yesterday's evening is still ahead: “YOUR PERSON's sun” and “YOUR
    sun”, once where both are one. hz works them out from the point, with the usual solar formulas; first and last light
    are civil twilight. Where the sun doesn't set or rise, the line says so. There is no sun for a place that is only the
    last one known or not known. Sunrise times give away where somebody is, so there is none wherever the line leaves

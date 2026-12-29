@@ -60,3 +60,23 @@ def test_the_times_are_on_the_clock_that_was_asked() -> None:
     assert sun.sunrise is not None
     assert str(sun.sunrise.tzinfo) == "Europe/Lisbon"
     assert abs(sun.sunrise.replace(tzinfo=None) - datetime.fromisoformat("2027-06-21T06:12")) < CLOSE
+
+
+REYKJAVIK = (64.15, -21.94)
+
+
+@pytest.mark.parametrize(
+    ("at", "words"),
+    [
+        (  # monday noon: the sun sets on tuesday, not four minutes into monday
+            "2027-06-21T12:00",
+            "day now; sunrise 02:55, sunset 00:04 on Tuesday, it does not get dark",
+        ),
+        (  # monday evening's sunset is still ahead
+            "2027-06-22T00:02",
+            "day now; sunset 00:04, sunrise 02:55, sunset 00:04 on Wednesday, it does not get dark",
+        ),
+    ],
+)
+def test_a_time_on_another_day_names_it(at: str, words: str) -> None:
+    assert sun_words(*REYKJAVIK, datetime.fromisoformat(at).replace(tzinfo=ZoneInfo("Atlantic/Reykjavik"))) == words
