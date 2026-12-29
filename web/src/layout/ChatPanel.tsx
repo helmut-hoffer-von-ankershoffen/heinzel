@@ -14,6 +14,7 @@ import { BareHead } from "@/chat/inside/WayBack";
 import { settleFirstHeinzel } from "@/chat/startRequest";
 import { OneChat } from "@/chat/there/OneChat";
 import { Button } from "@/components/ui/button";
+import { useLeaving } from "@/heinzel/news";
 import { t } from "@/i18n";
 import { clearChatLink, isDurableSession } from "@/lib/chatIntent";
 import { splash } from "@/splash/store";
@@ -38,10 +39,17 @@ export function ChatPanel({ onCollapse, beside = false }: { onCollapse: () => vo
   useEffect(() => {
     if (listed) settleFirstHeinzel();
   }, [listed]);
+  // Deleted for good from this very chat, it leaves the list at once; its chat holds what came of it until that is read.
+  const last = useRef<string | null>(null);
+  const stays = useLeaving(last.current);
   // One place and one key for the Heinzel's chat, linked or the default: when Start links the Heinzel the panel already
   // shows, it is the same chat, so nothing typed right after Start is lost to a fresh composer.
-  const chat = (sessionId: string) => <OneChat key={sessionId} sessionId={sessionId} onClose={onCollapse} />;
+  const chat = (sessionId: string) => {
+    last.current = sessionId;
+    return <OneChat key={sessionId} sessionId={sessionId} onClose={onCollapse} />;
+  };
   if (durableId) return chat(durableId);
+  if (stays && last.current) return chat(last.current);
   if (heinzels.isPending)
     return (
       <>

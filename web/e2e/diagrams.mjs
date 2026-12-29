@@ -111,8 +111,8 @@ async function walk(page, { engine, size, mode, outside, broken }) {
   const lines = written.split("\n");
   for (let end = 1; end < lines.length; end += 2) await show(lines.slice(0, end).join("\n"), "writing");
   await show(lines.slice(0, -1).join("\n"), "writing");
+  await page.locator("pre", { hasText: "ab neun" }).waitFor(); // the page paints the words a moment after it has them
   assert.equal(await page.locator(DRAWN).count(), 0, "half a diagram is no drawing");
-  assert.match(await page.locator("pre").textContent(), /ab neun/);
   const top = await page.getByText("This is how it goes:").boundingBox();
   await show(`${written}\n\nAnd so on`, "writing");
   await drawn(1);

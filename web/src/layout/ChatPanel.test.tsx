@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { keys } from "@/api/keys";
 import { parseEvents } from "@/api/stream";
+import { takeNews } from "@/heinzel/news";
 import { base, empty } from "@/test/chat";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -195,6 +196,42 @@ describe("ChatPanel", () => {
     expect(router.state.location.pathname).toBe(`/heinzel/${lotte}`);
     expect(screen.queryByLabelText("Message Karl")).toBeNull();
     localStorage.clear();
+  });
+
+  it("keeps the chat of a deleted Heinzel until what came of it is read, though the list has it no more", async () => {
+    const desk = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    const keeper = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW";
+    const names: Record<string, string> = { [desk]: "Desk", [keeper]: "Keeper" };
+    const state = (id: string) => (id === desk ? "retired" : "awake");
+    mockApi({
+      ...base,
+      "/api/heinzel/session": (request: Request) => {
+        const id = new URL(request.url).searchParams.get("session_id") ?? "";
+        return { session_id: id, heinzel_id: id, name: names[id], state: state(id), messages: [] };
+      },
+      "/api/heinzel/sessions": {
+        sessions: [desk, keeper].map((id) => ({ session_id: id, name: names[id], state: state(id) })),
+      },
+      "/api/heinzel/deletion-preview": { jobs: [], files: 0 },
+      "/api/heinzel/delete-for-good": {
+        session_id: desk,
+        unclear_chats: [{ name: "0123456789abcdef", changed: "2026-11-14T09:00:00Z" }],
+      },
+    });
+    const user = userEvent.setup();
+    const { client } = renderAt(`/heinzel/${desk}`);
+    await user.click(await screen.findByRole("button", { name: "Delete Desk for good…" }));
+    const sure = await screen.findByRole("button", { name: "Delete for good" });
+    await waitFor(() => expect(sure).toBeEnabled());
+    await user.click(sure);
+    await screen.findByRole("alertdialog", { name: "Desk is deleted" });
+    act(() => takeNews(client, { number: 1001, all: false, heinzels: [], gone: [desk], shared: [] }, 1000));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const after = within(screen.getByRole("alertdialog", { name: "Desk is deleted" }));
+    expect(after.getByRole("button", { name: "Delete that chat, too" })).toBeEnabled();
+    await user.click(after.getByRole("button", { name: "Close" }));
+    const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
+    expect(await panel.findByRole("button", { name: /^Keeper.*\. Switch Heinzel$/ })).toBeInTheDocument();
   });
 
   it("keeps the open chat and what is typed in it when a refresh of the list fails", async () => {

@@ -405,7 +405,13 @@ export function leaves(client: QueryClient, id: string): () => void {
   return () => {
     leaving.delete(id);
     if (gone.has(id)) forgetOne(client, id);
+    changed();
   };
+}
+
+/** Whether this window deletes it and still says what came of it: until then whatever holds that question stays. */
+export function useLeaving(id: string | null): boolean {
+  return useSyncExternalStore(listen, () => id !== null && leaving.has(id));
 }
 
 /** It was deleted for good, here or elsewhere. */
