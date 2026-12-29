@@ -19,6 +19,7 @@ import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
+import { AskedRule } from "@/heinzel/rule/ShowRule";
 import { t } from "@/i18n";
 import { WhoseClock } from "@/place/WhoseClock";
 import { BetweenFact } from "./BetweenFact";
@@ -94,6 +95,7 @@ export function NewHeinzelCard({
         <div key={job.job_id} className="flex flex-col gap-1 border-l-2 border-border pl-3">
           <p className="font-medium [overflow-wrap:anywhere]">{seen(job.title)}</p>
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task.split("\n").map(seen).join("\n")}</p>
+          <AskedRule rule={job.when.rule} />
         </div>
       ))}
       <ul className="flex flex-col gap-1.5">

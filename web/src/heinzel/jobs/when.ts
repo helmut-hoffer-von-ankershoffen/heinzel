@@ -1,5 +1,6 @@
 // A job's times in words. Clock times are the workspace's own, so nothing here converts them; only the next run is a
 // moment, said in the workspace's zone too, so that "Every day at 00:25" and "today at 00:25" are the same time.
+import { ruleWords } from "@/heinzel/rule/words";
 import { t } from "@/i18n";
 import { addDays, dayKey } from "@/layout/agendaModel";
 import { knownZone, zoneTime } from "@/lib/zoneTime";
@@ -88,14 +89,19 @@ export function usualWords({ times, days, every_minutes: every, first, last }: J
   return t("jobs.when.at", { days: dayWords(days), times: together(sorted) });
 }
 
+/** When a job runs, whichever of the two it is: its times, or its trigger in the sentence hz wrote for it. */
+export const jobWhen = ({ title, task, when }: Pick<HeinzelJob, "title" | "task" | "when">): string =>
+  when.rule ? ruleWords(when.rule, `${title} ${task}`) : whenWords(when);
+
 /** "every day at 07:00": the same words inside a sentence; a weekday keeps its capital. */
 export const inSentence = (words: string): string =>
-  words.replace(/^(Every|Weekdays|Weekends|Only)/, (word) => word.toLowerCase());
+  words.replace(/^(Every|Weekdays|Weekends|Only|When|Each|On a trigger|Wenn|Jedes)\b/, (word) => word.toLowerCase());
 
 /** "Every hour, on the hour, day and night" says enough of an only job; a time of the day comes with the job's name. */
-export function timeWords({ title, when }: HeinzelJob, only: boolean): string {
+export function timeWords(job: HeinzelJob, only: boolean): string {
+  const { title, when } = job;
   const oftenADay = when.every_minutes !== null || hourly([...when.times].sort(byClock)) !== null;
-  return only && oftenADay ? whenWords(when) : t("jobs.new.jobAt", { title, when: inSentence(whenWords(when)) });
+  return only && oftenADay ? whenWords(when) : t("jobs.new.jobAt", { title, when: inSentence(jobWhen(job)) });
 }
 
 const longDay = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });

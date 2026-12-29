@@ -3,13 +3,15 @@
 import { Part } from "@/heinzel/jobs/JobAsk";
 import { QuestionCard, type QuestionProps } from "@/heinzel/jobs/QuestionCard";
 import type { HeinzelAsk } from "@/heinzel/jobs/types";
-import { lines, seen } from "@/heinzel/jobs/words";
+import { lines } from "@/heinzel/jobs/words";
+import { AskedRule } from "@/heinzel/rule/ShowRule";
+import { lineWords } from "@/heinzel/rule/words";
 import { t } from "@/i18n";
 
 type Wake = NonNullable<HeinzelAsk["wake"]>;
 
 const PARTS: readonly { label: "own.ask.when" | "own.prompt" | "own.ask.tell"; words: (wake: Wake) => string }[] = [
-  { label: "own.ask.when", words: ({ line }) => seen(line) },
+  { label: "own.ask.when", words: lineWords },
   { label: "own.prompt", words: ({ prompt }) => lines(prompt) },
   { label: "own.ask.tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
 ];
@@ -27,7 +29,8 @@ export function WakeAsk({ wake, ...question }: QuestionProps & { wake: Wake }) {
         <Part key={label} label={t(label)} now={words(wake)} before={today && words(today)} />
       ))}
       {/* What stays as it is belongs to it all the same. */}
-      {today && today.line === wake.line && <p className="text-muted-foreground">{seen(wake.line)}</p>}
+      {today && today.line === wake.line && <p className="text-muted-foreground">{lineWords(wake)}</p>}
+      <AskedRule rule={wake.rule} />
     </QuestionCard>
   );
 }

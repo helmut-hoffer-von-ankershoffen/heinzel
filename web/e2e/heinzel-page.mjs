@@ -121,6 +121,12 @@ async function states(options) {
       "History: “News from the choir” set up ",
     ],
     reminder: ["Reminds you to send the choir the plan", "Thinks back on its day", "Tell Helmi what to change"],
+    rules: [
+      "Warn me about frost",
+      "When either it is below 0 °C at home (until above 2 °C) or it is below 0 °C at work (until above 2 °C)",
+      "Sagt dir, ob der Garten dich braucht, jedes Mal, wenn das beginnt oder endet:",
+      "Helmi asks you something",
+    ],
     runs: ["Inside Helmi", "At work", "Count the words in all notes", "Clean up the shopping list"],
     mind: [
       "What Helmi remembers",
@@ -233,6 +239,58 @@ async function mind(options) {
     before: "The bins go out on Tuesday evening.",
   });
   await page.getByText("The bins go out on Monday evening.").waitFor();
+  await close();
+}
+
+/** A trigger is read as a sentence, opened as an expression with its values, and turned to a schedule and back. */
+async function rules(options) {
+  const { page, press, sound, got, sent, close } = await opened(options, "rules");
+  const job = page.locator('[data-comes="job-frost"]');
+  await press(job.getByRole("button", { name: /^Warn me about frost/ }));
+  await press(job.getByRole("button", { name: "Show the rule: Warn me about frost" }));
+  await job.getByText("OR degrees at Work less 0, back 2").waitFor();
+  await job.getByText(/^Now -2 °C: true, since /).waitFor();
+  await job.getByText(/It did not run: it turned while the task was paused/).waitFor();
+  await sound("rule");
+  await press(job.getByRole("radio", { name: "On a schedule" }));
+  await got("/api/heinzel/task-runs-on", { task_id: "job-frost", side: "schedule" });
+  await job.getByRole("button", { name: "07:00, change the time of Warn me about frost" }).waitFor();
+  assert.equal(await job.getByRole("button", { name: /^Show the rule/ }).count(), 0, "a schedule has no rule to show");
+  await sound("rule-schedule");
+  await press(job.getByRole("radio", { name: "On a trigger" }));
+  await got("/api/heinzel/task-runs-on", { side: "trigger" }, 2);
+  await job.getByRole("button", { name: /^Show the rule/ }).waitFor();
+
+  // Twelve parts in three brackets, one part a line, in German.
+  const own = page.locator('[data-comes="own-garden"]');
+  await press(own.getByText(/^Sagt dir, ob der Garten dich braucht/));
+  await press(own.getByRole("button", { name: "Show the rule: Sagt dir, ob der Garten dich braucht" }));
+  await own.getByText("AND near at Work is no").waitFor();
+  assert.equal(
+    await own
+      .getByRole("list", { name: /^It runs when this becomes true, and/ })
+      .locator("li")
+      .count(),
+    18,
+  );
+  await own.getByText("Now no: not true, so with NOT it counts").first().waitFor();
+  await sound("rule-deep");
+  await press(own.getByRole("button", { name: /^Do it now: / }));
+  await got("/api/heinzel/run-own-entry-now", { entry_id: "own-garden" });
+  await own.getByText("Nothing in the garden needs you.").waitFor();
+  // It never had times: they are said in the chat, in the language of the task.
+  await press(own.getByRole("radio", { name: "On a schedule" }));
+  await page.locator("html[data-chat=open]").waitFor();
+  assert.match(
+    await page.evaluate(() => JSON.stringify({ ...sessionStorage })),
+    /Lass „Sagt dir, ob der Garten dich braucht“ statt auf einen Auslöser nach Zeitplan laufen: /,
+  );
+  assert.equal(sent("/api/heinzel/task-runs-on").length, 2);
+  // The question beside it has the rule, too, and no values before a yes.
+  const card = page.getByRole("complementary", { name: "Chat" });
+  await press(card.getByText("Show the rule", { exact: true }));
+  await card.getByText("The values stand here once you said yes.").waitFor();
+  await sound("rule-card");
   await close();
 }
 
@@ -418,7 +476,7 @@ try {
             await states(options);
             // The colours are looked at in every state; what a press does is the same in both.
             const once = (mode === "light") === (width !== 820);
-            for (const walk of [changes, another, example, words, stop, mind, skills, alerts, crew, week])
+            for (const walk of [changes, another, example, words, stop, mind, skills, alerts, rules, crew, week])
               if (pictures || once) await walk(options);
             if (once) await yes(options);
             if (once && width === 1280) await keyboard(options);
