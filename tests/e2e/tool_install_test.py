@@ -80,6 +80,7 @@ class Sandbox:
             "UV_PYTHON_INSTALL_DIR": str(self.python_directory),
             "UV_PYTHON": str(self.python),
             "HZ_SYSTEM_AGENT__SKILL_DIRS": json.dumps([str(self.skills)]),
+            "HZ_DESKTOP_ISOLATED": "1",  # an update brings this Mac's own app along, and asks GitHub for it
         }
         for name in ("VIRTUAL_ENV", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
             env.pop(name, None)
@@ -184,6 +185,12 @@ class Sandbox:
 
     def hz(self, *args: str) -> str:
         return self.run(self.hz_bin, *args)
+
+
+@pytest.mark.parametrize("own_home", [False, True])
+def test_a_sandbox_leaves_the_macs_own_app_alone(tmp_path, own_home):
+    # `hz system update` in a sandbox ran `hz app install --restart` for the app in /Applications.
+    assert Sandbox(tmp_path, tmp_path, tmp_path, own_home=own_home).env["HZ_DESKTOP_ISOLATED"] == "1"
 
 
 def test_sandboxes_keep_separate_uv_caches_and_normal_link_policy(tmp_path, monkeypatch):

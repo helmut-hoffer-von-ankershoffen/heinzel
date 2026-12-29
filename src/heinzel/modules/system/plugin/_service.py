@@ -461,7 +461,7 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
         if not path.is_file():
             return []
         events: list[PluginEvent] = []
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):  # a text may hold other breaks
             with contextlib.suppress(ValueError):  # a torn or hand-edited line costs that line, not the history
                 events.append(PluginEvent.model_validate_json(line))
         return events
