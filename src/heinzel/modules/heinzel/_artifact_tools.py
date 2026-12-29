@@ -74,7 +74,7 @@ from heinzel.modules.heinzel._artifact_said import line_of, places_in_words, sta
 from heinzel.modules.heinzel._artifact_sentence import ask_back, heard_of_rules
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._native_tools import PLACE, WAITS, NativeTools, schema_of_native, wish_of, with_waiting
+from heinzel.modules.heinzel._native_tools import PLACE, NativeTools, schema_of_native, wish_of, with_waiting
 from heinzel.modules.heinzel._own_tools import moment
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.spec._contributions import Size
@@ -707,8 +707,8 @@ class ArtifactTools:
         """Whether its words are none for this chat."""
         return kept.repeats and not self._hears_all
 
-    @staticmethod
     def _stands(
+        self,
         artifact: Artifact,
         *,
         untold: bool = False,
@@ -745,7 +745,7 @@ class ArtifactTools:
         parts += heard_of_rules(made.page, made.reworded) if made is not None else []
         if made is not None and made.asks:
             says = (
-                WAITS
+                self._devices.waits()
                 if "device" in artifact.places
                 else "This waits for your person's press on the card below your answer"
             )

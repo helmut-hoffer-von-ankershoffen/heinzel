@@ -17,6 +17,7 @@ from heinzel.modules.heinzel._native_tools import MAX_TRIES, masked
 from heinzel.modules.heinzel._native_tree import walk
 from heinzel.modules.heinzel._native_word import asks_for_a_look, names_their_device
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.system.client._devices import Devices
 from tests.unit.modules.heinzel_job_runs_test import House
 
 pytestmark = pytest.mark.unit
@@ -64,6 +65,25 @@ def parts(face):
 
 def number(house):
     return next(each for each in parts(card(house).faces["small"]) if each["is"] == "number")
+
+
+@pytest.mark.parametrize("system", ["darwin", "linux"])
+def test_it_is_on_their_devices_only_when_one_is_paired(house, monkeypatch, system):
+    monkeypatch.setattr("heinzel.modules.heinzel._native_tools.sys.platform", system)
+    said = say(house, MERGED)
+    assert "none is paired with this app yet" in said
+    assert ("app on this Mac" in said) == (system == "darwin")
+    assert "on their devices now" not in said + tools(house)._devices.waits()
+    folder = house.kernel.settings.state_dir / "web"
+    device, _ = Devices(folder).pair("iPhone")
+    said = say(house, MERGED)
+    assert "It is on their devices now" in said
+    assert "none is paired" not in said
+    assert "on their devices now" in tools(house)._devices.waits()
+    Devices(folder).revoke(device.id)
+    assert "none is paired" in say(house, MERGED)
+    (folder / "devices.json").write_text("damaged", encoding="utf-8")
+    assert "none is paired" not in say(house, MERGED), "nobody can tell, so nothing is claimed about pairing"
 
 
 def test_the_four_wishes_of_a_talk(house):
