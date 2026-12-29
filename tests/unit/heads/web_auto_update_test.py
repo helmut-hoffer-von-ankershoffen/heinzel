@@ -37,6 +37,7 @@ from heinzel.modules.system.updater import _busy as busy_rules
 from heinzel.modules.system.updater import _schedule as auto
 from heinzel.modules.system.updater import _schedule_early, _schedule_policy, _schedule_release, _update_core
 from heinzel.modules.system.updater import _schedule_plan as auto_plan
+from heinzel.modules.system.updater._plugin_releases import UnreachedError
 from heinzel.modules.system.updater._room import NoRoomError
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
@@ -1080,8 +1081,11 @@ def test_only_a_repository_that_was_read_says_a_commit_has_nothing_to_update(mak
         def __init__(self):
             super().__init__()
             self.unread: dict[str, str] = {}
+            self.away = True
 
         def announceable(self, timeout, old_enough):
+            if self.away:
+                raise UnreachedError(OSError("timed out"), ["heinzel-anthropic"])
             return PluginNews({}, bare=[] if self.unread else ["heinzel-anthropic"], unread=self.unread)
 
     found = Read()
@@ -1092,8 +1096,20 @@ def test_only_a_repository_that_was_read_says_a_commit_has_nothing_to_update(mak
     ]
     assert made.status().by_hand == ["heinzel-anthropic", "heinzel-here"]  # before any look
     advance(made, clock, 5 * 60)
+    assert [(hold.name, hold.how) for hold in made.status().holds] == [
+        ("heinzel-anthropic", "unread"),  # without a network nobody can say that a person has to update it
+        ("heinzel-here", "git"),
+    ]
+    found.away = False
+    clock.now += timedelta(minutes=31)
+    made.check(clock.now)
     assert made.status().holds[0].how == "commit"
     assert made.status().by_hand == ["heinzel-here"]
+    found.away = True
+    clock.now += timedelta(minutes=31)
+    made.check(clock.now)
+    assert made.status().holds[0].how == "commit"  # it was read before
+    found.away = False
     found.unread = {"heinzel-anthropic": "Its repository can't be read."}
     clock.now += timedelta(minutes=31)
     made.check(clock.now)

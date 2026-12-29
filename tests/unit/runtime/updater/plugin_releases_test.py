@@ -304,9 +304,22 @@ def test_a_release_whose_needs_cannot_be_read_now_holds_only_its_own_plugin():
 def test_without_a_network_the_look_fails_after_two_repositories():
     github = Unreached(TAGS, away=NEW)
     releases = PyPIPluginReleases(Receipt([tagged_pin(name) for name in NEW], INSTALLED), github=github)
-    with pytest.raises(OSError, match="timed out"):
+    with pytest.raises(OSError, match="timed out") as failed:
         releases.newer_releases(5.0)
     assert len(github.asked) == 2
+    assert failed.value.unread == dict.fromkeys(NEW, "Its repository couldn't be reached just now.")
+
+
+def test_without_a_network_a_plugin_from_the_index_hides_no_repository_that_was_not_read():
+    def away(url, timeout):
+        msg = "timed out"
+        raise OSError(msg)
+
+    pins = [CorePin("index", "heinzel-newer"), tagged_pin("heinzel-maps")]
+    installed = {"heinzel-newer": "1.0.0", "heinzel-maps": "0.4.0"}
+    with pytest.raises(OSError, match="timed out") as failed:
+        PyPIPluginReleases(Receipt(pins, installed), away, Unreached(TAGS, away=NEW)).newer_releases(5.0)
+    assert list(failed.value.unread) == ["heinzel-maps"]
 
 
 def test_a_plugin_from_the_index_goes_on_while_github_is_away():

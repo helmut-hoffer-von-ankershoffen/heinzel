@@ -22,7 +22,7 @@ __lazy_modules__ = [
 import contextlib
 import re
 import urllib.parse
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
@@ -73,6 +73,17 @@ LS_REMOTE_SECONDS = 20
 type Tag = tuple[str, str, str, dict[str, Any]]
 type Fetch = Callable[[str, float], Any]
 type Requires = Callable[[str], list[str]]
+
+
+_UNREACHED = "Its repository couldn't be reached just now."
+
+
+class UnreachedError(OSError):
+    """A look that ended because nobody answered; `unread` says so for each plugin whose repository it was to read."""
+
+    def __init__(self, why: OSError, plugins: Iterable[str]) -> None:
+        super().__init__(str(why) or type(why).__name__)
+        self.unread = dict.fromkeys(plugins, _UNREACHED)
 
 
 @dataclass(frozen=True)
@@ -159,7 +170,11 @@ class PyPIPluginReleases(PluginChoice):
         return found
 
     def _scan(self, timeout: float) -> tuple[dict[str, PluginRelease], list[str]]:
-        """The newer releases, and the plugins pinned to a GitHub commit whose repository tags their releases."""
+        """The newer releases, and the plugins pinned to a GitHub commit whose repository tags their releases.
+
+        Raises:
+            UnreachedError: If nobody answered.
+        """
         indexed: dict[str, Requirement] = {}
         tagged: dict[str, tuple[str, str]] = {}
         self._older.clear()
@@ -181,8 +196,11 @@ class PyPIPluginReleases(PluginChoice):
         if not indexed and not tagged:
             return {}, []
         installed = self._installation.installed_versions([*indexed, *tagged])
-        newer = self._indexed(indexed, installed, timeout)
-        return newer, self._scan_tagged(tagged, installed, newer)
+        try:
+            newer = self._indexed(indexed, installed, timeout)
+            return newer, self._scan_tagged(tagged, installed, newer)
+        except OSError as exc:
+            raise UnreachedError(exc, tagged) from exc
 
     def _scan_tagged(
         self, tagged: dict[str, tuple[str, str]], installed: dict[str, str], newer: dict[str, PluginRelease]
@@ -220,7 +238,7 @@ class PyPIPluginReleases(PluginChoice):
         if failure is not None and len(lost) == len(tagged) and not newer:
             raise failure
         self._unread += [f"{plugin} waits: its repository couldn't be reached just now." for plugin in lost]
-        self._unread_why |= dict.fromkeys(lost, "Its repository couldn't be reached just now.")
+        self._unread_why |= dict.fromkeys(lost, _UNREACHED)
         return sorted([*followed, *(plugin for plugin in lost if plugin in self._followed)])
 
     def _read_tagged(self, plugin: str, base: str, current: str | None, newer: dict[str, PluginRelease]) -> bool:
