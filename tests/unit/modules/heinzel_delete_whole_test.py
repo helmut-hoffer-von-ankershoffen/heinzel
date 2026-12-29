@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel import CurrentUser, HeinzelError, UsageEntry, UsageLog
-from heinzel.modules.heinzel import _chat_parts, _heinzel_delete, _helper_record, _note_profile
+from heinzel.modules.heinzel import _chat_parts, _heinzel_delete, _helper_record, _note_index, _note_profile
 from heinzel.modules.heinzel._alert_board import AlertBoard
 from heinzel.modules.heinzel._alert_models import Alert
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
@@ -116,6 +116,19 @@ def names_it(whole: Whole, *words: str) -> set[str]:
         for word in words
         if word in each.name or (each.is_file() and word.encode() in each.read_bytes())
     }
+
+
+def test_its_name_leaves_the_index_with_the_list_of_what_changed(whole, monkeypatch):
+    """The index keeps how that list begins, where the newest notes stand: here it begins with all of them."""
+    monkeypatch.setattr(_note_index, "_BEGINS", 10_000)
+    name = "Quillfeather"
+    session = whole.crud.new_chat("create-quill", name, initial_message="Hello").session_id
+    whole.book.make(Whose(NoteBy(heinzel=session, name=name)), f"Diary of {name}, December 2026", "Jam.", kind=DIARY)
+    index = whole.book.own / "index.sqlite"
+    whole.left()  # a look
+    assert name.encode() in index.read_bytes()
+    assert whole.deletion.delete(session).deleted_at
+    assert name.encode() not in index.read_bytes()
 
 
 def test_its_name_is_nowhere_in_the_folder_of_hz_any_more(whole):

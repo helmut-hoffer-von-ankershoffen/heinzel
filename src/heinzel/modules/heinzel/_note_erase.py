@@ -191,9 +191,20 @@ def _end(book: NoteBook, kept: _Erased, notes: list[str]) -> None:
         if book.versions.all(each):
             msg = "The older versions of a note can't be deleted now; try again"
             raise HeinzelError(msg)
-    book.index.wipe()
+    _wipe(book)
     begun = [each for each in kept.begun if each not in notes]
     _keep(book, _Erased(begun=begun, done={**kept.done, **dict.fromkeys(notes, datetime.now(UTC))}))
+
+
+def _wipe(book: NoteBook) -> None:
+    """Take what is gone out of the lists beside the notes, and only then out of the index, which holds those as well.
+
+    Raises:
+        HeinzelError: If the index is in use or can't be made anew now.
+    """
+    if (write_lists := getattr(book, "_list", None)) is not None:  # 0.9.99rc93, updated meanwhile, has no lists yet
+        write_lists()
+    book.index.wipe()
 
 
 def spare(book: NoteBook, note: str) -> None:
@@ -259,7 +270,7 @@ def erase_copies(kernel: "Kernel", workspace: str, notes: Iterable[str]) -> int:
                     _remove(book, path)
                     gone += 1
         if gone or (wanted and book.index.is_there):  # the try before may have ended between the files and the index
-            book.index.wipe()
+            _wipe(book)
     return gone
 
 
