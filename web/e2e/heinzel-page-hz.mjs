@@ -29,6 +29,7 @@ const job = (id, title, task, when, more = {}) => ({
   task,
   when,
   tell: "every-time",
+  with_sound: false,
   today: false,
   thinking: null,
   ...more,
