@@ -420,13 +420,22 @@ def test_after_a_blank_answer_the_next_one_stands(world):  # noqa: F811
     assert not any(PRESSED in each for each in heard)
 
 
-@pytest.mark.parametrize(
-    ("offer", "undone", "yes", "end"), [(OFFER, NOT_YET, "Yes", "Done."), (OFFER_DE, NOT_YET_DE, "Ja", "Erledigt.")]
-)
-def test_a_deed_is_told_when_its_answer_stays_blank(world, offer, undone, yes, end):  # noqa: F811
+@pytest.mark.parametrize(("offer", "undone", "yes"), [(OFFER, NOT_YET, "Yes"), (OFFER_DE, NOT_YET_DE, "Ja")])
+def test_after_a_deed_a_blank_answer_never_says_that_nothing_is_done(world, offer, undone, yes):  # noqa: F811
     talk(world, offer, "I've saved Porto as your home.", undone, SAVES, " ")
-    assert writes(world, "I live in Porto", yes) == end
+    said = writes(world, "I live in Porto", yes)
+    assert said
+    assert undone not in said
     assert homes(world) == ["Porto, Portugal"]
+
+
+@pytest.mark.parametrize("todo", [{"items": []}, {"items": [{"what": "Save Porto", "state": "open"}]}])
+def test_its_own_list_of_steps_is_no_deed_to_speak_of(world, todo):  # noqa: F811
+    talk(world, OFFER, NOT_YET, ("todo", todo), " ")
+    said = writes(world, "I live in Porto", "Yes")
+    assert said.startswith("This turn ended before the work was finished")
+    assert "home" not in said
+    assert homes(world) == []
 
 
 def test_a_call_that_did_nothing_is_not_told_as_done(world):  # noqa: F811
@@ -453,7 +462,7 @@ CHANGED = "Done: “home” is Porto, Portugal. The Undo below your answer takes
     [
         ([], BLANK, NOT_YET),
         ([], LIMIT, NOT_YET),
-        ([CHANGED], BLANK, "Done."),
+        ([CHANGED], BLANK, None),
         ([CHANGED], LIMIT, None),
         (["Nothing is in the calendar yet: it stands on a card."], BLANK, NOT_YET),
         (["Nothing was done: there is no such place."], BLANK, NOT_YET),
@@ -466,7 +475,7 @@ CHANGED = "Done: “home” is Porto, Portugal. The Undo below your answer takes
         (["The answer stands on a card in your chat."], BLANK, None),
     ],
 )
-def test_done_is_said_only_of_a_change(answers, error, end):
+def test_the_answer_it_had_is_given_only_while_it_is_true(answers, error, end):
     """None: the error goes on, so the turn's own closing answer says what is done."""
     look = YesOrder("Yes", offer="Shall I save Porto as home?", did=partial(what_it_did, None))
     usage, most = SimpleNamespace(requests=1), SimpleNamespace(request_limit=40)
