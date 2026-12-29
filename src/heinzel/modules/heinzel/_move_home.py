@@ -395,6 +395,9 @@ class Arriving(_Home, Arrives):
         if leaves_by(came["control"].events) != head.move:
             msg = "It did not stand still when its things were packed"
             raise HeinzelError(msg)
+        if self._crud.repository.was_deleted(head.heinzel):
+            msg = "It was deleted for good there, so it can't go back there"
+            raise HeinzelError(msg)
         known = head.heinzel in self._known()
         for place, read in came.items():
             stands = self._store(place).root / head.heinzel

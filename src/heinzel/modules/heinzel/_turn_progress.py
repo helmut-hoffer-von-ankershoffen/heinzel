@@ -76,6 +76,7 @@ _WORDS: Mapping[str, str] = {
     "hz:tool-search": "Look for a tool",
     "job:change": "Change one of its jobs",
     "job:list": "Look at its jobs",
+    "job:model": "Choose the AI of one of its jobs",
     "job:tell": "Send you a notice",
     "known:about_person": "Look up what is known about you",
     "message:list": "Read what the Heinzels wrote to each other",

@@ -46,6 +46,7 @@ _SAID: Mapping[str, tuple[str, str]] = {
     "access:ask": ("Asked to use more of your data", "Ask to use more of your data"),
     "job:change": ("Changed one of its jobs", "Change one of its jobs"),
     "job:list": ("Looked at its jobs", "Look at its jobs"),
+    "job:model": ("Chose the AI of one of its jobs", "Choose the AI of one of its jobs"),
     "job:tell": ("Sent you a notice", "Send you a notice"),
     "think:change": ("Changed how hard it thinks", "Change how hard it thinks"),
     "code:change": ("Changed a file of the code", "Change a file of the code"),

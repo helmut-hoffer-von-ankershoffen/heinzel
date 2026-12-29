@@ -23,15 +23,12 @@ createRoot(root).render(
         <Route
           path="/heinzel"
           element={
-            // As in the workspace, whose panel stands around every chat.
-            <div role="tabpanel" aria-label="Workspace">
-              <section
-                aria-label="Chat"
-                className="mx-auto flex h-dvh max-w-3xl flex-col bg-background text-foreground sm:border-border sm:border-x"
-              >
-                <DurableSession sessionId={params.get("heinzel") ?? "missing"} onClose={() => {}} />
-              </section>
-            </div>
+            <section
+              aria-label="Chat"
+              className="mx-auto flex h-dvh max-w-3xl flex-col bg-background text-foreground sm:border-border sm:border-x"
+            >
+              <DurableSession sessionId={params.get("heinzel") ?? "missing"} onClose={() => {}} />
+            </section>
           }
         />
       </Routes>

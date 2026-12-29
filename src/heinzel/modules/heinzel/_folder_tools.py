@@ -31,6 +31,7 @@ from heinzel.spec._untrusted import framed
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._commands import Commands, Running
+    from heinzel.modules.heinzel._note_kit import NoteKit
 
 AT_ONCE: Final = 4
 _TELL: Final = "job_tell"
@@ -145,7 +146,7 @@ class FolderTools(RunSkillTools):
         return super().notes_for(said)
 
     @cached_property
-    def _kit(self) -> None:  # a run in a folder has no notes, also not behind a skill
+    def _kit(self) -> "NoteKit | None":  # a run in a folder has no notes, also not behind a skill
         return None
 
 

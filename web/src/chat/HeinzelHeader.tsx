@@ -1,7 +1,7 @@
 // The chat's one bar: the way back where the chat has the whole screen, the picture that leads to all that can be
 // changed about this Heinzel, its name with ▾ that opens your Heinzels, the search of this chat, New Heinzel and
-// deleting this one, "Look inside", and Close. Under the name stands what it does right now, and nothing at all while
-// nothing is going on.
+// deleting this one for good, "Look inside", and Close. Under the name stands what it does right now, and nothing at all
+// while nothing is going on.
 // The list keeps the keyboard path of the session switcher: Escape closes it and the focus returns; Tab out closes too.
 import { Brain, ChevronDown, type LucideIcon, Plus, Search, Trash2, X } from "lucide-react";
 import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
@@ -373,6 +373,7 @@ export function HeinzelHeader({
             // Its large view goes with it.
             if (largeIn(pathname) === sessionId) return navigate("/heinzel", { replace: true });
             onClose();
+            if (largeIn(pathname) === sessionId) return navigate("/heinzel", { replace: true });
             setParams((current) => {
               const next = new URLSearchParams(current);
               clearChatLink(next);

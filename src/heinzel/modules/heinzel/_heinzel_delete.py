@@ -9,7 +9,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._helper_record",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._job_left",
     "heinzel.modules.heinzel._job_operations",
+    "heinzel.modules.heinzel._move_between",
+    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._note_erase",
     "heinzel.modules.heinzel._session_repository",
     "heinzel.modules.heinzel._thing_journal",
@@ -31,7 +34,10 @@ from heinzel.modules.heinzel import _chat_parts
 from heinzel.modules.heinzel._helper_record import ask_to_stop as ask_helper_to_stop
 from heinzel.modules.heinzel._helper_record import working
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_left import going
 from heinzel.modules.heinzel._job_operations import Identity, owner_only
+from heinzel.modules.heinzel._move_between import Moves
+from heinzel.modules.heinzel._move_marks import MOVED, leaves_by
 from heinzel.modules.heinzel._note_erase import erase_rest
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId, SessionList
@@ -90,6 +96,12 @@ class DeletionPreview(BaseModel):
     name: str = Field(description="Its name.")
     jobs: list[str] = Field(description="The names of its jobs, which end.")
     files: int = Field(description="How many files, photos and folders are in its chat; a folder itself stays.")
+    lives_on: str = Field(
+        default="", description="Your other computer it moved to: it goes on there, and only what is left here goes."
+    )
+    came_from: str = Field(
+        default="", description="Your other computer it moved here from, which keeps its chat from before the move."
+    )
 
 
 _FIRST_RETRY = 60.0
@@ -123,12 +135,18 @@ class HeinzelDeletion:
         ]
 
     def preview(self, session_id: str) -> DeletionPreview:
-        """What goes with this Heinzel."""
+        """What goes with this Heinzel; one that moved to another computer keeps its jobs there."""
+        events = self.crud.repository.control_read(session_id).events
+        away = leaves_by(events) is not None
+        came = next((str(each.data.get("from")) for each in reversed(events) if each.kind == MOVED), "")
+        home = self.kernel.resolve(Moves).home_of(session_id) if away and self.kernel is not None else None
         return DeletionPreview(
             session_id=session_id,
             name=self.crud.snapshot(session_id, limit=1).name,
-            jobs=[each.job.title for each in JobJournal(self.crud).jobs(session_id)],
+            jobs=[] if away else [each.job.title for each in JobJournal(self.crud).jobs(session_id)],
             files=len(ThingJournal(self.crud, session_id).all()),
+            lives_on=home.home if home is not None else "",
+            came_from="" if away else came,
         )
 
     def delete(self, session_id: str) -> HeinzelDeleted:
@@ -214,13 +232,15 @@ class HeinzelDeletion:
                     raise HeinzelError(msg) from exc
             else:
                 try:
-                    if not self._helpers_at_work(session_id):  # none begins without its Heinzel, which is held
+                    # No helper begins without its Heinzel, which is held; a run may, and waits for it (`HOLDS`).
+                    if not self._helpers_at_work(session_id) and not self._runs_at_work(session_id):
                         yield
                         return
                 finally:
                     hold.__exit__(None, None, None)
                 if time.monotonic() > until:
-                    msg = "Nothing was deleted: a sub-Heinzel of it is still finishing something. Try again in a moment"
+                    who = "a sub-Heinzel" if self._helpers_at_work(session_id) else "a job"
+                    msg = f"Nothing was deleted: {who} of it is still finishing something. Try again in a moment"
                     raise HeinzelError(msg)
             self._ask_all_to_stop(session_id, origin)
             time.sleep(_LOOK)
@@ -232,6 +252,8 @@ class HeinzelDeletion:
         for event in events:
             if event.kind == "interactive.started" and event.key not in ended:
                 ask_to_stop(repository, session_id, str(event.data["message_id"]), origin)
+        for run in self._runs_at_work(session_id):  # also one whose turn has not begun, such as in a folder
+            ask_to_stop(repository, session_id, run, origin)
         for helper in self._helpers_at_work(session_id):
             ask_helper_to_stop(repository, session_id, helper)
 
@@ -239,6 +261,9 @@ class HeinzelDeletion:
         if self.kernel is None:
             return []
         return working(self.kernel.settings.state_dir, session_id)
+
+    def _runs_at_work(self, session_id: str) -> list[str]:
+        return [] if self.kernel is None else going(self.kernel.settings.state_dir, session_id)
 
     def _forget_record(self, session_id: str) -> None:
         for namespace in SESSION_NAMESPACES:

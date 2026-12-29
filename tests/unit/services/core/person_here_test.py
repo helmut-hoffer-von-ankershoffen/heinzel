@@ -14,6 +14,7 @@ from heinzel.services.core._desktop_app import NATIVE_ID, read_bundle
 from heinzel.services.core._owner_check import OwnerCheck, main
 from heinzel.services.core._person_here import PersonHere
 from heinzel.services.core._signed_app import SIGNED_BY_US, asking_program
+from heinzel.services.install._own_python import isolated
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -130,7 +131,7 @@ def test_the_sentence_is_one_argument_and_no_command(monkeypatch):
     calls = _ended(monkeypatch, 0, b"yes")
     ask_macos("let “$(id)”; yes", 60.0)
     [(argv, more)] = calls
-    assert argv == [sys.executable, "-I", "-m", _person_here.MODULE, "60", "let “$(id)”; yes"]
+    assert argv == [sys.executable, *isolated(), "-m", _person_here.MODULE, "60", "let “$(id)”; yes"]
     assert (more["timeout"], "shell" in more) == (65.0, False)
 
 

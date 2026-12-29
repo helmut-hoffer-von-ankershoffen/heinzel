@@ -56,8 +56,7 @@ class OwnWhen(JobWhen):
     every_weeks: int | None = Field(
         default=None, ge=2, le=8, description="Only every so many weeks, counted from the week of `starts`."
     )
-    # Never None here: with no such days the list is empty, as it was before a job had any.
-    of_month: list[MonthDay] = Field(  # pyright: ignore[reportIncompatibleVariableOverride]
+    of_month: list[MonthDay] = Field(  # pyright: ignore[reportIncompatibleVariableOverride] - here it is never null
         default_factory=list[MonthDay],
         max_length=31,
         description="Only on these days of each month: `1`, `last`, `last fri`, `first workday`. A month without a "

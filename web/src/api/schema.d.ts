@@ -16906,6 +16906,12 @@ export interface components {
          */
         DeletionPreview: {
             /**
+             * Came From
+             * @description Your other computer it moved here from, which keeps its chat from before the move.
+             * @default
+             */
+            came_from: string;
+            /**
              * Files
              * @description How many files, photos and folders are in its chat; a folder itself stays.
              */
@@ -16915,6 +16921,12 @@ export interface components {
              * @description The names of its jobs, which end.
              */
             jobs: string[];
+            /**
+             * Lives On
+             * @description Your other computer it moved to: it goes on there, and only what is left here goes.
+             * @default
+             */
+            lives_on: string;
             /**
              * Name
              * @description Its name.

@@ -8,6 +8,9 @@ export const gone = {
   "gone.files": "The {count} files in this chat go too.",
   "gone.page": "So do {name}'s page and diary, with all their older versions.",
   "gone.cantTell": "Its jobs and the files in this chat go too. hz can't tell now which they are.",
+  "gone.livesOn":
+    "{name} lives on {machine} now and goes on there, with its page, diary and jobs. After this it can't move back here.",
+  "gone.cameFrom": "The chat from before {name} moved here is still on {machine}. Delete it there, too.",
   "gone.stays":
     "All other notes, files and skills stay, also those {name} made. So does what it and other Heinzels or outside agents wrote to each other, what was said about it in other chats, what was sent already, to the AI company too, and what is in your backups. hz keeps a line that a Heinzel was deleted, without its name.",
   "gone.noWay": "There is no way back.",

@@ -18,6 +18,7 @@ from collections.abc import Callable
 from typing import Final
 
 from heinzel.services.core._signed_app import asking_program
+from heinzel.services.install._own_python import isolated
 from heinzel.spec._errors import HeinzelError
 
 SECONDS: Final = 60.0
@@ -47,7 +48,7 @@ def _by_macos(does: str, seconds: float) -> str | None:
     macOS names the program that asks, so the signed Mac app does it where there is one that can.
     """
     app = asking_program()
-    program = [str(app), OPTION] if app is not None else [sys.executable, "-I", "-m", MODULE]
+    program = [str(app), OPTION] if app is not None else [sys.executable, *isolated(), "-m", MODULE]
     try:
         done = subprocess.run(  # noqa: S603 - the signed app or this interpreter; the sentence is no command
             [*program, f"{seconds:g}", does],

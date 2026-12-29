@@ -122,6 +122,10 @@ class SessionRepository(Protocol):
         """Where one of this owner's reserved sessions stands in deletion for good (ADR 0148)."""
         ...
 
+    def was_deleted(self, session_id: str) -> bool:
+        """Whether this id is one that was deleted for good here, or is being deleted."""
+        ...
+
     def deleted_at(self, session_id: str) -> datetime | None:
         """The time of this owner's content-free deletion tombstone, if the session was deleted."""
         ...

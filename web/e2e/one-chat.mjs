@@ -103,7 +103,7 @@ try {
   });
   await face.click();
   const list = page.getByRole("dialog", { name: "Your Heinzels" });
-  await list.getByRole("button", { name: /Helmi/ }).waitFor();
+  await list.getByRole("button", { name: /^Helmi/ }).waitFor();
   await list.getByText("Waiting for you").waitFor();
   assert.equal(await list.locator('svg[data-state="waiting"]').count(), 1, "the row shows the waiting pose");
   await face.getByText("Waits for your yes").waitFor();

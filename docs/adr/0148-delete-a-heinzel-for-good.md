@@ -112,7 +112,8 @@ It covers personal Heinzels only; a team Heinzel's state on `hz/state` (ADR 0049
    unsettled document append refuses; it would fence that document for every Heinzel). Runner chats are removed under
    the runner's proposal lock and each chat's own lock, without waiting. Under the same locks everybody in
    `_chat_parts.HOLDS` is asked whether it can go now. One that is on its way to another workspace (ADR 0225) is held,
-   and the person hears what to do first; a move can't begin meanwhile, for it needs the same locks.
+   and the person hears what to do first; a move can't begin meanwhile, for it needs the same locks. A run of a job is
+   stopped from the moment it begins, also while a command that is asked first works in a folder (ADR 0224).
 
 6. **Order, crash safety and resume.** After `creation.deleting`, every read and write of the session is refused and
    it leaves every list. Finishing goes through the list first, then the channel-processing, control and main folders,
@@ -169,7 +170,9 @@ It covers personal Heinzels only; a team Heinzel's state on `hz/state` (ADR 0049
     computers may have a copy of its page: it goes with the next exchange, and when that computer isn't there now, the
     answer names it. One that is not connected any more may keep it, and the answer says that too, or that hz
     can't tell
-    (`_chat_parts.ELSEWHERE`).
+    (`_chat_parts.ELSEWHERE`). Of one that moved ([0225](0225-a-heinzel-moves-between-connected-workspaces.md)) the question says
+    more. Where it lives now, it says that the chat from before the move is still at the old home. At the old home it
+    says that the Heinzel goes on where it lives, and that only what is left here goes.
 
 11. **No undo, no content in logs.** There is no restore after delete, no trash and no grace period. Log lines
     about a deletion carry the session id at most.

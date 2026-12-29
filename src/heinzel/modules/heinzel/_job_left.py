@@ -117,6 +117,17 @@ def at_work(state_dir: Path) -> list[str]:
     return found
 
 
+def going(state_dir: Path, session: str) -> list[str]:
+    """The runs of this Heinzel that a process still carries out, from the moment they begin."""
+    found = list[str]()
+    for path in folder_of(state_dir).glob("*.json"):
+        with contextlib.suppress(HeinzelError, OSError, ValueError, KeyError, TypeError, AttributeError):
+            said = cast("dict[str, Any]", json.loads(private_read(path)))
+            if said["session"] == session and born(int(said["pid"])) == str(said["born"]) != "":
+                found.append(str(said["run"]))
+    return found
+
+
 def left_runs(state_dir: Path) -> list[LeftRun]:
     """The runs whose process is gone. An unreadable file is taken away: it names nothing that could be ended."""
     found: list[LeftRun] = []

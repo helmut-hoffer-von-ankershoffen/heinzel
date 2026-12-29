@@ -106,6 +106,12 @@ def _usage(it: "HeinzelDeletion", chat: str) -> None:
         forget_usage(it.kernel.settings.state_dir, chat)
 
 
+def _moves(it: "HeinzelDeletion", chat: str) -> None:
+    from heinzel.modules.heinzel import _move_forget  # noqa: PLC0415 - loads only when a chat goes
+
+    _move_forget.forget(it.crud, chat)
+
+
 PARTS: Final[tuple[Part, ...]] = (
     Part("its commands and what they printed", _commands),
     Part("its sub-Heinzels", _helpers),
@@ -117,6 +123,7 @@ PARTS: Final[tuple[Part, ...]] = (
     Part("what its widgets show", _values),
     Part("its page and its diary", _notes),
     Part("its name beside what it used", _usage),
+    Part("what its moves left", _moves),
 )
 """All of it but the record itself, which goes after them: while it is there, hz knows that something is left."""
 
@@ -187,7 +194,22 @@ def _notes_elsewhere(it: "HeinzelDeletion", since: "datetime") -> Copies:
 ELSEWHERE: Final["tuple[Callable[[HeinzelDeletion, datetime], Copies], ...]"] = (_notes_elsewhere,)
 """Who can say that, for all that went since the deletion began. One that can't tell raises, and the person hears it."""
 
-HOLDS: Final["tuple[Callable[[HeinzelDeletion, str], str], ...]"] = ()
+
+def _moving(it: "HeinzelDeletion", chat: str) -> str:
+    from heinzel.modules.heinzel import _move_forget  # noqa: PLC0415 - loads only when a chat goes
+
+    return _move_forget.moving(it.crud, chat)
+
+
+def _runs(it: "HeinzelDeletion", chat: str) -> str:
+    """One that began after the others were stopped, and may work in a folder already."""
+    from heinzel.modules.heinzel._job_left import going  # noqa: PLC0415 - loads only when a chat goes
+
+    begun = it.kernel is not None and going(it.kernel.settings.state_dir, chat)
+    return "a job of it has just begun. Try again in a moment" if begun else ""
+
+
+HOLDS: Final["tuple[Callable[[HeinzelDeletion, str], str], ...]"] = (_moving, _runs)
 """Who can say that it can't be deleted now, and what its person can do; empty words when it can.
 
 Asked before anything goes, while nobody else writes to its record. A Heinzel on its way to another workspace is held.

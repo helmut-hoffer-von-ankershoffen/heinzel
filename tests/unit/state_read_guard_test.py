@@ -181,6 +181,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_job_place_tools.py", "_checked"): "what a model wrote, told to it as wrong and never kept",
     ("modules/heinzel/_job_left.py", "left_runs"): "a note of a run that goes on; unreadable, it names nothing to end",
     ("modules/heinzel/_job_left.py", "at_work"): "the same notes, only counted; each run writes and removes its own",
+    ("modules/heinzel/_job_left.py", "going"): "the same notes, only read; a run whose Heinzel is gone ends by itself",
     ("modules/heinzel/_folder_space.py", "servers"): "git's settings, never written: unreadable, git signs in nowhere",
     ("modules/heinzel/_note_head.py", "_as_hz_writes_it"): "no head as hz writes it: it is then read as any YAML",
     ("modules/heinzel/_note_head.py", "_fields"): (

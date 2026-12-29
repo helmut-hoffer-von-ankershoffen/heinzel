@@ -1,5 +1,5 @@
 // The question before a Heinzel is deleted for good: it names what goes, and only the red button deletes.
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { useHeld, useUnsaved, ViewOf } from "@/chat/inside/unsaved";
@@ -71,6 +71,19 @@ it("says that jobs and files go when hz can't tell which", async () => {
     await said.findByText(/Its jobs and the files in this chat go too\. hz can't tell now which they are\./),
   ).toBeVisible();
   expect(said.getByRole("button", { name: "Delete for good" })).toBeEnabled();
+});
+
+it("says of one that moved where it goes on, and where its chat from before still is", async () => {
+  const bare = { ...preview, jobs: [], files: 0 };
+  ask({ "/api/heinzel/deletion-preview": { ...bare, lives_on: "Garden Mac" } });
+  const said = await dialog();
+  expect(await said.findByText(/^Helmi lives on Garden Mac now and goes on there/)).toBeVisible();
+  expect(said.queryByText(/Helmi's page and diary/)).not.toBeInTheDocument();
+  cleanup();
+  ask({ "/api/heinzel/deletion-preview": { ...bare, came_from: "Old Mac" } });
+  const here = await dialog();
+  expect(await here.findByText(/before Helmi moved here is still on Old Mac\. Delete it there, too\./)).toBeVisible();
+  expect(here.getByText(/Helmi's page and diary/)).toBeVisible();
 });
 
 it("deletes with one press and forgets what this browser kept of the chat", async () => {

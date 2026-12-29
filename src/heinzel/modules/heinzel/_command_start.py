@@ -1,4 +1,4 @@
-"""Starting a command: what it may use, and its keeper, a small process of its own that watches and ends it (ADR 0224).
+"""Starting a command: its programs, and its keeper, a small process of its own that watches and ends it (ADR 0224).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -16,15 +16,13 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, NamedTuple
+from typing import TYPE_CHECKING, Final
 
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel import _command_keeper as keeper
 from heinzel.modules.heinzel._command_ending import KEEPER
-from heinzel.modules.heinzel._command_models import Asked, Command, Ended
-from heinzel.modules.heinzel._space_record import Change
 from heinzel.services.core._left_programs import born
 from heinzel.services.core._private_control import private_write
 
@@ -34,30 +32,6 @@ if TYPE_CHECKING:
 
 _PROGRAMS: Final = ("bash", "rg", "git", "python3", "node")
 _proven: set[tuple[Path, int]] = set()
-
-
-class Reach(NamedTuple):
-    """What one command may use, and what that makes of what it prints and writes."""
-
-    openings: fence.Openings
-    outside: int
-    read: bool
-
-
-@dataclass(slots=True)
-class Running:
-    """A command that has been started, or why it was not."""
-
-    asked: Asked
-    about: Command | None = None
-    problem: str = ""
-    asks: bool = False
-    """Whether it was not started because its person has to say yes first."""
-    pipe: int = -1
-    ended: Ended | None = None
-    changes: list[Change] = field(default_factory=list[Change])
-    hidden: int = 0
-    """How many places stayed closed to it because they may hold a stranger's words."""
 
 
 def programs() -> dict[str, Path]:
@@ -142,4 +116,4 @@ def keep(folder: Path, out: Path) -> int:
     return read
 
 
-__all__ = ["Reach", "Running", "keep", "programs", "prove", "service_of", "with_programs"]
+__all__ = ["keep", "programs", "prove", "service_of", "with_programs"]

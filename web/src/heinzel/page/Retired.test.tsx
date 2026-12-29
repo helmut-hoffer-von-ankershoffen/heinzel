@@ -1,7 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { Providers, queryClient } from "@/app/providers";
-import { snapshot } from "@/test/heinzelPage";
+import { renderPage, snapshot } from "@/test/heinzelPage";
 import { mockApi } from "@/test/render";
 import type { HeinzelMove } from "@/workspaces/moves";
 import { Retired } from "./Retired";
@@ -13,11 +12,7 @@ const here: HeinzelMove = {
 
 function show(move: HeinzelMove) {
   mockApi({ "/api/heinzel/heinzel-move": move, "/api/heinzel/neighbours": { heinzels: [] } });
-  render(
-    <Providers client={queryClient()}>
-      <Retired snapshot={{ ...snapshot, state: "retired" }} />
-    </Providers>,
-  );
+  renderPage(<Retired snapshot={{ ...snapshot, state: "retired" }} />);
 }
 
 it("brings back one that is retired here", async () => {

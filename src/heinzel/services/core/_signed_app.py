@@ -47,9 +47,9 @@ def asking_program() -> Path | None:
         facts = cast("object", plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes()))
     except (OSError, ValueError, ExpatError, subprocess.SubprocessError):
         return None
-    known = cast("dict[str, object]", facts) if isinstance(facts, dict) else {}
-    name = known.get("CFBundleExecutable")
-    if not isinstance(name, str) or known.get(ASKS_PERSON) is not True:
+    said = cast("dict[str, object]", facts) if isinstance(facts, dict) else {}
+    name = said.get("CFBundleExecutable")
+    if not isinstance(name, str) or said.get(ASKS_PERSON) is not True:
         return None
     return bundle / "Contents" / "MacOS" / Path(name).name
 

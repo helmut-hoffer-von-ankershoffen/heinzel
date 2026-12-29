@@ -184,7 +184,7 @@ export function DeleteForGood({
         )}
       </ConfirmDialog>
     );
-  const { jobs = [], files = 0 } = goes.data ?? {};
+  const { jobs = [], files = 0, lives_on: livesOn = "", came_from: cameFrom = "" } = goes.data ?? {};
   return (
     <ConfirmDialog
       title={t("gone.title", { name })}
@@ -200,9 +200,11 @@ export function DeleteForGood({
       <p>
         {t("gone.what", { name })} {jobs.length > 0 && `${t("gone.jobs", { jobs: jobs.join(", ") })} `}
         {files > 0 && `${files === 1 ? t("gone.file") : t("gone.files", { count: files })} `}
-        {t("gone.page", { name })}
+        {!livesOn && t("gone.page", { name })}
         {goes.isError && ` ${t("gone.cantTell")}`}
       </p>
+      {livesOn && <p>{t("gone.livesOn", { name, machine: livesOn })}</p>}
+      {cameFrom && <p>{t("gone.cameFrom", { name, machine: cameFrom })}</p>}
       <p>{t("gone.stays", { name })}</p>
       <p className="font-medium">{t("gone.noWay")}</p>
       {!retired && (
