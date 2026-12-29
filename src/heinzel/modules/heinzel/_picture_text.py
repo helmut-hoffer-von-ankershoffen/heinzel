@@ -13,7 +13,9 @@ from typing import Final, NamedTuple
 
 from heinzel.spec._outside_files import LETTERS
 
-_ONE: Final = rf"""!?\[(?P<alt>[^\]\n]*)\]\(\s*<?picture:(?P<id>f-[{LETTERS}]{{6}})(?:/(?P<size>\d+x\d+))?>?"""
+_WORDS: Final = "{0,999}"
+"""How long the words in `[...]` may be. Without an end, thousands of open brackets on a line take seconds."""
+_ONE: Final = rf"""!?\[(?P<alt>[^\]\n]{_WORDS})\]\(\s*<?picture:(?P<id>f-[{LETTERS}]{{6}})(?:/(?P<size>\d+x\d+))?>?"""
 _IN: Final = r"\\.|(?!\n[ \t]*\n)"
 _TITLE: Final = rf"""(?:"(?:{_IN}[^"\\])*"|'(?:{_IN}[^'\\])*'|\((?:{_IN}[^()\\])*\))"""
 """Each way Markdown has to write the title of a picture. hz writes `"…"`; a model may write any."""
@@ -30,16 +32,18 @@ _NAMES: Final = (
 )
 """`picture:` in each way Markdown reads as that: in capitals, with a backslash, or with its letters as numbers."""
 _ODD: Final = re.compile(
-    rf"""{_REF.pattern}|!\[(?P<odd>[^\]\n]*)\]\(\s*<?{_NAMES}[^)\n]*\)?|\]\(\s*<?{_NAMES}[^)\n]*\)?"""
+    rf"""{_REF.pattern}|!\[(?P<odd>[^\]\n]{_WORDS})\]\(\s*<?{_NAMES}[^)\n]*\)?|\]\(\s*<?{_NAMES}[^)\n]*\)?"""
 )
 """A picture as hz reads it, or written in any other way: of that one only the words stay."""
+_LABEL: Final = r"(?:\\.|\\(?=\n)|(?!\n[ \t]*\n)[^\[\]\\]){1,999}"
+"""The name of such an address; it may go over lines and have `\\]` in it."""
 _DEFINED: Final = re.compile(
-    rf"^[ \t>]*(?:(?:[-*+]|\d{{1,9}}[.)])[ \t>]+)*\[[^\]\n]+\]:[\s>]*<?{_NAMES}[^\n]*$", re.MULTILINE
+    rf"^[ \t>]*(?:(?:[-*+]|\d{{1,9}}[.)])[ \t>]+)*\[{_LABEL}\]:[\s>]*<?{_NAMES}[^\n]*$", re.MULTILINE
 )
 """The address of a picture somewhere below its words, for `![x][1]`, also in a quote or a list; hz gives no such
 line."""
 _ANY: Final = re.compile(_NAMES)
-_BROKEN: Final = re.compile(r"!\[[^\]\n]*\]\((?:pict[^)\n]*)?\Z")
+_BROKEN: Final = re.compile(rf"!\[[^\]\n]{_WORDS}\]\((?:pict[^)\n]*)?\Z")
 """One that was cut off before it was whole."""
 
 

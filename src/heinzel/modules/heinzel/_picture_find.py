@@ -122,6 +122,8 @@ class Candidate:
     """Its name at Wikimedia."""
     photo: bool = False
     """Whether it is one of Wikimedia's photos, and large enough for one."""
+    guess: bool = False
+    """Whether it stands for the thing only because the name of its file has the name in it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,6 +404,7 @@ class Finder:
             own = [_in(lead, about[lead.file])] if lead.file in about else []
             if each in signs:
                 item = [about[items[each]]] if items.get(each) in about else []
+                near = [replace(its, guess=True) for its in near]  # what Wikidata names is none
                 near = [its for its in item if not its.drawing] + near + [its for its in item if its.drawing]
                 if near:
                     own, self._last[each] = [], own

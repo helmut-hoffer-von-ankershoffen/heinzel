@@ -10,12 +10,13 @@ from heinzel.modules.heinzel import _page_fetch, _picture_find, _picture_tools, 
 from heinzel.modules.heinzel import _thing_fence as fence
 from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger
 from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader
+from heinzel.modules.heinzel._picture_find import Candidate, Finder
 from heinzel.modules.heinzel._picture_journal import WebPictures
 from heinzel.modules.heinzel._search_journal import note_asked, open_question, pages, press, searches
 from heinzel.modules.heinzel._thing_journal import PICTURED
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from tests.unit.modules import heinzel_search_turns_test as turns
-from tests.unit.modules.heinzel_picture_find_test import PAGES, MadeWeb, file_of
+from tests.unit.modules.heinzel_picture_find_test import FILES, PAGES, MadeWeb, file_of
 from tests.unit.modules.heinzel_search_turns_test import after_mail, answers, journal, says
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -210,6 +211,17 @@ def test_a_flag_is_told_as_one_only_to_who_did_not_ask_for_it(house, web):
     says(house, "Show me their flag.", "again", pictures("Flag of Larks"))
     assert "Put each of these lines" in house.heard
     assert "may be a drawing" not in house.heard
+
+
+def test_a_photo_taken_only_by_its_name_is_told_as_a_guess(house, web, monkeypatch):
+    def articles(_finder, _language, asked):
+        said = Candidate(f"{FILES}/s/1280px-s.jpg", f"{PAGES}/File:s.jpg", "Someone", file="s.jpg", guess=True)
+        return {each: [said] for each in asked}
+
+    monkeypatch.setattr(Finder, "_articles", articles)
+    says(house, "Show me Portugal.", "asked", pictures("Portugal"))
+    assert "may show a person, an event or a chart" in house.heard
+    assert "call this once more with a well-known place" in house.heard
 
 
 def test_the_record_says_which_wikipedia_got_the_title(house, web):

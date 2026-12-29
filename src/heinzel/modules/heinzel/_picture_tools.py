@@ -61,6 +61,11 @@ _DRAWN: Final = (
     "By their kind or name these may be a drawing, a flag, arms, a logo or a map, for hz found no photo. Where your "
     "person asked for photos, say so in a few words beside them:"
 )
+_GUESSED: Final = (
+    "hz chose these only because their file has the name in it, so they may show a person, an event or a chart. Read "
+    "their words; where that is not what your person means, leave the line out and call this once more with a "
+    "well-known place or building there by its own name, such as Lisbon for Portugal:"
+)
 _PUT: Final = (
     "Put each of these lines into your answer exactly as it is, once, where the picture belongs: on a line of its own "
     "right under the words about it, at its entry of a list, or in a cell of a table. For several of one thing put "
@@ -213,7 +218,8 @@ class TurnPictures:
         rows = [(each.wanted.of, its) for each, its in zip(fits, kept, strict=True)]
         missing = [each for each in found if isinstance(each, finding.Missing)]
         drawn = [each.wanted.of for each in fits if each.said.drawing and not means_a_sign(each.wanted.of)]
-        return self._told(rows, missing, drawn, full=len(fits) < len(had))
+        guessed = [each.wanted.of for each in fits if each.said.guess]
+        return self._told(rows, missing, drawn, guessed, full=len(fits) < len(had))
 
     def _full(self) -> str:
         return (
@@ -326,13 +332,21 @@ class TurnPictures:
     # What the model hears ---------------------------------------------------------------------------------------------
 
     def _told(
-        self, rows: "Sequence[_Row]", missing: Sequence[finding.Missing], drawn: Sequence[str], *, full: bool
+        self,
+        rows: "Sequence[_Row]",
+        missing: Sequence[finding.Missing],
+        drawn: Sequence[str],
+        guessed: Sequence[str],
+        *,
+        full: bool,
     ) -> str:
         lines = list[str]()
         if rows:
             lines = [_PUT, *(reference(of, each.file, _placed(each)) for of, each in rows)]
         if drawn:
             lines += [_DRAWN, *dict.fromkeys(drawn)]
+        if guessed:
+            lines += [_GUESSED, *dict.fromkeys(guessed)]
         if missing:
             lines.append("Not had. Say so in a few words at its place, with a link if you know a page that shows it:")
             lines += [f"{each.wanted.of}: {_how_many(each)}{each.why}" for each in missing]

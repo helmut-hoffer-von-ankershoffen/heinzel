@@ -1,6 +1,7 @@
 """Pictures are found on Wikipedia, on Wikimedia Commons and on pages, and drawn anew by hz (ADR 0257)."""
 
 import json
+import time
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -272,6 +273,16 @@ def test_a_photo_in_the_article_goes_before_its_flag_also_when_wikidata_has_none
     ]
 
 
+def test_a_photo_taken_only_by_its_name_is_a_guess_and_one_wikidata_names_is_none(towns):
+    towns.inside = {"Portugal": ["Someone Portugal.jpg"]}
+    [someone] = Finder(towns, language="de").find([Wanted("Portugal")])
+    assert (someone.said.file, someone.said.guess) == ("Someone Portugal.jpg", True)
+    towns.items = {"Q1": "Coast.jpg"}
+    coast, someone = Finder(towns, language="de").find([Wanted("Portugal", many=2)])
+    assert (coast.said.file, coast.said.guess) == ("Coast.jpg", False)
+    assert someone.said.guess
+
+
 def test_whoever_asks_for_the_flag_gets_the_flag(towns):
     towns.items, towns.lead = {"Q1": "Skyline.jpg"}, "Flagge Ulm.svg"
     assert names_of(Finder(towns, language="de").find([Wanted("Flagge Ulm")])) == ["Flagge Ulm.svg"]
@@ -471,6 +482,20 @@ def test_no_odd_way_to_write_the_address_names_another_source(way):
     for before in ("", "> ", "- ", "> 1. "):
         made = with_sources(f"![x][1]\n\n{before}[1]: {odd}\nEnd", {"f-abcdef": ROBIN})
         assert made == "![x][1]\n\n\nEnd"
+
+
+@pytest.mark.parametrize("label", ["a\\]b", "a\nb", "a\\\nb"])
+def test_a_name_of_an_address_with_a_bracket_or_a_break_names_no_other_source(label):
+    odd = f"[{label}]: picture:f-abcdef/1x1 'https://other.net'"
+    for before in ("", "> "):
+        assert with_sources(f"![x][{label}]\n\n{before}{odd}\nEnd", {"f-abcdef": ROBIN}).endswith("\n\n\nEnd")
+
+
+def test_many_open_brackets_on_a_line_take_no_time():
+    text = "![" * 16_000 + " picture:"
+    began = time.process_time()
+    assert with_sources(text, {"f-abcdef": ROBIN}) == text
+    assert time.process_time() - began < 3
 
 
 def test_what_only_looks_like_it_stays():
