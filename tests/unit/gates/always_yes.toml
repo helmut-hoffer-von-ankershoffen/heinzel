@@ -168,6 +168,10 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 test = "integration/lifecycle_store_test.py::test_cleanup_refuses_unowned_or_changed_inventory_before_erasing_any_tree"
 fails = "Failed: DID NOT RAISE HeinzelError"
 
+["src/heinzel/modules/system/place/_answer.py:may_be_asked"]
+test = "unit/modules/system_place_online_test.py::test_an_address_or_what_is_no_name_never_goes_out"
+fails = "AssertionError: assert not True"
+
 ["src/heinzel/modules/system/plugin/_service.py:PluginService._verify_added"]
 test = "unit/modules/plugin_service_test.py::test_a_same_version_foreign_source_cannot_satisfy_a_pypi_add"
 fails = "Failed: DID NOT RAISE HeinzelError"

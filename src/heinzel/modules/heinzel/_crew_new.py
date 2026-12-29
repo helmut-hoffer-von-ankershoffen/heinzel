@@ -4,6 +4,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._crew_wish",
     "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_tool_words",

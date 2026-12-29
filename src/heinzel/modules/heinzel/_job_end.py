@@ -1,6 +1,6 @@
 """How the end of a job's run is written down. A file of its own, which no published hz has loaded (ADR 0180)."""
 
-__lazy_modules__ = ["heinzel.modules.heinzel._session_bodies"]
+__lazy_modules__ = ["heinzel.modules.heinzel._job_records", "heinzel.modules.heinzel._session_bodies"]
 
 from typing import TYPE_CHECKING, cast
 

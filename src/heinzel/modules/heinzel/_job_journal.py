@@ -7,6 +7,7 @@ the journal, can widen it. A file of its own, which no published hz has loaded (
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_end",
     "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_folder",
     "heinzel.modules.heinzel._job_going",
