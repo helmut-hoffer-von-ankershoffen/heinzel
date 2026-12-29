@@ -54,11 +54,11 @@ it("lets three reads go at a time and a press at once", async () => {
 });
 
 it("reads the conversation before what stands around it", async () => {
-  const all = ["/api/a", "/api/b", "/api/c", "/api/org/calendar", "/api/heinzel/session"].map((path) => read(path));
+  const all = ["/api/a", "/api/b", "/api/c", "/api/org/calendar", "/api/heinzel/changes"].map((path) => read(path));
   await soon();
   going[0]?.answer();
   await soon();
-  expect(going.at(-1)?.path).toBe("/api/heinzel/session");
+  expect(going.at(-1)?.path).toBe("/api/heinzel/changes");
   for (let each = 0; each < 4; each += 1) {
     going[0]?.answer();
     await soon();
@@ -91,4 +91,48 @@ it("passes the turn of a read that is slow by itself on", async () => {
     await soon();
   }
   await Promise.all([...slow, other]);
+});
+
+/** The turns that the windows of a browser share: one holder of each name, the others in line. */
+class Lanes {
+  private lines = new Map<string, (() => void)[]>();
+  async request(name: string, { ifAvailable, signal }: LockOptions, run: (lock: object | null) => Promise<void>) {
+    const line = this.lines.get(name);
+    if (line && ifAvailable) return run(null);
+    if (line)
+      await new Promise<void>((go, no) => {
+        line.push(go);
+        signal?.addEventListener("abort", () => {
+          line.splice(line.indexOf(go), 1);
+          no(signal.reason);
+        });
+      });
+    else this.lines.set(name, []);
+    await run({});
+    const after = this.lines.get(name)?.shift();
+    if (after) after();
+    else this.lines.delete(name);
+  }
+}
+
+it("lets what the person looks at go first when the windows have taken every turn", async () => {
+  const locks = new Lanes();
+  vi.stubGlobal("navigator", { ...navigator, locks });
+  const others: (() => void)[] = [];
+  for (const lane of [0, 1, 2])
+    void locks.request(`hz.read.${lane}`, {}, () => new Promise<void>((letGo) => others.push(letGo)));
+  await soon();
+  const all = ["/api/a", "/api/b", "/api/c", "/api/d", "/api/heinzel/changes"].map((path) => read(path));
+  await soon(120);
+  expect(going).toHaveLength(0);
+  others[1]?.();
+  await soon(120);
+  expect(going.map(({ path }) => path)).toEqual(["/api/heinzel/changes"]);
+  for (const letGo of others) letGo();
+  await vi.waitFor(async () => {
+    going[0]?.answer();
+    await soon();
+    expect(await Promise.race([Promise.all(all).then(() => "all"), soon().then(() => "")])).toBe("all");
+  });
+  expect(most).toBeLessThanOrEqual(3);
 });

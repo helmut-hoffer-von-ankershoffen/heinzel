@@ -42,10 +42,11 @@ Chosen option: **tell each change where it is written, with a number, and send h
 - **One place.** The writer of a Heinzel's record tells, after each entry: which Heinzel, and which parts the entry is about, by
   a table from the kind of entry. An entry of a kind that is not in the table is told with all parts. Five places keep something
   that is no record, and tell where they write: the notes, the skills, the alerts, the places for all Heinzels and the choice
-  who speaks for the calendar. So do two settings of hz for all Heinzels: which AI access is used, and which found MCP server is on. The record of what the AI used tells once an entry can be read, so an open page shows the new cost then.
+  who speaks for the calendar. A setting tells once it is written by the app, a Heinzel or `hz system config set`, so an open field shows it. The record of what the AI used tells once an entry can be read, so an open page shows the new cost then.
   Whole stores that only count tell nothing.
-- **What is not told.** A setting written with `hz system config set` or into a file by hand, the choice of a theme, a key or a
-  sign-in, and a plugin or connector that is added or removed. A window shows these after its next read.
+- **What is not told.** A setting written into a file by hand, the choice of a theme, a key or a sign-in, a plugin or connector
+  that is added or removed, a note copied from another workspace, and that all Heinzels together have reached the limit of
+  the month. A window shows these after its next read.
 - **Numbers.** Each change gets a number from the clock, always larger than the one before. The last few hundred stand in a small
   file of the workspace, so every process of hz hears of it: in the same process at once, from another one within a quarter of a
   second. The file holds numbers, ids and names of parts, and no words of anybody.
@@ -62,6 +63,9 @@ Chosen option: **tell each change where it is written, with a number, and send h
 - **One door in the page.** News are laid over every answer that shows the Heinzel, and only what the change is about is read
   anew, three at a time. What the person pressed lies on top until hz has counted it: the news name the last requests that
   changed the look or the name. So what another window changes is drawn at once, also while the answer is still on its way.
+- **A press goes first.** All windows of a browser together have at most three reads on their way, the conversation before the
+  rest; a read that takes long gives its turn on. So a connection is free for a press and for the stream, also when hz is slow.
+  A press whose answer is lost is saved all the same when the news name it.
 - **One stream for each browser.** The windows ask for one lock, named after the sign-in. The holder reads the stream and passes
   it on over a channel of the same name, and to a window that opens the news of the last minute. When it closes, the next one goes on; when it says nothing for eight seconds, another
   one takes the lock. A page a Heinzel made has an origin of its own and hears nothing.

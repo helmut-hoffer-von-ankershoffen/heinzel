@@ -146,7 +146,11 @@ def _folders(crud: "SessionCrud", session: str, *, hears_all: bool) -> _Part:
 
 
 def _topics(kernel: "Kernel", session: str) -> _Part:
-    """The topics it hears of by itself."""
+    """The topics it hears of by itself, by name in each chat, as `tag_follow` tells them.
+
+    It follows only what its person typed or pressed.
+    A rule of `_alerts` can hold words of a page, so it is left out.
+    """
     topics = Topics(kernel)
     awake = topics.at_once(session)
     now = [f"#{each}{', at once' if each in awake else ''}" for each in topics.follows(session)]

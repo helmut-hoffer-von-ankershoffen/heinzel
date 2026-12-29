@@ -34,6 +34,12 @@ type Known = { seq: number; number: number; shown: Shown; mood?: Row["mood"]; re
 
 /** How many reads one change may have on their way: a browser asks one hz for six things at once, a press among them. */
 const AT_ONCE = 3;
+/** The conversation, its cards and its Undo: what the person looks at is read before the rest, and waits for none of it. */
+const FIRST = ["session", "jobs", "changes"];
+const placeOf = ({ queryKey }: Query) => {
+  const at = FIRST.indexOf(String(queryKey[1]));
+  return at < 0 ? FIRST.length : at;
+};
 
 const known = new Map<string, Known>();
 const newest = new Map<string, HeinzelNow>();
@@ -339,11 +345,10 @@ function readAgain(client: QueryClient, query: Query, need: number): void {
 }
 
 function pump(client: QueryClient): void {
-  while (running < AT_ONCE) {
-    const [next] = waiting;
-    if (!next) return;
-    const [hash, query] = next;
-    waiting.delete(hash);
+  for (;;) {
+    const [query] = [...waiting.values()].sort((a, b) => placeOf(a) - placeOf(b));
+    if (!query || (running >= AT_ONCE && placeOf(query) === FIRST.length)) return;
+    waiting.delete(query.queryHash);
     running += 1;
     void client.refetchQueries({ predicate: (one) => one === query, type: "active" }).finally(() => {
       running -= 1;
@@ -358,8 +363,7 @@ function readOld(client: QueryClient): void {
     .findAll({ predicate: (query) => query.state.status !== "pending" || query.state.fetchStatus !== "idle" })
     .map((query) => ({ query, need: needs(query) }))
     .filter(({ query, need }) => need > hasNumber(query) && (asked.get(query) ?? 0) < need);
-  // The conversation first: it is what the person looks at.
-  old.sort((a, b) => Number(b.query.queryKey[1] === "session") - Number(a.query.queryKey[1] === "session"));
+  old.sort((a, b) => placeOf(a.query) - placeOf(b.query));
   for (const { query, need } of old) readAgain(client, query, need);
 }
 
@@ -479,6 +483,14 @@ export function followAnswers(client: QueryClient, ahead: () => void): () => voi
     if (event.type !== "updated") return;
     const { query, action } = event;
     if (action.type === "fetch") begun.set(query, Math.max(floor, heardUpTo));
+    // A press ended a read, for what it had read could be from before. Then what the news asked for is still to be read.
+    if (action.type === "setState" && action.state.fetchStatus === "idle") {
+      setTimeout(() => {
+        const need = needs(query);
+        if (need <= hasNumber(query) || query.state.fetchStatus !== "idle") return;
+        readAgain(client, query, need);
+      });
+    }
     if (action.type !== "success" || action.manual) return;
     const [area, kind] = query.queryKey;
     if (area === "heinzel" && kind === "sessions") {

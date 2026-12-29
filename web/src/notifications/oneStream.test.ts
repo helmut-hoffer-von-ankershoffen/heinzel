@@ -155,6 +155,16 @@ it("takes over from a window that says nothing any more", async () => {
   expect(frozen.heard).toEqual([1001, 1002]); // and the other one hears again as soon as it wakes
 });
 
+it("takes over sooner in the window the person comes back to", async () => {
+  await open();
+  await open();
+  await pass(4_000);
+  expect(opened).toHaveLength(1);
+  window.dispatchEvent(new Event("focus"));
+  await settled();
+  expect(opened).toHaveLength(2);
+});
+
 it("tells a window that opens later what a stream of its own would have begun with, and only that one", async () => {
   const first = await open();
   last().say(`event: update\ndata: {}\n\n`);

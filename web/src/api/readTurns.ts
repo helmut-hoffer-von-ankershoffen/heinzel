@@ -15,9 +15,10 @@ const REMEMBERS = 8;
 /** Another window that has stopped with a turn in its hands holds nobody up for longer. */
 const WAITS_FOR_WINDOWS_MS = 3_000;
 const ALONE_MS = 30_000;
+const LOOKS_MS = 50;
 
-/** What the person looks at comes before what stands around it. */
-const FIRST = ["/api/heinzel/session", "/api/heinzel/sessions", "/api/heinzel/jobs", "/api/heinzel/news"];
+/** What the person looks at comes before what stands around it: the conversation, its cards and its Undo. */
+const FIRST = ["session", "sessions", "jobs", "changes", "news"].map((kind) => `/api/heinzel/${kind}`);
 const LATER = ["/api/org/", "/api/system/doctor", "/api/system/plugin", "/api/ui/", "/api/auto-update"];
 
 /** Whether hz is there at all: the start picture and the splash wait for nothing else. */
@@ -76,27 +77,60 @@ function ownTurn(rank: number, signal: AbortSignal): Promise<boolean> | true {
   });
 }
 
-/** One of the turns all windows share. What it gives back lets it go; null where nobody has to be asked. */
-async function sharedTurn(signal: AbortSignal): Promise<(() => void) | null> {
-  const locks = navigator.locks as LockManager | undefined;
-  if (!locks || Date.now() < aloneUntil) return null;
-  const take = (name: string, options: LockOptions) =>
-    new Promise<(() => void) | null>((resolve) => {
-      locks
-        .request(name, options, (lock) => {
-          if (!lock) return resolve(null);
-          return new Promise<void>((letGo) => resolve(letGo));
-        })
-        .catch(() => resolve(null));
-    });
-  for (let each = 0; each < AT_ONCE; each += 1) {
-    const free = await take(`hz.read.${each}`, { ifAvailable: true });
+type Turn = (() => void) | null;
+
+function take(name: string, options: LockOptions): Promise<Turn> {
+  return new Promise((resolve) => {
+    navigator.locks
+      .request(name, options, (lock) => (lock ? new Promise<void>((letGo) => resolve(letGo)) : resolve(null)))
+      .catch(() => resolve(null));
+  });
+}
+const LANES = Array.from({ length: AT_ONCE }, (_, each) => `hz.read.${each}`);
+
+async function freeLane(): Promise<Turn> {
+  for (const lane of LANES) {
+    const free = await take(lane, { ifAvailable: true });
     if (free) return free;
   }
-  const late = AbortSignal.timeout(WAITS_FOR_WINDOWS_MS);
-  const one = await take(`hz.read.${Math.floor(Math.random() * AT_ONCE)}`, { signal: AbortSignal.any([signal, late]) });
-  if (!one && late.aborted) aloneUntil = Date.now() + ALONE_MS;
-  return one;
+  return null;
+}
+
+/** Stand in line at every lane; the first one that is free counts, and the others are left. */
+async function firstLane(signal: AbortSignal): Promise<Turn> {
+  const found = new AbortController();
+  const each = LANES.map(async (lane) => {
+    const turn = await take(lane, { signal: AbortSignal.any([signal, found.signal]) });
+    if (turn && found.signal.aborted)
+      turn(); // two came free at once
+    else if (turn) {
+      found.abort();
+      return turn;
+    }
+    throw new Error("no turn");
+  });
+  return Promise.any(each).catch(() => null);
+}
+
+/** One of the turns all windows share. What it gives back lets it go; null where nobody has to be asked. What the
+ * person looks at stands in line; the rest only looks whether a turn is free, so in every window it comes after that. */
+async function sharedTurn(signal: AbortSignal, first: boolean): Promise<Turn> {
+  if (!navigator.locks || Date.now() < aloneUntil) return null;
+  const free = await freeLane();
+  if (free) return free;
+  const until = Date.now() + Math.max(WAITS_FOR_WINDOWS_MS, 2 * keeps());
+  if (first) {
+    const late = AbortSignal.timeout(until - Date.now());
+    const turn = await firstLane(AbortSignal.any([signal, late]));
+    if (turn || signal.aborted) return turn;
+  } else
+    while (Date.now() < until && !signal.aborted) {
+      await new Promise((done) => setTimeout(done, LOOKS_MS));
+      const turn = await freeLane();
+      if (turn) return turn;
+    }
+  if (!signal.aborted) aloneUntil = Date.now() + ALONE_MS;
+  return null;
 }
 
 /** The page begins anew: nothing is on its way, and nothing is known of the line. */
@@ -112,7 +146,11 @@ export async function readInTurn(request: Request, go = () => globalThis.fetch(r
   const { pathname, origin } = new URL(request.url);
   if (request.method !== "GET" || origin !== window.location.origin || !pathname.startsWith("/api/")) return go();
   if (pathname === AT_ANY_TIME) return go();
-  const mine = ownTurn(rankOf(pathname), request.signal);
+  const rank = rankOf(pathname);
+  const together = (navigator.locks as LockManager | undefined) !== undefined;
+  // Where the windows share their turns, what the person looks at does not stand behind the rest of its own window.
+  const counts = !(together && rank === 0 && Date.now() >= aloneUntil);
+  const mine = counts ? ownTurn(rank, request.signal) : true;
   if (mine !== true && !(await mine)) throw request.signal.reason;
   let letGo: (() => void) | null = null;
   let over = false;
@@ -123,12 +161,12 @@ export async function readInTurn(request: Request, go = () => globalThis.fetch(r
     over = true;
     clearTimeout(timer);
     letGo?.();
-    if (since !== epoch) return;
+    if (since !== epoch || !counts) return;
     running -= 1;
     next();
   };
   try {
-    if ((navigator.locks as LockManager | undefined) !== undefined) letGo = await sharedTurn(request.signal);
+    if (together) letGo = await sharedTurn(request.signal, rank === 0);
     request.signal.throwIfAborted();
     const began = performance.now();
     timer = setTimeout(end, keeps());

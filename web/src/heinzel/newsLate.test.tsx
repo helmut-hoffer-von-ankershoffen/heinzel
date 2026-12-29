@@ -171,6 +171,52 @@ it("shows how it stands to a page whose first answers are from before a change",
   expect(old.filter((hats) => hats.includes("red"))).toEqual([]);
 });
 
+it("reads the end of an answer once more when the late answer to a press ended that read", async () => {
+  const hz = changingHeinzel();
+  const held: (() => void)[] = [];
+  const { answers } = hz;
+  let reads = 0;
+  let slow = 0;
+  const session = answers["/api/heinzel/session"] as () => object;
+  const profile = answers["/api/heinzel/profile"] as (request: Request) => Promise<unknown>;
+  mockApi(
+    {
+      ...hz.answers,
+      "/api/heinzel/session": async () => {
+        reads += 1;
+        const body = session();
+        await new Promise((done) => setTimeout(done, slow));
+        return body;
+      },
+      "/api/heinzel/profile": async (request: Request) => {
+        const [answer, number] = [await profile(request), hz.number()]; // the number is the one of its own change
+        await new Promise<void>((done) => held.push(done));
+        return new Response(JSON.stringify(answer), {
+          headers: { "Content-Type": "application/json", "X-Heinzel-News": String(number) },
+        });
+      },
+    },
+    hz.number,
+  );
+  page();
+  await shows("red red");
+  act(() => press.change({ ...press.shown, appearance: BLUE }));
+  await waitFor(() => expect(held).toHaveLength(1));
+  act(() => hz.stream());
+  await soon(50);
+  const say = answers["/api/heinzel/chat"] as (request: Request) => Promise<unknown>;
+  await say(new Request("http://hz/", { method: "POST", body: JSON.stringify({ request_id: "m9", message: "Hi" }) }));
+  hz.does("idle");
+  [reads, slow] = [0, 200];
+  act(() => hz.stream());
+  await waitFor(() => expect(reads).toBe(1));
+  act(() => held.splice(0).forEach((go) => void go()));
+  await waitFor(
+    () => expect(client.getQueryData(sessionOptions(sessionId).queryKey)?.messages?.at(-1)?.id).toBe("m9"),
+    { timeout: 2_000 },
+  );
+});
+
 it("reads what it cost anew as soon as hz has written that down", async () => {
   let cost = 0.4;
   const row = () => ({ key: sessionId, name: "Helmi", runs: 1, cost_usd: cost, covered_usd: 0, unpriced: 0 });
