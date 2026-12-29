@@ -696,6 +696,9 @@ def duration(value: str) -> str:
     return value
 
 
+duration.__name__ = "_duration"  # the type `hz --help --json` has always named: schema v1 keeps it
+
+
 def _serve_api(host: str, port: int, private: bool, credential_file: Path | None, err_console: Console) -> None:
     from heinzel.heads import api as head  # noqa: PLC0415 - heavy import, only when serving
 

@@ -217,9 +217,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/ai/access/_service.py", "ResultStore.load"): CACHE,
     ("modules/graph/_schedule.py", "local_zone"): RUNTIME,
     ("modules/heinzel/_calendar_heinzel.py", "ChosenCalendarHeinzel._chosen"): WHOLE,
-    ("modules/heinzel/_rules.py", "forget_gone"): (
-        "a Heinzel whose records or file can't be read is left as it is until the next look; nothing is written for it"
-    ),
     ("modules/org/_attention_store.py", "forget"): "removes the newer facts; nothing is read back from what is removed",
     ("modules/org/_reminder_service.py", "_written_for"): RUNTIME,
     ("modules/org/_selection.py", "CalendarChoice.excluded"): PURE_READ,

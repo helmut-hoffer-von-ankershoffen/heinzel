@@ -91,8 +91,8 @@ const fetch = async (path, options) => {
   return response;
 };
 const run = new (Object.getPrototypeOf(async function(){}).constructor)(
-  'sessionID', 'requestID', 'prompt', 'options', 'fetch', body);
-run(sessionID, requestID, 'Hello', {headers: {}}, fetch)
+  'sessionID', 'requestID', 'prompt', 'device', 'options', 'fetch', body);
+run(sessionID, requestID, 'Hello', {}, {headers: {}}, fetch)
   .then(result => console.log(result)).catch(() => console.log('unconfirmed'));
 """
 
