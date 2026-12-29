@@ -30,9 +30,9 @@ _BROWSER_PARTS: Final = "click close key navigate open read screenshot scroll ta
 
 _OWN_TOOLS: Final = (
     "access_ask date_count day_limit heinzel_change heinzel_make heinzel_propose job_change job_list job_tell "
-    "mail_answer mood_set note_delete notification_send playbook_list playbook_preview playbook_propose role_change "
-    "skill_retire skill_write schedule_current schedule_propose source-set_current source-set_propose source_current "
-    "source_propose tag_follow tag_join text.word_count think_change todo wake_me "
+    "mail_answer mood_set named_place note_delete notification_send playbook_list playbook_preview playbook_propose "
+    "role_change skill_retire skill_write schedule_current schedule_propose source-set_current source-set_propose "
+    "source_current source_propose tag_follow tag_join text.word_count think_change todo wake_me "
 )
 _SELF_TOOLS: Final = (
     "answer_of answer_talk connected_read connected_read_set draft_key file_find file_make file_read file_work "
