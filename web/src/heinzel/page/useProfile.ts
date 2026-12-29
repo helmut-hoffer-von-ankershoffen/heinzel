@@ -7,6 +7,7 @@ import { ApiError, api, problem } from "@/api/client";
 import { keys } from "@/api/keys";
 import { inTurn, keepOwn, newestSeen } from "@/api/ownRevisions";
 import type { components } from "@/api/schema";
+import { registerReloadHold } from "@/features/runtime/updates/work";
 import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import type { Look } from "@/heinzel/surprise";
 import { t } from "@/i18n";
@@ -33,6 +34,16 @@ function whyNot(error: unknown): string {
   if (error instanceof ApiError && error.status === 422) return t("page.saveUnread");
   return t("jobs.save.failed", { reason: reasonOf(error) });
 }
+
+/** Presses hz has not answered yet, of any page: they are in this window alone, so it asks before it closes. */
+let unanswered = 0;
+const stay = (event: BeforeUnloadEvent) => event.preventDefault();
+function count(by: 1 | -1) {
+  unanswered += by;
+  if (unanswered > 0) window.addEventListener("beforeunload", stay);
+  else window.removeEventListener("beforeunload", stay);
+}
+registerReloadHold(() => unanswered > 0);
 
 export function useProfile(snapshot: Snapshot) {
   const { session_id: sessionId, profile_revision: revision } = snapshot;
@@ -80,6 +91,7 @@ export function useProfile(snapshot: Snapshot) {
       setEarlier([]);
       void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
     },
+    onSettled: () => count(-1), // also when its page is gone by then
   });
   // The words go when a newer look is there. "This is how it is now" is said of the look somebody else gave it, which
   // comes only after these words: they stay with that one and go with the next.
@@ -89,6 +101,7 @@ export function useProfile(snapshot: Snapshot) {
   const put = (wanted: Profile) => {
     const press = { wanted, seen: revision };
     setOpen(press);
+    count(1);
     save.mutate(press);
   };
   return {
