@@ -15,7 +15,7 @@ import type { SchemaSessionSnapshot } from "@/api/client";
 import { keys } from "@/api/keys";
 import { answers, forgetNumbers, isAsNewAs, numberOf } from "@/api/numbers";
 import type { components } from "@/api/schema";
-import { EVERY_KIND, kindsAbout, LIST, type NewsPart } from "./newsParts";
+import { EVERY_KIND, kindsAbout, LIST, type NewsPart, othersIn } from "./newsParts";
 
 export { numbered } from "@/api/numbers";
 
@@ -300,13 +300,15 @@ const waiting = new Map<string, Query>();
 let running = 0;
 
 /** The number of the last news about what this answer shows; 0 when there were none. */
-function needs({ queryKey: [area, kind, id] }: Query): number {
+function needs({ queryKey: [area, kind, id], state: { data } }: Query): number {
   if (area !== "heinzel" || typeof kind !== "string" || !EVERY_KIND.has(kind)) return 0;
-  const about = typeof id === "string" && id.startsWith("hz-") ? [id, ""] : [null];
+  const about = typeof id === "string" && id.startsWith("hz-") ? new Set([id, "", ...othersIn(data)]) : [null];
   let need = floor;
   for (const whose of about)
     for (const [part, number] of told.get(whose) ?? []) if (number > need && kindsAbout(part).has(kind)) need = number;
-  return need;
+  // A name can stand anywhere in it, also of one it has no id of: “said to Pip”.
+  const renamed = kindsAbout("names").has(kind) ? (told.get(null)?.get("names") ?? 0) : 0;
+  return Math.max(need, renamed);
 }
 
 const hasNumber = (query: Query): number => numberOf(query.state.data) ?? begun.get(query) ?? 0;
@@ -410,6 +412,8 @@ export function takeNews(client: QueryClient, news: HeinzelNews, since = newsNum
       asked.delete(query);
     }
   } else if (!since) floor = Math.max(floor, news.number);
+  // Another window passed these on, and what was told right before them never came here: that is old as well.
+  else if (since > newsNumber()) floor = Math.max(floor, since);
   for (const one of news.heinzels ?? []) {
     const id = one.now.session_id;
     const before = known.get(id)?.shown ?? listed(client, id);

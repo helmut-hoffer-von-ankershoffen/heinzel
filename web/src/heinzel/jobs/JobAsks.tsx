@@ -9,6 +9,7 @@ import { useSteadyCards } from "@/chat/firstClick";
 import { sessionOptions } from "@/chat/sessionQuery";
 import type { HeinzelLook } from "@/components/heinzel";
 import { standsOpen, useNow } from "@/heinzel/news";
+import { othersIn } from "@/heinzel/newsParts";
 import { HearsAsk } from "@/heinzel/outside/HearsAsk";
 import { WakeAsk } from "@/heinzel/own/WakeAsk";
 import { reasonOf } from "@/heinzel/press";
@@ -86,9 +87,9 @@ function usePressedHere(sessionId: string, inChat: boolean, pressed: readonly st
   );
 }
 
-/** A result about another Heinzel is about how that one is now: read again once that one has changed. */
-function useFollowsOthers(sessionId: string, reread: () => unknown) {
-  const others = useCardsDone(sessionId).map(({ session_id }) => session_id);
+/** A question or a result about another Heinzel is about how that one is now: read again once that one has changed. */
+function useFollowsOthers(sessionId: string, jobs: HeinzelJobs | undefined, reread: () => unknown) {
+  const others = othersIn(jobs);
   const { data: now } = useQuery({
     ...sessionsOptions,
     enabled: false,
@@ -124,7 +125,7 @@ function Asks({ sessionId, name, look, refresh, about }: AsksProps) {
     }
     asked.current = refresh;
   }, [refresh, refetch]);
-  useFollowsOthers(sessionId, refetch);
+  useFollowsOthers(sessionId, query.data, refetch);
   useNow(sessionId, {}); // hears the news that a card is answered in another window
   const done = usePressedHere(sessionId, refresh !== undefined, pressed);
   const jobs: HeinzelJobs | undefined = query.data;

@@ -31,7 +31,7 @@ export type NewsPart =
 /** Each answer once, with what it shows. Name, look, mood and state come with the news and need no read. */
 const SHOWS: readonly (readonly [QueryKey, ...NewsPart[]])[] = [
   [keys.heinzel.session(""), "chat"],
-  [keys.heinzel.jobs(""), "jobs", "asks", "changes"],
+  [keys.heinzel.jobs(""), "jobs", "asks", "changes", "names", "looks"],
   [keys.heinzel.jobRuns.all(""), "jobs"],
   [keys.heinzel.changes(""), "changes", "names", "looks"],
   [keys.heinzel.ownSchedule(""), "own"],
@@ -64,6 +64,18 @@ const SHOWS: readonly (readonly [QueryKey, ...NewsPart[]])[] = [
   [keys.heinzel.crewMessages("", 0, ""), "crew", "names"],
   [keys.heinzel.outsideAgents, "crew"],
 ];
+
+/** Another Heinzel that an answer kept under one Heinzel tells of: its cards, what came of them, what it did with others. */
+type Tells = { session_id?: string } | null | undefined;
+
+/** Whom an answer of one Heinzel tells of besides: what is told about those makes it old, too. */
+export function othersIn(data: unknown): string[] {
+  if (typeof data !== "object" || data === null) return [];
+  const { asks, done, elsewhere, offered } = data as Record<string, unknown>;
+  const list = (all: unknown): Tells[] => (Array.isArray(all) ? all : []);
+  const cards = list(asks).map((ask) => (ask as { other?: Tells } | null)?.other);
+  return [...cards, ...list(done), ...list(elsewhere), ...list(offered)].flatMap((one) => one?.session_id ?? []);
+}
 
 const kindOf = (key: QueryKey) => String(key[1]);
 export const LIST = kindOf(keys.heinzel.sessions);

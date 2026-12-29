@@ -2,6 +2,7 @@
 // it stands under the answer that asked (`CardResults`).
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { appearanceLook } from "@/heinzel/look";
+import { type Now, useNow } from "@/heinzel/news";
 import { t } from "@/i18n";
 import { JobParts, Part } from "./JobAsk";
 import { QuestionCard, type QuestionProps } from "./QuestionCard";
@@ -23,14 +24,17 @@ const whom = (name: string, title: string | undefined) => (title ? t("other.of",
 /** Its name, its look and what it is there for, as they would be; the look as two figures, for that says it best. */
 function ItselfParts({
   itself,
+  today,
   name,
   wasRole,
 }: {
   itself: NonNullable<Other["itself"]>;
+  /** How it looks now. */
+  today: Now["look"] | null;
   name: string;
   wasRole: string;
 }) {
-  const figures = itself.look && itself.was_look ? { now: itself.was_look, after: itself.look } : null;
+  const figures = itself.look && today ? { now: today, after: itself.look } : null;
   return (
     <>
       {itself.name && <Part label={t("other.name")} now={seen(itself.name)} before={seen(name)} />}
@@ -55,16 +59,19 @@ function ItselfParts({
 }
 
 export function OtherAsk({ other, ...question }: QuestionProps & { other: Other }) {
-  const { was, touches, look, problem } = question.ask;
-  const name = seen(other.name);
+  const { was, touches, problem } = question.ask;
   const { job, state, itself, job_is: comes } = other;
+  // The card comes anew when that one has changed; until then its face and its name are right already.
+  const now = useNow(other.session_id, { name: other.name, look: question.ask.look ?? undefined });
+  const name = seen(now.name ?? other.name);
+  const look = question.ask.look && now.look;
   const zone = useHeinzelJobs(question.ask.session_id).data?.zone;
   const who = whom(name, other.several ? touches[0]?.title : undefined);
   const time = job && was && onlyWhen(job, was) && !state ? inSentence(whenWords(job.when)) : null;
   return (
     <QuestionCard
       {...question}
-      look={look && appearanceLook(look)}
+      look={look ? appearanceLook(look) : null}
       asks={
         time
           ? t("other.asks.when", { name: who, when: time })
@@ -84,7 +91,12 @@ export function OtherAsk({ other, ...question }: QuestionProps & { other: Other 
           {t("other.was", { when: inSentence(whenWords(was.when)) })}
         </p>
       ) : itself ? (
-        <ItselfParts itself={itself} name={other.name} wasRole={question.ask.was_role} />
+        <ItselfParts
+          itself={itself}
+          today={itself.was_look && (now.look ?? itself.was_look)}
+          name={now.name ?? other.name}
+          wasRole={question.ask.was_role}
+        />
       ) : job ? (
         <JobParts job={job} was={was} />
       ) : (

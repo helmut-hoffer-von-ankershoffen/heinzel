@@ -1,11 +1,11 @@
 // What changed about a Heinzel as the API gives it (`hz heinzel changes`), and the press that takes one change back.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { takeIn, takeInAll } from "@/api/overlay";
 import type { components } from "@/api/schema";
-import { heinzelChanged } from "@/heinzel/changed";
+import { heinzelChanged, readAnew } from "@/heinzel/changed";
 import { tookNews } from "@/heinzel/press";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import type { CardDone, Full, HeinzelJobs } from "./types";
@@ -73,6 +73,12 @@ const pressedNow = ({ turn_id, session_id, done }: HeinzelChanges["offered"][num
   changes: [],
 });
 
+/** hz refused an Undo, so the list on the screen is old, whatever news have come: it is there anew before the next one. */
+async function lookAgain(client: QueryClient, sessionId: string) {
+  void heinzelChanged(client, [sessionId]);
+  await readAnew(client, keys.heinzel.changes(sessionId));
+}
+
 /** Press the button hz put under an answer (ADR 0220): it names what it says, so an old one does nothing. */
 export function useUndoOffered(sessionId: string) {
   const client = useQueryClient();
@@ -90,7 +96,7 @@ export function useUndoOffered(sessionId: string) {
       await takeIn(client, keys.heinzel.changes(sessionId), now);
       void client.invalidateQueries({ queryKey: keys.heinzel.jobs(sessionId) });
     },
-    onError: () => heinzelChanged(client, [sessionId]),
+    onError: () => lookAgain(client, sessionId),
   });
 }
 
@@ -118,6 +124,6 @@ export function useUndoChange(sessionId: string) {
       void client.invalidateQueries({ queryKey: keys.heinzel.artifacts });
     },
     // Something may have changed since: what stands now is shown before anything is pressed again.
-    onError: () => heinzelChanged(client, [sessionId]),
+    onError: () => lookAgain(client, sessionId),
   });
 }

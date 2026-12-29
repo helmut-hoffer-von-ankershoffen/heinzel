@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
+import { type Now, useNow } from "@/heinzel/news";
 import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
 import { type HeinzelChanges, useHeinzelChanges } from "./changes";
@@ -15,7 +16,7 @@ import { seen } from "./words";
 type Elsewhere = HeinzelChanges["elsewhere"][number];
 
 /** Each change of the other one, read from its own list: so a change that was taken back on its page says so here. */
-function ItsChanges({ one }: { one: Elsewhere }) {
+function ItsChanges({ one }: { one: AsItIs }) {
   const changes = useHeinzelChanges(one.session_id).data?.changes.filter((each) =>
     one.changes.includes(each.change_id),
   );
@@ -36,7 +37,7 @@ function ItsChanges({ one }: { one: Elsewhere }) {
 }
 
 /** Undo of a new one, which retires it, and Undo of retiring, which brings it back. */
-function ComeOrGo({ one, chat, name }: { one: Elsewhere; chat: string; name: string }) {
+function ComeOrGo({ one, chat, name }: { one: AsItIs; chat: string; name: string }) {
   const back = useBringBack(one.session_id, chat);
   const retire = useRetire(one.session_id, chat);
   const press = one.retired ? back : retire;
@@ -68,32 +69,43 @@ function ComeOrGo({ one, chat, name }: { one: Elsewhere; chat: string; name: str
   );
 }
 
-export function DoneElsewhere({ chat, all }: { chat: string; all: readonly Elsewhere[] }) {
+type AsItIs = Omit<Elsewhere, "look"> & Pick<Now, "look">;
+
+/** As it is now, whoever changed it: the answer of this chat has it only as it was when that was read. */
+function useAsItIs(one: Elsewhere): AsItIs {
+  const { name = one.name, look = one.look, state } = useNow(one.session_id, { name: one.name, look: one.look });
+  return { ...one, name, look, retired: state ? state === "retired" : one.retired };
+}
+
+export const DoneElsewhere = ({ chat, all }: { chat: string; all: readonly Elsewhere[] }) => (
+  <ul className="flex flex-col gap-2">
+    {all.map((one) => (
+      <Row key={one.session_id} chat={chat} of={one} />
+    ))}
+  </ul>
+);
+
+function Row({ chat, of }: { chat: string; of: Elsewhere }) {
   const navigate = useNavigate();
+  const one = useAsItIs(of);
+  const name = seen(one.name);
+  const state = one.retired ? "other.retired" : one.did === "retired" ? "other.back" : null;
   return (
-    <ul className="flex flex-col gap-2">
-      {all.map((one) => {
-        const name = seen(one.name);
-        const state = one.retired ? "other.retired" : one.did === "retired" ? "other.back" : null;
-        return (
-          <li key={one.session_id} className="flex min-w-0 items-start gap-3">
-            <HeinzelAvatar view="bust" {...appearanceLook(one.look)} className="size-10 shrink-0 overflow-hidden" />
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <p className="text-sm font-medium [overflow-wrap:anywhere]">{state ? t(state, { name }) : name}</p>
-              <div data-row-actions="" className="flex flex-wrap items-center gap-2">
-                {one.did === "changed" && !one.retired ? <ItsChanges one={one} /> : null}
-                {one.did !== "changed" ? <ComeOrGo one={one} chat={chat} name={name} /> : null}
-                {!one.retired && (
-                  <Button type="button" data-pane-action onClick={() => void navigate(`/heinzel/${one.session_id}`)}>
-                    <ArrowRight aria-hidden />
-                    {t("jobs.new.page", { name })}
-                  </Button>
-                )}
-              </div>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <li className="flex min-w-0 items-start gap-3">
+      <HeinzelAvatar view="bust" {...appearanceLook(one.look)} className="size-10 shrink-0 overflow-hidden" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className="text-sm font-medium [overflow-wrap:anywhere]">{state ? t(state, { name }) : name}</p>
+        <div data-row-actions="" className="flex flex-wrap items-center gap-2">
+          {one.did === "changed" && !one.retired ? <ItsChanges one={one} /> : null}
+          {one.did !== "changed" ? <ComeOrGo one={one} chat={chat} name={name} /> : null}
+          {!one.retired && (
+            <Button type="button" data-pane-action onClick={() => void navigate(`/heinzel/${one.session_id}`)}>
+              <ArrowRight aria-hidden />
+              {t("jobs.new.page", { name })}
+            </Button>
+          )}
+        </div>
+      </div>
+    </li>
   );
 }

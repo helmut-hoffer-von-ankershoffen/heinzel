@@ -60,8 +60,8 @@ describe("what is read anew for what was told", () => {
     mind: ["mind", "life", "nights"],
     made: ["artifacts", "done"],
     crew: ["topics", "crew-net", "crew-talk", "messages", "outside-agents"],
-    looks: ["changes", "topics"],
-    names: ["changes", "coming", "alerts", "topics", "notes", "artifacts", "crew-net", "crew-talk", "messages"],
+    looks: ["changes", "jobs", "topics"],
+    names: ["changes", "jobs", "coming", "alerts", "topics", "notes", "artifacts", "crew-net", "crew-talk", "messages"],
   };
 
   it.each(Object.entries(READS))("reads for %s", (part, kinds) => {
@@ -77,6 +77,8 @@ describe("what is read anew for what was told", () => {
   it("reads each of them once for the Heinzel that changed, and none for another one", async () => {
     const hz = changingHeinzel();
     const client = queryClient();
+    stops.push(followAnswers(client, () => {}));
+    takeNews(client, { number: 1000, all: false, heinzels: [], shared: [] }, 0); // what a stream begins with
     const mine = watched(client, keys.heinzel.jobs(sessionId));
     const others = watched(client, keys.heinzel.jobs(OTHER));
     const beside = watched(client, keys.heinzel.changes(sessionId));
@@ -186,6 +188,15 @@ describe("an answer from before a change", () => {
     await waitFor(() => expect(says()).toBe("Fritz"));
     await soon();
     expect(reads()).toBe(2);
+  });
+
+  it("is asked for again when the first news come from another window, and the change was right before them", async () => {
+    const { hz, client, says, letGo } = held();
+    await waitFor(() => expect(newsNumber()).toBe(0));
+    hz.change({ name: "Fritz" }); // told to the others; this window was not there yet
+    takeNews(client, { number: 1002, all: false, heinzels: [], shared: [] }, 1001);
+    letGo();
+    await waitFor(() => expect(says()).toBe("Fritz"));
   });
 
   it("never goes over what a press has answered since", async () => {

@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { takeIn } from "@/api/overlay";
-import { heinzelChanged } from "@/heinzel/changed";
+import { heinzelChanged, readAnew } from "@/heinzel/changed";
 import type { Example } from "@/heinzel/examples";
 import { takeSnapshot } from "@/heinzel/news";
 import { comesSoon, useOwnSchedule } from "@/heinzel/own/queries";
@@ -73,6 +73,12 @@ async function settle(client: QueryClient, sessionId: string, jobs?: HeinzelJobs
   void heinzelChanged(client, [sessionId], [key]);
 }
 
+/** hz took it not: what was on the screen is old, whatever news have come, so this is there anew before the next press. */
+async function settleRefused(client: QueryClient, sessionId: string) {
+  void heinzelChanged(client, [sessionId]);
+  await readAnew(client, keys.heinzel.jobs(sessionId));
+}
+
 /** One press on a question: it names the exact text that was on the screen. A yes to a new Heinzel says which it is. */
 export function useAnswerAsk(sessionId: string) {
   const client = useQueryClient();
@@ -90,7 +96,7 @@ export function useAnswerAsk(sessionId: string) {
     // The question may have changed or gone: the card shows what stands now before anything is pressed again.
     onError: (error) => {
       if (error instanceof ApiError) forgetPress(sessionId);
-      return settle(client, sessionId);
+      return settleRefused(client, sessionId);
     },
   });
 }
@@ -102,7 +108,7 @@ export function useSetRole(sessionId: string) {
     mutationFn: async (words: { role: string; saw: string }): Promise<HeinzelJobs> =>
       mine(sessionId, await unwrap(api.POST("/heinzel/set-role", { body: { session_id: sessionId, ...words } }))),
     onSuccess: (jobs) => settle(client, sessionId, jobs),
-    onError: () => settle(client, sessionId),
+    onError: () => settleRefused(client, sessionId),
   });
 }
 
@@ -170,7 +176,7 @@ export function useSaveJob(sessionId: string) {
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),
     // Somebody else may have changed it: what stands now comes beside what was typed.
-    onError: () => settle(client, sessionId),
+    onError: () => settleRefused(client, sessionId),
   });
 }
 
@@ -204,7 +210,7 @@ export function useTakeBack(sessionId: string) {
       return mine(sessionId, await unwrap(api.POST("/heinzel/answer-ask", { body })));
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),
-    onError: () => settle(client, sessionId),
+    onError: () => settleRefused(client, sessionId),
   });
 }
 
@@ -238,7 +244,7 @@ export function useChangeJob(sessionId: string) {
       }
     },
     onSuccess: (jobs) => settle(client, sessionId, jobs),
-    onError: () => settle(client, sessionId),
+    onError: () => settleRefused(client, sessionId),
   });
 }
 
