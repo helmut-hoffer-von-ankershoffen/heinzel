@@ -1,5 +1,6 @@
 """Rules on files, tools, programs and variables, from what the Heinzel writes down to the run (ADR 0264)."""
 
+import contextlib
 import json
 import os
 import shutil
@@ -21,8 +22,10 @@ from heinzel.modules.heinzel import (
     _thing_models,
 )
 from heinzel.modules.heinzel._data_journal import READ
+from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._rule_models import Comparison
 from heinzel.modules.heinzel._rule_sources import Look, found, source_of
+from heinzel.modules.heinzel._rule_values import NothingThereError
 from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_own_schedule_test import berlin
@@ -506,7 +509,8 @@ def test_the_words_of_a_stranger_mark_the_run_and_the_chat(world, monkeypatch):
 
     own = JobTools.repeats_a_stranger
     monkeypatch.setattr(JobTools, "repeats_a_stranger", lambda tools: marks.append("run") or own(tools))
-    world.put("p.yaml", "status: open")
+    world.put("p.yaml", "status: open", top=world.home / "Garden")  # who knows who wrote in there
+    ThingJournal(world.crud, world.session).give(str(world.home / "Garden"))
     tool = world.tool()
     tool.dispatch(
         "wake_me",
@@ -514,7 +518,7 @@ def test_the_words_of_a_stranger_mark_the_run_and_the_chat(world, monkeypatch):
             "do": "add",
             "what": "w",
             "prompt": "p",
-            "rule": {"when": {"of": {"file": "p.yaml", "way": "status"}, "is": "blocked"}},
+            "rule": {"when": {"of": {"file": "garden/p.yaml", "way": "status"}, "is": "blocked"}},
         },
     )
     assert tool._heard_a_stranger()
@@ -522,9 +526,52 @@ def test_the_words_of_a_stranger_mark_the_run_and_the_chat(world, monkeypatch):
     events = world.crud.repository.control_read(world.session).events
     assert {event.data["kind"] for event in events if event.kind == READ} == {"documents"}
     world.look()
-    world.put("p.yaml", "status: blocked")
+    world.put("p.yaml", "status: blocked", top=world.home / "Garden")
     assert world.look() == 1
     assert marks == ["run"]
+
+
+OWN_STATUS, GIVEN_STATUS = ({"file": f"{at}p.yaml", "way": "status"} for at in ("", "garden/"))
+
+
+@pytest.mark.parametrize(
+    ("of", "card"),
+    [
+        (OPEN, False),  # a number
+        (OWN_STATUS, False),  # a text in a file of the Heinzels, and hz knows of nobody else's words in it
+        ({"tool": "counter_builds", "way": "state"}, False),  # a tool of hz itself
+        (GIVEN_STATUS, True),
+        ({"tool": "counter_builds", "way": "state", "args": {"of": "strangers"}}, True),
+        ({"file": "p.yaml", "way": "nothing"}, False),  # it hears the names that are there, and tries again
+        ({"file": "garden/p.yaml", "way": "nothing"}, True),
+    ],
+)
+def test_after_a_trial_alone_the_same_answer_goes_on_at_once(world, monkeypatch, of, card):
+    answers = world.answer
+    monkeypatch.setattr(world, "answer", lambda read: (answers(read)[0], bool(read.args)))
+    world.answers["counter_builds"] = {"state": "passed"}
+    world.put("todo.md", _boxes(1))
+    world.put("p.yaml", "status: open")
+    world.put("p.yaml", "status: open", top=world.home / "Garden")
+    ThingJournal(world.crud, world.session).give(str(world.home / "Garden"))
+    rights = TurnDataRights(world.user, world.crud.repository, world.session, "turn-1", attended=True)
+    tool = world.tool(rights=rights, message="tell me when it is blocked")
+    add = {"do": "add", "what": "one", "prompt": "Do it."}
+    compared = {"more": 10} if of is OPEN else {"is": "blocked"}
+    with contextlib.suppress(NothingThereError):
+        tool.dispatch("wake_me", add | {"rule": {"when": {"of": of, **compared}}})
+    first = len(world.its.kept(world.session))
+    heard = tool.dispatch("wake_me", add | {"what": "another", "at": ["09:00"]})
+    assert ("card" in heard) is card
+    assert len(world.its.kept(world.session)) == first + (not card)
+    assert rights.has_read()  # what it says next may still repeat a private value, so nothing of it leaves hz
+    if first and not card:
+        mine = world.its.kept(world.session)[0].entry.entry_id
+        change = {"do": "change", "entry": mine, "what": "one, but better"}
+        assert "card" not in tool.dispatch("wake_me", change)
+        assert not any(each.entry.after_reading for each in world.its.kept(world.session))
+    rights.note_stranger("page")  # and now it reads a page
+    assert "card" in tool.dispatch("wake_me", add | {"what": "a third", "at": ["10:00"]})
 
 
 def test_a_run_that_hears_of_a_file_keeps_its_words_in(world, monkeypatch):

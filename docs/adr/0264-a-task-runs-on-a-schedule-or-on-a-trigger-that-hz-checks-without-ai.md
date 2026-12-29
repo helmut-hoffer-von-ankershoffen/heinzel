@@ -93,6 +93,9 @@ Chosen option: **an expression as data, that hz checks in its background service
 14. A source is one class in a file of its own, named in one table (`_rule_sources.py`). It says its rhythm, checks its
     words and gives a value or the reason why there is none. The engine does the rest: bands, memory, trial, sentences.
 15. A value that somebody else may have written stands in a frame, and the run counts as one that heard a stranger.
+    When hz only tries a rule, a place, a number, a text of the Heinzels' own files that hz knows of nobody else's
+    words in, and an answer of hz's own tools are none: a second task or a correction in the same answer counts at
+    once. A text from a folder the person gave, or from a plugin or server, stays one: then they wait on a card.
 16. One process looks every 30 seconds, only at sources of active rules, and one look serves all rules. Each kind has
     its rhythm: 30 seconds for files, a minute for the Mac's state, 15 minutes for the weather. On a low battery all but
     places and the battery itself is looked at three times slower. After sleep there is one look, not one for each that

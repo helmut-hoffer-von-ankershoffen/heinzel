@@ -9,6 +9,7 @@ import pytest
 from heinzel import CallIdentity, WeatherAt
 from heinzel.modules.heinzel import _job_operations
 from heinzel.modules.heinzel._coming import coming_days
+from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_operations import jobs_view
 from heinzel.modules.heinzel._rule_memory import Memory
@@ -93,6 +94,20 @@ def test_a_notification_when_i_leave_or_arrive_home_or_at_work(world):  # case 0
     assert world.moves(SINTRA) == 1
     assert world.moves(LISBON) == 1
     assert "38.7" not in "".join(world.prompts)
+
+
+def test_after_a_trigger_on_a_place_a_second_task_and_a_correction_count_at_once(world):
+    world.set("home")
+    rights = TurnDataRights(world.user, world.crud.repository, world.session, "turn-1", attended=True)
+    tool = world.tool(rights=rights, message="log when I come home, and remind me at 9")
+    add = {"do": "add", "what": "log", "prompt": "Write the time down."}
+    assert "Kept as" in tool.dispatch("wake_me", add | {"rule": {"when": near("home")}})
+    assert "Kept as" in tool.dispatch("wake_me", add | {"what": "remind", "at": ["09:00"]})
+    [first, _] = world.its.kept(world.session)
+    both = {"do": "change", "entry": first.entry.entry_id, "rule": {"when": near("home"), "wake": "both"}}
+    assert "card" not in tool.dispatch("wake_me", both)
+    assert world.its.kept(world.session)[0].entry.when.rule.wake == "both"
+    assert [each.entry.after_reading for each in world.its.kept(world.session)] == [False, False]
 
 
 def test_an_umbrella_when_i_leave_home_and_it_rains_there(world):  # case 1

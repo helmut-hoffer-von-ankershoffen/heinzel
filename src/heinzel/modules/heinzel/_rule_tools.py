@@ -139,11 +139,17 @@ class ToolSource(Source):
         """Whether its answer has such a value.
 
         Raises:
-            HeinzelError: If it hasn't.
+            HeinzelError: If it can't be compared so.
+            NothingThereError: If it has none.
         """
         refuse_a_clock(each)
         answer = _known(look, each)
-        refuse_unlike(value_of(answer.data, wanted(each.spec)[0], theirs(look.now).date()), each.value)
+        try:
+            value = value_of(answer.data, wanted(each.spec)[0], theirs(look.now).date())
+        except NothingThereError as exc:
+            exc.strange = answer.foreign
+            raise
+        refuse_unlike(value, each.value)
 
     # Looking ----------------------------------------------------------------------------------------------------------
 
@@ -153,7 +159,7 @@ class ToolSource(Source):
         answer = _known(look, each)
         value = value_of(answer.data, wanted(each.spec)[0], theirs(look.now).date())
         shown = "empty" if value == "" else ""
-        return Value(value, outside=answer.foreign or isinstance(value, str), shown=shown)
+        return Value(value, outside=answer.foreign or isinstance(value, str), strange=answer.foreign, shown=shown)
 
     @override
     def entries(self, look: Look, each: Comparison) -> list[Entry]:

@@ -86,6 +86,7 @@ class TurnDataRights:
         self._about, self._clock = about, clock
         self._lock = threading.Lock()
         self._has_read = False
+        self._read_words = False
         self._strangers = set[str]()
         self._reads_now = False
 
@@ -154,10 +155,25 @@ class TurnDataRights:
     def note_read(self, what: DataRead) -> None:
         """Remember that the turn's answer may repeat the person's data, also for the turns that will hear it."""
         with self._lock:
-            self._has_read = True
+            self._has_read = self._read_words = True
             self._reads_now |= what != "heard"
         with self._current.local_read(READS):
             note_read(self._repository, self._session, self._turn, what)
+
+    def note_tried(self, what: DataRead) -> None:
+        """Remember the same of a trigger that hz has only tried: whether they are at a place, or a number in a file.
+
+        The answer may repeat it, and nobody else has written a word of it.
+        """
+        with self._lock:
+            self._has_read = True
+        with self._current.local_read(READS):
+            note_read(self._repository, self._session, self._turn, what)
+
+    def has_read_words(self) -> bool:
+        """Whether this turn read or heard private data in which somebody else's words may stand."""
+        with self._lock:
+            return self._read_words
 
     def hears_what_was_read(self) -> bool:
         """Whether answers that may repeat the person's data are in the turn's history.

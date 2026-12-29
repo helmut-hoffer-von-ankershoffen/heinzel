@@ -53,6 +53,9 @@ _NO: Final = frozenset({"false", "no", "nein", ""})
 class NothingThereError(HeinzelError):
     """The way leads to nothing: refused when a rule is set, and not known later."""
 
+    strange = True
+    """Whether what it names instead may be a stranger's words; the source that knows better says so."""
+
 
 @dataclass(slots=True)
 class Table:

@@ -70,6 +70,9 @@ class Value:
     """Why it is not known, in words for the person; only without a value."""
     outside: bool = False
     """Whether somebody else may have written it: it then stands in a frame, and marks the run it wakes."""
+    strange: bool | None = None
+    """Whether a stranger's words may be in it, for the turn that only tried it; None: as `outside`. A text out of the
+    Heinzels' own files, or of a tool of hz itself, stands in a frame and is still nobody else's."""
     shown: str = ""
     """How a person reads it, where that is not plainly the value."""
     anew: str = ""

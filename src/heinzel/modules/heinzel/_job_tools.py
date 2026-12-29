@@ -665,7 +665,8 @@ class JobTools:
     def _heard_a_stranger(self) -> bool:
         """Whether words somebody else may have written are in this turn; an older hz in memory can't tell."""
         heard = self._rights is not None and bool(getattr(self._rights, "heard_a_stranger", lambda: True)())
-        return self._stranger or heard or self._read_data() or bool(self.unread.read())
+        words = self._read_data() and bool(getattr(self._rights, "has_read_words", lambda: True)())
+        return self._stranger or heard or words or bool(self.unread.read())
 
     def _word(self) -> Word:
         """What the person typed in this turn, if they did, and whose words are in it beside theirs."""

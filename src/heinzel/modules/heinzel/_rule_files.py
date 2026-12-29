@@ -219,7 +219,8 @@ class FileSource(Source):
         try:
             asks = _asked(each.spec, markdown=file.ending in MARKDOWN)[0]
             value = _value(_read(look, file), asks, theirs(look.now).date())
-        except NothingThereError:
+        except NothingThereError as exc:
+            exc.strange = not _is_own(file, _read(look, file))
             raise
         except HeinzelError:  # not known now; the first look at the whole says why
             return
@@ -239,7 +240,8 @@ class FileSource(Source):
         outside, shown = read.mark >= STRANGER or isinstance(value, str), "empty" if value == "" else ""
         keep.clear()
         keep.update(stamp=stamp, value=value, outside=outside, shown=shown)
-        return Value(value, outside=outside, shown=shown)
+        strange = read.mark >= STRANGER or (isinstance(value, str) and not _is_own(file, read))
+        return Value(value, outside=outside, strange=strange, shown=shown)
 
     @override
     def entries(self, look: Look, each: Comparison) -> list[Entry]:
@@ -575,6 +577,11 @@ def _read(look: Look, file: _File) -> _Read:
         read = _Read(None, marked.mark, str(exc))
     look.answers[key] = (look.now, read)
     return read
+
+
+def _is_own(file: _File, read: _Read) -> bool:
+    """Whether it is of the Heinzels' own files, and hz knows of nobody else's words in it."""
+    return isinstance(file.folder, SharedFolder) and not read.mark
 
 
 def _moves_since(look: Look, key: str) -> datetime:

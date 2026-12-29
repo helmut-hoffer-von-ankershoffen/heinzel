@@ -101,8 +101,8 @@ class TriesRules:
         """
         try:
             self._tried = tried(kernel, crud, session, rule) if rule is not None else None
-        except NothingThereError:  # it names what is there instead
-            self._heard_values(private=True, outside=True)
+        except NothingThereError as exc:  # it names what is there instead
+            self._heard_values(private=True, strange=exc.strange)
             raise
         return {"rule": self._tried.rule.model_dump(mode="json")} if self._tried is not None else {}
 
@@ -112,16 +112,22 @@ class TriesRules:
             return ""
         known = [value for value in tried_.values if value.value is not None]
         private = any(source_of(each)[1].private for each in tried_.rule.comparisons)
-        self._heard_values(private=private and bool(known), outside=any(value.outside for value in known))
+        strange = any(value.outside if value.strange is None else value.strange for value in known)
+        self._heard_values(private=private and bool(known), strange=strange)
         return f"{tried_.text}\n"
 
-    def _heard_values(self, *, private: bool, outside: bool) -> None:
+    def _heard_values(self, *, private: bool, strange: bool) -> None:
+        """Mark the turn.
+
+        A private value of a trial is no stranger's word, so what follows in the same answer counts at once all the
+        same. The answer may repeat it, so nothing of it leaves hz.
+        """
         repository = self._crud.repository
         if private and self.rights is not None:
-            self.rights.note_read("documents")
+            getattr(self.rights, "note_tried", self.rights.note_read)("documents")
         elif private and self._turn:
             note_read(repository, self._session, self._turn, "documents")
-        if outside:
+        if strange:
             self._repeats()
             repeated(self.rights, repository, self._session, self._turn)
 
