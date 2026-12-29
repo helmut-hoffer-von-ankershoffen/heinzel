@@ -3,7 +3,7 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._job_place_models"]
+__lazy_modules__ = ["heinzel.modules.heinzel._job_models", "heinzel.modules.heinzel._job_place_models"]
 
 from typing import TYPE_CHECKING, Final
 
@@ -37,7 +37,7 @@ def _one(may: "May") -> str:
             return f"look things up in {may.name or may.place}{does}"
 
 
-def may_words(access: "Access") -> str:
+def access_words(access: "Access") -> str:
     """All of it in one part of a sentence: "in its jobs it may read your mail and read your calendars"."""
     if not access.may:
         return "in its jobs it uses nothing of yours"
@@ -45,4 +45,4 @@ def may_words(access: "Access") -> str:
     return f"in its jobs it may {', '.join(most)}{' and ' if most else ''}{last}"
 
 
-__all__ = ["may_words"]
+__all__ = ["access_words"]

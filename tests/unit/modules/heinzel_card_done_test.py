@@ -6,7 +6,7 @@ Everything in here is made up.
 import pytest
 
 from heinzel.modules.heinzel import _card_done
-from heinzel.modules.heinzel._access_words import may_words
+from heinzel.modules.heinzel._access_words import access_words
 from heinzel.modules.heinzel._heinzel_delete import HeinzelDeletion
 from heinzel.modules.heinzel._job_day import DayAsk
 from heinzel.modules.heinzel._job_limit import ask_day
@@ -225,7 +225,7 @@ GIT = MayTools(place="plugin:git", name="Git", looks=["commits"])
     ],
 )
 def test_each_kind_of_access_has_its_words(may, says):
-    assert may_words(Access(may=may)) == says
+    assert access_words(Access(may=may)) == says
 
 
 def test_a_yes_to_more_access_says_what_was_allowed(crew):  # noqa: F811

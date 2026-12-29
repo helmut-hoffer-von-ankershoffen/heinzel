@@ -362,6 +362,7 @@ extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "do
 extend-glob = [
   "SettingsFound.test.tsx",
   "_answer_language.py",
+  "_answered_in.py",
   "_artifact_sentence.py",
   "_artifact_word.py",
   "_crew_words.py",
@@ -383,6 +384,7 @@ extend-glob = [
   "_task_times.py",
   "_tool_search.py",
   "_topic_alert.py",
+  "_undo_names.py",
   "_who_it_is.py",
   "card_guessed_test.py",
   "connectorSearch.ts",
@@ -440,6 +442,7 @@ juli = "juli"
 juni = "juni"
 marmelade = "marmelade"
 marz = "marz"
+modell = "modell"
 nd = "nd"
 oder = "oder"
 oktober = "oktober"

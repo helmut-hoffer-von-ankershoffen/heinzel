@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
-from heinzel.modules.heinzel._access_words import may_words
+from heinzel.modules.heinzel._access_words import access_words
 from heinzel.modules.heinzel._card_models import CardDone
 from heinzel.modules.heinzel._change_models import UndoOffer
 from heinzel.modules.heinzel._changes import PROFILE, Changes
@@ -297,7 +297,7 @@ class _Results:
                 says = "; ".join(filter(None, [limit, on]))
                 stands = not limit or not any(e.kind == LIMIT and e.seq > answer.seq for e in self._events)
             case "access":
-                says = may_words(self._question(asked).access or Access())
+                says = access_words(self._question(asked).access or Access())
                 newest = facts_of(self._events).access
                 stands = newest is not None and newest.key == event.key
             case "skill":
