@@ -115,8 +115,9 @@ def register_own_operations(module: Module) -> None:
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render)
     def own_schedule(service: SessionCrud, current: CurrentUser, session_id: Identity) -> OwnTimes:
         """Show when a Heinzel wakes itself and with which words, each in one line."""
-        times = own_times(service, session_id)
-        if is_the_owner(current):
+        mine = is_the_owner(current)
+        times = own_times(service, session_id, hears_all=mine)
+        if mine:
             return times
         hidden = {"line": "Left out here: it may repeat private data.", "prompt": "", "rule": None}
         entries = [

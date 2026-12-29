@@ -209,6 +209,11 @@ class Notice(BaseModel):
         "notices is off, never in quiet mode, and only when it pops up.",
         exclude_if=lambda value: value is False,
     )
+    person_only: bool = Field(
+        default=False,
+        description="Whether only its person reads it: that it came at all says something no agent may know.",
+        exclude_if=lambda value: value is False,
+    )
     at: AwareDatetime = Field(description="When it was recorded.")
     due: AwareDatetime = Field(description="When it may pop up: `at`, or the next start of your working hours.")
     expires: AwareDatetime | None = Field(default=None, description="Exclusive deadline for showing this notice.")
@@ -292,12 +297,13 @@ class Notifications:
         order: str | None = None,
         where: NoticePlace | None = None,
         with_sound: bool = False,
+        person_only: bool = False,
     ) -> bool:
         """Atomically persist one notice and its durable key, or recognize the previously recorded key.
 
         With `order` its person ordered it for this time, such as the time every hour, and the order names for what:
         only quiet mode holds it, and it takes the place of the one before. `with_sound`: its person asked for a sound
-        with it, which changes nothing about whether and when it comes.
+        with it, which changes nothing about whether and when it comes. `person_only`: no agent finds it in the list.
         """
         raise NotImplementedError
 

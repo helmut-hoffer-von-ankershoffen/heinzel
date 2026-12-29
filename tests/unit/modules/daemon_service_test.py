@@ -1562,6 +1562,7 @@ def test_the_shown_status_reads_the_files_once_and_a_check_in_reads_all_of_them(
 ):
     """The files are real here; what counts is each read of all of them."""
     module = tmp_path / "tool-store/heinzel/lib/python3.15/site-packages/module.py"
+    from heinzel import CurrentUser
     from heinzel.modules.system.daemon import _attestation
     from heinzel.modules.system.daemon import status as status_operation
 
@@ -1589,7 +1590,7 @@ def test_the_shown_status_reads_the_files_once_and_a_check_in_reads_all_of_them(
         now[0] += 61 * 10**9  # a fingerprint is used again for a minute at most
         reads.clear()
         assert not service.status(polled=True).version_mismatch
-        assert not status_operation(service).version_mismatch
+        assert not status_operation(service, CurrentUser(tmp_path)).version_mismatch
         assert reads == []  # however long ago the files were read
         for check_in in (service, attestation):
             now[0] += 10**9  # right after the look, which is no read for a check-in

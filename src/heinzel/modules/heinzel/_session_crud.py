@@ -39,7 +39,7 @@ from heinzel.kernel._approval import (
     consume_approval,
 )
 from heinzel.modules.heinzel._activity import activity, activity_facts, run_counts
-from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader, sent_by
+from heinzel.modules.heinzel._job_reader import for_an_agent, for_its_reader, for_who_asks, sent_by
 from heinzel.modules.heinzel._job_records import open_asks
 from heinzel.modules.heinzel._key_limit import costs_so_far
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChange
@@ -1686,8 +1686,8 @@ class SessionCrud(ApprovalIssuer):
             msg = "Choose between 1 and 200 messages per page"
             raise HeinzelError(msg)
         journal = self.repository.control_read(session_id)
-        events = journal.events
-        place = self._position(session_id, cursor, events, journal.hashes)
+        events = for_who_asks(self, journal.events)
+        place = self._position(session_id, cursor, journal.events, journal.hashes)
         profile, revision = self._profile(session_id, events)
         contracts = self._contracts(session_id, events)
         schedule = self._schedule_view(session_id, events)
@@ -1729,7 +1729,7 @@ class SessionCrud(ApprovalIssuer):
         if type(limit) is not int or not 1 <= limit <= MAX_RECENT_HISTORY:
             msg = f"Choose between 1 and {MAX_RECENT_HISTORY} recent messages"
             raise HeinzelError(msg)
-        events = self.repository.control_read(session_id).events
+        events = for_who_asks(self, self.repository.control_read(session_id).events, agent=True)
         page = [event for event in events if event.kind in _VISIBLE_KINDS][-limit:]
         return for_an_agent(self, session_id, events, page)
 
@@ -1745,7 +1745,7 @@ class SessionCrud(ApprovalIssuer):
             if head.problem:
                 msg = "A personal Heinzel journal needs repair before listing can be completed"
                 raise HeinzelError(msg)
-            events = self.repository.control_read(head.session).events
+            events = for_who_asks(self, self.repository.control_read(head.session).events)
             profile, _revision = self._profile(head.session, events)
             contracts = self._contracts(head.session, events)
             schedule = self._schedule_view(head.session, events)

@@ -246,7 +246,17 @@ def _key(entry: UsageEntry, dimension: Dimension) -> str:
     return entry.session if dimension == "heinzel" else f"{entry.session}/{key}"
 
 
+def for_an_agent(entries: Iterable[UsageEntry]) -> list[UsageEntry]:
+    """The entries without those of tasks on a trigger, which have a job and no title (ADR 0264).
+
+    When and how often such a one ran says when something turned, such as that somebody came home.
+    """
+    return [entry for entry in entries if not entry.job or entry.job_title]
+
+
 def _name(entry: UsageEntry, dimension: Dimension) -> str:
+    if dimension == "job" and entry.job and not entry.job_title:
+        return "A task on a trigger"
     return (entry.job_title if dimension == "job" else getattr(entry, dimension)) or _key(entry, dimension)
 
 
@@ -310,13 +320,23 @@ def first_of_month(now: datetime) -> datetime:
     return midnight(now.astimezone().replace(day=1))
 
 
-def report(
-    ledger: UsageLedger, settings: AiSettings, period: Period, by: Dimension, now: datetime | None = None
+def report(  # noqa: PLR0913 - what is asked, and who asks when
+    ledger: UsageLedger,
+    settings: AiSettings,
+    period: Period,
+    by: Dimension,
+    now: datetime | None = None,
+    *,
+    whole: bool = True,
 ) -> UsageReport:
-    """The totals of each period, the chosen one's breakdowns, and today's level against the daily budget."""
+    """The totals of each period, the chosen one's breakdowns, and today's level against the daily budget.
+
+    `whole`: with the tasks on a trigger, for the person.
+    """
     now = now or datetime.now(UTC)
     starts = {"today": midnight(now), "week": now - timedelta(days=7), "month": first_of_month(now)}
     entries = ledger.entries(since=min(starts.values()))
+    entries = entries if whole else for_an_agent(entries)
     today, week, month = (total(entries, start) for start in starts.values())
     chosen = [e for e in entries if e.at >= starts[period]]
     ratio = (today.cost_usd - today.covered_usd) / settings.daily_budget_usd

@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._chat_answered",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._made_files",
+    "heinzel.modules.heinzel._rule_marks",
     "heinzel.modules.heinzel._thing_journal",
 ]
 
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING, Final
 from heinzel.modules.heinzel._chat_answered import answered
 from heinzel.modules.heinzel._job_records import READERS, with_runs
 from heinzel.modules.heinzel._made_files import with_made
+from heinzel.modules.heinzel._rule_marks import without_ruled
 from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.services.ai._callers import caller_or_none
 from heinzel.services.core._writes_from import writes_from
@@ -50,6 +52,16 @@ def is_the_owner(current: "CurrentUser") -> bool:
     """Whether the owner of this hz asks, as a person."""
     context = current.context()
     return context.principal == current.owner() and is_the_person(context.authentication)
+
+
+def for_who_asks(crud: "SessionCrud", events: "list[SessionEvent]", *, agent: bool = False) -> "list[SessionEvent]":
+    """The records as whoever asks may know them: for an agent there was no run of a task on a trigger (ADR 0264).
+
+    `agent`: they go into the prompt of one, whoever opened its chat. hz's own service reads all of them.
+    """
+    authentication, caller = crud.repository.authentication, caller_or_none()
+    own = authentication == "daemon" and (caller is None or not caller.agent)
+    return events if not agent and (own or is_the_person(authentication)) else without_ruled(events)
 
 
 def for_its_reader(

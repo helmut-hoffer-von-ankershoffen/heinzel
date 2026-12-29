@@ -83,10 +83,12 @@ def test_a_notification_when_i_leave_or_arrive_home_or_at_work(world):  # case 0
     world.begins()
     assert world.moves(SINTRA) == 1
     assert "stopped being true at" in world.prompts[-1]
+    assert "near at home: no (turned now); near at work: no\n" in world.prompts[-1]
     world.restart()
     assert world.look() == 0
     assert world.moves(CASCAIS) == 1
     assert "became true at" in world.prompts[-1]
+    assert "near at home: no; near at work: yes (turned now)" in world.prompts[-1]
     assert world.look(60) == 0
     assert world.moves(SINTRA) == 1
     assert world.moves(LISBON) == 1

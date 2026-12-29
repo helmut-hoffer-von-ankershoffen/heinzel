@@ -412,7 +412,7 @@ class _OneRule:
         if first:
             return
         task.since = at
-        change = Change(at=at, became=outcome, late=late, because=self._because(parts))
+        change = Change(at=at, became=outcome, late=late, because=self._because(parts, at))
         wanted = self._rule.wake == "both" or outcome is (self._rule.wake == "true")
         change.why = self._quiet or ("" if wanted else f"it runs only when this becomes {self._rule.wake}")
         task.add(change)
@@ -432,18 +432,19 @@ class _OneRule:
             parts.append(part)
         return parts
 
-    def _because(self, parts: list[PartSeen]) -> list[Because]:
+    def _because(self, parts: list[PartSeen], at: datetime) -> list[Because]:
+        """How each part stood at the change; the one that made it says so, else a leaving names no place."""
         return [
-            Because(text=f"{asked(each, self._names)}: {stood(part)}", outside=part.outside)
+            Because(text=f"{asked(each, self._names)}: {stood(part, at)}", outside=part.outside)
             for each, part in zip(self._each, parts, strict=True)
         ]
 
 
-def stood(part: PartSeen) -> str:
-    """What one comparison said: its value, or that nobody knew it."""
+def stood(part: PartSeen, at: datetime) -> str:
+    """What one comparison said at a change: its value, or that nobody knew it, and whether it turned right then."""
     if not part.known:
         return "not known"
-    return part.shown or in_plain(part.value)
+    return (part.shown or in_plain(part.value)) + (" (turned now)" if part.since == at else "")
 
 
 def in_plain(value: object) -> str:

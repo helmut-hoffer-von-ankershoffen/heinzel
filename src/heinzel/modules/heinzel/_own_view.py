@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._rule_marks",
     "heinzel.modules.heinzel._rule_models",
 ]
 
@@ -26,6 +27,7 @@ from heinzel.modules.heinzel._own_models import OwnState, OwnTime, OwnTimes, Own
 from heinzel.modules.heinzel._own_records import OwnFacts, own_facts
 from heinzel.modules.heinzel._own_standing import standing_entry
 from heinzel.modules.heinzel._own_times import Kept, due, line_of, next_at
+from heinzel.modules.heinzel._rule_marks import without_ruled
 from heinzel.modules.heinzel._rule_models import rule_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
 
@@ -33,9 +35,14 @@ SAID_FOR: Final = timedelta(days=7)
 """How long an entry that ended without its last time still says so."""
 
 
-def own_times(crud: SessionCrud, session: str, *, standing: bool = True) -> OwnTimes:
-    """What stands now, as the list shows it; `standing`: also what hz set for every Heinzel, such as its night."""
+def own_times(crud: SessionCrud, session: str, *, standing: bool = True, hears_all: bool = True) -> OwnTimes:
+    """What stands now, as the list shows it; `standing`: also what hz set for every Heinzel, such as its night.
+
+    Without `hears_all`, for an agent, the runs of tasks on a trigger never were (ADR 0264).
+    """
     now, events = datetime.now(UTC), crud.repository.control_read(session).events
+    if not hears_all:
+        events = without_ruled(events)
     facts = own_facts(events)
     every = entries_of(crud, session, events, now)
     wanted = every if standing else [each for each in every if standing_entry(each.entry.entry_id) is None]

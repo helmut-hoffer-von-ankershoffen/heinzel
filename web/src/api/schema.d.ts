@@ -23026,6 +23026,12 @@ export interface components {
              */
             order?: string | null;
             /**
+             * Person Only
+             * @description Whether only its person reads it: that it came at all says something no agent may know.
+             * @default false
+             */
+            person_only: boolean;
+            /**
              * Popup
              * @description Whether it is shown as a desktop notification at all; false: in the list only.
              */

@@ -67,7 +67,7 @@ from heinzel.modules.heinzel._job_records import (
 from heinzel.modules.heinzel._one_day import same_but_days
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, HeinzelRole, OtherHeinzel
-from heinzel.modules.heinzel._rule_sides import all_beside, job_in
+from heinzel.modules.heinzel._rule_sides import all_beside, job_in, mark_of
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.services.session._guessed import BESIDES_AN_ASK, REACHES, guesses
@@ -685,7 +685,7 @@ class JobJournal:
                     "meant_for": run.meant_for.isoformat() if run.meant_for is not None else None,
                     "started_at": run.started_at.isoformat(),
                     "until": (run.started_at + longest).isoformat(),
-                    **self._who(),
+                    **(self._who() | mark_of(job)),
                 },
             )
             if not busy:

@@ -283,6 +283,7 @@ class NotifyService(Waiting, Places, DeviceActionPort):
         order: str | None = None,
         where: Literal["phone", "here", "both"] | None = None,
         with_sound: bool = False,
+        person_only: bool = False,
     ) -> bool:
         """Persist a notice and replay key together, independent of repeat policy and display retention."""
         wanted = self.enabled(kind) if kind is NoticeKind.CALENDAR else self.settings.wants(kind)
@@ -303,6 +304,7 @@ class NotifyService(Waiting, Places, DeviceActionPort):
                 order=order,
                 where=where,
                 with_sound=with_sound,
+                person_only=person_only,
                 at=now,
                 due=decision.due,
                 expires=expires,
@@ -799,20 +801,18 @@ class NotifyService(Waiting, Places, DeviceActionPort):
             next=steps,
         )
 
-    def listing(self, limit: int, *, before: str | None = None, resolved: bool = False) -> NoticeList:
+    def listing(self, limit: int, *, before: str | None = None, resolved: bool = False, own: bool = True) -> NoticeList:
         """The latest notices (older than `before`, an id, for paging) and how they reach you.
 
-        Resolved notices have disappeared; `resolved` keeps them, for their history.
+        Resolved notices have disappeared; `resolved` keeps them, for their history. `own`: also the person's own.
         """
         self._damaged.report(self.emit_once, self.store.directory)
-        kept = list(reversed(self.store.read_listed()))
+        listed = (each for each in reversed(self.store.read_listed()) if before is None or each.id < before)
+        kept = [each for each in listed if own or not each.person_only]
         if not resolved:
             kept = self._shown(kept)
-        if before is not None:
-            kept = [notice for notice in kept if notice.id < before]
-        notices = kept[:limit]
-        waiting = sum(1 for n in notices if n.popup and n.delivered_by is None)
-        return NoticeList(notices=notices, waiting=waiting, native=self.notifier.detail)
+        waiting = sum(1 for n in kept[:limit] if n.popup and n.delivered_by is None)
+        return NoticeList(notices=kept[:limit], waiting=waiting, native=self.notifier.detail)
 
     def ack(self, ids: Sequence[str]) -> Delivered:
         """Mark notices as shown by the web app; they are then cleared from the devices they were pushed to."""

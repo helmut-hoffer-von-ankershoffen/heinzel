@@ -24276,6 +24276,12 @@
             "description": "What its person ordered it for, such as a job; it comes at its time then.",
             "title": "Order"
           },
+          "person_only": {
+            "default": false,
+            "description": "Whether only its person reads it: that it came at all says something no agent may know.",
+            "title": "Person Only",
+            "type": "boolean"
+          },
           "popup": {
             "description": "Whether it is shown as a desktop notification at all; false: in the list only.",
             "title": "Popup",

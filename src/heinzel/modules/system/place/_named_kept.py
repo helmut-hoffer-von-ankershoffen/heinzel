@@ -20,10 +20,12 @@ from pydantic import AwareDatetime, ConfigDict, Field
 from heinzel.services.core._durable_state import load, lock_exclusive
 from heinzel.spec._model import BaseModel
 from heinzel.spec._named_places import Crossed, NamedPlace
-from heinzel.spec._place import Fix
+from heinzel.spec._place import CURRENT, Fix
 
 _WHAT: Final = "The list of your places"
 UNDO_FOR: Final = timedelta(hours=24)
+_FIX_LASTS: Final = timedelta(hours=24)
+"""After that nothing is worked out of where a device was (`NOTHING_MORE`)."""
 _CROSSING_LASTS: Final = timedelta(days=7)
 _DEVICE_LASTS: Final = timedelta(days=30)
 _MOST_IDS: Final = 100
@@ -70,6 +72,7 @@ class Teller(_Kept):
     knows: int = 0
     """The last revision of the list that it acted on."""
     fix: Fix | None = None
+    """Its newest rounded point: for a day at most, without any named place half an hour."""
     sides: dict[str, Side] = Field(default_factory=dict[str, Side])
     """By the id of the circle."""
     near: dict[str, Side] = Field(default_factory=dict[str, Side])
@@ -139,6 +142,9 @@ class Everything(_Kept):
         self.before = [each for each in self.before if each.gone is not None and now - each.gone < UNDO_FOR]
         self.crossings = [each for each in self.crossings if now - each.heard < _CROSSING_LASTS][-_MOST_CROSSINGS:]
         self.tellers = {key: each for key, each in self.tellers.items() if now - each.heard < _DEVICE_LASTS}
+        for each in self.tellers.values():
+            if each.fix is not None and now - each.fix.at > (_FIX_LASTS if self.places else CURRENT):
+                each.fix = None
         return self
 
 

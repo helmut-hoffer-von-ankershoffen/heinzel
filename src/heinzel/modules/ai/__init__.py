@@ -17,7 +17,7 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Adapters, AiAccess, Check, Kernel, Module, Progress, UsageLog
+from heinzel import Adapters, AiAccess, Check, CurrentUser, Kernel, Module, Progress, UsageLog
 from heinzel.kernel import CapabilityView
 from heinzel.modules.ai._models import EffortChoice, ModelChoice, ModelList
 from heinzel.modules.ai._models import models as listed
@@ -41,6 +41,7 @@ from heinzel.modules.ai._usage import (
     report,
 )
 from heinzel.services.ai._local_mind import LocalMind
+from heinzel.services.ai._who_reads import an_agent_reads
 
 module = Module("ai", "How hz reaches AI, and what it spends: tokens and cost per run.", inspects=["ai-access:read"])
 module.settings(AiSettings)
@@ -96,6 +97,7 @@ def render(result: UsageReport) -> RenderableType:
 def usage(
     ledger: UsageLedger,
     settings: AiSettings,
+    current: CurrentUser,
     period: Annotated[
         Period,
         Field(description="`today` (since local midnight), `week` (the last seven days) or `month` (since the 1st)."),
@@ -105,7 +107,7 @@ def usage(
     ] = "model",
 ) -> UsageReport:
     """Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause."""
-    return report(ledger, settings, period, by)
+    return report(ledger, settings, period, by, whole=not an_agent_reads(current))
 
 
 def render_models(result: ModelList) -> RenderableType:

@@ -28,6 +28,11 @@ if TYPE_CHECKING:
     from heinzel.spec._model import BaseModel
 
 
+def mark_of(job: HeinzelJob) -> "dict[str, JsonValue]":
+    """What the record of a run's start says when the task is on a trigger (`_rule_marks`), as it is at that moment."""
+    return {"by_rule": True} if rule_in(job.when) is not None else {}
+
+
 def times_of(when: JobWhen | None) -> dict[str, Any]:
     """The times of a task: those it runs at, or those it had before it ran on a trigger."""
     if when is None:
@@ -130,6 +135,7 @@ __all__ = [
     "all_beside",
     "for_others",
     "job_in",
+    "mark_of",
     "on_schedule",
     "on_trigger",
     "rule_of",
