@@ -40,11 +40,23 @@ import Foundation
     var heard: [[String: Any]] = [], words = ""
     var told: [[String: Any]] = []
 
+    /// Every body goes into this file, a line each: the tests of the real hz read them (`apple_where_i_am_test.py`).
+    static let bodies = ProcessInfo.processInfo.environment["HEINZEL_BODIES"]
+    static func keep(_ body: Data) {
+        guard let bodies else { return }
+        if !FileManager.default.fileExists(atPath: bodies) { FileManager.default.createFile(atPath: bodies, contents: nil) }
+        let file = FileHandle(forWritingAtPath: bodies)!
+        file.seekToEndOfFile()
+        file.write(body + Data("\n".utf8))
+        try! file.close()
+    }
+
     func answer(_ body: Data) -> NamedPlaces.Reply {
         guard let code else { return .unreachable }
         let said = try! JSONSerialization.jsonObject(with: body) as! [String: Any]
         heard.append(said)
         words += String(data: body, encoding: .utf8)!
+        Self.keep(body)
         let crossings = said["crossings"] as! [[String: Any]]
         guard code == 200 else { return .answered(code, Data()) }
         if takes {
@@ -150,6 +162,7 @@ import Foundation
     }
 
     @MainActor static func main() async {
+        if let answers = ProcessInfo.processInfo.environment["HEINZEL_ANSWERS"] { return theRealAnswers(answers) }
         await exactStaysHere()
         await roughWhereNotHere()
         await crossingsWait()
@@ -161,6 +174,20 @@ import Foundation
         await late()
         await byLooking()
         await theFile()
+    }
+
+    /// What the real hz answered, a line each: every line is one the app takes, and nothing in it is lost.
+    static func theRealAnswers(_ path: String) {
+        for line in try! String(contentsOfFile: path, encoding: .utf8).split(separator: "\n") {
+            let raw = try! JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
+            guard let answer = PlacesAnswer(Data(line.utf8)) else { return check(false, "the app refuses \(line)") }
+            let places = raw["places"] as! [[String: Any]], circles = raw["circles"] as! [[String: Any]]
+            check(answer.places.map(\.id) == places.map { $0["id"] as! String }, "every place")
+            check(answer.places.map { $0.asked == nil } == places.map { $0["asked"] == nil }, "and whether they are there")
+            check(answer.circles.map(\.id) == circles.map { $0["id"] as! String }, "every line")
+            check(answer.circles.map { $0.look == true } == circles.map { $0["look"] as? Bool == true }, "and what it is for")
+            check(answer.taken == raw["taken"] as! [String] && answer.watch == raw["watch"] as? Bool, "and the rest")
+        }
     }
 
     @MainActor static func exactStaysHere() async {

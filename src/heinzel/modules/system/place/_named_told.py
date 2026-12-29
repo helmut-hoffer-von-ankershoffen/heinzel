@@ -28,6 +28,8 @@ A_CALL: Final = 20
 """So many crossings an app tells at once; with as many there may be more to come."""
 MOST_CIRCLES: Final = 100
 _LEAST_M: Final = 100
+_MOST_M: Final = 20_000_000
+"""An app takes a list only whole: one circle beyond these, and it would watch none (`PlacesAnswer` there)."""
 _BAND: Final = 0.9
 """Where the person is at a place again, as a part of the distance at which they had left it."""
 
@@ -127,7 +129,7 @@ def circles_of(kept: Everything, person: tuple[float, float] | None) -> list[Cir
         place = each.place
         far = kilometres(person, (place.latitude, place.longitude)) if person is not None else 0.0
         pair = pair_of(place)
-        needed = {round(km * 1000) for km in kept.lines.get(place.id, [])}
+        needed = {min(max(_LEAST_M, round(km * 1000)), _MOST_M) for km in kept.lines.get(place.id, [])}
         needed |= set(pair) if pair[0] in needed else set()
         found += [
             (abs(far - metres / 1000), Circle(place.id, metres, metres in needed)) for metres in needed | set(pair)

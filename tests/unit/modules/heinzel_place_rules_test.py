@@ -252,6 +252,16 @@ def test_crossings_told_hours_late_wake_once_each_in_their_order(world):
     assert world.look() == 0
 
 
+def test_a_band_next_to_nothing_or_around_the_world_leaves_lines_an_app_takes(world):
+    made = world.set("home")
+    for when in ({"more": 0.3, "back": 0.02}, {"less": 15_000, "back": 40_000}):
+        world.trigger({"of": "distance", "at": "home", **when})
+    world.look()
+    radii = [each["radius"] for each in world.phone.syncs()["circles"]]
+    assert (min(radii), max(radii)) == (100, 20_000_000)  # one beyond these, and the app would take none of them
+    assert world.places.one("home").id == made
+
+
 def test_a_distance_hears_its_own_line_and_its_band(world):
     world.set("home")
     world.trigger({"of": "distance", "at": "home", "more": 20, "back": 15}, wake="both")

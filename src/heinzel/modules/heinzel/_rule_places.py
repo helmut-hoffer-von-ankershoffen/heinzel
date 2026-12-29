@@ -173,7 +173,8 @@ class Distance(_ByPlace):
             msg = f"distance goes from {_LEAST_KM} km on: nearer than that no phone tells surely"
             raise HeinzelError(msg)
         band = max(_BACK, each.value * _BACK) * (-1 if each.way == "more" else 1)
-        back = each.back if each.back is not None else round(max(_BACK, each.value + band), 2)
+        back = each.back if isinstance(each.back, int | float) else each.value + band
+        back = round(min(max(_BACK, back), _MOST_KM), 2)  # an app takes no line nearer or farther than that
         return replace(each, at=_named(look, each).id, unit="", back=back)
 
     @override
