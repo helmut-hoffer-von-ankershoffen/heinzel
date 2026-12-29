@@ -21,16 +21,20 @@ from starlette.concurrency import run_in_threadpool
 
 from heinzel.heads.web._widget_fence_routes import (
     NO_STORE,
+    Devices,
+    FenceConflictError,
     FencedWidgetRequest,
+    FenceRequest,
     RequestTooLargeError,
     _read_body,  # pyright: ignore[reportPrivateUsage] - an older hz that updates itself lacks a public name
     committed,
     paired_token,
     standing,
 )
+from heinzel.heads.web._workspace_version import (  # type: ignore[attr-defined]  # an updating older hz has only this
+    _client as client,  # pyright: ignore[reportPrivateUsage]
+)
 from heinzel.kernel import CurrentUser, HeinzelError
-from heinzel.modules.system import client  # WidgetNotOpenedError: an older hz that updates itself lacks the name
-from heinzel.modules.system.client import Devices, FenceConflictError, FenceRequest
 
 
 class _Status(BaseModel):

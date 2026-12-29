@@ -20,6 +20,7 @@ from typing import Literal
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
+from heinzel.heads._errand import ERRAND
 from heinzel.heads._exposure import API_PRIVATE
 from heinzel.heads._kit import PictureKey, SessionKey, picture_refusal
 from heinzel.kernel import CurrentUser, HeinzelError
@@ -107,10 +108,6 @@ class ApiBearer:
         finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(temporary, dir_fd=folder)
-
-
-ERRAND = "heinzel.errand"
-"""Where the scope of a request names the connection of another workspace it is done for (ADR 0243)."""
 
 
 def bind_auth(  # noqa: PLR0913 - the build options governing request authorization

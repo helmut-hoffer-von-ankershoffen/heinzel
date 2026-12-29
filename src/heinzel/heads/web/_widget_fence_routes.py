@@ -7,7 +7,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel.kernel import CurrentUser, HeinzelError
-from heinzel.modules.system.client import Devices, FenceConflictError, FenceRequest
+from heinzel.modules.system.client import Devices as Devices  # noqa: PLC0414 - `_widget_renew` takes it from here
+from heinzel.modules.system.client import FenceConflictError as FenceConflictError  # noqa: PLC0414 - `_widget_renew` takes it from here
+from heinzel.modules.system.client import FenceRequest as FenceRequest  # noqa: PLC0414 - `_widget_renew` takes it from here
 
 if TYPE_CHECKING:  # an older hz in memory lacks them (`tests/unit/cross_version_imports_test.py`)
     from heinzel.modules.system.client import FenceReceipt, WidgetFence

@@ -58,7 +58,13 @@ export async function toChat(page) {
 
 /** Show the page of a phone: back from the chat, or by its tab when something else stands below. */
 export async function toPage(page) {
-  if (await backToPage(page).isVisible()) await backToPage(page).press("Enter");
+  if (await backToPage(page).isVisible())
+    await backToPage(page)
+      .press("Enter", { timeout: scaled(5000) })
+      .catch(async (error) => {
+        // An address that was just opened may show the page by itself, and the way back goes with the chat.
+        if (await backToPage(page).isVisible()) throw error;
+      });
   const tab = page.getByRole("tab", { name: "Page", exact: true });
   if (!(await tab.count())) return;
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.press("Enter");

@@ -28,7 +28,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from heinzel.heads.api._auth import ERRAND
+from heinzel.heads._errand import ERRAND
 from heinzel.heads.web._between import NO_STORE, read_body, well_formed
 from heinzel.kernel import CurrentUser
 from heinzel.kernel._logging import get_logger, log_event

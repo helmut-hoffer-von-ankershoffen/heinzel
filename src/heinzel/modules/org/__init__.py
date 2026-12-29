@@ -79,6 +79,7 @@ from heinzel.modules.org._attention_service import (
     serve_read,
 )
 from heinzel.modules.org._calendar_answered import CalendarAnswered
+from heinzel.modules.org._calendar_look import ChosenCalendars
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
     contract_status,
@@ -135,6 +136,7 @@ from heinzel.services.core._attention import (
     AttentionRead,
     CalendarEvents,
 )
+from heinzel.spec._calendar_look import CalendarLook
 from heinzel.spec._model import BaseModel
 
 
@@ -157,6 +159,7 @@ module.settings(OrgSettings)
 module.service(ProfileService, ProfileService.from_config)
 module.service(CalendarMaintenance)
 module.service(CalendarChoice)
+module.service(CalendarLook, ChosenCalendars)
 module.service(SyncService)
 module.service(MeetingsCache)
 module.service(LastGood)

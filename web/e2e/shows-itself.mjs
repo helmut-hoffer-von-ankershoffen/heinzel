@@ -211,7 +211,7 @@ const shown = (page) =>
   );
 
 /** Every window says how it is now; `many`: so many figures at least. The answer is how long that took. */
-async function everywhere(hz, step, windows) {
+async function everywhere(hz, step, windows, patience = 5_000) {
   const began = Date.now();
   const { hat, shirt, beard } = hz.now.look;
   const wanted = `${hat} ${shirt} ${beard}`;
@@ -223,7 +223,7 @@ async function everywhere(hz, step, windows) {
       const says = words.every((word) => text.includes(word.replace("{name}", hz.now.name)));
       if (last.length >= many && last.every((one) => one === wanted) && says) break;
       // Without the mend it takes up to half a minute, or for ever.
-      if (Date.now() - began > scaled(5_000)) {
+      if (Date.now() - began > scaled(patience)) {
         if (pictures) await page.screenshot({ path: `${pictures}/failed-${step}-${engine}.png` });
         assert.deepEqual({ last, says }, { last: last.map(() => wanted), says: true }, `${step} on ${page.url()}`);
         assert.fail(`${step}: ${last.length} figures of ${many}, ${words}`);
@@ -255,12 +255,12 @@ async function desk() {
     await other.screenshot({ path: `${pictures}/${step}-other-window-${engine}.png` });
   };
   const own = { page: mine, many: 5, words: ["{name}"] };
-  /** The other window is at `place` before anything changes. */
+  /** The other window is at `place` before anything changes; the first time it opens there takes as long as it takes. */
   const beside = async (place, many, words = [], opens = async () => {}) => {
     await show(other, place);
     await opens();
     const window = { page: other, many, words };
-    await everywhere(hz, `before-${place.split("?")[0].split("/").at(-1)}`, [window]);
+    await everywhere(hz, `before-${place.split("?")[0].split("/").at(-1)}`, [window], 20_000);
     return window;
   };
   hz.asks({ ...hz.now.look, hat: "blue" }, "a blue hat");

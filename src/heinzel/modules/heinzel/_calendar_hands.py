@@ -7,11 +7,6 @@ Undo works from that, and never over a change somebody made since.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.org._agenda",
-    "heinzel.modules.org._models",
-]
-
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
@@ -23,14 +18,12 @@ from zoneinfo import ZoneInfo
 from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
 
 from heinzel import Calendar, Event, EventChange, EventDraft, HeinzelError, NotSupportedError, Window
-from heinzel.modules.org._agenda import CALENDAR, Bindings, local_now
-from heinzel.modules.org._models import OrgSettings
+from heinzel.spec._calendar_look import CalendarLook, Served
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from heinzel import CalendarSource
     from heinzel.kernel import CalendarSources
-    from heinzel.modules.org._agenda import CalendarWeekEvent, Chosen
 
 LOOKS_AHEAD: Final = 92
 """Days from today in which hz looks for an entry its person names without a day."""
@@ -313,14 +306,13 @@ class CalendarDesk:
     """One person's calendar, with what hz knows of them."""
 
     calendar: Calendar
-    bindings: Bindings
-    settings: OrgSettings
-    choice: "Chosen"
+    bindings: Served
+    look: CalendarLook
     clock: Callable[[], datetime] | None = None
 
     def now(self) -> datetime:
         """Now, in the person's time zone."""
-        return self.clock() if self.clock is not None else local_now(self.settings.timezone)
+        return self.clock() if self.clock is not None else self.look.now()
 
     def zone(self, name: str = "") -> Any:  # noqa: ANN401 - any tzinfo
         """The zone `name`, or the person's own.
@@ -338,15 +330,8 @@ class CalendarDesk:
 
     # Looking --------------------------------------------------------------------------------------------------------
 
-    def _read(self, window: Window) -> "tuple[list[CalendarWeekEvent], list[CalendarSource] | None, list[str]]":
-        adapter, problem = self.bindings.serves(CALENDAR)
-        if adapter is None or problem is not None:
-            msg = f"Nothing was done: no calendar is connected. {self.bindings.fix(CALENDAR.capability)}"
-            raise HeinzelError(msg)
-        # An hz in the middle of its update lacks them.
-        from heinzel.modules.org._agenda import effective_selection, week_sources  # noqa: PLC0415
-
-        return week_sources(self.calendar, window, adapter, effective_selection(adapter, None, self.choice))
+    def _read(self, window: Window) -> "tuple[list[tuple[Event, str | None]], list[CalendarSource] | None, list[str]]":
+        return self.look.read(self.calendar, self.bindings, window)
 
     def named(self, which: str, day: str = "") -> Event:
         """The one entry its person means by `which`, on `day` if they named one; of a series the next one.
@@ -362,37 +347,35 @@ class CalendarDesk:
             since = moment(day.strip()[:10], now.tzinfo)[0]
             until = since + timedelta(days=1)
         events, sources, warnings = self._read(Window(since=since, until=until))
-        fits = [each for each in events if named_by(which, each.title) and (day.strip() or each.end > now)]
-        exact = [each for each in fits if words_in(each.title) == words_in(which)]
+        fits = [(each, at) for each, at in events if named_by(which, each.title) and (day.strip() or each.end > now)]
+        exact = [(each, at) for each, at in fits if words_in(each.title) == words_in(which)]
         fits = exact or fits
         missing = f" {len(warnings)} of the calendars could not be read." if warnings else ""
         where = f"on {since:%Y-%m-%d}" if day.strip() else f"in the next {LOOKS_AHEAD} days"
         if not fits:
             msg = f"Nothing was done: no entry with these words is in the calendar {where}.{missing}"
             raise HeinzelError(msg)
-        if len({each.series or each.id for each in fits}) > 1:
-            times = "; ".join(when_said(each.start, each.end, all_day=each.all_day) for each in fits[:6])
+        if len({each.series or each.id for each, _ in fits}) > 1:
+            times = "; ".join(when_said(each.start, each.end, all_day=each.all_day) for each, _ in fits[:6])
             msg = (
                 f"Nothing was done: {len(fits)} entries fit these words: {times}. Ask your person which one they mean, "
                 "or call this again with its `day`."
             )
             raise HeinzelError(msg)
-        found = min(fits, key=lambda each: each.start)
+        found, stands_in = min(fits, key=lambda each: each[0].start)
         # A write goes to the main calendar, which does not know the ids of the others.
         main = {each.id for each in sources or () if each.primary}
-        if main and found.calendar_id not in main:
+        if main and stands_in not in main:
             raise HeinzelError(ELSEWHERE)
         return found
 
     def beside(self, start: datetime, end: datetime, but: str = "") -> tuple[int, bool]:
         """How many other entries take time then, and whether every calendar could be read."""
-        from heinzel.modules.org._free_time import takes_time  # noqa: PLC0415 - an hz in its update may lack its parts
-
         try:
             events, sources, warnings = self._read(Window(since=start, until=end))
         except HeinzelError:
             return 0, False
-        there = [each for each in events if takes_time(each) and each.start < end and each.end > start]
+        there = [each for each, _ in events if self.look.takes_time(each) and each.start < end and each.end > start]
         return len([each for each in there if each.id != but]), sources is not None and not warnings
 
     def standing(self, event: str) -> Event:
@@ -413,7 +396,7 @@ class CalendarDesk:
     def comes_back(self, event: Event, *, series: bool = False) -> ComesBack:
         """What Undo could make of `event` once it is cancelled, by what the calendar's connector can do."""
         lacks = getattr(self.bindings, "lacks", None)  # an hz in the middle of its update can't say
-        if lacks is not None and not lacks(CALENDAR.capability, "restore_event"):
+        if lacks is not None and not lacks("calendar", "restore_event"):
             return "itself"
         return "never" if series or _more_than_seen(event) else "copy"
 

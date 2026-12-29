@@ -576,6 +576,16 @@ export function madeUpHz(state) {
     }),
     "/api/heinzel/life": () => ({ session_id: helmi, ...now.life }),
     "/api/heinzel/goes-by": goesBy,
+    "/api/heinzel/chat-tools": (body, query) => ({ session_id: whose(body, query).id, places: [] }),
+    "/api/heinzel/chat-model": () => {
+      const effort = { effort: "medium", title: "Medium" };
+      const runs = { model: "claude-sonnet", title: "Claude Sonnet", effort: "medium", effort_title: "Medium" };
+      return {
+        ...{ session_id: null, provider: "anthropic", company: "Anthropic", problem: null, limit: null },
+        ...{ chosen: null, next: runs, usual: runs },
+        models: [{ model: runs.model, title: runs.title, efforts: [effort], usual_effort: "medium" }],
+      };
+    },
     "/api/heinzel/note": () => mindPage(now.mind),
     "/api/heinzel/note-section-save": ({ heading, text }) => {
       now.mind[heading] = text;

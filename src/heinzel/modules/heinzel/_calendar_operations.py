@@ -34,8 +34,7 @@ from heinzel.modules.heinzel._hands_journal import NOT_THERE, Hand, HandId, Hand
 from heinzel.modules.heinzel._hands_words import file_line, line_of
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
-from heinzel.modules.org._models import OrgSettings
-from heinzel.modules.org._selection import CalendarChoice
+from heinzel.spec._calendar_look import CalendarLook
 from heinzel.spec._lets import OperationLet
 from heinzel.spec._model import BaseModel
 from heinzel.spec._outcomes import UnknownOutcomeError, nobody_knows
@@ -147,8 +146,8 @@ class CalendarSuggestions(BaseModel):
     suggestions: list[CalendarSuggestion] = Field(description="The suggestions, in the order they would begin.")
 
 
-def _desk(calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice) -> CalendarDesk:
-    return CalendarDesk(calendar, view, settings, choice)
+def _desk(calendar: Calendar, view: CapabilityView, look: CalendarLook) -> CalendarDesk:
+    return CalendarDesk(calendar, view, look)
 
 
 def _keep(crud: SessionCrud, session: str, turn: str, done: Done) -> Did:
@@ -171,16 +170,15 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
     """Declare them."""
 
     @module.operation(**_READS)
-    def calendar_named(  # noqa: PLR0913, PLR0917 - what is injected, and what is asked
+    def calendar_named(
         calendar: Calendar,
         view: CapabilityView,
-        settings: OrgSettings,
-        choice: CalendarChoice,
+        look: CalendarLook,
         which: Annotated[str, Field(min_length=1, max_length=300, description="Words of its title.")],
         day: Annotated[str, Field(max_length=40, description="Its day, when it was named.")] = "",
     ) -> Named:
         """Find the one entry somebody means."""
-        desk = _desk(calendar, view, settings, choice)
+        desk = _desk(calendar, view, look)
         found = desk.named(which, day)
         return Named(
             event=found.id,
@@ -196,22 +194,20 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
     def calendar_beside(  # noqa: PLR0913, PLR0917 - what is injected, and what is asked
         calendar: Calendar,
         view: CapabilityView,
-        settings: OrgSettings,
-        choice: CalendarChoice,
+        look: CalendarLook,
         start: AwareDatetime,
         end: AwareDatetime,
         but: Annotated[str, Field(max_length=1024)] = "",
     ) -> Beside:
         """Count what else takes time then."""
-        others, sure = _desk(calendar, view, settings, choice).beside(start, end, but)
+        others, sure = _desk(calendar, view, look).beside(start, end, but)
         return Beside(others=others, sure=sure)
 
     @module.operation(**_WRITES)
     def calendar_put(  # noqa: PLR0913, PLR0917 - all that stands on the card
         calendar: Calendar,
         view: CapabilityView,
-        settings: OrgSettings,
-        choice: CalendarChoice,
+        look: CalendarLook,
         crud: SessionCrud,
         session_id: Whose,
         title: Annotated[str, Field(max_length=300, description="Its title.")],
@@ -237,15 +233,14 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
             guests=tuple(guests or ()),
             repeat=repeat,
         )
-        done = _desk(calendar, view, settings, choice).put(entry)
+        done = _desk(calendar, view, look).put(entry)
         return _keep(crud, session_id, expected_request_id, done)
 
     @module.operation(**_WRITES)
     def calendar_change(  # noqa: PLR0913, PLR0917 - all that stands on the card
         calendar: Calendar,
         view: CapabilityView,
-        settings: OrgSettings,
-        choice: CalendarChoice,
+        look: CalendarLook,
         crud: SessionCrud,
         session_id: Whose,
         entry: Annotated[str, Field(max_length=600, description="The entry as it is.")],
@@ -275,7 +270,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
             raise HeinzelError(_CHANGED_CARD)
         if expected_start is not None and expected_end is not None:
             _as_shown(new_time or "", expected_start, expected_end, all_day=bool(expected_all_day))
-        desk = _desk(calendar, view, settings, choice)
+        desk = _desk(calendar, view, look)
         if guests_told < guests_of(desk.standing(expected_event)):
             raise HeinzelError(_CHANGED_CARD)
         done = desk.change(
@@ -297,8 +292,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
     def calendar_cancel(  # noqa: PLR0913, PLR0917 - all that stands on the card
         calendar: Calendar,
         view: CapabilityView,
-        settings: OrgSettings,
-        choice: CalendarChoice,
+        look: CalendarLook,
         crud: SessionCrud,
         session_id: Whose,
         entry: Annotated[str, Field(max_length=600, description="The entry.")],
@@ -316,7 +310,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
         """
         if entry != line_of(Done(did="put", event=expected_event, after=expected_state), bare=True):
             raise HeinzelError(_CHANGED_CARD)
-        desk = _desk(calendar, view, settings, choice)
+        desk = _desk(calendar, view, look)
         if guests_told < guests_of(desk.standing(expected_event)):
             raise HeinzelError(_CHANGED_CARD)
         done = desk.cancel(expected_event, expected_state, series=whole_series)
@@ -326,8 +320,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
     def calendar_take_back(  # noqa: PLR0913, PLR0917 - what is injected
         calendar: Calendar,
         view: CapabilityView,
-        settings: OrgSettings,
-        choice: CalendarChoice,
+        look: CalendarLook,
         crud: SessionCrud,
         session_id: Whose,
         hand_id: HandId,
@@ -342,7 +335,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
         if hand.done is None:
             msg = "There is nothing to take back"
             raise HeinzelError(msg)
-        _desk(calendar, view, settings, choice).undo(hand.done)
+        _desk(calendar, view, look).undo(hand.done)
         journal.end(session_id, hand_id)
         return hand.model_copy(update={"state": "undone"})
 
@@ -389,8 +382,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
     def calendar_take_in(  # noqa: PLR0913, PLR0917 - what is injected
         calendar: Calendar,
         view: CapabilityView,
-        settings: OrgSettings,
-        choice: CalendarChoice,
+        look: CalendarLook,
         crud: SessionCrud,
         session_id: Whose,
         hand_id: HandId,
@@ -407,7 +399,7 @@ def register_calendar_operations(module: Module) -> None:  # noqa: C901, PLR0915
         if suggested is None:
             raise HeinzelError(NOT_THERE)
         journal.end(session_id, hand_id, take=True)  # first: two presses never make two entries
-        desk, entry = _desk(calendar, view, settings, choice), suggested.entry
+        desk, entry = _desk(calendar, view, look), suggested.entry
         try:
             if suggested.event is None or suggested.seen is None:
                 done = desk.put(entry)

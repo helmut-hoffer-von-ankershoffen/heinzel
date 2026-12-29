@@ -17,7 +17,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._two_places",
-    "heinzel.modules.org._models",
 ]
 
 import json
@@ -53,15 +52,14 @@ from heinzel.modules.heinzel._said_changes import without_repeating
 from heinzel.modules.heinzel._said_language import language_of, times
 from heinzel.modules.heinzel._skill_tools import RunSkillTools
 from heinzel.modules.heinzel._two_places import person_zone
-from heinzel.modules.org._models import OrgSettings
 from heinzel.services.core._logging import log_event
+from heinzel.spec._calendar_look import CalendarLook
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from datetime import tzinfo
 
     from heinzel.modules.heinzel._data_rights import TurnDataRights
-    from heinzel.modules.org._free_time import FreeTimes
 
 
 FREE: Final = "calendar_free"
@@ -315,7 +313,7 @@ class CalendarKit(HandsKit):
             "weekends": ask.weekends,
             "away": ask.away,
         }
-        found = cast("FreeTimes", self._heard(lambda: self._read("org", "free", **asked)))
+        found = cast("Any", self._heard(lambda: self._read("org", "free", **asked)))
         if found.sure:
             self._free += [(each.start, each.end) for each in found.times]
         numbers = set(_FreeTold.model_fields) - {"says", "problem", "clock"}
@@ -587,8 +585,7 @@ class CalendarKit(HandsKit):
     @cached_property
     def _desk(self) -> CalendarDesk:
         # Only its clock and its zones are used here: reading and writing go through the operations.
-        settings = self.kernel.resolve(OrgSettings)
-        return CalendarDesk(cast("Any", None), cast("Any", None), settings, cast("Any", None))
+        return CalendarDesk(cast("Any", None), cast("Any", None), self.kernel.resolve(CalendarLook))
 
     def _zone(self, name: str, said: str = "") -> Any:  # noqa: ANN401 - any tzinfo
         """The zone a time is meant in: without a `name` a clock time is on the person's clock, a day the calendar's."""

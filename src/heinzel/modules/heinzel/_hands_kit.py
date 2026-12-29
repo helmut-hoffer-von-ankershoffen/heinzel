@@ -15,13 +15,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Final, cast
 
 from heinzel import ActionGate, CurrentUser, HeinzelError, Kernel, ProposedCall
-from heinzel.kernel import McpChatSessions
+from heinzel.kernel import CapabilityView, McpChatSessions
 from heinzel.modules.heinzel._calendar_hands import words_in
 from heinzel.modules.heinzel._calendar_operations import inner
 from heinzel.modules.heinzel._data_journal import READ
 from heinzel.modules.heinzel._hands_together import TOGETHER, HandStep, OnTheCard, steps_said
 from heinzel.modules.heinzel._hands_words import is_order
-from heinzel.services.core._capabilities import CapabilityView
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import get_logger, log_event
 from heinzel.services.session._data_heard import note_stranger

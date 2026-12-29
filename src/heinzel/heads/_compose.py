@@ -38,7 +38,15 @@ if TYPE_CHECKING:
 if TYPE_CHECKING:
     from rich.console import RenderableType
 
-    from heinzel.modules.system.client import DeviceAccess
+    from heinzel.modules.system.client import DeviceAccess, McpTokens
+    from heinzel.modules.system.client import McpToken as McpToken  # noqa: PLC0414 - `_compose_tokens` takes it from here
+
+
+def agents_tokens() -> "McpTokens":
+    """The tokens agents send to MCP over HTTP."""
+    from heinzel.modules.system.client import tokens_for_user  # noqa: PLC0415 - only when managing tokens
+
+    return tokens_for_user()
 
 
 def message(label: str, text: str) -> "RenderableType":

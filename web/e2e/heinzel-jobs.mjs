@@ -856,7 +856,7 @@ async function folder(options) {
     assert.ok(await card.getByRole("button", { name: "Allow" }).isDisabled(), "one press is enough");
     await sound(`${state}-waits`);
     confirm();
-    await page.getByText("Pip may use this in its jobs now.").waitFor();
+    await page.getByText("Saved: it may use this in its jobs.").waitFor();
   };
   await says(card, [
     "Rehearses in a copy of ~/blog",

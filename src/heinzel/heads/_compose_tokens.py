@@ -7,11 +7,11 @@ import typer
 from rich.console import Console
 from typer.core import TyperGroup
 
-from heinzel.heads._compose import JsonOption, TokenScope, duration, message
+from heinzel.heads._compose import JsonOption, TokenScope, agents_tokens, duration, message
 from heinzel.kernel import HeinzelError, parse_duration
 
 if TYPE_CHECKING:
-    from heinzel.modules.system.client import McpToken, McpTokens
+    from heinzel.heads._compose import McpToken
 
 
 def mcp_token_group(group_cls: type[TyperGroup], footer: str | None, err_console: Console) -> typer.Typer:
@@ -43,7 +43,7 @@ def mcp_token_group(group_cls: type[TyperGroup], footer: str | None, err_console
             typer.Exit: With 1 when the actor name is invalid or too many tokens exist.
         """  # noqa: D301 - Typer ends the help at a real form feed
         try:
-            record, token = _tokens().create(actor, scope.value, parse_duration(expires), made_on="cli")
+            record, token = agents_tokens().create(actor, scope.value, parse_duration(expires), made_on="cli")
         except HeinzelError as exc:
             err_console.print(message("Can't make the token:", str(exc)))
             raise typer.Exit(1) from None
@@ -61,7 +61,7 @@ def mcp_token_group(group_cls: type[TyperGroup], footer: str | None, err_console
     @group.command(name="list", epilog=footer)
     def list_tokens(json_output: JsonOption = False) -> None:
         """List the tokens: id, actor, scope, expiry and last use; never the tokens themselves."""
-        _print_tokens(_tokens().tokens(), json_output=json_output)
+        _print_tokens(agents_tokens().tokens(), json_output=json_output)
 
     @group.command(epilog=footer)
     def revoke(
@@ -76,7 +76,7 @@ def mcp_token_group(group_cls: type[TyperGroup], footer: str | None, err_console
             typer.Exit: With 1 when no token has that id, or the list can't be read now.
         """  # noqa: D301 - Typer ends the help at a real form feed
         try:
-            gone = _tokens().revoke(which)
+            gone = agents_tokens().revoke(which)
         except HeinzelError as exc:
             err_console.print(message("Not revoked:", str(exc)))
             raise typer.Exit(1) from None
@@ -113,9 +113,3 @@ def _print_revoked(gone: "list[McpToken]", *, json_output: bool) -> None:
         return
     for record in gone:
         typer.echo(f"Revoked {record.id} ({record.actor}).")
-
-
-def _tokens() -> "McpTokens":
-    from heinzel.modules.system.client import tokens_for_user  # noqa: PLC0415 - only when managing tokens
-
-    return tokens_for_user()
