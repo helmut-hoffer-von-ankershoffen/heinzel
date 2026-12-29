@@ -264,7 +264,7 @@ def shelf_sign(db: "sqlite3.Connection") -> tuple[object, ...]:
         "SELECT skill, heinzel FROM off ORDER BY skill, heinzel",
         "SELECT skill, went, COUNT(*), MAX(number) FROM uses GROUP BY skill, went ORDER BY skill, went",
     )
-    return tuple(tuple(map(tuple, db.execute(each))) for each in rows)
+    return tuple(row for each in rows for row in (each, *db.execute(each)))
 
 
 def tell_shelf(root: Path, before: tuple[object, ...], db: "sqlite3.Connection") -> None:

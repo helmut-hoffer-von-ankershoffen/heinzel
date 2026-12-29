@@ -172,7 +172,7 @@ class NoteBook:
         """
         private_directory(self.own)
         before, wrote = self.folder.changes, False
-        self._same, self._pages = False, set()
+        self._same, self._pages = False, set[str]()
         descriptor = os.open(self.own / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             until = time.monotonic() + _WAIT

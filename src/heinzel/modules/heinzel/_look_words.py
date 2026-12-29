@@ -507,7 +507,8 @@ def _value(part: str, said: str) -> str | None:
         return word
     if word in _AS_BORN:
         return _BORN.get(part)
-    wanted = [_SPELLED.get(each, each) for each in re.findall(r"[\w-]+", word)]
+    asked: list[str] = re.findall(r"[\w-]+", word)
+    wanted = [_SPELLED.get(each, each) for each in asked]
     told = {value: re.findall(r"[\w-]+", " ".join(words).casefold()) for value, words in looks()[part].items()}
     same = [value for value, words in told.items() if {*wanted} <= {*words}]
     near = same or [v for v, words in told.items() if all(any(_alike(one, each) for each in words) for one in wanted)]
@@ -573,7 +574,7 @@ def new_in(
 
 def _scarf_off(said: "Mapping[str, JsonValue]") -> bool:
     worn = said.get("accessories")
-    return False in {said.get("scarf"), worn.get("scarf") if isinstance(worn, dict) else None}
+    return said.get("scarf") is False or (isinstance(worn, dict) and worn.get("scarf") is False)
 
 
 __all__ = [

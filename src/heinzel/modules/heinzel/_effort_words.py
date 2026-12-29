@@ -13,12 +13,12 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._levels import Level
     from heinzel.modules.heinzel._model_names import RanOn
 
-LEVELS: "Final[dict[Level, str]]" = {"auto": "Auto", "low": "Quickly", "medium": "Normally", "high": "Thoroughly"}
+LEVELS: Final["dict[Level, str]"] = {"auto": "Auto", "low": "Quickly", "medium": "Normally", "high": "Thoroughly"}
 """What the page of a Heinzel offers for how hard it thinks."""
 SUMS_UP_BY_ITSELF: Final = "By itself"
 SUMS_UP_AT: Final = "about {count} of talk"
 """What a chat offers for when its older part is summed up."""
-_GERMAN: "Final[dict[Effort, str]]" = {
+_GERMAN: Final["dict[Effort, str]"] = {
     "low": "Niedrig",
     "medium": "Mittel",
     "high": "Hoch",
