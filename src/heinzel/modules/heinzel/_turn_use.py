@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._notice_identity",
+    "heinzel.modules.heinzel._rule_marks",
 ]
 
 import logging
@@ -23,6 +24,7 @@ from heinzel import UsageEntry
 from heinzel.kernel import UsageCause
 from heinzel.kernel._logging import log_event
 from heinzel.modules.heinzel._notice_identity import notice_helper
+from heinzel.modules.heinzel._rule_marks import is_ruled
 from heinzel.spec._agent_models import Billing
 from heinzel.spec._model import BaseModel
 
@@ -181,7 +183,8 @@ def meter_of(  # noqa: PLR0913, PLR0917 - whose turn it is, and where its reques
     if job is not None:
         from heinzel.modules.heinzel._job_limit import keep_use  # noqa: PLC0415 - only a run counts for the day
 
-        meter.job, meter.job_title = job.job_id, job.title
+        # No title says that it was a task on a trigger: an agent then hears of no such run (`_usage.for_an_agent`).
+        meter.job, meter.job_title = job.job_id, None if is_ruled(crud, session, job.run_id) else job.title
         meter.counted = partial(keep_use, crud, session, job.job_id, job.run_id)
         job.meters.append(meter)
     return meter

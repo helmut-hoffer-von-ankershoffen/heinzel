@@ -218,6 +218,8 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
       ["heinzel_hands_network", "Web access for commands"],
       ["heinzel_voice", "Speak instead of typing"],
       ["native_widgets", "Widgets from your Heinzels"],
+      ["wake_rules", "Tasks that run on a trigger"],
+      ["home_and_work", "Places you name"],
       ["work_sessions", "Work sessions"],
       ["heinzel_profile", "Heinzels go by my profile"],
     ].map(([key = "", title]) => ({

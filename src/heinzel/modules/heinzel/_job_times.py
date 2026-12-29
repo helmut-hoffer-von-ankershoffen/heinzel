@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._next_run",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._own_months",
+    "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._two_places",
 ]
 
@@ -17,10 +18,12 @@ from datetime import time as clock_time
 from pathlib import Path
 from typing import Any, Final
 
+from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_models import MINUTES_APART, JobWhen
 from heinzel.modules.heinzel._next_run import next_run
 from heinzel.modules.heinzel._one_day import apart, but_words, in_its_month, moment_on, own_moments, with_days
 from heinzel.modules.heinzel._own_months import month_words
+from heinzel.modules.heinzel._rule_models import Aside, rule_in
 from heinzel.modules.heinzel._two_places import clock_of, person_zone, theirs
 from heinzel.spec._timezones import is_timezone
 
@@ -202,11 +205,28 @@ def by_day(when: JobWhen) -> JobWhen | None:
 
 
 def changed(before: JobWhen, said: Mapping[str, Any]) -> JobWhen:
-    """The times after a change; `one_day` is what differs on single days alone, and those still to come stay."""
+    """The times after a change; `one_day` is what differs on single days alone, and those still to come stay.
+
+    Raises:
+        HeinzelError: If one day is to differ for a task that runs on a trigger.
+    """
     days: list[dict[str, Any]] = said.get("one_day") or []
     rest = {name: value for name, value in said.items() if name != "one_day"}
+    if rule_in(before) is not None and not rest:
+        msg = "It runs on a trigger, so no day has times of its own; say all its times to make a schedule of it"
+        raise HeinzelError(msg)
+    if (rule := rule_in(before)) is not None:  # times instead of a trigger: from here on it runs on a schedule
+        return changed(other_side(before), said).model_copy(update={"aside": Aside(rule=rule)})
     times = _changed(before, rest) if rest else before
+    if (aside := getattr(before, "aside", None)) is not None:
+        times = times.model_copy(update={"aside": aside})
     return with_days(before, times, days, lambda day: usual_on(times, day)) if days or apart(before) else times
+
+
+def other_side(when: JobWhen) -> JobWhen:
+    """The times a task had before it ran on a trigger; none if it never had any."""
+    aside = getattr(when, "aside", None)
+    return JobWhen.model_validate(aside.schedule) if aside is not None and aside.schedule else JobWhen()
 
 
 def _changed(before: JobWhen, said: Mapping[str, Any]) -> JobWhen:
@@ -292,13 +312,20 @@ def usual_in_words(when: JobWhen) -> str:
             return f"{f'{days}, ' if when.days else ''}{often} from {first} to {when.last}"
         return f"{often}, day and night" if rest else f"{often}, on the hour, day and night"
     if not when.times:
-        return "only when asked"
+        return by_rule(when) or "only when asked"
     times = sorted(when.times)
     return (
         f"{days}, every hour from {times[0]} to {times[-1]}"
         if _full_hours_in_a_row(times)
         else (f"{days} at {', '.join(times)}")
     )
+
+
+def by_rule(when: JobWhen) -> str:
+    """“when it is below 0 °C at home”; empty for a task that runs at times or only when asked."""
+    if (rule := rule_in(when)) is None:
+        return ""
+    return rule.said.en if rule.said is not None else "on a trigger"
 
 
 def zone_name() -> str:

@@ -97,6 +97,7 @@ export function JobWords({
   job,
   name,
   missing = false,
+  runs,
   onChange,
   onLeave,
 }: {
@@ -105,6 +106,8 @@ export function JobWords({
   name: string;
   /** The text box is empty where it must not be. */
   missing?: boolean;
+  /** The toggle between a schedule and a trigger, and what belongs to it. */
+  runs?: ReactNode;
   /** `typing`: more letters may follow at once. */
   onChange: (change: Partial<HeinzelJob>, typing: boolean) => void;
   onLeave?: () => void;
@@ -115,6 +118,7 @@ export function JobWords({
   const rhythm = rhythmIn(job.when);
   // hz is asked what there is to choose from only once somebody looks.
   const [rare, setRare] = useState(false);
+  const triggered = !!job.when.rule;
   const timed = rhythm !== "hour" && rhythm !== "other";
   return (
     <div className="flex flex-col gap-3">
@@ -139,24 +143,27 @@ export function JobWords({
           {t("jobs.field.needTask")}
         </p>
       )}
+      {runs}
       <div className="flex flex-wrap gap-3">
-        <Field label={t("jobs.field.when")}>
-          {(id) => (
-            <StableSelect
-              id={id}
-              value={rhythm}
-              onValue={(value) => onChange({ when: whenFor(value as Rhythm, job.when) }, false)}
-              className={FIELD}
-            >
-              {rhythm === "other" && <option value="other">{usualWords(job.when)}</option>}
-              {RHYTHMS.map((one) => (
-                <option key={one} value={one}>
-                  {t(`page.self.when.${one}`)}
-                </option>
-              ))}
-            </StableSelect>
-          )}
-        </Field>
+        {!triggered && (
+          <Field label={t("jobs.field.when")}>
+            {(id) => (
+              <StableSelect
+                id={id}
+                value={rhythm}
+                onValue={(value) => onChange({ when: whenFor(value as Rhythm, job.when) }, false)}
+                className={FIELD}
+              >
+                {rhythm === "other" && <option value="other">{usualWords(job.when)}</option>}
+                {RHYTHMS.map((one) => (
+                  <option key={one} value={one}>
+                    {t(`page.self.when.${one}`)}
+                  </option>
+                ))}
+              </StableSelect>
+            )}
+          </Field>
+        )}
         {rhythm === "week" && (
           <Field label={t("page.self.day")}>
             {(id) => (

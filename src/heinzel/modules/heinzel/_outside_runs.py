@@ -25,6 +25,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_switch",
     "heinzel.modules.heinzel._outside_turn",
     "heinzel.modules.heinzel._own_ask",
+    "heinzel.modules.heinzel._rule_marks",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._taken_up",
     "heinzel.modules.heinzel._turn_activity",
@@ -78,6 +80,8 @@ from heinzel.modules.heinzel._outside_turn import (
     said_to,
 )
 from heinzel.modules.heinzel._own_ask import own_asked
+from heinzel.modules.heinzel._rule_marks import runs_by_rule_now
+from heinzel.modules.heinzel._rule_sides import for_others, title_for_others
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest, SessionMessage
 from heinzel.modules.heinzel._taken_up import TakenUp
@@ -183,8 +187,8 @@ class OutsideTasks(JobRuns):
         return OutsideJournal(self._crud)
 
     def is_busy(self, session: str) -> bool:
-        """Whether it is in the middle of something."""
-        return self._answers_now(session)
+        """Whether it is in the middle of something, for an agent: not that a task on a trigger runs right now."""
+        return self._answers_now(session) and not runs_by_rule_now(self._crud, session)
 
     # Beginning --------------------------------------------------------------------------------------------------------
 
@@ -544,7 +548,11 @@ def crew_heard(crud: "SessionCrud", session: str) -> str:
                 "you": each.session == session,
                 "role": role_outside(journal, each),
                 "jobs": [
-                    {"job_id": one.job.job_id, "title": one.job.title, "when": when_in_words(one.job.when)}
+                    {
+                        "job_id": one.job.job_id,
+                        "title": title_for_others(one.job),
+                        "when": for_others(one.job.when, when_in_words),
+                    }
                     for one in others.told(each)
                 ],
             }

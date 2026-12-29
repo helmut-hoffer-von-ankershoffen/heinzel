@@ -31,7 +31,7 @@ _BROWSER_PARTS: Final = "click close key navigate open read screenshot scroll ta
 
 _OWN_TOOLS: Final = (
     "access_ask date_count day_limit deeds_list heinzel_change heinzel_make heinzel_propose job_change job_list "
-    "job_model job_tell mail_answer mood_set note_delete notification_send playbook_list playbook_preview "
+    "job_model job_tell mail_answer mood_set named_place note_delete notification_send playbook_list playbook_preview "
     "playbook_propose role_change skill_retire skill_write schedule_current schedule_propose source-set_current "
     "source-set_propose source_current "
     "source_propose tag_follow tag_join text.word_count think_change todo wake_me workspace_list "
@@ -40,9 +40,9 @@ _SELF_TOOLS: Final = (
     "answer_of answer_talk bundle_look bundle_write calendar_cancel calendar_change calendar_free calendar_put "
     "code_change code_commit code_copy code_send connected_read connected_read_set draft_key drive_change drive_make "
     "file_find file_make file_read file_work heinzel_list heinzel_read known_about_person mail_post_answer "
-    "message_list message_send note_read note_search note_write picture_change place_change place_look place_tools "
-    "processes run shared_notes skill_open tag_list take_back transcript_read transcript_search transcript_timeline "
-    "turns_compare web_fetch web_search widget "
+    "message_list message_send note_read note_search note_write own_file picture_change place_change place_look "
+    "place_tools processes run shared_notes skill_open tag_list take_back transcript_read transcript_search "
+    "transcript_timeline turns_compare web_fetch web_search widget "
 )
 
 OWN_WORDS: Final = frozenset([*(_OPERATIONS + name for name in _OWN_OPERATIONS.split()), *_OWN_TOOLS.split()])

@@ -32,6 +32,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._other_models",
     "heinzel.modules.heinzel._own_tools",
+    "heinzel.modules.heinzel._place_tool",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._session_crud",
@@ -60,13 +61,7 @@ from heinzel.modules.heinzel._job_card_words import ANEW, CARD, ONTO
 from heinzel.modules.heinzel._job_day_tool import NEW_THINKING, THINKING, Day, DayTool, day_tool, named_fields
 from heinzel.modules.heinzel._job_fields import ChangedMeanwhileError, different
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
-from heinzel.modules.heinzel._job_models import (
-    Access,
-    HeinzelJob,
-    JobWhen,
-    NewHeinzel,
-    Tell,
-)
+from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, NewHeinzel, Tell
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
 from heinzel.modules.heinzel._job_places import looked_up, places
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
@@ -94,6 +89,8 @@ from heinzel.modules.heinzel._older_in_memory import refuse_until_restarted
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import MAX_ROLE, HeinzelRole, NewState
 from heinzel.modules.heinzel._own_tools import OwnTools
+from heinzel.modules.heinzel._place_tool import PlaceTool
+from heinzel.modules.heinzel._rule_wake import as_listed, rule_in
 from heinzel.modules.heinzel._said_changes import (
     SAID,
     job_line,
@@ -230,6 +227,10 @@ class JobTools:
         """Its name, and whether it has one job: read with a change, for the end of an answer must not fail on it."""
         self._cards = dict[str, str]()
         """The cards for a new Heinzel that this turn made, by its name."""
+        typed = lambda: bool(message) and self._may_ask()  # noqa: E731 - one line for both
+        self._places = PlaceTool(
+            crud, session, kernel, turn=turn, run=run, theirs=typed, heard=self._heard_a_stranger, words=message
+        )
         self._own = OwnTools(
             crud,
             session,
@@ -237,13 +238,14 @@ class JobTools:
             of=entry if run else None,
             turn=turn,
             heard=self._heard_a_stranger,
-            theirs=lambda: bool(message) and self._may_ask(),
+            theirs=typed,
             read=self._read,
             hears_all=hears_all,
             repeats=self.hears_a_stranger,
             words=message,
         )
         """Its own schedule (ADR 0206)."""
+        self._own.rights = rights
         self._artifacts = ArtifactTools(
             crud,
             session,
@@ -285,7 +287,7 @@ class JobTools:
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
         tell = frozenset({"job_tell"}) if self._notice is not None else frozenset[str]()
-        return self._own.names | self._artifacts.names | (tell if self._run else _IN_A_CHAT)
+        return self._own.names | self._artifacts.names | self._places.names | (tell if self._run else _IN_A_CHAT)
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
         """How the model sees them."""
@@ -407,6 +409,7 @@ class JobTools:
             ),
             *self._own.schemas(),
             *self._artifacts.schemas(),
+            *self._places.schemas(),
         ]
 
     def tools(self, call: "Callable[[str, dict[str, JsonValue]], str]") -> "list[Tool[Any]]":
@@ -460,6 +463,9 @@ class JobTools:
             raise HeinzelError(msg) from None
 
     def _do(self, name: str, arguments: "dict[str, JsonValue]") -> str:
+        return self._own.with_rule_tried(self._as_job, name, arguments)
+
+    def _as_job(self, name: str, arguments: "dict[str, JsonValue]") -> str:
         match name:
             case "job_tell":
                 return self._tell(_Notice.model_validate(arguments).text)
@@ -472,7 +478,7 @@ class JobTools:
             case "heinzel_propose" | "heinzel_change" | "access_ask":
                 return self._put_on_a_card(name, arguments)
             case _:
-                its = next((each for each in (self._own, self._artifacts) if each.knows(name)), None)
+                its = next((each for each in (self._own, self._artifacts, self._places) if each.knows(name)), None)
                 return its.dispatch(name, arguments) if its is not None else self._listed()
 
     def _put_on_a_card(self, name: str, arguments: "dict[str, JsonValue]") -> str:
@@ -632,7 +638,8 @@ class JobTools:
     def _heard_others(self) -> bool:
         """Whether words somebody else may have written are in this turn; an older hz in memory can't tell."""
         heard = self._rights is not None and bool(getattr(self._rights, "heard_a_stranger", lambda: True)())
-        return self._stranger or heard or self._read_data() or bool(self.unread.read())
+        words = self._read_data() and bool(getattr(self._rights, "has_read_words", lambda: True)())
+        return self._stranger or heard or words or bool(self.unread.read())
 
     def _word(self) -> Word:
         """What the person typed in this turn, if they did, and whose words are in it beside theirs."""
@@ -684,8 +691,8 @@ class JobTools:
 
     def _propose(self, new: _Propose) -> str:
         when = new.when()
-        if not when.times and when.every_minutes is None:
-            msg = "Say when it runs: every_minutes, or at"
+        if not when.times and when.every_minutes is None and rule_in(when) is None:
+            msg = "Say when it runs: every_minutes, at or rule"
             raise HeinzelError(msg)
         job = HeinzelJob(
             job_id=job_id_for(new.title),
@@ -760,9 +767,8 @@ class JobTools:
         last = next(iter(self._journal.runs(self._session, job.job.job_id)), None)
         due = next_time(job.job.when, datetime.now(UTC)) if not job.paused else None
         return {
-            "job": job.job.model_dump(mode="json"),
+            **as_listed(self._kernel, self._journal.crud, self._session, job, "" if self._hears_all else LEFT_OUT),
             "state": "paused" if job.paused else "on",
-            "when": runs_when(job.job.when),
             "next_run": due.astimezone().isoformat(timespec="minutes") if due is not None else None,
             "last_run": last.model_dump(mode="json", include={"outcome", "meant_for", "reason"}) if last else None,
         }

@@ -1,6 +1,7 @@
 """The daemon module: run modules' jobs in the background, supervised by launchd or systemd (ADR 0020)."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system.daemon._for_agents",
     "heinzel.modules.system.daemon._heal_note",
 ]
 
@@ -12,13 +13,19 @@ from typing import Annotated, Literal
 from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
-from heinzel import Check, HeinzelError, JobInactive, Kernel, Module
+from heinzel import Check, CurrentUser, HeinzelError, JobInactive, Kernel, Module
 from heinzel.kernel import (
     DaemonAttestation,
     DaemonInstallationLifecycle,
     DaemonOverview,
     HostServiceManager,
     parse_duration,
+)
+from heinzel.modules.system.daemon._for_agents import (
+    jobs_for_an_agent,
+    lines_for_an_agent,
+    status_for_an_agent,
+    woken_by_a_trigger,
 )
 from heinzel.modules.system.daemon._heal_note import open_background_settings, with_note
 from heinzel.modules.system.daemon._maintenance import SystemHostServiceManager
@@ -42,6 +49,7 @@ from heinzel.modules.system.daemon._overview import DaemonOverviewService
 from heinzel.modules.system.daemon._resident import exit_code as _run_exit_code
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.daemon._status_item import status_item
+from heinzel.services.ai._who_reads import an_agent_reads
 from heinzel.services.core._service_log import service_log
 from heinzel.services.install import _bytecode
 
@@ -161,7 +169,7 @@ def restart(service: DaemonService) -> Restarted:
 
 
 @module.operation
-def status(service: DaemonService) -> DaemonStatus:
+def status(service: DaemonService, current: CurrentUser, kernel: Kernel) -> DaemonStatus:
     """Check-ins need a resumed daemon with 5m ticks and a matching service version.
 
     For five-minute check-ins, the daemon must be installed and tick every five minutes or faster. If it is absent,
@@ -171,7 +179,8 @@ def status(service: DaemonService) -> DaemonStatus:
     records the installed version; a manual tick cannot establish that proof. Use the install command to correct a
     slower cadence.
     """
-    return with_note(service.status(polled=True), service.state_dir)  # the status item polls it every few seconds
+    now = with_note(service.status(polled=True), service.state_dir)  # the status item polls it every few seconds
+    return status_for_an_agent(now, woken_by_a_trigger(kernel)) if an_agent_reads(current) else now
 
 
 # Opens a window on the machine hz runs on, for the person who clicked: the CLI and the web app, not agents.
@@ -188,10 +197,13 @@ module.status(source="status", name="daemon", order=700)(status_item)
 @module.operation(render=render_logs)
 def logs(
     service: DaemonService,
+    current: CurrentUser,
+    kernel: Kernel,
     lines: Annotated[int, Field(description="How many of the latest lines to show.", ge=1, le=10_000)] = 50,
 ) -> list[LogLine]:
     """Show the latest lines of the daemon's log."""
-    return service.logs(lines)
+    said = service.logs(lines)
+    return lines_for_an_agent(said, woken_by_a_trigger(kernel)) if an_agent_reads(current) else said
 
 
 # Ticks spend money and act with your rights; REST is reachable from a browser, so the CLI (which launchd and systemd
@@ -275,9 +287,10 @@ def resume(service: DaemonService) -> Toggled:
 
 
 @module.operation(render=render_jobs)
-def jobs(service: DaemonService) -> list[JobInfo]:
+def jobs(service: DaemonService, current: CurrentUser, kernel: Kernel) -> list[JobInfo]:
     """List every job with its schedule, next slot and last run, or why it is quarantined."""
-    return service.jobs()
+    found = service.jobs()
+    return jobs_for_an_agent(found, woken_by_a_trigger(kernel)) if an_agent_reads(current) else found
 
 
 # Housekeeping is an ordinary job (ADR 0020, decision 10).

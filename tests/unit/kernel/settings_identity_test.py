@@ -50,6 +50,8 @@ USER_ONLY = {
     "update_check": ("false", False, "true"),
     "native_widgets": ("false", False, "true"),
     "point_at_it": ("false", False, "true"),
+    "wake_rules": ("false", False, "true"),
+    "home_and_work": ("false", False, "true"),
     "work_sessions": ("false", False, "true"),
 }
 

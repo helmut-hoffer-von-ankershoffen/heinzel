@@ -10,6 +10,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { appPlace, inAnApp, switchedOff } from "./device";
+import { NamedPlaces } from "./NamedPlaces";
 import { tellWhere, type Word } from "./where";
 
 function Toggle({
@@ -206,6 +207,7 @@ export function PlacesPane({ looking = false }: { looking?: boolean }) {
   return (
     <div ref={pane} className="scroll-mt-14 space-y-8">
       <You view={places.data} />
+      <NamedPlaces />
       <Workspace view={places.data} looking={looking} />
       <Names view={places.data} />
     </div>

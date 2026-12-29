@@ -99,6 +99,8 @@ from heinzel.modules.heinzel._results import (
     PruneReport,
     RunResult,
 )
+from heinzel.modules.heinzel._rule_operations import register_rule_operations
+from heinzel.modules.heinzel._rule_tasks import HeinzelTriggerTasks
 from heinzel.modules.heinzel._search_operations import register_search_operations
 from heinzel.modules.heinzel._sense_operations import register_sense_operations
 from heinzel.modules.heinzel._service import HeinzelService
@@ -116,6 +118,7 @@ from heinzel.modules.heinzel._turns_operations import register_turns_operations
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._run_changes import RunYes
 from heinzel.spec._skill_declarations import SkillFolders
+from heinzel.spec._trigger_tasks import TriggerTasks
 
 
 def render_check(report: CheckReport) -> RenderableType:
@@ -229,6 +232,7 @@ module.service(TeamPromises, ContractPromises)
 module.service(CalendarHeinzel, ChosenCalendarHeinzel)
 module.service(RunYes, JobYes)
 module.service(SkillFolders, SharedSkills)
+module.service(TriggerTasks, HeinzelTriggerTasks)
 register_session_operations(module)
 register_data_operations(module)
 register_job_operations(module)
@@ -237,6 +241,7 @@ register_calendar_operations(module)
 register_file_operations(module)
 register_together_operation(module)
 register_own_operations(module)
+register_rule_operations(module)
 register_coming_operations(module)
 register_alert_operations(module)
 register_artifact_operations(module)

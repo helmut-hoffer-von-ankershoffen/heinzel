@@ -10,15 +10,17 @@ From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older 
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_pages",
-    "heinzel.modules.heinzel._crew_undo",
     "heinzel.modules.heinzel._crew_named",
+    "heinzel.modules.heinzel._crew_undo",
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._make_tools",
     "heinzel.modules.heinzel._named_wish",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_shelf",
+    "heinzel.modules.heinzel._thing_models",
     "heinzel.modules.heinzel._workspace_known",
 ]
 
@@ -45,9 +47,12 @@ from heinzel.modules.heinzel._crew_undo import (
     _words,  # pyright: ignore[reportPrivateUsage] - one rule for an Undo in words
 )
 from heinzel.modules.heinzel._data_journal import note_stranger
+from heinzel.modules.heinzel._make_tools import its_owners
 from heinzel.modules.heinzel._named_wish import UNSURE, Meant, names_the_wish
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._note_tools import RunNoteTools, or_none
+from heinzel.modules.heinzel._run_files import NAME as OWN_FILE
+from heinzel.modules.heinzel._run_files import RunFiles
 from heinzel.modules.heinzel._said_changes import SAID, SAID_FOR_GOOD, one_press, without_repeating
 from heinzel.modules.heinzel._said_language import language_of
 from heinzel.modules.heinzel._skill_ask import ask_for_skill, open_skill_asks
@@ -55,6 +60,7 @@ from heinzel.modules.heinzel._skill_back import Did, SkillButtons, back, note
 from heinzel.modules.heinzel._skill_kit import OPEN, RETIRE, WRITE, SkillKit, Turn, Wanted, schemas, wants
 from heinzel.modules.heinzel._skill_learn import BY_ITSELF, Ideas
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
+from heinzel.modules.heinzel._thing_models import switched_on as files_on
 from heinzel.modules.heinzel._workspace_known import NOT_TOLD, all_told
 from heinzel.modules.heinzel._workspace_known import TOOL as WORKSPACES
 from heinzel.modules.heinzel._workspace_known import tool as workspace_tool
@@ -486,6 +492,27 @@ class RunSkillTools(RunNoteTools):
         kit = or_none(lambda: kit_of(kernel, turn))
         return kit if kit is not None and (self._skill or or_none(kit.entries)) else None
 
+    keeps_files = False
+    """Whether this run is of its own task on a trigger: a job has only what its card names."""
+
+    @cached_property
+    def _task_files(self) -> RunFiles | None:
+        """The text files it keeps for a task on a trigger; None where hz makes none for this Heinzel."""
+        if (kernel := self._kernel) is None or not self.keeps_files or not self._turn or not files_on():
+            return None
+        crud, turn = self._journal.crud, self._turn
+        if not or_none(lambda: its_owners(kernel, crud)):
+            return None
+        return RunFiles(
+            kernel,
+            crud,
+            self._session,
+            turn,
+            heard=self.repeats_a_stranger,
+            strangers=self._heard_a_stranger,
+            private=self.holds_something_private,
+        )
+
     def _opened(self, _skill: str) -> None:
         self.hears_a_stranger()
         rights = self._rights or self.run_rights
@@ -503,14 +530,16 @@ class RunSkillTools(RunNoteTools):
     @override
     def names(self) -> frozenset[str]:
         """The tools this run has."""
-        more = {str(each["name"]) for each in self._workspaces()}
+        files = {OWN_FILE} if self._task_files is not None else set[str]()
+        more = files | {str(each["name"]) for each in self._workspaces()}
         return super().names | more | (_IN_A_RUN if self._skills is not None else frozenset[str]())
 
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
         skills = schemas(run=True) if self._skills is not None else []
-        return [*super().schemas(), *skills, *self._workspaces()]
+        files = [self._task_files.schema()] if self._task_files is not None else []
+        return [*super().schemas(), *skills, *files, *self._workspaces()]
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
@@ -518,6 +547,8 @@ class RunSkillTools(RunNoteTools):
             return json.dumps(all_told(self._kernel), ensure_ascii=False)
         if self._skills is not None and name in _IN_A_RUN:
             return self._skills.do(name, arguments)
+        if self._task_files is not None and name == OWN_FILE:
+            return self._task_files.do(arguments)
         if self._skills is not None and name in _NAME_ONE:
             arguments = with_real_skills(self._skills, arguments)
         return super()._do(name, arguments)

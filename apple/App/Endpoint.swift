@@ -419,14 +419,24 @@ struct Endpoint: Equatable {
     /// the person's switch there counts here too. Whether hz wants to know it.
     func tellPlace(_ body: Data, secret: String, device: [String: String]) async throws -> Bool {
         struct Answer: Decodable { let know: Bool }
+        let (answer, status) = try await provenPlace("api/_web/place", body, secret: secret, device: device)
+        guard status == 200 else { throw ConnectionError.unverifiedWorkspace }
+        return try JSONDecoder().decode(Answer.self, from: answer).know
+    }
+
+    /// The same for the places the person named (`NamedPlaces`): hz's answer and its status.
+    func tellNamedPlaces(_ body: Data, secret: String, device: [String: String]) async throws -> (Data, Int) {
+        try await provenPlace("api/_web/place/named", body, secret: secret, device: device)
+    }
+
+    private func provenPlace(_ route: String, _ body: Data, secret: String, device: [String: String]) async throws -> (Data, Int) {
         guard isThisMac else { throw ConnectionError.unverifiedWorkspace }
         let proof = HMAC<SHA256>.authenticationCode(for: Data("heinzel-place-v1\n".utf8) + body, using: .init(data: Data(secret.utf8)))
         var headers = device
         headers["X-Heinzel-Proof"] = proof.map { String(format: "%02x", $0) }.joined()
-        let (answer, status) = try await readAuthenticatedAPI("api/_web/place", method: "POST", body: body, headers: headers)
+        let (answer, status) = try await readAuthenticatedAPI(route, method: "POST", body: body, headers: headers)
         if status == 401 { throw ConnectionError.authentication }
-        guard status == 200 else { throw ConnectionError.unverifiedWorkspace }
-        return try JSONDecoder().decode(Answer.self, from: answer).know
+        return (answer, status)
     }
 
     /// Asks this Mac's hz to replace the app and open it again behind what is in front; hz refuses while it is busy.

@@ -2,11 +2,15 @@
 import type { components } from "@/api/schema";
 
 type Schemas = components["schemas"];
+/** What hz leaves out when there is nothing to say: the trigger of a task that runs at times (ADR 0264). */
+type LeftOut = "rule" | "aside";
 /** A record as hz writes it, with every field. */
 export type Full<T> = T extends (infer Item)[]
   ? Full<Item>[]
   : T extends object
-    ? { [Key in keyof T]-?: Full<Exclude<T[Key], undefined>> }
+    ? { [Key in keyof T as Key extends LeftOut ? never : Key]-?: Full<Exclude<T[Key], undefined>> } & {
+        [Key in keyof T as Key extends LeftOut ? Key : never]?: Full<T[Key]>;
+      }
     : T;
 
 export type HeinzelJobs = Full<Schemas["HeinzelJobs"]>;

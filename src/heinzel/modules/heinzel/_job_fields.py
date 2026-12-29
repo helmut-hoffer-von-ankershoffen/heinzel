@@ -45,11 +45,15 @@ _LATER: Final = frozenset(
         "not_after",
         "setup",
         "servers",
+        "rule",
+        "aside",
     }
 )
 """Fields that came after a release: they are stored when they say something, and only then."""
 _ONLY_YES: Final = frozenset({"with_sound"})
 """Those of them that say nothing with a no."""
+TRIGGER: Final = ("rule", "aside")
+"""Those of its when that stand in a body of their own: a rule may name places and files."""
 BESIDE: Final = ("thinking", "skill", "with_sound")
 """Those that stand beside the words of a job in its record."""
 
@@ -89,12 +93,27 @@ def beside(job: "HeinzelJob") -> "dict[str, JsonValue]":
 def words_alone(job: "HeinzelJob") -> "JsonValue":
     """The words of a job without what stands `beside` them."""
     stored = cast("dict[str, Any]", as_stored(job, without={*BESIDE, "runs_on"}))
-    stored["when"].pop("but", None)
+    for later in ("but", *TRIGGER):
+        stored["when"].pop(later, None)
     return stored
 
 
-def as_read(job: type[BaseModel], stored: "JsonValue", record: "Mapping[str, JsonValue]") -> "JsonValue":
-    """The words of a job with the level, the model, the skill, the sound and the days that stand beside them.
+def on_a_trigger(job: "HeinzelJob") -> "dict[str, JsonValue] | None":
+    """The rule of a job and its other side, which stand in a private body of their own; None without any.
+
+    An hz of before there were any reads such a job without them: it then runs only when asked.
+    """
+    said = {name: each for name in TRIGGER if (each := getattr(job.when, name, None)) is not None}
+    return {name: as_stored(each) for name, each in said.items()} or None
+
+
+def as_read(
+    job: type[BaseModel],
+    stored: "JsonValue",
+    record: "Mapping[str, JsonValue]",
+    trigger: "Mapping[str, JsonValue] | None" = None,
+) -> "JsonValue":
+    """The words of a job with the level, the model, the skill, the sound, the days and the rule beside them.
 
     `job`: how this process knows one; one that began before an update has no such field, and there hz chooses.
     """
@@ -112,6 +131,8 @@ def as_read(job: type[BaseModel], stored: "JsonValue", record: "Mapping[str, Jso
     when, days = stored.get("when"), record.get("but")
     if isinstance(when, dict) and days and "but" in JobWhen.model_fields:
         said["when"] = {**when, "but": days}
+    if isinstance(when, dict) and trigger and "rule" in JobWhen.model_fields:
+        said["when"] = {**when, **cast("dict[str, JsonValue]", said.get("when", {})), **trigger}
     return {**stored, **said}
 
 

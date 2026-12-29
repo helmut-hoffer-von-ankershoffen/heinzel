@@ -240,8 +240,10 @@ def places_line(kernel: "Kernel | None", *, towns: bool = True, job: bool = Fals
         if not towns:
             return _clocks_only(yours, mine)
         both = places.both()
+        from heinzel.modules.heinzel._place_line import named_line  # noqa: PLC0415 - it needs this file itself
+
         # Sunrise times give away where somebody is: an agent that is no Heinzel hears none.
-        return line_of(both, yours, mine) + ("" if _for_outside() else _suns(both, yours, mine))
+        return line_of(both, yours, mine) + ("" if _for_outside() else named_line(kernel) + _suns(both, yours, mine))
     except Exception as exc:  # noqa: BLE001 - as above
         log_event(logger, "heinzel.places.unsaid", level=logging.WARNING, error=broke(exc))
         return ""

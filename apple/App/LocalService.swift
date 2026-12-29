@@ -352,6 +352,14 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         return try? await asking { try await $0.tellPlace(body, secret: bridgeToken, device: device) }
     }
 
+    /// Hands this Mac's hz on which side of the lines around the person's places the Mac is, with the same proof.
+    func tellNamedPlaces(_ body: Data, device: [String: String]) async -> NamedPlaces.Reply {
+        guard knowsPlace, let bridgeToken,
+              let (data, code) = try? await asking({ try await $0.tellNamedPlaces(body, secret: bridgeToken, device: device) })
+        else { return .unreachable }
+        return .answered(code, data)
+    }
+
     /// Asks the service with the session of the last attach. It is never started for this: only one that has just
     /// refused the session, and so runs, is attached to again for its new link.
     private func asking<T: Sendable>(_ question: (Endpoint) async throws -> T) async throws -> T {

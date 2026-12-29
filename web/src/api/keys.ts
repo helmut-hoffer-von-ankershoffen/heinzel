@@ -84,6 +84,11 @@ export const keys = {
       compared: (task: string) => ["heinzel", "takeover", "compared", task] as const,
     },
     ownSchedule: (session: string) => ["heinzel", "own-schedule", session] as const,
+    /** The triggers of its tasks as they stand now (ADR 0264). */
+    taskRules: {
+      all: (session: string) => ["heinzel", "task-rule", session] as const,
+      one: (session: string, task: string) => ["heinzel", "task-rule", session, task] as const,
+    },
     /** What is on the alert screen now, and what each Heinzel may bring up on it. */
     alerts: ["heinzel", "alerts"],
     alertRights: (session: string) => ["heinzel", "alert-rights", session] as const,
@@ -284,6 +289,8 @@ export const keys = {
     capability: { list: ["system", "capability", "list"] },
     /** `hz system place show`: where this device is, and where the workspace. */
     place: ["system", "place"],
+    /** `hz system place named`: the places the person named. */
+    namedPlaces: ["system", "named-places"],
     /** `hz system channel`: the channel's statement and what Dev takes today, for the channel it was asked for. */
     channel: (value: unknown) => ["system", "channel", value] as const,
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,

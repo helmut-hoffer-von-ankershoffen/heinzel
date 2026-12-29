@@ -4,7 +4,7 @@ from datetime import date
 from itertools import pairwise
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, JsonValue, StringConstraints, field_validator, model_validator
 
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_looked_models import LookedAt
@@ -18,12 +18,15 @@ from heinzel.modules.heinzel._outside_agent_models import HearsAsk
 from heinzel.modules.heinzel._own_ask_models import WakeAsk
 from heinzel.modules.heinzel._own_months import MonthDay
 from heinzel.modules.heinzel._profile_models import ProfileAsk
+from heinzel.modules.heinzel._rule_models import Aside, Rule
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.modules.heinzel._skill_models import SkillAsk, SkillWord
 from heinzel.spec._model import BaseModel
 
 MAX_TASK = 6000
 
+BESIDE_A_RULE = frozenset({"rule", "aside", "count", "until"})
+"""What may stand beside a rule: how often, and until when it counts. All else of a task's when are its times."""
 MINUTES_APART = 5
 """How often a job runs at most, by an interval or by clock times."""
 
@@ -65,7 +68,7 @@ class OneDay(_Fixed):
 
 
 class JobWhen(_Fixed):
-    """When a job runs, in the workspace's own time; nothing set means only when asked."""
+    """When a job runs: at times in the workspace's own time, or on a trigger; nothing set means only when asked."""
 
     times: list[ClockTime] = Field(default_factory=list[ClockTime], max_length=24, description="Clock times, HH:MM.")
     days: list[Weekday] = Field(
@@ -100,6 +103,36 @@ class JobWhen(_Fixed):
         description="The latest start of a run that was missed or had to wait: the first such time after its own, one "
         "exactly then counts. Later it is left out, and hz says so. Null: it is made up for whenever it can be.",
     )
+    rule: Rule | None = Field(
+        default=None,
+        description="Instead of all times: it runs when this becomes so (ADR 0264).",
+        exclude_if=lambda value: value is None,  # an older hz still reads every task that has none
+    )
+    aside: Aside | None = Field(
+        default=None,
+        description="Its other side, the times or the rule it had before; nothing runs by it.",
+        exclude_if=lambda value: value is None,  # as with `rule`
+    )
+
+    @property
+    def schedule(self) -> dict[str, JsonValue]:
+        """The fields that say times, as far as they say something."""
+        said = self.model_dump(mode="json", exclude={*BESIDE_A_RULE})
+        return {name: value for name, value in said.items() if value not in (None, [])}
+
+    @model_validator(mode="after")
+    def one_side(self) -> "JobWhen":
+        """A task runs on a schedule or on a trigger, never on both.
+
+        Raises:
+            ValueError: If a time stands beside a rule.
+        """
+        if self.rule is not None and (times := sorted(self.schedule)):
+            msg = (
+                f"A task runs on a schedule or on a trigger, not on both: {', '.join(times)} can't stand beside a rule"
+            )
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def one_way(self) -> "JobWhen":

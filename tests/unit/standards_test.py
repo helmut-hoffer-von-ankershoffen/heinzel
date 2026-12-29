@@ -117,6 +117,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/dream_bench.py": "lets a real AI dream made-up days of a Heinzel; plugins have no Heinzels and no nights",
     "scripts/skill_bench.py": "counts when a real AI makes a skill of made-up talks; plugins have no Heinzels",
     "scripts/talk_bench.py": "measures what talking costs Heinzels in Core; plugins have none",
+    "scripts/judge_bench.py": "measures Core's question to a small model for the rules of tasks; plugins have none",
     "scripts/album_beats.py": "measures the beat grid of Core's soundscape album; plugins have no album",
     "scripts/acme_setup_e2e.py": "proves the core plugin catalog installs a company plugin with its required plugins",
     "scripts/check_apple_ci.py": "checks Core Apple fixture results; plugins have no Apple CI job",

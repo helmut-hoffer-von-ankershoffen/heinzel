@@ -21,6 +21,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._outside_runs",
     "heinzel.modules.heinzel._outside_turn",
     "heinzel.modules.heinzel._own_reach",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_progress",
 ]
@@ -50,6 +51,7 @@ from heinzel.modules.heinzel._outside_room import on_no_card, stop
 from heinzel.modules.heinzel._outside_runs import OutsideTasks, open_cards, pressed, pressed_words, role_outside
 from heinzel.modules.heinzel._outside_turn import NOT_SUGGESTED, SUGGESTED, question_of, step_words
 from heinzel.modules.heinzel._own_reach import service_runs
+from heinzel.modules.heinzel._rule_sides import LEFT_OUT, for_others, title_for_others
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_progress import turn_steps
 from heinzel.services.session._outside_tasks import (
@@ -158,7 +160,10 @@ class OutsideDesk:
             on="here",
             role=role_outside(journal, one),
             can=["looks things up in the web", *reads, *places],
-            jobs=[Job(title=each.job.title, when=when_in_words(each.job.when)) for each in others.told(one)],
+            jobs=[
+                Job(title=title_for_others(each.job), when=for_others(each.job.when, when_in_words))
+                for each in others.told(one)
+            ],
             busy=self._tasks.is_busy(one.session),
             waiting=sum(each.heinzel == one.session and _is_open(each) for each in known.values()),
         )
@@ -441,7 +446,7 @@ def _words(text: str) -> set[str]:
 
 def _fits(one: There, words: str) -> int:
     """How many of the words stand in its name, in what it is there for, in what it can do or in its jobs."""
-    text = " ".join([one.heinzel, one.role, *one.can, *(job.title for job in one.jobs)])
+    text = " ".join([one.heinzel, one.role, *one.can, *(job.title for job in one.jobs if job.title != LEFT_OUT)])
     name = 3 * bool(one.heinzel and re.search(rf"\b{re.escape(_plain(one.heinzel))}\b", _plain(words)))
     return name + len(_words(text) & _words(words))
 

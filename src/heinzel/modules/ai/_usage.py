@@ -14,9 +14,9 @@ import json
 import logging
 import os
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import ClassVar, Literal
+from typing import ClassVar, Final, Literal
 
 from pydantic import Field, ValidationError
 
@@ -33,6 +33,7 @@ KEEP = timedelta(days=60)
 LIMIT = 4 * 1024 * 1024
 Period = Literal["today", "week", "month"]
 Dimension = Literal["access", "model", "heinzel", "cause", "job"]
+_ON_A_TRIGGER: Final = "A task on a trigger"
 DIMENSIONS: tuple[Dimension, ...] = ("access", "model", "heinzel", "cause", "job")
 
 
@@ -227,8 +228,27 @@ def _key(entry: UsageEntry, dimension: Dimension) -> str:
     return entry.session if dimension == "heinzel" else f"{entry.session}/{key}"
 
 
+def for_an_agent(entries: Iterable[UsageEntry]) -> list[UsageEntry]:
+    """The entries without those of tasks on a trigger, which have a job and no title (ADR 0264).
+
+    When and how often such a one ran says when something turned, such as that somebody came home.
+    """
+    return [entry for entry in entries if not entry.job or entry.job_title]
+
+
 def _name(entry: UsageEntry, dimension: Dimension) -> str:
+    if dimension == "job" and entry.job and not entry.job_title:
+        return _ON_A_TRIGGER
     return (entry.job_title if dimension == "job" else getattr(entry, dimension)) or _key(entry, dimension)
+
+
+def with_titles(said: UsageReport, titles: Mapping[str, str]) -> UsageReport:
+    """The report for the person, with what their tasks on a trigger are called now; the file doesn't hold that."""
+    jobs = [
+        row.model_copy(update={"name": titles[row.key]}) if row.name == _ON_A_TRIGGER and row.key in titles else row
+        for row in said.breakdowns["job"]
+    ]
+    return said.model_copy(update={"breakdowns": {**said.breakdowns, "job": jobs}})
 
 
 def _runs(entries: Iterable[UsageEntry]) -> int:
@@ -291,13 +311,23 @@ def first_of_month(now: datetime) -> datetime:
     return midnight(now.astimezone().replace(day=1))
 
 
-def report(
-    ledger: UsageLedger, settings: AiSettings, period: Period, by: Dimension, now: datetime | None = None
+def report(  # noqa: PLR0913 - what is asked, and who asks when
+    ledger: UsageLedger,
+    settings: AiSettings,
+    period: Period,
+    by: Dimension,
+    now: datetime | None = None,
+    *,
+    whole: bool = True,
 ) -> UsageReport:
-    """The totals of each period, the chosen one's breakdowns, and today's level against the daily budget."""
+    """The totals of each period, the chosen one's breakdowns, and today's level against the daily budget.
+
+    `whole`: with the tasks on a trigger, for the person.
+    """
     now = now or datetime.now(UTC)
     starts = {"today": midnight(now), "week": now - timedelta(days=7), "month": first_of_month(now)}
     entries = ledger.entries(since=min(starts.values()))
+    entries = entries if whole else for_an_agent(entries)
     today, week, month = (total(entries, start) for start in starts.values())
     chosen = [e for e in entries if e.at >= starts[period]]
     ratio = (today.cost_usd - today.covered_usd) / settings.daily_budget_usd
@@ -316,4 +346,4 @@ def report(
     )
 
 
-__all__ = ["AiSettings", "UsageLedger", "UsageReport", "UsageRow", "UsageTotal", "compact", "report"]
+__all__ = ["AiSettings", "UsageLedger", "UsageReport", "UsageRow", "UsageTotal", "compact", "report", "with_titles"]

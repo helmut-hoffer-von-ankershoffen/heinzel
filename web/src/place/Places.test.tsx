@@ -14,6 +14,7 @@ vi.mock("@/api/queries", () => ({
   usePlaces: () => view,
   useChangePlaces: () => ({ mutate: change, mutateAsync: change, isPending: false, error: null }),
 }));
+vi.mock("./NamedPlaces", () => ({ NamedPlaces: () => null })); // it has its own tests
 vi.mock("./where", () => ({ tellWhere: tell }));
 
 const lisbon = {

@@ -354,6 +354,10 @@ def _its_owners(kernel: "Kernel", crud: "SessionCrud") -> bool:
         return False
 
 
+its_owners = _its_owners
+"""The same, for the files of a run (`_run_files`)."""
+
+
 def _kind(source: Source) -> Opens:
     """What kind of picture it is.
 

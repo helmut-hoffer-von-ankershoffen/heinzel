@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_reader",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_tools",
+    "heinzel.modules.heinzel._place_undo",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._skill_back",
     "heinzel.modules.heinzel._skill_shelf",
@@ -31,6 +32,7 @@ from heinzel.modules.heinzel._job_operations import HEADS, Identity, owner_only
 from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._note_tools import or_none
+from heinzel.modules.heinzel._place_undo import remember
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._skill_back import SkillButtons
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
@@ -109,6 +111,7 @@ def register_change_operations(module: Module) -> None:
     ) -> HeinzelChanges:
         """Take one change back; the old words, times or look count again at once."""
         owner_only(current)
+        remember(kernel)
         now = Changes(service, session_id).undo(change_id, also or [], newest=newest)
         brought_back(kernel, service, session_id, pressed=True)
         _jobs_changed.tell(kernel.settings.state_dir)
@@ -125,6 +128,7 @@ def register_change_operations(module: Module) -> None:
     ) -> HeinzelChanges:
         """Press the Undo button under an answer; refused when it says something else by now."""
         origin = owner_only(current)
+        remember(kernel)
         if not _skill_buttons(kernel, service, session_id).press(NoteBy(), turn_id, digest):
             UndoButtons(service, session_id).press(kernel, origin, turn_id, digest)
         _jobs_changed.tell(kernel.settings.state_dir)

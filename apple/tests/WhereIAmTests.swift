@@ -4,6 +4,8 @@ import Foundation
 
 @MainActor final class MadeUpPlace: PlaceSource {
     var permission: PlacePermission = .notAsked
+    var may: PlaceMay = .always
+    var always = 0
     var onPermission: () -> Void = {}
     var onMove: (PlaceFix) -> Void = { _ in }
     var next: PlaceFix?
@@ -15,6 +17,7 @@ import Foundation
         permission = says
         onPermission()
     }
+    func askAlways() { always += 1 }
     func fix() async throws -> PlaceFix {
         fixes += 1
         guard let next else { throw URLError(.notConnectedToInternet) }

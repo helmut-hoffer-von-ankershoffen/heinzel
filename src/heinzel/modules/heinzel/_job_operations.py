@@ -31,6 +31,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._own_reach",
     "heinzel.modules.heinzel._profile_ask",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_tools",
@@ -85,6 +86,7 @@ from heinzel.modules.heinzel._outside_ask import answer_outside, open_outside_as
 from heinzel.modules.heinzel._own_ask import answer_own, open_own_asks
 from heinzel.modules.heinzel._own_reach import service_runs
 from heinzel.modules.heinzel._profile_ask import answer_profile, open_profile_asks
+from heinzel.modules.heinzel._rule_sides import with_rule_beside, without_rules
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._skill_ask import answer_skill, open_skill_asks
@@ -264,11 +266,19 @@ def register_job_operations(module: Module) -> None:
     _register_runs(module)
 
 
+def _on_top_of(before: JobWhen, when: JobWhen) -> JobWhen:
+    """What the form names, with what it knows nothing of: the trigger, and the days that are different."""
+    if before.rule is not None and not when.schedule:
+        return before  # it runs on a trigger, and this form names no times instead
+    return with_rule_beside(before, when.model_copy(update={"but": before.but}))
+
+
 def _register_jobs(module: Module) -> None:
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render("render_jobs"))
-    def jobs(service: SessionCrud, kernel: Kernel, session_id: Identity) -> HeinzelJobs:
+    def jobs(service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity) -> HeinzelJobs:
         """Show a Heinzel's jobs with their times, what it may use, and what it asks you now."""
-        return jobs_view(service, kernel, session_id)
+        shown = jobs_view(service, kernel, session_id)
+        return shown if is_the_owner(current) else without_rules(shown)
 
     @module.operation(
         private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=_render("render_jobs")
@@ -375,7 +385,7 @@ def _register_jobs(module: Module) -> None:
                     "not_after": (not_after or None) if not_after is not None else before.not_after if timed else None,
                 }
             )
-            when = when.model_copy(update={"but": before.but})  # this form knows nothing of these days, so they stay
+            when = _on_top_of(before, when)
             chat = kernel.resolve(UserChatService)
             runs_on = chosen_for(chat, service, session_id, model, effort, there, thinking)
             job = HeinzelJob(

@@ -3208,6 +3208,40 @@
         "title": "Artifacts",
         "type": "object"
       },
+      "Aside": {
+        "additionalProperties": false,
+        "description": "The side of a task that is not chosen now, kept for whoever switches back. Nothing runs by it.",
+        "properties": {
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___rule_models__Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its rule, while it runs on a schedule."
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its times, while it runs on a trigger.",
+            "title": "Schedule"
+          }
+        },
+        "title": "Aside",
+        "type": "object"
+      },
       "AssetTypeDoc": {
         "description": "An asset type of a playbook (ADR 0037).",
         "properties": {
@@ -5824,7 +5858,9 @@
               "size",
               "order",
               "every",
-              "native"
+              "native",
+              "reach",
+              "where"
             ],
             "title": "What",
             "type": "string"
@@ -22153,8 +22189,19 @@
       },
       "JobWhen": {
         "additionalProperties": false,
-        "description": "When a job runs, in the workspace's own time; nothing set means only when asked.",
+        "description": "When a job runs: at times in the workspace's own time, or on a trigger; nothing set means only when asked.",
         "properties": {
+          "aside": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Aside"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its other side, the times or the rule it had before; nothing runs by it."
+          },
           "but": {
             "anyOf": [
               {
@@ -22258,6 +22305,17 @@
             ],
             "description": "Instead of weekdays, only on these days of each month: `1`, `last`, `last fri`, `first workday`. A month without a 31st has its last day for it.",
             "title": "Of Month"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___rule_models__Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instead of all times: it runs when this becomes so (ADR 0264)."
           },
           "times": {
             "description": "Clock times, HH:MM.",
@@ -25582,6 +25640,217 @@
         "title": "MovedTo",
         "type": "object"
       },
+      "NamedPlaceView": {
+        "description": "One place the person named.",
+        "properties": {
+          "away": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How far you are from it, in kilometres, if that is known.",
+            "title": "Away"
+          },
+          "held": {
+            "description": "The kinds of devices that keep its exact middle; hz itself never does.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Held",
+            "type": "array"
+          },
+          "id": {
+            "description": "Stays the same when the place is called something else.",
+            "title": "Id",
+            "type": "string"
+          },
+          "km": {
+            "description": "How near counts as being there, in kilometres.",
+            "title": "Km",
+            "type": "number"
+          },
+          "known": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When you set it to where it is, if hz noted that.",
+            "title": "Known"
+          },
+          "name": {
+            "description": "What you call it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "near": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether you are there; none when it is not known.",
+            "title": "Near"
+          },
+          "point": {
+            "description": "Which point it is, by an id of its own that says nothing of where; for Undo.",
+            "title": "Point",
+            "type": "string"
+          },
+          "rough": {
+            "description": "Whether it is only as exact as a town. Say it once more while you are there.",
+            "title": "Rough",
+            "type": "boolean"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when, where a device told that.",
+            "title": "Since"
+          },
+          "tasks": {
+            "description": "The tasks that need it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "where": {
+            "default": "",
+            "description": "The town it is in; empty when hz has no name for it.",
+            "title": "Where",
+            "type": "string"
+          },
+          "why": {
+            "default": "",
+            "description": "Why it is not known, in words.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "km",
+          "rough",
+          "point"
+        ],
+        "title": "NamedPlaceView",
+        "type": "object"
+      },
+      "NamedPlacesView": {
+        "description": "The places you named, and what tells when you come and go.",
+        "properties": {
+          "missing": {
+            "default": "",
+            "description": "What is missing, and what to press; empty when all is well.",
+            "title": "Missing",
+            "type": "string"
+          },
+          "on": {
+            "description": "Whether “Places you name” is switched on.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "places": {
+            "description": "Your places, in the order you named them.",
+            "items": {
+              "$ref": "#/components/schemas/NamedPlaceView"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "tells": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedTeller"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The device that tells now; none when none does."
+          },
+          "watched": {
+            "default": 0,
+            "description": "How many of them the device watches.",
+            "title": "Watched",
+            "type": "integer"
+          },
+          "wished": {
+            "default": 0,
+            "description": "How many circles your tasks need.",
+            "title": "Wished",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "on",
+          "places"
+        ],
+        "title": "NamedPlacesView",
+        "type": "object"
+      },
+      "NamedTeller": {
+        "description": "The device that tells now where you are.",
+        "properties": {
+          "heard": {
+            "description": "When it told something last.",
+            "format": "date-time",
+            "title": "Heard",
+            "type": "string"
+          },
+          "name": {
+            "description": "What kind of device it is.",
+            "title": "Name",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when it is the one that tells.",
+            "title": "Since"
+          },
+          "this": {
+            "description": "Whether it is the one you are on.",
+            "title": "This",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "this",
+          "heard"
+        ],
+        "title": "NamedTeller",
+        "type": "object"
+      },
       "Native": {
         "additionalProperties": false,
         "description": "The look of one card on the devices. Without a design hz makes all faces itself.",
@@ -27427,6 +27696,12 @@
             "description": "What its person ordered it for, such as a job; it comes at its time then.",
             "title": "Order"
           },
+          "person_only": {
+            "default": false,
+            "description": "Whether only its person reads it: that it came at all says something no agent may know.",
+            "title": "Person Only",
+            "type": "boolean"
+          },
           "popup": {
             "description": "Whether it is shown as a desktop notification at all; false: in the list only.",
             "title": "Popup",
@@ -28952,6 +29227,12 @@
             "title": "By Person",
             "type": "boolean"
           },
+          "can_switch": {
+            "default": false,
+            "description": "Whether its other side is known, so that one press switches it (`task-runs-on`).",
+            "title": "Can Switch",
+            "type": "boolean"
+          },
           "done": {
             "default": 0,
             "description": "How many times it came since its times were set.",
@@ -28987,6 +29268,17 @@
             "description": "The words the Heinzel wakes with; empty for what hz itself set.",
             "title": "Prompt",
             "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___rule_models__Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its trigger, when it runs on one; null: on a schedule."
           },
           "standing": {
             "default": false,
@@ -29154,7 +29446,7 @@
           "rules": {
             "description": "When its person hears of it.",
             "items": {
-              "$ref": "#/components/schemas/Rule"
+              "$ref": "#/components/schemas/heinzel__modules__heinzel___artifact_models__Rule"
             },
             "maxItems": 8,
             "title": "Rules",
@@ -34911,119 +35203,191 @@
         "title": "RowAction",
         "type": "object"
       },
-      "Rule": {
-        "additionalProperties": false,
-        "description": "What the person wants to hear of a value; hz looks at each new one (ADR 0238).",
+      "RuleChange": {
+        "description": "One time the outcome of the rule turned.",
         "properties": {
-          "above": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Tell when it is above this.",
-            "title": "Above"
+          "at": {
+            "description": "When it turned.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
           },
-          "asks": {
-            "default": false,
-            "description": "Whether it waits for the person's press and does nothing yet.",
-            "title": "Asks",
+          "became": {
+            "description": "Whether it became true.",
+            "title": "Became",
             "type": "boolean"
           },
-          "below": {
+          "because": {
+            "description": "What each part said then.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Because",
+            "type": "array"
+          },
+          "late": {
+            "default": false,
+            "description": "Whether it was then at the latest.",
+            "title": "Late",
+            "type": "boolean"
+          },
+          "why": {
+            "default": "",
+            "description": "Why none did, or not yet.",
+            "title": "Why",
+            "type": "string"
+          },
+          "woken": {
+            "description": "Whether a run came of it.",
+            "title": "Woken",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "became",
+          "because",
+          "woken"
+        ],
+        "title": "RuleChange",
+        "type": "object"
+      },
+      "RuleLine": {
+        "description": "One line of the expression: a comparison, or a bracket.",
+        "properties": {
+          "depth": {
+            "description": "How far it is indented.",
+            "title": "Depth",
+            "type": "integer"
+          },
+          "part": {
             "anyOf": [
               {
-                "type": "number"
+                "$ref": "#/components/schemas/RulePart"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Tell when it is below this.",
-            "title": "Below"
+            "description": "How it stands; null for a bracket."
           },
-          "column": {
-            "default": "",
-            "description": "Which number of its rows; empty: the first one.",
-            "maxLength": 60,
-            "title": "Column",
+          "text": {
+            "description": "The line, such as `AND degrees at home less 0, back 2`.",
+            "title": "Text",
             "type": "string"
-          },
-          "do": {
-            "default": "notice",
-            "description": "A notice, or the alert screen.",
-            "enum": [
-              "notice",
-              "alert"
-            ],
-            "title": "Do",
-            "type": "string"
-          },
-          "equals": {
+          }
+        },
+        "required": [
+          "depth",
+          "text"
+        ],
+        "title": "RuleLine",
+        "type": "object"
+      },
+      "RulePart": {
+        "description": "One comparison of the rule and how it stands.",
+        "properties": {
+          "holds": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "boolean"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Tell when it is exactly this.",
-            "title": "Equals"
+            "description": "Whether it is so now; null when it is not known.",
+            "title": "Holds"
           },
-          "language": {
-            "default": "",
-            "description": "In which language they asked; empty: English.",
-            "maxLength": 20,
-            "title": "Language",
-            "type": "string"
+          "known": {
+            "description": "Whether hz knows its value now.",
+            "title": "Known",
+            "type": "boolean"
           },
-          "many": {
-            "default": "",
-            "description": "What stands after other numbers: “PRs merged”.",
-            "maxLength": 40,
-            "title": "Many",
-            "type": "string"
-          },
-          "one": {
-            "default": "",
-            "description": "What stands after 1: “PR merged”; or its name, if no count.",
-            "maxLength": 40,
-            "title": "One",
-            "type": "string"
-          },
-          "per": {
+          "looked_at": {
             "anyOf": [
               {
-                "enum": [
-                  "hour",
-                  "day",
-                  "week",
-                  "month"
-                ],
+                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Over which time its number counts; empty: hz can't tell, or an older hz made it.",
-            "title": "Per"
+            "description": "When hz last looked.",
+            "title": "Looked At"
+          },
+          "next_look": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it looks next; null: with every look.",
+            "title": "Next Look"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when; null: since the first look.",
+            "title": "Since"
           },
           "value": {
-            "description": "What the page calls it.",
-            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+            "default": "",
+            "description": "Its value when hz last looked, in words; empty when it is not known.",
             "title": "Value",
+            "type": "string"
+          },
+          "why": {
+            "default": "",
+            "description": "Why it is not known.",
+            "title": "Why",
             "type": "string"
           }
         },
         "required": [
-          "value"
+          "known"
         ],
-        "title": "Rule",
+        "title": "RulePart",
+        "type": "object"
+      },
+      "RuleWords": {
+        "additionalProperties": false,
+        "description": "The rule as one plain sentence, written by hz when the rule was set.",
+        "properties": {
+          "de": {
+            "description": "In German.",
+            "title": "De",
+            "type": "string"
+          },
+          "en": {
+            "description": "In English.",
+            "title": "En",
+            "type": "string"
+          },
+          "expression": {
+            "default": "",
+            "description": "The expression, one part a line, as `task-rule` shows it.",
+            "title": "Expression",
+            "type": "string"
+          }
+        },
+        "required": [
+          "en",
+          "de"
+        ],
+        "title": "RuleWords",
         "type": "object"
       },
       "RunCommand": {
@@ -35310,6 +35674,43 @@
           "at"
         ],
         "title": "RunResult",
+        "type": "object"
+      },
+      "RunsOn": {
+        "description": "Which side of a task counts after a change.",
+        "properties": {
+          "runs_on": {
+            "description": "What it runs on now.",
+            "enum": [
+              "schedule",
+              "trigger"
+            ],
+            "title": "Runs On",
+            "type": "string"
+          },
+          "says": {
+            "default": "",
+            "description": "With a new rule: what each part says now, and what is odd about it.",
+            "title": "Says",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "The task.",
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "task_id",
+          "runs_on"
+        ],
+        "title": "RunsOn",
         "type": "object"
       },
       "SamplerState": {
@@ -41768,6 +42169,126 @@
         "title": "TaskInfo",
         "type": "object"
       },
+      "TaskRule": {
+        "description": "The trigger of a task, with its values now and its last changes.",
+        "properties": {
+          "active": {
+            "description": "Whether hz looks at it now: not when the task is paused or over.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "changes": {
+            "description": "The last changes, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/RuleChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "lines": {
+            "description": "The expression, one part a line.",
+            "items": {
+              "$ref": "#/components/schemas/RuleLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "looked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When hz last looked at the rules here.",
+            "title": "Looked At"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the whole is true; null: not known yet.",
+            "title": "Outcome"
+          },
+          "runs_on": {
+            "description": "Which side counts; the rule waits on a schedule.",
+            "enum": [
+              "trigger",
+              "schedule"
+            ],
+            "title": "Runs On",
+            "type": "string"
+          },
+          "sentence": {
+            "$ref": "#/components/schemas/RuleWords",
+            "description": "The rule as one plain sentence."
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when; null: since hz first looked.",
+            "title": "Since"
+          },
+          "switched_off": {
+            "default": false,
+            "description": "Whether triggers are off in Settings: then no such task runs.",
+            "title": "Switched Off",
+            "type": "boolean"
+          },
+          "task_id": {
+            "description": "The job, or the entry of its own schedule.",
+            "title": "Task Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "All of it as text, to be copied.",
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "description": "What the task is called.",
+            "title": "Title",
+            "type": "string"
+          },
+          "wake": {
+            "$ref": "#/components/schemas/Wake",
+            "description": "Whether it runs when this becomes true, stops being true, or both."
+          }
+        },
+        "required": [
+          "session_id",
+          "task_id",
+          "title",
+          "runs_on",
+          "active",
+          "sentence",
+          "wake",
+          "lines",
+          "text"
+        ],
+        "title": "TaskRule",
+        "type": "object"
+      },
       "TeamGraphDocument": {
         "additionalProperties": false,
         "description": "A JSON Graph Format v2 document holding one graph: `{\"graph\": {...}}`.",
@@ -46120,6 +46641,14 @@
         ],
         "type": "string"
       },
+      "Wake": {
+        "enum": [
+          "true",
+          "false",
+          "both"
+        ],
+        "type": "string"
+      },
       "WakeAsk": {
         "description": "An entry of its own schedule as it would be after a yes.\n\nIt asks for that once it has heard words somebody else may have written; else its schedule counts at once.",
         "properties": {
@@ -46137,6 +46666,17 @@
             "description": "The words it wakes with, in full.",
             "title": "Prompt",
             "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___rule_models__Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its trigger, when it runs on one; null: on a schedule."
           },
           "tell": {
             "description": "When it sends a notification.",
@@ -46300,6 +46840,17 @@
             "title": "Prompt",
             "type": "string"
           },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/heinzel__modules__heinzel___rule_models__Rule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its trigger, when it runs on one; null: on a schedule."
+          },
           "tell": {
             "description": "When it sends a notification.",
             "enum": [
@@ -46323,8 +46874,18 @@
         "description": "One thing a Heinzel does when something is so, at a time nobody knows before.",
         "properties": {
           "id": {
-            "description": "The entry of its own schedule.",
+            "description": "The job, or the entry of its own schedule.",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "own",
+            "description": "A job, or an entry of its own schedule.",
+            "enum": [
+              "job",
+              "own"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "name": {
@@ -48218,6 +48779,121 @@
         "title": "Waiting",
         "type": "object"
       },
+      "heinzel__modules__heinzel___artifact_models__Rule": {
+        "additionalProperties": false,
+        "description": "What the person wants to hear of a value; hz looks at each new one (ADR 0238).",
+        "properties": {
+          "above": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tell when it is above this.",
+            "title": "Above"
+          },
+          "asks": {
+            "default": false,
+            "description": "Whether it waits for the person's press and does nothing yet.",
+            "title": "Asks",
+            "type": "boolean"
+          },
+          "below": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tell when it is below this.",
+            "title": "Below"
+          },
+          "column": {
+            "default": "",
+            "description": "Which number of its rows; empty: the first one.",
+            "maxLength": 60,
+            "title": "Column",
+            "type": "string"
+          },
+          "do": {
+            "default": "notice",
+            "description": "A notice, or the alert screen.",
+            "enum": [
+              "notice",
+              "alert"
+            ],
+            "title": "Do",
+            "type": "string"
+          },
+          "equals": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tell when it is exactly this.",
+            "title": "Equals"
+          },
+          "language": {
+            "default": "",
+            "description": "In which language they asked; empty: English.",
+            "maxLength": 20,
+            "title": "Language",
+            "type": "string"
+          },
+          "many": {
+            "default": "",
+            "description": "What stands after other numbers: “PRs merged”.",
+            "maxLength": 40,
+            "title": "Many",
+            "type": "string"
+          },
+          "one": {
+            "default": "",
+            "description": "What stands after 1: “PR merged”; or its name, if no count.",
+            "maxLength": 40,
+            "title": "One",
+            "type": "string"
+          },
+          "per": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hour",
+                  "day",
+                  "week",
+                  "month"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Over which time its number counts; empty: hz can't tell, or an older hz made it.",
+            "title": "Per"
+          },
+          "value": {
+            "description": "What the page calls it.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "Rule",
+        "type": "object"
+      },
       "heinzel__modules__heinzel___artifact_models__Waiting": {
         "additionalProperties": false,
         "description": "How many cards and questions of all Heinzels wait for the person's press.",
@@ -48676,6 +49352,41 @@
           }
         },
         "title": "Access",
+        "type": "object"
+      },
+      "heinzel__modules__heinzel___rule_models__Rule": {
+        "additionalProperties": false,
+        "description": "When something is so, a task runs: comparisons joined by all, any and not.",
+        "properties": {
+          "said": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleWords"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same as a sentence, as hz wrote it when the rule was set."
+          },
+          "wake": {
+            "$ref": "#/components/schemas/Wake",
+            "default": "true",
+            "description": "Run when it becomes true, when it stops being true, or at both, once each time."
+          },
+          "when": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "What must be so, like {\"any\": [{\"of\": \"degrees\", \"at\": \"home\", \"less\": 0, \"back\": 2}, …]}.",
+            "title": "When",
+            "type": "object"
+          }
+        },
+        "required": [
+          "when"
+        ],
+        "title": "Rule",
         "type": "object"
       },
       "heinzel__modules__org___coming__Coming": {
@@ -52302,6 +53013,29 @@
         "title": "heinzel_run_job_now_Input",
         "type": "object"
       },
+      "heinzel_run_own_entry_now_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "description": "The task: a job as `jobs` names it, or an entry of `own-schedule`.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "entry_id"
+        ],
+        "title": "heinzel_run_own_entry_now_Input",
+        "type": "object"
+      },
       "heinzel_save_job_Input": {
         "additionalProperties": false,
         "properties": {
@@ -53808,6 +54542,46 @@
         "title": "heinzel_take_over_Input",
         "type": "object"
       },
+      "heinzel_task_runs_on_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "rule": {
+            "default": "",
+            "description": "With trigger: a new rule as JSON; empty: the one it had.",
+            "maxLength": 5000,
+            "title": "Rule",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "side": {
+            "description": "What it runs on from now on.",
+            "enum": [
+              "schedule",
+              "trigger"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "The task: a job as `jobs` names it, or an entry of `own-schedule`.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "task_id",
+          "side"
+        ],
+        "title": "heinzel_task_runs_on_Input",
+        "type": "object"
+      },
       "heinzel_todo_change_Input": {
         "additionalProperties": false,
         "properties": {
@@ -54972,6 +55746,48 @@
         "title": "system_notify_push_register_Input",
         "type": "object"
       },
+      "system_place_change_named_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "km": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How near counts as being there, 0.2 to 100 kilometres.",
+            "title": "Km"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What you call it from now on.",
+            "title": "Name"
+          },
+          "place": {
+            "description": "The place, by its name or its id.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place"
+        ],
+        "title": "system_place_change_named_Input",
+        "type": "object"
+      },
       "system_place_forget_Input": {
         "additionalProperties": false,
         "properties": {
@@ -54991,10 +55807,72 @@
         "title": "system_place_forget_Input",
         "type": "object"
       },
+      "system_place_forget_named_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "place": {
+            "description": "The place, by its name or its id.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Place",
+            "type": "string"
+          },
+          "sure": {
+            "default": false,
+            "description": "Also when tasks need it; that part is then not known.",
+            "title": "Sure",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "place"
+        ],
+        "title": "system_place_forget_named_Input",
+        "type": "object"
+      },
       "system_place_look_up_Input": {
         "additionalProperties": false,
         "properties": {},
         "title": "system_place_look_up_Input",
+        "type": "object"
+      },
+      "system_place_restore_named_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "km": {
+            "description": "How near counted as being there, in kilometres.",
+            "title": "Km",
+            "type": "number"
+          },
+          "name": {
+            "description": "What it was called.",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "description": "The id it had in the list.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Place",
+            "type": "string"
+          },
+          "point": {
+            "description": "Which point it was, by its id in the list.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Point",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place",
+          "name",
+          "km",
+          "point"
+        ],
+        "title": "system_place_restore_named_Input",
         "type": "object"
       },
       "system_place_switch_Input": {
@@ -65860,6 +66738,48 @@
         ]
       }
     },
+    "/heinzel/run-own-entry-now": {
+      "post": {
+        "description": "Run one entry of a Heinzel's own schedule now, whatever its times or its trigger say.",
+        "operationId": "heinzel_run_own_entry_now",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_run_own_entry_now_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run one entry of a Heinzel's own schedule now, whatever its times or its trigger say.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
     "/heinzel/save-job": {
       "post": {
         "description": "Give a Heinzel a job, or write one anew; all but fixed words from a terminal counts at once.\n\nRaises:\n    HeinzelError: If it isn't you, or the times don't fit together.",
@@ -68086,6 +69006,100 @@
           }
         },
         "summary": "Make a Heinzel that does this scheduled task too, by a press in the app; the old one stays as it is.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/task-rule": {
+      "get": {
+        "description": "Show the trigger of a task: its rule, what each part says now, and why it did or didn't run.",
+        "operationId": "heinzel_task_rule",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show the trigger of a task: its rule, what each part says now, and why it did or didn't run.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/task-runs-on": {
+      "post": {
+        "description": "Let a task run on its schedule or on its trigger; the other side is kept for when you switch back.\n\nRaises:\n    HeinzelError: If it never had that side, or the rule can't be watched.",
+        "operationId": "heinzel_task_runs_on",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_task_runs_on_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsOn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let a task run on its schedule or on its trigger; the other side is kept for when you switch back.",
         "tags": [
           "heinzel"
         ]
@@ -73415,6 +74429,48 @@
         ]
       }
     },
+    "/system/place/change-named": {
+      "post": {
+        "description": "Call a place you named something else, or change how near counts as being there.",
+        "operationId": "system_place_change_named",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_change_named_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedPlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call a place you named something else, or change how near counts as being there.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/place/forget": {
       "post": {
         "description": "Forget the place of a device, or of the workspace, at once.",
@@ -73457,6 +74513,48 @@
         ]
       }
     },
+    "/system/place/forget-named": {
+      "post": {
+        "description": "Forget a place you named.",
+        "operationId": "system_place_forget_named",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_forget_named_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedPlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget a place you named.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/system/place/look-up": {
       "post": {
         "description": "Find the town set by hand, online when hz's own list doesn't have it; takes 5 seconds at most.",
@@ -73494,6 +74592,70 @@
           }
         },
         "summary": "Find the town set by hand, online when hz's own list doesn't have it; takes 5 seconds at most.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/named": {
+      "get": {
+        "description": "List the places you named, whether you are there, and which device tells it.",
+        "operationId": "system_place_named",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedPlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the places you named, whether you are there, and which device tells it.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/restore-named": {
+      "post": {
+        "description": "Undo: bring a place back that you forgot, within a day.",
+        "operationId": "system_place_restore_named",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_restore_named_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedPlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo: bring a place back that you forgot, within a day.",
         "tags": [
           "system"
         ]

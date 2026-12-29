@@ -20,7 +20,7 @@ from typing import Annotated
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Check, JobInactive, ManualInstall, Module, NothingDue, Notifications
+from heinzel import Check, CurrentUser, JobInactive, ManualInstall, Module, NothingDue, Notifications
 from heinzel.kernel import NotifierHeadRefresh
 from heinzel.modules.system.notify._models import (
     Channel,
@@ -48,6 +48,7 @@ from heinzel.modules.system.notify._push import (
 from heinzel.modules.system.notify._removal import NoticeRemoval
 from heinzel.modules.system.notify._service import NotifyService
 from heinzel.modules.system.notify._upkeep import refresh_notifier
+from heinzel.services.ai._who_reads import an_agent_reads
 from heinzel.services.core._notifications import HeinzelNoticeRemoval
 
 
@@ -120,6 +121,7 @@ HEADS = frozenset({"cli", "mcp", "web"})
 @module.operation(name="list", render=render_list, heads=HEADS)
 def list_(
     service: NotifyService,
+    current: CurrentUser,
     limit: Annotated[int, Field(description="How many of the latest notices to show.", ge=1, le=200)] = 50,
     before: Annotated[
         str | None,
@@ -130,7 +132,7 @@ def list_(
     ] = False,
 ) -> NoticeList:
     """Show the latest notices, whether each popped up and who showed it, and how they reach you."""
-    return service.listing(limit, before=before, resolved=resolved)
+    return service.listing(limit, before=before, resolved=resolved, own=not an_agent_reads(current))
 
 
 @module.operation(read_only=False, heads=HEADS, agents="approve")

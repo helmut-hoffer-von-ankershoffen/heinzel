@@ -1,6 +1,7 @@
 // The questions about a Heinzel's own words (ADR 0194, 0198), which it asks once it has read what a stranger may have
 // written: what would be new, beside what stands today, word for word and never folded, because the yes covers all of it.
 import { useId } from "react";
+import { AskedRule } from "@/heinzel/rule/ShowRule";
 import { SkillNeeds } from "@/heinzel/skills/SkillNeeds";
 import { t } from "@/i18n";
 import { WhoseClock } from "@/place/WhoseClock";
@@ -9,7 +10,7 @@ import { QuestionCard, type QuestionProps } from "./QuestionCard";
 import { setupWords } from "./SetupLines";
 import { type Piece, sideBySide } from "./sideBySide";
 import type { HeinzelJob } from "./types";
-import { whenWords } from "./when";
+import { jobWhen } from "./when";
 import { lines, seen } from "./words";
 
 /** A model or an effort by name, as somebody chose it: "Opus 5.6 · High". */
@@ -22,7 +23,7 @@ const PARTS: readonly {
   words: (job: HeinzelJob) => string;
 }[] = [
   { part: "task", words: ({ task }) => lines(task) },
-  { part: "when", words: ({ when }) => whenWords(when) },
+  { part: "when", words: (job) => jobWhen(job) },
   { part: "title", words: ({ title }) => seen(title) },
   { part: "tell", words: ({ tell }) => t(`jobs.new.tell.${tell}`, { place: "" }) },
   {
@@ -97,7 +98,12 @@ export function JobParts({ job, was }: { job: HeinzelJob; was: HeinzelJob | null
           before={was && changed.length > 0 ? words(was) : null}
         />
       ))}
-      {shown.some(({ part }) => part === "when") && <WhoseClock />}
+      {shown.some(({ part }) => part === "when") && (
+        <>
+          <AskedRule rule={job.when.rule} />
+          <WhoseClock />
+        </>
+      )}
       <SkillNeeds skill={job.skill} />
       {changed.length > 0 && changed.length < PARTS.length && (
         <p className="text-muted-foreground">{t("jobs.other.rest")}</p>

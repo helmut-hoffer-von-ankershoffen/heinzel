@@ -14,6 +14,8 @@ export const changes = {
   "changes.part.name": "Name",
   "changes.part.look": "Look",
   "changes.part.native": "Look on your devices",
+  "changes.part.reach": "How near counts as there",
+  "changes.part.where": "Where it is",
   "changes.part.title": "Name",
   "changes.part.task": "What it does",
   "changes.part.when": "When",

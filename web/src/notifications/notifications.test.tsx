@@ -24,6 +24,7 @@ const notice: SchemaNotice = {
   due: "2026-10-21T10:00:00Z",
   popup: true,
   with_sound: false,
+  person_only: false,
   held: null,
   delivered_by: null,
   delivered_at: null,

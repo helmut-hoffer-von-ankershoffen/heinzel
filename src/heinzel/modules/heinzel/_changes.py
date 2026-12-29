@@ -13,7 +13,7 @@ back. A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_journal",
     "heinzel.modules.heinzel._artifact_undo",
-    "heinzel.modules.heinzel._job_fields",
+    "heinzel.modules.heinzel._change_bits",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_models",
@@ -23,6 +23,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_undo",
     "heinzel.modules.heinzel._personal_profile",
+    "heinzel.modules.heinzel._place_undo",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -43,6 +45,7 @@ from pydantic import ValidationError
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel._artifact_journal import ARTIFACT_REMOVED, ARTIFACT_SAVED
 from heinzel.modules.heinzel._artifact_undo import words_of_artifact, write_artifact_back
+from heinzel.modules.heinzel._change_bits import bit
 from heinzel.modules.heinzel._change_models import (
     THE_PERSON,
     Author,
@@ -53,7 +56,6 @@ from heinzel.modules.heinzel._change_models import (
     UndoOffer,
     What,
 )
-from heinzel.modules.heinzel._job_fields import as_read
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal
 from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_models import HeinzelJob
@@ -64,6 +66,8 @@ from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
 from heinzel.modules.heinzel._own_undo import words_of_entry, write_back
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
+from heinzel.modules.heinzel._place_undo import PLACE_FORGOTTEN, PLACE_SET, words_of_place, write_place_back
+from heinzel.modules.heinzel._rule_sides import job_in
 from heinzel.modules.heinzel._said_changes import paused_in_words
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
@@ -81,11 +85,10 @@ PROFILE: Final = "profile.updated"
 TOGETHER: Final = timedelta(minutes=5)
 """The app saves while a person types: what they write within this time of the last word is one change."""
 _JOB_KINDS: Final = frozenset({SAVED, PAUSED, RESUMED, REMOVED})
-_COMES_AND_GOES: Final = frozenset({"job", "entry", "artifact"})
-_SHORT: Final = 120
+_COMES_AND_GOES: Final = frozenset({"job", "entry", "artifact", "named"})
 
-type Thing = tuple[Literal["role", "profile", "job", "entry", "talk", "artifact"], str]
-"""What a record is about; a job, an entry of its own schedule and an artifact with its id."""
+type Thing = tuple[Literal["role", "profile", "job", "entry", "talk", "artifact", "named"], str]
+"""What a record is about; a job, an entry of its own schedule, an artifact and a place with its id."""
 type Fields = "dict[What, tuple[Any, str]]"
 """Each thing that can be different: as it is kept, and in words."""
 
@@ -148,16 +151,15 @@ class _Step:
 
 
 def _thing(event: SessionEvent) -> Thing | None:
-    if event.kind == ROLE:
-        return "role", ""
-    if event.kind == PROFILE:
-        return "profile", ""
-    if event.kind == CHOSEN:
-        return "talk", ""
+    alone: dict[str, Thing] = {ROLE: ("role", ""), PROFILE: ("profile", ""), CHOSEN: ("talk", "")}
+    if event.kind in alone:
+        return alone[event.kind]
     if event.kind in {OWN_SAVED, OWN_DROPPED}:
         return "entry", str(event.data.get("entry_id"))
     if event.kind in {ARTIFACT_SAVED, ARTIFACT_REMOVED} and isinstance(made := event.data.get("artifact_id"), str):
         return "artifact", made
+    if event.kind in {PLACE_SET, PLACE_FORGOTTEN}:
+        return "named", str(event.data.get("place_id"))
     job = event.data.get("job_id")
     return ("job", job) if event.kind in _JOB_KINDS and isinstance(job, str) else None
 
@@ -198,7 +200,7 @@ class _Stands:
                 return _State(facts.jobs.get(of), of in facts.paused, facts.until.get(of))
             case "entry":
                 return _State(self._entries.get(of))
-            case "artifact":
+            case "artifact" | "named":
                 return _State(self._made.get(of))
             case "role":
                 return _State(facts.role)
@@ -217,6 +219,9 @@ class _Stands:
             self._made[str(event.data.get("artifact_id"))] = event
         elif event.kind == ARTIFACT_REMOVED:
             self._made.pop(str(event.data.get("artifact_id")), None)
+        elif event.kind in {PLACE_SET, PLACE_FORGOTTEN}:  # their ids begin with `place-`, so they are no artifact's
+            self._made.pop(place := str(event.data.get("place_id")), None)
+            self._made |= {place: event} if event.kind == PLACE_SET else {}
         else:
             apply(self._facts, event)
 
@@ -278,9 +283,12 @@ _HAS: Final["dict[str, tuple[What, ...]]"] = {
     "entry": ("title", "when", "task", "tell", "skill", "state"),
     "talk": ("model", "effort"),
     "artifact": ("called", "shows", "place", "size", "order", "every", "native"),
+    "named": ("called", "reach", "where"),
 }
 """What there is of each thing, for a record whose words can't be read any more."""
-_SHOWN: Final["tuple[What, ...]"] = ("role", "name", "look", *_HAS["job"], *_HAS["talk"], *_HAS["artifact"])
+_SHOWN: Final["tuple[What, ...]"] = tuple(
+    dict.fromkeys(("role", "name", "look", *_HAS["job"], *_HAS["talk"], *_HAS["artifact"], *_HAS["named"]))
+)
 _TELLS: Final = {
     "needs-you": "a notification when something needs you",
     "every-time": "a notification every time",
@@ -292,11 +300,6 @@ _THINKS: Final = {
     "normal": "neither quickly nor for long",
     "thorough": "thoroughly",
 }
-
-
-def _short(text: str) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= _SHORT else f"{text[: _SHORT - 1].rstrip()}…"
 
 
 def _looks(look: "HeinzelAppearance", other: "HeinzelAppearance | None") -> str:
@@ -315,51 +318,20 @@ def _line(read: _Read) -> str:
     kind, title = read.step.kind, _title(read)
     if read.damaged:
         return _GONE
-    if read.step.thing[0] == "entry" and kind != "changed":
-        return f"Wakes itself: {title}, {read.after['when'][1]}" if kind == "made" else f"Wakes itself no more: {title}"
-    if read.step.thing[0] == "artifact" and kind != "changed":
-        called = (read.after or read.before)["called"][1]
-        return f"A new widget: “{called}”" if kind == "made" else f"The widget “{called}” was taken away"
-    if kind == "made":
-        return f"A new job: “{title}”, {read.after['when'][1]}"
-    if kind == "removed":
-        return f"The job “{title}” was removed"
-    return _changed(read, read.differs, title)
+    if kind == "changed":
+        return _changed(read, read.differs, title)
+    when, where = (read.after.get(what, _NOTHING)[1] for what in ("when", "where"))
+    came, went = {
+        "entry": (f"Wakes itself: {title}, {when}", f"Wakes itself no more: {title}"),
+        "artifact": (f"A new widget: “{title}”", f"The widget “{title}” was taken away"),
+        "named": (f"A new place: “{title}”, {where}", f"The place “{title}” was forgotten"),
+    }.get(read.step.thing[0], (f"A new job: “{title}”, {when}", f"The job “{title}” was removed"))
+    return came if kind == "made" else went
 
 
 def _changed(read: _Read, differs: "Iterable[What]", title: str) -> str:
-    said = [_bit(what, read.after.get(what, _NOTHING)) for what in differs]
+    said = [bit(what, read.after.get(what, _NOTHING)) for what in differs]
     return f"“{title}”: {', '.join(said)}" if read.step.thing[0] in _COMES_AND_GOES else "; ".join(said)
-
-
-def _bit(what: What, now: tuple[Any, str]) -> str:
-    there, words = bool(now[0]), now[1]
-    said: dict[What, str] = {
-        "role": f"There for: {_short(words)}" if there else "What it is there for was taken out",
-        "name": f"Its name is {words}",
-        "look": "Another look",
-        "title": f"called “{words}”",
-        "task": "other words for what to do",
-        "when": f"runs {words}",
-        "tell": words,
-        "with_sound": words,
-        "thinking": f"thinks {words}",
-        "skill": f"goes by the skill {words}" if there else "goes by no skill any more",
-        "runs_on": f"runs on {words}",
-        "setup": "other fixed words for its runs" if there else "no fixed words for its runs any more",
-        "today": "stands on Today" if there else "not on Today any more",
-        "state": words if there else "goes on",
-        "model": f"Answers here with {words}",
-        "effort": f"Effort of its answers here: {words.lower()}",
-        "called": f"called “{words}”",
-        "shows": f"shows {words}",
-        "place": f"stands {words}",
-        "size": f"{words} in size",
-        "order": "another place on Today",
-        "every": "how often it is new",
-        "native": "another look on your devices",
-    }
-    return said[what]
 
 
 def _title(read: _Read) -> str:
@@ -400,10 +372,11 @@ class Changes:
             case "profile":
                 who = PersonalProfile.model_validate(body, strict=False)
                 return {"name": (who.name, who.name), "look": (who.appearance, "")}
-            case "entry" | "artifact" as kind:
-                return cast("Fields", words_of_entry(body, _TELLS) if kind == "entry" else words_of_artifact(body))
+            case "entry" | "artifact" | "named" as kind:
+                others = {"artifact": words_of_artifact, "named": words_of_place}
+                return cast("Fields", others[kind](body) if kind in others else words_of_entry(body, _TELLS))
             case "job":
-                job = HeinzelJob.model_validate(as_read(HeinzelJob, body, state.saved.data))
+                job = HeinzelJob.model_validate(job_in(HeinzelJob, self._crud, self._session, state.saved))
                 level = getattr(job, "thinking", None)  # an hz in memory may know none yet
                 return {
                     "title": (job.title, job.title),
@@ -485,10 +458,12 @@ class Changes:
             ]
             if differs and step.change_id in undone and not step.marked("after_reading"):
                 kind, of = step.thing
-                named: What = "called" if kind == "artifact" else "title"
-                instead = {"artifact": "One of its widgets", "entry": "Part of its schedule"}.get(
-                    kind, "One of its jobs"
-                )
+                named: What = "called" if kind in {"artifact", "named"} else "title"
+                instead = {
+                    "artifact": "One of its widgets",
+                    "named": "One of your places",
+                    "entry": "Part of its schedule",
+                }.get(kind, "One of its jobs")
                 # A chat hears the words of its schedule only when it asks for them, for they may be private.
                 title = instead if kind == "entry" or (of, named) in hidden else today.get(named, _NOTHING)[1]
                 lines.append(_changed(read, differs, title))
@@ -655,7 +630,9 @@ class Changes:
                 touched |= changed
         gone = now(step.thing).saved is None and step.thing[0] in _COMES_AND_GOES
         if any(read.step.kind != "changed" for read in also) or (gone and step.kind == "changed"):
-            what = {"entry": "part of its schedule", "artifact": "widget"}.get(step.thing[0], step.thing[0])
+            what = {"entry": "part of its schedule", "artifact": "widget", "named": "place"}.get(
+                step.thing[0], step.thing[0]
+            )
             return f"This {what} was removed since; undo that first" if gone else f"This {what} is another one by now"
         left = [each for each in own if each.change_id not in after | {read.step.change_id for read in also}]
         return self._what_is_left(step, also, left, own[0], self._now(step.thing, now), touched)
@@ -704,9 +681,9 @@ class Changes:
         """
         marks = self._journal.marks(writer, author)
         kind, of = plan.step.thing
-        if kind in {"entry", "artifact"}:
+        if kind in {"entry", "artifact", "named"}:
             words = {what: value for what, (value, _) in plan.old.items()} if plan.old is not None else None
-            write = write_back if kind == "entry" else write_artifact_back
+            write = {"entry": write_back, "artifact": write_artifact_back}.get(kind, write_place_back)
             write(self._crud, writer, self._session, of, words, marks)
             return
         if plan.old is None:

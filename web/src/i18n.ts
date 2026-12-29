@@ -33,6 +33,7 @@ import { plugins } from "./messages/plugins";
 import { point } from "./messages/point";
 import { profile } from "./messages/profile";
 import { reading } from "./messages/reading";
+import { rule } from "./messages/rule";
 import { runtime } from "./messages/runtime";
 import { settings } from "./messages/settings";
 import { shell } from "./messages/shell";
@@ -79,6 +80,7 @@ const en = {
   ...plugins,
   ...point,
   ...profile,
+  ...rule,
   ...runtime,
   ...settings,
   ...shell,

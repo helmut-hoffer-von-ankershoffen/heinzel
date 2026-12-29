@@ -8,6 +8,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._own_models",
     "heinzel.modules.heinzel._own_page_models",
+    "heinzel.modules.heinzel._rule_tool_words",
     "heinzel.modules.heinzel._senses_so",
     "heinzel.modules.heinzel._with_sound",
 ]
@@ -18,6 +19,7 @@ from heinzel.modules.heinzel._job_models import Tell, Weekday
 from heinzel.modules.heinzel._one_day import ONE_DAY
 from heinzel.modules.heinzel._own_models import MAX_PROMPT, MAX_WHAT, Where
 from heinzel.modules.heinzel._own_page_models import page_schema
+from heinzel.modules.heinzel._rule_tool_words import rule_schema
 from heinzel.modules.heinzel._senses_so import CONDITIONS
 from heinzel.modules.heinzel._with_sound import SOUND
 
@@ -27,10 +29,10 @@ if TYPE_CHECKING:
 NAME: Final = "wake_me"
 _DESCRIPTION: Final = (
     "Your own schedule: hz wakes you at these times with your own words, also when nobody is here. Use it when you "
-    "yourself shall look, do, ask or say something later or again and again, like “look every hour until six”, "
-    "“remind me tomorrow at 9” or “ask me every morning”, or as soon as a web page changes, says something or is down "
-    "(page). Do it even if you can't see the thing yourself, like a washing machine: then ask "
-    "your person about it each time, with tell every-time, and say so. It counts at once. "
+    "yourself shall look, do, ask or say something later, again and again, or when something becomes so, like “look "
+    "every hour until six”, “remind me tomorrow at 9” or “ask me every morning”, or as soon as a web page changes, "
+    "says something or is down (page). Do it even if you can't see the thing yourself, like a washing machine: ask "
+    "your person each time, with tell every-time, and say so. It counts at once. "
     "Before you speak of your schedule, list it. “Just tomorrow at 8 instead” is change with one_day: every other day "
     "stays. The times of a job you have are heinzel_change."
 )
@@ -48,8 +50,8 @@ def schema() -> "dict[str, JsonValue]":
             "Which one, by its id from list; not with add. What your person paused, resume only when they ask you to."
         ),
         "what": text(
-            "With add: what you do then, a few words for your person, without when, for hz adds that: “looks whether "
-            "the washing machine is done”, “asks what you are grateful for”, “tells you to take the washing in”.",
+            f"With add: what you do then, for your person, 10 words and {MAX_WHAT} letters at most, without when, for "
+            "hz adds that: “looks whether the washing machine is done”, “asks what you are grateful for”.",
             maxLength=MAX_WHAT,
         ),
         "prompt": text(
@@ -101,6 +103,7 @@ def schema() -> "dict[str, JsonValue]":
             "when it rains”. from, to, days and until say when it watches; times 1: only the first time.",
         },
         **page_schema(),
+        "rule": rule_schema(),
         "until": text(
             "When all of it ends, like 2027-01-04T18:00, or a last day, like 2027-01-04. “Until six” is today at six."
         ),

@@ -362,6 +362,10 @@ extend-exclude = ["ATTRIBUTIONS.md", "site", "plugins", "docs/impressum.md", "do
 extend-glob = [
   "SettingsFound.test.tsx",
   "Steps.test.tsx",
+  "heinzel-page.mjs",
+  "heinzel-page-rules.mjs",
+  "rule.test.tsx",
+  "web/src/messages/rule.ts",
   "_answer_language.py",
   "_artifact_sentence.py",
   "_artifact_word.py",
@@ -380,6 +384,7 @@ extend-glob = [
   "_own_months.py",
   "_plain_order.py",
   "_profile_talk.py",
+  "_rule_*.py",
   "_says_it_changes.py",
   "_search_words.py",
   "_skill_back.py",
@@ -407,12 +412,14 @@ extend-glob = [
   "heinzel_message_test.py",
   "heinzel_mood_journal_test.py",
   "heinzel_mood_topic_test.py",
+  "heinzel_owner_cases.py",
   "heinzel_note_text_test.py",
   "heinzel_note_tools_test.py",
   "heinzel_nothing_to_do_test.py",
   "heinzel_own_end_test.py",
   "heinzel_plain_order_test.py",
   "heinzel_profile_talk_test.py",
+  "heinzel_rule_*test.py",
   "heinzel_search_words_test.py",
   "heinzel_skill_learn_test.py",
   "heinzel_skill_tools_test.py",
@@ -423,6 +430,7 @@ extend-glob = [
   "heinzel_web_fetch_turns_test.py",
   "i18nGerman.ts",
   "heinzel_world_test.py",
+  "judge_bench.py",
   "kit.test.ts",
   "local_mind_test.py",
   "made-kit-pages.mjs",
@@ -442,6 +450,7 @@ als = "als"
 beginn = "beginn"
 brocken = "brocken"
 deine = "deine"
+deines = "deines"
 dezember = "dezember"
 diagramm = "diagramm"
 dokument = "dokument"
@@ -460,6 +469,7 @@ marz = "marz"
 modell = "modell"
 nd = "nd"
 oder = "oder"
+offen = "offen"
 oktober = "oktober"
 ordner = "ordner"
 paket = "paket"

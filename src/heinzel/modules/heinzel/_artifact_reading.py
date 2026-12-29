@@ -80,6 +80,10 @@ class NotReadError(HeinzelError):
     """The look brought no value; the text says why, for the card."""
 
 
+class ToolFailedError(NotReadError):
+    """The tool itself said that it failed: these are its words, not hz's."""
+
+
 @dataclass(frozen=True, slots=True)
 class Got:
     """What one look brought."""
@@ -256,22 +260,13 @@ class Reading:
         Raises:
             NotReadError: If it may not go out any more, or brought no value.
         """
-        if is_retired(self._crud.repository.control_read(self._session).events):
-            msg = "This Heinzel is retired"
-            raise NotReadError(msg)
+        self._refuse_retired()
         if again and (read.asks or read.frozen != digest(read)):
             msg = "You have not said yes to this look yet"
             raise NotReadError(msg)
-        tool, now = self._tool(read.tool), datetime.now(UTC)
-        if self._stamp(tool) != read.stamp:
-            msg = f"{tool.name} is another tool now than the one you said yes to"
-            raise NotReadError(msg)
-        self._rights.private = self._rights.foreign = self._rights.once = False
-        arguments = cast("dict[str, Any]", _filled(cast("JsonValue", read.args), now))
+        tool, now = self._same_tool(read), datetime.now(UTC)
         try:
-            with calling(tool.caller):
-                text = str(tool.call(arguments))
-            answer = _parsed(text)
+            answer = self._called(tool, read, now)
             rows, whole = rows_of(answer, read.pick), _is_whole(_on_the_way(answer, read.pick))
         except (ChatToolError, NotReadError) as exc:
             if self._rights.private and self._rights.in_a_turn:  # the words would tell its model something of the data
@@ -288,6 +283,48 @@ class Reading:
             _lists_in(_on_the_way(answer, read.pick)[-1]),
         )
 
+    def _refuse_retired(self) -> None:
+        if is_retired(self._crud.repository.control_read(self._session).events):
+            msg = "This Heinzel is retired"
+            raise NotReadError(msg)
+
+    def _same_tool(self, read: Read) -> ChatTool:
+        """The tool that was agreed.
+
+        Raises:
+            NotReadError: If it is gone, or another one has its name now.
+        """
+        tool = self._tool(read.tool)
+        if self._stamp(tool) != read.stamp:
+            msg = f"{tool.name} is another tool now than the one you said yes to"
+            raise NotReadError(msg)
+        return tool
+
+    def _called(self, tool: ChatTool, read: Read, now: datetime) -> object:
+        self._rights.private = self._rights.foreign = self._rights.once = False
+        arguments = cast("dict[str, Any]", _filled(cast("JsonValue", read.args), now))
+        with calling(tool.caller):
+            text = str(tool.call(arguments))
+        return _parsed(text)
+
+    def answer(self, read: Read) -> tuple[object, bool]:
+        """What the tool answers, whole, and whether words of somebody else may stand in it; for a rule (ADR 0264).
+
+        Raises:
+            NotReadError: If it may not be asked any more, or its answer was cut.
+            ToolFailedError: If it failed.
+        """
+        self._refuse_retired()
+        tool = self._same_tool(read)
+        if not self.may_repeat(read):
+            msg = f"your person has not said that you may always read what {tool.name} tells"
+            raise NotReadError(msg)
+        try:
+            answer = self._called(tool, read, datetime.now(UTC))
+        except ChatToolError as exc:
+            raise ToolFailedError(_why(str(exc))) from None
+        return answer, self._rights.foreign or tool.item.record.origin.builtin is False
+
 
 def _why(text: str) -> str:
     """The reason in one line, without the frame around the words of a service."""
@@ -299,6 +336,11 @@ def _why(text: str) -> str:
 
 
 def _parsed(text: str) -> object:
+    """The answer without hz's frame around it.
+
+    Raises:
+        NotReadError: If it was cut, or is no JSON.
+    """
     if (around := _FRAME.search(text)) is not None:
         text = around["text"]
     if text.endswith(_CUT):
@@ -417,4 +459,23 @@ def rows_of(answer: object, pick: str) -> list[Row]:
     return rows
 
 
-__all__ = ["MOMENTS", "Got", "NotReadError", "Reading", "digest", "plain_name", "rows_of"]
+def in_an_answer(text: str) -> object:
+    """What the answer of a server's tool holds, for a rule (ADR 0264).
+
+    Raises:
+        NotReadError: If it was cut, or is no JSON.
+    """
+    return _parsed(text)
+
+
+__all__ = [
+    "MOMENTS",
+    "Got",
+    "NotReadError",
+    "Reading",
+    "ToolFailedError",
+    "digest",
+    "in_an_answer",
+    "plain_name",
+    "rows_of",
+]

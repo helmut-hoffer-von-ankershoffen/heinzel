@@ -17,7 +17,7 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from heinzel import Adapters, AiAccess, Check, Kernel, Module, Progress, UsageLog
+from heinzel import Adapters, AiAccess, Check, CurrentUser, Kernel, Module, Progress, UsageLog
 from heinzel.kernel import CapabilityView
 from heinzel.modules.ai._models import EffortChoice, ModelChoice, ModelList
 from heinzel.modules.ai._models import models as listed
@@ -39,8 +39,11 @@ from heinzel.modules.ai._usage import (
     UsageRow,
     UsageTotal,
     report,
+    with_titles,
 )
 from heinzel.services.ai._local_mind import LocalMind
+from heinzel.services.ai._who_reads import an_agent_reads
+from heinzel.spec._trigger_tasks import TriggerTasks
 
 module = Module("ai", "How hz reaches AI, and what it spends: tokens and cost per run.", inspects=["ai-access:read"])
 module.settings(AiSettings)
@@ -93,9 +96,11 @@ def render(result: UsageReport) -> RenderableType:
 # What you spent is yours: the CLI, MCP and the web head (behind its session token), never the unauthenticated REST
 # head (ADR 0039).
 @module.operation(render=render, heads={"cli", "mcp", "web"})
-def usage(
+def usage(  # noqa: PLR0913, PLR0917 - the ledger, whose words go to whom, and what is asked
     ledger: UsageLedger,
     settings: AiSettings,
+    current: CurrentUser,
+    kernel: Kernel,
     period: Annotated[
         Period,
         Field(description="`today` (since local midnight), `week` (the last seven days) or `month` (since the 1st)."),
@@ -105,7 +110,9 @@ def usage(
     ] = "model",
 ) -> UsageReport:
     """Show what AI runs used and cost today, this week and this month, by model, Heinzel, job or cause."""
-    return report(ledger, settings, period, by)
+    whole = not an_agent_reads(current)
+    said = report(ledger, settings, period, by, whole=whole)
+    return with_titles(said, kernel.resolve(TriggerTasks).titles()) if whole and kernel.provides(TriggerTasks) else said
 
 
 def render_models(result: ModelList) -> RenderableType:

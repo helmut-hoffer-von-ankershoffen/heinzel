@@ -925,7 +925,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             }
         }
         // Where this device is: a question of the app or of the system, and its settings, need the person's own press.
-        let pressed = message.name == "heinzelPlace" && ["ask", "settings"].contains(message.body as? String)
+        let pressed = message.name == "heinzelPlace" && ["ask", "settings", "always"].contains(message.body as? String)
             && externalLinks.consumeActivation()
         let revision = documentRevision
         Task {
@@ -1475,14 +1475,24 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         #endif
         switch action {
         case "now", "ask":
-            return await where_.answer(
+            let said = await where_.answer(
                 ask: action == "ask" && pressed, workspace: endpoint.placeName,
                 name: selectedWorkspaceName() ?? endpoint.origin.host() ?? "this",
                 isOwn: endpoint.isThisMac || isOwnWorkspace(), isHere: endpoint.isThisMac
             )
+            namedPlacesOpened()
+            return said
         case "changed":
             if endpoint.isThisMac { where_.onSwitch() }
+            namedPlacesOpened()
             return true
+        case "may": return where_.isMine(endpoint.placeName) ? where_.may.rawValue : nil
+        case "always":
+            // The system asks once; afterwards only its settings help.
+            if pressed, where_.isMine(endpoint.placeName), [.open, .no, .notPrecise].contains(where_.may), !where_.askAlways() {
+                _ = await handlePlace("settings", pressed: true)
+            }
+            return where_.isMine(endpoint.placeName) ? where_.may.rawValue : nil
         case "settings":
             guard pressed else { return false }
             #if os(macOS)
@@ -1496,6 +1506,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
     }
 
+    /// The app itself asks this workspace for the places its person named there, and tells it of their comings and goings.
+    private func namedPlacesOpened() {
+        NamedPlaces.shared.opened(scope: WorkspaceNotifications.shared.scope(for: endpoint), workspace: endpoint.placeName)
+    }
 
     @objc private func nativeNoticeChanged() {
         guard isSelected() else { return }

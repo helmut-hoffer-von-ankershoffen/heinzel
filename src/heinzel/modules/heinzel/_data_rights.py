@@ -94,6 +94,7 @@ class TurnDataRights:
         """Whether anything private in this turn came from elsewhere than a connector."""
         self._read_at = set[str]()
         """The connectors whose private answers are in this turn; the empty name is one nobody can name any more."""
+        self._read_words = False
         self._strangers = set[str]()
         self._reads_now = False
         self.repeats: Callable[[str], bool] | None = None
@@ -175,7 +176,7 @@ class TurnDataRights:
     def _keeps(self, what: DataRead) -> None:
         """Remember what surely is no connector's."""
         with self._lock:
-            self._has_read = self._read_other = True
+            self._has_read = self._read_other = self._read_words = True
             self._reads_now |= what != "heard"
         with self._current.local_read(READS):
             note_read(self._repository, self._session, self._turn, what)
@@ -190,7 +191,7 @@ class TurnDataRights:
             self._reads_now |= now
             if place in self._read_at:
                 return
-            self._has_read = True
+            self._has_read = self._read_words = True
             self._read_at.add(place)
         with self._current.local_read(READS):
             note_read(self._repository, self._session, self._turn, "place", place)
@@ -199,6 +200,21 @@ class TurnDataRights:
         """Whether this turn holds private data of another place than `place`; `only_places`: of a connector."""
         with self._lock:
             return any(each != place for each in self._read_at) or (self._read_other and not only_places)
+
+    def note_tried(self, what: DataRead) -> None:
+        """Remember the same of a trigger that hz has only tried: whether they are at a place, or a number in a file.
+
+        The answer may repeat it, and nobody else has written a word of it.
+        """
+        with self._lock:
+            self._has_read = self._read_other = True
+        with self._current.local_read(READS):
+            note_read(self._repository, self._session, self._turn, what)
+
+    def has_read_words(self) -> bool:
+        """Whether this turn read or heard private data in which somebody else's words may stand."""
+        with self._lock:
+            return self._read_words
 
     def hears_what_was_read(self) -> bool:
         """Whether answers that may repeat the person's data are in the turn's history.

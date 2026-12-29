@@ -25,6 +25,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._person_profile",
+    "heinzel.modules.heinzel._rule_models",
+    "heinzel.modules.heinzel._rules",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._senses_so",
@@ -38,7 +40,7 @@ import hashlib
 import logging
 from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
-from typing import TYPE_CHECKING, Final, override
+from typing import TYPE_CHECKING, Any, Final, override
 
 from pydantic import JsonValue
 
@@ -63,10 +65,13 @@ from heinzel.modules.heinzel._own_run_tools import OwnRunTools
 from heinzel.modules.heinzel._own_standing import StandingWake, begin_standing, standing_entry
 from heinzel.modules.heinzel._own_times import Due, next_at
 from heinzel.modules.heinzel._person_profile import profile_line
+from heinzel.modules.heinzel._rule_models import rule_in
+from heinzel.modules.heinzel._rules import ruled
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._senses import on_waking
 from heinzel.modules.heinzel._senses_so import IN_WORDS
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
+from heinzel.modules.heinzel._skill_tools import RunSkillTools
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._typed_words import written_after_reading
 from heinzel.services.core import _jobs_changed
@@ -250,15 +255,19 @@ class OwnRuns(JobRuns):
         Yields:
             Nothing.
         """
-        del session, run, access, ends, own_process
+        if run.run_id not in self._its:  # a rule brought it, and it is a job's (`_rule_runs`)
+            with super()._place(session, run, access, ends, own_process=own_process):
+                yield None
+            return
         yield None
 
     @override
     def _tools(
-        self, session: str, job: HeinzelJob, run: JobRun, notice: RunNotice | None, at: object = None
-    ) -> OwnRunTools:
+        self, session: str, job: HeinzelJob, run: JobRun, notice: RunNotice | None, at: Any = None
+    ) -> RunSkillTools:
         """Those of a job's run, and the two that look at the Heinzels."""
-        del at
+        if run.run_id not in self._its:  # as above
+            return super()._tools(session, job, run, notice, at)
         turn = interactive_turn_id(run.run_id)
         crud, kernel = self._crud, self._kernel
         its = self._its[run.run_id].kept.entry
@@ -285,6 +294,8 @@ class OwnRuns(JobRuns):
         self, job: HeinzelJob, role: str, run: JobRun, before: datetime | None, sample: str, mails: str, at: object
     ) -> str:
         """What the Heinzel hears when it wakes itself: its own words, and what it has to know about this time."""
+        if run.run_id not in self._its:  # as above
+            return super()._said(job, role, run, before, sample, mails, at)
         its = self._its[run.run_id]
         entry, number, person = its.kept.entry, its.kept.standing.used + 1, name_of_person(self._kernel)
         lines = [time_line(job, run)]
@@ -322,7 +333,7 @@ _LAST: Final = "This was its last time."
 
 def _is_last(its: Due, now: datetime) -> bool:
     when, left = its.kept.entry.when, its.kept.left
-    return when.once is not None or left == 1 or next_at(its.kept, now) is None
+    return when.once is not None or left == 1 or (rule_in(when) is None and next_at(its.kept, now) is None)
 
 
 def own_lets(kernel: Kernel, crud: SessionCrud, runs: OwnRuns) -> list[JobLet]:
@@ -343,10 +354,17 @@ def own_lets(kernel: Kernel, crud: SessionCrud, runs: OwnRuns) -> list[JobLet]:
             if is_retired(events):
                 continue
             entries = entries_of(crud, head.session, events, now)
-            begins = now if dues(entries, now) else next_of(entries, now)
+            begins = (
+                now if dues(entries, now) or _on_a_trigger(crud, head.session, events, now) else next_of(entries, now)
+            )
             if begins is not None and begins - now < SOON:
                 found.append(_let(runs, head.session))
     return found
+
+
+def _on_a_trigger(crud: SessionCrud, session: str, events: "list[SessionEvent]", now: datetime) -> bool:
+    """Whether one of its tasks runs on a trigger (ADR 0264): that comes at no time known before."""
+    return any(not each.rests for each in ruled(crud, session, now, events))
 
 
 def _let(runs: OwnRuns, session: str) -> JobLet:

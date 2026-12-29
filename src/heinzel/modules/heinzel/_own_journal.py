@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_page_models",
     "heinzel.modules.heinzel._own_pages",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._turn_activity",
@@ -33,6 +34,7 @@ from heinzel.modules.heinzel._own_page_models import page_of, watches
 from heinzel.modules.heinzel._own_pages import refuse_more_pages
 from heinzel.modules.heinzel._own_records import KEPT_FOR_NEWS, OWN_DROPPED, OWN_SAVED, OwnFacts, own_facts
 from heinzel.modules.heinzel._own_times import Due, Kept, due, kept, wakes_a_day
+from heinzel.modules.heinzel._rule_models import rule_in
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
@@ -194,7 +196,7 @@ class OwnJournal(JobJournal):
         def still(events: list[SessionEvent]) -> None:
             facts, now = own_facts(events), datetime.now(UTC)
             each = self.one(session, run.job_id, facts)
-            if due(each, now) is None:
+            if rule_in(each.entry.when) is None and due(each, now) is None:
                 msg = "Nothing of it is due any more"
                 raise HeinzelError(msg)
             if why := used_up(each, facts, now):

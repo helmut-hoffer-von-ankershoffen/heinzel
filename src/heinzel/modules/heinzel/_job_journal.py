@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._other_heinzels",
+    "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
 ]
@@ -36,9 +37,7 @@ from heinzel.modules.heinzel._change_models import MAX_WHY, THE_PERSON, Author
 from heinzel.modules.heinzel._job_end import write_end
 from heinzel.modules.heinzel._job_fields import (
     ChangedMeanwhileError,
-    as_read,
     as_stored,
-    beside,
     changed_in,
     different,
     still_as_seen,
@@ -83,6 +82,7 @@ from heinzel.modules.heinzel._job_standing import Done, Standing, StandingJob
 from heinzel.modules.heinzel._one_day import same_but_days
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, HeinzelRole, OtherHeinzel
+from heinzel.modules.heinzel._rule_sides import all_beside, job_in, mark_of
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.services.session._guessed import BESIDES_AN_ASK, REACHES, guesses
@@ -161,7 +161,7 @@ class JobJournal:
         """The words of a job for the record of it; a level somebody chose stands beside them."""
         return {
             **immutable_body(writer, "job", words_alone(job), control=True).model_dump(mode="json"),
-            **beside(job),
+            **all_beside(writer, job),
         }
 
     # What stands ------------------------------------------------------------------------------------------------------
@@ -186,7 +186,7 @@ class JobJournal:
 
     def _job(self, session: str, event: SessionEvent) -> HeinzelJob:
         try:
-            return HeinzelJob.model_validate(as_read(HeinzelJob, self.crud.read_body(session, event), event.data))
+            return HeinzelJob.model_validate(job_in(HeinzelJob, self.crud, session, event))
         except ValidationError:
             msg = "A saved job of this Heinzel can't be read; remove it and make it again"
             raise HeinzelError(msg) from None
@@ -677,7 +677,7 @@ class JobJournal:
                     "meant_for": run.meant_for.isoformat() if run.meant_for is not None else None,
                     "started_at": run.started_at.isoformat(),
                     "until": (run.started_at + longest).isoformat(),
-                    **self._who(),
+                    **(self._who() | mark_of(job)),
                 },
             )
             if not busy:
