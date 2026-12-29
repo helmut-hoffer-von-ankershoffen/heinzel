@@ -118,6 +118,8 @@ class SkillTools(CrewTools):
         super().__init__(*args, **kwargs)
         self._from_elsewhere = set[str]()
         """The skills this answer opened that somebody else wrote, by their id."""
+        self._written = set[str]()
+        """The skills this answer wrote at once because the message names them."""
         self._was_clean = False
         """Whether nobody else's words were in the turn before the first of them."""
 
@@ -135,9 +137,14 @@ class SkillTools(CrewTools):
     @override
     def dispatch(self, name: str, arguments: dict[str, JsonValue]) -> str:
         """Do what one of `names` says."""
-        self._names_it = self.from_elsewhere and names_the_wish(self._message, name.replace(":", "_"), arguments)
+        tool, skill = name.replace(":", "_"), str(arguments.get("name"))
+        made = len(self._written - {skill}) if tool == WRITE else len(self._made)
+        self._names_it = self.from_elsewhere and names_the_wish(self._message, tool, arguments, made)
         try:
-            return super().dispatch(name, arguments)
+            said = super().dispatch(name, arguments)
+            if tool == WRITE and self._names_it:
+                self._written.add(skill)
+            return said
         finally:
             self._names_it = False
 
