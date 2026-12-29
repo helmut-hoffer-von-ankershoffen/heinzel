@@ -601,9 +601,15 @@ function answersOf(state) {
         tools: 0,
         turn_id: "t9",
       }),
-      "/api/heinzel/done-calls": () => ({
-        answers: [{ why: { turn: "t2", by: "person", asked: "", job: "" }, calls: STEPS }],
-      }),
+      "/api/heinzel/done-calls": (_, query) =>
+        query.get("open")
+          ? {
+              opened: {
+                ...{ id: Number(query.get("open")), copy_kept: "yes", went_in: [{ name: "day", value: "tomorrow" }] },
+                ...{ came_back: `Answer of step ${query.get("open")}`, whole: true, hidden: false, outside: false },
+              },
+            }
+          : { answers: [{ why: { turn: "t2", by: "person", asked: "", job: "" }, calls: STEPS }] },
       "/api/heinzel/rewind-chat": ({ message_id, dry_run }) => {
         const from = messages.findIndex((one) => one.id === message_id);
         const goes = messages.slice(from);
@@ -890,6 +896,19 @@ const RULES = [
     async (all) => {
       await all.page.waitForTimeout(200);
       assert.equal(sentText(all), "Take that out of my calendar again, please: Dentist, Emil");
+    },
+  ],
+  [
+    // The state begins with its steps open: the line above them folds them away again.
+    /^3 tools used, 1 step did not work$/,
+    async ({ page }) => page.getByText("Search your mail").waitFor({ state: "hidden" }),
+  ],
+  [
+    /^(Look at your calendar|Search your mail)(Worked|Did not work)/,
+    async ({ page, target }) => {
+      assert.equal(await target.getAttribute("aria-expanded"), "true");
+      await page.getByText("tomorrow", { exact: true }).waitFor();
+      await page.getByText(/^Answer of step 1[123]$/).waitFor();
     },
   ],
   [/^my guess: /, async ({ page }) => assert.match(await field(page).inputValue(), /^(When|Where): $/)],
