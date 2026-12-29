@@ -402,6 +402,7 @@ extend-glob = [
   "heinzel_message_test.py",
   "heinzel_mood_journal_test.py",
   "heinzel_mood_topic_test.py",
+  "heinzel_owner_cases.py",
   "heinzel_note_text_test.py",
   "heinzel_note_tools_test.py",
   "heinzel_nothing_to_do_test.py",
@@ -451,6 +452,7 @@ marz = "marz"
 modell = "modell"
 nd = "nd"
 oder = "oder"
+offen = "offen"
 oktober = "oktober"
 ordner = "ordner"
 paket = "paket"
