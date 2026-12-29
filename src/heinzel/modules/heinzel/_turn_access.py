@@ -336,8 +336,9 @@ class TurnAccess:
         """The Claude Code model a turn of the Heinzel runs on, by Claude Code's own levels (ADR 0158).
 
         None without a Heinzel, or when the access isn't Claude Code. `wanted`: the model and effort of a talk or a
-        helper (ADR 0227); then the effort is said in every case, as the level has it where nobody chose one. So it
-        is for a `job`, which names all it runs on (ADR 0256); in a talk Claude Code sets the effort itself.
+        helper (ADR 0227). The effort is then said in every case, as the level has it where nobody chose one, and so
+        it is for a `job`, which names all it runs on (ADR 0256). Only a call with neither leaves it out; such a call
+        only looks which model it would be and starts no turn of a talk.
 
         Raises:
             HeinzelError: If the Heinzel has an exact model, which Claude Code's chat can't be held to.

@@ -390,7 +390,7 @@ def test_the_job_of_another_heinzel(two, monkeypatch):  # noqa: F811
     monkeypatch.setattr(UserChatService, "plugin_selected", lambda _self, *_a, **_k: None)
     heard, line = said(helga, "Anton can do that with Sonnet.", name="Anton", model="sonnet")
     assert "counts at once" in heard
-    assert line == f"“{two.of(two.anton).job().title}” runs on Sonnet (version not known yet) now."
+    assert line == f"“{two.of(two.anton).job().title}” runs on Sonnet (version not known yet), low now."
     assert (two.of(two.anton).job().runs_on.model, helga.job().runs_on) == ("sonnet", None)
 
 

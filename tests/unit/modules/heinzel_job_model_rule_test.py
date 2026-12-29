@@ -360,7 +360,7 @@ def test_a_card_that_can_not_follow_hides_no_change_that_counts(nele, monkeypatc
 
     monkeypatch.setattr(Others, "propose", refuses)
     heard, line = said(nele, HIGH[0], **HIGH[1])
-    assert (stands(nele), line) == ((None, "high"), f"“{BRIEF.title}” runs on high effort now.")
+    assert (stands(nele), line) == ((None, "high"), f"“{BRIEF.title}” runs on Haiku (version not known yet), high now.")
     assert "The card that waits stays as it was: Too many wait." in heard
 
 
@@ -419,7 +419,10 @@ def test_a_model_they_said_no_to_is_a_suggestion_when_it_comes_again(nele):  # n
 def test_what_the_model_hears_says_what_counts_and_what_waits(nele):  # noqa: F811
     said(nele, THEIR_FABLE[0], **THEIR_FABLE[2])
     heard, line = said(nele, HIGH[0], **HIGH[1])
-    assert (line, "counts at once" in heard) == (f"“{BRIEF.title}” runs on high effort now.", True)
+    assert (line, "counts at once" in heard) == (
+        f"“{BRIEF.title}” runs on Haiku (version not known yet), high now.",
+        True,
+    )
     assert "The card for Fable (version not known yet), high still waits for a press" in heard
     heard, line = said(nele, "Take Fable at high effort", model="fable", effort="high")
     assert "stands on a card" in heard

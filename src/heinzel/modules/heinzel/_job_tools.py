@@ -21,6 +21,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_places",
     "heinzel.modules.heinzel._job_reads",
+    "heinzel.modules.heinzel._job_runs_on",
     "heinzel.modules.heinzel._job_sources",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_tool_words",
@@ -70,6 +71,7 @@ from heinzel.modules.heinzel._job_models import (
 from heinzel.modules.heinzel._job_notice import MAX_NOTICE, RunNotice
 from heinzel.modules.heinzel._job_places import looked_up, places
 from heinzel.modules.heinzel._job_reads import readable, refuse_unable
+from heinzel.modules.heinzel._job_runs_on import change_as_it_runs
 from heinzel.modules.heinzel._job_sources import what_is_missing
 from heinzel.modules.heinzel._job_times import next_time, when_in_words, zone_name
 from heinzel.modules.heinzel._job_tool_words import AskAccess as _AskAccess
@@ -553,7 +555,8 @@ class JobTools:
         before = without_words(before, self._hidden)
         now = without_words(now, self._hidden - {(wanted, f) for f in fields})
         self._changed()
-        self._changes[wanted] = (self._changes.get(wanted, (before, before))[0], now)
+        first, where = self._changes.get(wanted, (before, before))[0], (self._kernel, self._journal.crud, self._session)
+        self._changes[wanted] = change_as_it_runs(*where, self._called, first, now)
         if line := job_line(self._called, *self._changes[wanted], only=self._alone):
             return f"Done, and it counts at once. {line} {SAID}"
         return f"Done: “{now.job.title}” is again as it was before this answer. Say so in one line."

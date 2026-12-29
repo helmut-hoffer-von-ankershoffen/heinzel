@@ -145,8 +145,9 @@ def test_the_chat_names_the_model_that_answers_for_a_new_job(crew, tmp_path, too
     }
     chat = crew.tools("Please make this.")
     with crew.helga.user.local("cli"):
-        chat.raw(tool, arguments[tool])
+        heard = chat.raw(tool, arguments[tool])
     assert "runs on Opus 5.5 (it answers for Sonnet 5.6), medium" in chat.answers("I greet you at 8.")
+    assert tool != "wake_me" or "It runs on Opus 5.5 (it answers for Sonnet 5.6), medium:" in heard
 
 
 def test_a_new_job_of_its_own_too(crew):

@@ -29,13 +29,23 @@ from heinzel.modules.heinzel._crew_schemas import FIELDS
 from heinzel.modules.heinzel._job_model import MAX_REASON, JobModel, in_words, words_in
 from heinzel.modules.heinzel._job_named import mentions, names_effort, names_model
 from heinzel.modules.heinzel._levels import declared_levels
-from heinzel.modules.heinzel._model_names import short
-from heinzel.modules.heinzel._model_versions import FAMILIES, by_version, claude_job_offers, gone, version_of
+from heinzel.modules.heinzel._model_names import short, title_of
+from heinzel.modules.heinzel._model_versions import (
+    FAMILIES,
+    another,
+    answers,
+    by_version,
+    claude_job_offers,
+    gone,
+    version_of,
+)
 from heinzel.modules.heinzel._talk_model import why_not
 from heinzel.modules.heinzel._talk_operations import way_of
 from heinzel.modules.heinzel._user_chat import UserChatService
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pydantic import JsonValue
 
     from heinzel import Kernel
@@ -114,6 +124,11 @@ class Judged:
             },
         }
 
+    def words(self, chosen: JobModel | None) -> str:
+        """`judged_words` of a choice on this AI."""
+        chat = self._kernel.resolve(UserChatService) if self._kernel is not None else None
+        return judged_words(chosen, chat.names_kept if chat is not None else None)
+
     def take(self, said: "dict[str, JsonValue]", of: str | None, *, alone: bool = True) -> JobModel | None:
         """Take the four out of what the model said; None where its AI names no models.
 
@@ -189,10 +204,17 @@ def by_hand_only(access: str | None, offers: "list[ModelOffer]", chosen: JobMode
     return "an effort above high" if chosen.effort in {"xhigh", "max"} else ""
 
 
-def judged_words(chosen: JobModel | None) -> str:
-    """What the model hears of its choice; its person reads that from hz, on the card or in the chat."""
+def judged_words(chosen: JobModel | None, folder: "Path | None" = None) -> str:
+    """What the model hears of its choice; its person reads that from hz, on the card or in the chat.
+
+    `folder`: where hz keeps which model answered; then it names that one, as hz's own line does.
+    """
     if chosen is None:
         return ""
+    name, got = chosen.model or "", answers(folder, chosen.access).get(chosen.model or "")
+    if got is not None and another(name, got):
+        title = f"{short(title_of(got))} (it answers for {chosen.title or title_of(name)})"
+        chosen = chosen.model_copy(update={"model": got, "title": title})
     return f"It runs on {in_words(chosen)}: {chosen.why.rstrip('.')}. A word from your person changes that."
 
 
@@ -246,4 +268,4 @@ def _effort(offer: "ModelOffer", effort: str) -> Effort | None:
     raise HeinzelError(msg)
 
 
-__all__ = ["FIELDS", "NEWEST", "NONE", "Judged", "by_hand_only", "judged_words", "name_of", "number_of"]
+__all__ = ["FIELDS", "NEWEST", "NONE", "Judged", "by_hand_only", "name_of", "number_of"]

@@ -74,7 +74,7 @@ from heinzel.modules.heinzel._crew_words import (
     until_when,
     with_a_doubt,
 )
-from heinzel.modules.heinzel._job_judged import FIELDS, Judged, judged_words
+from heinzel.modules.heinzel._job_judged import FIELDS, Judged
 from heinzel.modules.heinzel._job_model import one_of_both
 from heinzel.modules.heinzel._job_model_tool import JobModelTool
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, NewHeinzel
@@ -597,7 +597,7 @@ class CrewTools(NoteTools):
             asks.append(ask_job(self._journal, self._session, one, job, after_reading=stranger))
         name = self._name() if itself else wish.name
         will_be = " and ".join(would(name, ask, ask.other) for ask in asks if ask.other is not None)
-        judged = f" {judged_words(self._runs_on)}" if self._runs_on is not None else ""
+        judged = f" {self._judged.words(self._runs_on)}" if self._runs_on is not None else ""
         return f"The change stands on a card right below your answer. {one_press(will_be)}{judged}"
 
     # Undo -------------------------------------------------------------------------------------------------------------
@@ -732,7 +732,7 @@ class CrewTools(NoteTools):
                 wrong.append(f"{name}: {exc}")
             else:
                 made = len(self._made) > before  # then hz's own line has what it runs on
-                said += [self._made[-1]] if made else filter(None, [card, judged_words(self._runs_on)])
+                said += [self._made[-1]] if made else filter(None, [card, self._judged.words(self._runs_on)])
         if not said:
             raise HeinzelError(" ".join(wrong))
         did = "heinzel:made" if len(self._made) > already else "heinzel:propose"

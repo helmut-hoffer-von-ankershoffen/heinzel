@@ -371,6 +371,49 @@ def test_the_line_names_the_model_that_answers(nele, tmp_path, monkeypatch, mess
 
 
 @pytest.mark.parametrize(
+    "told",
+    [
+        ("Use Sonnet for this one.", "“{title}” runs on Sonnet 5.5, high now."),
+        ("Mach den Job bitte mit Sonnet.", "„{title}“ läuft ab jetzt mit Sonnet 5.5, high."),
+    ],
+)
+@pytest.mark.parametrize("before", [{"effort": "high"}, {"thinking": "thorough"}])
+def test_a_model_alone_keeps_the_effort_and_the_line_names_all(nele, tmp_path, monkeypatch, before, told):  # noqa: F811
+    message, line = told
+    monkeypatch.setattr(UserChatService, "names_kept", property(lambda _: tmp_path))
+    remember(tmp_path, "claude-sonnet-5-5")
+    saves(nele, **before) if "effort" in before else nele.says("turn-page", **before)
+    assert said(nele, message, model="sonnet")[1] == line.format(title=nele.job().title)
+    assert chosen(nele) == ("claude-sonnet-5-5", "high")
+
+
+@pytest.mark.parametrize(
+    ("message", "line"),
+    [
+        ("Think harder in this one, high effort.", "“{title}” runs on Haiku 5.5, high now."),
+        ("Mach den Job bitte mit hohem Aufwand.", "„{title}“ läuft ab jetzt mit Haiku 5.5, high."),
+    ],
+)
+def test_an_effort_alone_names_the_model_too(nele, tmp_path, monkeypatch, message, line):  # noqa: F811
+    monkeypatch.setattr(UserChatService, "names_kept", property(lambda _: tmp_path))
+    remember(tmp_path, "claude-haiku-5-5")
+    assert said(nele, message, effort="high")[1] == line.format(title=nele.job().title)
+
+
+def test_an_effort_the_new_model_lacks_gives_way_and_the_line_says_what_it_is(nele, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(UserChatService, "names_kept", property(lambda _: tmp_path))
+    remember(tmp_path, "claude-haiku-5-5")
+    offers = [
+        ModelOffer(id=each, title=each.title(), efforts=efforts, thinking="adaptive")
+        for each, efforts in (("haiku", ["low"]), ("sonnet", ["low", "medium", "high"]))
+    ]
+    monkeypatch.setattr("heinzel.modules.heinzel._job_choice.claude_job_offers", lambda *_: offers)
+    saves(nele, model="sonnet", effort="high")
+    line = said(nele, "Haiku is enough for this one.", model="haiku")[1]
+    assert line == f"“{nele.job().title}” runs on Haiku 5.5, low now."
+
+
+@pytest.mark.parametrize(
     ("language", "why"), [("", "Sonnet 5.5 is not offered any more"), ("German", "Sonnet 5.5 gibt es nicht mehr")]
 )
 def test_the_line_names_what_stands_in_for_a_choice_that_came_back(home, language, why):
@@ -487,10 +530,11 @@ def test_a_job_nobody_chose_an_effort_for_has_the_one_of_its_level(home, thinkin
     assert f"{run.ran_on.title}, {run.ran_on.effort}" == home.on(job).words == words
 
 
-def test_the_effort_of_the_talk_stays_with_claude_code(home):
+def test_a_talk_asks_for_the_effort_of_the_level(home):
     home.job()
     with home.user.local("cli"):
-        assert home.chat.claude_level(home.session).effort is None
+        _, level = home.chat.for_a_turn(home.session, None, talk=True)
+    assert level.effort == "medium"
 
 
 @pytest.fixture
@@ -526,6 +570,15 @@ def test_an_older_job_says_once_that_it_has_an_effort_now(home, of_before, words
     assert home.run().report.startswith(line)
     assert home.run().report == "All is well."
     assert home.on(job).instead == ""
+
+
+def test_an_older_job_whose_last_runs_all_failed_still_says_it(home, of_before):
+    home.job()
+    of_before()
+    home.claude.has(down=500)
+    assert [home.run().outcome for _ in range(5)] == ["failed"] * 5
+    home.claude.has(haiku="claude-haiku-5-5")
+    assert home.run().report.startswith("Until now no effort was set for this job.")
 
 
 def test_an_older_job_says_a_newer_version_and_the_effort_together(home, of_before):

@@ -14,7 +14,8 @@ is not what the job runs on, so a card never decides what an effort goes with.
 | a model that is gone    | the one that does its work | nothing changes                  |
 | a model for another AI  | the model hz chooses       | that model, by its name          |
 
-Another model comes with the effort that is said, else with its usual one.
+Another model comes with the effort that is said, else with the one the job had if that model takes it (chosen by
+name, or meant by its simple choice), else with its usual one.
 
 **What becomes of the card** (`card_after`). A card is the person's own where they spoke of what stands on it. Else the
 Heinzel suggests it.
@@ -50,6 +51,7 @@ from heinzel.modules.heinzel._job_model import JobModel, as_chosen
 if TYPE_CHECKING:
     from pydantic import JsonValue
 
+    from heinzel.kernel import Effort
     from heinzel.modules.heinzel._job_choice import JobChoices
     from heinzel.modules.heinzel._job_models import HeinzelJob
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -97,14 +99,28 @@ def meant(choices: "JobChoices", job: "HeinzelJob", new: JobModel, *, names_the_
         HeinzelError: If the model the job runs on doesn't take the effort.
     """
     if new.model is not None and new.model != choices.kept(job):
-        had, now = getattr(job, "runs_on", None), choices.asks(job)
-        if new.effort is None and had is not None and had.model is None and now is not None and now.model == new.model:
-            return Meant(choices.chosen(new.model, now.effort), new, effort_alone=False)
+        effort = _had(choices, job, new) if new.effort is None else None
+        offer = next((each for each in choices.offers if each.id == new.model), None)
+        if effort is not None and offer is not None and offer.thinking is not None and effort in offer.efforts:
+            return Meant(choices.chosen(new.model, effort), new, effort_alone=False)
         return Meant(new, new, effort_alone=False)
     if new.effort is None:
         return Meant(None, new, effort_alone=False)
     said = JobModel(effort=new.effort, access=new.access)
     return Meant(choices.with_effort(job, new.effort), said, effort_alone=new.model is None or not names_the_model)
+
+
+def _had(choices: "JobChoices", job: "HeinzelJob", new: JobModel) -> "Effort | None":
+    """The effort somebody chose for this job on the AI of `new`, by name or with a simple choice.
+
+    Raises:
+        HeinzelError: As `meant`.
+    """
+    had: JobModel | None = getattr(job, "runs_on", None)
+    if had is not None:
+        return had.effort if had.access in {None, new.access} else None
+    now = choices.asks(job) if getattr(job, "thinking", None) is not None else None
+    return now.effort if now is not None else None
 
 
 def card_after(card: OnTheCard | None, wants: Meant, *, counts: bool, theirs: bool, plain: bool) -> After:

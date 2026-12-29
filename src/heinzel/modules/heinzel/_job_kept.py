@@ -42,8 +42,6 @@ if TYPE_CHECKING:
 
 KEPT: Final = "job.kept"
 """The record of what a job ran on; a new one only when that is another one than before."""
-_BACK: Final = 5
-"""How many of its last runs hz looks through for one that was done."""
 
 
 def _asked(job: "HeinzelJob", access: str | None) -> dict[str, JsonValue]:
@@ -81,7 +79,9 @@ def before_records(
     mine = [each for each in events if each.data.get("job_id") == job.job_id]
     if access != CLAUDE_CODE or getattr(job, "runs_on", None) is not None or any(e.kind == KEPT for e in mine):
         return None
-    done = (run for run in JobJournal(crud).runs(session, job.job_id, _BACK, events=events) if run.outcome != "running")
+    done = (
+        run for run in JobJournal(crud).runs(session, job.job_id, len(mine), events=events) if run.outcome != "running"
+    )
     run = next((each for each in done if each.outcome in {"done", "partly"}), None)
     if run is None or not _thought_so(crud, session, mine, run.run_id, job):
         return None

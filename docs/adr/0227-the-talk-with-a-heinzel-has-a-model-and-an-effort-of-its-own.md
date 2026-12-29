@@ -66,8 +66,8 @@ watches.
     doubt it is a card. There is an Undo, as for every change (ADR 0198).
     An effort named alone changes only the effort of what the job runs on now, whoever chose that: also where that is a
     simple choice, such as thorough. A model on a card is not what the job runs on. Where the person spoke of it, the
-    card gets the effort too; what the Heinzel only suggested counts for nothing. Another model named alone thinks at its
-    usual effort, and the one the job runs on already keeps its effort. A model the person names takes the waiting card
+    card gets the effort too; what the Heinzel only suggested counts for nothing. Another model named alone keeps the
+    effort where it takes it (ADR 0256), else thinks at its usual one, and the one the job runs on already keeps its effort. A model the person names takes the waiting card
     about another one back; onto their own card for an effort alone it goes. Written for a job with no model of its own
     and no simple choice, such a card names no model: it keeps the one the job has when it is pressed, and says so where
     that one doesn't take the effort. Else it keeps the model it was written with.

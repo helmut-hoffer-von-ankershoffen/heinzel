@@ -39,7 +39,7 @@ from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._answer_said import is_stray
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._crew_schemas import FIELDS
-from heinzel.modules.heinzel._job_judged import Judged, judged_words
+from heinzel.modules.heinzel._job_judged import Judged
 from heinzel.modules.heinzel._job_models import ClockTime, JobWhen, Tell, Weekday
 from heinzel.modules.heinzel._job_runs_on import wakes_line
 from heinzel.modules.heinzel._job_times import changed, next_time
@@ -734,7 +734,7 @@ class OwnTools:
             said.append(f"It comes next {moment_of(comes, now)}{self._then(entry.when, comes, now)}.")
         said.append(_TELLS[entry.tell])
         if self._runs_on is not None:
-            said.append(judged_words(self._runs_on))
+            said.append(self._judged.words(self._runs_on))
             if self._watched:
                 language = language_of(called(self._crud, self._session, self._words))
                 self._lines[entry.entry_id] = wakes_line(self._kernel, self._crud, self._session, entry, language)
