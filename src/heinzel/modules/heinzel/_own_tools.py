@@ -394,6 +394,8 @@ class OwnTools:
         self._words = words
         self._asked = dict[str, float]()
         """What the model was asked about in this turn, and when: a second call after it has read that is meant."""
+        self.added = set[str]()
+        """The entries this turn has made, by their id."""
         self._dropped: str = ""
         """What came again and again and was dropped last in this turn, with its times."""
         self._hears_all, self._repeats, self._journal = hears_all, repeats, OwnJournal(crud)
@@ -482,6 +484,15 @@ class OwnTools:
         events = self._crud.repository.control_read(self._session).events
         return entries_of(self._crud, self._session, events, datetime.now(UTC))
 
+    def going(self) -> list[str]:
+        """The ids of its own entries that are not over, also of paused ones; none that hz set for every Heinzel."""
+        now, entries = datetime.now(UTC), self._entries()
+        return [
+            each.entry.entry_id
+            for each in entries
+            if standing_entry(each.entry.entry_id) is None and not each.over(now)
+        ]
+
     def _author(self, said: Wake) -> Author:
         heard = self._heard()
         return Author("heinzel", "" if heard else said.why, self._turn, after_reading=heard)
@@ -546,7 +557,9 @@ class OwnTools:
         self._refuse_unknown(when)
         if self._asks:
             return self._card(entry, None, now)
-        return self._kept(self._journal.save_entry(self._session, entry, self._author(said)))
+        kept = self._journal.save_entry(self._session, entry, self._author(said))
+        self.added.add(kept.entry_id)
+        return self._kept(kept)
 
     def _change(self, said: Wake) -> str:
         now, each = datetime.now(UTC), self._mine(said)

@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._artifact_pages",
+    "heinzel.modules.heinzel._crew_named",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._named_wish",
     "heinzel.modules.heinzel._note_models",
@@ -19,16 +20,19 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._skill_shelf",
 ]
 
+import contextlib
 import logging
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Final, override
 
 from pydantic import JsonValue
 
+from heinzel import HeinzelError
 from heinzel.modules.heinzel._artifact_pages import Word
+from heinzel.modules.heinzel._crew_named import own_job, plain
 from heinzel.modules.heinzel._crew_tools import CrewTools
 from heinzel.modules.heinzel._data_journal import note_stranger
-from heinzel.modules.heinzel._named_wish import names_the_wish
+from heinzel.modules.heinzel._named_wish import UNSURE, Meant, names_the_wish
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._note_tools import RunNoteTools, or_none
 from heinzel.modules.heinzel._said_changes import SAID_FOR_GOOD, one_press, without_repeating
@@ -118,8 +122,6 @@ class SkillTools(CrewTools):
         super().__init__(*args, **kwargs)
         self._from_elsewhere = set[str]()
         """The skills this answer opened that somebody else wrote, by their id."""
-        self._written = set[str]()
-        """The skills this answer wrote at once because the message names them."""
         self._was_clean = False
         """Whether nobody else's words were in the turn before the first of them."""
 
@@ -137,16 +139,63 @@ class SkillTools(CrewTools):
     @override
     def dispatch(self, name: str, arguments: dict[str, JsonValue]) -> str:
         """Do what one of `names` says."""
-        tool, skill = name.replace(":", "_"), str(arguments.get("name"))
-        made = len(self._written - {skill}) if tool == WRITE else len(self._made)
-        self._names_it = self.from_elsewhere and names_the_wish(self._message, tool, arguments, made)
+        tool = name.replace(":", "_")
+        self._names_it = self.from_elsewhere and names_the_wish(
+            self._message, tool, arguments, self._meant(tool, arguments)
+        )
         try:
-            said = super().dispatch(name, arguments)
-            if tool == WRITE and self._names_it:
-                self._written.add(skill)
-            return said
+            return super().dispatch(name, arguments)
         finally:
             self._names_it = False
+
+    # What a wish is about, as it stands there -------------------------------------------------------------------------
+
+    def _meant(self, tool: str, wish: "Mapping[str, JsonValue]") -> Meant:
+        """Whether it was there when this answer began; what hz can't tell is a card."""
+        with contextlib.suppress(HeinzelError, OSError):
+            match tool:
+                case "heinzel_make" | "heinzel_propose":
+                    return self._meant_heinzels(wish)
+                case "heinzel_change":
+                    return self._meant_job(wish, _text(wish, "name"), _text(wish, "job"))
+                case "job_change":
+                    return self._meant_job(wish, "", _text(wish, "job_id"))
+                case "wake_me":
+                    return self._meant_waking(wish)
+                case _ if tool in {WRITE, RETIRE} and self._skills is not None:
+                    return self._skills.meant(_text(wish, "name"), _text(wish, "new_name"))
+                case _:
+                    pass
+        return UNSURE
+
+    def _meant_heinzels(self, wish: "Mapping[str, JsonValue]") -> Meant:
+        many = wish.get("heinzels", [dict(wish)])
+        names = (
+            {plain(_text(each, "name")) for each in many if isinstance(each, dict)} if isinstance(many, list) else ()
+        )
+        made = {session for session, told in self._did.items() if told.before is None}
+        others = self._crew.others
+        there = {plain(each.name) for each in [*others.living(), others.one(self._session)] if each is not None}
+        there -= {plain(self._crew.stand(session).profile.name) for session in made}
+        # One that this answer has renamed or retired was there when it began.
+        there |= {plain(told.before.profile.name) for told in self._did.values() if told.before is not None}
+        return UNSURE if there.intersection(names) else Meant("new", len(made))
+
+    def _meant_job(self, wish: "Mapping[str, JsonValue]", name: str, job: str) -> Meant:
+        """The job of one Heinzel: “your job” is only surely the one that is meant when there is no other."""
+        session = self._session if self._is_itself(name) else self._crew.others.named(name, job).session
+        now, told = self._crew.stand(session), self._did.get(session)
+        made = set(now.jobs) - set(told.before.jobs) if told is not None and told.before is not None else set[str]()
+        if wish.get("job_is") == "new":
+            return Meant("new", len(made))
+        return _one_of(set(now.jobs), made, own_job(now, job))
+
+    def _meant_waking(self, wish: "Mapping[str, JsonValue]") -> Meant:
+        made = self._own.added
+        if wish.get("do") == "add":
+            return Meant("new", len(made))
+        going = self._own.going()
+        return _one_of(set(going), made, _text(wish, "entry") or (going[0] if len(going) == 1 else ""))
 
     @cached_property
     def _skills(self) -> SkillKit | None:
@@ -258,6 +307,17 @@ class SkillTools(CrewTools):
         return "\n\n".join(filter(None, [*said, super().with_changes(without_repeating(text) if said else text)]))
 
 
+def _text(wish: "Mapping[str, JsonValue]", key: str) -> str:
+    return str(wish.get(key) or "")
+
+
+def _one_of(now: set[str], made: set[str], one: str) -> Meant:
+    """What a change of `one` is about, among those there are `now`."""
+    if one in made:
+        return Meant("made", len(made) - 1)
+    return Meant("there") if now - made == {one} else UNSURE
+
+
 def _would(wanted: "SkillAsk") -> str:
     """What would be after a yes, as the model could say it."""
     if wanted.did == "retire":
@@ -345,8 +405,6 @@ class RunSkillTools(RunNoteTools):
             HeinzelError: If the skill of the job is not there for this Heinzel.
         """
         if self._skill and self._kernel is not None:
-            from heinzel import HeinzelError  # noqa: PLC0415 - only for a skill that can't be looked up
-
             if self._skills is None:
                 msg = f"The skills can't be read now, and this job goes by “{self._skill}”"
                 raise HeinzelError(msg)

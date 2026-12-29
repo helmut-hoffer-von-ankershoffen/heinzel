@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._named_wish",
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_text",
 ]
@@ -21,6 +22,7 @@ from typing import Annotated, Final
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError, SkillEntry
+from heinzel.modules.heinzel._named_wish import UNSURE, Meant
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._skill_ask import carry_out
 from heinzel.modules.heinzel._skill_models import MAX_WHY, PAGE, SkillAsk, SkillNeed, SkillUse
@@ -307,6 +309,23 @@ class SkillKit:
         names = ", ".join(each for each, _ in self.entries()) or "none yet"
         msg = f"There is no skill “{wanted}” for you. There are: {names}"
         raise HeinzelError(msg)
+
+    def meant(self, name: str, new_name: str = "") -> Meant:
+        """What a wish with these names is about.
+
+        Raises:
+            HeinzelError: If one can't be a name.
+        """
+        name, with_hz = name_for(name), {each.name for each in self._with_hz()}
+        made = {each for each, (did, _) in self.did.items() if did == "new"}
+        there = next((each for each in self.shelf.all() if each.name == name and each.state != "retired"), None)
+        if new_name.strip() and name_for(new_name) in with_hz:
+            return UNSURE  # it would take the place of that one
+        if there is not None:
+            return Meant("made" if there.id in made else "there", len(made - {there.id}))
+        # One that this answer has put away was there when it began.
+        gone = {known.name for each, (_, known) in self.did.items() if each not in made}
+        return UNSURE if name in with_hz | gone else Meant("new", len(made))
 
     # The tools --------------------------------------------------------------------------------------------------------
 
