@@ -96,9 +96,13 @@ CASES: list[tuple[str, list[str], dict[str, Any]]] = [
     (
         "e2e script",  # of a file whose tests run in four browser lanes
         ["web/e2e/mobile-responsive.mjs"],
-        {"full": False, "e2e_lanes": ["web-1", "web-3", "web-4"], "jobs_not": ["test-linux"]},
+        {"full": False, "e2e_lanes": ["web-1", "web-3", "web-4", "web-8"], "jobs_not": ["test-linux"]},
     ),
-    ("e2e python test", ["tests/e2e/web_chat_inside_test.py"], {"full": False, "e2e_lanes": ["web-2", "web-6"]}),
+    (
+        "e2e python test",
+        ["tests/e2e/web_chat_inside_test.py"],
+        {"full": False, "e2e_lanes": ["web-2", "web-3", "web-6", "web-8"]},
+    ),
     ("rebalanced e2e", ["tests/e2e/connector_bindings_test.py"], {"full": False, "e2e_lanes": ["web-4"]}),
     ("fifth browser lane", ["tests/e2e/widget_detail_test.py"], {"full": False, "e2e_lanes": ["web-5"]}),
     ("sixth browser lane", ["tests/e2e/scheduled_connected_test.py"], {"full": False, "e2e_lanes": ["web-6"]}),
@@ -134,8 +138,19 @@ CASES: list[tuple[str, list[str], dict[str, Any]]] = [
             [path],
             {
                 "full": False,
-                "e2e_lanes_has": ["supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7"],
-                "jobs_has": ["macos-e2e", *(f"e2e-web-{n}" for n in range(1, 8)), "e2e-supervised"],
+                "e2e_lanes_has": [
+                    "supervised",
+                    "web-1",
+                    "web-2",
+                    "web-3",
+                    "web-4",
+                    "web-5",
+                    "web-6",
+                    "web-7",
+                    "web-8",
+                    "web-9",
+                ],
+                "jobs_has": ["macos-e2e", *(f"e2e-web-{n}" for n in range(1, 10)), "e2e-supervised"],
                 "jobs_not": ["test-linux"],
             },
         )
@@ -162,10 +177,12 @@ def repo() -> Any:
 
 
 def test_affected_browser_lanes_match_make_allocation(repo):
-    names = " ".join(f"'$(E2E_WEB_{number})'" for number in range(1, 8))
+    names = " ".join(f"'$(E2E_WEB_{number})'" for number in range(1, 10))
     recipe = f"show-lanes:\n\t@printf '%s\\n' {names}"
     lanes = printed("-f", "Makefile", "-f", "-", "show-lanes", stdin=recipe + "\n")
-    first, second, third, fourth, fifth, sixth, seventh = [set(line.split()) for line in lanes.splitlines()]
+    first, second, third, fourth, fifth, sixth, seventh, eighth, ninth = [
+        set(line.split()) for line in lanes.splitlines()
+    ]
     assert set(repo.lanes["web-1"]) == first
     assert set(repo.lanes["web-2"]) == second
     assert set(repo.lanes["web-3"]) == third
@@ -173,13 +190,15 @@ def test_affected_browser_lanes_match_make_allocation(repo):
     assert set(repo.lanes["web-5"]) == fifth
     assert set(repo.lanes["web-6"]) == sixth
     assert set(repo.lanes["web-7"]) == seventh
+    assert set(repo.lanes["web-8"]) == eighth
+    assert set(repo.lanes["web-9"]) == ninth
     assert "tests/e2e/self_chat_ui_test.py" in repo.lanes["cli"]
 
 
 def test_a_file_whose_tests_run_in_several_lanes_selects_them_all(repo):
     """A lane left out would skip those tests on a pull request, and nothing would say so."""
-    assert repo.lanes_of("tests/e2e/web_ui_test.py") == ["web-1", "web-3", "web-4"]
-    assert repo.lanes_of("tests/e2e/web_chat_inside_test.py") == ["web-2", "web-6"]
+    assert repo.lanes_of("tests/e2e/web_ui_test.py") == ["web-1", "web-3", "web-4", "web-8"]
+    assert repo.lanes_of("tests/e2e/web_chat_inside_test.py") == ["web-2", "web-3", "web-6", "web-8"]
     assert repo.lanes_of("tests/e2e/pane_close_mobile_test.py") == ["web-2"]
     assert repo.lanes_of("tests/e2e/ui_service_test.py") == ["supervised"]
     assert repo.lanes_of("tests/e2e/no_such_test.py") == []

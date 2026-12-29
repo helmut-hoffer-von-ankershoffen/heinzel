@@ -312,13 +312,13 @@ PARALLEL_STEPS := @STEP_TIMEOUT=420 $(patsubst @%,%,$(STEPS))
 endif
 # The integration level is some pytest sessions (--integration-half) of lanes cut by each file's measured cost
 # (tests/integration/lane_costs.toml), each under its own cap: six on Linux, one per job (TEST_LEVELS=integration-1 to
-# integration-6), four on the Mac, two in each of two jobs. INTEGRATION_SESSIONS picks some of them.
+# integration-6), five on the Mac, three in one job and two in another. INTEGRATION_SESSIONS picks some of them.
 # The unit level is one session, or lanes cut the same way (tests/unit/lane_costs.toml): six on Linux
 # (TEST_LEVELS=unit-1 to unit-6), four on the Mac (unit-1 to unit-4 with UNIT_SHARDS=4): one beside two integration sessions, three one after another in a job of their own.
 UNIT_LANE := $(filter 1 2 3 4 5 6,$(patsubst unit-%,%,$(TEST_LEVELS)))
 UNIT_SHARDS ?= 6
 INTEGRATION_LANE := $(filter 1 2 3 4 5 6,$(patsubst integration-%,%,$(TEST_LEVELS)))
-INTEGRATION_SHARDS ?= $(if $(filter Linux,$(PARALLEL_HOST_OS)),6,4)
+INTEGRATION_SHARDS ?= $(if $(filter Linux,$(PARALLEL_HOST_OS)),6,5)
 INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),$(wordlist 1,$(INTEGRATION_SHARDS),1 2 3 4 5 6))
 # At most this many tests at a time go to a worker. Left alone, pytest-xdist hands out up to an eighth of a lane at once:
 # the 44 slow tests of one file ran on one worker for two minutes while the other three had nothing left to do.
@@ -467,32 +467,36 @@ E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=$(E2E_
 E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # Keep the mounted app sweep in its existing lane when a supervised journey uses a browser helper.
 # Classifying installed-server journeys first keeps their cold starts apart from unrelated browser builds.
-# The browser lanes web-1 to web-6 cost the same on Linux, by the measured time of each file
-# (tests/fixtures/ci/linux_e2e_files.toml), and each stays at or below 70% of its macOS session budget (macos_e2e_files.toml, from the 0.9.78 candidate's logs);
+# The browser lanes, all but web-7, cost the same on Linux, by the measured time of each file, and each leaves a fifth of
+# its session free (tests/fixtures/ci/linux_e2e_files.toml); on macOS each stays at or below 70% of its macOS session budget (macos_e2e_files.toml, from the 0.9.78 candidate's logs);
 # tests/unit/ci_e2e_lanes_test.py holds both. web-2 takes every file no other lane names, so a new browser file lands
 # there. A test that a lane names as a node runs there and not with the rest of its file. web-7 has only the tests that
 # time how soon a change is seen in every window: one after another they are too much for one session, so each of its
 # files has its own.
-E2E_WEB_1_FILES := tests/e2e/card_results_test.py tests/e2e/doctor_notice_recovery_test.py tests/e2e/footer_panes_mobile_test.py tests/e2e/plugin_view_style_test.py tests/e2e/private_skill_mobile_test.py tests/e2e/read_set_approval_prototype_test.py tests/e2e/settings_unlisted_test.py tests/e2e/web_chat_add_test.py tests/e2e/web_long_chat_test.py tests/e2e/web_reads_along_test.py tests/e2e/web_ui_test.py
-E2E_WEB_2_NODES :=
-E2E_WEB_3_FILES := tests/e2e/chrome_cookie_import_test.py tests/e2e/heinzel_delete_test.py tests/e2e/page_requests_test.py tests/e2e/sw_activation_bound_test.py tests/e2e/template_scheduled_test.py tests/e2e/web_heinzel_page_test.py
-E2E_WEB_3_NODES := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines
-E2E_WEB_4_FILES := tests/e2e/activity_share_test.py tests/e2e/cards_follow_test.py tests/e2e/chat_only_workshop_test.py tests/e2e/connector_bindings_test.py tests/e2e/durable_five_minute_journey_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/pull_refresh_test.py tests/e2e/web_chat_cards_test.py tests/e2e/web_diagrams_test.py tests/e2e/web_my_profile_test.py tests/e2e/web_slow_hz_test.py
+E2E_WEB_1_FILES := tests/e2e/calendar_event_detail_test.py tests/e2e/web_ui_test.py
+E2E_WEB_3_FILES := tests/e2e/chrome_cookie_import_test.py tests/e2e/doctor_notice_recovery_test.py tests/e2e/footer_panes_mobile_test.py tests/e2e/template_scheduled_test.py tests/e2e/web_chat_add_test.py tests/e2e/web_chat_page_test.py
+E2E_WEB_3_NODES := tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-390] tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
+E2E_WEB_4_FILES := tests/e2e/connector_bindings_test.py tests/e2e/graphic_rows_test.py tests/e2e/page_requests_test.py tests/e2e/web_chat_cards_test.py tests/e2e/web_diagrams_test.py tests/e2e/web_durable_composer_test.py tests/e2e/web_made_kit_test.py tests/e2e/web_may_read_test.py tests/e2e/web_my_profile_test.py
 E2E_WEB_4_NODES := tests/e2e/web_ui_test.py::test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts
-E2E_WEB_5_FILES := tests/e2e/activity_doctor_test.py tests/e2e/ai_access_install_ownership_test.py tests/e2e/audio_visualizer_test.py tests/e2e/auto_update_test.py tests/e2e/channel_choice_browser_test.py tests/e2e/chat_profile_color_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/source_suggestion_test.py tests/e2e/view_form_submit_test.py tests/e2e/web_between_chats_test.py tests/e2e/web_durable_composer_test.py tests/e2e/web_heinzel_jobs_test.py tests/e2e/web_long_turn_test.py tests/e2e/web_made_kit_test.py tests/e2e/web_may_read_test.py tests/e2e/web_while_it_works_test.py tests/e2e/widget_detail_test.py
-E2E_WEB_6_FILES := tests/e2e/calendar_event_detail_test.py tests/e2e/connected_read_test.py tests/e2e/from_claude_switch_test.py tests/e2e/generic_agent_chat_test.py tests/e2e/grab_strips_test.py tests/e2e/point_test.py tests/e2e/scheduled_connected_test.py tests/e2e/web_chat_page_test.py tests/e2e/web_chat_time_test.py tests/e2e/web_from_elsewhere_test.py
+E2E_WEB_5_FILES := tests/e2e/activity_share_test.py tests/e2e/audio_visualizer_test.py tests/e2e/auto_update_test.py tests/e2e/chat_only_workshop_test.py tests/e2e/heinzel_delete_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/settings_unlisted_test.py tests/e2e/web_between_chats_test.py tests/e2e/web_heinzel_jobs_test.py tests/e2e/web_places_test.py tests/e2e/web_reads_along_test.py tests/e2e/web_slow_hz_test.py tests/e2e/widget_detail_test.py
+E2E_WEB_6_FILES := tests/e2e/chat_profile_color_test.py tests/e2e/connected_read_test.py tests/e2e/grab_strips_test.py tests/e2e/pull_refresh_test.py tests/e2e/scheduled_connected_test.py tests/e2e/web_chat_time_test.py tests/e2e/web_from_elsewhere_test.py
 E2E_WEB_6_NODES := tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-1280]
 E2E_WEB_7_FILES := tests/e2e/heinzel_news_test.py tests/e2e/look_times_test.py
+E2E_WEB_8_FILES := tests/e2e/activity_doctor_test.py tests/e2e/card_results_test.py tests/e2e/durable_five_minute_journey_test.py tests/e2e/generic_agent_chat_test.py tests/e2e/point_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/source_suggestion_test.py tests/e2e/web_one_chat_test.py
+E2E_WEB_8_NODES := tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-820] tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines
+E2E_WEB_9_FILES := tests/e2e/ai_access_install_ownership_test.py tests/e2e/cards_follow_test.py tests/e2e/daemon_browser_proof_test.py tests/e2e/from_claude_switch_test.py tests/e2e/private_skill_mobile_test.py tests/e2e/web_heinzel_page_test.py tests/e2e/web_long_turn_test.py
 E2E_WEB_1 := $(filter $(E2E_WEB_1_FILES),$(E2E_WEB))
 E2E_WEB_3 := $(filter $(E2E_WEB_3_FILES),$(E2E_WEB))
 E2E_WEB_4 := $(filter $(E2E_WEB_4_FILES),$(E2E_WEB))
 E2E_WEB_5 := $(filter $(E2E_WEB_5_FILES),$(E2E_WEB))
 E2E_WEB_6 := $(filter $(E2E_WEB_6_FILES),$(E2E_WEB))
 E2E_WEB_7 := $(filter $(E2E_WEB_7_FILES),$(E2E_WEB))
-E2E_WEB_2 := $(filter-out $(E2E_WEB_1) $(E2E_WEB_3) $(E2E_WEB_4) $(E2E_WEB_5) $(E2E_WEB_6) $(E2E_WEB_7),$(E2E_WEB))
+E2E_WEB_8 := $(filter $(E2E_WEB_8_FILES),$(E2E_WEB))
+E2E_WEB_9 := $(filter $(E2E_WEB_9_FILES),$(E2E_WEB))
+E2E_WEB_2 := $(filter-out $(E2E_WEB_1) $(E2E_WEB_3) $(E2E_WEB_4) $(E2E_WEB_5) $(E2E_WEB_6) $(E2E_WEB_7) $(E2E_WEB_8) $(E2E_WEB_9),$(E2E_WEB))
 # A lane runs its files and its nodes, without the nodes of those files that another lane runs.
-E2E_NODES := $(E2E_WEB_2_NODES) $(E2E_WEB_3_NODES) $(E2E_WEB_4_NODES) $(E2E_WEB_6_NODES)
-E2E_WEB_LANE := $(filter 1 2 3 4 5 6 7,$(patsubst web-%,%,$(filter web-%,$(SUITE))))
+E2E_NODES := $(E2E_WEB_3_NODES) $(E2E_WEB_4_NODES) $(E2E_WEB_6_NODES) $(E2E_WEB_8_NODES)
+E2E_WEB_LANE := $(filter 1 2 3 4 5 6 7 8 9,$(patsubst web-%,%,$(filter web-%,$(SUITE))))
 E2E_LANE_FILES := $(if $(E2E_WEB_LANE),$(E2E_WEB_$(E2E_WEB_LANE)))
 E2E_LANE_SELECT := $(if $(E2E_WEB_LANE), $(E2E_LANE_FILES) $(E2E_WEB_$(E2E_WEB_LANE)_NODES)$(foreach n,$(E2E_NODES),$(if $(filter $(firstword $(subst ::, ,$(n))),$(E2E_LANE_FILES)), --deselect=$(n))))
 E2E_SELECT := $(if $(filter cli,$(SUITE)),$(foreach f,$(E2E_WEB) $(E2E_SUPERVISED), --ignore=$(f)))$(if $(filter supervised,$(SUITE)), $(E2E_SUPERVISED))$(E2E_LANE_SELECT)
@@ -508,9 +512,9 @@ test-upgrade: ## Lane B: the published release updates itself in place to dist's
 		exit $$status
 
 test-e2e: export STEP_TIMEOUT := $(E2E_STEP_TIMEOUT)
-test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on a small Mac, 1 for web-7); SUITE=cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6 or web-7 runs one part
+test-e2e: e2e-prepare ## Run end-to-end tests (needs network), on 3 workers (2 on a small Mac, 1 for web-7); SUITE=cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6, web-7, web-8 or web-9 runs one part
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(STEPS) $(if $(filter supervised web-1 web-2 web-3 web-4 web-5 web-6 web-7,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") $(if $(filter web-7,$(SUITE)),$(foreach f,$(E2E_WEB_7),"e2e-$(patsubst tests/e2e/%_test.py,%,$(f))=$(E2E_PYTEST) $(f) --deselect=tests/e2e/docs_test.py::test_readme_instructions"),"e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions")
+	$(STEPS) $(if $(filter supervised web-1 web-2 web-3 web-4 web-5 web-6 web-7 web-8 web-9,$(SUITE)),,"e2e-readme=$(E2E_PYTEST) tests/e2e/docs_test.py::test_readme_instructions") $(if $(filter web-7,$(SUITE)),$(foreach f,$(E2E_WEB_7),"e2e-$(patsubst tests/e2e/%_test.py,%,$(f))=$(E2E_PYTEST) $(f) --deselect=tests/e2e/docs_test.py::test_readme_instructions"),"e2e=$(E2E_PYTEST)$(E2E_SELECT) --deselect=tests/e2e/docs_test.py::test_readme_instructions")
 
 e2e-prepare: ## Prepare the locked controller and current build assets before end-to-end procedure deadlines
 	@uv run --quiet --script scripts/build.py sync

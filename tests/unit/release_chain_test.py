@@ -341,10 +341,10 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
     [
         (9, "macOS apps and CLI end-to-end", "Real launches leave no process behind (ADR 0043)"),
         (9, "Build", "Check the wheel ships Heinzel Notifier"),
-        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 3, 5, 6)],
+        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 3, 5, 6, 8)],
         *[
             (9, "macOS supervised and web end-to-end", f"Run make test-e2e SUITE={s}")
-            for s in ("supervised", "web-2", "web-4", "web-7")
+            for s in ("supervised", "web-2", "web-4", "web-7", "web-9")
         ],
         (9, "macOS apps and CLI end-to-end", "Run make test-e2e SUITE=cli"),
         (9, "macOS unit and integration tests", "Unit tests, first quarter (4 workers, stop at the first failure)"),
@@ -354,7 +354,7 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
         ],
         *[
             (9, job, f"Integration tests, sessions {pair} (4 workers, stop at the first failure)")
-            for job, pair in (("macOS tests", "1 and 3"), ("macOS unit and integration tests", "2 and 4"))
+            for job, pair in (("macOS tests", "1, 3 and 5"), ("macOS unit and integration tests", "2 and 4"))
         ],
         (7, "make setup (ubuntu-24.04)", "Run make setup"),
         (7, "make setup (ubuntu-24.04-arm)", "Run make doctor"),

@@ -34,6 +34,8 @@ ADDED = {
     "End-to-end web-5 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
     "End-to-end web-6 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
     "End-to-end web-7 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
+    "End-to-end web-8 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
+    "End-to-end web-9 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
     "Web component tests (1/2)": "Lint, contracts and types",
     "Web component tests (2/2)": "Lint, contracts and types",
 }

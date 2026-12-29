@@ -106,7 +106,9 @@ def test_linux_keeps_its_e2e_budget():
     assert "--session-timeout=600 " in _e2e_pytest("Linux")
 
 
-@pytest.mark.parametrize("suite", ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7"])
+@pytest.mark.parametrize(
+    "suite", ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7", "web-8", "web-9"]
+)
 @pytest.mark.parametrize("host", ["Darwin", "Linux"])
 def test_every_e2e_lane_step_deadline_outlasts_its_session_budget(host, suite):
     """The step wrapper's 600 s default killed the 0.9.78 candidate's macOS web-2 lane under its 750 s budget."""

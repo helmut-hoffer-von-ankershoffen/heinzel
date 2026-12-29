@@ -74,7 +74,7 @@ def test_a_failed_linux_test_refuses_the_run(linux_refused, name, step):
         job(step_conclusion="cancelled"),  # GitHub lost the machine: a repeat clears it, no test failed
         job(step="Install what the tests need, and no more"),  # a download that failed says nothing about the change
         job("Sonar scan", "Wait for this analysis and its quality gate"),
-        job("macOS tests", "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)"),
+        job("macOS tests", "Integration tests, sessions 1, 3 and 5 (4 workers, stop at the first failure)"),
         {**job(), "status": "in_progress", "conclusion": None},
         {"name": TEST, "status": "queued", "conclusion": None, "run_attempt": 1, "steps": []},
         {"name": TEST, "status": "completed", "conclusion": "failure", "run_attempt": 1, "steps": None},

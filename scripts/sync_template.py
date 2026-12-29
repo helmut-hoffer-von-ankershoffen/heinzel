@@ -580,7 +580,7 @@ def ci_workflow() -> str:
     text = text.replace("End-to-end ${{ matrix.suite }} (", "End-to-end (")
     text = re.sub(
         r"(?m)^        # Core E2E lanes:[^\n]*\n"
-        r"        suite: \[cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6, web-7\]\n"
+        r"        suite: \[cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6, web-7, web-8, web-9\]\n"
         r"|^        env:\n          # Create the CLI test venv[^\n]*\n          UV_PYTHON_PREFERENCE: [^\n]*\n",
         "",
         text,

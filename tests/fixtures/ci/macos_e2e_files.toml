@@ -65,6 +65,8 @@ unmeasured = 90
 "tests/e2e/web_chat_add_test.py" = 0
 "tests/e2e/web_chat_cards_test.py" = 0
 "tests/e2e/web_chat_inside_test.py" = 0
+"tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-390]" = 0
+"tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-820]" = 0
 "tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-1280]" = 0
 "tests/e2e/web_chat_page_test.py" = 21
 # Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.

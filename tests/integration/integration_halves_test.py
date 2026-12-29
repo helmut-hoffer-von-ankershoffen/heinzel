@@ -14,10 +14,10 @@ pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
 # The most a lane may cost over the cheapest one, as a share of the dearest: the lanes stay within 5% of each other.
 _SPREAD = 0.05
-# The sessions this platform's CI jobs run: five on Linux, four on the Mac.
+# The sessions this platform's CI jobs run: six on Linux, five on the Mac.
 _LANES = integration_lanes.MAC_INTEGRATION_LANES if sys.platform == "darwin" else integration_lanes.INTEGRATION_LANES
-CUTS = [("linux", 2), ("linux", 4), ("linux", 6), ("macos", 2), ("macos", 4)]
-"""Into how many sessions CI cuts the level on each platform: Linux jobs into six, the Mac and coverage into four."""
+CUTS = [("linux", 2), ("linux", 4), ("linux", 6), ("macos", 2), ("macos", 4), ("macos", 5)]
+"""Into how many sessions CI cuts the level: Linux jobs into six, the Mac into five, coverage into two pairs of four."""
 
 
 def _collect_all() -> dict[int, list[str]]:

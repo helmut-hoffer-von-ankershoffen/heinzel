@@ -1,6 +1,7 @@
 """The browser E2E lanes follow the measured time per file, on Linux and on hosted macOS (tests/fixtures/ci).
 
-On Linux the lanes web-1 to web-6 cost the same (linux_e2e_files.toml): a pull request waits for the slowest one.
+On Linux all lanes but web-7 cost the same (linux_e2e_files.toml), as a pull request waits for the slowest one, and each
+leaves a fifth of its session free: on 29 December 2026 web-1 ran 646 s of 600 with every test green.
 web-7 is the one exception: its tests time how soon a change is seen, so they run one at a time and share no processor.
 The 0.9.78 candidate's macOS web-2 lane hit its 750 s session budget after a split estimated from summed test time:
 each lane's estimate from the measured macOS seconds (macos_e2e_files.toml) stays at or below `share` of that budget.
@@ -21,7 +22,7 @@ pytestmark = pytest.mark.unit
 REPO = Path(__file__).resolve().parents[2]
 MEASURED = tomllib.loads((REPO / "tests/fixtures/ci/macos_e2e_files.toml").read_text(encoding="utf-8"))
 LINUX = tomllib.loads((REPO / "tests/fixtures/ci/linux_e2e_files.toml").read_text(encoding="utf-8"))
-WEB_LANES = ("web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7")
+WEB_LANES = ("web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7", "web-8", "web-9")
 TIMED = LINUX["timed"]
 EVEN_LANES = tuple(suite for suite in WEB_LANES if suite != TIMED)
 
@@ -72,10 +73,28 @@ def _spread(costs: dict[str, float]) -> float:
 
 def test_the_browser_lanes_cost_the_same_on_linux():
     """web-1 once took 7.4 minutes beside 3.9 for web-2, and every pull request waited for it."""
-    assert EVEN_LANES == ("web-1", "web-2", "web-3", "web-4", "web-5", "web-6")  # web-7 alone is excepted, see below
+    assert EVEN_LANES == (
+        "web-1",
+        "web-2",
+        "web-3",
+        "web-4",
+        "web-5",
+        "web-6",
+        "web-8",
+        "web-9",
+    )  # web-7 alone is excepted, see below
     costs = {suite: _seconds(*_lane(suite)[:2], LINUX) for suite in EVEN_LANES}
     told = ", ".join(f"{suite} {cost / LINUX['workers']:.0f} s" for suite, cost in costs.items())
     assert _spread(costs) <= LINUX["spread"], f"move a file to a cheaper lane (Makefile E2E_WEB_*_FILES): {told}"
+
+
+def test_every_browser_lane_leaves_a_fifth_of_its_linux_session_free():
+    """With the slowest times seen: GitHub's machines differ by half, and a lane at its limit is cut off all green."""
+    for suite in EVEN_LANES:
+        [command] = lane_commands(suite, "E2E_HOST_OS=Linux")
+        [budget] = [int(word.partition("=")[2]) for word in command if word.startswith("--session-timeout=")]
+        estimate = _seconds(*_lane(suite)[:2], LINUX) / LINUX["workers"] + LINUX["overhead"]
+        assert estimate <= LINUX["share"] * budget, f"{suite}: {estimate:.0f} s of {budget} s; add a lane"
 
 
 def test_the_timed_lane_has_only_the_tests_of_half_a_second_and_runs_them_one_at_a_time():

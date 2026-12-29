@@ -942,17 +942,18 @@ _RECOVERY_STEPS = {
         f"Unit tests, {part} quarter (4 workers, stop at the first failure)" for part in ("second", "third", "fourth")
     },
     "macOS tests": {
-        "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)",
+        "Integration tests, sessions 1, 3 and 5 (4 workers, stop at the first failure)",
         "Tests that only exercise macOS behaviour (marker macos_specific)",
     },
     "macOS web end-to-end": {"Install browser runtimes and host dependencies"}
-    | {f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5, 6)},
+    | {f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5, 6, 8)},
     "macOS supervised and web end-to-end": {
         "Install browser runtimes and host dependencies",
         "Run make test-e2e SUITE=supervised",
         "Run make test-e2e SUITE=web-2",
         "Run make test-e2e SUITE=web-4",
         "Run make test-e2e SUITE=web-7",
+        "Run make test-e2e SUITE=web-9",
     },
     "macOS apps and CLI end-to-end": {
         "Run make test-e2e SUITE=cli",

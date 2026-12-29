@@ -61,21 +61,23 @@ def _workflow(filename: str) -> dict:
 
 
 def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shards():
-    lanes = " ".join(["'$(E2E_WEB)'", *(f"'$(E2E_WEB_{number})'" for number in range(1, 8))])
+    lanes = " ".join(["'$(E2E_WEB)'", *(f"'$(E2E_WEB_{number})'" for number in range(1, 10))])
     recipe = f"show-browser-allocation:\n\t@printf '%s\\n' {lanes}"
     allocation = printed("-f", "Makefile", "-f", "-", "show-browser-allocation", stdin=recipe + "\n")
     browser, *shards = [set(line.split()) for line in allocation.splitlines()]
-    first, second, third, fourth, fifth, sixth, seventh = shards
+    first, second, third, fourth, fifth, sixth, seventh, eighth, ninth = shards
     journey = "tests/e2e/ui_service_browser_test.py"
     assert journey not in browser
     assert journey not in set().union(*shards)
     assert "tests/e2e/ui_service_test.py" not in browser
-    assert first.isdisjoint(second | third | fourth | fifth | sixth | seventh)
-    assert second.isdisjoint(third | fourth | fifth | sixth | seventh)
-    assert third.isdisjoint(fourth | fifth | sixth | seventh)
-    assert fourth.isdisjoint(fifth | sixth | seventh)
-    assert fifth.isdisjoint(sixth | seventh)
-    assert sixth.isdisjoint(seventh)
+    assert first.isdisjoint(second | third | fourth | fifth | sixth | seventh | eighth | ninth)
+    assert second.isdisjoint(third | fourth | fifth | sixth | seventh | eighth | ninth)
+    assert third.isdisjoint(fourth | fifth | sixth | seventh | eighth | ninth)
+    assert fourth.isdisjoint(fifth | sixth | seventh | eighth | ninth)
+    assert fifth.isdisjoint(sixth | seventh | eighth | ninth)
+    assert sixth.isdisjoint(seventh | eighth | ninth)
+    assert seventh.isdisjoint(eighth | ninth)
+    assert eighth.isdisjoint(ninth)
     assert set().union(*shards) == browser
     assert seventh == {"tests/e2e/look_times_test.py", "tests/e2e/heinzel_news_test.py"}
     assert "tests/e2e/web_ui_test.py" in first  # cut by measured time: tests/unit/ci_e2e_lanes_test.py
@@ -1883,7 +1885,19 @@ def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
     assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], TEST_CELLS, False)
     assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]
     suites = e2e["strategy"]["matrix"]["suite"]
-    assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7"]
+    assert suites == [
+        "cli",
+        "supervised",
+        "web-1",
+        "web-2",
+        "web-3",
+        "web-4",
+        "web-5",
+        "web-6",
+        "web-7",
+        "web-8",
+        "web-9",
+    ]
     runs = [step.get("run", "") for name in MAC_JOBS for step in jobs[name]["steps"]]
     assert sorted(run for run in runs if run.startswith("make test-e2e")) == sorted(
         f"make test-e2e SUITE={suite}" for suite in suites
@@ -1898,8 +1912,8 @@ def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
         "unit-3",
         "unit-4",
     ]
-    assert [env["INTEGRATION_SESSIONS"] for env in parallel if "INTEGRATION_SESSIONS" in env] == ["1 3", "2 4"]
-    assert {env.get("INTEGRATION_SHARDS", "4") for env in parallel} == {"4"}
+    assert [env["INTEGRATION_SESSIONS"] for env in parallel if "INTEGRATION_SESSIONS" in env] == ["1 3 5", "2 4"]
+    assert {env["INTEGRATION_SHARDS"] for env in parallel if "INTEGRATION_SESSIONS" in env} == {"5"}
 
 
 def test_matrices_and_mac_jobs_keep_every_workload_and_failure_required():
@@ -2110,7 +2124,7 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
     ("host", "level", "sessions", "step_timeout"),
     [
         ("Darwin", "unit", ["660"], "720"),
-        ("Darwin", "integration", ["420"] * 4, None),
+        ("Darwin", "integration", ["420"] * 5, None),
         ("Linux", "unit", ["420"], "420"),
         ("Linux", "integration", ["420"] * 6, "420"),
         *(("Linux", cell, ["420"], "420") for cell in UNIT_CELLS),
@@ -2121,15 +2135,15 @@ def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, session
     plan = printed("-n", "test-parallel", f"PARALLEL_HOST_OS={host}", f"TEST_LEVELS={level}")
     assert re.findall(r"--session-timeout=(\d+)", plan) == sessions
     assert re.findall(r"STEP_TIMEOUT=(\d+)", plan) == ([step_timeout] if step_timeout else [])
-    # Integration: lanes cut by measured cost (tests/integration_lanes.py), one session each: six on Linux, four on the
+    # Integration: lanes cut by measured cost (tests/integration_lanes.py), one session each: six on Linux, five on the
     # Mac (bead 4okm1).
     lanes = re.findall(r"--integration-half=(\d) --integration-shards=(\d)", plan)
     whole = {
         "unit": [],
-        "integration": list("123456" if host == "Linux" else "1234"),
+        "integration": list("123456" if host == "Linux" else "12345"),
         **{cell: [] for cell in UNIT_CELLS},
     }
-    assert lanes == [(lane, "6" if host == "Linux" else "4") for lane in whole.get(level, [level[-1]])]
+    assert lanes == [(lane, "6" if host == "Linux" else "5") for lane in whole.get(level, [level[-1]])]
     units = re.findall(r"-m '\(unit\) and not perf' --unit-lane=(\d)", plan)
     assert units == ([level[-1]] if level in UNIT_CELLS else [])
     assert plan.count("(integration) and not perf") == len(lanes)
