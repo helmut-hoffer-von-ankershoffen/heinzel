@@ -104,7 +104,7 @@ def test_a_free_time_that_is_put_in_as_it_was_told_is_the_free_time(abroad):
     ("ask", "both"),
     [
         ("Suggest that for the tax papers, please.", ", 16:00 to 18:00 (Mon "),
-        ("Schreib das bitte nur als Vorschlag in meinen Kalender.", ", 16:00 bis 18:00 (Mo "),
+        ("Setz die Steuer bitte gepunktet in den Kalender.", ", 16:00 bis 18:00 (Mo "),
     ],
 )
 def test_a_free_time_that_is_only_suggested_is_said_on_both_clocks(abroad, ask, both):
