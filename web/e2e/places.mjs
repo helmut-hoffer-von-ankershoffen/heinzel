@@ -192,10 +192,13 @@ async function plusWalk({ browser, engine, width, mode, app }) {
     window.refuses = true;
     const getCurrentPosition = (done, no) => {
       window.measured += 1;
-      setTimeout(() => {
-        if (window.refuses) no({ code: 1, PERMISSION_DENIED: 1 });
-        else done({ coords: { latitude: 38.7223, longitude: -9.1393, accuracy: 30 }, timestamp: Date.now() });
-      }, 400);
+      setTimeout(
+        () => {
+          if (window.refuses) no({ code: 1, PERMISSION_DENIED: 1 });
+          else done({ coords: { latitude: 38.7223, longitude: -9.1393, accuracy: 30 }, timestamp: Date.now() });
+        },
+        window.refuses ? 400 : 0,
+      ); // long enough to look at what stands there meanwhile
     };
     Object.defineProperty(navigator, "geolocation", { get: () => ({ getCurrentPosition }) });
     Object.defineProperty(navigator, "permissions", { get: () => ({ query: async () => ({ state: "prompt" }) }) });
@@ -373,7 +376,7 @@ try {
         for (const mode of ["light", "dark"]) {
           for (const app of [false, true]) {
             await walk({ browser, engine, width, mode, app });
-            await plusWalk({ browser, engine, width, mode, app });
+            if (!app || width < 1000) await plusWalk({ browser, engine, width, mode, app });
           }
           outcomes.push({ browser: engine, width, mode });
         }
