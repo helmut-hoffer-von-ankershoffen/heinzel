@@ -15,7 +15,9 @@ from heinzel.modules.heinzel._job_operations import jobs_view
 from heinzel.modules.heinzel._rule_memory import Memory
 from heinzel.modules.heinzel._rule_runs import watch
 from heinzel.modules.heinzel._user_chat import UserChatService
+from heinzel.services.core._person_here import PersonHere
 from heinzel.spec._named_places import NamedPlaces
+from tests.unit.modules.folder_tools import person_here
 from tests.unit.modules.heinzel_job_runs_test import ALL
 from tests.unit.modules.heinzel_own_schedule_test import berlin
 from tests.unit.modules.heinzel_rule_world import World
@@ -423,7 +425,7 @@ def test_no_answer_to_an_agent_names_a_place_of_a_job_or_of_an_own_entry(world):
     world.job(title="Water the Garden", task="In the Garden.", when=JobWhen(rule=tried))
     another = HeinzelJob(job_id="blog", title="x", task="y", when=JobWhen(rule=tried))
     world.journal.ask(world.session, another, by="heinzel")
-    world.services[UserChatService] = world.chat
+    world.services |= {UserChatService: world.chat, PersonHere: person_here()}
     whole = jobs_view(world.crud, world.kernel, world.session)
     assert "Garden" in whole.model_dump_json()
     operations = {}
