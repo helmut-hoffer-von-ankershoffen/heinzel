@@ -545,18 +545,23 @@ function useDurableChat({
     headWaits !== "failed" &&
     (foreignHead.origin === "daemon" ||
       !!query.data?.messages?.some((message) => message.id === foreignHead.id && message.job_run));
+  const headFirst = foreignHead !== null && !headCutOff && !ownRun;
+  // Another window or the phone waits for an answer: one writes and sends here as there, and hz takes it in or answers it
+  // next. Only a message that failed has to be settled first.
+  const headHolds = headFirst && headWaits === "failed";
+  /** How that one stands is still being read: a press on Send waits for it. */
+  const headUnread = headFirst && headWaits === null && !busy;
   const composerDisabled =
-    busy ||
-    (pending !== null && !ownCutOff) ||
-    agentPending !== null ||
-    !query.data ||
-    recoveryBlocked ||
-    (foreignHead !== null && !headCutOff && !ownRun);
+    busy || (pending !== null && !ownCutOff) || agentPending !== null || !query.data || recoveryBlocked || headHolds;
   // No message can be answered now: none is sent, and the words stay in the field.
   const wrongAi = useWrongAi(sessionId);
   // What was asked in another box of the app stands here before this conversation was read, and is sent once it was.
   const handedOver =
-    wrongAi || pending || agentPending || recoveryBlocked || (query.data ? composerDisabled : query.isError)
+    wrongAi ||
+    pending ||
+    agentPending ||
+    recoveryBlocked ||
+    (query.data ? composerDisabled || headFirst : query.isError)
       ? null
       : queuedDurableSend(sessionId, text);
   /** The person's words that the record doesn't show yet. */
@@ -964,6 +969,7 @@ function useDurableChat({
 
   /** Sends what stands in the composer. Words that wait under their own bubble are not part of it. */
   const sendDraft = (from: "link-" | "" = "") => {
+    if (headUnread) return setHeld(draft.trim() !== "" || things.any);
     if (joinsIn)
       return void meanwhile.say(draft, (sending && onItsWay.current?.taken.promise) || Promise.resolve(null));
     if (stopping) return setHeld(draft.trim() !== "" || things.any); // it goes out by itself as soon as the stopped answer has its end
@@ -1069,6 +1075,13 @@ function useDurableChat({
   };
   // The answer came after all, while this chat was not looking: it only has to be read.
   const answered = !!pending?.accepted && !busy && turnState.data?.status === "completed";
+  // It is said to have failed, and the record goes on: another window, or hz itself, may have had it answered.
+  const { refetch: lookAgain } = turnState;
+  const saysFailed = ownWaits === "failed" && !!pending?.accepted;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each new entry of the record
+  useEffect(() => {
+    if (saysFailed) void lookAgain();
+  }, [newestKey, saysFailed]);
   // An older hz took it and could never answer it: it is shown as not answered, and the chat goes on.
   const setAside = ownWaits !== null && turnState.data?.status === "pending" && left.has(pending?.request_id ?? "");
   const headAnswered = foreignHead !== null && headState.data?.status === "completed" ? foreignHead.id : null;
@@ -1135,12 +1148,14 @@ function useDurableChat({
   /** Words written while an answer comes go to that answer; with something beside them they wait for one of their own. */
   const alone = !things.any && !things.first && !pointedIn(draft, signs).pointed?.length;
   const joinsIn = !!answering && !stopping && !agentPending && alone && !storageError && draft.trim() !== "";
+  /** Beside a file they wait for one of their own as well, also when the answer is one of another window. */
+  const goesNext = !!answering && !sending && !pending && !stopping && !composerDisabled && things.ready && things.any;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, in the moment the stopped answer has its end
   useEffect(() => {
-    if (!held || answering || busy || !things.ready || meanwhile.next) return;
+    if (!held || headUnread || (answering && !joinsIn) || busy || !things.ready || meanwhile.next) return;
     setHeld(false);
     if (draft.trim() || things.any) sendDraft();
-  }, [held, answering, busy, things.ready]);
+  }, [held, headUnread, joinsIn, answering, busy, things.ready]);
   // An answer that hz was cut off in, and that had only looked, goes on as soon as hz is back (ADR 0157): asked for once
   // each time the page has read how the turn stands.
   const cut = busy || !query.data || (pending && !pending.accepted) ? null : pending ? turnState : headState;
@@ -1400,7 +1415,7 @@ function useDurableChat({
     agentChatUnavailable ||
     wrongAi !== null ||
     !query.data ||
-    (foreignHead !== null && !headCutOff && !ownRun && !stopping);
+    (headHolds && !stopping);
   const aiSettings = `?${new URLSearchParams([...[...params.entries()].filter(([key]) => key !== "settings"), ["settings", "ai"]])}`;
   /** The line under a message that waits: this tab's own one, or the earliest one sent elsewhere. */
   const waitingLine = (which: "own" | "head", own = true) => {
@@ -1460,7 +1475,7 @@ function useDurableChat({
   // The message box, a Shortcut or a chat link asked to send this text at once (ADR 0170): sent once the composer shows
   // it and can send. Only what the person typed goes out as their own words.
   useEffect(() => {
-    if (composerDisabled || wrongAi) return;
+    if (composerDisabled || headFirst || wrongAi) return;
     const take = () => {
       const from = takeDurableSend(sessionId, text);
       if (from) sendDraft(from === "link" ? "link-" : "");
@@ -1516,6 +1531,7 @@ function useDurableChat({
     finishing,
     foreignHead,
     forgetApprovalChat,
+    goesNext,
     grew,
     growing,
     handedOver,

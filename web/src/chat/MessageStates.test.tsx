@@ -421,14 +421,19 @@ describe("a message that hz was cut off in", () => {
     expect(composer(panel)).toHaveValue("");
   });
 
-  it.each([
-    ["one that still runs", "Thinking", { status: "unresolved" as const, running: true }],
-    ["one that was never begun", /^Not answered/, { status: "pending" as const }],
-  ])("is not %s: the next message waits for that", async (_which, said, state) => {
-    journal([{ id: "old", text: first, ...state }]);
+  it("is not one that still runs: that takes the next message in, or is answered before it", async () => {
+    journal([{ id: "old", text: first, status: "unresolved", running: true }]);
     renderAt("/doctor");
     const panel = await chat();
-    expect(await panel.findByText(said)).toBeInTheDocument();
+    expect(await panel.findByText("Thinking")).toBeInTheDocument();
+    expect(composer(panel)).toBeEnabled();
+  });
+
+  it("is not one that was never begun: the next message waits for that", async () => {
+    journal([{ id: "old", text: first, status: "pending" }]);
+    renderAt("/doctor");
+    const panel = await chat();
+    expect(await panel.findByText(/^Not answered/)).toBeInTheDocument();
     expect(composer(panel)).toBeDisabled();
   });
 });
