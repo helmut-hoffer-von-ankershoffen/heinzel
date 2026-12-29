@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._one_answer",
 ]
 
 import secrets
@@ -22,6 +23,7 @@ from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_journal import digest_of
 from heinzel.modules.heinzel._job_models import HeinzelAsk
 from heinzel.modules.heinzel._job_records import ANSWERED
+from heinzel.modules.heinzel._one_answer import one_answer
 from heinzel.modules.heinzel._talk_model import CHOSEN, Wanted, choose_for_talk, said, wanted_in
 
 if TYPE_CHECKING:
@@ -97,6 +99,11 @@ def answer_talk(crud: "SessionCrud", session: str, ask_id: str, digest: str, *, 
     Raises:
         HeinzelError: If the question is not open any more, or the person saw another text.
     """
+    with one_answer(crud):
+        return _answer(crud, session, ask_id, digest, yes=yes)
+
+
+def _answer(crud: "SessionCrud", session: str, ask_id: str, digest: str, *, yes: bool) -> bool:
     events = crud.repository.control_read(session).events
     if not any((event.kind, event.key) == (ASKED, ask_id) for event in events):
         return False

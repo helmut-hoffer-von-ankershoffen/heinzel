@@ -42,7 +42,7 @@ another one, and the AI's cache holds.
 
 A job can name its skill, and so can what a Heinzel sets itself (ADR 0206). Then
 the run has the steps in its message instead of the list. If that skill is gone, waits, or is off, the run fails and
-says so; it never guesses. A skill that is renamed takes its jobs along, and its old name stays with it: no other skill can take that name.
+says so; it never guesses. The page says it before that, beside the job, with a way to the skill. A skill that is renamed takes its jobs along, and its old name stays with it: no other skill can take that name.
 
 **At once in a talk, on a card otherwise.** What the person asks for counts at once, and hz says it above the
 answer. In a run, which nobody watches, and in a turn that holds private data or a stranger's words, all of the skill

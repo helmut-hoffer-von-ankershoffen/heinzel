@@ -42,7 +42,10 @@ Chosen option: **tell each change where it is written, with a number, and send h
 - **One place.** The writer of a Heinzel's record tells, after each entry: which Heinzel, and which parts the entry is about, by
   a table from the kind of entry. An entry of a kind that is not in the table is told with all parts. Five places keep something
   that is no record, and tell where they write: the notes, the skills, the alerts, the places for all Heinzels and the choice
-  who speaks for the calendar. So do two settings of hz for all Heinzels: which AI access is used, and which found MCP server is on. Whole stores that only count tell nothing.
+  who speaks for the calendar. So do two settings of hz for all Heinzels: which AI access is used, and which found MCP server is on. The record of what the AI used tells once an entry can be read, so an open page shows the new cost then.
+  Whole stores that only count tell nothing.
+- **What is not told.** A setting written with `hz system config set` or into a file by hand, the choice of a theme, a key or a
+  sign-in, and a plugin or connector that is added or removed. A window shows these after its next read.
 - **Numbers.** Each change gets a number from the clock, always larger than the one before. The last few hundred stand in a small
   file of the workspace, so every process of hz hears of it: in the same process at once, from another one within a quarter of a
   second. The file holds numbers, ids and names of parts, and no words of anybody.
@@ -52,13 +55,15 @@ Chosen option: **tell each change where it is written, with a number, and send h
   brings it back.
   It is for the web only and never a tool.
 - **The stream** asks `news` as the one who opened it, so it says what that sign-in may read and no more, and ends with it. It
-  pings every two seconds. A stream that is silent for six is given up, and the next one begins from the number the page has.
+  pings every two seconds. A new page has no number, and its first answers may be from before a change that came meanwhile: so
+  the first event says how those stand that changed in the last minute, and from which number on that is all. A stream that is silent for six is given up, and the next one begins from the number the page has.
 - **Every answer** carries the number up to which hz had told when it was read (`X-Heinzel-News`); the answer to a press the one
   of its own change. So the page takes an answer for new only when it is: an older one that comes late never goes over it.
 - **One door in the page.** News are laid over every answer that shows the Heinzel, and only what the change is about is read
-  anew, three at a time. What the person pressed lies on top until hz has answered.
+  anew, three at a time. What the person pressed lies on top until hz has counted it: the news name the last requests that
+  changed the look or the name. So what another window changes is drawn at once, also while the answer is still on its way.
 - **One stream for each browser.** The windows ask for one lock, named after the sign-in. The holder reads the stream and passes
-  it on over a channel of the same name. When it closes, the next one goes on; when it says nothing for eight seconds, another
+  it on over a channel of the same name, and to a window that opens the news of the last minute. When it closes, the next one goes on; when it says nothing for eight seconds, another
   one takes the lock. A page a Heinzel made has an origin of its own and hears nothing.
 
 ### Consequences

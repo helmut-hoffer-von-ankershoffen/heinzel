@@ -5,7 +5,7 @@ import threading
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _skill_ask
+from heinzel.modules.heinzel import _skill_ask, _talk_ask
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_card_done_test import done
@@ -84,12 +84,14 @@ def test_a_yes_that_was_cut_off_holds_nobody_up(crew, card, monkeypatch):  # noq
     assert crew.look(crew.helga).hat == "purple"
 
 
-def test_an_answer_about_a_skill_waits_its_turn_too(crew, monkeypatch):  # noqa: F811
-    held = []
-    monkeypatch.setattr(_skill_ask, "_answer", lambda *_, **__: bool(held.append(probe(crew))))
+def test_an_answer_about_a_skill_or_about_its_ai_waits_its_turn_too(crew, monkeypatch):  # noqa: F811
+    held, asked = [], (crew.helga.crud, crew.helga.session, "ask-1", "0" * 64)
+    for module in (_skill_ask, _talk_ask):
+        monkeypatch.setattr(module, "_answer", lambda *_, **__: bool(held.append(probe(crew))))
     with crew.helga.user.local("cli"):
-        _skill_ask.answer_skill(crew.helga.kernel, crew.helga.crud, crew.helga.session, "ask-1", "0" * 64, yes=True)
-    assert held == [True]
+        _skill_ask.answer_skill(crew.helga.kernel, *asked, yes=True)
+        _talk_ask.answer_talk(*asked, yes=True)
+    assert held == [True, True]
 
 
 def probe(crew) -> bool:  # noqa: F811

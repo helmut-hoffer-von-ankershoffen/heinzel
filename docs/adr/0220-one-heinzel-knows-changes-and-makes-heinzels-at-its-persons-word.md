@@ -115,7 +115,9 @@ Chosen option: **at once with a line and Undo where the person asked for it, els
     Heinzel or through it with others, and not older than a day; with a word ("undo funnier") it is the newest change that
     the word fits. hz finds it in its records and takes it back as the page does, with whatever goes along, and says
     what is so again; the model only passes the words on. Where hz can't tell, the model hears the latest five. One
-    message takes back one thing. An "undo" right after an undo takes back nothing older: hz names what was done before
+    message takes back one thing. A named part of a look ("undo the glasses") goes alone, whatever came after it; where
+    more would go along, hz asks first. "Undo that" stops at a change that has no Undo and says so, instead of taking an
+    older one. An "undo" right after an undo takes back nothing older: hz names what was done before
     it, the Heinzel asks, and hz notes in the journal that it was to ask: the next message is the answer, in any words.
     Unasked an older one goes only when the person names it. A person says "undo" twice also because they did
     not see that the first one worked. Once a stranger's words are in the chat nothing is taken back in words: a page
@@ -130,7 +132,8 @@ Chosen option: **at once with a line and Undo where the person asked for it, els
     this chat may hear it. Only a message the person typed brings one. It is worked out anew whenever the page asks and
     once more at the press, which names what it said; so it goes once the change is undone or followed by another. It
     takes no press in its first moment, and its place stays as high as it was, so that a second tap meets nothing else.
-    It speaks in sentences, in the language of the chat at that moment. The press writes no message, and the Heinzel
+    It speaks in sentences, in the language of the chat at that moment, as hz's line above an answer does: the
+    language of the message, and where its words tell none, that of the answer itself. The press writes no message, and the Heinzel
     hears of it from hz. After an Undo, by the button or in words, a second "undo" hears first that it is undone
     already: a Heinzel said here that it had never happened. A button for the change before may stand then, for it says
     what it is about and nothing goes without a press.
