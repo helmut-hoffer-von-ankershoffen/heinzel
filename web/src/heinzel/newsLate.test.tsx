@@ -65,7 +65,14 @@ function late() {
   return { hz, held };
 }
 
-it("says nothing of a failure when the answer is lost and hz has counted the press", async () => {
+/** How the answer to a press gets lost on the way, though hz has it. */
+const LOST: [string, () => unknown][] = [
+  ["nothing comes back", () => Promise.reject(new TypeError("Load failed"))],
+  ["an error of a server comes back", () => ({ status: 503, body: { error: "lost acknowledgement" } })],
+  ["something else on the way answers", () => ({ status: 503, body: { detail: "lost acknowledgement" } })],
+];
+
+it.each(LOST)("says nothing of a failure when hz has counted the press and %s", async (_how, lost) => {
   const hz = changingHeinzel();
   const profile = hz.answers["/api/heinzel/profile"] as (request: Request) => Promise<unknown>;
   let counted = false;
@@ -75,7 +82,7 @@ it("says nothing of a failure when the answer is lost and hz has counted the pre
       "/api/heinzel/profile": async (request: Request) => {
         if (!counted) await profile(request);
         counted = true;
-        throw new TypeError("Load failed");
+        return lost();
       },
     },
     hz.number,
@@ -86,6 +93,8 @@ it("says nothing of a failure when the answer is lost and hz has counted the pre
   act(() => hz.stream()); // the stream is open
   act(() => press.change({ ...press.shown, appearance: BLUE }));
   await waitFor(() => expect(counted).toBe(true));
+  await soon(50); // the news come after the lost answer
+  expect(press.failed).toBeNull();
   act(() => hz.stream());
   await shows("blue blue");
   await waitFor(() => expect(press.state).toBe("saved"));
@@ -93,9 +102,38 @@ it("says nothing of a failure when the answer is lost and hz has counted the pre
   expect(press.canUndo).toBe(true);
 });
 
-it("says that it was not saved when hz never counted it", async () => {
+it.each(LOST)("asks hz itself in a window that has heard no news yet when %s", async (_how, lost) => {
   const hz = changingHeinzel();
-  mockApi({ ...hz.answers, "/api/heinzel/profile": () => Promise.reject(new TypeError("Load failed")) }, hz.number);
+  const profile = hz.answers["/api/heinzel/profile"] as (request: Request) => Promise<unknown>;
+  const sent = new Set<string>();
+  mockApi(
+    {
+      ...hz.answers,
+      "/api/heinzel/profile": async (request: Request) => {
+        const { request_id } = await request.clone().json();
+        if (!sent.has(request_id)) await profile(request);
+        sent.add(request_id);
+        return lost();
+      },
+    },
+    hz.number,
+  );
+  const failures: unknown[] = [];
+  page();
+  await shows("red red");
+  act(() => press.change({ ...press.shown, appearance: BLUE }));
+  await waitFor(() => {
+    failures.push(press.failed);
+    expect(press.state).toBe("saved");
+  });
+  expect(failures.filter(Boolean)).toEqual([]);
+  expect(sent.size).toBe(1);
+  await shows("blue blue");
+});
+
+it.each(LOST)("says that it was not saved when hz never counted it and %s", async (_how, lost) => {
+  const hz = changingHeinzel();
+  mockApi({ ...hz.answers, "/api/heinzel/profile": lost }, hz.number);
   page();
   await shows("red red");
   act(() => press.change({ ...press.shown, appearance: BLUE }));

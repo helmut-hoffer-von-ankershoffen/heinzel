@@ -67,15 +67,37 @@ try {
       body: JSON.stringify({ detail: "lost acknowledgement" }),
     });
   });
+  // Whether the page ever said that it was not saved, however shortly.
+  await own.evaluate((main) => {
+    window.alerts = [];
+    const look = () =>
+      window.alerts.push(...[...main.querySelectorAll('[role="alert"]')].map((one) => one.textContent));
+    new MutationObserver(look).observe(main, { childList: true, subtree: true, characterData: true });
+  });
   await name.fill("Mobile helper");
   await own.getByRole("button", { name: "Save", exact: true }).click();
-  await own.getByRole("alert").waitFor();
+  // hz had saved it although its answer was lost, and tells so by itself: the page says "Saved", never "Not saved".
+  await own.getByRole("status").getByText("Saved", { exact: true }).waitFor();
+  await own.getByRole("heading", { name: "Mobile helper", exact: true }).waitFor();
+  const wrong = await page.evaluate(() => window.alerts);
+  if (wrong.length > 0) throw new Error(`A name that was saved was called: ${wrong.join(" ")}`);
   await page.reload();
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-  // hz had saved it although its answer was lost: the reloaded page shows the new name, with nothing left to save.
+  // The reloaded page shows the new name, with nothing left to save.
   await own.getByRole("heading", { level: 1, name: "Inside Mobile helper" }).waitFor();
   if (saves !== 1 || (await name.count()) > 0)
     throw new Error("Reload did not show the committed profile without another save");
+  await page.unroute("**/api/heinzel/profile");
+  // One that hz never got is called not saved, and the name that stands is shown again.
+  await page.route("**/api/heinzel/profile", (route) => route.fulfill({ status: 503, json: { detail: "hz is away" } }));
+  await own.getByRole("button", { name: "Change the name" }).click();
+  await name.fill("Never saved");
+  await own.getByRole("button", { name: "Save", exact: true }).click();
+  await own
+    .getByRole("alert")
+    .getByText(/^Not saved\./)
+    .waitFor();
+  await own.getByRole("heading", { level: 2, name: "Mobile helper", exact: true }).waitFor();
   await page.unroute("**/api/heinzel/profile");
   // Its conversation opens from the list of all of them, beside the page (on a phone in the Chat tab).
   await page.goto(new URL(`/heinzel?chat=${selected}`, target).href);
