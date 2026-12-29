@@ -14,6 +14,10 @@ export const useFingerPane = () =>
 /** How far a finger may wander and still have tapped. */
 const TAP_SLOP = 10;
 
+/** How long a tapped pane stays: Chromium aims the tap's click only after the release, and a frame must still be
+ * deaf then. */
+const TAP_HOLD = 300;
+
 export function usePreviewPane({
   shown = true,
   parts,
@@ -54,8 +58,10 @@ export function usePreviewPane({
   useEffect(() => {
     if (!pinned) return;
     const beside = (target: EventTarget | null) => !own.current.some((part) => part.current?.contains(target as Node));
+    let held: number | undefined;
     const outside = (event: MouseEvent) => {
-      if (beside(event.target)) setPinned(false);
+      // The mouse events a finger's tap sends after its release wait for it.
+      if (held === undefined && beside(event.target)) setPinned(false);
     };
     // A finger's tap beside it closes it, whatever held the focus: a touch browser need not send a mouse's events, and
     // the focus that went into the pane would keep it open. A scroll is cancelled by the browser and closes nothing.
@@ -69,7 +75,10 @@ export function usePreviewPane({
     };
     const release = (event: globalThis.PointerEvent) => {
       if (!down || event.pointerId !== down.id) return;
-      if (Math.hypot(event.clientX - down.x, event.clientY - down.y) <= TAP_SLOP) shut.current();
+      if (Math.hypot(event.clientX - down.x, event.clientY - down.y) <= TAP_SLOP) {
+        window.clearTimeout(held);
+        held = window.setTimeout(() => shut.current(), TAP_HOLD);
+      }
       down = null;
     };
     const cancel = () => {
@@ -80,6 +89,7 @@ export function usePreviewPane({
     window.addEventListener("pointerup", release, true);
     window.addEventListener("pointercancel", cancel, true);
     return () => {
+      window.clearTimeout(held);
       window.removeEventListener("mousedown", outside);
       window.removeEventListener("pointerdown", press, true);
       window.removeEventListener("pointerup", release, true);

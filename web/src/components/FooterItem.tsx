@@ -322,6 +322,7 @@ export function FooterItem({
                 {(!hideHeading || about || finger) && (
                   <PaneTitle
                     as={heading}
+                    sticky={finger}
                     chrome={
                       (about || finger) && (
                         <>

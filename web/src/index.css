@@ -695,9 +695,10 @@ html[data-sidebar-resizing] :is(iframe, canvas, .xterm) {
 }
 
 /* A tap inside a frame reaches nothing outside it: while a pane is kept open, a finger's tap on a frame lands on the
-   page and closes the pane, as any tap beside it does. */
+   page and closes the pane, as any tap beside it does. A frame in the pane or in a dialog over the page stays. */
 @media (pointer: coarse) {
-  body:has([data-pane-kept]) iframe {
+  body:has([data-pane-kept])
+    iframe:not([data-pane-kept] iframe, dialog iframe, [role="dialog"] iframe, [role="alertdialog"] iframe) {
     pointer-events: none;
   }
 }

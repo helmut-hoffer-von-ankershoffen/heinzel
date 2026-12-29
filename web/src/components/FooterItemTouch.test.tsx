@@ -38,17 +38,24 @@ function finger(from: Element, to: Element = from, { dy = 0, cancelled = false }
   act(() => {
     fireEvent.pointerDown(from, { ...touch, clientY: 100 });
     if (cancelled) fireEvent.pointerCancel(from, touch);
-    else fireEvent.pointerUp(to, { ...touch, clientY: 100 + dy });
+    fireEvent.pointerUp(to, { ...touch, clientY: 100 + dy });
   });
 }
+
+/** Past the moment a tapped pane still holds. */
+const settled = () => act(() => new Promise<void>((done) => setTimeout(done, 400)));
 
 const open = () => screen.queryByRole("region", { name: "Audio" });
 
 it("closes on a finger's tap beside it, though the focus is inside it", async () => {
   phone(true);
-  await openPane();
+  const { pane } = await openPane();
+  expect(pane.closest("[data-pane-kept]")).not.toBeNull();
   finger(screen.getByText("Beside"));
-  expect(open()).toBeNull();
+  // The tap's click still has to come, and with it the mouse events a touch browser sends: the pane waits for both.
+  fireEvent.mouseDown(screen.getByText("Beside"));
+  expect(open()).toBe(pane);
+  await waitFor(() => expect(open()).toBeNull());
 });
 
 it("stays open while the page is scrolled, or a press that began inside ends outside", async () => {
@@ -59,6 +66,7 @@ it("stays open while the page is scrolled, or a press that began inside ends out
   finger(beside, beside, { dy: -120 });
   finger(screen.getByText("Words in the pane"), beside);
   finger(screen.getByText("Over the page"));
+  await settled();
   expect(open()).toBe(pane);
 });
 
