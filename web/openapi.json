@@ -21362,6 +21362,85 @@
         "title": "LastTest",
         "type": "object"
       },
+      "LastWords": {
+        "description": "One Heinzel's latest words, ready for a small card.",
+        "properties": {
+          "asks": {
+            "default": "",
+            "description": "What waits for your answer, in hz's words; empty when nothing does.",
+            "title": "Asks",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was said; null when nobody has said anything.",
+            "title": "At"
+          },
+          "by": {
+            "default": "heinzel",
+            "description": "Who said it.",
+            "enum": [
+              "heinzel",
+              "you"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "question": {
+            "default": false,
+            "description": "Whether it is a question to you nobody has answered; then `words` is that question.",
+            "title": "Question",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "talk": {
+            "default": [],
+            "description": "What was said before that, up to three messages, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/TalkLine"
+            },
+            "title": "Talk",
+            "type": "array"
+          },
+          "words": {
+            "default": "",
+            "description": "The beginning of the latest message, as plain text in one line.",
+            "title": "Words",
+            "type": "string"
+          },
+          "wrote_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When you last wrote to this Heinzel.",
+            "title": "Wrote At"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "LastWords",
+        "type": "object"
+      },
       "Later": {
         "description": "How the card looks from a moment on that hz already knows of.",
         "properties": {
@@ -39923,6 +40002,31 @@
           "tokens"
         ],
         "title": "TalkLength",
+        "type": "object"
+      },
+      "TalkLine": {
+        "description": "One message of the talk, as a line.",
+        "properties": {
+          "by": {
+            "description": "Who said it.",
+            "enum": [
+              "heinzel",
+              "you"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "words": {
+            "description": "Its beginning, as plain text in one line.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "words"
+        ],
+        "title": "TalkLine",
         "type": "object"
       },
       "TalkOffer": {
@@ -59083,6 +59187,59 @@
           }
         },
         "summary": "Show what you wrote to a Heinzel of another workspace that waits here until that one is there.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/last-words": {
+      "get": {
+        "description": "Show what each of these Heinzels said last and what it asks, one line each.\n\nRaises:\n    HeinzelError: If anybody but the person asks.",
+        "operationId": "heinzel_last_words",
+        "parameters": [
+          {
+            "description": "The Heinzels, by their session ids.",
+            "in": "query",
+            "name": "session_ids",
+            "required": true,
+            "schema": {
+              "description": "The Heinzels, by their session ids.",
+              "items": {
+                "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+                "type": "string"
+              },
+              "title": "Session Ids",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LastWords"
+                  },
+                  "title": "Response Heinzel Last Words",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show what each of these Heinzels said last and what it asks, one line each.",
         "tags": [
           "heinzel"
         ]

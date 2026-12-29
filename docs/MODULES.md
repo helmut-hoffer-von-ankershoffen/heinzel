@@ -396,6 +396,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Let a Heinzel stay that is on its way, if the other workspace has not taken it in yet. | — | — | — | `POST /api/heinzel/heinzel-move-stop` | yes |  |
 | Say that a Heinzel does not live in the other workspace, after the connection was cut half way. | — | — | — | `POST /api/heinzel/heinzel-move-take-back` | yes |  |
 | Give a Heinzel that moved here again what it was allowed where it lived before. | — | — | — | `POST /api/heinzel/heinzel-move-allow` | yes |  |
+| Show what each of these Heinzels said last and what it asks, one line each. | — | — | — | `GET /api/heinzel/last-words` |  | expert |
 
 Settings: [`[heinzel]`](CONFIGURATION.md#heinzel).
 

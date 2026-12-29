@@ -41,14 +41,19 @@ or photos** offers your photo library, the camera and Files. If you said no, all
 
 ## Add widgets
 
-- **Heinzels:** **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, **Heinzel Roster**
-- **Quick start:** **Workspace**, **Write a Prompt**
+- **Heinzels:** **Your Heinzels**, **One Heinzel**, **Who Needs You**, **Heinzel Picker**
+- **Quick start:** **Write to a Heinzel**, **Workspace**
 - **Music:** **Soundscape**, **Music and Chat**
-- **Lock Screen:** **Workspace**, **Connection Help**
+- **Lock Screen:** **Who Needs You**, **Write to a Heinzel**, **Workspace**, **Connection Help**
 - **From my Heinzels:** a widget you asked a Heinzel for
 
+A tap on a Heinzel opens its chat. A tap on **Write to a Heinzel** opens the message field with the keyboard up, for the
+Heinzel you see there; nothing is sent until you tap **Send**. The Lock Screen shows how many wait and who, never what
+they said.
+
 **From my Heinzels** shows new values for up to two weeks without you opening the app, and keeps the other widgets
-going too. Without it, open the app once a day: the widgets lose their access after 24 hours.
+going too. Without it, open the app once a day: the widgets and the countdown lose their access after 24 hours. When
+your Mac does not answer, the widgets show the last state with its time, for a day at most.
 
 ## Turn on the preview
 

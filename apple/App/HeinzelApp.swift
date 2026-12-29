@@ -1484,6 +1484,8 @@ struct ConnectionView: View {
     @State private var chatRequest: HeinzelChatRequest?
     @State private var showPromptComposer = false
     @State private var dismissingPromptComposer = false
+    /// The Heinzel a tapped link names, until the workspace is known that can say whether it is here.
+    @State private var tappedRecipient: (scope: String, id: String)?
     @State private var disconnectedPromptComposer = NativePromptComposer()
     private var promptComposer: NativePromptComposer {
         guard let scope = widgetWorkspaceScope else { return disconnectedPromptComposer }
@@ -2008,7 +2010,11 @@ struct ConnectionView: View {
         case .superseded: return false
         case .current: return true
         case .restore(let origin):
-            if case .chat(let scope, _) = request.route, ActivityWidgetData.currentScope(for: origin) != scope { return true }
+            switch request.route {
+            case .chat(let scope, _), .write(let scope, _):
+                if ActivityWidgetData.currentScope(for: origin) != scope { return true }
+            default: break
+            }
             await connectRecent(origin.absoluteString, checkHost: false, preservingShortcut: request.id)
             return endpoint?.origin == origin && sharedWorkspace == nil
         }
@@ -2018,7 +2024,7 @@ struct ConnectionView: View {
     private func openShortcut(_ shortcut: NativeRoute) {
         endConnectionAttempt()
         editingLink = false
-        if showPromptComposer && shortcut != .writePrompt {
+        if showPromptComposer && !shortcut.writes {
             queueShortcut(shortcut)
             dismissingPromptComposer = true
             showPromptComposer = false
@@ -2043,11 +2049,20 @@ struct ConnectionView: View {
             showConnection = false
             showConnectionHelp = false
             showHeinzelPicker = true
-        case .writePrompt:
+        case .writePrompt, .write:
             showConnection = false
             showConnectionHelp = false
             showHeinzelPicker = false
             if endpoint != nil { choosingWorkspace = false }
+            // Before the sheet shows: its field takes the keyboard as it appears.
+            promptComposer.prepareCatalog(scope: widgetWorkspaceScope, snapshot: currentWidgetSnapshot)
+            tappedRecipient = nil
+            if case .write(let scope, let id) = shortcut {
+                tappedRecipient = (scope, id)
+                addressTappedRecipient()
+            } else if let last = lastCorrespondent {
+                promptComposer.address(last)
+            }
             showPromptComposer = true
         case .chat(let scope, let id):
             if currentWidgetSnapshot?.workspaceScope == scope, ActivityWidgetData.find(scope: scope, id: id) != nil {
@@ -2077,6 +2092,15 @@ struct ConnectionView: View {
               snapshot.workspaceScope == scope else { return nil }
         return snapshot
     }
+
+    private func addressTappedRecipient() {
+        guard let tapped = tappedRecipient, let scope = widgetWorkspaceScope else { return }
+        tappedRecipient = nil
+        let here = tapped.scope == scope && ActivityWidgetData.find(scope: scope, id: tapped.id) != nil
+        promptComposer.address(here ? tapped.id : nil)
+    }
+
+    private var lastCorrespondent: String? { currentWidgetSnapshot.flatMap { WidgetChatPanel.correspondent($0.roster)?.id } }
 
     private var mayRefreshWidgetActivity: Bool {
         #if os(macOS)
@@ -2145,8 +2169,8 @@ struct ConnectionView: View {
                                     }
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.name).fontWeight(.medium)
-                                        Text(item.status).font(.caption).foregroundStyle(ConnectionPalette.muted)
-                                        Text(item.id).font(.caption2).foregroundStyle(ConnectionPalette.muted)
+                                        Text(item.wants.flatMap { $0.isEmpty ? nil : $0 } ?? item.line ?? item.status)
+                                            .font(.caption).lineLimit(1).foregroundStyle(ConnectionPalette.muted)
                                     }
                                     Spacer(minLength: 4)
                                     Image(systemName: "chevron.forward").accessibilityHidden(true)
@@ -2155,9 +2179,11 @@ struct ConnectionView: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        HStack {
-                            Button("Previous") { pickerPage -= 1 }.disabled(pickerPage == 0)
-                            Button("Next") { pickerPage += 1 }.disabled(pickerRoster.count < 50)
+                        if pickerPage > 0 || pickerRoster.count >= 50 {
+                            HStack {
+                                Button("Previous") { pickerPage -= 1 }.disabled(pickerPage == 0)
+                                Button("Next") { pickerPage += 1 }.disabled(pickerRoster.count < 50)
+                            }
                         }
                     }
                     .connectionPanel()
@@ -2346,6 +2372,8 @@ struct ConnectionView: View {
                 widgetRefreshRevision += 1
                 while !Task.isCancelled {
                     promptComposer.prepareCatalog(scope: widgetWorkspaceScope, snapshot: currentWidgetSnapshot)
+                    addressTappedRecipient()
+                    if tappedRecipient == nil { promptComposer.addressIfOpen(lastCorrespondent) }
                     do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 }
             }
@@ -4681,7 +4709,7 @@ private struct NativePromptSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                connectionSheetHeader(inline ? "Quick Chat" : "Write a Prompt") {
+                connectionSheetHeader(inline ? "Quick Chat" : "Write to a Heinzel") {
                     connectionIconButton("xmark", label: "Close") { close() }
                 }
                 if composer.scope == nil {
@@ -4695,10 +4723,9 @@ private struct NativePromptSheet: View {
                             .font(.footnote).foregroundStyle(ConnectionPalette.warning)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Prompt").font(.callout.weight(.semibold))
                         ZStack(alignment: .topLeading) {
                             if composer.text.isEmpty {
-                                Text("What would you like this Heinzel to do?")
+                                Text("Message")
                                     .foregroundStyle(ConnectionPalette.muted)
                                     .padding(.horizontal, 5).padding(.vertical, 8)
                                     .allowsHitTesting(false)
@@ -4708,14 +4735,14 @@ private struct NativePromptSheet: View {
                                 .frame(minHeight: inline ? 100 : 160, maxHeight: inline ? 160 : 260)
                                 .focused($editing)
                                 .disabled(composer.pending != nil)
-                                .accessibilityLabel("Prompt")
+                                .accessibilityLabel("Message")
                                 .accessibilityIdentifier("nativePromptText")
                         }
                         .padding(8)
                         .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
                         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(ConnectionPalette.rule) }
                         if composer.text.unicodeScalars.count > 32_000 {
-                            Text("Keep the prompt under 32,000 characters.")
+                            Text("Keep the message under 32,000 characters.")
                                 .font(.footnote).foregroundStyle(ConnectionPalette.warning)
                         }
                     }
@@ -4731,7 +4758,7 @@ private struct NativePromptSheet: View {
                             Button("Open Chat", systemImage: "bubble.left.and.bubble.right") { openChat(request) }
                                 .prominentButtonStyle().controlSize(.large)
                         }
-                        Button("Write Another Prompt") { composer.newPrompt(); editing = true }
+                        Button("Write Another") { composer.newPrompt(); editing = true }
                             .buttonStyle(.bordered)
                     } else {
                         Button {
@@ -4759,9 +4786,10 @@ private struct NativePromptSheet: View {
                                 }
                             }
                         }
-                        Text(composer.pending == nil ? "Sends to this Heinzel’s chat. If busy, it is queued as a follow-up." :
-                             "Recipient and text stay fixed until delivery is confirmed.")
-                            .font(.footnote).foregroundStyle(ConnectionPalette.muted)
+                        if composer.pending != nil, !composer.sending {
+                            Text("Heinzel and text stay as they are until the delivery is confirmed.")
+                                .font(.footnote).foregroundStyle(ConnectionPalette.muted)
+                        }
                     }
                 }
             }
@@ -4769,7 +4797,22 @@ private struct NativePromptSheet: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
-        .onAppear { editing = true }
+        // The field is there only once a workspace is known, so the keyboard waits for that, not for the sheet.
+        .onChange(of: composer.scope == nil, initial: true) { _, missing in
+            guard !missing, composer.pending == nil else { return }
+            editing = true
+            Task {
+                // While a sheet still rises, iOS can drop the first request.
+                try? await Task.sleep(for: .milliseconds(350))
+                if !composer.sending { editing = true }
+            }
+        }
+        // In the inbox: the answer comes in the chat, so that is where the person goes.
+        .onChange(of: composer.delivered) { _, delivered in
+            guard delivered, let request = composer.pending else { return }
+            openChat(request)
+            composer.handOver()
+        }
         #if os(macOS)
         // The Mac's windows only: on an iPad in landscape the keyboard leaves less, and the title was out of reach.
         .frame(idealWidth: inline ? 348 : 520, minHeight: inline ? 300 : 460, idealHeight: inline ? 430 : 630)
@@ -4795,7 +4838,7 @@ private struct NativePromptSheet: View {
 
     private var sendPromptTitle: String {
         if composer.sending { return "Sending…" }
-        return composer.pending == nil ? "Send Prompt" : "Retry Same Prompt"
+        return composer.pending == nil ? "Send" : "Try Again"
     }
 
     @ViewBuilder
@@ -4810,20 +4853,35 @@ private struct NativePromptSheet: View {
                 Button("Open Workspace", action: openWorkspace).buttonStyle(.bordered)
             }
         } else {
-            TextField("Search Heinzels", text: $composer.search)
-                .onChange(of: composer.search) { composer.page = 0 }
-            Picker("To", selection: $composer.recipientID) {
-                Text("Choose a Heinzel").tag("")
-                ForEach(composer.roster) { item in Text("\(item.name) · \(item.id)").tag(item.id) }
+            let chosen = composer.roster.first { $0.id == composer.recipientID }
+            Menu {
+                Picker("To", selection: $composer.recipientID) {
+                    ForEach(composer.roster) { item in Text(item.name).tag(item.id) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 10) {
+                    if let image = chosen?.portraitImage {
+                        image.resizable().scaledToFit().frame(width: 40, height: 40).accessibilityHidden(true)
+                    }
+                    Text(chosen?.name ?? "Choose a Heinzel").font(.headline).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
+                        .foregroundStyle(ConnectionPalette.muted).accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
-            .pickerStyle(.menu)
+            .buttonStyle(.plain)
+            .accessibilityLabel("To \(chosen?.name ?? "nobody yet")")
             .accessibilityIdentifier("nativePromptRecipient")
-            HStack {
-                Button("Previous") { composer.page -= 1 }.disabled(composer.page == 0)
-                Button("Next") { composer.page += 1 }.disabled(composer.pageCount < 50)
-            }
-            if let item = composer.roster.first(where: { $0.id == composer.recipientID }), let image = item.portraitImage {
-                image.resizable().scaledToFit().frame(width: 48, height: 48).accessibilityHidden(true)
+            // Only a workspace with more than a menu can hold needs to search.
+            if composer.pageCount >= 50 || composer.page > 0 || !composer.search.isEmpty {
+                TextField("Search Heinzels", text: $composer.search)
+                    .onChange(of: composer.search) { composer.page = 0 }
+                HStack {
+                    Button("Previous") { composer.page -= 1 }.disabled(composer.page == 0)
+                    Button("Next") { composer.page += 1 }.disabled(composer.pageCount < 50)
+                }
             }
         }
     }

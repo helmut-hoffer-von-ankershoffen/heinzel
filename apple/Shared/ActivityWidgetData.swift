@@ -44,10 +44,10 @@ struct WidgetChatPanel: Equatable {
         static let title = "Chats"
         static let newChat = "New"
         static let openChats = "Open chats"
-        static let emptyTitle = "No chats yet"
-        static let emptyDetail = "Write a prompt to start one."
-        static let signedOutTitle = "Sign in to see your chats"
-        static let signedOutDetail = "Open Heinzel and connect your workspace."
+        static let emptyTitle = "No Heinzel yet"
+        static let emptyDetail = "Tap to make your first one."
+        static let signedOutTitle = "Who needs you?"
+        static let signedOutDetail = "Open Heinzel once, then you see it here."
         static func more(_ count: Int) -> String { "+\(count) more" }
     }
 
@@ -55,20 +55,26 @@ struct WidgetChatPanel: Equatable {
     static func accessibilityLabel(_ item: WidgetHeinzel, fresh: Bool) -> String {
         var label = "\(item.name), \(fresh ? item.status : "last known: " + item.status)"
         if let asks = item.asks, asks > 0 { label += asks == 1 ? ", 1 open ask" : ", \(asks) open asks" }
+        if let words = [item.wants, item.line].compactMap({ $0 }).first(where: { !$0.isEmpty }) { label += ". \(words)" }
         return label
     }
 
     /// Rows that fit beside the player (extra large) or below it (large).
-    static func rowLimit(wide: Bool) -> Int { wide ? 5 : 3 }
+    static func rowLimit(wide: Bool) -> Int { wide ? 6 : 4 }
 
     /// Waiting Heinzels first; the server's order is kept within each priority so rows do not shuffle.
-    static func prioritized(_ roster: [WidgetHeinzel]) -> [WidgetHeinzel] {
-        roster.enumerated().sorted {
-            if $0.element.widgetPriority != $1.element.widgetPriority {
-                return $0.element.widgetPriority < $1.element.widgetPriority
-            }
-            return $0.offset < $1.offset
+    static func prioritized(_ roster: [WidgetHeinzel], now: Date = .now) -> [WidgetHeinzel] {
+        func order(_ item: WidgetHeinzel) -> Int { item.waits(at: now) ? 0 : item.widgetPriority }
+        return roster.enumerated().sorted { first, second in
+            let one = order(first.element), other = order(second.element)
+            return one != other ? one < other : first.offset < second.offset
         }.map(\.element)
+    }
+
+    /// Whom a new message goes to unless the person picks another: the one they wrote to last, else the newest chat.
+    static func correspondent(_ roster: [WidgetHeinzel]) -> WidgetHeinzel? {
+        let here = roster.filter { $0.state != "retired" }
+        return here.filter { $0.wroteAt != nil }.max { $0.wroteAt! < $1.wroteAt! } ?? here.first
     }
 
     init(snapshot: ActivityWidgetData?, fresh: Bool, signedOut: Bool, limit: Int) {
@@ -100,7 +106,67 @@ struct WidgetHeinzel: Codable, Identifiable, Equatable, Sendable {
     let asks: Int?
     let lastApproved: Double?
     let nextWake: Double?
-    let portrait: Data?
+    /// The face in the pose of its state, as the app drew it.
+    var portrait: Data?
+    /// The same face at rest: for a state the app has not drawn yet, for the extension can't draw one.
+    var calm: Data? = nil
+    /// The beginning of the latest message, in one line; never shown on a locked screen.
+    var says: String? = nil
+    var saidBy: String? = nil
+    var saidAt: Double? = nil
+    /// What waits for an answer, in hz's words.
+    var wants: String? = nil
+    /// The latest message asks the person something; then `says` is that question.
+    var question: Bool? = nil
+    /// When the person last wrote to it.
+    var wroteAt: Double? = nil
+    /// What was said before that, oldest first; only when it is the only Heinzel.
+    var talk: [Said]? = nil
+
+    struct Said: Codable, Equatable, Sendable {
+        let by: String
+        let words: String
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, state, activity, asks, lastApproved, nextWake, portrait, calm, says, wants, question, talk
+        case saidBy = "said_by", saidAt = "said_at", wroteAt = "wrote_at"
+    }
+
+    /// The words and times of a card are bounded and printable, wherever they come from.
+    func wordsAreValid(now: Date) -> Bool {
+        let latest = now.addingTimeInterval(ActivityWidgetData.freshness).timeIntervalSince1970
+        let talk = talk ?? []
+        return talk.count <= 3 && talk.allSatisfy { ["heinzel", "you"].contains($0.by) && !$0.words.isEmpty }
+            && ([says, wants] + talk.map(\.words)).allSatisfy { ($0?.count ?? 0) <= 200 && $0?.rangeOfCharacter(from: .controlCharacters) == nil }
+            && [nil, "heinzel", "you"].contains(saidBy)
+            && [saidAt, wroteAt].allSatisfy { $0.map { $0.isFinite && $0 > 0 && $0 <= latest } ?? true }
+    }
+
+    /// What an answer of the background refresh leaves out: the faces the app drew.
+    func drawn(like old: WidgetHeinzel?) -> WidgetHeinzel {
+        guard let old else { return self }
+        var item = self
+        item.portrait = old.activity == activity && old.state == state ? old.portrait : old.calm ?? old.portrait
+        item.calm = old.calm
+        return item
+    }
+
+    /// The latest words as a card says them: the person's own begin with "You".
+    var line: String? {
+        guard let says, !says.isEmpty else { return nil }
+        return saidBy == "you" ? "You: \(says)" : says
+    }
+
+    /// Whether it needs the person: hz says so, or it asked something in the chat within the last two days.
+    func waits(at now: Date) -> Bool {
+        if widgetPriority == 0 { return true }
+        guard question == true, state != "retired", let saidAt else { return false }
+        return now.timeIntervalSince1970 - saidAt < 2 * 24 * 60 * 60
+    }
+
+    /// It cannot go on, and has no open question that would say more.
+    var troubled: Bool { activity == "stuck" || activity == "overloaded" && question != true }
 
     var portraitImage: Image? {
         guard let portrait else { return nil }
@@ -178,9 +244,13 @@ struct ActivityWidgetData: Codable, Equatable {
     static let pinnedKind = "HeinzelPinned"
     static let rosterKind = "HeinzelRoster"
     static let musicChatKind = "HeinzelMusicChat"
+    static let writeKind = "HeinzelWritePrompt"
+    static let chooserKind = "HeinzelChooser"
     /// The widget "From my Heinzels" (HeinzelCard.swift).
     static let cardsKind = "HeinzelCards"
     static let freshness: TimeInterval = 300
+    /// The longest a card shows a state it could not renew, always with its time.
+    static let longestShown: TimeInterval = 24 * 60 * 60
     @MainActor private(set) static var invalidation = 0
     private static var group: String? {
         #if os(macOS)
@@ -209,6 +279,12 @@ struct ActivityWidgetData: Codable, Equatable {
     static func legacyRefreshToken() -> Data? { catalogURL.flatMap(ActivityCatalog.legacyRefreshToken(url:)) }
     static func currentActivation() -> ActivityCatalog.Activation? { catalogURL.flatMap(ActivityCatalog.activation(url:)) }
     private static let detailsKey = "activityDetailRequests"
+    private static let refusedKey = "widgetSignInRefused"
+
+    /// A sign-in hz refused, noted beside the catalog: when that could not be written, the next process of the
+    /// extension must still not show what the refused sign-in had read.
+    static func noteRefused(_ activation: String) { defaults?.set(activation, forKey: refusedKey) }
+    static func wasRefused(_ activation: String) -> Bool { defaults?.string(forKey: refusedKey) == activation }
 
     let awake: Int
     let waiting: Int
@@ -220,6 +296,9 @@ struct ActivityWidgetData: Codable, Equatable {
     var rosterCount: Int? = nil
 
     var expiresAt: Date { updatedAt.addingTimeInterval(Self.freshness) }
+    var shownUntil: Date { updatedAt.addingTimeInterval(Self.longestShown) }
+    /// Nil once the state is too old to be shown.
+    func shown(at date: Date) -> Self? { date < shownUntil ? self : nil }
 
     func visibleInStatusMenu(scope: String?, at date: Date) -> Bool {
         guard let scope else { return false }
@@ -227,8 +306,10 @@ struct ActivityWidgetData: Codable, Equatable {
     }
 
     var roster: [WidgetHeinzel] { heinzels ?? [] }
-    static func attentionSummary(_ waiting: Int) -> String {
-        waiting == 1 ? "1 needs attention" : "\(waiting) need attention"
+    /// Who waits, as every card says it: one by name, several as a number; nil when nobody does.
+    static func waitingSummary(_ names: [String]) -> String? {
+        guard let first = names.first else { return nil }
+        return names.count == 1 ? "\(first) waits for you" : "\(names.count) wait for you"
     }
     var menuNeedsAttention: [WidgetHeinzel] { roster.filter { $0.widgetPriority == 0 } }
 
@@ -260,7 +341,7 @@ struct ActivityWidgetData: Codable, Equatable {
 
     static func reload() {
         NotificationCenter.default.post(name: changed, object: nil)
-        for kind in [kind, pinnedKind, rosterKind, musicChatKind] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+        for kind in [kind, pinnedKind, rosterKind, musicChatKind, writeKind, chooserKind] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
         WidgetCenter.shared.reloadTimelines(ofKind: cardsKind)
     }
 
