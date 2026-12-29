@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
 import {
+  cardTakesPresses,
   heinzelComposer,
   openAppWithSetupClosed,
   openDetails,
@@ -40,6 +41,7 @@ async function sound(page, target, name) {
     await target.evaluate((node) =>
       Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)),
     );
+    await cardTakesPresses(target);
     if (pictures) await page.screenshot({ path: `${pictures}/${name}-${engine}-${width}-${colorScheme}.png` });
     await page.evaluate(axe);
     const violations = await target.evaluate(async (node) => {
