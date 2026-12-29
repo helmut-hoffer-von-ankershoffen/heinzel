@@ -26,14 +26,15 @@ sessions = [
 
 # Split from the job above, which ran all six sessions one after another. Of the ways to share them out, this one had
 # the shortest longer job in 25 runs of 23 and 24 December 2026: 12 minutes in the median, where one job took 22.
-# The unit tests in two halves since 27 December 2026, a job each. Not measured yet: on the slowest Mac 32,292 of the
-# 41,945 tests had run when the one session ended at its cap (run 52077773379, 673 s), and half of all takes 448 s at that
-# rate.
+# The unit tests in four quarters since 29 December 2026, one here and three in the job below. In two halves the slowest
+# Mac (3 workers) was cut off after 660 s with 63 % of its half run (job 162458870031: 20,131 of 31,711 tests): at that
+# rate a half takes 1040 s, and 866 s by the other half's 433 s on 6 workers. The dearer of the two makes a third 693 s,
+# more than the 660 s session, and a quarter 520.
 [job."macOS unit and integration tests"]
 workflow_job = "macos-units"
 before = 222
 sessions = [
-    { name = "unit-1", target = "test-parallel", levels = "unit-1", p95 = 448 },
+    { name = "unit-1", target = "test-parallel", levels = "unit-1", p95 = 520 },
     { name = "integration-2", target = "test-parallel", levels = "integration", p95 = 302 },
     { name = "integration-4", target = "test-parallel", levels = "integration", p95 = 237 },
 ]
@@ -42,7 +43,9 @@ sessions = [
 workflow_job = "macos-units-second"
 before = 222
 sessions = [
-    { name = "unit-2", target = "test-parallel", levels = "unit-2", p95 = 448 },
+    { name = "unit-2", target = "test-parallel", levels = "unit-2", p95 = 520 },
+    { name = "unit-3", target = "test-parallel", levels = "unit-3", p95 = 520 },
+    { name = "unit-4", target = "test-parallel", levels = "unit-4", p95 = 520 },
 ]
 
 # The browser files are in six lanes instead of four since 27 December 2026: web-1 to web-4 keep the p95 of before and
@@ -54,11 +57,13 @@ before = 163
 sessions = [
     { name = "web-1", target = "test-e2e", p95 = 572 },
     { name = "web-3", target = "test-e2e", p95 = 597 },
-    { name = "web-5", target = "test-e2e", p95 = 429 },
-    { name = "web-6", target = "test-e2e", p95 = 451 },
+    { name = "web-5", target = "test-e2e", p95 = 446 },
+    { name = "web-6", target = "test-e2e", p95 = 389 },
 ]
 
 # Split from the two jobs around it so the three end-to-end jobs end together; `before` is the web job's.
+# web-7 has only tests that the hosted Mac skips (Linux runs both engines): it is selected here all the same, starts its
+# worker and ends, under the budget the browser lanes share. Not measured yet: 60 s is an upper estimate.
 [job."macOS supervised and web end-to-end"]
 workflow_job = "macos-supervised"
 before = 163
@@ -66,6 +71,7 @@ sessions = [
     { name = "supervised", target = "test-e2e", p95 = 424 },
     { name = "web-2", target = "test-e2e", p95 = 576 },
     { name = "web-4", target = "test-e2e", p95 = 576 },
+    { name = "web-7", target = "test-e2e", p95 = 60, shared = true },
 ]
 
 [job."macOS apps and CLI end-to-end"]

@@ -1,4 +1,4 @@
-"""CI runs the unit level as lanes of the same measured cost, three on Linux and two on the Mac; together they run every
+"""CI runs the unit level as lanes of the same measured cost, six on Linux and four on the Mac; together they run every
 file once."""
 
 import re
@@ -40,14 +40,14 @@ def test_every_unit_file_runs_in_exactly_one_lane_and_other_levels_in_none():
     assert not any(ignored("unit/conftest.py", lane) for lane in LANES)  # no test file: every lane loads it
 
 
-def test_on_the_mac_two_halves_run_every_unit_file_once():
-    halves = [[name for name in FILES if not ignored(name, lane, len(MAC_LANES))] for lane in MAC_LANES]
-    assert sorted([*halves[0], *halves[1]]) == FILES
-    assert all(len(half) > 300 for half in halves)
+def test_on_the_mac_four_quarters_run_every_unit_file_once():
+    quarters = [[name for name in FILES if not ignored(name, lane, len(MAC_LANES))] for lane in MAC_LANES]
+    assert sorted(name for quarter in quarters for name in quarter) == FILES
+    assert all(len(quarter) > 150 for quarter in quarters)
     others = [*conftest.integration_files(), "e2e/web_ui_test.py"]
     assert all(ignored(name, lane, len(MAC_LANES)) for name in others for lane in MAC_LANES)
-    with pytest.raises(pytest.UsageError, match="cut into 2 lanes"):
-        ignored(FILES[0], 3, len(MAC_LANES))
+    with pytest.raises(pytest.UsageError, match="cut into 4 lanes"):
+        ignored(FILES[0], 5, len(MAC_LANES))
 
 
 @pytest.mark.parametrize("lane", LANES)

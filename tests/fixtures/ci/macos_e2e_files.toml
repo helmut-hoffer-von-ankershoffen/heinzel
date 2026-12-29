@@ -21,6 +21,8 @@ unmeasured = 90
 "tests/e2e/auto_update_test.py" = 52
 "tests/e2e/calendar_event_detail_test.py" = 28
 # Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
+"tests/e2e/card_results_test.py" = 0
+# Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
 "tests/e2e/cards_follow_test.py" = 0
 "tests/e2e/chat_only_workshop_test.py" = 48
 "tests/e2e/chat_profile_color_test.py" = 23
@@ -35,6 +37,10 @@ unmeasured = 90
 "tests/e2e/generic_agent_chat_test.py" = 253
 "tests/e2e/grab_strips_test.py" = 8
 "tests/e2e/graphic_rows_test.py" = 71
+# Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
+"tests/e2e/heinzel_news_test.py" = 0
+# Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
+"tests/e2e/look_times_test.py" = 0
 "tests/e2e/multi_documents_test.py" = 41
 "tests/e2e/onboarding_team_name_test.py" = 83
 # Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
@@ -54,11 +60,18 @@ unmeasured = 90
 "tests/e2e/template_scheduled_test.py" = 34
 # Never started on macOS (web-2 hit its budget first): twice the same run's Linux time.
 "tests/e2e/view_form_submit_test.py" = 56
+# Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
+"tests/e2e/web_between_chats_test.py" = 0
 "tests/e2e/web_chat_add_test.py" = 0
 "tests/e2e/web_chat_cards_test.py" = 0
 "tests/e2e/web_chat_inside_test.py" = 0
+"tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-1280]" = 0
 "tests/e2e/web_chat_page_test.py" = 21
+# Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
+"tests/e2e/web_chat_time_test.py" = 0
 "tests/e2e/web_durable_composer_test.py" = 34
+# Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
+"tests/e2e/web_from_elsewhere_test.py" = 0
 # Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
 "tests/e2e/web_heinzel_jobs_test.py" = 0
 "tests/e2e/web_heinzel_page_test.py" = 0
@@ -71,6 +84,8 @@ unmeasured = 90
 # No run here has had it yet: 13 s on a Mac of 18 cores, times 85 / 49 (see web_ui_test.py below).
 "tests/e2e/web_may_read_test.py" = 23
 "tests/e2e/web_one_chat_test.py" = 20
+# Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
+"tests/e2e/web_places_test.py" = 0
 # Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
 "tests/e2e/web_reads_along_test.py" = 0
 "tests/e2e/web_slow_hz_test.py" = 0

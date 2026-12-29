@@ -133,11 +133,11 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     # 62 + Browser image (#1294) + Consumer (heinzel-sm) (#1311) + Sonar scan + three more integration cells
     # + two more unit lanes + Plugins in the browser + macOS unit and integration tests + macOS unit tests + web-5
     # + web-6 + the two halves of the web component tests + integration-5
-    # + integration-6 + three more unit lanes
-    assert len(value["jobs"]) == 82
+    # + integration-6 + three more unit lanes + web-7
+    assert len(value["jobs"]) == 83
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
     assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 12
-    assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 8
+    assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 9
     assert set(candidate.MAC_JOBS) <= {job["name"] for job in value["jobs"]}
 
 
@@ -429,7 +429,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 82
+    assert result["job_count"] == 83
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -741,7 +741,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 82
+    assert result["job_count"] == 83
     assert validate(evidence())["reruns"] == []
 
 
@@ -1018,7 +1018,7 @@ def test_a_final_is_never_admitted_on_the_focused_inventory(event):
     with pytest.raises(candidate.CandidateError, match="missing, extra or short-matrix"):
         validate(focused_evidence(event, version="0.9.18"))
     assert "inventory" not in validate(focused_evidence(event, version="0.9.18", jobs="full"))
-    assert len(candidate.expected_jobs(event)) == 82  # the full inventory is unchanged
+    assert len(candidate.expected_jobs(event)) == 83  # the full inventory is unchanged
 
 
 def test_a_focused_candidate_still_binds_its_exact_tree():
