@@ -13,7 +13,7 @@ const server = await journeyServer("pane-close");
 await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
-const url = `http://127.0.0.1:${address.port}/e2e/pane-close.html`;
+const origin = `http://127.0.0.1:${address.port}`;
 const engines = [chromium, webkit];
 let ways = 0;
 
@@ -28,7 +28,7 @@ async function walk(engine) {
     const page = await browser.newPage(phone);
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
-    await page.goto(url);
+    await page.goto(`${origin}/e2e/pane-close.html`);
     const opener = page.getByRole("button", { name: /Audio visualizer/ });
     const pane = page.getByRole("region", { name: "Audio visualizer" });
     const tap = async (locator, position) => {
@@ -119,7 +119,7 @@ async function walk(engine) {
 
     // A phone held sideways, a long pane scrolled to its end: Close is still there to tap.
     const flat = await browser.newPage({ ...phone, viewport: { width: 844, height: 390 } });
-    await flat.goto(`${url}?long`);
+    await flat.goto(`${origin}/e2e/pane-close.html?long`);
     await flat.getByRole("button", { name: /Audio visualizer/ }).tap();
     const tall = flat.getByRole("region", { name: "Audio visualizer" });
     await tall.waitFor();
@@ -138,7 +138,7 @@ async function walk(engine) {
     await tall.waitFor({ state: "detached" });
 
     const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await desktop.goto(url);
+    await desktop.goto(`${origin}/e2e/pane-close.html`);
     await desktop.getByRole("button", { name: /Audio visualizer/ }).click();
     const wide = desktop.getByRole("region", { name: "Audio visualizer" });
     await wide.waitFor();

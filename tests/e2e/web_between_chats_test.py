@@ -7,13 +7,14 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 
 from heinzel.testing import scaled
 from tests.e2e._person import known_person, no_claude
+from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 from tests.integration._two_workspaces import TOKEN, AcmeTracker, Two, until, workspaces_apart
 
 pytestmark = pytest.mark.e2e
@@ -40,7 +41,7 @@ def _told(what: dict[str, Callable[[], object]]) -> Iterator[str]:
         def log_message(self, *_: object) -> None:
             """Say nothing."""
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = LoopbackThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}"

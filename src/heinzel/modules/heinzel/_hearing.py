@@ -25,6 +25,7 @@ from pydantic import Field, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.services.core._bounded_process import ProcessOutcome, run_bounded_process
+from heinzel.services.core._logging import log_event
 from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._model import BaseModel
 
@@ -145,7 +146,7 @@ def _run(*words: str, sound: str | None = None) -> _Said:
             return _Said.model_validate_json(done.stdout)
     except ValidationError:
         pass  # its text could quote what was said, so it is dropped here
-    logger.warning("heinzel-hearing gave no answer (exit code %s)", done.returncode)
+    log_event(logger, "heinzel.hearing.no_answer", level=logging.WARNING, exit_code=done.returncode)
     raise HeinzelError(_FAILED) from None
 
 
@@ -258,7 +259,7 @@ def words_of(sound: bytes) -> tuple[str, Language | None]:
     finally:
         _waiting.release()
     if said.problem or not said.heard:
-        logger.warning("heinzel-hearing could not do it: %s", said.problem[:40])
+        log_event(logger, "heinzel.hearing.failed", level=logging.WARNING, problem=said.problem[:40])
         raise HeinzelError(_FAILED)
     if (best := surest(said.heard)) is None:
         return "", None
