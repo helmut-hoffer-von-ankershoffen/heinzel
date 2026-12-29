@@ -88,6 +88,31 @@ it("takes back nothing of a finger's way up once the taller list was seen at its
   expect(list.scrollTop).toBe(397);
 });
 
+it("comes back to the very end when the browser moves a taller list up further than it grew", () => {
+  const { list, end, view } = conversation(222, 778);
+  stayAtEnd(list, end);
+  // WebKit laid the page out twice for one change: with 274 px for the list first, and then with these 267.
+  view.height = 267;
+  list.scrollTop = 1000 - 274;
+  list.dispatchEvent(new Event("scroll"));
+  for (const height of [59, 24, 171, 178, 222]) {
+    view.height = height;
+    resized();
+  }
+  expect(list.scrollTop).toBe(778);
+});
+
+it.each(["wheel", "touchmove"])("takes back nothing of a %s that moves the list just as it gets taller", (type) => {
+  const { list, end, view } = conversation(222, 778);
+  stayAtEnd(list, end);
+  list.dispatchEvent(new Event(type));
+  view.height = 267;
+  list.scrollTop = 1000 - 274;
+  list.dispatchEvent(new Event("scroll"));
+  resized();
+  expect(list.scrollTop).toBe(726);
+});
+
 it("keeps the lines shown while an answer grows below and the keyboard opens in steps", () => {
   const { list, end, view } = conversation(500, 500);
   stayAtEnd(list, end);
