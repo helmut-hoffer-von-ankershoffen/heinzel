@@ -167,6 +167,16 @@ class Source:
         """
         raise NotImplementedError
 
+    def named(self, each: Comparison) -> str:
+        """What is looked at, as the expression shows it; empty: hz writes the words of its object one by one."""
+        del each
+        return ""
+
+    def by_own_work(self, each: Comparison) -> bool:
+        """`own_work`, for a source that has to look at the comparison to say it."""
+        del each
+        return self.own_work
+
     def clause(self, each: Comparison, place: str, language: Language) -> str:
         """The whole comparison as part of a sentence; empty: hz makes it from `subject` (`_rule_words`)."""
         del each, place, language

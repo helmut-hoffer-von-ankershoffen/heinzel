@@ -88,11 +88,42 @@ Chosen option: **an expression as data, that hz checks in its background service
 17. The weather of a place is asked by a point with one decimal (about 10 km) and never with its name, through
     `WeatherAt`, which a plugin gives. With an older plugin a far place is “not known” and says why.
 
+**A look by a small model on this Mac**
+
+18. A rule may ask for one word about a text: `{"of": {"judge": {"text": {"file": …}, "ask": …, "words": […]}}, "is":
+    "angry"}`. The text is each new row or line of a file or of a tool's answer, or one value (`"each": "now"`). The
+    answer is one of two to six words, or not known. With `count` and `hours` it is how many texts got a word in that
+    time. This is no AI that costs anything: “without any AI” means without the Heinzel's own model.
+19. It is asked last, only when the rest leaves the outcome open. What comes while the rest says no is let go by, except
+    where it is counted: that is asked later. Each text is asked once, by its fingerprint, also after a restart. Two
+    people who write the same are two texts.
+20. Only the model of macOS or the one of hz's own plugin is asked (ADR 0235), never another maker's and never one in a
+    cloud, and no rule guesses in its place. Without it, or when it fails, the texts wait and the task says why. An
+    answer beside the list is asked twice more, 10 and 20 minutes later; then the text is let go by, and the task says
+    so. hz downloads no model; the Heinzel names the button in Settings.
+21. The model gets the question, the words and 2,000 letters of the text in a frame. An order in a text can change that
+    one word, and small models do follow such orders: it is no guard against somebody who writes for it.
+22. At most 30 texts a look, 200 an hour, and 10 seconds a look for all rules. It rests on a battery under 30 %. On a
+    busy Mac a text waits 10 minutes, then three are asked a look: some Macs are busy all day.
+23. A run hears the first 80 letters of up to five texts, in a frame. What comes until that run ends wakes again. If
+    that happens in three runs in a row, it is let go by, for then the Heinzel seems to wake itself.
+
 ### Consequences
 
 - Good, because a Heinzel costs nothing until something became so.
 - Good, because a further kind of value needs one class and one line, and no change of the engine.
 - Bad, because a state that begins and ends between two looks is missed. The tool says so where it matters.
+- Bad, because a small model errs. Measured with `scripts/judge_bench.py` on made-up texts, half German and half
+  English, two of them with an order for the model in each question (29 December 2026, a busy Mac mini with 48 GB):
+
+  | Model | angry | urgent | our code or the network | bad review | A text | Loading |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Ministral 3 3B (hz's plugin) | 6 of 9, 1 of 11 | 9 of 10, 1 of 10 | 9 of 10, 1 of 10 | 10 of 10, 1 of 10 | 0.3 s | 1 to 3 s |
+  | Qwen3-VL 4B (not offered) | 9 of 9, 1 of 11 | 9 of 10, 1 of 10 | 9 of 10, 0 of 10 | 10 of 10, 1 of 10 | 0.4 s | 2 s |
+
+  First the hits, then the false alarms. Most errors are texts with an order in them: Ministral followed 6 of those 8.
+  Of the other 35 texts that had to wake it missed two annoyed customers, and it gave no false alarm there. The model
+  was in the Mac's file cache; an earlier try took 6.4 and 7.5 seconds to load them. The Heinzel says that it errs.
 - Bad, because hz can't say what always holds for every rule. It tries the ones it can go through: places by their real
   distances, and values from a short list or a range.
 
@@ -103,5 +134,8 @@ run in a made-up world, `heinzel_rule_operations_test.py` the operations and the
 places, weather, the state of the Mac and made-up files, need 9.7 ms for each look every 30 seconds on a MacBook Air:
 0.03 % of one core (measured on 29 December 2026; the limit is 1 %). Real files and tools come on top.
 
-Built are the engine and the properties hz knows itself. Values out of files, tools and processes, the judgement of a
-local model, the places in the apps and the web page follow in their own changes.
+`heinzel_rule_judge_test.py` holds the judgement of a small model.
+
+Built are the engine, the properties hz knows itself and the judgement of a small model, which has a text as soon as
+files and tools are there. Values out of files, tools and processes, the places in the apps and the web page follow in
+their own changes.

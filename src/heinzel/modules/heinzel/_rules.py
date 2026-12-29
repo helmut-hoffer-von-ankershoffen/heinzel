@@ -255,7 +255,7 @@ class _OneRule:
 
     def after_a_run(self, task: TaskSeen) -> None:
         """Take what a run of this Heinzel may have changed itself as known, without waking it."""
-        mine = [at for at, source in enumerate(self._sources) if source is not None and source.own_work]
+        mine = [at for at in range(len(self._each)) if self._is_own(at)]
         if not mine:
             return
         for at in mine:
@@ -273,11 +273,15 @@ class _OneRule:
                 task.parts[at].known, task.parts[at].why = False, "this hz doesn't know it"
             elif source.last:
                 last.append(at)
-            elif not (goes_on and source.own_work) and self._is_due(task.parts[at], at, source):
+            elif not (goes_on and self._is_own(at)) and self._is_due(task.parts[at], at, source):
                 self._ask(task, at)
         if last:
-            self._ask_last(task, last)
+            self._ask_last(task, [at for at in last if not (goes_on and self._is_own(at))], last)
         self._outcome(task, self._look.now)
+
+    def _is_own(self, at: int) -> bool:
+        source = self._sources[at]
+        return source is not None and source.by_own_work(self._each[at])
 
     def _is_due(self, part: PartSeen, at: int, source: Source) -> bool:
         every, now = rhythm(self._each[at], source, low=self._low), self._look.now
@@ -288,9 +292,9 @@ class _OneRule:
         self._set(part, each, found(self._look, each, part.keep), self._look.now)
         part.looked = self._look.now
 
-    def _ask_last(self, task: TaskSeen, last: list[int]) -> None:
+    def _ask_last(self, task: TaskSeen, now: list[int], last: list[int]) -> None:
         """Ask the slow sources only when the rule hangs on them; else what is new for them is let go by."""
-        for at in last:
+        for at in now:
             values = [None if one in last else value for one, value in enumerate(self._values(task, self._look.now))]
             source, part, each = self._sources[at], task.parts[at], self._each[at]
             if source is None:
@@ -299,7 +303,7 @@ class _OneRule:
                 if self._is_due(part, at, source):
                     self._ask(task, at)
             else:
-                part.known = False
+                part.known, part.why = False, "not asked: the rest decides it now"
                 source.passed_over(self._look, each, part.keep)
 
     def _late(self, task: TaskSeen) -> None:

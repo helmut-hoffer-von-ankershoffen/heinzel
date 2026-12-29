@@ -137,7 +137,9 @@ def _plain(each: Comparison, subject: str, language: Language) -> str:
 
 def asked(each: Comparison, names: Mapping[str, str]) -> str:
     """What one comparison looks at, with its place: “degrees at home”."""
-    if each.spec:
+    if each.spec and (named := _named(each)):
+        of = named
+    elif each.spec:
         of = ", ".join(f"{name} {_literal(value)}" for name, value in each.spec.items())
     else:
         of = each.of.replace("_", " ")
@@ -149,6 +151,13 @@ def asked(each: Comparison, names: Mapping[str, str]) -> str:
         else names.get(each.at, "a place that is gone")
     )
     return f"{of} at {at}" if at else of
+
+
+def _named(each: Comparison) -> str:
+    try:
+        return source_of(each)[1].named(each)
+    except HeinzelError:
+        return ""
 
 
 def _literal(value: object) -> str:
