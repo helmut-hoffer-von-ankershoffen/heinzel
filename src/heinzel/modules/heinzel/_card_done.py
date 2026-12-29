@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
     "heinzel.modules.heinzel._changes",
     "heinzel.modules.heinzel._crew_undo",
+    "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._personal_profile",
     "heinzel.modules.heinzel._session_crud",
@@ -33,6 +34,7 @@ from heinzel.modules.heinzel._changes import PROFILE, Changes
 from heinzel.modules.heinzel._crew_undo import Last
 from heinzel.modules.heinzel._job_limit import LIMIT, LIMIT_ASKED, dollars
 from heinzel.modules.heinzel._job_records import ANSWERED, ASKED, ENDED, JOB_ASKED, OFFERED, STARTED, facts_of
+from heinzel.modules.heinzel._look_words import ACCESSORIES, PARTS
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._outside_ask import ASKED as HEARS_ASKED
 from heinzel.modules.heinzel._own_ask import OWN_ASKED
@@ -154,7 +156,9 @@ class _Who:
 
     def _worn(self, event: SessionEvent) -> dict[str, Any]:
         profile = PersonalProfile.model_validate(self._crud.read_body(self.session, event), strict=False)
-        return {"name": profile.name, **{part: getattr(profile.appearance, part) for part in _parts(profile)}}
+        look = profile.appearance
+        worn = {f"wears {each}": each in look.accessories for each in ACCESSORIES}
+        return {"name": profile.name, **{part: getattr(look, part) for part in PARTS}, **worn}
 
     def stands(self, changes: "Sequence[HeinzelChange]") -> dict[str, str]:
         """Whether these changes still count, and what is to be said of them: `CardDone.stands` and `.says`."""
@@ -169,10 +173,6 @@ class _Who:
             return {"stands": "changed", "says": says}
         again = {each.change_id: _said(each) for each in back if each is not None}
         return {"stands": "undone", "says": "; ".join(again.values())}
-
-
-def _parts(profile: PersonalProfile) -> list[str]:
-    return list(type(profile.appearance).model_fields)
 
 
 class _Results:

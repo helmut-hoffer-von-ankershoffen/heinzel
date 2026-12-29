@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._look_now",
+    "heinzel.modules.heinzel._look_parts",
     "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._own_records",
@@ -60,6 +61,7 @@ from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import PAUSED, REMOVED, RESUMED, ROLE, SAVED, Facts, apply
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._look_now import last_dress
+from heinzel.modules.heinzel._look_parts import everything, finely, only, part_of, whole
 from heinzel.modules.heinzel._look_words import look_words
 from heinzel.modules.heinzel._older_in_memory import profile_of
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
@@ -271,6 +273,11 @@ class _Read:
         """What is different, in the order it is shown."""
         return [what for what in _SHOWN if self.before.get(what, _NOTHING)[0] != self.after.get(what, _NOTHING)[0]]
 
+    @property
+    def touches(self) -> set[str]:
+        """The same, and of a look which parts; without its words nobody can tell, and it may be any of them."""
+        return everything(_SHOWN) if self.damaged else finely(self.differs, self.before, self.after)
+
 
 _NOTHING: Final = (None, "")
 _HAS: Final["dict[str, tuple[What, ...]]"] = {
@@ -465,24 +472,23 @@ class Changes:
         steps, now = _steps(self._crud.repository.control_read(self._session).events)
         if not (undone := _undone(steps)):
             return []
-        latest = dict[tuple[Thing, What], str]()
+        latest = dict[tuple[Thing, str], str]()
         own = [
             step
             for step in steps
             if step.kind == "changed" and ((step.said_to or ("",))[0] == said_to if said_to else step.by == "heinzel")
         ][-_LOOKED_AT:]
         for step in own:
-            latest |= {(step.thing, what): step.change_id for what in self._read(step).differs}
+            latest |= {(step.thing, what): step.change_id for what in self._read(step).touches}
         lines = list[str]()
         for step in reversed(own):
             read, today = self._read(step), self._now(step.thing, now)
-            differs: list[What] = [
-                what
-                for what in read.differs
-                if latest[step.thing, what] == step.change_id
-                and what in today
-                and today[what][0] != read.after.get(what, _NOTHING)[0]
-            ]
+            other = finely(
+                (what for what in today if today[what][0] != read.after.get(what, _NOTHING)[0]), read.after, today
+            )
+            left = {what for what in read.touches & other if latest[step.thing, what] == step.change_id}
+            differs: list[What] = [what for what in read.differs if any(whole(each) == what for each in left)]
+            read = replace(read, after=only(read.before, read.after, left))
             if differs and step.change_id in undone and not step.marked("after_reading"):
                 kind, of = step.thing
                 named: What = "called" if kind == "artifact" else "title"
@@ -638,15 +644,14 @@ class Changes:
             return None
         own = [each for each in steps if each.thing == step.thing and not each.undoes]
         after = _undone(steps, [step.change_id])
-        also, touched = list[_Read](), set[What]()
+        also, touched = list[_Read](), set[str]()
         for each in own:
             read = self._read(each)
-            changed = set(_SHOWN if read.damaged else read.differs)  # nobody can tell: it may be any of them
             if (each.change_id in undone) != (each.change_id in after):
-                touched |= changed
-            elif each.change_id not in undone and touched & changed:
+                touched |= read.touches
+            elif each.change_id not in undone and touched & read.touches:
                 also.append(read)
-                touched |= changed
+                touched |= read.touches
         gone = now(step.thing).saved is None and step.thing[0] in _COMES_AND_GOES
         if any(read.step.kind != "changed" for read in also) or (gone and step.kind == "changed"):
             what = {"entry": "part of its schedule", "artifact": "widget"}.get(step.thing[0], step.thing[0])
@@ -655,7 +660,7 @@ class Changes:
         return self._what_is_left(step, also, left, own[0], self._now(step.thing, now), touched)
 
     def _what_is_left(  # noqa: PLR0913, PLR0917 - what goes, what stays, and how it is today
-        self, step: _Step, also: list[_Read], left: list[_Step], first: _Step, today: Fields, touched: "set[What]"
+        self, step: _Step, also: list[_Read], left: list[_Step], first: _Step, today: Fields, touched: set[str]
     ) -> "_Plan | str":
         """The words that the changes in `left` make, for all that is `touched`."""
         lives = next((each.after.saved is not None for each in reversed(left) if each.kind != "changed"), None)
@@ -666,21 +671,21 @@ class Changes:
             if not today or old == today:
                 return _ALREADY if today else _GONE
             return _Plan(step, also, old, ["tags"], today, read=stood_after_reading(step.events[0]))
-        old, last = dict(today), dict["What", _Step]()
+        old, last = dict(today), dict[str, _Step]()
         for what in touched if today else _SHOWN:
             made = (self._read(each) for each in reversed(left))
-            source = next((read for read in made if read.damaged or what in read.differs), None)
+            source = next((read for read in made if read.damaged or what in {*read.differs, *read.touches}), None)
             if (words := source or self._read(first)).damaged:
                 return _GONE
             # Made without a skill or a level, a job has none again; what stood before it was made is nothing at all.
-            if (value := (words.after if source else words.before or words.after).get(what)) is not None:
-                old[what] = value
+            if (value := part_of(words.after if source else words.before or words.after, what, old)) is not None:
+                old[cast("What", whole(what))] = value
             if source:
                 last[what] = source.step
         differs: list[What] = [what for what in _SHOWN if what in old and old[what][0] != today.get(what, _NOTHING)[0]]
         if not differs:
             return _ALREADY
-        read = any(last[what].marked("after_reading") for what in differs if what in last)
+        read = any(step.marked("after_reading") for what, step in last.items() if whole(what) in differs)
         return _Plan(step, also, old, differs, today, read=read)
 
     def _write(self, writer: SessionWriter, plan: "_Plan", today: Fields, author: Author) -> None:

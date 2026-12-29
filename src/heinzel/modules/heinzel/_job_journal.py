@@ -65,6 +65,7 @@ from heinzel.modules.heinzel._job_records import (
     facts_of,
     outcome_of,
 )
+from heinzel.modules.heinzel._one_answer import one_at_a_time
 from heinzel.modules.heinzel._one_day import same_but_days
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, HeinzelRole, OtherHeinzel
@@ -568,11 +569,12 @@ class JobJournal:
             raise HeinzelError(msg)
         return ask
 
+    @one_at_a_time
     def answer(self, session: str, ask_id: str, digest: str, *, yes: bool) -> Done:
         """Keep a person's answer and do what it says. The caller has checked who pressed.
 
-        A new Heinzel is made, and a job or the role changed, before the yes is written down: if hz ends in between, the
-        question is still open. The next yes finds the same Heinzel and finishes it; a no retires what was begun.
+        What it says is done before the yes is written down: if hz ends in between, the question is still open. The next
+        yes finds the same Heinzel and finishes it; a no retires what was begun.
 
         Raises:
             HeinzelError: If the question is not open or has another text.
@@ -603,8 +605,6 @@ class JobJournal:
         with self.crud.repository.control_writer(session) as writer:
             if not done:
                 self.open_ask(session, ask_id, digest)
-            elif ask_id not in facts_of(self._events(session)).open:
-                return Done(changed=changed)  # the same press twice at once: the other one has written it down
             data: dict[str, JsonValue] = {"yes": yes, "digest": digest, "made": made, **self._who()}
             if changed is not None:
                 data["changed"] = changed.model_dump(mode="json")
