@@ -1,7 +1,8 @@
 """How this workspace is, for its own Heinzels, its person and the workspaces it is connected to (ADR 0265).
 
 What takes time (the installation, the service, the records of the Heinzels) is read in the background, at most once a
-minute and only when somebody asks. An answer takes what is there; what isn't known yet is left out.
+minute and only when somebody asks. An answer takes what is there; what isn't known yet, or was read some minutes ago,
+is left out. How old it is goes by the time of day too: the other clock of macOS stands still while the Mac sleeps.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -44,12 +45,18 @@ logger = logging.getLogger(__name__)
 
 EVERY: Final = 60.0
 """Seconds after which the next question has the facts read again."""
+_TOO_OLD: Final = 3 * EVERY
+"""Seconds after which what was read is no longer how it is now, and is not told."""
 _LOW_DISK: Final = 5_000_000_000
 """Bytes free below which a disk is nearly full: an update and a day's work need about so much."""
 _LOW_BATTERY: Final = 20
 """Percent, as for what a Heinzel senses of its own Mac."""
 _LOOKED: Final = timedelta(days=2)
 """How old hz's last look for updates may be for “none waits”; older is not known."""
+
+
+def _clocks() -> tuple[float, float]:
+    return time.monotonic(), time.time()
 
 
 def _in_the_background(read: Callable[[], None]) -> None:
@@ -63,25 +70,26 @@ class OwnFacts:
         """Nothing is read before somebody asks."""
         self._kernel, self._sessions, self._user = kernel, sessions, user
         self._lock, self._reading = threading.Lock(), False
-        self._kept, self._at = Facts(runs=__version__), float("-inf")
+        self._kept, self._read_at = Facts(runs=__version__), (float("-inf"), float("-inf"))
 
     def __call__(self) -> Facts:
-        """What is known now; it never waits and never raises."""
+        """What is known now; it never waits and never raises. Of old facts only the version is told."""
         with self._lock:
-            kept, begins = self._kept, not self._reading and time.monotonic() - self._at >= EVERY
+            age = max(abs(now - then) for now, then in zip(_clocks(), self._read_at, strict=True))
+            kept = self._kept if age < _TOO_OLD else Facts(runs=__version__)
+            begins = not self._reading and age >= EVERY
             self._reading = self._reading or begins
         if begins:
             _in_the_background(self._refresh)
         return kept
 
     def _refresh(self) -> None:
+        began, now = _clocks(), Facts(runs=__version__)  # from its beginning: the Mac may fall asleep in between
         try:
             now = self.read()
         finally:
             with self._lock:
-                self._reading, self._at = False, time.monotonic()
-        with self._lock:
-            self._kept = now
+                self._kept, self._read_at, self._reading = now, began, False
 
     def read(self) -> Facts:
         """Everything, read once; what can't be read is missing, and the rest is there."""

@@ -131,6 +131,13 @@ class Sheet:
     net: bool = True
     workspaces: tuple[str, ...] = ()
     """A line for each workspace of the person, this one among them; none while it is the only one (ADR 0265)."""
+    read: float = field(default_factory=time.time)
+    """When by the time of day: the clock of `at` stands still while a Mac sleeps."""
+
+    @property
+    def age(self) -> float:
+        """Seconds since it was read, with those the Mac slept."""
+        return max(time.monotonic() - self.at, abs(time.time() - self.read))
 
 
 _kept: dict[tuple[str, str], Sheet] = {}
@@ -154,7 +161,7 @@ def look_around(kernel: "Kernel | None", crud: "SessionCrud") -> None:
         return
     with _lock:
         kept = _kept.get(whose)
-        if whose in _reading or (kept is not None and time.monotonic() - kept.at < FRESH):
+        if whose in _reading or (kept is not None and kept.age < FRESH):
             return
         _reading.add(whose)
 
@@ -177,7 +184,7 @@ def _in_the_background(read: Callable[[], None]) -> None:
 
 def read_sheet(kernel: "Kernel", crud: "SessionCrud") -> Sheet:
     """Everything that takes time, read once. What can't be read is missing, and the rest is there."""
-    sheet: dict[str, Any] = {}
+    sheet: dict[str, Any] = {"read": time.time()}  # before it all: the Mac may fall asleep in between
     for name, read in (
         ("person", lambda: person_of(kernel)),
         ("computer", computer_name),
@@ -411,7 +418,7 @@ def matters_now(crud: "SessionCrud", session: str) -> dict[str, Any]:
 def looked_at(crud: "SessionCrud") -> datetime | None:
     """When the sheet was read; None while there is none, or it is too old to count."""
     sheet = _sheet(crud)
-    return None if sheet is None else crud.clock() - timedelta(seconds=time.monotonic() - sheet.at)
+    return None if sheet is None else crud.clock() - timedelta(seconds=sheet.age)
 
 
 def lives_on(crud: "SessionCrud") -> tuple[str, str, str | None]:
@@ -483,7 +490,7 @@ def worlds_told(crud: "SessionCrud", language: str, before: Sequence[str]) -> li
 
 def _sheet(crud: "SessionCrud", most: float = TOO_OLD) -> Sheet | None:
     kept = _kept.get(_whose(crud))
-    return kept if kept is not None and time.monotonic() - kept.at < most else None
+    return kept if kept is not None and kept.age < most else None
 
 
 def _person(sheet: Sheet | None, events: Sequence[SessionEvent], message: str | None) -> dict[str, Any]:

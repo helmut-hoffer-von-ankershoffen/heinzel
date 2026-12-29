@@ -223,6 +223,12 @@ def test_what_is_unknown_or_too_old_is_left_out(sheet: dict[tuple[str, str], She
     assert set(said["used_today"]) == {"minutes_at_work"}
 
 
+def test_what_was_sensed_before_a_mac_slept_is_not_said_after_it(sheet: dict[tuple[str, str], Sheet]) -> None:
+    slept = Sheet(at=time.monotonic(), read=time.time() - 9 * 3600, here=4, workspaces=("Laptop: there, 1.0",))
+    sheet["/larch", "u-ada"] = slept  # the clock of `at` stood still
+    assert told([event("profile.updated", BORN), asks()]) == {}
+
+
 def test_a_count_that_is_behind_is_left_out(sheet: dict[tuple[str, str], Sheet]) -> None:
     sheet["/larch", "u-ada"] = Sheet(at=time.monotonic(), tokens={})
     assert "tokens" not in sensed(crud(), "hz-helmi", [event("profile.updated", BORN)])["used_today"]

@@ -49,8 +49,11 @@ _IN_WORDS: Final[dict[str, str]] = {
     "battery-low": "on battery and low",
     "service-off": "background service not running",
 }
-_NAME_WORDS: Final = re.compile(r"(?:[\W_]*[^\W_]+(?:['\u2019][^\W_]{1,2})?){1,4}")
-"""Four words at most. What stands between hyphens or underscores is a word too, else a sentence fits into one."""
+_NAME_WORDS: Final = re.compile(
+    r"(?:[\W_]*(?:[DdLlOo]['\u2019](?=[^\W_]{2}))?[^\W_]+(?:['\u2019][Ss](?![^\W_]))?){1,4}"  # D'Almeida's is one word
+)
+"""Four words at most. What stands between hyphens, underscores or apostrophes is a word too, else a sentence fits into
+one; only the D', L' or O' of a name and the 's behind it belong to their word."""
 _NAME: Final = 40
 
 

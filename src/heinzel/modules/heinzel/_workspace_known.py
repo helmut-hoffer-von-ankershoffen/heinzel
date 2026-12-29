@@ -50,6 +50,13 @@ KEY: Final = "workspaces"
 _NONE: Final = "no other workspace is connected any more"
 _MOST: Final = 50
 """How many workspaces the tool tells one by one."""
+NOT_TOLD: Final = (
+    "Your person wrote this message in a chat they opened from another of their computers. There you are not told "
+    "which computers are connected, whether they are there, or their version. So never say that one is not connected "
+    "or not there: say that you can't tell it in this chat, and that they can ask you on the computer you live on, or "
+    "look there in Settings, Workspaces. "
+)
+"""What a turn hears instead of the lines and the tool, when its message came through a connection."""
 _SAYS: Final = (
     "The workspaces of your person that you know: this one and the ones connected to it, such as their other Macs. For "
     "each whether it is there now or when it was last heard, its version of hz beside the one here, what is installed "
@@ -255,6 +262,7 @@ def _cut_out(line: str, begins: str) -> str:
 
 __all__ = [
     "KEY",
+    "NOT_TOLD",
     "TOOL",
     "KnownFacts",
     "all_told",

@@ -14,7 +14,7 @@ import uvicorn
 from packaging.version import Version
 
 from heinzel import __version__
-from heinzel.modules.heinzel import _between_call
+from heinzel.modules.heinzel import _between_call, _workspace_here
 from heinzel.modules.heinzel._between_call import Direct, NotThereError
 from heinzel.modules.heinzel._this_workspace import name_workspace
 from heinzel.testing import scaled
@@ -25,6 +25,10 @@ TOKEN = "between-test-session"
 HERE = {"Authorization": f"Bearer {TOKEN}"}
 DOOR = "/api/_web/between/"
 DOORS = ["connect", "who", "message", "notes", "note", "cut"]
+
+
+READS = _workspace_here._in_the_background
+"""As hz has it; `conftest.py` switches it off for every test."""
 
 
 @pytest.fixture(autouse=True)
@@ -119,12 +123,19 @@ def test_two_real_servers_know_each_others_version_and_when_one_was_last_heard(
     def birch_at_larch() -> dict:
         return larch.get("workspaces")["connections"][0]
 
+    monkeypatch.setattr(_workspace_here, "_in_the_background", READS)
+    monkeypatch.setattr(_workspace_here, "kind_of_mac", lambda: "Mac mini, Apple M5 Pro, 48 GB memory, macOS 27.2")
     with serving(make_kernel, settings, tmp_path, "larch", monkeypatch) as larch:
         with serving(make_kernel, settings, tmp_path, "birch", monkeypatch) as birch:
+            until(lambda: birch.get("workspaces")["facts"]["mac"])
             connect(larch, birch)
             facts = until(lambda: (birch_at_larch()["facts"] or {}).get("tells") and birch_at_larch()["facts"])
             assert (facts["runs"], facts["compared"]) == (str(Version(__version__).public), "same")
             assert larch.get("workspaces")["facts"]["runs"] == facts["runs"]
+            mac = {"mac": "Mac mini", "chip": "Apple M5 Pro", "memory_gb": 48, "system_version": "27.2"}
+            assert {name: facts[name] for name in mac} == mac
+            assert (facts["heinzels"], facts["at_work"], facts["channel"]) == (0, 0, settings.update_channel)
+            assert isinstance(facts["troubles"], list)
             told = json.dumps(facts)
             assert "127.0.0.1" not in told
             assert str(tmp_path) not in told

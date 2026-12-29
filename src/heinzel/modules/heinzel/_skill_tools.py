@@ -42,8 +42,8 @@ from heinzel.modules.heinzel._said_language import language_of
 from heinzel.modules.heinzel._skill_ask import ask_for_skill
 from heinzel.modules.heinzel._skill_kit import OPEN, RETIRE, WRITE, SkillKit, Turn, schemas, wants
 from heinzel.modules.heinzel._skill_shelf import SkillShelf
+from heinzel.modules.heinzel._workspace_known import NOT_TOLD, all_told
 from heinzel.modules.heinzel._workspace_known import TOOL as WORKSPACES
-from heinzel.modules.heinzel._workspace_known import all_told
 from heinzel.modules.heinzel._workspace_known import tool as workspace_tool
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -135,6 +135,7 @@ class SkillTools(CrewTools):
         """No commands, and nothing that stays counts at once: it is a card, whose yes is pressed here."""
         super().written_elsewhere()
         self._elsewhere = True
+        self.says += NOT_TOLD
 
     @property
     def _maybe_from_there(self) -> bool:
@@ -383,22 +384,26 @@ class RunSkillTools(RunNoteTools):
         ask_for_skill(self._journal.crud, self._session, wanted, why=why, after_reading=heard, turn=self._turn)
         return "It stands on a card in your chat and waits for your person's yes. Go on by the skill as it is today."
 
+    def _workspaces(self) -> list[dict[str, JsonValue]]:
+        """Its person set the job up, so it may tell them of their workspaces; whoever wrote a mail is not told."""
+        return workspace_tool(self._kernel, hears=not self.begins_with_mails)
+
     @property
     @override
     def names(self) -> frozenset[str]:
-        """The tools this run has; its person set the job up, so it may tell them of their workspaces (ADR 0265)."""
-        more = {str(each["name"]) for each in workspace_tool(self._kernel)}
+        """The tools this run has."""
+        more = {str(each["name"]) for each in self._workspaces()}
         return super().names | more | (_IN_A_RUN if self._skills is not None else frozenset[str]())
 
     @override
     def schemas(self) -> list[dict[str, JsonValue]]:
         """How the model sees them."""
         skills = schemas(run=True) if self._skills is not None else []
-        return [*super().schemas(), *skills, *workspace_tool(self._kernel)]
+        return [*super().schemas(), *skills, *self._workspaces()]
 
     @override
     def _do(self, name: str, arguments: dict[str, JsonValue]) -> str:
-        if name == WORKSPACES:
+        if name == WORKSPACES and self._workspaces():
             return json.dumps(all_told(self._kernel), ensure_ascii=False)
         if self._skills is not None and name in _IN_A_RUN:
             return self._skills.do(name, arguments)

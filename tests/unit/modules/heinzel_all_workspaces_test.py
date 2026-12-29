@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
-from heinzel import HeinzelError, SessionEvent
+from heinzel import HeinzelError, SessionEvent, __version__
 from heinzel.modules.heinzel import _between_doors, _senses, _workspace_here
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_models import Who
@@ -35,6 +35,7 @@ from heinzel.modules.heinzel._workspace_facts import (
 from heinzel.modules.heinzel._workspace_here import OwnFacts
 from heinzel.modules.heinzel._workspace_known import (
     KEY,
+    NOT_TOLD,
     TOOL,
     all_told,
     facts_now,
@@ -283,6 +284,9 @@ def test_a_name_is_only_a_name():
     assert (plain, again) == ("Mac mini", "mac mini 2")
     assert only_names(["Mac mini", "Mac mini Pro", "“”"]) == ["Mac mini", "Mac mini Pro", "a workspace"]
     assert only_names(["Ada's Mac-mini", "Studio (Lisbon)"]) == ["Ada's Mac-mini", "Studio Lisbon"]
+    whole = ["Nuno D'Almeida's Mac mini", "Rui O\u2019Neill\u2019s iMac Pro"]
+    assert only_names(whole) == whole
+    assert only_names(["a'b'c'd'e'f", "Don't'you'tell'them"]) == ["a'b'c'd", "Don't'you'tell"]
 
 
 @pytest.mark.parametrize("mark", ["-", "_", "'", "\u2019", "(", "--"])
@@ -508,6 +512,7 @@ def test_a_chat_from_one_workspace_hears_nothing_of_a_third(three, make_kernel, 
         desk.respond = respond
         desk.ask("turn-1", "Good morning.")
         desk.ask("turn-2", "How are my Macs?")
+        assert NOT_TOLD not in str(desk.asked[-1].instructions)
         here = "\n".join([*lines_sent(desk.sent[-1]), *results(desk.sent[-1])])
         assert "alder: there" in here
         assert "Apple M1 Ultra" in here
@@ -515,6 +520,7 @@ def test_a_chat_from_one_workspace_hears_nothing_of_a_third(three, make_kernel, 
         with elsewhere(desk.current):
             desk.ask("turn-3", "And how are they now?")
         told = "\n".join([*lines_sent(desk.sent[-1]), *results(desk.sent[-1])])
+        assert NOT_TOLD in str(desk.asked[-1].instructions), "else it would say that a connected one is not connected"
         assert "And how are they now?" in told
         for word in ("alder", "Apple M1 Ultra", "low on disk", "what_can_be_known"):
             assert word not in told
@@ -531,6 +537,11 @@ def test_a_run_of_a_job_can_look_too(two: Two, crew: Crew):  # noqa: F811
         assert TOOL in tools.names
         assert [each["name"] for each in tools.schemas()].count(TOOL) == 1
         assert "birch" in tools.dispatch(TOOL, {})
+        tools.begins_with_mails = True
+        assert TOOL not in tools.names, "whoever wrote a mail is not told of these Macs in its answer"
+        assert TOOL not in {each["name"] for each in tools.schemas()}
+        with pytest.raises(HeinzelError, match="no such tool"):
+            tools.dispatch(TOOL, {})
 
 
 def test_one_that_wakes_itself_can_look_too(two: Two, crew: Crew):  # noqa: F811
@@ -681,6 +692,52 @@ def test_an_answer_never_waits_for_them(two: Two, monkeypatch):  # noqa: F811
     asked[0]()
     assert facts().heinzels == 0
     assert len(asked) == 1, "and once a minute"
+
+
+@pytest.mark.parametrize("asleep", [True, False])
+def test_own_facts_from_hours_ago_are_not_how_it_is_now(two: Two, monkeypatch, asleep):  # noqa: F811
+    """While a Mac sleeps the monotonic clock of macOS stands still, and only the time of day goes on."""
+    now = {"up": 1000.0, "day": 1_800_000_000.0}
+    clocks = SimpleNamespace(monotonic=lambda: now["up"], time=lambda: now["day"])
+    monkeypatch.setattr(_workspace_here, "time", clocks)
+    asked = []
+    monkeypatch.setattr(_workspace_here, "_in_the_background", asked.append)
+    facts = own(two.larch)
+    then = {"runs": NEW, "troubles": ["battery-low", "busy"], "at_work": 2}
+    monkeypatch.setattr(facts, "read", lambda: Facts.model_validate(then))
+    two.connect()
+    known = two.larch.between.known
+    monkeypatch.setattr(known, "_own", facts)
+    facts()
+    asked.pop()()
+    assert line(two.larch, "larch").endswith("on battery and low, busy")
+    now["day"] += 9 * 3600
+    now["up"] += 0 if asleep else 9 * 3600
+    then |= {"troubles": [], "at_work": 0}
+    assert line(two.larch, "larch") == f"larch, this one: {__version__}"
+    assert known.told_to(two.larch.connection) == {"runs": __version__}
+    assert (known.own().troubles, known.own().at_work) == (None, None)
+    [read] = asked
+    read()
+    assert line(two.larch, "larch") == f"larch, this one: {NEW}, fine"
+
+
+def test_what_was_read_before_a_mac_fell_asleep_is_not_from_after_it(two: Two, monkeypatch):  # noqa: F811
+    now = {"day": 1_800_000_000.0}
+    monkeypatch.setattr(_workspace_here, "time", SimpleNamespace(monotonic=lambda: 1.0, time=lambda: now["day"]))
+    asked = []
+    monkeypatch.setattr(_workspace_here, "_in_the_background", asked.append)
+    facts = own(two.larch)
+
+    def read() -> Facts:
+        now["day"] += 9 * 3600
+        return Facts(runs=NEW, troubles=["busy"])
+
+    monkeypatch.setattr(facts, "read", read)
+    facts()
+    asked.pop()()
+    assert facts() == Facts(runs=__version__)
+    assert len(asked) == 1, "and it is read again"
 
 
 def test_a_failed_update_is_read_from_the_updaters_plan(two: Two, tmp_path):  # noqa: F811
