@@ -219,7 +219,7 @@ def checks_of(
         return own
     deeds = DeedCheck(partial(what_it_did, toolbox))
     if (goes_after := getattr(order, "goes_after", None)) is not None:  # `YesOrder` may ask once more after this one
-        goes_after(deeds.has_asked)
+        goes_after(deeds.has_asked, deeds.did)
     return [*own, WordsAreAnAnswer(), *([order] if order is not None else []), deeds]
 
 

@@ -53,12 +53,15 @@ exceptions of a plain order hold. A question in quotes, behind a “>”, in a d
 
 Here hz goes by what may be pressed for, not by what may not: a known verb for something inside hz that has an Undo
 (save, note, remember, remind you, make a task, change the look, in English and German), alone, and with no word beside it
-that sends, shares, opens, spends, cancels, overwrites or deletes. Any other offer is answered as before. A missing word
-costs a second yes; one too many would do what nobody agreed to. A yes with a sign like 👎 or “…” is no plain yes.
+that sends, shares, opens, spends, cancels, overwrites or deletes. Nor may it name a place outside hz: behind “in”, “on”
+or “to” only a list, a note, a place, the look or a time may stand, and no service, device or card number. Any
+other offer is answered as before. A missing word costs a second yes; one too many would do what nobody agreed to. A yes
+with a sign like 👎 or “…” is no plain yes.
 
 This look also asks when the one for deeds has asked first, since a small model then says “nothing is saved yet, shall
 I?”; after any other repeat the answer stands. It asks only with room for the call and the answer after it. When the AI
-then gives no answer that can be read, the person gets the one that was given back, or “Done.” if the change was made.
+then gives no answer that can be read, the person gets the one that was given back, or “Done.” if every call after it was
+a change. If only some were, or the turn hit its limit, its closing answer says what is done and what is not.
 Neither note lets the answer change its language or name a tool.
 
 **An earlier answer comes with what was done for it.** The model reads its old answers without the calls behind them. A

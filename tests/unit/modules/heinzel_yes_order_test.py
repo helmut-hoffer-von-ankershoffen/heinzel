@@ -3,12 +3,15 @@
 import asyncio
 import contextlib
 import time
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
 from pydantic_ai import ModelRetry
+from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 
 from heinzel.modules.heinzel._crew_tools import CrewTools
+from heinzel.modules.heinzel._direct_tools import what_it_did
 from heinzel.modules.heinzel._engine import Outcome
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._yes_order import YesOrder, is_yes, left_undone, the_offer
@@ -201,6 +204,60 @@ def test_what_stays_here_with_an_undo_is_pressed_for(offer):
 @pytest.mark.parametrize(
     "answer",
     [
+        *("Shall I save the draft to Gmail?", "Shall I save the page to Notion?", "Shall I store it in iCloud?"),
+        *("Shall I note it in Jira?", "Shall I create a task in Jira?", "Shall I switch the house to dark mode?"),
+        *("Shall I store your card number?", "This goes to Ada's phone. Shall I save it?"),
+        *("Shall I save it in Larchbox?", "Shall I add a note to the wiki?", "Shall I note that in Larchbox?"),
+        *("Shall I note that down in Larchbox?", "Shall I save it in Home Assistant?"),
+        *(
+            "Shall I add milk to the list on Ada's board?",
+            "Shall I save it on your iPhone?",
+            "Shall I store it at Ada's?",
+        ),
+        *("If you like, I can save it to “Larchbox”.", "It is in Jira now. Shall I note that?"),
+        *("Shall I set a reminder in Larchbox to drink?", "Shall I remember 4111 1111 1111 1111?"),
+        *("Soll ich den Entwurf in Gmail speichern?", "Soll ich die Seite in Notion speichern?"),
+        *("Soll ich es in der iCloud speichern?", "Soll ich das in Jira notieren?"),
+        *("Soll ich eine Aufgabe in Jira anlegen?", "Soll ich das Haus auf dunkel stellen?"),
+        *("Soll ich deine Kartennummer speichern?", "Das geht auf Adas Handy. Soll ich es speichern?"),
+        *("Soll ich das bei Larchbox speichern?", "Soll ich es auf deinem iPhone speichern?"),
+        *("Möchtest du, dass ich das in Larchbox notiere?", "Wenn du magst, speichere ich es in Larchbox."),
+    ],
+)
+def test_a_place_outside_hz_is_not_pressed_for(answer):
+    assert the_offer(answer) == ""
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        *("Shall I add milk to your shopping list?", "Shall I save Porto in your places?", "Shall I keep it in mind?"),
+        *("Shall I save your flat in Porto as “home”?", "Shall I save the café at the harbour as a place?"),
+        *("Shall I note that the bike is in the cellar?", "Shall I make a note: the bike is in the cellar?"),
+        *("Shall I make a note to water the plants in the yard?", "Shall I remind you on Monday to look in the oven?"),
+        *(
+            "Shall I remind you in two hours?",
+            "Shall I set a reminder for Friday at 9:30?",
+            "Shall I save it to my notes?",
+        ),
+        *(
+            "Shall I switch the app to dark mode?",
+            "Shall I change the list to Weekend?",
+            "Shall I wear a hat in green?",
+        ),
+        *("Soll ich Porto als deinen Ort „Zuhause“ speichern?", "Soll ich das in deinen Notizen speichern?"),
+        *("Soll ich meine Wohnung in Porto als Zuhause speichern?", "Soll ich dich am Montag an den Müll erinnern?"),
+        *("Soll ich dich in zwei Stunden erinnern?", "Soll ich meinen Namen in Mia ändern?"),
+        *("Soll ich notieren, dass das Rad im Keller ist?", "Soll ich Milch auf die Liste setzen?"),
+    ],
+)
+def test_a_list_a_place_a_note_and_the_look_still_are(offer):
+    assert the_offer(offer) == offer
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
         "Here is a line for Ada:\n\n“Shall I save Porto as home?”",
         'The page says: "Shall I save Porto as home?"',
         "The page says: Welcome! Shall I save Porto as home?",
@@ -375,6 +432,59 @@ def test_a_deed_is_told_when_its_answer_stays_blank(world, offer, undone, yes, e
 def test_a_call_that_did_nothing_is_not_told_as_done(world):  # noqa: F811
     talk(world, OFFER, "I've saved Porto as your home.", NOT_YET, ("wake_me", {"do": "bogus"}), " ")
     assert writes(world, "I live in Porto", "Yes") == NOT_YET
+
+
+def test_a_turn_cut_off_by_its_limit_says_so(world):  # noqa: F811
+    """Place after place, until no request is left: “Done.” would hide that the work was cut off."""
+    towns = [("named_place", {"do": "town", "place": f"spot {each}", "town": "Porto"}) for each in range(60)]
+    heard = talk(world, OFFER, NOT_YET, *towns)
+    said = writes(world, "I live in Porto", "Yes")
+    assert homes(world)
+    assert PRESSED in heard[3]
+    assert "it reached its limit" in said
+
+
+BLANK, LIMIT = UnexpectedModelBehavior("blank"), UsageLimitExceeded("the limit")
+CHANGED = "Done: “home” is Porto, Portugal. The Undo below your answer takes it back."
+
+
+@pytest.mark.parametrize(
+    ("answers", "error", "end"),
+    [
+        ([], BLANK, NOT_YET),
+        ([], LIMIT, NOT_YET),
+        ([CHANGED], BLANK, "Done."),
+        ([CHANGED], LIMIT, None),
+        (["Nothing is in the calendar yet: it stands on a card."], BLANK, NOT_YET),
+        (["Nothing was done: there is no such place."], BLANK, NOT_YET),
+        (["Not sent: nobody is called Nele."], BLANK, NOT_YET),
+        (["Not run yet: it stands on a card right below your answer."], BLANK, NOT_YET),
+        (['{"not_done_yet": "it stands on a card right below your answer"}'], BLANK, NOT_YET),
+        (["Error: this turn is ending; nothing was done."], BLANK, NOT_YET),
+        (["Not sent: nobody is called Nele."], LIMIT, None),
+        ([CHANGED, "Nothing was done: there is no such place."], BLANK, None),
+        (["The answer stands on a card in your chat."], BLANK, None),
+    ],
+)
+def test_done_is_said_only_of_a_change(answers, error, end):
+    """None: the error goes on, so the turn's own closing answer says what is done."""
+    look = YesOrder("Yes", offer="Shall I save Porto as home?", did=partial(what_it_did, None))
+    usage, most = SimpleNamespace(requests=1), SimpleNamespace(request_limit=40)
+    ctx = SimpleNamespace(partial_output=False, retry=0, max_retries=2, usage=usage, usage_limits=most)
+
+    async def ends():
+        with pytest.raises(ModelRetry):
+            await look.after_output_validate(ctx, output_context=None, output=Outcome(report=NOT_YET))
+        tool = SimpleNamespace(name="named_place", tool_name="named_place")
+        for each in answers:
+            await look.after_tool_execute(ctx, call=tool, tool_def=tool, args={"do": "town"}, result=each)
+        return await look.on_node_run_error(ctx, node=None, error=error)
+
+    if end is None:
+        with pytest.raises(type(error)):
+            asyncio.run(ends())
+    else:
+        assert asyncio.run(ends()).data.output.report == end
 
 
 @pytest.mark.parametrize(("left", "asks"), [(0, False), (1, False), (2, True)])

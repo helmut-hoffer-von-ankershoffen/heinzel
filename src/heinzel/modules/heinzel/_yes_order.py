@@ -4,8 +4,9 @@
 order in a bare yes, so its person said it again and again. Here the order is the offer, word for word from hz's own
 record of the answer right before. An answer that leaves it undone and called nothing goes back once, with that offer.
 
-Only what stays inside hz and has an Undo is pressed for: a known verb, and no word of sending, sharing, opening,
-paying, cancelling or deleting. Any other offer is left as it was, so a word missing here costs a second yes.
+Only what stays inside hz and has an Undo is pressed for: a known verb, no word of sending, sharing, opening, paying,
+cancelling or deleting, and no place outside hz, such as a service or a phone. Any other offer is left as it was, so a
+word missing here costs a second yes.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -18,7 +19,7 @@ __lazy_modules__ = [
 
 import contextlib
 import re
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
@@ -105,7 +106,8 @@ _DOES: Final = (
     rf"(?:change|update|rename|set)\s+(?:my|your|the|this|that)\s+{_KIND}(?:{_THING}|name|title)\b|"
     rf"(?:add|put)\s+.{{1,80}}?\s(?:to|on)\s+(?:my|your|the)\s+{_KIND}{_LIST}\b|"
     r"(?:set|name|add|mark)\s+.{1,80}?\sas\s+(?:your\s+|a\s+)?(?:place\s+)?\W?(?:place|home|work)\b|"
-    r"(?:switch|change|set)\s+(?:.{1,40}?\s)?to\s+(?:the\s+)?(?:dark|light)\s+(?:mode|look|theme)\b)"
+    r"(?:switch|change|set)\s+(?:(?:my|your|the|this)\s+(?:look|theme|colou?rs?|app|page|design)\s+)?"
+    r"to\s+(?:the\s+)?(?:dark|light)\s+(?:mode|look|theme)\b)"
 )
 """What it does, right behind “Shall I”: known verbs, some only with the thing they are for. All of it can be undone."""
 _ONE: Final = r"(?:eine[nrs]?|noch\s+eine[nrs]?)"
@@ -165,6 +167,61 @@ _REACHES: Final = re.compile(
     re.IGNORECASE,
 )
 """What sends, shares, opens, spends, cancels, overwrites, deletes or is a key: never pressed for, whatever the verb."""
+_OUTSIDE: Final = re.compile(
+    r"\b(?:g-?mail|google|notion|i-?cloud|jira|confluence|trello|asana|todoist|evernote|one-?note|one-?drive|outlook|"
+    r"microsoft|share-?point|teams|obsidian|airtable|basecamp|gitlab|figma|discord|facebook|instagram|linkedin|"
+    r"spotify|alexa|siri|home-?kit|home\s?assistant|monday\.com|workday|apple\s+(?:notes|reminders|home|music)|"
+    r"(?:to|onto?|into?|at|auf|aufs|ins?|im|ans?|am|zum?)\s+(?:[^\s.!?]+\s+){0,3}?"
+    r"(?:(?:i|smart)?-?phones?|i-?pads?|tablets?|laptops?|mac(?:book)?s?|computers?|pcs?|devices?|watch|speakers?|tv|"
+    r"handys?|telefon|rechner|geräte?|uhr|lautsprecher|fernseher)|"
+    r"(?:credit|debit|bank)?cards?|(?:kredit|bank)?karten?|\w*karten(?:nummer\w*|daten)|iban|cv[cv])\b|"
+    r"\d(?:[ -]?\d){11}",
+    re.IGNORECASE,
+)
+"""A service or a device by its name, or the number of a card."""
+_TO: Final = re.compile(r"\b(?:in|into|inside|(?<!put )on|onto|to|at|via)\s+(?=\w)", re.IGNORECASE)
+_NACH: Final = re.compile(r"\b(?:in|im|ins|auf|aufs|an|am|ans|zu|zum|zur|nach|bei|beim|via)\s+(?=\w)", re.IGNORECASE)
+_STAYS: Final = re.compile(
+    r"(?:(?:my|your|the|this)\s+)?"
+    rf"(?:{_KIND}{_LIST}|notes?|places?|profile|memory|mind|home|work|{_LOOK}|(?:dark|light)\s+(?:mode|look|theme)|"
+    r"green|red|blue|yellow|black|white|gr[ae]y|brown)\b|"
+    r"(?:(?:the|an?|next|each|every|about|one|two|three|four|five|six|ten|few)\s+)*"
+    r"(?:\d[\d:.]*(?:st|nd|rd|th|am|pm)?|(?:mid)?night|(?:after)?noon|morning|evening|(?:hour|minute|week|month|year)s?|"
+    r"weekends?|\w*days?|january|february|march|april|may|june|july|august|september|october|november|december)\b",
+    re.IGNORECASE,
+)
+"""What may stand behind “in”, “on” or “to”: what hz keeps itself, a colour or a time. Any other name is outside."""
+_BLEIBT: Final = re.compile(
+    rf"(?:{_YOURS}\s+)?(?:{_KIND}{_LIST}|notiz(?:en)?|orte?n?|profil|{_LOOK}|dunkel|hell|grün|rot|blau|gelb)\b|"
+    r"(?:(?:de[rmn]|die|das|eine[rmn]?|jede[rmns]?|nächste[rmns]?|zwei|drei|vier|fünf|zehn|paar)\s+)*"
+    r"(?:\d[\d:.]*|\w*(?:tag|abend|morgen|mittag|nacht|woche|wochenende|monat|jahr|stunde|minute)(?:e?[ns])?|"
+    r"januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)\b",
+    re.IGNORECASE,
+)
+_WORDS_OF_IT: Final = re.compile(
+    rf":|\b(?:note|remember|memori[sz]e|down|mind|you|{_THING})\s+that\s+(?!(?:down|in|into|on|onto|to|at|via)\b)|"
+    r"(?<=remind you )about\b",
+    re.IGNORECASE,
+)
+"""From here on it is what a note or a reminder says, and no place it goes to."""
+_FOR_WHAT: Final = re.compile(
+    rf"\b(?:remind\s+you|wake\s+you|{_THING})\b[^?]*?\s(to\s+"
+    r"(?!(?:the|my|your|our|his|her|their|its|an?|this|that|these|those|it|them)\b)(?-i:[a-zäöü]+)\b)",
+    re.IGNORECASE,
+)
+"""“A reminder to drink”: a verb, in small letters."""
+_AS_A_PLACE: Final = re.compile(
+    r"^.*\s(?:as\s+(?:(?:your|an?)\s+)?(?:place\s+)?(?:place|home|work|x{4,})|"
+    r"als\s+(?:deine?n?\s+)?(?:ort\s+)?(?:zuhause|arbeit|x{4,}))(?!\w)",
+    re.IGNORECASE | re.DOTALL,
+)
+"""Up to here it is the town and what it is called; a quote is blacked out."""
+_BECOMES: Final = re.compile(
+    rf"\b(?:change|update|rename|set)\s+(?:my|your|the|this|that)\s+{_KIND}(?:{_THING}|name|title)\s+to\s+|"
+    rf"^(?:kann\s+)?{_YOURS}\s+(?:namen?|titel|{_LOOK})\s+(?:in|zu|auf)\s+",
+    re.IGNORECASE,
+)
+"""“Change my name to Mia”: what it becomes."""
 _AND_MORE: Final = re.compile(
     r"\b(?:and|then|plus|und|dann|sowie|by\s+\w+ing|indem|so\s+that|damit)\b|,\s+\w+ing\b|[&+;]", re.IGNORECASE
 )
@@ -177,8 +234,14 @@ _NOT_YET: Final = re.compile(
     r"(?:\b(?:not|nothing|never)|n't)\b[^.!?\n]{0,60}\byet\b|\bnoch\s+(?:nicht|nichts|kein\w*)\b", re.IGNORECASE
 )
 _ONLY_LOOKS: Final = re.compile(r"_(?:list|read|search|find|count|look|details)$")
-_NOT_DONE: Final = ("Error: ", "Not run", "Not done")
+_NOT_DONE: Final = re.compile(
+    r"(?:error|not|nothing|none|no|there\s+is\s+no|you\s+(?:can't|may\s+not))\b|\{\s*\"(?:not_|error\")", re.IGNORECASE
+)
 """How the answer of a tool begins that has changed nothing: refused, waiting on a card, or wrong."""
+_NOT_ALL_DONE: Final = re.compile(
+    r"\bcards?\b|\bwaits?\b|\bnothing\b|\bnot\s+(?:yet|done|sent)\b|\"not_", re.IGNORECASE
+)
+"""Somewhere in it: something of it may still be open."""
 _CALL_AND_ANSWER: Final = 2
 _SMALL: Final = 3
 """Words up to so many letters say nothing about what is offered."""
@@ -209,6 +272,22 @@ def _own_parts(text: str) -> list[tuple[str, str, str]]:
     return [(own[start:end], masked[start:end], masked[:start]) for start, end in spans if start < end]
 
 
+def _goes_outside(offer: str) -> bool:
+    """Whether an offer, its quotes blacked out, names a place for it that is not known to be one of hz's own."""
+    german = re.search(r"\bich\s+(.*)", offer, re.IGNORECASE | re.DOTALL)
+    if german is not None:
+        said = re.split(r"[,:]", german[1])[0]
+        if re.search(r"\b(?:dich|euch)\b.*\b(?:erinner|weck)", said, re.IGNORECASE):
+            said = re.split(r"\bans?\s", said)[0]  # “an den Müll”: what about
+    else:
+        said = _WORDS_OF_IT.split(re.sub(r"^.*?\bme\s+to\s", "", offer))[0]
+        if (what := _FOR_WHAT.search(said)) is not None:
+            said = said[: what.start(1)]
+    said = _BECOMES.sub("", _AS_A_PLACE.sub("", said))
+    where, stays = (_TO, _STAYS) if german is None else (_NACH, _BLEIBT)
+    return any(not stays.match(said, found.end()) for found in where.finditer(said))
+
+
 def the_offer(text: str) -> str:
     """The one thing an answer offers to do, in its own words; empty when there is none, or its person has to choose.
 
@@ -228,8 +307,10 @@ def the_offer(text: str) -> str:
         return ""
     if len(offer) > _LONGEST_OFFER or _CHOICE.search(offer) or _AND_MORE.search(offer) or not _KNOWN.match(offer):
         return ""
+    if _goes_outside(masked.strip(" \t*_#-")):
+        return ""
     about = text if _POINTS_BACK.search(offer) else text[text.rfind(offer) :]
-    return "" if _REACHES.search(about) or wants_a_yes(about) else offer
+    return "" if _REACHES.search(about) or _OUTSIDE.search(about) or wants_a_yes(about) else offer
 
 
 def _words(text: str) -> set[str]:
@@ -282,13 +363,18 @@ class YesOrder(PlainOrder):
     """What the Heinzel had offered, in its own words."""
     tools: Collection[str] = ()
     deeds_asked: Callable[[], bool] = lambda: False
+    did: Callable[[str, Mapping[str, object], str], str] = lambda _tool, _arguments, _answer: "change"
+    """What a call did: `read`, `change` or `proposal` (`_direct_tools.what_it_did`)."""
     _kept: Outcome | None = field(default=None, init=False)
     """The answer that was given back: it is still there when no other one comes."""
-    _did: bool = field(default=False, init=False)
+    _changed: bool = field(default=False, init=False)
+    _left: bool = field(default=False, init=False)
+    """A call changed nothing: refused, or on a card."""
+    _unsure: bool = field(default=False, init=False)
 
-    def goes_after(self, asked: Callable[[], bool]) -> None:
-        """Hear from `DeedCheck` whether it has given an answer of this turn back (`checks_of`)."""
-        self.deeds_asked = asked
+    def goes_after(self, asked: Callable[[], bool], did: Callable[[str, Mapping[str, object], str], str]) -> None:
+        """Hear from `DeedCheck` whether it has given an answer of this turn back, and what a call did (`checks_of`)."""
+        self.deeds_asked, self.did = asked, did
 
     async def after_tool_execute(
         self,
@@ -299,23 +385,36 @@ class YesOrder(PlainOrder):
         args: dict[str, Any],
         result: Any,  # noqa: ANN401 - Pydantic's own word for what a tool gives back
     ) -> Any:  # noqa: ANN401 - as above
-        """Remember too whether a change was made."""
-        looked = _ONLY_LOOKS.search(tool_def.name) or args.get("do") == "list"
-        if not looked and not str(result).startswith(_NOT_DONE):
-            self._did = True
+        """Remember too whether a change was made, and whether all that was asked for was one."""
+        said = str(getattr(result, "return_value", result))
+        did = self.did(tool_def.name, args, said)
+        if did != "read" and not _ONLY_LOOKS.search(tool_def.name) and args.get("do") != "list":
+            if _NOT_DONE.match(said):
+                self._left = True
+            elif did != "change" or _NOT_ALL_DONE.search(said):
+                self._unsure = True
+            else:
+                self._changed = True
         return await super().after_tool_execute(ctx, call=call, tool_def=tool_def, args=args, result=result)
 
     async def on_node_run_error(self, ctx: "RunContext[TurnDeps]", *, node: Any, error: Exception) -> Any:  # noqa: ANN401 - as Pydantic has it
         """The turn's answer when the AI gives no other one after hz has asked: the person never loses the one it had.
 
+        “Done.” only when every call was a change. When some were, or a limit cut the work off, that answer would be as
+        untrue as the one it had: then the turn's own closing answer says what is done.
+
         Raises:
-            Exception: The same `error`, when hz had not asked or it is of another kind.
+            Exception: The same `error`, when hz had not asked, it is of another kind, or the closing answer is truer.
         """
         del ctx, node
         if self._kept is None or not isinstance(error, UnexpectedModelBehavior | UsageLimitExceeded):
             raise error
-        if not self._did:
+        if isinstance(error, UsageLimitExceeded) and self._called:
+            raise error
+        if not self._changed and not self._unsure:
             return End(FinalResult(self._kept))
+        if self._unsure or self._left:
+            raise error
         return End(FinalResult(Outcome(report="Erledigt." if self._told() == "German" else "Done.")))
 
     async def after_output_validate(self, ctx: "RunContext[TurnDeps]", *, output_context: object, output: Any) -> Any:  # noqa: ANN401 - the keyword names and types are fixed by Pydantic's public protocol
