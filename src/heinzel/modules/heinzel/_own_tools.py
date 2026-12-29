@@ -16,7 +16,9 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_end",
     "heinzel.modules.heinzel._own_entries",
     "heinzel.modules.heinzel._own_journal",
+    "heinzel.modules.heinzel._own_page_tools",
     "heinzel.modules.heinzel._own_reach",
+    "heinzel.modules.heinzel._own_schema",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._said_changes",
@@ -30,7 +32,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, time, timedelta
 from time import monotonic
-from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, get_args
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 
 from pydantic import BeforeValidator, ConfigDict, Field
 
@@ -40,7 +42,7 @@ from heinzel.modules.heinzel._answer_said import is_stray
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_models import ClockTime, JobWhen, Tell, Weekday
 from heinzel.modules.heinzel._job_times import changed, next_time
-from heinzel.modules.heinzel._one_day import ONE_DAY, SaidDay, refuse_a_pause_for_one_day
+from heinzel.modules.heinzel._one_day import SaidDay, refuse_a_pause_for_one_day
 from heinzel.modules.heinzel._own_ask import ask_for_wake, open_own_asks
 from heinzel.modules.heinzel._own_end import Endings, named_end, refuse_to_end
 from heinzel.modules.heinzel._own_entries import entries_of
@@ -57,16 +59,18 @@ from heinzel.modules.heinzel._own_models import (
     Where,
 )
 from heinzel.modules.heinzel._own_months import MonthDay
+from heinzel.modules.heinzel._own_page_models import PAGE_FIELDS, PageWish, page_of, watches
+from heinzel.modules.heinzel._own_page_tools import NOT_TYPED, FirstLook, first_look, look_after_pause, look_times
 from heinzel.modules.heinzel._own_reach import what_is_off
+from heinzel.modules.heinzel._own_schema import NAME, NOBODY_HOME, schema
 from heinzel.modules.heinzel._own_standing import standing_entry, switch_standing
 from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at, next_own, when_of, with_days
 from heinzel.modules.heinzel._said_changes import one_press
-from heinzel.modules.heinzel._senses_so import CONDITIONS, IN_WORDS, Condition, cannot_tell
+from heinzel.modules.heinzel._senses_so import IN_WORDS, Condition, cannot_tell
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._two_places import on_the_clock, person_zone, theirs
-from heinzel.modules.heinzel._with_sound import SOUND, refuse_unheard
+from heinzel.modules.heinzel._with_sound import refuse_unheard
 from heinzel.services.core import _jobs_changed
-from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -75,22 +79,11 @@ if TYPE_CHECKING:
 
 HAVE: Final = "You have this already"
 """How the answer begins when an entry of the same words and times counts already."""
-NAME: Final = "wake_me"
-_DESCRIPTION: Final = (
-    "Your own schedule: hz wakes you at these times with your own words, also when nobody is here. Use it when you "
-    "yourself shall look, do, ask or say something later or again and again, like “look every hour until six”, "
-    "“remind me tomorrow at 9” or “ask me every morning”. Do it even if you can't see the thing yourself, like a "
-    "washing machine: then ask your person about it each time, with tell every-time, and say so. It counts at once. "
-    "Before you speak of your schedule, list it. “Just tomorrow at 8 instead” is change with one_day: every other day "
-    "stays. The times of a job you have are heinzel_change."
-)
 _LEFT_OUT: Final = "left out here: it may repeat your person's own data"
 _CLOCK: Final = re.compile(r"(\d{1,2}):(\d{2})")
 _DAY_ONLY: Final = 10
 """How long a day without a time is, like 2026-12-28."""
-_TIMES: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "it_is"})
-_NOBODY_HOME: Final = "net away"
-"""Without a network no wake-up reaches the AI, so the promise to say so could not be kept."""
+_TIMES: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "it_is"}) | PAGE_FIELDS
 _READ_IT: Final = 0.5
 """Seconds in which no model has read an answer and called again."""
 _ENDS: Final = frozenset({"once", "until", "times", "starts", "every_weeks", "of_month", "not_on"})
@@ -106,7 +99,7 @@ _TELLS: Final[dict[Tell, str]] = {
 type _Moment = Annotated[str, Field(max_length=40)]
 
 
-class Wake(BaseModel):
+class Wake(PageWish):
     """What the tool takes."""
 
     model_config = ConfigDict(extra="forbid")
@@ -149,17 +142,21 @@ class Wake(BaseModel):
         if not (_TIMES | _ENDS) & set(named):
             return None
         if self.once:
-            if self.every_minutes or self.at or self.it_is or self.one_day:
+            if self.every_minutes or self.at or self.it_is or self.one_day or self.page:
                 msg = "Say either once, or every_minutes, at or it_is; one_day goes with every_minutes or at"
                 raise HeinzelError(msg)
             return OwnWhen(once=moment(self.once, now))
         clock, it_is = (before.clock, before.it_is) if before is not None else (None, None)
+        page = self.watched(page_of(before)) if not self.it_is or self.page else None
         if _TIMES & set(named):
+            clock, it_is = (None, None) if page and it_is and not self.it_is else (clock, it_is)
             it_is = self._waits_for(it_is, set(named))
-            times = {name: named[name] for name in _TIMES & set(named) - {"it_is"}}
+            times = {name: named[name] for name in _TIMES & set(named) - {"it_is"} - PAGE_FIELDS}
             if it_is is not None:
                 clock, times = self._watches(clock, times)
-            clock = changed(clock or _nothing(), times)
+            elif page is not None:
+                times = look_times(clock, times)
+            clock = changed(clock or JobWhen(), times)
         if self.of_month and not self.days and clock is not None:
             clock = clock.model_copy(update={"days": []})  # they take the place of the days of the week
         until, count = (before.until, before.count) if before is not None else (None, None)
@@ -169,10 +166,11 @@ class Wake(BaseModel):
             count = self.times or None
         when = OwnWhen.model_validate(
             {
-                **(clock or _nothing()).model_dump(),
+                **(clock or JobWhen()).model_dump(),
                 "until": until,
                 "count": count,
                 "it_is": it_is,
+                "page": page,
                 **self._days(before, now),
             }
         )
@@ -233,12 +231,6 @@ class Wake(BaseModel):
         }
 
 
-def _nothing() -> Any:  # noqa: ANN401 - a JobWhen without times
-    from heinzel.modules.heinzel._job_models import JobWhen  # noqa: PLC0415 - beside the class it stands for
-
-    return JobWhen()
-
-
 def moment(said: str, now: datetime, *, end: bool = False) -> datetime:
     """A moment somebody names: a day and a time, a time alone (the next one), or with `end` a whole day.
 
@@ -264,106 +256,6 @@ def moment(said: str, now: datetime, *, end: bool = False) -> datetime:
         msg = f"{named:%Y-%m-%dT%H:%M} has passed; it is {here:%Y-%m-%dT%H:%M} now"
         raise HeinzelError(msg)
     return named
-
-
-def _schema() -> "dict[str, JsonValue]":
-    def text(said: str, **more: "JsonValue") -> "JsonValue":
-        return {"type": "string", **more, "description": said}
-
-    fields: dict[str, JsonValue] = {
-        "do": {"type": "string", "enum": ["add", "change", "pause", "resume", "drop", "list"]},
-        "entry": text(
-            "Which one, by its id from list; not with add. What your person paused, resume only when they ask you to."
-        ),
-        "what": text(
-            "With add: what you do then, a few words for your person, without when, for hz adds that: “looks whether "
-            "the washing machine is done”, “asks what you are grateful for”, “tells you to take the washing in”.",
-            maxLength=MAX_WHAT,
-        ),
-        "prompt": text(
-            "With add: the words you wake with. You will know only these and the time, so say all of it: what to do, "
-            "how it is now, what to tell your person. Your person can read them.",
-            maxLength=MAX_PROMPT,
-        ),
-        "every_minutes": {
-            "type": "integer",
-            "minimum": 5,
-            "maximum": 1440,
-            "description": "60: every full hour. Day and night, unless from and to say otherwise.",
-        },
-        "from": text("With every_minutes: the first time of each day, like 08:00."),
-        "to": text("With from: the last time of each day, like 22:00."),
-        "at": {"type": "array", "items": {"type": "string"}, "description": "Instead: clock times, like 07:00."},
-        "days": {
-            "type": "array",
-            "items": {"type": "string", "enum": list(get_args(Weekday))},
-            "description": "Only on these days; leave it out for every day.",
-        },
-        "one_day": ONE_DAY,
-        "starts": text("The first day, like 2027-01-05, when it doesn't begin at once."),
-        "every_weeks": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 8,
-            "description": "With days: 2 for every second week, counted from starts, else from its next time.",
-        },
-        "of_month": {
-            "type": "array",
-            "items": {"type": "string"},
-            "description": "Instead of days, with at: days of each month, like 1, 15, last (its last day), first mon, "
-            "last fri, last workday. 31 is also the last day of a shorter month. Never check the calendar in prompt.",
-        },
-        "not_on": {
-            "type": "array",
-            "items": {"type": "string"},
-            "description": "Days it leaves out, like holidays, as 2027-02-02; with change, all of them anew.",
-        },
-        "once": text(
-            "Instead: one moment, like 2027-01-04T15:30; then it is over, with all its other times. Never for one day "
-            "that is different: that is one_day."
-        ),
-        "it_is": {
-            "type": "string",
-            "enum": [each for each in CONDITIONS if each != _NOBODY_HOME],
-            "description": "Instead of times: hz watches without you and wakes you when this turns so, like “tell me "
-            "when it rains”. from, to, days and until say when it watches; times 1: only the first time.",
-        },
-        "until": text(
-            "When all of it ends, like 2027-01-04T18:00, or a last day, like 2027-01-04. “Until six” is today at six."
-        ),
-        "times": {"type": "integer", "minimum": 1, "description": "Or it ends after so many times."},
-        "ends_when": text(
-            "Only if your person named an end that is no time, like “until the parcel is there”: exactly these words "
-            "of theirs. When you wake and it is so, you may drop it then; without this only they end it. Empty: none.",
-            maxLength=MAX_WHAT,
-        ),
-        "tell": {
-            "type": "string",
-            "enum": list(get_args(Tell)),
-            "description": "every-time: what you write then goes to your person as a notification; for a reminder, a "
-            "question or a greeting. needs-you: only when you have something for them; for looking at something.",
-        },
-        "where": {
-            "type": "string",
-            "enum": list(get_args(Where)),
-            "description": "Where that notification comes, only when your person said so: “on my phone” is phone. "
-            "Otherwise leave it out, and hz picks the place where they are.",
-        },
-        "with_sound": SOUND,
-        "skill": text(
-            "The skill whose steps you go by each time, by its name; then prompt says in one sentence what for. "
-            "Empty: none any more."
-        ),
-        "paused_until": text("With pause: when it goes on by itself, if they said so."),
-        "why": text("With pause, drop or change: why, in a few words your person reads."),
-    }
-    schema: JsonValue = {
-        "type": "object",
-        "properties": fields,
-        "additionalProperties": False,
-        "required": ["do"],
-    }
-    return {"name": NAME, "description": _DESCRIPTION, "schema": schema}
 
 
 def _again(when: OwnWhen, now: datetime) -> bool:
@@ -427,7 +319,7 @@ class OwnTools:
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
         """How the model sees it."""
-        return [_schema()] if self._offered() else []
+        return [schema()] if self._offered() else []
 
     def knows(self, name: str) -> bool:
         """Whether it is this tool."""
@@ -530,7 +422,7 @@ class OwnTools:
             what=_bare(said.what),
             prompt=said.prompt,
             when=when,
-            tell=said.tell or "needs-you",
+            tell=said.tell or ("every-time" if page_of(when) else "needs-you"),
             where=said.where,
             with_sound=self._sound(said) is True,
             skill=said.skill or None,
@@ -556,9 +448,15 @@ class OwnTools:
         refuse_unheard(entry, {"with_sound": entry.with_sound})
         self._refuse_never(entry, now)
         self._refuse_unknown(when)
-        if self._asks:
+        if (first := self._begins(when, None, now)) is None:
             return self._card(entry, None, now)
-        return self._kept(self._journal.save_entry(self._session, entry, self._author(said)))
+        entry = entry.model_copy(update={"when": first.when})
+        return self._kept(self._journal.save_entry(self._session, entry, self._author(said)), first)
+
+    def _begins(self, when: OwnWhen, each: Kept | None, now: datetime) -> FirstLook | None:
+        """These times as they count at once, with what hz knows of a page; None when a card has to ask first."""
+        sure = self._watched and not self._heard()
+        return None if self._asks else first_look(self._kernel, self._crud, self._session, when, each, now, sure=sure)
 
     def _change(self, said: Wake) -> str:
         now, each = datetime.now(UTC), self._mine(said)
@@ -584,16 +482,25 @@ class OwnTools:
             marks = {"after_reading": entry.after_reading or heard, "alone": alone if when else entry.alone or alone}
             return entry.model_copy(update=fields | marks)
 
-        if when is not None:
-            self._ask_if_all_ends(each, when, said, now)
-            self._refuse_never(each.entry.model_copy(update={"when": when}), now)
-            self._refuse_unknown(when)
-        if said.do == "change" and self._asks:
+        self._weigh(each, when, said, now)
+        first = self._begins(when or each.entry.when, each, now) if fields else FirstLook(each.entry.when)
+        if first is None:
             return self._card(change(each.entry), each.entry, now)
+        fields |= {"when": first.when} if when is not None else {}
         entry = self._journal.change_entry(
             self._session, each.entry.entry_id, change, self._author(said), watched=not self._alone
         )
-        return self._kept(entry)
+        if said.do == "resume":
+            first = look_after_pause(self._kernel, self._crud, self._session, entry.when, now)
+        return self._kept(entry, first)
+
+    def _weigh(self, each: Kept, when: OwnWhen | None, said: Wake, now: datetime) -> None:
+        """Refuse other times that end all, never come, or wait for what hz can't see."""
+        if when is None:
+            return
+        self._ask_if_all_ends(each, when, said, now)
+        self._refuse_never(each.entry.model_copy(update={"when": when}), now)
+        self._refuse_unknown(when)
 
     def _named(self, said: Wake, when: OwnWhen | None) -> dict[str, Any]:
         """What a change names, as the entry keeps it.
@@ -642,7 +549,7 @@ class OwnTools:
             HeinzelError: The first time in a turn; it holds the call that changes one day alone.
         """
         before, last = each.entry.when, next_own(when, now)
-        if last is None or when.it_is is not None or not _again(before, now):
+        if last is None or watches(when) or not _again(before, now):
             return
         if not (said.once or said.times == 1 or (said.at and next_own(when, last) is None)):
             return
@@ -662,8 +569,9 @@ class OwnTools:
         """Let its person decide: what this turn heard may be behind it."""
         asked = ask_for_wake(self._crud, self._session, entry, was)
         line = self._line(Kept.new(asked.model_copy(update={"pause": None}), now), now)
+        why = f"you read {self._read()}" if self._asks else NOT_TYPED
         return (
-            f"Not kept yet: you read {self._read()}, so it stands on a card right below your answer and waits for your "
+            f"Not kept yet: {why}, so it stands on a card right below your answer and waits for your "
             f"person: {line}. {one_press('I would wake at these times')} To put it right, call this again with the "
             f"same what; the new card takes the place of this one. {what_is_off(self._kernel, asked.tell, asked.where)}"
         ).rstrip()
@@ -705,7 +613,7 @@ class OwnTools:
         Raises:
             HeinzelError: If this hz can't tell whether it is so.
         """
-        if when.it_is == _NOBODY_HOME:
+        if when.it_is == NOBODY_HOME:
             msg = (
                 "Not kept: while there is no network you can't be woken, so your person would hear nothing. Say so, "
                 "and offer to tell them when it is back, which is net back"
@@ -715,7 +623,7 @@ class OwnTools:
             msg = f"Not kept: {why}. Say so to your person"
             raise HeinzelError(msg)
 
-    def _kept(self, entry: OwnEntry) -> str:
+    def _kept(self, entry: OwnEntry, first: FirstLook) -> str:
         """What stands now, for the model."""
         self._tell_service()
         now = datetime.now(UTC)
@@ -727,6 +635,8 @@ class OwnTools:
                 f"hz watches by itself and wakes you when it turns so: {IN_WORDS[when_so]}. What is so already "
                 "now wakes you only the next time."
             )
+        elif watches(entry.when):
+            said.append(first.keep(each, now))
         elif comes is not None:
             said.append(f"It comes next {moment_of(comes, now)}{self._then(entry.when, comes, now)}.")
         said.append(_TELLS[entry.tell])

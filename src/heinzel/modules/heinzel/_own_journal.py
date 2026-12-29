@@ -9,6 +9,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._own_page_models",
+    "heinzel.modules.heinzel._own_pages",
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
@@ -27,7 +29,9 @@ from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_records import ENDED, STARTED
 from heinzel.modules.heinzel._own_models import A_DAY, ALONE_A_DAY, MAX_OWN, TURNS_A_DAY, OwnEntry
-from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED, OwnFacts, own_facts
+from heinzel.modules.heinzel._own_page_models import page_of, watches
+from heinzel.modules.heinzel._own_pages import refuse_more_pages
+from heinzel.modules.heinzel._own_records import KEPT_FOR_NEWS, OWN_DROPPED, OWN_SAVED, OwnFacts, own_facts
 from heinzel.modules.heinzel._own_times import Due, Kept, due, kept, wakes_a_day
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import is_retired
@@ -133,6 +137,7 @@ class OwnJournal(JobJournal):
             "new_times": new_times,
             "goes_on": before is not None and before.rests(now) and not entry.rests(now),
             "alone": entry.alone,
+            **({KEPT_FOR_NEWS: True} if page_of(entry.when) is not None else {}),
         }
         writer.append(OWN_SAVED, turn=turn, data={**data, **marks})
         return entry
@@ -155,6 +160,7 @@ class OwnJournal(JobJournal):
         if before is None and len(others) >= MAX_OWN:
             msg = f"There are {MAX_OWN} entries already; drop one first"
             raise HeinzelError(msg)
+        refuse_more_pages(entry, others)
         refuse_too_often(entry, others, facts, now)
         return before
 
@@ -254,7 +260,7 @@ def used_up(each: Kept, facts: OwnFacts, now: datetime) -> str:
     """Why this entry can't wake it any more today; empty when it can."""
     if facts.woke_on(now) >= A_DAY:
         return f"Its own schedule woke it {A_DAY} times today, as often as it may; the rest waits until tomorrow"
-    if each.entry.when.it_is is not None and facts.woke_on(now, of=each.entry.entry_id) >= TURNS_A_DAY:
+    if watches(each.entry.when) and facts.woke_on(now, of=each.entry.entry_id) >= TURNS_A_DAY:
         return f"This woke it {TURNS_A_DAY} times today, as often as it may; the rest waits until tomorrow"
     if each.entry.alone and facts.woke_on(now, alone=True) >= ALONE_A_DAY:
         return f"What it set while nobody watched woke it {ALONE_A_DAY} times today; the rest waits until tomorrow"

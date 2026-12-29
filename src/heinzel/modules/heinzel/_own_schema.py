@@ -1,0 +1,142 @@
+"""How the model sees the one tool of its own schedule (ADR 0206, ADR 0258); `_own_tools` does what it says.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_models",
+    "heinzel.modules.heinzel._one_day",
+    "heinzel.modules.heinzel._own_models",
+    "heinzel.modules.heinzel._own_page_models",
+    "heinzel.modules.heinzel._senses_so",
+    "heinzel.modules.heinzel._with_sound",
+]
+
+from typing import TYPE_CHECKING, Final, get_args
+
+from heinzel.modules.heinzel._job_models import Tell, Weekday
+from heinzel.modules.heinzel._one_day import ONE_DAY
+from heinzel.modules.heinzel._own_models import MAX_PROMPT, MAX_WHAT, Where
+from heinzel.modules.heinzel._own_page_models import page_schema
+from heinzel.modules.heinzel._senses_so import CONDITIONS
+from heinzel.modules.heinzel._with_sound import SOUND
+
+if TYPE_CHECKING:
+    from pydantic import JsonValue
+
+NAME: Final = "wake_me"
+_DESCRIPTION: Final = (
+    "Your own schedule: hz wakes you at these times with your own words, also when nobody is here. Use it when you "
+    "yourself shall look, do, ask or say something later or again and again, like “look every hour until six”, "
+    "“remind me tomorrow at 9” or “ask me every morning”, or as soon as a web page changes, says something or is down "
+    "(page). Do it even if you can't see the thing yourself, like a washing machine: then ask "
+    "your person about it each time, with tell every-time, and say so. It counts at once. "
+    "Before you speak of your schedule, list it. “Just tomorrow at 8 instead” is change with one_day: every other day "
+    "stays. The times of a job you have are heinzel_change."
+)
+NOBODY_HOME: Final = "net away"
+"""Without a network no wake-up reaches the AI, so the promise to say so could not be kept."""
+
+
+def schema() -> "dict[str, JsonValue]":
+    def text(said: str, **more: "JsonValue") -> "JsonValue":
+        return {"type": "string", **more, "description": said}
+
+    fields: dict[str, JsonValue] = {
+        "do": {"type": "string", "enum": ["add", "change", "pause", "resume", "drop", "list"]},
+        "entry": text(
+            "Which one, by its id from list; not with add. What your person paused, resume only when they ask you to."
+        ),
+        "what": text(
+            "With add: what you do then, a few words for your person, without when, for hz adds that: “looks whether "
+            "the washing machine is done”, “asks what you are grateful for”, “tells you to take the washing in”.",
+            maxLength=MAX_WHAT,
+        ),
+        "prompt": text(
+            "With add: the words you wake with. You will know only these and the time, so say all of it: what to do, "
+            "how it is now, what to tell your person. Your person can read them.",
+            maxLength=MAX_PROMPT,
+        ),
+        "every_minutes": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440,
+            "description": "60: every full hour. Day and night, unless from and to say otherwise.",
+        },
+        "from": text("With every_minutes: the first time of each day, like 08:00."),
+        "to": text("With from: the last time of each day, like 22:00."),
+        "at": {"type": "array", "items": {"type": "string"}, "description": "Instead: clock times, like 07:00."},
+        "days": {
+            "type": "array",
+            "items": {"type": "string", "enum": list(get_args(Weekday))},
+            "description": "Only on these days; leave it out for every day.",
+        },
+        "one_day": ONE_DAY,
+        "starts": text("The first day, like 2027-01-05, when it doesn't begin at once."),
+        "every_weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "description": "With days: 2 for every second week, counted from starts, else from its next time.",
+        },
+        "of_month": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Instead of days, with at: days of each month, like 1, 15, last (its last day), first mon, "
+            "last fri, last workday. 31 is also the last day of a shorter month. Never check the calendar in prompt.",
+        },
+        "not_on": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Days it leaves out, like holidays, as 2027-02-02; with change, all of them anew.",
+        },
+        "once": text(
+            "Instead: one moment, like 2027-01-04T15:30; then it is over, with all its other times. Never for one day "
+            "that is different: that is one_day."
+        ),
+        "it_is": {
+            "type": "string",
+            "enum": [each for each in CONDITIONS if each != NOBODY_HOME],
+            "description": "Instead of times: hz watches without you and wakes you when this turns so, like “tell me "
+            "when it rains”. from, to, days and until say when it watches; times 1: only the first time.",
+        },
+        **page_schema(),
+        "until": text(
+            "When all of it ends, like 2027-01-04T18:00, or a last day, like 2027-01-04. “Until six” is today at six."
+        ),
+        "times": {"type": "integer", "minimum": 1, "description": "Or it ends after so many times."},
+        "ends_when": text(
+            "Only if your person named an end that is no time, like “until the parcel is there”: exactly these words "
+            "of theirs. When you wake and it is so, you may drop it then; without this only they end it. Empty: none.",
+            maxLength=MAX_WHAT,
+        ),
+        "tell": {
+            "type": "string",
+            "enum": list(get_args(Tell)),
+            "description": "every-time: what you write then goes to your person as a notification; for a reminder, a "
+            "question or a greeting. needs-you: only when you have something for them; for looking at something.",
+        },
+        "where": {
+            "type": "string",
+            "enum": list(get_args(Where)),
+            "description": "Where that notification comes, only when your person said so: “on my phone” is phone. "
+            "Otherwise leave it out, and hz picks the place where they are.",
+        },
+        "with_sound": SOUND,
+        "skill": text(
+            "The skill whose steps you go by each time, by its name; then prompt says in one sentence what for. "
+            "Empty: none any more."
+        ),
+        "paused_until": text("With pause: when it goes on by itself, if they said so."),
+        "why": text("With pause, drop or change: why, in a few words your person reads."),
+    }
+    takes: JsonValue = {
+        "type": "object",
+        "properties": fields,
+        "additionalProperties": False,
+        "required": ["do"],
+    }
+    return {"name": NAME, "description": _DESCRIPTION, "schema": takes}
+
+
+__all__ = ["NAME", "NOBODY_HOME", "schema"]

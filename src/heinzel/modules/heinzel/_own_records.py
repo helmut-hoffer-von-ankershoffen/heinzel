@@ -22,6 +22,8 @@ OWN_SAVED: Final = "own.saved"
 OWN_DROPPED: Final = "own.dropped"
 OWN_SWITCHED: Final = "own.switched"
 """What hz itself set for every Heinzel was paused, or goes on, for this one."""
+KEPT_FOR_NEWS: Final = "kept_for_news"
+"""In the record of an entry that waits for a page: a run that failed told nothing, so it is none of its times."""
 OWN_BEGAN: Final = "own.began"
 """What hz itself set began; its key is the entry and its moment, so one moment begins once, also after a crash."""
 
@@ -40,6 +42,8 @@ class Standing:
     """When its latest run began."""
     stopped: bool = False
     """The Heinzel was retired since: after a restore its person starts it again."""
+    by_card: bool = False
+    """Its person said yes on a card to the times as they stand, so hz has said nothing yet of how a page is."""
     before: datetime | None = None
     """`last` before the latest run, for one that then did not take place."""
 
@@ -93,6 +97,10 @@ def _apply(facts: OwnFacts, event: SessionEvent) -> None:
         _, of, _ = facts.began.pop(event.key)
         if (standing := facts.entries.get(of)) is not None:  # it did not take place, so its time is still to come
             standing.used, standing.last = max(0, standing.used - 1), standing.before
+    elif event.kind == ENDED and event.key in facts.began and event.data.get("outcome") == "failed":
+        standing = facts.entries.get(facts.began[event.key][1])
+        if standing is not None and standing.saved is not None and standing.saved.data.get(KEPT_FOR_NEWS) is True:
+            standing.used = max(0, standing.used - 1)  # it still counts for what a day allows
     elif isinstance(entry, str):
         _changed(facts, entry, event)
 
@@ -111,11 +119,11 @@ def _changed(facts: OwnFacts, entry: str, event: SessionEvent) -> None:
 def _saved(facts: OwnFacts, entry: str, event: SessionEvent) -> None:
     standing = facts.entries.get(entry)
     if standing is None or event.data.get("new_times") is True:
-        facts.entries[entry] = Standing(event, event.ts)
+        facts.entries[entry] = Standing(event, event.ts, by_card=event.data.get("asked") is True)
         return
     standing.saved, standing.stopped = event, standing.stopped and event.data.get("goes_on") is not True
     if event.data.get("goes_on") is True:
-        standing.since = event.ts
+        standing.since, standing.by_card = event.ts, False
 
 
 def _began(facts: OwnFacts, event: SessionEvent) -> None:

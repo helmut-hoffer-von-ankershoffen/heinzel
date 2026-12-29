@@ -1,5 +1,7 @@
 """What a Heinzel asks about its own schedule after it heard somebody else's words, and the press on it (ADR 0206).
 
+It asks for a web page, too, whose address its person did not type (ADR 0258); then nothing says that it had read.
+
 A new entry, other words and other times wait on a card then; a pause and taking one out do not, for they only make it
 quieter. The entry stands in the question whole, so a yes keeps what the person read and nothing else. If the entry has
 changed since, the card is another one, and a press on the old one does not count.
@@ -82,13 +84,17 @@ def ask_for_wake(crud: "SessionCrud", session: str, entry: OwnEntry, was: OwnEnt
         HeinzelError: If a yes could not keep it, or too many wait already.
     """
     journal, now = OwnJournal(crud), datetime.now(UTC)
-    entry = seen_whole(entry.model_copy(update={"after_reading": True, "alone": False}))
+    entry = seen_whole(entry.model_copy(update={"alone": False}))
     with crud.repository.control_writer(session) as writer:
         events = crud.repository.control_read(session).events
         journal.refuse(session, entry, events, now)
         waiting = [each for event in own_asked(events).values() if (each := _asked(crud, session, event)) is not None]
         like = next((each for each in waiting if _same(each, entry, was)), None)
-        if like is not None and _words(like.entry) == _words(entry):
+        if (
+            like is not None
+            and _words(like.entry) == _words(entry)
+            and (like.entry.after_reading or not entry.after_reading)
+        ):
             return like.entry
         if like is None and len(waiting) >= MOST:
             msg = f"{MOST} cards about your schedule wait for your person already; they answer those first"
@@ -145,7 +151,7 @@ def answer_own(crud: "SessionCrud", session: str, ask_id: str, digest: str, *, y
             msg = "This is not the text you saw; look at the question again before you answer"
             raise HeinzelError(msg)
         if yes:
-            journal, author = OwnJournal(crud), Author("heinzel", asked=True, after_reading=True)
+            journal, author = OwnJournal(crud), Author("heinzel", asked=True, after_reading=asked.entry.after_reading)
             marks = journal.marks(writer, author)
             journal.write_entry(writer, session, _would(asked, _standing(crud, session, asked)), marks)
         who = {"owner": crud.repository.principal_id, "origin": crud.repository.authentication}
@@ -196,7 +202,8 @@ def _would(asked: _Asked, today: OwnEntry | None) -> OwnEntry:
         return asked.entry
     new, was = asked.entry, asked.was
     wanted = {name: getattr(new, name) for name in _WORDS if getattr(new, name) != getattr(was, name)}
-    return today.model_copy(update={**wanted, "after_reading": True, "alone": False})
+    after = new.after_reading or today.after_reading
+    return today.model_copy(update={**wanted, "after_reading": after, "alone": False})
 
 
 def _in_words(entry: OwnEntry) -> dict[str, str]:
@@ -224,7 +231,7 @@ def _card(crud: "SessionCrud", session: str, asked: _Asked) -> HeinzelAsk:
                 "today": WakeWords.model_validate(_in_words(today)) if today is not None else None,
             }
         ),
-        after_reading=True,
+        after_reading=asked.entry.after_reading,
         digest=digest,
         asked_at=asked.event.ts,
     )

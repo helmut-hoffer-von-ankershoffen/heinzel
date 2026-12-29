@@ -19,6 +19,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_entries",
     "heinzel.modules.heinzel._own_journal",
     "heinzel.modules.heinzel._own_looks",
+    "heinzel.modules.heinzel._own_page_models",
+    "heinzel.modules.heinzel._own_pages",
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
@@ -53,7 +55,9 @@ from heinzel.modules.heinzel._job_turn import TELL, time_line
 from heinzel.modules.heinzel._own_end import goes_on as goes_on_after
 from heinzel.modules.heinzel._own_entries import entries_of, next_of
 from heinzel.modules.heinzel._own_journal import dues, used_up
-from heinzel.modules.heinzel._own_looks import Looks
+from heinzel.modules.heinzel._own_looks import Looks, looks_of
+from heinzel.modules.heinzel._own_page_models import page_of
+from heinzel.modules.heinzel._own_pages import PageNews, told
 from heinzel.modules.heinzel._own_records import own_facts
 from heinzel.modules.heinzel._own_run_tools import OwnRunTools
 from heinzel.modules.heinzel._own_standing import StandingWake, begin_standing, standing_entry
@@ -89,6 +93,8 @@ class OwnRuns(JobRuns):
 
     _its: dict[str, Due]
     _woken: str
+    _news: dict[str, PageNews]
+    """By entry, what the run that goes on tells of a page."""
     _tools_of: dict[str, OwnRunTools]
     """The tools of the run that goes on; when it is through they hold what it has ended, in hz's words."""
 
@@ -103,7 +109,8 @@ class OwnRuns(JobRuns):
         entries = entries_of(self._crud, session, events, now)
         looks = self._looks(session)
         if not (found := [] if is_retired(events) else looks.ripe(dues(entries, now), now)):
-            return self._rest("nothing of its own schedule is due", next_of(entries, now))
+            comes = [at for at in (next_of(entries, now), looks.again) if at is not None]
+            return self._rest("nothing of its own schedule is due", min(comes, default=None))
         if self._answers_now(session):
             return JobInactive(reason="the Heinzel does something else; this comes right after it")
         if self._held(session):
@@ -146,14 +153,7 @@ class OwnRuns(JobRuns):
         return JobInactive(reason="the run before it still goes on")
 
     def _looks(self, session: str) -> Looks:
-        def there() -> bool:
-            try:
-                self._crud.repository.control_read(session)
-            except HeinzelError:
-                return False
-            return True
-
-        return Looks(self._kernel, session, there=there)
+        return looks_of(self._kernel, self._crud, session)
 
     def _knows(self, session: str, entry_id: str, problem: str) -> bool:
         return standing_entry(entry_id) is not None or self._said_already(session, entry_id, problem)
@@ -178,9 +178,14 @@ class OwnRuns(JobRuns):
             return JobInactive(reason="this began already")
         if its.kept.entry.when.it_is is not None:
             self._looks(session).woke(its.kept, now)
+        page = page_of(its.kept.entry.when)
+        news = self._looks(session).tells(its.kept, run.run_id, now) if page is not None else None
+        self._news = {entry_id: news} if news is not None else {}
         self._its, self._woken, self._tools_of = {run.run_id: its}, session, {}
         with short_lived_process():  # a question the turn asks goes to chat through a detached helper
             outcome = self._carry_out(session, job, run, self._ends()).outcome
+        if news is not None:
+            self._looks(session).ended(entry_id, run.run_id, outcome, now)
         return self._after(session, {"run": run.run_id, "outcome": outcome})
 
     def _stand(self, session: str, its: Due) -> JsonValue:
@@ -270,6 +275,8 @@ class OwnRuns(JobRuns):
             run_id=run.run_id,
         )
         self._tools_of[run.run_id] = tools
+        if its.entry_id in self._news:
+            tools.hears_the_web()  # before it hears the lines of the page
         tools.told, tools.told_in_private = its.prompt, its.after_reading or written_after_reading(crud, session)
         return tools
 
@@ -296,6 +303,8 @@ class OwnRuns(JobRuns):
         lines += [f"You set yourself to wake now: {entry.what} (entry {entry.entry_id}{count}).", _WORDS, entry.prompt]
         if entry.when.it_is is not None:
             lines.append(f"hz watched for you and woke you because of this: {IN_WORDS[entry.when.it_is]}.")
+        if (page := page_of(entry.when)) is not None and (news := self._news.get(entry.entry_id)) is not None:
+            lines.append(told(page, news))
         if entry.after_reading:
             lines.append(_MARKED)
         now = datetime.now(UTC)

@@ -5,6 +5,7 @@ implementation: partial
 decision-makers: owner (behaviour), architect (shape)
 amends: 0194
 amends-0194: beside its jobs a Heinzel keeps a schedule of its own, with its own words for each time; it writes it in a chat and in a run nobody watches, up to a number of times a day
+amended-by: 0258
 related: 0169, 0180, 0193, 0198, 0203
 ---
 

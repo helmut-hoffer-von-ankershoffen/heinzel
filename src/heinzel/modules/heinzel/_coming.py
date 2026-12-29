@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._other_heinzels",
     "heinzel.modules.heinzel._own_entries",
+    "heinzel.modules.heinzel._own_page_models",
     "heinzel.modules.heinzel._own_reach",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
@@ -39,6 +40,7 @@ from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._job_times import times_between, zone_name
 from heinzel.modules.heinzel._other_heinzels import Living, Others
 from heinzel.modules.heinzel._own_entries import entries_of
+from heinzel.modules.heinzel._own_page_models import watches
 from heinzel.modules.heinzel._own_reach import service_runs
 from heinzel.modules.heinzel._own_standing import standing_entry
 from heinzel.modules.heinzel._own_times import Kept, next_own, when_of
@@ -128,7 +130,7 @@ def _what(kept: Kept, *, hears_all: bool) -> str:
 def _watching(crud: SessionCrud, one: Living, now: datetime, *, hears_all: bool) -> list[Watching]:
     found = list[Watching]()
     for kept in entries_of(crud, one.session, one.events, now):
-        if kept.entry.when.it_is is None or kept.over(now):
+        if not watches(kept.entry.when) or kept.over(now):
             continue
         title = _what(kept, hears_all=hears_all)
         found.append(
@@ -178,7 +180,7 @@ def _of_one(  # noqa: PLR0913 - one Heinzel, which days, and what the caller kno
         slots: _Slots = [(slot, stands(slot, paused=job.paused, until=job.until)) for slot in times]
         add("job", job.job.job_id, job.job.title, slots)
     for kept in entries_of(crud, one.session, one.events, now):
-        if kept.entry.when.it_is is not None:
+        if watches(kept.entry.when):
             continue
         title = _what(kept, hears_all=hears_all)
         standing = standing_entry(kept.entry.entry_id) is not None
