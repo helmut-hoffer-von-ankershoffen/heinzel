@@ -83,7 +83,8 @@ def test_only_the_person_speaks(mac, through):
 
 def test_off_there_is_no_microphone_and_no_way_in(mac, through, monkeypatch):
     monkeypatch.setattr(_hearing, "users_feature_enabled", lambda _name: False)
-    assert not through("hearing").ready
+    off = through("hearing")
+    assert (off.ready, off.unsure) == (False, False)
     with pytest.raises(HeinzelError, match="not switched on"):
         through("hear", sound=base64.b64encode(SECOND).decode())
     assert mac["calls"] == []
@@ -193,8 +194,10 @@ def test_a_stopped_language_is_over_at_once_and_can_be_had_again(english, throug
 
 def test_one_failed_look_at_the_languages_is_not_believed(mac, through, monkeypatch):
     good, mac["languages"] = mac["languages"], ProcessOutcome(None, "", "")
-    assert not through("hearing").ready
+    now = through("hearing")
+    assert (now.ready, now.unsure) == (False, True)  # not the same as switched off
     mac["languages"] = good
+    assert not through("hearing").unsure
     assert through("hearing").languages == ["de", "en"]
     # What was known stays while a later look fails.
     monkeypatch.setattr(_hearing, "KNOWN_SECONDS", 0)

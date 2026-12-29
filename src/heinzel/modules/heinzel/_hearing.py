@@ -86,6 +86,8 @@ class Here:
     there: dict[Language, str] = field(default_factory=dict[Language, str])
     missing: dict[Language, str] = field(default_factory=dict[Language, str])
     """What Apple offers and this Mac has not got."""
+    unsure: bool = False
+    """The Mac gave no answer: nothing is known, which is not the same as nothing there."""
 
 
 @dataclass(slots=True)
@@ -158,7 +160,8 @@ def here() -> Here:
     try:
         said = _run("languages")
     except HeinzelError:
-        return known[1] if known else Here()  # a slow start is not believed: the next one who asks looks again
+        # A slow start is not believed: the next one who asks looks again.
+        return known[1] if known else Here(unsure=True)
     there: dict[Language, str] = {}
     missing: dict[Language, str] = {}
     for language, kinds in SPOKEN.items():

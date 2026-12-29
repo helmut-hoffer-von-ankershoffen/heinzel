@@ -51,6 +51,7 @@ class Hearing(BaseModel):
     languages: list[Language] = Field(description="What it understands.")
     missing: list[Language] = Field(description="What Apple offers and this Mac has not got.")
     getting: Getting | None = Field(default=None, description="The language on its way, or how the last one ended.")
+    unsure: bool = Field(default=False, description="Whether the Mac could not be asked just now.")
 
 
 class Words(BaseModel):
@@ -96,6 +97,7 @@ def _now() -> Hearing:
         languages=list(mac.there),
         missing=list(mac.missing),
         getting=Getting(language=now.language, part=now.part, over=now.over, problem=now.problem) if now else None,
+        unsure=mac.unsure,
     )
 
 

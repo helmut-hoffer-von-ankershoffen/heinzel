@@ -128,7 +128,7 @@ export function useVoice({
       const mine = latest;
       hearing(afresh).then(
         (answer) => {
-          if (mine !== latest) return;
+          if (mine !== latest || answer.unsure) return; // hz could not look: what was known holds
           setMac(answer);
           if (!answer.ready) discard(); // switched off: nothing listens on, and nothing waits unseen
         },
@@ -261,7 +261,10 @@ export function useVoice({
     without(getting);
     // What hz said before is of a download that is over now.
     setMac((now) => now && { ...now, getting: null });
-    void stopGetting().then(setMac, () => {});
+    void stopGetting().then(
+      (answer) => answer.unsure || setMac(answer),
+      () => {},
+    );
   }, [getting, without]);
 
   const hearKept = useCallback(() => {
@@ -289,10 +292,10 @@ export function useVoice({
     const timer = setInterval(() => {
       void hearing(true).then(
         (answer) => {
-          if (!here) return;
+          if (!here || answer.unsure) return;
           setMac(answer);
           const now = answer.getting;
-          const lost = !now && under && answer.ready;
+          const lost = !now && under;
           if (!lost && (!now || now.language !== getting)) return;
           if (now && !now.over) return setState({ at: "getting", language: getting, part: now.part });
           here = false;

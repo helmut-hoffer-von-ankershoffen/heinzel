@@ -414,3 +414,24 @@ it("goes on waiting while hz has not yet taken up the download", async () => {
     vi.useRealTimers();
   }
 });
+
+it("keeps the recording when hz could not look at the languages on focus", async () => {
+  hear.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  show();
+  await userEvent.click(await speak());
+  await screen.findByRole("alert");
+  hearing.mockResolvedValueOnce({ ...both, ready: false, languages: [], unsure: true });
+  await act(async () => fireEvent.focus(window));
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(field()).toHaveValue("um fünf Uhr"));
+  expect(record).toHaveBeenCalledOnce();
+});
+
+it("keeps the two minutes of a running recording when hz could not look on focus", async () => {
+  show();
+  await speak();
+  hearing.mockResolvedValueOnce({ ...both, ready: false, languages: [], unsure: true });
+  await act(async () => fireEvent.focus(window));
+  expect(screen.getByRole("button", { name: "Done speaking" })).toBeVisible();
+  expect(finish).not.toHaveBeenCalled();
+});
