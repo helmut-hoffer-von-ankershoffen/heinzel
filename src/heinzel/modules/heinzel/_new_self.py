@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._personal_profile",
+    "heinzel.modules.heinzel._profile_back",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._session_crud",
 ]
@@ -21,12 +22,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._change_models import Author
-from heinzel.modules.heinzel._changes import PROFILE, Changes
+from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_words import look_words
 from heinzel.modules.heinzel._job_journal import MAX_JOBS, JobJournal, digest_of
 from heinzel.modules.heinzel._job_records import ANSWERED, REMOVED, facts_of
 from heinzel.modules.heinzel._other_models import NewSelf, OtherHeinzel
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
+from heinzel.modules.heinzel._profile_back import PROFILE
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_crud import is_retired
 from heinzel.modules.heinzel._session_models import HeinzelAppearance

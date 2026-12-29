@@ -14,7 +14,7 @@ import { WhoseClock } from "@/place/WhoseClock";
 import { type HeinzelChange, useHeinzelChanges } from "./changes";
 import { JobParts, Part } from "./JobAsk";
 import { reasonOf } from "./JobAsks";
-import { JobCosts } from "./JobCosts";
+import { choiceOf, JobCosts, sameChoice } from "./JobCosts";
 import { CARD, CardHead, QuestionCard, type QuestionProps } from "./QuestionCard";
 import { useBringBack, useHeinzelJobs } from "./queries";
 import { Saved } from "./Saved";
@@ -71,7 +71,9 @@ export function OtherAsk({ other, ...question }: QuestionProps & { other: Other 
   const name = seen(other.name);
   const { job, state, itself, job_is: comes } = other;
   const zone = useHeinzelJobs(question.ask.session_id).data?.zone;
-  const who = whom(name, other.several ? touches[0]?.title : undefined);
+  // What a job runs on is not what the Heinzel itself runs on in its chat, so there the only job is named, too.
+  const model = !!job && !!was && !sameChoice(choiceOf(job), choiceOf(was));
+  const who = whom(name, other.several || model ? (touches[0] ?? was)?.title : undefined);
   const time = job && was && onlyWhen(job, was) && !state ? inSentence(jobWhen(job)) : null;
   return (
     <QuestionCard

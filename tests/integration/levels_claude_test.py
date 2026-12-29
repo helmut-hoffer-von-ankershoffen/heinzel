@@ -50,14 +50,15 @@ def test_a_claude_code_turn_passes_the_levels_alias_and_records_it(tmp_path, lev
     assert "hello" not in words
 
 
-def test_only_a_level_alias_passes_through_the_flags():
+def test_only_a_level_alias_or_one_version_of_it_passes_through_the_flags():
     assert MODEL_FLAG in CONTRACT_OPTIONS
     assert command_flags(None) == COMMAND_FLAGS
     assert set(LEVEL_MODELS) == {"low", "medium", "high"}
     for alias in LEVEL_MODELS.values():
         assert command_flags(alias)[-2:] == (MODEL_FLAG, alias)
+    assert command_flags("claude-opus-5-5")[-2:] == (MODEL_FLAG, "claude-opus-5-5")  # a job is held to it (ADR 0256)
     with pytest.raises(HeinzelError):
-        command_flags("claude-opus-5-5")
+        command_flags("claude-osprey-5-5")
 
 
 def test_a_level_change_ends_a_claude_code_turn_and_changes_what_a_schedule_binds(tmp_path):

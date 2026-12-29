@@ -553,7 +553,8 @@ def called(crud: "SessionCrud", session: str, message: str = "", *, by_name: boo
     with contextlib.suppress(HeinzelError, OSError, ValidationError):
         name = profile_of(crud, session).name if by_name else NAMELESS
         # A Heinzel its person made in another chat is described in their language, before they said a word here.
-        texts = chain(islice(_wrote(crud, session), _BACK), [JobJournal(crud).standing(session).role])
+        now = JobJournal(crud).standing(session)
+        texts = chain(islice(_wrote(crud, session), _BACK), [now.role], (each.job.task for each in now.jobs))
         language = language or next((found for text in texts if (found := named(text))), "")
     return Called(NAMELESS_IN_GERMAN if name == NAMELESS and language == "German" else name, language)
 

@@ -111,7 +111,7 @@ def _tried[T](read: Callable[[], T]) -> tuple[T | None, str | None]:
         return None, str(exc)
 
 
-def way_of(chat: UserChatService, session: str) -> tuple[str | None, str, list[ModelOffer]]:
+def way_of(chat: UserChatService, session: str | None) -> tuple[str | None, str, list[ModelOffer]]:
     """The way to the AI the Heinzel is on, whose models it brings, and these."""
     access = chat.access_of(session)
     if access == CLAUDE_CODE:

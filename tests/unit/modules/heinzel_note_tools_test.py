@@ -21,6 +21,7 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from tests.unit.modules.heinzel_job_cases_test import Life
+from tests.unit.modules.heinzel_judged import judged
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -76,7 +77,8 @@ class Chats:
 
     def answer(self, session: str, request: str, *steps: tuple[str, dict]) -> str:
         """The answer to a message that is in the conversation already, as a press on a card leaves one."""
-        self.steps, self.heard, self.back = list(steps), [], []
+        self.steps = [(tool, judged(tool, arguments)) for tool, arguments in steps]
+        self.heard, self.back = [], []
         chat = UserChatService(
             self.crud,
             self.user,

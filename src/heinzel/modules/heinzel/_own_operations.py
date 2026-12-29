@@ -85,7 +85,7 @@ def _let_sound(service: SessionCrud, session: str, entry_id: str, *, on: bool) -
 
 def _changed(service: SessionCrud, kernel: Kernel, session: str) -> OwnTimes:
     _jobs_changed.tell(kernel.settings.state_dir)
-    return own_times(service, session)
+    return own_times(service, session, kernel=kernel)
 
 
 def _register_sound(module: Module) -> None:
@@ -113,10 +113,10 @@ def register_own_operations(module: Module) -> None:
     _register_sound(module)
 
     @module.operation(private=True, heads=HEADS, audience="everyday", render=_render)
-    def own_schedule(service: SessionCrud, current: CurrentUser, session_id: Identity) -> OwnTimes:
+    def own_schedule(service: SessionCrud, kernel: Kernel, current: CurrentUser, session_id: Identity) -> OwnTimes:
         """Show when a Heinzel wakes itself and with which words, each in one line."""
         mine = is_the_owner(current)
-        times = own_times(service, session_id, hears_all=mine)
+        times = own_times(service, session_id, hears_all=mine, kernel=kernel)
         if mine:
             return times
         hidden = {"line": "Left out here: it may repeat private data.", "prompt": "", "rule": None}
@@ -199,6 +199,7 @@ def register_own_operations(module: Module) -> None:
                 where=where or (before.where if before is not None else None),
                 with_sound=_with_sound(before, with_sound),
                 pause=before.pause if before is not None else None,
+                runs_on=before.runs_on if before is not None else None,
                 after_reading=before is not None and before.after_reading and before.prompt == prompt,
             )
         except ValidationError as exc:

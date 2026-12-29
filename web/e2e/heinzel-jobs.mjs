@@ -79,17 +79,13 @@ const asked = (letter, rest = {}) => ({
   problem: null,
   ...rest,
 });
-const runsOn = (model, title, effort = null) => ({
-  model,
-  title,
-  effort,
-  effort_title: effort && effort[0].toUpperCase() + effort.slice(1),
-});
-const offered = (model, title, line) => ({
+const EFFORTS = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+const runsOn = (model, title, effort = null) => ({ model, title, effort, effort_title: effort && EFFORTS[effort] });
+const offered = (model, title, line, efforts = Object.keys(EFFORTS)) => ({
   model,
   title,
   line,
-  efforts: ["low", "medium", "high"].map((effort) => ({ effort, title: runsOn(model, title, effort).effort_title })),
+  efforts: efforts.map((effort) => ({ effort, title: EFFORTS[effort] })),
   usual_effort: "medium",
   usable: true,
   why_not: "",
@@ -102,7 +98,11 @@ function jobModel(query) {
     models: [
       offered("opus", "Opus 5.6", "For hard work that needs care."),
       offered("sonnet", "Sonnet 5.6", "For everyday work: a good answer in good time."),
-      offered("haiku", "Haiku 5.5", "Fast, and costs the least. Good for short questions and reminders."),
+      offered("haiku", "Haiku 5.5", "Fast, and costs the least. Good for short questions and reminders.", [
+        "low",
+        "medium",
+        "high",
+      ]),
     ],
     simple: [
       { thinking: null, runs_on: now },
@@ -195,6 +195,7 @@ function workspace({
   files = [],
   ai = "claude-code",
   widgets = [],
+  own = [],
 } = {}) {
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
   const limit = { usd: 1, used_usd: 0.12, counted_usd: 0.12, until: null, went_on: 0, unpriced: false };
@@ -429,7 +430,7 @@ function workspace({
     "/api/heinzel/restore": session,
     "/api/heinzel/own-schedule": (_, query) => ({
       session_id: query.get("session_id"),
-      entries: [],
+      entries: own,
       today: 0,
       a_day: 48,
     }),
@@ -878,6 +879,115 @@ async function folder(options) {
   await works.context.close();
 }
 
+/** Every job says by name what it runs on: one that somebody chose, one from before, and one whose version is gone. */
+async function ranOn(options) {
+  const named = (words, more = {}) => ({ words, now: null, chosen: "", why: "", instead: "", problem: null, ...more });
+  const GONE = "Sonnet 5.5 is not offered any more, so it runs on Sonnet 5.6, medium.";
+  const DEARER = "Haiku 5.5 is not offered any more, so it runs on Sonnet 5.6, low. That costs clearly more.";
+  const view = (job, runs_on, hours) => ({ job, state: "on", next_run: at(hours), last_run: run("run-1"), runs_on });
+  const hz = workspace({
+    jobs: [
+      view(meals, named("Haiku 5.5, low"), 2),
+      view(talks, named("Opus 5.6, high", { chosen: "Opus 5.6, high", why: "A wrong question hurts." }), 4),
+      view(
+        blog,
+        named("Sonnet 5.6, medium", { chosen: "Sonnet 5.5, medium", why: "It judges a page.", instead: GONE }),
+        5,
+      ),
+    ],
+    own: [
+      {
+        ...{
+          entry_id: "own-choir",
+          line: "Reminds you of the choir, every Wednesday at 18:00",
+          prompt: "Remind them.",
+        },
+        ...{ state: "on", next_at: at(6), done: 0, by_person: false, after_reading: false, standing: false },
+        runs_on: named("Sonnet 5.6, low", { chosen: "Haiku 5.5, low", instead: DEARER }),
+      },
+    ],
+  });
+  hz.now.runs = [
+    run("run-1", { ran_on: runsOn("claude-sonnet-5-6", "Sonnet 5.6", "medium") }),
+    run("run-0", { ran_on: runsOn("claude-sonnet-5-5", "Sonnet 5.5", "medium") }),
+  ];
+  const { page, context, press, sound, errors } = await opened(options.browser, { ...options, view: "ran-on", hz });
+  await rowOf(page, meals.title).getByText("Runs on Haiku 5.5, low").waitFor();
+  await rowOf(page, talks.title).getByText("Runs on Opus 5.6, high").waitFor();
+  const card = rowOf(page, blog.title);
+  await card.getByText(GONE).waitFor();
+  await page.getByText(DEARER).waitFor(); // on the closed row of its own schedule
+  await sound("list");
+  await openRow(press, card, blog.title);
+  await card.getByText("Chosen for it: Sonnet 5.5, medium").waitFor();
+  await card.getByText("Why this one: It judges a page.").waitFor();
+  for (const [index, words] of ["Ran on Sonnet 5.6 · Medium", "Ran on Sonnet 5.5 · Medium"].entries()) {
+    await press(
+      card
+        .locator("details > summary")
+        .filter({ hasText: / at \d\d:\d\d/ })
+        .nth(index),
+    );
+    await card.getByText(words).waitFor();
+  }
+  await sound("open");
+  await press(card.getByText("Short name, latest start, and what it runs on"));
+  await card.getByRole("combobox", { name: "What it runs on" }).selectOption("named");
+  await press(card.getByRole("radio", { name: /^Sonnet 5\.6/ }));
+  const efforts = card.getByRole("radiogroup", { name: "Effort" });
+  await efforts.getByRole("radio", { name: "Extra high" }).waitFor();
+  const cut = await efforts
+    .locator("button > span")
+    .evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent));
+  assert.deepEqual(cut, [], `every effort is there to read at ${options.width}`);
+  await sound("efforts", efforts);
+  assert.deepEqual(errors, []);
+  await context.close();
+  await chosenBefore(options);
+}
+
+/** A card about a job whose version is gone: what was chosen is not what does it now. */
+async function chosenBefore(options) {
+  const chosen = (model, title, effort) => ({ model, title, effort, access: "claude-code", tier: null, why: "" });
+  const was = { ...talks, runs_on: chosen("claude-haiku-5-4", "Haiku 5.4", "low") };
+  const wish = asked("f", { was, job: { ...talks, runs_on: chosen("opus", "Opus", "max") } });
+  const hz = workspace({ jobs: [{ job: was, state: "on", next_run: at(5), last_run: null }], asks: [wish] });
+  const opening = { ...options, view: "today", name: "ran-on-card", hz };
+  const { page, context, sound, errors } = await opened(options.browser, opening);
+  const card = page.getByRole("region", { name: `Pip wants to change its job “${talks.title}”` });
+  await card.getByText("Opus (version not known yet) · Max").waitFor();
+  await card.getByText("Chosen until now: Haiku 5.4 · Low").waitFor();
+  await card.getByText("Now it runs on Haiku 5.5.").waitFor();
+  await sound("asks");
+  assert.deepEqual(errors, []);
+  await context.close();
+  await onlyJob(options);
+}
+
+/** A card for the only job of a Heinzel names that job, and the model that answers where hz asks for another one. */
+async function onlyJob(options) {
+  const [job] = kuno.jobs;
+  const runs_on = { model: "claude-opus-5-5", title: "Opus 5.5", effort: "max", access: null, tier: null, why: "" };
+  const anton = { session_id: born, name: "Anton", job_id: job.job_id, several: false, state: null };
+  const wish = asked("g", {
+    ...{ look: kuno.appearance, touches: [job], was: job },
+    other: { ...anton, job: { ...job, runs_on } },
+  });
+  const hz = workspace({ asks: [wish] });
+  const warning =
+    "Opus 5.7 answers when hz asks for Opus 5.5. This job will cost clearly more than now. Opus 5.7 costs clearly more than Haiku 5.5 for the same work.";
+  const would = runsOn("claude-opus-5-7", "Opus 5.7", "max");
+  hz.answers["/api/heinzel/job-model"] = (_, query) => ({ ...jobModel(query), would, costs_more: true, warning });
+  const opening = { ...options, view: "today", name: "ran-on-only", hz };
+  const { page, context, sound, errors } = await opened(options.browser, opening);
+  const card = page.getByRole("region", { name: `Change Anton, “${job.title}”?` });
+  await card.getByText("Opus 5.5 · Max").waitFor();
+  await card.getByText(warning).waitFor();
+  await sound("asks", card);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 /** Pip may use a place by its name: first it only looks, then it also prepares changes, each yes on a card. */
 async function place(options) {
   const names = [
@@ -1173,6 +1283,10 @@ const kuno = {
       with_sound: false,
       today: false,
       thinking: null,
+      runs_on: {
+        ...{ model: "claude-haiku-4-5", title: "Haiku 4.5", effort: "low", access: null, tier: "low" },
+        why: "It only tells the time.",
+      },
     },
   ],
 };
@@ -1711,6 +1825,7 @@ try {
               held,
               watch,
               folder,
+              ranOn,
               place,
               today,
               change,

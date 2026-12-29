@@ -33,7 +33,7 @@ from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
 from heinzel.modules.heinzel._job_folder import agreed_to
 from heinzel.modules.heinzel._job_limit import dollars
-from heinzel.modules.heinzel._job_model import in_words
+from heinzel.modules.heinzel._job_model import JobRunsOn, in_words, runs_words
 from heinzel.modules.heinzel._job_models import (
     Access,
     HeinzelAsk,
@@ -108,13 +108,19 @@ def _wrapped(line: str, room: int) -> list[str]:
     return [piece for each in words for piece in chop_cells(each, room)] or [""]
 
 
-def _job_lines(job: HeinzelJob) -> list[str]:
+def _job_lines(job: HeinzelJob, *, new: bool = True) -> list[str]:
+    """What a job does and how; `new`: it may never have run, so that nobody knows the version of its model."""
     return [
         *labelled("What to do:", job.task),
         f"  Runs: {when_in_words(job.when)}",
         f"  Tells you: {_TELLS[job.tell]}{f', {WITH}' if rings(job) else ''}",
         *([f"  Thinks: {_THINKS[level]}"] if (level := getattr(job, "thinking", None)) is not None else []),
-        *([f"  Runs on: {in_words(chosen)}"] if (chosen := getattr(job, "runs_on", None)) is not None else []),
+        *(
+            [f"  Runs on: {in_words(chosen, version=new)}"]
+            if (chosen := getattr(job, "runs_on", None)) is not None
+            else []
+        ),
+        *(labelled("Why this one:", chosen.why) if chosen is not None and chosen.why else []),
         *([f"  Goes by the skill: {skill}"] if (skill := getattr(job, "skill", None)) else []),
         *(line for each in setup_lines(setup_of(job)) for line in labelled("Fixed for each run:", each)),
     ]
@@ -190,7 +196,7 @@ def _other_lines(who: str, ask: HeinzelAsk, other: OtherHeinzel) -> list[str]:
         lines += labelled("Today it is there for:", ask.was_role) if ask.was_role else []
     if ask.touches and other.job_is is None:
         lines.append("  Today it is:")
-    today = (line for job in ask.touches for line in [*labelled("Its job:", job.title), *_job_lines(job)])
+    today = (line for job in ask.touches for line in [*labelled("Its job:", job.title), *_job_lines(job, new=False)])
     return [*lines, *(f"  {line}" for line in today)]
 
 
@@ -210,7 +216,7 @@ def _ask_lines(ask: HeinzelAsk) -> list[str]:
         if ask.was is not None:
             lines += [
                 "  Today it is:",
-                *(f"  {line}" for line in [*labelled("Its job:", ask.was.title), *_job_lines(ask.was)]),
+                *(f"  {line}" for line in [*labelled("Its job:", ask.was.title), *_job_lines(ask.was, new=False)]),
             ]
     elif ask.day is not None or ask.talk is not None or ask.wake is not None or ask.hears is not None:
         lines = _lines_beside(who, ask)
@@ -271,6 +277,7 @@ def _wake_lines(who: str, wake: "WakeAsk") -> list[str]:
     """What a Heinzel asks about its own schedule."""
     lines = labelled(f"{who}: to wake itself:", wake.line, "")
     lines += [*labelled("With these words:", wake.prompt), f"  Notification: {wake.tell}"]
+    lines += labelled("Runs on:", wake.runs_on) if wake.runs_on else []
     if wake.today is not None:
         lines += [*labelled("Today:", wake.today.line), *labelled("With these words:", wake.today.prompt)]
     return lines
@@ -301,12 +308,27 @@ def render_ask(ask: HeinzelAsk) -> RenderableType:
 def _run_line(run: JobRun) -> str:
     meant = f", meant for {_local(run.meant_for)}" if run.meant_for is not None else ""
     reason = f": {run.reason}" if run.reason else ""
-    return f"{_local(run.started_at)}{meant}  {run.outcome}{reason}  ({run.run_id})"
+    on = f", on {runs_words(run.ran_on)}" if run.ran_on is not None else ""
+    return f"{_local(run.started_at)}{meant}  {run.outcome}{on}{reason}  ({run.run_id})"
+
+
+def runs_on_lines(on: JobRunsOn) -> list[str]:
+    """What a job runs on, by name, what was chosen for it, and why it is something else."""
+    another = on.chosen if on.instead else ""
+    return [
+        *labelled("Runs on:", on.words),
+        *(labelled("Chosen for it:", another) if another else []),
+        *(labelled("Why this one:", on.why) if on.why else []),
+        *([f"  {on.instead}"] if on.instead else []),
+        *(labelled("It could not run now:", on.problem) if on.problem else []),
+    ]
 
 
 def _view_lines(view: JobView) -> list[str]:
     lines = [*labelled("Job:", view.job.title, ""), f"  Now: {view.state}  ({view.job.job_id})"]
-    lines += _job_lines(view.job)
+    on: JobRunsOn | None = view.runs_on
+    lines += _job_lines(view.job if on is None else view.job.model_copy(update={"runs_on": None}))
+    lines += runs_on_lines(on) if on is not None else []
     if view.next_run is not None:
         lines.append(f"  Next: {_local(view.next_run)}")
     if view.last_run is not None:

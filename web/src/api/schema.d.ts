@@ -22986,11 +22986,22 @@ export interface components {
              */
             model?: string | null;
             /**
+             * Tier
+             * @description How its AI had marked it: what is higher when it is gone and nothing else tells.
+             */
+            tier?: ("low" | "medium" | "high") | null;
+            /**
              * Title
              * @description What the model was called for a person then.
              * @default
              */
             title: string;
+            /**
+             * Why
+             * @description Why the Heinzel chose this, in its own few words; else empty.
+             * @default
+             */
+            why: string;
         };
         /**
          * JobModelView
@@ -23026,7 +23037,7 @@ export interface components {
             simple: components["schemas"]["SimpleRuns"][];
             /**
              * Warning
-             * @description What more it costs, in a sentence or two; empty when it is not more.
+             * @description What more it costs, and which model answers where hz asks for another one; else empty.
              */
             warning: string;
             /** @description What it would run on with this choice. */
@@ -23178,6 +23189,8 @@ export interface components {
              * @enum {string}
              */
             outcome: "running" | "done" | "partly" | "failed" | "skipped";
+            /** @description The model and effort it really ran on; null when none answered, or it was not kept. */
+            ran_on?: components["schemas"]["RanOn"] | null;
             /**
              * Read
              * @description The kinds of your data it read.
@@ -23216,6 +23229,42 @@ export interface components {
              * @description What this run could not read or did not look at: plain lines in hz's own words, to show before the report and never as Markdown.
              */
             unread?: string[];
+        };
+        /**
+         * JobRunsOn
+         * @description What the next run of a job goes on, by name.
+         */
+        JobRunsOn: {
+            /**
+             * Chosen
+             * @description What somebody chose for this job, in words; empty: hz chooses by it.
+             * @default
+             */
+            chosen: string;
+            /**
+             * Instead
+             * @description Why it runs on something else than before or than was chosen.
+             * @default
+             */
+            instead: string;
+            /** @description The model and effort; none when none can start, see `problem`. */
+            now?: components["schemas"]["RanOn"] | null;
+            /**
+             * Problem
+             * @description Why hz can't say it now, in a sentence.
+             */
+            problem?: string | null;
+            /**
+             * Why
+             * @description Why the Heinzel chose that, in its own words.
+             * @default
+             */
+            why: string;
+            /**
+             * Words
+             * @description That for a person, e.g. `Sonnet 5.6, medium`; it also says what isn't known.
+             */
+            words: string;
         };
         /**
          * JobSetup
@@ -23297,6 +23346,8 @@ export interface components {
              * @description While paused: when its times count again by themselves; null when nobody said.
              */
             paused_until?: string | null;
+            /** @description The model, its version and the effort of its next run, by name (ADR 0256). */
+            runs_on?: components["schemas"]["JobRunsOn"] | null;
             /**
              * Saved
              * @description Which writing of it this is; save-job takes it as `saw`.
@@ -27479,6 +27530,8 @@ export interface components {
             prompt: string;
             /** @description Its trigger, when it runs on one; null: on a schedule. */
             rule?: components["schemas"]["heinzel__modules__heinzel___rule_models__Rule"] | null;
+            /** @description The model, its version and the effort it wakes on; null for what needs no AI. */
+            runs_on?: components["schemas"]["JobRunsOn"] | null;
             /**
              * Standing
              * @description Whether hz set it for every Heinzel, like dreaming: you can pause it, not remove it.
@@ -37910,6 +37963,12 @@ export interface components {
             /** @description Its trigger, when it runs on one; null: on a schedule. */
             rule?: components["schemas"]["heinzel__modules__heinzel___rule_models__Rule"] | null;
             /**
+             * Runs On
+             * @description The model and effort it wakes on, by name; empty: hz chooses.
+             * @default
+             */
+            runs_on: string;
+            /**
              * Tell
              * @description When it sends a notification.
              * @enum {string}
@@ -37917,6 +37976,12 @@ export interface components {
             tell: "needs-you" | "every-time" | "never";
             /** @description The same entry as it stands today; null for a new one. */
             today?: components["schemas"]["WakeWords"] | null;
+            /**
+             * Why Model
+             * @description Why that one, in the Heinzel's own words.
+             * @default
+             */
+            why_model: string;
         };
         /**
          * WakeScheduleView
@@ -37998,11 +38063,23 @@ export interface components {
             /** @description Its trigger, when it runs on one; null: on a schedule. */
             rule?: components["schemas"]["heinzel__modules__heinzel___rule_models__Rule"] | null;
             /**
+             * Runs On
+             * @description The model and effort it wakes on, by name; empty: hz chooses.
+             * @default
+             */
+            runs_on: string;
+            /**
              * Tell
              * @description When it sends a notification.
              * @enum {string}
              */
             tell: "needs-you" | "every-time" | "never";
+            /**
+             * Why Model
+             * @description Why that one, in the Heinzel's own words.
+             * @default
+             */
+            why_model: string;
         };
         /**
          * Watching
@@ -43327,6 +43404,7 @@ export type SchemaJobPlace = components['schemas']['JobPlace'];
 export type SchemaJobReport = components['schemas']['JobReport'];
 export type SchemaJobReports = components['schemas']['JobReports'];
 export type SchemaJobRun = components['schemas']['JobRun'];
+export type SchemaJobRunsOn = components['schemas']['JobRunsOn'];
 export type SchemaJobSetup = components['schemas']['JobSetup'];
 export type SchemaJobSource = components['schemas']['JobSource'];
 export type SchemaJobView = components['schemas']['JobView'];

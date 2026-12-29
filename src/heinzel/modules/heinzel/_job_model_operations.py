@@ -65,7 +65,9 @@ class JobModelView(BaseModel):
     now: RanOn | None = Field(description="What it runs on as it is saved; for a new job what hz chooses.")
     would: RanOn | None = Field(description="What it would run on with this choice.")
     costs_more: bool = Field(description="Whether it will clearly cost more than now, or hz can't tell.")
-    warning: str = Field(description="What more it costs, in a sentence or two; empty when it is not more.")
+    warning: str = Field(
+        description="What more it costs, and which model answers where hz asks for another one; else empty."
+    )
     instead: str = Field(description="Why it runs on something else than was chosen for it; empty when it does not.")
     problem: str | None = Field(description="Why no job of this Heinzel can run now; none when one can.")
 
@@ -93,7 +95,7 @@ def chosen_for(  # noqa: PLR0913, PLR0917 - what was asked, and what it is writt
     same = had is not None and (wanted, effort) == (had.model, had.effort)
     if had is not None and thinking is None and same and had.access in {None, chat.access_of(session)}:
         return had  # also one that is not offered any more: only another choice takes its place
-    choices = JobChoices(chat, crud, session, JobJournal(crud).access(session))
+    choices = JobChoices(chat, crud, session, JobJournal(crud).access(session), before)
     if model is not None or effort is None:
         return choices.chosen(model, effort)
     job = before or HeinzelJob(job_id=_NEW, title="New", task="New")
@@ -122,19 +124,18 @@ def job_model_view(  # noqa: PLR0913, PLR0917 - a job, and what somebody would c
         raise HeinzelError(msg)
     saved = jobs[job_id] if job_id else HeinzelJob(job_id=_NEW, title="New", task="New")
     try:
-        choices = JobChoices(chat, crud, session, journal.access(session))
+        choices = JobChoices(chat, crud, session, journal.access(session), saved)
         now = choices.runs(saved)
     except HeinzelError as exc:
         return JobModelView(
             models=[], simple=[], now=None, would=None, costs_more=False, warning="", instead="", problem=str(exc)
         )
     if model is None and effort is None and thinking is None:
-        asked = saved
+        asked, would, weighed = saved, now, choices.weigh(now, now)
     else:
         runs_on = chosen_for(chat, crud, session, model, effort, saved, thinking)
         asked = saved.model_copy(update={"thinking": None if runs_on is not None else thinking, "runs_on": runs_on})
-    would = choices.runs(asked)
-    weighed = choices.weigh(now, would)
+        would, weighed = choices.compared(now, asked)
     plain = [saved.model_copy(update={"thinking": each, "runs_on": None}) for each in (None, *get_args(Thinking))]
     return JobModelView(
         models=talk_offers(choices.offers, asked_as(crud.intelligence(session)[0].level)[0]),

@@ -21624,11 +21624,35 @@
             "description": "The model, as job-model names it; null: only the effort was chosen.",
             "title": "Model"
           },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How its AI had marked it: what is higher when it is gone and nothing else tells.",
+            "title": "Tier"
+          },
           "title": {
             "default": "",
             "description": "What the model was called for a person then.",
             "maxLength": 200,
             "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "default": "",
+            "description": "Why the Heinzel chose this, in its own few words; else empty.",
+            "maxLength": 160,
+            "title": "Why",
             "type": "string"
           }
         },
@@ -21688,7 +21712,7 @@
             "type": "array"
           },
           "warning": {
-            "description": "What more it costs, in a sentence or two; empty when it is not more.",
+            "description": "What more it costs, and which model answers where hz asks for another one; else empty.",
             "title": "Warning",
             "type": "string"
           },
@@ -21956,6 +21980,17 @@
             "title": "Outcome",
             "type": "string"
           },
+          "ran_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RanOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model and effort it really ran on; null when none answered, or it was not kept."
+          },
           "read": {
             "description": "The kinds of your data it read.",
             "items": {
@@ -22023,6 +22058,62 @@
           "outcome"
         ],
         "title": "JobRun",
+        "type": "object"
+      },
+      "JobRunsOn": {
+        "description": "What the next run of a job goes on, by name.",
+        "properties": {
+          "chosen": {
+            "default": "",
+            "description": "What somebody chose for this job, in words; empty: hz chooses by it.",
+            "title": "Chosen",
+            "type": "string"
+          },
+          "instead": {
+            "default": "",
+            "description": "Why it runs on something else than before or than was chosen.",
+            "title": "Instead",
+            "type": "string"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RanOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model and effort; none when none can start, see `problem`."
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why hz can't say it now, in a sentence.",
+            "title": "Problem"
+          },
+          "why": {
+            "default": "",
+            "description": "Why the Heinzel chose that, in its own words.",
+            "title": "Why",
+            "type": "string"
+          },
+          "words": {
+            "description": "That for a person, e.g. `Sonnet 5.6, medium`; it also says what isn't known.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words"
+        ],
+        "title": "JobRunsOn",
         "type": "object"
       },
       "JobSetup": {
@@ -22163,6 +22254,17 @@
             ],
             "description": "While paused: when its times count again by themselves; null when nobody said.",
             "title": "Paused Until"
+          },
+          "runs_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobRunsOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model, its version and the effort of its next run, by name (ADR 0256)."
           },
           "saved": {
             "default": 0,
@@ -29279,6 +29381,17 @@
               }
             ],
             "description": "Its trigger, when it runs on one; null: on a schedule."
+          },
+          "runs_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobRunsOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model, its version and the effort it wakes on; null for what needs no AI."
           },
           "standing": {
             "default": false,
@@ -46678,6 +46791,12 @@
             ],
             "description": "Its trigger, when it runs on one; null: on a schedule."
           },
+          "runs_on": {
+            "default": "",
+            "description": "The model and effort it wakes on, by name; empty: hz chooses.",
+            "title": "Runs On",
+            "type": "string"
+          },
           "tell": {
             "description": "When it sends a notification.",
             "enum": [
@@ -46698,6 +46817,12 @@
               }
             ],
             "description": "The same entry as it stands today; null for a new one."
+          },
+          "why_model": {
+            "default": "",
+            "description": "Why that one, in the Heinzel's own words.",
+            "title": "Why Model",
+            "type": "string"
           }
         },
         "required": [
@@ -46851,6 +46976,12 @@
             ],
             "description": "Its trigger, when it runs on one; null: on a schedule."
           },
+          "runs_on": {
+            "default": "",
+            "description": "The model and effort it wakes on, by name; empty: hz chooses.",
+            "title": "Runs On",
+            "type": "string"
+          },
           "tell": {
             "description": "When it sends a notification.",
             "enum": [
@@ -46859,6 +46990,12 @@
               "never"
             ],
             "title": "Tell",
+            "type": "string"
+          },
+          "why_model": {
+            "default": "",
+            "description": "Why that one, in the Heinzel's own words.",
+            "title": "Why Model",
             "type": "string"
           }
         },

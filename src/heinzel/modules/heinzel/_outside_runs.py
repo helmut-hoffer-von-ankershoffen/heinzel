@@ -519,9 +519,9 @@ def _why_failed(said: SessionMessage, tools: OutsideTools) -> str:
     """Why a run that came to its end did not do its task; one word is an answer here, for the agent can ask back."""
     if said.ending is None and not tools.unread.nothing() and clean_text(tools.report).strip():
         return ""
-    from heinzel.modules.heinzel._job_runs import _not_done  # noqa: PLC0415 # pyright: ignore[reportPrivateUsage] - ends like a run
+    from heinzel.modules.heinzel._run_end import not_done  # noqa: PLC0415 - ends like a run
 
-    return _not_done(said, tools)
+    return not_done(said, tools)
 
 
 def share_used(crud: "SessionCrud", session: str, *, at_most: bool = False) -> bool:

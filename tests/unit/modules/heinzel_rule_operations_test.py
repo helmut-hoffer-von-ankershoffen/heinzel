@@ -82,7 +82,7 @@ def test_a_card_has_the_same_expression_before_there_is_a_value(world, call):
     said = world.entry().when.rule.said
     shown = call("show_rule", task_id=world.entry().entry_id)
     assert said.expression == "\n".join(f"{'  ' * line.depth}{line.text}" for line in shown.lines)
-    assert _in_words(world.entry())["rule"].said == said
+    assert _in_words(world.crud, world.session, world.entry(), 0)["rule"].said == said
 
 
 def test_an_agent_that_looks_hears_the_same_whether_anybody_is_at_home(world, call):

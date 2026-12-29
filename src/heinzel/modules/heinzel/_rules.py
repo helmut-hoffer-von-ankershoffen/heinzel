@@ -255,6 +255,14 @@ class Rules:
             its.woken = [*(each for each in its.woken if now - each < timedelta(days=2)), now]
             return its.given
 
+    def begun_again(self, task: str, was: str, run: str, now: datetime) -> bool:
+        """Another run hears what the one before it heard, which did nothing; whether there is something to hear."""
+        with self.memory.held() as seen:
+            if (its := seen.tasks.get(task)) is not None and its.run == was and its.given:
+                its.run = run
+                return True
+        return bool(self.begun(task, run, now))  # a look in between has given it back
+
     def not_begun(self, task: str) -> None:
         """The run did not begin after all: what it would have heard waits on."""
         with self.memory.held() as seen:

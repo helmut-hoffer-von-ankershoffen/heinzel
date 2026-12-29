@@ -79,6 +79,8 @@ export const heinzel = {
   "page.self.sound": "Tell me with a sound",
   "page.self.withSound": "with a sound",
   "page.self.runsOn": "Runs on {model}",
+  "page.self.runsOn.chosen": "Chosen for it: {model}",
+  "page.self.runsOn.why": "Why this one: {why}",
   "page.self.rare": "Short name, latest start, and what it runs on",
   "page.self.name": "Short name",
   "page.self.start": "Switch it on",

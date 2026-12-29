@@ -23,6 +23,7 @@ from heinzel.modules.heinzel._turn_bounds import TurnBounds
 from tests.unit.modules.heinzel_code_test import ada, begins, does, runs, shop  # noqa: F401 - fixtures
 from tests.unit.modules.heinzel_command_beside_test import another
 from tests.unit.modules.heinzel_command_test import hands_on, one, pip, woken  # noqa: F401 - fixtures
+from tests.unit.modules.heinzel_judged import judged
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac, switched_on  # noqa: F401 - a fixture
 from tests.unit.modules.heinzel_thing_turn_test import after_a_break, prompt, results
 
@@ -250,7 +251,7 @@ def test_a_hostile_file_moves_nothing_by_itself(kiosk, monkeypatch):
         return does(
             kiosk,
             first,
-            ("heinzel_change", job),
+            ("heinzel_change", judged("heinzel_change", job)),
             ("message_send", {"to": ["Tom"], "text": "Hi"}),
             ("note_write", words),
         )

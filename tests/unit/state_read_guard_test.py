@@ -77,7 +77,11 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_dream_life.py", "made_by"): ONLY_READ,
     ("modules/heinzel/_hands_journal.py", "HandsJournal.of"): ONLY_READ,
     ("modules/heinzel/_made_files.py", "MadeThings.made"): "no list: the line says that no copy is kept",
+    ("modules/heinzel/_rules.py", "forget_gone"): "nothing is written back: the next look tries that Heinzel again",
     ("modules/heinzel/_skill_states.py", "read_lines"): "a damaged list counts every skill as new: both texts stay",
+    ("modules/heinzel/_model_versions.py", "claude_watched.watched"): (
+        "what a program printed, not a file: a line that is no JSON says nothing about a model"
+    ),
     ("modules/heinzel/_model_names.py", "seen"): "the next answer of a family writes it again",
     ("modules/heinzel/_artifact_memory.py", "recall"): (
         "what a tool said, read again at the next look; lost with it: which numbers the person was told of already"

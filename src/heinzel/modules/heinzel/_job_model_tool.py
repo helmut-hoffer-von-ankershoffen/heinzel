@@ -128,7 +128,8 @@ class JobModelTool:
                 "description": "Which model does one job and how hard it thinks there, in every run from now on: for "
                 "“do this one with Opus, high effort” or “Haiku is enough for the weather”. The job has to be there "
                 "already; for a new one make it first. An effort alone keeps the model the job runs on; another model "
-                "alone thinks at its usual effort. What your person named counts at once; what you find better "
+                "alone keeps the effort, where it takes that one. What your person named counts at once; "
+                "what you find better "
                 "yourself and costs more stands on a card, and so do the dearest models and an effort above high. "
                 "For quick, normal and thorough, or for hz to choose again, use `thinking` of heinzel_change; for "
                 "your answers here, think_change. With no model and no effort it says what the job runs on and what "
@@ -155,7 +156,7 @@ class JobModelTool:
         one = self._whose(asked)
         job = self._crew.others.which(one, asked.job, whole=False)[0].job
         chat = self._kernel.resolve(UserChatService)
-        choices = JobChoices(chat, self._journal.crud, one.session, self._journal.access(one.session))
+        choices = JobChoices(chat, self._journal.crud, one.session, self._journal.access(one.session), job)
         now = choices.runs(job)
         if (new := self._their_words(choices, choices.chosen(asked.model, asked.effort))) is None:
             there = "; ".join(f"{each.label} ({', '.join(each.efforts) or 'no effort'})" for each in choices.offers)
@@ -170,8 +171,7 @@ class JobModelTool:
                 "yourself take no more than high, and none of the dearest models. Say so if it matters to them"
             )
             raise HeinzelError(msg)
-        then = choices.runs(after)
-        weighed = choices.weigh(now, then)
+        then, weighed = choices.compared(now, after)
         dearest = then is not None and choices.by_hand_only(JobModel(model=then.model, effort=then.effort))
         dear = choices.by_hand_only(wants.said) or (weighed.more and dearest)
         named = self._named(choices, wants.said)
@@ -240,7 +240,7 @@ class JobModelTool:
         if card is not None and fate == "joins":
             chosen = _joined(it, card, wants.said)
         self._ask(it, chosen, theirs=theirs)
-        weighed = it.choices.weigh(it.now, it.choices.runs(it.job.model_copy(update=one_of_both({"runs_on": chosen}))))
+        _, weighed = it.choices.compared(it.now, it.job.model_copy(update=one_of_both({"runs_on": chosen})))
         whose = "your job" if it.one.session == self._session else f"the job of {it.asked.name}"
         would = f"From its next run on {whose} would run on {in_words(chosen)}"
         return f"This stands on a card right below your answer. {one_press(would)}{_cost(weighed)}"
@@ -280,11 +280,15 @@ class JobModelTool:
         waits = self._waiting(it)
         if waits is None or not _CHOICE & set(different(it.job, waits[1])):
             return None
-        on, said, now = waits[1].runs_on, wants.said, it.now.model if it.now is not None else None
+        on, said, now = (
+            waits[1].runs_on,
+            wants.said,
+            asks.model if (asks := it.choices.asks(it.job)) is not None else None,
+        )
         if on is not None:
             model = on.model or now
         else:  # a simple choice for the job of another Heinzel
-            model = then.model if (then := it.choices.runs(waits[1])) is not None else None
+            model = then.model if (then := it.choices.asks(waits[1])) is not None else None
         # What this AI doesn't have can't be asked for any more, so such a card is not brought in line.
         offered = on is not None and (on.model is None or any(each.id == on.model for each in it.choices.offers))
         here = offered and on is not None and on.access in {None, it.choices.access}

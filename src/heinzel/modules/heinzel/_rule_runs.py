@@ -56,8 +56,10 @@ from heinzel.services.core._logging import log_event
 from heinzel.services.core._user_features import users_feature_enabled
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from pathlib import Path
 
+    from heinzel.modules.heinzel._job_models import Access
     from heinzel.modules.heinzel._job_notice import RunNotice
     from heinzel.modules.heinzel._skill_tools import RunSkillTools
     from heinzel.modules.heinzel._user_chat import UserChatService
@@ -174,6 +176,8 @@ class RuleRuns(OwnRuns):
             return None
         self._woken_by, self._woken, self._tools_of = {run.run_id: (each, changes)}, session, {}
         self._its = {run.run_id: Due(each.own, run.meant_for or now, missed=False)} if each.own is not None else {}
+        if each.own is None and self.folders.folder(session) is not None:  # there it hears nothing of the rule
+            return {"run": run.run_id, "outcome": self._hand_over(session, job, run).outcome}
         with short_lived_process():  # a question the turn asks goes to chat through a detached helper
             outcome = self._carry_out(session, job, run, self._ends()).outcome
         with contextlib.suppress(TimeoutError):
@@ -197,7 +201,42 @@ class RuleRuns(OwnRuns):
             if stands.own is not None and (why := used_up(stands.own, own_facts(events), now)):
                 raise HeinzelError(why)
 
-        return self._journal.start_run(session, run, LONGEST, still)
+        longest = LONGEST if each.own is not None else self.folders.longest(session, LONGEST)
+        return self._journal.start_run(session, run, longest, still)
+
+    @override
+    @contextlib.contextmanager
+    def _place(
+        self, session: str, run: JobRun, access: "Access", ends: "Callable[[], bool]", *, own_process: bool
+    ) -> "Generator[Any]":
+        """The run of a job as that of any job; what a Heinzel set itself to do has no folder.
+
+        Yields:
+            The place, for as long as the block runs.
+        """
+        of_a_job = run.run_id in self._woken_by and run.run_id not in self._its
+        place = super(OwnRuns, self)._place if of_a_job else super()._place
+        with place(session, run, access, ends, own_process=own_process) as at:
+            yield at
+
+    @override
+    def _begin_again(self, session: str, _run: JobRun, following: JobRun) -> HeinzelJob | None:
+        """As the run of a rule: it hears the same changes, and only if the task still stands with that rule."""
+        if (by := self._woken_by.get(_run.run_id)) is None:
+            return super()._begin_again(session, _run, following)
+        now, rules, job = datetime.now(UTC), Rules(self._kernel, self._crud, session), None
+        with contextlib.suppress(TimeoutError):  # somebody looks right now: what turned waits on, and comes again
+            if not rules.begun_again(by[0].task, _run.run_id, following.run_id, now):
+                return None
+            try:
+                job = self._start(session, by[0], following, now)
+            finally:
+                if job is None:
+                    rules.not_begun(by[0].task)
+        self._woken_by[following.run_id] = by
+        if _run.run_id in self._its:
+            self._its[following.run_id] = self._its[_run.run_id]
+        return job
 
     @override
     def _tools(
