@@ -518,12 +518,14 @@ class NoteBook:
                 did, news = self._away(now, whose), "It was deleted"
             else:
                 last, target = stands[-1], stands[-2]
+                # A stranger's words that come back are a stranger's again, also when a person has cleared others since.
+                now = replace(now, head=replace(now.head, mark=now.head.mark.with_(target.mark)))
                 again = [name for name in now.head.aliases if key_of(name) != key_of(target.title)]
                 did = self._next(
                     look, now, whose, target.title, target.text, target.tags, undoes=last.number, aliases=again
                 )
                 news = news_in(now.text, target.text) and "Its last change was taken back"
-        return self._after(whose, did, news, now.head.tags, now.note.mark)
+        return self._after(whose, did, news, now.head.tags, now.note.mark.with_(now.head.mark))
 
     # Delete -----------------------------------------------------------------------------------------------------------
 

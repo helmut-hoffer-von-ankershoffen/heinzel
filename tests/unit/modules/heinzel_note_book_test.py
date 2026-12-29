@@ -306,6 +306,26 @@ def test_a_mark_stays_with_the_note(book):
         assert look.by_id(note).mark == NoteMark(private=["mail"], strangers=True)
 
 
+def test_a_mark_comes_back_with_the_text_it_was_for(book):
+    marked = Whose(NoteBy(heinzel="hz-1", name="Helmi"), NoteMark(private=["mail"], strangers=True))
+    note = book.make(marked, "Offer", "From a mail.").note
+
+    def mark():
+        with book.looking() as look:
+            return look.by_id(note).mark
+
+    book.go_on(ME, note, checked=True)
+    book.go_on(ME, note, text="My own words.")
+    assert book.undo(ME, note).marked is False
+    assert (text_of(book, note), mark()) == ("From a mail.", NoteMark()), "the person had said that of this text"
+    assert book.undo(ME, note).marked is True
+    assert (text_of(book, note), mark()) == ("From a mail.", marked.mark), "and has taken it back"
+    book.go_on(ME, note, text="My own words.", checked=True)
+    assert mark() == NoteMark()
+    book.undo(ME, note)
+    assert (text_of(book, note), mark()) == ("From a mail.", marked.mark)
+
+
 def test_a_link_leads_out_of_nothing(book):
     (book.folder.root / "larch").mkdir(parents=True, exist_ok=True)
     (book.folder.root / "larch" / "Out.md").symlink_to("/etc/hosts")
