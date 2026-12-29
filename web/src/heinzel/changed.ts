@@ -6,7 +6,17 @@ import { api, type SchemaSessionSnapshot, unwrap } from "@/api/client";
 import { answers } from "@/api/numbers";
 import { subscribeAuthority } from "@/api/token";
 import type { HeinzelsHeard } from "@/notifications/useNoticeStream";
-import { followAnswers, forgetNews, hasCome, knows, newsNumber, readEverything, takeNews, takeSnapshot } from "./news";
+import {
+  followAnswers,
+  forgetNews,
+  hasCome,
+  knows,
+  newsNumber,
+  readEverything,
+  saysCounted,
+  takeNews,
+  takeSnapshot,
+} from "./news";
 
 /** How long the news of a press may take over the stream before they are asked for. */
 const SOON_MS = 250;
@@ -39,6 +49,16 @@ async function hear(client: QueryClient, there: () => boolean): Promise<boolean>
   if (await hasCome(there, SOON_MS)) return true;
   if (asking) await asking; // it may have been asked before this change
   return there() || askForNews(client);
+}
+
+/**
+ * Whether hz has counted this press, whose answer was lost on the way: the news say so by themselves, or when hz is asked.
+ * A window that has just opened has heard none yet, and none may be on its way to it.
+ */
+export async function wasCounted(client: QueryClient, id: string, request: string): Promise<boolean> {
+  const there = () => saysCounted(id, request);
+  await hear(client, there);
+  return there();
 }
 
 type Told = { ids: string[] | null };

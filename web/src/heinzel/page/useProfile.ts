@@ -7,8 +7,8 @@ import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { registerReloadHold } from "@/features/runtime/updates/work";
-import { heinzelChanged } from "@/heinzel/changed";
-import { hasCounted, pressed, takeSnapshot } from "@/heinzel/news";
+import { heinzelChanged, wasCounted } from "@/heinzel/changed";
+import { pressed, takeSnapshot } from "@/heinzel/news";
 import { reasonOf, usePress } from "@/heinzel/press";
 import type { Look } from "@/heinzel/surprise";
 import { t } from "@/i18n";
@@ -84,15 +84,21 @@ export function useProfile(snapshot: Snapshot) {
       };
       const ask = () => unwrap(api.POST("/heinzel/profile", { body }));
       // No answer may be a lost one: hz counts the same request once, however often it comes.
-      const now = await ask()
+      return ask()
         .catch((error) => (error instanceof ApiError ? Promise.reject(error) : ask()))
+        .then((now) => {
+          // A 503 with a body comes as an answer (`unwrap`), and is none of hz's to this.
+          if (now.session_id !== sessionId) throw new Error("Invalid profile acknowledgement");
+          return now;
+        })
         .catch(async (error) => {
-          // The answer was lost and the press was not: the news name it, and then it is saved, whatever the browser says.
-          if (error instanceof ApiError || !(await hasCounted(sessionId, request))) throw error;
+          // The answer was lost and the press was not: hz names it, and then it is saved, whatever the browser says.
+          // So it is when something on the way, or hz after it had saved, answered with an error of a server. A no of hz
+          // is a 4xx: nothing was saved.
+          const refused = error instanceof ApiError && error.status < 500;
+          if (refused || !(await wasCounted(client, sessionId, request))) throw error;
           return client.getQueryData<Snapshot>(keys.heinzel.session(sessionId)) ?? snapshot;
         });
-      if (now.session_id !== sessionId) throw new Error("Invalid profile acknowledgement");
-      return now;
     },
     shows: (step) => {
       const { name, appearance } = putOn(

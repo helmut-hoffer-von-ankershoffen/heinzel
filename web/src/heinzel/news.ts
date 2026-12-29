@@ -267,9 +267,8 @@ function counted(id: string, requests: readonly string[]): void {
   if (last >= 0) presses.set(id, all.slice(last + 1));
 }
 
-/** Whether hz has counted this press, now or in a moment: its answer can be lost on the way while the news of it come. */
-export const hasCounted = (id: string, request: string, ms = 1_000): Promise<boolean> =>
-  hasCome(() => !!newest.get(id)?.presses?.includes(request), ms);
+/** Whether hz has said that it counted this press; `wasCounted` finds out when it has not said so yet. */
+export const saysCounted = (id: string, request: string): boolean => !!newest.get(id)?.presses?.includes(request);
 
 /** How a Heinzel stands now, for any figure: what is told, else the list, else what the figure was given. */
 export function useNow(id: string | null | undefined, then: Partial<Now>): Partial<Now> {

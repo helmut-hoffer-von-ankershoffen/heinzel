@@ -255,7 +255,9 @@ const STEPS = [
   { id: 13, title: "Look at your calendar", tool: "calendar:events", status: "completed", seconds: 1, at: at(-1) },
 ];
 const DID = { said: "", steps: [{ kind: "tool", count: 3 }], failed: 1, running: 0, first: 11, last: 13 };
-const BROKEN = "This Heinzel works through Claude Code, and nobody is signed in to it on this Mac.";
+// hz's own words (`Denial.LOGIN_UNCONFIRMED`): by them the chat knows that the sign-in is what to look at again.
+const BROKEN =
+  "Claude Code is not signed in with a Claude subscription. Run `claude auth login`, then re-check AI access in Settings.";
 
 const OPEN = `Here is a letter:
 
@@ -535,6 +537,8 @@ function answersOf(state) {
   };
   const told = messages.length;
   const presses = [];
+  // Once hz has said so, nothing can be sent. Where a message was, the sign-in ran out only after that.
+  const problem = () => (state.sends && !presses.some(([what]) => what === "sent") ? null : (state.problem ?? null));
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
   const session = () => ({
     session_id: pip,
@@ -692,7 +696,7 @@ function answersOf(state) {
         level: "auto",
         provider: null,
         model: null,
-        problem: state.problem ?? null,
+        problem: problem(),
         runs_as: null,
       }),
       "/api/ai/access/list": () => ({
@@ -704,7 +708,7 @@ function answersOf(state) {
             core_engine: false,
             plugin: null,
             models: [],
-            status: state.problem ? "not signed in" : "ready",
+            status: problem() ? "not signed in" : "ready",
           },
           ...(state.options ?? []),
         ],
@@ -822,12 +826,8 @@ async function arrives(page, state) {
     const box = page.getByRole("textbox", { name: "Message Pip" });
     await box.fill(state.sends);
     await box.press("Enter");
-    if (
-      await page
-        .waitForFunction(() => "writes" in window, null, { timeout: state.problem ? 1500 : 10_000 })
-        .catch(() => null)
-    )
-      for (const event of state.events ?? []) await page.evaluate((one) => window.writes(one), event);
+    await page.waitForFunction(() => "writes" in window, null, { timeout: 10_000 });
+    for (const event of state.events ?? []) await page.evaluate((one) => window.writes(one), event);
   }
   await page.waitForTimeout(250);
 }
@@ -1009,11 +1009,15 @@ const RULES = [
   [
     /^Copy this message$/,
     async ({ page, state }) =>
-      assert.ok(state.messages.some((one) => one.role === "user") && (await copied(page))?.length > 0),
+      state.messages
+        ? assert.ok(state.messages.some((one) => one.role === "user") && (await copied(page))?.length > 0)
+        : assert.equal(await copied(page), state.sends),
   ],
   [
     /^Rewind to before this message$/,
     async ({ page, state, presses }) => {
+      // A message without an answer comes first: nothing goes back before the person has said what becomes of it.
+      if (!state.messages) return page.getByText(/^Your last message was not answered\. Say first/).waitFor();
       await page.getByText(/^The chat went back/).waitFor();
       const [kind, id] = presses.at(-1);
       assert.equal(kind, "rewind");
@@ -1096,6 +1100,18 @@ async function settledNamesOf(page) {
   return last;
 }
 
+/** The buttons up to this one stand as they did when they were counted: before that its place is another one's. */
+async function sameUpTo(page, names, at, what) {
+  const upTo = (all) => all.slice(0, at + 1).map(({ tag, words }) => `${tag} ${words}`);
+  const until = Date.now() + 30_000; // as long as a press waits for its button
+  let now = await namesOf(page);
+  while (JSON.stringify(upTo(now)) !== JSON.stringify(upTo(names)) && Date.now() < until) {
+    await page.waitForTimeout(50);
+    now = await namesOf(page);
+  }
+  assert.deepEqual(upTo(now), upTo(names), what);
+}
+
 /** Every button of a state is pressed in a chat of its own, and what it says has happened. */
 async function pressAll({ browser, width, mode }, name, state, pressed) {
   const known = () => pressed.map((one) => one.slice(one.indexOf(": ") + 2));
@@ -1121,6 +1137,7 @@ async function pressAll({ browser, width, mode }, name, state, pressed) {
     try {
       await arrives(page, state);
       await state.does?.(page, press);
+      await sameUpTo(page, names, at, what);
       const target = inConversation(page).nth(at);
       // A tick and a fold are turned over by a press: a state may begin with its fold open.
       const turned = () =>
