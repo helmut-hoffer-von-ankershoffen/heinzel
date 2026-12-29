@@ -1,8 +1,8 @@
 // The one Undo hz puts under an answer after somebody else's words were in the chat (ADR 0220): what it takes back and
-// how it is then stand beside it, in hz's own words, and what came of it hz keeps, like the result of a card. It takes a press only once it has stood there for a moment, so that
-// a press meant for what was there before does not reach it. Nothing puts the keyboard on it. After the press its place
-// stays as high as it was while its answer is the newest: else "answer again" slides under the finger, and a second tap
-// asks for a new answer.
+// how it is then stand beside it, in hz's own words, and what came of it hz keeps, like the result of a card. It takes a
+// press only once it has stood there for a moment, so that a press meant for what was there before does not reach it.
+// Nothing puts the keyboard on it. After the press its place stays as high as it was while its answer is the newest:
+// else "answer again" slides under the finger, and a second tap asks for a new answer.
 import { Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,7 @@ export function UndoOffered({
   const [stands, setStands] = useState("");
   const place = useRef<HTMLDivElement>(null);
   const said = useRef<HTMLParagraphElement>(null);
+  const undone = useRef<string | null>(null);
   const done = useCardsDone(chat).findLast(({ kind, turn_id }) => kind === "undo" && turn_id === turnId);
   const [high, setHigh] = useState(0);
   const digest = offer?.digest;
@@ -38,6 +39,13 @@ export function UndoOffered({
     const wait = setTimeout(() => setStands(digest), STANDS_MS);
     return () => clearTimeout(wait);
   }, [digest]);
+  // The button is gone with the offer: the focus goes to what stands in its place, once that is drawn.
+  useEffect(() => {
+    if (digest && digest !== undone.current) undone.current = null;
+    if (digest || !done || !undone.current) return;
+    undone.current = null;
+    said.current?.focus();
+  }, [digest, done]);
   if (!offer)
     return done ? (
       <div style={newest ? { minHeight: high } : undefined}>
@@ -65,7 +73,8 @@ export function UndoOffered({
           aria-describedby={says}
           onClick={() => {
             setHigh(place.current?.offsetHeight ?? 0);
-            undo.mutate(offer, { onSuccess: () => requestAnimationFrame(() => said.current?.focus()) });
+            undone.current = offer.digest;
+            undo.mutate(offer);
           }}
         >
           <Undo2 aria-hidden />

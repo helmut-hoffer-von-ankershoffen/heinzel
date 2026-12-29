@@ -92,3 +92,9 @@ def test_only_a_german_message_comes_with_how_to_speak_german(talk):  # noqa: F8
     assert "“du”" not in asked(talk, 1, "What is this?")[-1]
     assert DU.strip() in asked(talk, 2, "Was ist das?")[-1]
     assert DU.strip() in asked(talk, 3, "What is this? Please say it in German.")[-1]
+
+
+@pytest.mark.parametrize(("pasted", "language"), [("m" * 200_000, "German"), ("m" * 200_000 + "ß", "German")])
+def test_a_long_pasted_word_is_looked_at_once(pasted, language):
+    """From each of its letters on it took over half a minute; the limit of a test's time holds it."""
+    assert written_in(f"Schau bitte nach dem Garten {pasted}") == language

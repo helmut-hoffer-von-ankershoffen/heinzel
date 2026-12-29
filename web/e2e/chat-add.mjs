@@ -496,9 +496,8 @@ async function walk(options) {
   await field.waitFor();
   await page.waitForFunction(() => document.querySelector("textarea")?.disabled === false);
 
-  // One line to write in and its buttons close under it, until one writes more (e2e/chat-box.mjs measures it), and
-  // nothing asked for the plus before anybody pressed it.
-  assert.ok((await page.locator("[data-chat-field]").boundingBox()).height <= 84, "the field is one line high");
+  // One line high until one writes more, and nothing asked for the plus before anybody pressed it.
+  assert.ok((await page.locator("[data-chat-field]").boundingBox()).height <= 46, "the field is one line high");
   const heights = () => field.evaluate((box) => [box.offsetHeight, box.parentElement.offsetHeight]);
   const [low] = await heights();
   await field.fill("Three lines\nof a letter\nto the school");
