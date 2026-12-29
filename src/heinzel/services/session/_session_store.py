@@ -177,7 +177,7 @@ def _lock(parent: int, name: str, *, wait: bool, shared: bool = False) -> Genera
         try:
             fcntl.flock(descriptor, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError:
-            msg = "This session has another writer; retry after its current turn finishes"
+            msg = "This conversation is busy with another answer. Try again in a moment"
             raise SessionBusyError(msg) from None
         yield
     finally:
