@@ -25,6 +25,7 @@ import Foundation
     var most = 20
     var widest: Double = 50_000
     var onSide: (String, Bool, Date) -> Void = { _, _, _ in }
+    var onGivenUp: (String) -> Void = { _ in }
     var circles: [WatchedCircle] = []
     var moves = false, closed = false
     func watch(_ circles: [WatchedCircle], moves: Bool, closed: Bool) {
@@ -159,6 +160,7 @@ import Foundation
         await refusals()
         await always()
         await late()
+        await givenUp()
         await byLooking()
         await theFile()
     }
@@ -413,6 +415,26 @@ import Foundation
         phone.pass(3600); phone.stand(Phone.porto)
         await phone.side("home-1000", false)
         check(phone.one.told.last?["late"] as? Bool == true, "the phone was off")
+    }
+
+    @MainActor static func givenUp() async {
+        let phone = Phone()
+        phone.system.may = .always
+        await phone.open()
+        phone.name("home", Phone.lisbon)
+        await phone.settle()
+        check((phone.one.heard.last?["cannot"] as? [String])?.isEmpty == true, "watched")
+        phone.watch.onGivenUp(phone.key("home-1000"))
+        await phone.settle()
+        check(phone.one.heard.last?["cannot"] as? [String] == ["home-1000"], "hz hears that nobody watches this line")
+        phone.watch.onGivenUp(phone.key("home-1000"))
+        phone.pass(3600); phone.stand(Phone.porto)
+        await phone.side("home-1000", false)
+        check(phone.one.told.count == 1 && phone.one.told.last?["late"] as? Bool == true, "crossed while nobody watched")
+        check((phone.one.heard.last?["cannot"] as? [String])?.isEmpty == true, "watched again")
+        phone.pass(3600); phone.stand(Phone.lisbon)
+        await phone.side("home-1000", true)
+        check(phone.one.told.last?["late"] as? Bool == false, "and at that moment again")
     }
 
     /// As on a Mac, where nobody watches for the app.

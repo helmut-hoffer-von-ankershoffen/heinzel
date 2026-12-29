@@ -9,6 +9,7 @@ import IOKit.ps
 @MainActor final class CircleWatchByLooking: CircleWatch {
     let most = Int.max, widest = Double.infinity
     var onSide: (String, Bool, Date) -> Void = { _, _, _ in }
+    var onGivenUp: (String) -> Void = { _ in }
     func watch(_ circles: [WatchedCircle], moves: Bool, closed: Bool) {}
 }
 #else
@@ -21,6 +22,7 @@ import UIKit
     let most = 20
     var widest: Double { manager.maximumRegionMonitoringDistance }
     var onSide: (String, Bool, Date) -> Void = { _, _, _ in }
+    var onGivenUp: (String) -> Void = { _ in }
     /// The person went on, by the system's own measure: other lines may be the nearest now.
     var onMove: (PlaceFix) -> Void = { _ in }
 
@@ -68,8 +70,10 @@ import UIKit
         guard let monitor else { return }
         let now = Dictionary(uniqueKeysWithValues: wanted.map { ($0.key, $0) })
         for key in await monitor.identifiers {
-            let known = await monitor.record(for: key)?.condition as? CLMonitor.CircularGeographicCondition
-            guard let circle = now[key], let known, known.center.latitude == circle.latitude,
+            let record = await monitor.record(for: key)
+            let known = record?.condition as? CLMonitor.CircularGeographicCondition
+            // One the system gave up may stay so for good; added again it is tried again.
+            guard let circle = now[key], let known, record?.lastEvent.state != .unmonitored, known.center.latitude == circle.latitude,
                   known.center.longitude == circle.longitude, known.radius == circle.radius else {
                 await monitor.remove(key)
                 continue
@@ -89,6 +93,7 @@ import UIKit
                 switch event.state {
                 case .satisfied: onSide(event.identifier, true, event.date)
                 case .unsatisfied: onSide(event.identifier, false, event.date)
+                case .unmonitored: onGivenUp(event.identifier)
                 default: break
                 }
             }
