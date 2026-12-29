@@ -49,7 +49,9 @@ async function plain() {
 
 /** The part, the value that is pressed there, and what hz has then. */
 const EVERY = [
-  ["Hat", "Teal", { hat: "teal" }],
+  ["Hat", "No hat", { hat_kind: "none" }],
+  // A colour puts a hat on again: pressed without one it showed nothing.
+  ["Hat", "Teal", { hat: "teal", hat_kind: null }],
   ["Hat", "Straw hat", { hat_kind: "straw" }],
   ["Hair", "Curls", { hair_style: "curls" }],
   ["Hair", "Blond", { hair: "blond" }],
@@ -151,8 +153,21 @@ async function walk(browser, width) {
       await press(values.last());
       now = await counts(now, 1, `${part}: ${value}`);
       for (const [field, one] of Object.entries(look))
-        assert.deepEqual(now.appearance[field], one, `${part}: ${value}`);
+        assert.deepEqual(now.appearance[field] ?? null, one, `${part}: ${value}`);
     }
+    const part = (name) =>
+      editor.getByRole("radiogroup", { name: "What to change" }).getByRole("radio", { name, exact: true });
+    const age = async (name) => {
+      await press(part("Age"));
+      await press(editor.getByRole("radio", { name, exact: true }));
+      now = await counts(now, 1, `Age: ${name}`);
+    };
+    await age("Baby");
+    await press(part("Hat"));
+    await editor.getByText("A baby wears no hat yet.", { exact: true }).waitFor();
+    assert.equal(await editor.getByRole("radio", { name: "Teal", exact: true }).count(), 0, "no choice shows nothing");
+    await picture("baby-hat");
+    await age("Old");
     await picture("every-part");
     // Quick presses, none of which waits for the one before: all of the window shows the last one at once, it stays, and
     // those in between that hz had not begun are not sent.
