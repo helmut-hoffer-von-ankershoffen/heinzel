@@ -289,6 +289,10 @@ def test_an_answer_stopped_in_the_middle_of_its_words_still_names_what_is_there(
         assert ends(f"s2.txt and {other} are").endswith("\n\n- Made or changed a file: “Files/s1.txt”")
     names = {"file:make": ["Files/s1.txt", "Files/my s1.txt"]}
     assert ends("my s1.txt is").endswith("\n\n- Made or changed a file: “Files/s1.txt”")
+    names = {"file:make": ["A/x.txt", "B/x.txt", "_y.txt"]}
+    for said in ("A/x.txt and B/x.txt and _y.txt are", "_x.txt_ and ___y.txt__ are", "**x.txt**, __x.txt__, _y.txt"):
+        assert ends(said) == said
+    assert ends("_x.txt and y.txt are").count("x.txt”") == 2
 
 
 def test_hz_writes_the_closing_answer_when_the_model_gives_no_valid_one(desk):

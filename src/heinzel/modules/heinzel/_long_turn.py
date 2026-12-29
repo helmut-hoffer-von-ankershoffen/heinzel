@@ -271,14 +271,15 @@ def _written(capabilities: Sequence[AbstractCapability[TurnDeps]]) -> str:
 
 
 def _unsaid(names: Sequence[str], said: str) -> set[str]:
-    """Those of `names` that do not stand in `said` as a whole: “my-report.txt” there says nothing of “report.txt”."""
-    unsaid = set[str]()
-    for name in sorted(names, key=lambda each: len(each.rpartition("/")[2]), reverse=True):  # “my a.txt”, then “a.txt”
-        whole = re.compile(rf"(?<![\w.-]){re.escape(name.rpartition('/')[2])}(?![\w-]|\.\w)")
-        if whole.search(said):
-            said = whole.sub("/", said)
-        else:
-            unsaid.add(name)
+    """Those of `names` that do not stand in `said` as a whole: “my-report.txt” there says nothing of “report.txt”.
+
+    Files of one name in two folders are said together. Underscores on both sides are Markdown's, not the name's.
+    """
+    unsaid = set(names)
+    for file in sorted({name.rpartition("/")[2] for name in names}, key=len, reverse=True):  # “my a.txt”, then “a.txt”
+        said, found = re.subn(rf"(?<![\w.-])(_*){re.escape(file)}\1(?![\w-]|\.\w)", "/", said)
+        if found:
+            unsaid -= {name for name in names if name.rpartition("/")[2] == file}
     return unsaid
 
 
