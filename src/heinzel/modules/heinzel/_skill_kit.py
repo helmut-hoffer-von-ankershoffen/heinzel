@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._skill_ask",
     "heinzel.modules.heinzel._skill_said",
     "heinzel.modules.heinzel._skill_text",
+    "heinzel.modules.heinzel._skill_told",
     "heinzel.modules.heinzel._two_places",
 ]
 

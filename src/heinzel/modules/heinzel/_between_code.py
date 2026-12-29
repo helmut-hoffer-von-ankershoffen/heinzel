@@ -3,7 +3,11 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._this_workspace"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._between_call",
+    "heinzel.modules.heinzel._between_keys",
+    "heinzel.modules.heinzel._this_workspace",
+]
 
 from typing import Final
 

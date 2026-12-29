@@ -33,6 +33,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._other_models",
     "heinzel.modules.heinzel._own_tools",
     "heinzel.modules.heinzel._place_tool",
+    "heinzel.modules.heinzel._rule_wake",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._session_crud",
@@ -626,10 +627,8 @@ class JobTools:
 
     def _may_ask(self) -> bool:
         """Whether the person's own message can still open what waits: not once this turn itself has read something."""
-        rights = self._rights
-        return self._reads_now is False and (
-            rights is None or getattr(rights, "reads_now", lambda: True)() is False  # an older hz in memory can't tell
-        )
+        read = getattr(self._rights, "reads_now", lambda: self._rights is not None)  # an older hz can't tell
+        return self._reads_now is False and read() is False
 
     def _heard_a_stranger(self) -> bool:
         """Whether what this turn changes waits for its person."""

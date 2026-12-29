@@ -222,5 +222,11 @@ instructions and tools in a made-up world. With the first words of the tool it b
 words were then mended after what it got wrong. Of the sentences as last tried with the mended words, 37 of 44 gave the
 right rule, 20 of them at the first call and the others after hz said what did not fit; two of the 37 stood on a card.
 “Freezing at home or at work” was right at the first call each time. Four sentences about time alone stayed schedules.
-The seven others: Haiku asked back, left out a part, made two tasks of one or gave no answer. Only Haiku was tried. Not
-tried are the default model for tasks and the last changes of the words.
+The seven others: Haiku asked back, left out a part, made two tasks of one or gave no answer. Only Haiku was tried, not
+the default model for tasks.
+
+Later that day Haiku heard the owner's own two sentences, about a commute kept in a Markdown and about freezing, in both
+languages, 30 requests in all. The first time it asked back about the commute in German and made four tasks of it in
+English. The words were mended again. In the last three rounds all 12 rules were right, 11 of them at the first call; in
+one of the 12 the task's own words left out to compute the commute, which one more change of the tool's words was for.
+The 44 sentences were not asked again with these words.

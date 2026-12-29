@@ -27,17 +27,21 @@ if TYPE_CHECKING:
 _SAYS: Final = (
     "Instead of times: hz watches by itself, without you, and runs this when something becomes so, like “when it is "
     "freezing at home or at work”. “When …” or “if …” about what can become so is such a wish: set it now, also when "
-    "it is not so yet; to look once yourself or to ask whether you should is no answer. Of a file they name you need "
-    "no path and no columns first: write the rule with its name, and hz answers with what is there if something is "
-    "missing. What a tool or a file can tell is watched by a rule, not by coming every few minutes. A wish about time "
-    "alone, like “every weekday at 8”, is a schedule and never a rule; a time beside something else stands inside the "
-    'rule. when is one comparison, or {"all": […]}, {"any": […]}, {"not": …}, one inside the other. In every '
-    'comparison what hz looks at stands in of, beside one of more, less, is, is_not: {"of": "degrees", "at": "home", '
-    '"less": 0, "back": 2}, {"of": "near", "at": "home", "is": false}, {"of": {"file": "todo.md", "take": "open"}, '
-    '"more": 10}, {"of": {"program": "ffmpeg", "take": "runs"}, "is": true}. back: once so, it stays so until the '
-    "value is past this, so a trembling number wakes you once. within: it counts only so many minutes after it turned "
-    "so, 10 to 120. at: a place by the name your person uses (hz knows theirs, so do not ask where one is: write it, "
-    "and if it is missing hz says so), here (where they are) or workspace; each place is a comparison of its own. of: "
+    "it is not so yet; to look once yourself or to ask whether you should is no answer. So is “track”, “log” or "
+    "“note down when I …”: hz notices each time and tells you the hour, so never ask them for times; prompt then "
+    "says to write a line into a Markdown in Files each time, and to compute there what they want to know from it. "
+    "Of a file they name you need no path and no columns first: write the rule with its name, and hz answers with "
+    "what is there if something is missing. What a tool or a file can tell is watched by a rule, not by coming every "
+    "few minutes. A wish about time alone, like “every weekday at 8”, is a schedule and never a rule; a time beside "
+    'something else stands inside the rule. when is one comparison, or {"all": […]}, {"any": […]}, {"not": …}, one '
+    "inside the other. In every comparison what hz looks at stands in of, beside one of more, less, is, is_not: "
+    '{"of": "degrees", "at": "home", "less": 0, "back": 2}, {"of": "near", "at": "home", "is": false}, {"of": '
+    '{"file": "todo.md", "take": "open"}, "more": 10}, {"of": {"program": "ffmpeg", "take": "runs"}, "is": true}. '
+    "back: once so, it stays so until the value is past this number, not by so much: a trembling one wakes you once. "
+    "Freezing, also when they say that they freeze, is less 0, back 2. within: it counts only so many minutes after "
+    "it turned so, 10 to 120. at: a place by the name your person uses (hz knows theirs, so do not ask where one is: "
+    "write it, and if it is missing hz says so), here (where they are) or workspace; each place is a comparison of "
+    "its own. of: "
 )
 _PLAIN: Final = (
     "weather (dry, rain, snow, storm), degrees (in °C), light (true: the sun is up), sun (dawn, day, dusk, night), "
@@ -48,11 +52,14 @@ _PLAIN: Final = (
 _THEN: Final = (
     '. “When I leave home and it rains” is {"all": [{"of": "near", "at": "home", "is": false, "within": 15}, {"of": '
     '"weather", "at": "home", "is": "rain"}]}: without within, rain hours after they left wakes you too. So it is '
-    "with coming home. “When I leave home or work” is any of the two, each with its own within; with wake both there "
-    "is no within. “When I leave and when I come”, “when it breaks and when it is good again” is one task with wake "
-    "both, never two. hz tries the rule at once and says what each part says now and what is odd about it: mend it "
-    "yourself, and ask your person only for a place or a number that is truly missing. Say in your words what you "
-    "will watch; show the expression only if they ask."
+    "with coming home. “When I leave home or work” is any of the two, each with its own within. “When I leave and "
+    "when I come”, “when it breaks and when it is good again” is one task with wake both, never two, and without "
+    'within. “Track when I leave and come home and to work” is one, too, each place once: {"any": [{"of": "near", '
+    '"at": "home", "is": true}, {"of": "near", "at": "work", "is": true}]}, wake both: each time hz tells you above '
+    "your prompt which place, left or reached, and when, so guess none of it. A commute, computed at each arrival, "
+    "is the time since they left the other place: say that in prompt, too. hz tries the rule at once and says what "
+    "each part says now and what is odd about it: mend it yourself, and ask your person only for a place or a number "
+    "that is truly missing. Say in your words what you will watch; show the expression only if they ask."
 )
 _FORMS: Final = 3000
 """How many bytes the forms of all kinds with words of their own may take: they are in every chat."""
