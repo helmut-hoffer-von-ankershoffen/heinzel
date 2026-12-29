@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._turn_use import TurnMeter
 
 _ENGLISH: Final = "is not there any more, so this run did nothing; the next model takes over"
-_GERMAN: Final = "gibt es nicht mehr, darum hat dieser Lauf nichts getan; das nächste Modell übernimmt"
+_GERMAN: Final = "gibt es nicht mehr, darum hat dieser Lauf nichts getan; das nächste übernimmt"
 
 
 def language_for(crud: "SessionCrud", session: str, job: "HeinzelJob") -> str:

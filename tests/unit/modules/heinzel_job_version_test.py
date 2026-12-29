@@ -203,9 +203,7 @@ def test_a_german_job_says_all_of_it_in_german(home):
     home.job(runs_on=SONNET, title="Wetter", task="Sag mir, wie das Wetter heute wird.")
     home.claude.has(sonnet="claude-sonnet-5-6")
     home.run()
-    assert home.said[0] == (
-        "Sonnet 5.5 gibt es nicht mehr, darum hat dieser Lauf nichts getan; das nächste Modell übernimmt."
-    )
+    assert home.said[0] == ("Sonnet 5.5 gibt es nicht mehr, darum hat dieser Lauf nichts getan; das nächste übernimmt.")
     assert "darum läuft dieser Job jetzt mit Sonnet 5.6, medium." in home.said[1]
 
 
