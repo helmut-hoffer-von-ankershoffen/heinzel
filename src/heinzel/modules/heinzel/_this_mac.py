@@ -1,8 +1,9 @@
 """The Mac a Heinzel runs on, as it is now: since when it runs and is awake, its power, room and network (ADR 0229).
 
-An answer reads only what macOS says at once, all of it well under a millisecond. What needs a program of macOS
-(whether the battery charges, Wi-Fi or cable, the language, the screens) is read in the background and kept for a short
-time. What isn't known is left out and never guessed, and nothing here asks for a permission or names a network.
+An answer reads only what macOS says at once, all of it well under a millisecond. What needs a program of macOS (whether
+the battery charges, Wi-Fi or cable, the language, the screens) is read in the background and kept for a short time; so
+is how warm it is (`_mac_heat`), for which the first answer after a pause waits a moment. What isn't known is left out
+and never guessed, and nothing here asks for a permission or names a network.
 
 macOS writes down when it last woke and when it last fell asleep. A Mac also wakes for moments at night to look for
 mail, and each of those counts: so the last sleep can be shorter than the night was, and the words say that it is the
@@ -12,6 +13,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._job_times",
 ]
 
@@ -32,6 +34,7 @@ from datetime import datetime
 from functools import lru_cache
 from typing import Any, Final
 
+from heinzel.modules.heinzel import _mac_heat
 from heinzel.modules.heinzel._job_times import zone_name
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -41,13 +44,19 @@ logger = logging.getLogger(__name__)
 FRESH: Final = 30.0
 """Seconds after which the next turn has the slow facts read again, in the background."""
 CHARGES: Final = 120.0
-"""Seconds after which nobody says any more whether the battery charges, or how the Mac is connected."""
+"""Seconds after which nobody says any more whether the battery charges, how the Mac is connected, or how warm it is."""
+UNHURRIED: Final = 2.0
+"""Seconds that a run of a job, for which nobody waits, can spare to know its Mac as it is now."""
+_MOMENT: Final = 0.002
+"""Seconds an answer asks to wait for how warm it is, only while nobody knows it; macOS adds a thousandth or two."""
 STAYS: Final = 3600.0
-"""Seconds after which the screens are counted anew: that takes a third of a second."""
+"""Seconds after which the screens are counted anew: that takes a third of a second. The degrees are asked for again."""
 _MINUTE, _HOUR, _DAY = 60, 3600, 86400
 _GB: Final = 1_000_000_000
 _GIB: Final = 1 << 30
 _LOW: Final = 20
+_FAHRENHEIT: Final = frozenset({"AS", "BS", "BZ", "FM", "GU", "KY", "MH", "MP", "PR", "PW", "UM", "US", "VI"})
+"""The regions that measure the warmth of a day in Fahrenheit."""
 _TIME: Final = 16
 """How long macOS's `timeval` is: eight bytes of seconds, and behind them the parts of one."""
 
@@ -65,6 +74,9 @@ class Slow:
 
 
 _slow: Slow | None = None
+_heat: "_mac_heat.Heat | None" = None
+_fahrenheit: bool | None = None
+"""Whether its person reads degrees in Fahrenheit; None while nobody has looked."""
 _reading = threading.Lock()
 
 
@@ -144,8 +156,14 @@ def power() -> str:
     return f"plugged in, battery {full}{charges}"
 
 
+def warmth() -> "_mac_heat.Heat | None":
+    """How warm it is, unless that was read more than two minutes ago."""
+    heat = _heat
+    return heat if heat is not None and _mac_heat.clock() - heat.at < CHARGES else None
+
+
 def in_a_line(now: float | None = None) -> str:
-    """What of it changes, for the line every turn hears: since when it runs and is awake, and its power."""
+    """What of it changes, for the line every turn hears: since when it runs and is awake, its power and its heat."""
     now = time.time() if now is None else now
     said, began = list[str](), started()
     if began is not None and began <= now:
@@ -154,7 +172,9 @@ def in_a_line(now: float | None = None) -> str:
         # After a row of short wakes macOS knows only the last few seconds of a night; in a line nobody explains that.
         whole = f" after {span(woke[1])} of sleep" if woke[1] is not None and woke[1] >= _MINUTE else ""
         said.append(f"awake for {span(now - woke[0])}{whole}")
-    return "; ".join([*said, *filter(None, [power()])])
+    heat = warmth()
+    warm = _mac_heat.in_a_line(heat, fahrenheit=bool(_fahrenheit)) if heat is not None else ""
+    return "; ".join([*said, *filter(None, [power(), warm])])
 
 
 def system() -> str:
@@ -180,6 +200,8 @@ def all_of_it(now: datetime) -> dict[str, str]:
         elif sys.platform == "darwin" and _kernel_says("kern.waketime") == bytes(_TIME):
             said["awake"] = "has not slept since it was started"
     said["power"] = power()
+    if (heat := warmth()) is not None:
+        said |= _mac_heat.all_of_it(heat, fahrenheit=bool(_fahrenheit))
     with contextlib.suppress(OSError, RuntimeError, AttributeError):
         memory = psutil.virtual_memory()
         said["memory"] = f"{memory.available / _GIB:.0f} of {memory.total / _GIB:.0f} GB free"
@@ -206,25 +228,38 @@ def _known(most: float) -> Slow | None:
     return slow if slow is not None and time.monotonic() - slow.at < most else None
 
 
-def look_ahead() -> None:
-    """Have the slow facts read again when they aren't fresh. This returns at once and never raises."""
-    if sys.platform != "darwin" or _known(FRESH) is not None or not _reading.acquire(blocking=False):
+def look_ahead(wait: float = 0.0) -> None:
+    """Have the slow facts read again when they aren't fresh, in the background; this never raises.
+
+    `wait`: how many seconds this one can spare for them. An answer spares none, but for the moment it takes to read how
+    warm it is when nobody knows that yet: otherwise the first answer after a pause would often go without it.
+    """
+    warm = _heat is not None and _mac_heat.clock() - _heat.at < FRESH  # counts sleep too, so a Mac that woke is asked
+    if sys.platform != "darwin" or (warm and _known(FRESH) is not None) or not _reading.acquire(blocking=False):
         return
+    look = threading.Thread(target=_look, name="heinzel-this-mac", daemon=True)
     try:
-        threading.Thread(target=_look, name="heinzel-this-mac", daemon=True).start()
+        look.start()
     except RuntimeError:  # the process ends, and starts no thread any more
         _reading.release()
+        return
+    if wait := wait or (_MOMENT if warmth() is None else 0.0):
+        look.join(wait)
 
 
 def _look() -> None:
-    global _slow  # noqa: PLW0603 - one Mac, so one of it
+    global _slow, _heat, _fahrenheit  # noqa: PLW0603 - one Mac, so one of it
     try:
+        _heat = _sensors().read()  # first, for an answer may wait for it, and the programs below take their time
         import psutil  # noqa: F401, PLC0415 - loaded here, so that no answer waits for it # pyright: ignore[reportUnusedImport]
 
+        if _fahrenheit is None:  # until this is known, degrees are told in °C, and the line says so
+            _fahrenheit = _reads_fahrenheit()
         before = _slow
         _slow = read_slow(before)  # these take a few hundredths of a second, so the turn that begins now has them
         if before is None or time.monotonic() - before.screens_at > STAYS:
             _slow = Slow(_slow.at, _slow.charges, _slow.network, _slow.language, _screens(), time.monotonic())
+            _fahrenheit = _reads_fahrenheit()
     except Exception as exc:  # noqa: BLE001 - it then knows less of its Mac; the talk goes on
         log_event(logger, "heinzel.this_mac.unread", level=logging.WARNING, error=broke(exc))
     finally:
@@ -280,6 +315,25 @@ def _language() -> str:
     return _says("/usr/bin/defaults", "read", "-g", "AppleLocale").strip()
 
 
+@lru_cache(maxsize=1)
+def _sensors() -> "_mac_heat.Sensors":
+    """The one that reads how warm it is: it remembers which sensors this Mac has."""
+    return _mac_heat.Sensors()
+
+
+def _reads_fahrenheit() -> bool:
+    """Whether its person reads degrees in Fahrenheit: as they chose it in System Settings, or as their region does."""
+    if chosen := _part(lambda: _says("/usr/bin/defaults", "read", "-g", "AppleTemperatureUnit").strip()):
+        return chosen == "Fahrenheit"
+    return _region(_part(_language) or "") in _FAHRENHEIT
+
+
+def _region(locale: str) -> str:
+    """The region of a language as macOS writes it: `en_US`, and `en_US@rg=dezzzz` for English in Germany."""
+    told = re.search(r"[@;]rg=([a-z]{2})", locale, re.IGNORECASE) or re.search(r"[_-]([A-Z]{2})(?![A-Za-z])", locale)
+    return told[1].upper() if told else ""
+
+
 def _screens() -> int | None:
     """How many screens are on; None when macOS doesn't say."""
 
@@ -293,4 +347,17 @@ def _screens() -> int | None:
     return _part(count)
 
 
-__all__ = ["Slow", "all_of_it", "in_a_line", "look_ahead", "power", "read_slow", "slept", "span", "started", "system"]
+__all__ = [
+    "UNHURRIED",
+    "Slow",
+    "all_of_it",
+    "in_a_line",
+    "look_ahead",
+    "power",
+    "read_slow",
+    "slept",
+    "span",
+    "started",
+    "system",
+    "warmth",
+]

@@ -264,9 +264,9 @@ hz heinzel person-profile-undo     # take the last change back
 ```
 
 It knows in every turn which model, version and effort it runs on, and can look up how its turns went on each
-(`hz heinzel turns-compare` shows you the same). It also senses where it lives: when it was born, its Mac, how busy that
-is and since when it runs and is awake, how many others live there, your name, role and team, the device you write from,
-and the weather if a plugin tells it. It hears of these with your message, and
+(`hz heinzel turns-compare` shows you the same). It also senses where it lives: when it was born, its Mac, how busy and
+how warm that is, how fast its fan turns, and since when it runs and is awake, how many others live there, your name,
+role and team, the device you write from, and the weather if a plugin tells it. It hears of these with your message, and
 only what is different; it brings them up when they matter or when you ask. To read exactly what it hears, press "Look
 inside" above the chat, then the line under "What Helmi senses", then "Word for word, as its AI reads it"
 ([why](adr/0229-a-heinzel-senses-its-surroundings.md)).

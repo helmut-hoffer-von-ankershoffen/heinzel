@@ -37,6 +37,29 @@ describe("what a Heinzel senses, as one reads it", () => {
     expect(rows.filter(({ asked }) => asked).map(({ key }) => key)).toEqual(["mac_has"]);
   });
 
+  it("tells how warm its Mac is in a row of its own, as it is now", () => {
+    const warm = {
+      processor: "62 °C on average over its cores, the hottest 71 °C",
+      graphics: "55 °C",
+      fan: "1,360 rpm, 28% of its most (4,900 rpm)",
+      heat: "macOS doesn't slow it for heat",
+    };
+    const rows = said({
+      load: "calm (1.0 on 10 cores)",
+      power: "plugged in",
+      your_mac: { ...warm, system: "macOS 27" },
+    });
+    expect(Object.keys(rows)).toEqual(["load", "mac_heat", "power", "mac_has"]);
+    expect(rows.mac_heat).toMatchObject({
+      label: "Heat",
+      now: `processor: ${warm.processor}; graphics: 55 °C; fan: ${warm.fan}; ${warm.heat}`,
+      heard: null,
+      asked: false,
+    });
+    expect(said({ your_mac: { system: "Linux 6.1" } })).not.toHaveProperty("mac_heat");
+    expect(said({ your_mac: { fan: "no fan" } }).mac_heat?.now).toBe("no fan");
+  });
+
   it("never says that it last heard another power, for it hears that with every question", () => {
     expect(said({ power: "plugged in, battery 80%" }, { power: "on battery" }).power?.heard).toBeNull();
     expect(said({ net: "away" }, { net: "there again" }).net?.heard).toBe("there again");

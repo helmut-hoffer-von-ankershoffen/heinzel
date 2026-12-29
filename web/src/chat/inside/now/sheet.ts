@@ -22,6 +22,7 @@ const ORDER = [
   "lives_on",
   "mac_since",
   "load",
+  "mac_heat",
   "power",
   "net",
   "mac_has",

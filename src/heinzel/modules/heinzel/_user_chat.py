@@ -100,7 +100,7 @@ from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._talk_length import as_chosen
 from heinzel.modules.heinzel._turn_access import TurnAccess
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
-from heinzel.modules.heinzel._turn_ahead import turn_begins
+from heinzel.modules.heinzel._turn_ahead import begin_turn
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_hooks import measures, shows_pieces
 from heinzel.modules.heinzel._turn_now import UNSEEN
@@ -350,7 +350,7 @@ class UserChatService(TurnAccess):
         Raises:
             HeinzelError: If the turn may not run, or a recorded state forbids running it again.
         """
-        started = turn_begins()
+        started = await begin_turn(hurried=job is None)
         verify()
         turn = interactive_turn_id(request)
         events = read_for_attempt(self._crud.repository, session, turn)
