@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
     from heinzel import SessionEvent, SessionWriter
     from heinzel.modules.heinzel._session_crud import SessionCrud
+    from heinzel.spec._model import BaseModel
 
 
 def times_of(when: JobWhen | None) -> dict[str, Any]:
@@ -80,13 +81,13 @@ def all_beside(writer: "SessionWriter", job: HeinzelJob) -> "dict[str, JsonValue
     return {**beside(job), "trigger": immutable_body(writer, "job-rule", rule, control=True).model_dump(mode="json")}
 
 
-def job_in(crud: "SessionCrud", session: str, event: "SessionEvent") -> "JsonValue":
-    """The words of a job out of its record, with the rule that stands beside them."""
+def job_in(job: "type[BaseModel]", crud: "SessionCrud", session: str, event: "SessionEvent") -> "JsonValue":
+    """The words of a job out of its record, with the rule that stands beside them. `job`: how the caller knows one."""
     stored = crud.read_body(session, event)
     trigger: JsonValue = None
     if isinstance(body := event.data.get("trigger"), dict):
         trigger = crud.read_body(session, event.model_copy(update={"data": body}))
-    return as_read(HeinzelJob, stored, event.data, trigger if isinstance(trigger, dict) else None)
+    return as_read(job, stored, event.data, trigger if isinstance(trigger, dict) else None)
 
 
 __all__ = ["all_beside", "job_in", "on_schedule", "on_trigger", "rule_of", "times_of", "with_rule_beside"]

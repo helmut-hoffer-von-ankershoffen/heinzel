@@ -14,8 +14,9 @@ import time
 from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Any, Final
 
-from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, ConfigDict, Field
 
+from heinzel.services.core._durable_state import load
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -142,11 +143,12 @@ class Memory:
         self._path, self._there = self._folder / f"{session}.json", there
 
     def read(self) -> SessionSeen:
-        """What stands there; a damaged file is none, and every rule then begins anew and wakes nobody at first."""
-        try:
-            return SessionSeen.model_validate_json(self._path.read_bytes())
-        except (OSError, ValidationError, ValueError):
-            return SessionSeen()
+        """What stands there. Of a damaged file hz keeps a copy; every rule then begins anew and wakes nobody at first.
+
+        Raises:
+            StateUnreadableError: If it is there and can't be read: nothing is written over it then.
+        """
+        return load(self._path, "what the triggers saw last", SessionSeen.model_validate_json, SessionSeen)
 
     @contextlib.contextmanager
     def held(self) -> Generator[SessionSeen]:

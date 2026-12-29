@@ -398,7 +398,7 @@ class Changes:
             case "entry" | "artifact" as kind:
                 return cast("Fields", words_of_entry(body, _TELLS) if kind == "entry" else words_of_artifact(body))
             case "job":
-                job = HeinzelJob.model_validate(job_in(self._crud, self._session, state.saved))
+                job = HeinzelJob.model_validate(job_in(HeinzelJob, self._crud, self._session, state.saved))
                 level = getattr(job, "thinking", None)  # an hz in memory may know none yet
                 return {
                     "title": (job.title, job.title),

@@ -236,7 +236,7 @@ class JobJournal:
 
     def _job(self, session: str, event: SessionEvent) -> HeinzelJob:
         try:
-            return HeinzelJob.model_validate(job_in(self.crud, session, event))
+            return HeinzelJob.model_validate(job_in(HeinzelJob, self.crud, session, event))
         except ValidationError:
             msg = "A saved job of this Heinzel can't be read; remove it and make it again"
             raise HeinzelError(msg) from None

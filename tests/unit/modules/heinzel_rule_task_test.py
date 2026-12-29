@@ -103,7 +103,7 @@ def test_what_is_so_already_wakes_nobody(world, night):
     assert world.shows().changes == []
 
 
-def test_a_value_that_trembles_at_the_edge_wakes_once(world):  # case 2
+def test_a_value_that_trembles_around_a_limit_wakes_once(world):  # case 2
     Dial.values_now["todo.md"] = 9
     world.trigger(FILE)
     began = 0

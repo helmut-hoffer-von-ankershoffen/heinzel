@@ -46,6 +46,7 @@ from heinzel.modules.heinzel._self_chat_questions import short_lived_process
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._two_places import clock_of, theirs
 from heinzel.services.core import _jobs_changed, _start_now
+from heinzel.services.core._durable_state import StateUnreadableError
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 from heinzel.services.core._user_features import users_feature_enabled
@@ -99,9 +100,10 @@ class RuleRuns(OwnRuns):
         now = datetime.now(UTC)
         rules, looked = Rules(self._kernel, self._crud, session), False
         if switched_on() and ruled(self._crud, session, now):
-            looked = self._look_if_old(rules, now)
-            if (answer := self._by_rule(session, rules, now)) is not None:
-                return answer
+            with contextlib.suppress(StateUnreadableError):  # told by the look; what has its times goes on
+                looked = self._look_if_old(rules, now)
+                if (answer := self._by_rule(session, rules, now)) is not None:
+                    return answer
         answer = super().wake(session, slot)
         if looked and isinstance(answer, heinzel.NothingDue):
             return JobInactive(reason="nothing turned")  # nobody else looks, so this job comes again in a minute

@@ -42,7 +42,7 @@ Chosen option: **an expression as data, that hz checks in its background service
    others. A comparison names a property and compares it: `{"of": "degrees", "at": "home", "less": 0, "back": 2}`.
    Ways are `is`, `is_not`, `less` and `more`. `more` holds from the value on for a time of day, above it otherwise.
 2. `back` is the second limit of a band: what fell below 0 counts as freezing until it is above 2. So a value that
-   trembles at the edge wakes once. hz adds one where a number has none and says so. `within` lets only what came in the
+   trembles around 0 wakes once. hz adds one where a number has none and says so. `within` lets only what came in the
    last minutes count.
 3. **Every property can be asked at a place**: `at` is the name of any place of the person, `here` (where they are) or
    `workspace`. Kept is the place's id, so a new name changes nothing. Each comparison has its own place, value, band

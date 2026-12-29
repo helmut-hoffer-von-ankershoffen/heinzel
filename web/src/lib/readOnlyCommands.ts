@@ -4,6 +4,7 @@
 /** Whatever follows these words is an argument of the command. */
 export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz ai access key",
+  "hz ai access key-place",
   "hz ai access list",
   "hz ai models",
   "hz ai on-this-mac",
@@ -70,6 +71,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz heinzel skill-draft",
   "hz heinzel skill-drafts",
   "hz heinzel skills",
+  "hz heinzel task-rule",
   "hz heinzel task-wait",
   "hz heinzel todo",
   "hz heinzel tool-activity",

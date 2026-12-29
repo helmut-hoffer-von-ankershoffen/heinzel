@@ -57,7 +57,7 @@ def test_and_or_and_not_with_a_value_nobody_knows(tree, values, outcome):
         ("more", 5, None, [(5, False), (6, True), (5, False)]),
     ],
 )
-def test_a_number_that_has_crossed_stays_across_until_it_is_past_the_other_edge(way, limit, back, steps):
+def test_a_number_that_has_crossed_stays_across_until_it_is_past_the_other_limit(way, limit, back, steps):
     each, before = Comparison(of="battery", way=way, value=limit, back=back), None
     for value, so in steps:
         before = holds(each, value, before)

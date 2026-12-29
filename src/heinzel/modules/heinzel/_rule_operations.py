@@ -73,12 +73,12 @@ def _said(rule: str) -> dict[str, Any]:
     Raises:
         HeinzelError: If it is none.
     """
+    msg = 'A rule is JSON like {"when": {"of": "degrees", "at": "here", "less": 0}}'
     try:
         said: object = json.loads(rule)
     except ValueError:
-        said = None
+        raise HeinzelError(msg) from None
     if not isinstance(said, dict):
-        msg = 'A rule is JSON like {"when": {"of": "degrees", "at": "here", "less": 0}}'
         raise HeinzelError(msg)
     return cast("dict[str, Any]", said)
 
