@@ -415,12 +415,13 @@ def keep_page(  # noqa: PLR0913, PLR0917 - whose page, what was read for it, and
     author: Author | None = None,
     *,
     with_sound: bool | None = None,
+    elsewhere: bool = False,
 ) -> list[str]:
     """After a page was made, changed or taken away: keep its first values, wake the service, and set who may alert.
 
     A right to alert is made only for a rule in `told`, those the person asked for or said yes to just now, and ends
     with the rule. `with_sound`: whether they want a sound with it; None: as it is. A no counts for each alert of it,
-    and so does a yes when no alert is told of with it.
+    and so does a yes when no alert is told of with it, unless it may be meant `elsewhere`, for another alert or a time.
 
     Returns:
         What its Heinzel has to say of the sound of its alerts; empty when nothing was said of an alert or a sound.
@@ -449,6 +450,8 @@ def keep_page(  # noqa: PLR0913, PLR0917 - whose page, what was read for it, and
         what = in_words(wanted[key])
         mine = {"watched": True, "stranger": False, "asks_now": not by.asked}
         alerts.allow(session, key, what, **mine, with_sound=with_sound, author=by)
+    if with_sound and elsewhere and not begun:
+        with_sound = None
     if not stands or not (begun or with_sound is not None):
         return []
     theirs = [each for each in alerts.rights(session).rights if each.key in wanted]

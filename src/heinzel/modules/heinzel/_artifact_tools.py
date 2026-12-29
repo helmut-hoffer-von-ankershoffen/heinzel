@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, cast, get_args
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._alert_word import sound_said
+from heinzel.modules.heinzel._alert_word import asks_elsewhere, sound_said
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal, Kept
 from heinzel.modules.heinzel._artifact_memory import recall
 from heinzel.modules.heinzel._artifact_models import (
@@ -614,8 +614,10 @@ class ArtifactTools:
             looks, told = (made.looks, made.told) if made is not None else (None, ())
             author = Author("heinzel", turn=self._turn)
             self._used |= {(rule.do, rule.limit): (rule.value, rule.way) for rule in told}
-            loud = sound_said(self._said.message)  # only what the person typed in this turn
-            return keep_page(self._kernel, self._crud, self._session, artifact, looks, told, author, with_sound=loud)
+            typed = self._said.message  # only what the person typed in this turn
+            loud, other = sound_said(typed), asks_elsewhere(typed)
+            here = (self._kernel, self._crud, self._session)
+            return keep_page(*here, artifact, looks, told, author, with_sound=loud, elsewhere=other)
         return []
 
     def _places(self, wish: Wish, shows: Shows, now: list[Place]) -> list[Place]:

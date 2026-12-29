@@ -402,6 +402,21 @@ def test_a_sound_asked_for_later_counts_for_the_alert_that_stands(live, wish):
 @pytest.mark.parametrize(
     "said",
     [
+        "Make it wide. And alert me on #mood with a sound.",
+        "Make it wide, and wake me at seven with a sound.",
+        "Mach es breit, und erinnere mich um 7 Uhr mit Ton.",
+        "Make it wide, and tell me the weather at 07:00 with a sound.",
+    ],
+)
+def test_a_sound_asked_for_something_else_leaves_the_alert_of_the_page_as_it_is(live, said):
+    live.whole_talk()
+    assert "sound" not in live.say(said, stranger=True, do="change", size="wide")
+    assert [each.with_sound for each in live_alerts(live)] == [False]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
         "I want you to alert me when the number of prs in an hour is at 0 with no sound.",
         "I want you to alert me when the number of prs in an hour is at 0, but with the sound off.",
         "I want you to alert me when the number of prs in an hour is at 0. With no sound, please.",
