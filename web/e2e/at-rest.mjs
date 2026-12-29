@@ -29,8 +29,8 @@ export async function foundAtRest(page, look) {
   });
   const until = Date.now() + scaled(15_000);
   for (;;) {
+    const before = await page.evaluate(() => window.__moves); // first: what begins while it comes to rest counts too
     await endsMoving(page);
-    const before = await page.evaluate(() => window.__moves);
     const found = await page.evaluate(look);
     // A frame later: what the look itself held up has begun by then.
     const after = await page.evaluate(
