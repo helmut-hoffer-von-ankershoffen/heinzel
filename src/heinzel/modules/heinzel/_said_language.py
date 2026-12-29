@@ -1,8 +1,9 @@
 """In which language hz speaks of a Heinzel in its chat: the one its person wrote last (ADR 0198).
 
 hz's own line stands right above an answer, so an English one in a German talk sounds like another speaker. hz knows two
-languages, told apart by their small words. A message such as “6:15” tells none, so the one before it counts, and
-English when none does. The language goes with the Heinzel's name, a text like before for older code in memory.
+languages, told apart by their small words. A wish of a word or two is told by the words of a look (`_look_language`).
+A message such as “6:15” tells none, so the one before it counts, then the AI's own answer (`CrewTools.with_changes`),
+and English when none does. The language goes with the Heinzel's name, a text like before for older code in memory.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -10,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._job_journal",
+    "heinzel.modules.heinzel._look_language",
     "heinzel.modules.heinzel._older_in_memory",
 ]
 
@@ -24,6 +26,7 @@ from pydantic import ValidationError
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._connected_heard import passed_on
 from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._look_language import language_of_look
 from heinzel.modules.heinzel._older_in_memory import profile_of
 
 if TYPE_CHECKING:
@@ -202,7 +205,11 @@ def _most(found: dict[str, int]) -> str:
 def _wished_in(text: str) -> str:
     """The language of what a person wrote to a Heinzel, also of a wish of two words."""
     text = text.lower()
-    return named(text) or _most({name: len(words.findall(text)) for name, words in _WISHED.items()})
+    return (
+        named(text)
+        or _most({name: len(words.findall(text)) for name, words in _WISHED.items()})
+        or language_of_look(text)
+    )
 
 
 def by_person(event: "SessionEvent") -> bool:

@@ -85,7 +85,7 @@ from heinzel.modules.heinzel._note_tools import NoteTools, or_none
 from heinzel.modules.heinzel._own_look import its_look_alone, look_of_a_new_one
 from heinzel.modules.heinzel._plain_order import PlainOrder
 from heinzel.modules.heinzel._said_changes import SAID, one_press, would
-from heinzel.modules.heinzel._said_language import Called, language_of
+from heinzel.modules.heinzel._said_language import Called, language_of, named
 from heinzel.modules.heinzel._senses import sensed
 from heinzel.modules.heinzel._task_times import freed, timeless
 from heinzel.modules.heinzel._todo_tools import NAME as TODO
@@ -147,6 +147,8 @@ class _Told:
 
     before: Stand | None
     lines: list[str] = field(default_factory=list[str])
+    again: "Callable[[str], list[str]] | None" = None
+    """Those lines in another language."""
 
 
 def elsewhere(kernel: "Kernel | None", about: str) -> list[dict[str, Any]]:
@@ -250,6 +252,10 @@ class CrewTools(NoteTools):
     @override
     def with_changes(self, text: str) -> str:
         """The turn's answer, and before it what is different about anybody."""
+        if not language_of(self._name()) and (spoken := named(text)):  # nobody has said a word yet that tells it
+            for told in self._did.values():
+                text = left_to_say(text, told.lines)
+                told.lines = told.again(spoken) if told.again is not None else told.lines
         said = [*(line for told in self._did.values() for line in told.lines), *self._tagged.values(), *self._back]
         return "\n\n".join(filter(None, [*said, super().with_changes(left_to_say(text, said))]))
 
@@ -294,7 +300,7 @@ class CrewTools(NoteTools):
 
         def foreign() -> None:
             more["whose_words"] = _NOT_AN_ORDER
-            self.hears_a_stranger()
+            self.repeats_a_stranger()
 
         more["set_for_you"] = what_holds(
             self._kernel, self._journal.crud, self._session, one.events, hears_all=self._hears_all, foreign=foreign
@@ -525,10 +531,13 @@ class CrewTools(NoteTools):
         """
         now, language = self._crew.stand(session), language_of(self._name())
         told = self._did.setdefault(session, _Told(before))
-        if told.before is None:  # made in this very answer: its line is about how it stands
-            told.lines = new_lines(Called(now.profile.name, language), now)
-        else:
-            told.lines = lines(told.before, now, language, words=words, dress=self._crew.dress, back=back)
+
+        def say(spoken: str, was: Stand | None = told.before) -> list[str]:
+            if was is None:  # made in this very answer: its line is about how it stands
+                return new_lines(Called(now.profile.name, spoken), now)
+            return lines(was, now, spoken, words=words, dress=self._crew.dress, back=back)
+
+        told.lines, told.again = say(language), say
         if now == before:
             raise SoAlreadyError(SO_ALREADY)
         if session != self._session:

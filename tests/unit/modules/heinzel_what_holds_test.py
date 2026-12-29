@@ -14,7 +14,7 @@ from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._chat_places import switch_here
 from heinzel.modules.heinzel._chat_room import ChatRoom
 from heinzel.modules.heinzel._data_hour import clock_words
-from heinzel.modules.heinzel._data_journal import ANSWERED, TAKEN_BACK, WORDS
+from heinzel.modules.heinzel._data_journal import ANSWERED, TAKEN_BACK, WORDS, turns_that_heard_a_stranger
 from heinzel.modules.heinzel._effort_words import kilo
 from heinzel.modules.heinzel._given_folders import GivenTo
 from heinzel.modules.heinzel._levels import LevelChange
@@ -231,3 +231,6 @@ def test_the_words_of_a_rule_it_may_alert_to_mark_the_turn(crew, key, marked):  
     said = json.loads(tools("heinzel_read"))
     assert said["set_for_you"]["you_may_alert_them_to"]["now"] == ["Tulips late"]
     assert (tools.heard(), "whose_words" in said) == (marked, marked)
+    with helga.user.local("cli"):
+        turns = turns_that_heard_a_stranger(helga.crud.repository.control_read(helga.session).events)
+    assert (f"turn-{crew.turn}" in turns) is marked, "the turns that hear this answer later hear those words too"
