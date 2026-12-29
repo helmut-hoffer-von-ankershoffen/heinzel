@@ -1,4 +1,4 @@
-"""A Heinzel looks up what it did: files, commands, sub-Heinzels, runs and notes, by day and time (ADR 0259).
+"""A Heinzel looks up what it did, here and in its person's calendar and Drive, by day and time (ADR 0259).
 
 The record is the one its person sees under Done (ADR 0242). That one stays closed to a Heinzel, for a call may hold
 private data. This tool tells a name only of what was done while nothing private and nobody else's words were in the
@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._done_answers",
     "heinzel.modules.heinzel._done_hidden",
     "heinzel.modules.heinzel._done_work",
+    "heinzel.modules.heinzel._hands_journal",
     "heinzel.modules.heinzel._helper_record",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._made_files",
@@ -44,6 +45,7 @@ from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger, t
 from heinzel.modules.heinzel._done_answers import short
 from heinzel.modules.heinzel._done_hidden import hidden
 from heinzel.modules.heinzel._done_work import state_of
+from heinzel.modules.heinzel._hands_journal import DID, SUGGESTED, HandsJournal
 from heinzel.modules.heinzel._helper_record import at_work, helpers_in
 from heinzel.modules.heinzel._job_records import ENDED, ROLE, SAVED, STARTED, outcome_of
 from heinzel.modules.heinzel._made_files import MadeThings
@@ -63,6 +65,7 @@ from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from heinzel import Kernel, SessionEvent
+    from heinzel.modules.heinzel._hands_journal import Hand
     from heinzel.modules.heinzel._helper_record import Helper
     from heinzel.modules.heinzel._session_crud import SessionCrud
     from heinzel.modules.heinzel._space_record import Change
@@ -86,14 +89,34 @@ _HOW: Final = {
     "cut-off": "was cut off when hz or this Mac ended",
 }
 _DID: Final = {"new": "wrote a new note", "changed": "changed a note", "undone": "undid a change of a note"}
+_IN_THE_CALENDAR: Final = {
+    "put": "put an entry into the calendar",
+    "change": "moved or changed an entry in the calendar",
+    "cancel": "cancelled an entry in the calendar",
+}
+_IN_DRIVE: Final = {
+    "make": "made a file or folder in Drive",
+    "change": "changed a file or folder in Drive",
+    "trash": "put a file or folder of Drive into the trash",
+}
+_BACK: Final = "was taken back since, so it no longer stands"
+_ANSWERED: Final = {
+    "waits": "only suggested, it waits for your person",
+    "taken": "your person took it",
+    "refused": "your person said no",
+    "unsure": "your person took it, and nobody knows whether the calendar has it",
+}
 
-type Kind = Literal["file", "command", "helper", "run", "note"]
+type Kind = Literal["file", "command", "helper", "run", "note", "entry", "drive", "suggestion"]
 _COUNTED: Final[dict[Kind, tuple[str, str]]] = {
     "file": ("change of a file", "changes of files"),
     "command": ("command", "commands"),
     "helper": ("sub-Heinzel", "sub-Heinzels"),
     "run": ("run of a job", "runs of jobs"),
     "note": ("change of a note", "changes of notes"),
+    "entry": ("change in the calendar", "changes in the calendar"),
+    "drive": ("change in Drive", "changes in Drive"),
+    "suggestion": ("suggestion for the calendar", "suggestions for the calendar"),
 }
 
 
@@ -199,7 +222,7 @@ class Deeds:
 
     def between(self, since: datetime, until: datetime) -> list[Deed]:
         """All of it in this time, the oldest first."""
-        found = [*self._ran(), *self._sent(), *self._runs(until)]
+        found = [*self._ran(), *self._sent(), *self._runs(until), *self._reached_out()]
         now = datetime.now(UTC) - timedelta(minutes=1)  # what still goes on belongs to any time that ends now
         found = [each for each in found if each.at <= until and (each.at >= since or (each.goes_on and until >= now))]
         found += self._changed(since, until)
@@ -254,6 +277,21 @@ class Deeds:
                 failed=how in _NOT_WELL,
                 named=named,
             )
+
+    def _reached_out(self) -> Iterable[Deed]:
+        """What it did in the calendar and in Drive, at once or by a press on its card, and what it only suggested.
+
+        Yields:
+            Each record, whether it still stands, was taken back or waits.
+        """
+        hands = HandsJournal(self._crud).of(self._session)
+        if len(hands) < sum(each.kind in {DID, SUGGESTED} for each in self._events):
+            self.missing.append("Not all of what you did in the calendar and in Drive can be read now, so say that.")
+        for hand in hands:
+            kind, what, title = _of_a_hand(hand)
+            named = self._clean(hand.turn)
+            how = _BACK if hand.state == "undone" else _ANSWERED.get(hand.state, "")
+            yield Deed(hand.at, kind, what, (hidden(title),) if named else (), how, named=named)
 
     def _changed(self, since: datetime, until: datetime) -> Iterable[Deed]:
         """The files; those that changed at one moment are one deed.
@@ -321,6 +359,19 @@ class Deeds:
             yield Deed(each.at, "note", what, (hidden(each.title),) if named else (), named=named)
 
 
+def _of_a_hand(hand: "Hand") -> tuple[Kind, str, str]:
+    """Which kind of deed it is, how it is said, and the title; hz's own line is not told, for it quotes."""
+    if hand.suggested is not None:
+        moves = "suggested another time for an entry" if hand.suggested.event else "suggested a new entry"
+        return "suggestion", moves, hand.suggested.entry.title
+    if hand.file is not None:
+        return "drive", _IN_DRIVE[hand.file.did], hand.file.after.title
+    done = hand.done
+    entry = (done.after or done.before) if done is not None else None
+    said = _IN_THE_CALENDAR.get(done.did, "changed the calendar") if done is not None else "changed the calendar"
+    return "entry", said, entry.title if entry is not None else ""
+
+
 # For the Heinzel ------------------------------------------------------------------------------------------------------
 
 
@@ -351,7 +402,8 @@ class DeedsTool:
         return {
             "name": NAME,
             "description": "What you did, from hz's record: files you made, changed or removed, commands, sub-Heinzels "
-            "and runs of your jobs with how each ended, and notes you wrote, by day and time. Use it before you say "
+            "and runs of your jobs with how each ended, notes you wrote, and what you did in your person's calendar "
+            "and Drive, what of it was taken back and what you only suggested, by day and time. Use it before you say "
             "what you did today, this week or at any time, or that you did nothing; never tell that from memory. Say "
             "also what failed. It changes nothing.",
             "schema": {"type": "object", "properties": properties, "additionalProperties": False},

@@ -129,6 +129,7 @@ _GERMAN: Final = {
     "Changed: “{title}”, {when}.": "Geändert: „{title}“, {when}.",
     "Cancelled: “{title}”, {when}.": "Abgesagt: „{title}“, {when}.",
     "Suggested in your calendar: “{title}”, {when}.": "Vorschlag in deinem Kalender: „{title}“, {when}.",
+    "{when} ({yours} on your clock)": "{when} ({yours} auf deiner Uhr)",
     "Made: {file}.": "Angelegt: {file}.",
     "Changed: {file}.": "Geändert: {file}.",
     "Renamed: “{old}” is {file} now.": "Umbenannt: „{old}“ heißt jetzt {file}.",
