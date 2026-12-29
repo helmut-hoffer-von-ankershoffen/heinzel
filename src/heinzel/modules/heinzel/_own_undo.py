@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._own_journal",
     "heinzel.modules.heinzel._own_models",
+    "heinzel.modules.heinzel._own_runs_on",
     "heinzel.modules.heinzel._own_times",
 ]
 
@@ -14,9 +15,10 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 from heinzel.modules.heinzel._job_model import in_words
-from heinzel.modules.heinzel._own_journal import OwnJournal, with_its_model
+from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_models import OwnEntry
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
+from heinzel.modules.heinzel._own_runs_on import with_its_model
 from heinzel.modules.heinzel._own_times import in_plain_words, pause_of, sound_of, when_of, where_of
 
 if TYPE_CHECKING:

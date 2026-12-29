@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._between_lets",
     "heinzel.modules.heinzel._move_models",
     "heinzel.modules.heinzel._skill_records",
 ]
@@ -33,6 +34,7 @@ from heinzel import HeinzelError, __version__
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel._between_call import Carrier, NotThereError
 from heinzel.modules.heinzel._between_keys import Keys, Signer, answer_fits, sign_request
+from heinzel.modules.heinzel._between_lets import lets_chats
 from heinzel.modules.heinzel._between_models import (
     FARTHEST,
     MOST_BEHIND,
@@ -50,7 +52,7 @@ from heinzel.modules.heinzel._between_models import (
 )
 from heinzel.modules.heinzel._between_notes import Copies, digest, usable
 from heinzel.modules.heinzel._between_skills import LinkedSkills, SkillPart, SkillStates, WantSkill
-from heinzel.modules.heinzel._between_store import Connection, Store, lets_chats
+from heinzel.modules.heinzel._between_store import Connection, Store
 from heinzel.modules.heinzel._move_between import Moving
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._skill_between import MOST, Facts

@@ -4,6 +4,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._in_its_month",
     "heinzel.modules.heinzel._next_run",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._own_months",
@@ -19,9 +20,10 @@ from pathlib import Path
 from typing import Any, Final
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._in_its_month import in_its_month
 from heinzel.modules.heinzel._job_models import MINUTES_APART, JobWhen
 from heinzel.modules.heinzel._next_run import next_run
-from heinzel.modules.heinzel._one_day import apart, but_words, in_its_month, moment_on, own_moments, with_days
+from heinzel.modules.heinzel._one_day import apart, but_words, moment_on, own_moments, with_days
 from heinzel.modules.heinzel._own_months import month_words
 from heinzel.modules.heinzel._rule_models import Aside, rule_in
 from heinzel.modules.heinzel._two_places import clock_of, person_zone, theirs

@@ -6,6 +6,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._command_ending",
+    "heinzel.modules.heinzel._command_running",
 ]
 
 import json
@@ -23,6 +24,10 @@ from typing import TYPE_CHECKING, Final
 from heinzel.modules.heinzel import _command_fence as fence
 from heinzel.modules.heinzel import _command_keeper as keeper
 from heinzel.modules.heinzel._command_ending import KEEPER
+from heinzel.modules.heinzel._command_running import (  # an hz up to 0.9.99rc93, still in memory, takes them here
+    Reach,
+    Running,
+)
 from heinzel.services.core._left_programs import born
 from heinzel.services.core._private_control import private_write
 
@@ -116,4 +121,4 @@ def keep(folder: Path, out: Path) -> int:
     return read
 
 
-__all__ = ["keep", "programs", "prove", "service_of", "with_programs"]
+__all__ = ["Reach", "Running", "keep", "programs", "prove", "service_of", "with_programs"]

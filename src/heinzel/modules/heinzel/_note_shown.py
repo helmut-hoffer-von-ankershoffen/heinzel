@@ -18,7 +18,6 @@ from heinzel.modules.heinzel._note_head import by_hand, facts_in, said_beside
 from heinzel.modules.heinzel._note_index import PERSON, Leads
 from heinzel.modules.heinzel._note_models import (
     Note,
-    NoteCheck,
     NoteEdge,
     NoteGraph,
     NoteLink,
@@ -26,12 +25,11 @@ from heinzel.modules.heinzel._note_models import (
     NoteNode,
     NotePlace,
     NoteRow,
-    NoteSource,
-    NoteStanding,
     NoteTag,
     TagJoin,
 )
 from heinzel.modules.heinzel._note_profile import in_parts
+from heinzel.modules.heinzel._note_standing import NoteCheck, NoteSource, NoteStanding
 from heinzel.modules.heinzel._note_text import key_of, words_of
 
 if TYPE_CHECKING:

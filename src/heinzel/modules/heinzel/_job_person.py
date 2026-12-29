@@ -5,14 +5,14 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._commands",
+    "heinzel.modules.heinzel._folder_records",
     "heinzel.modules.heinzel._folder_space",
     "heinzel.modules.heinzel._job_folder",
     "heinzel.modules.heinzel._job_journal",
-    "heinzel.modules.heinzel._job_notice",
-    "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_seen",
     "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._notice_identity",
+    "heinzel.modules.heinzel._notice_sender",
     "heinzel.modules.heinzel._shared_space",
 ]
 
@@ -23,15 +23,15 @@ from typing import Final
 
 from heinzel import HeinzelError, Kernel, NoticeKind, Notifications
 from heinzel.modules.heinzel._commands import FLAG, NETWORK, Commands
+from heinzel.modules.heinzel._folder_records import BY_MACOS, FOLDER_TOLD
 from heinzel.modules.heinzel._folder_space import problem
 from heinzel.modules.heinzel._job_folder import folder_asked, folder_of
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_models import Access, HeinzelAsk, HeinzelJob, MayFolder
-from heinzel.modules.heinzel._job_notice import emitter
-from heinzel.modules.heinzel._job_records import BY_MACOS, FOLDER_TOLD
 from heinzel.modules.heinzel._job_seen import placed
 from heinzel.modules.heinzel._job_setup import setup_lines, setup_of
 from heinzel.modules.heinzel._notice_identity import notice_helper
+from heinzel.modules.heinzel._notice_sender import emitter
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._shared_space import shared_folder
 from heinzel.services.core._person_here import PersonHere

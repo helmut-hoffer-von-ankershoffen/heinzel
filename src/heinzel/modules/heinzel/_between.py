@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._between_chats",
     "heinzel.modules.heinzel._between_code",
     "heinzel.modules.heinzel._between_doors",
+    "heinzel.modules.heinzel._between_neighbours",
     "heinzel.modules.heinzel._between_rounds",
     "heinzel.modules.heinzel._between_skills",
     "heinzel.modules.heinzel._job_journal",
@@ -70,8 +71,9 @@ from heinzel.modules.heinzel._between_models import (
     Workspaces,
     WorkspaceView,
 )
-from heinzel.modules.heinzel._between_neighbours import Crew, living_there, moment, neighbour
+from heinzel.modules.heinzel._between_neighbours import living_there, moment, neighbour
 from heinzel.modules.heinzel._between_notes import Copies, NoteFiles, digest
+from heinzel.modules.heinzel._between_pages import Crew, Page
 from heinzel.modules.heinzel._between_reach import Here
 from heinzel.modules.heinzel._between_rounds import Asking, Cargo, Rounds, SaidNoError, Visits
 from heinzel.modules.heinzel._between_skills import LinkedSkills, SharedSkills
@@ -786,15 +788,9 @@ class Between(WorkspaceDoors):
 
 def _shown(connection: Connection) -> str:
     """Names what a press on this connection means."""
-    told = [
-        connection.id,
-        connection.state,
-        connection.name,
-        connection.address,
-        connection.shares,
-        connection.peer_key,
-    ]
+    one = connection
+    told = [one.id, one.state, one.name, one.address, one.shares, one.peer_key]
     return hashlib.sha256(json.dumps(told).encode()).hexdigest()[:32]
 
 
-__all__ = ["Between", "read_code"]
+__all__ = ["Between", "Crew", "Page", "read_code"]

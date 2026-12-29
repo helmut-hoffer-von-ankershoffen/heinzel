@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._done_answers",
+    "heinzel.modules.heinzel._done_command",
     "heinzel.modules.heinzel._done_hidden",
     "heinzel.modules.heinzel._done_searched",
     "heinzel.modules.heinzel._helper_record",
@@ -35,16 +36,15 @@ from pydantic import JsonValue
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._done_answers import Answers, looks_for, short
+from heinzel.modules.heinzel._done_command import ALL, DoneCommand
 from heinzel.modules.heinzel._done_copies import ANSWER_COPY, Copy, Kept, copy_in
 from heinzel.modules.heinzel._done_hidden import HIDDEN, hidden
 from heinzel.modules.heinzel._done_models import (
-    ALL,
     LONGEST,
     DoneAnswer,
     DoneCall,
     DoneCallOpened,
     DoneCalls,
-    DoneCommand,
     DoneField,
     DoneTool,
 )

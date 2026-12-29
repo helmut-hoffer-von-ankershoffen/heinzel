@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import SessionEvent
+from heinzel.modules.heinzel._folder_records import BY_MACOS
 from heinzel.modules.heinzel._message_run import MessageJobRun
 from heinzel.modules.heinzel._move_marks import MOVED, by_a_move
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
@@ -32,8 +33,6 @@ STARTED: Final = "job.started"
 ENDED: Final = "job.ended"
 TOLD: Final = "job.told"
 """The notification of a run, by the run's key; `held` when the run before had said the same."""
-FOLDER_TOLD: Final = "job.folder-told"
-"""The person was told that this Heinzel works in its folder; the key is the yes and all the words a run hears."""
 HANDED: Final = "job.run-handed"
 """The process of its own that carries out a run in a folder has taken it, by the run's key; nobody takes it twice."""
 ASKED: Final = "heinzel.asked"
@@ -53,8 +52,6 @@ RESTORED: Final = "heinzel.restored"
 QUESTIONS: Final = frozenset({ASKED, JOB_ASKED})
 PRESSES: Final = frozenset({"web-session", "web-device"})
 """Where a yes can come from: the signed-in app, on this computer or on a paired device."""
-BY_MACOS: Final = "macos"
-"""Beside a yes to a folder: the Mac hz runs on asked the person themself (ADR 0199)."""
 THEMSELF: Final = (BY_MACOS,)
 """Every way hz knows to ask the person themself; nothing else beside a yes counts as one."""
 READERS: Final = PRESSES | {"cli", "api-bearer"}

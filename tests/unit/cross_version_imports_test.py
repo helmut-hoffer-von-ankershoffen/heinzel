@@ -43,12 +43,14 @@ VERSIONS = (
     "0.9.99rc74",
     "0.9.99rc74-web",
     "0.9.99rc74-daemon",
+    "0.9.99rc93",
+    "0.9.99rc93-web",
+    "0.9.99rc93-daemon",
 )
 """The oldest release users update from (ADR 0180), the one everybody on Stable has, the last one with the channel Dev's
-earlier names, a recent one, whose web app shows a chat's cards, and the first one with jobs for a Heinzel. Each is
-there as a command after boot, the later four also as the web server after a window opened, and Stable's and the last
-one as the background service after its first job: their files another process replaces, and they go on with what they
-hold until they restart."""
+earlier names, one whose web app shows a chat's cards, the first one with jobs for a Heinzel, and the newest: as a
+command after boot, the later five as the web server after a window opened, and three as the background service after
+its first job too. Another process replaces their files, and they go on with what they hold until they restart."""
 DEFINING = VERSIONS  # recorded with their `define` lines
 UPDATER = "heinzel.modules.system.updater"
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
@@ -168,6 +170,11 @@ class Tree:
         self.modules = _Parsed(paths)
         self._names: dict[str, tuple[ast.Module, frozenset[str]]] = {}
 
+    @property
+    def packages(self) -> frozenset[str]:
+        paths = self.modules.paths
+        return frozenset(n for n, file in self.modules.items() if (file[1] if file else paths[n].stem == "__init__"))
+
     def defines(self, module: str, name: str) -> bool:
         if f"{module}.{name}" in self.modules:
             return True
@@ -272,6 +279,7 @@ class SourceTree:
     """Immutable scan summaries; no AST or mutable container escapes into another test."""
 
     modules: Mapping[str, tuple[frozenset[str], frozenset[str], tuple[Import, ...], Imports]]
+    packages: frozenset[str]
 
     def defines(self, module: str, name: str) -> bool:
         return f"{module}.{name}" in self.modules or name in self.modules[module][0]
@@ -290,6 +298,7 @@ class SourceTree:
 def source_tree() -> SourceTree:
     """Read the fixed repository source once per worker; mutation probes still construct Tree."""
     tree = Tree(SOURCE)
+    packages = tree.packages
     summaries: dict[str, tuple[frozenset[str], frozenset[str], tuple[Import, ...], Imports]] = {}
     for module in tuple(tree.modules):
         summaries[module] = (
@@ -299,7 +308,7 @@ def source_tree() -> SourceTree:
             tuple((target, tuple(names)) for target, names in tree.hook_imports(module)),
         )
         tree.forget(module)
-    return SourceTree(MappingProxyType(summaries))
+    return SourceTree(MappingProxyType(summaries), packages)
 
 
 def _guards_import(handler: ast.ExceptHandler) -> bool:
@@ -457,8 +466,8 @@ def _found_by_discovery(old: Published, tree: Tree | SourceTree) -> dict[str, li
 
 
 def _new_modules(old: Published, tree: Tree | SourceTree) -> list[str]:
-    built_in = {name for name in tree.modules if name.startswith("heinzel.modules.") and name.count(".") == 2}
-    return sorted(built_in - set(old.resident))
+    packages = tree.packages - set(old.resident)
+    return sorted(n for n in packages if n.startswith("heinzel.modules.") and "._" not in n)  # as its discovery walks
 
 
 def _asked_of_the_registration(old: Published, tree: Tree) -> list[str]:
@@ -482,16 +491,15 @@ def _asked_of_the_registration(old: Published, tree: Tree) -> list[str]:
 @pytest.mark.parametrize("version", VERSIONS)
 def test_a_new_built_in_module_loads_in_an_older_hz_that_updates_itself(version: str, source_tree: SourceTree) -> None:
     found = _found_by_discovery(published(version), source_tree)
-    assert found == {}, "write `import heinzel` and use the new name as `heinzel.NAME` where it is needed"
+    assert found == {}, "take the name from the new file that defines it, or write `heinzel.NAME` where it is needed"
 
 
-def test_a_new_built_in_module_that_asks_for_a_new_name_is_found() -> None:
-    old = published("0.9.99rc33")
+@pytest.mark.parametrize("name", ["heinzel.modules.brand_new", "heinzel.modules.system.brand_new"])
+def test_a_new_built_in_module_that_asks_for_a_new_name_is_found(name: str) -> None:
+    # On 29 December 2026 the update to rc94 ended with an ImportError from `system.place`: only the top was looked at.
     tree = Tree(SOURCE)
-    tree.modules["heinzel.modules.brand_new"] = (ast.parse("from heinzel import Module, NothingDue"), True)
-    assert _found_by_discovery(old, tree) == {
-        "heinzel.modules.brand_new": ["heinzel.modules.brand_new needs heinzel.NothingDue"]
-    }
+    tree.modules[name] = (ast.parse("from heinzel import Module, NothingDue"), True)
+    assert _found_by_discovery(published("0.9.99rc33"), tree) == {name: [f"{name} needs heinzel.NothingDue"]}
 
 
 @pytest.mark.parametrize("version", VERSIONS)

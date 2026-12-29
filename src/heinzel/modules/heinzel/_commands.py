@@ -25,6 +25,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._command_start",
     "heinzel.modules.heinzel._command_switch",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._shared_lists",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._skill_closed",
 ]
@@ -63,7 +64,7 @@ from heinzel.modules.heinzel._command_ending import (
     end_of_gone,
     keeper_of,
 )
-from heinzel.modules.heinzel._command_known import KEPT, Known, Reach, Running
+from heinzel.modules.heinzel._command_known import KEPT, Known
 from heinzel.modules.heinzel._command_mark import running
 from heinzel.modules.heinzel._command_may import (
     NeedsYesError,
@@ -77,11 +78,13 @@ from heinzel.modules.heinzel._command_may import (
 from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended, How
 from heinzel.modules.heinzel._command_place import Places
 from heinzel.modules.heinzel._command_room import apart, meets, paths, room
+from heinzel.modules.heinzel._command_running import Reach, Running
 from heinzel.modules.heinzel._command_start import keep, prove, service_of, with_programs
 from heinzel.modules.heinzel._command_switch import switched_off
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
 from heinzel.modules.heinzel._session_crud import is_retired
-from heinzel.modules.heinzel._shared_space import FILES, NOTES, lies_in, shared_folder
+from heinzel.modules.heinzel._shared_lists import lies_in
+from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
 from heinzel.modules.heinzel._skill_closed import lay_for_a_command, skills_for_commands
 from heinzel.modules.heinzel._space_record import GIVEN, NOBODY, RECORDS, STRANGER, Change, Runs, SpaceRecord, Whose
 from heinzel.services.core._private_control import private_write

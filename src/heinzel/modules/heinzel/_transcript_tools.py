@@ -37,8 +37,8 @@ from heinzel.modules.heinzel._transcript import Line, Term, Transcript
 from heinzel.modules.heinzel._transcript_messages import messages_of
 from heinzel.modules.heinzel._turn_talk import moment_said
 from heinzel.modules.heinzel._two_places import on_the_clock, person_zone, theirs
-from heinzel.services.session._data_heard import note_place
 from heinzel.services.session._data_heard import note_stranger as tell_rights
+from heinzel.services.session._place_heard import note_place
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:

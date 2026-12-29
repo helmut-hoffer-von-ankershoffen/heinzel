@@ -12,13 +12,14 @@ from pydantic import Field
 from rich.console import RenderableType
 from rich.text import Text
 
-from heinzel import Kernel, Module, Places
+from heinzel import Kernel, Module
 from heinzel.modules.system.place._models import PlaceSettings, PlacesView, WorkspaceTown
 from heinzel.modules.system.place._named_models import NamedPlacesView
 from heinzel.modules.system.place._named_places import NamedPlaceService
 from heinzel.modules.system.place._service import PlaceService
 from heinzel.services.core import _jobs_changed
 from heinzel.spec._named_places import NamedPlaces
+from heinzel.spec._place import Places  # not from heinzel: an older hz that updates itself lacks it there
 
 module = Module("place", "Where you are and where this workspace runs, for the weather, the time and your Heinzels.")
 module.settings(PlaceSettings)

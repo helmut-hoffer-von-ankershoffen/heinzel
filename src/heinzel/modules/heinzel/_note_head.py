@@ -24,7 +24,8 @@ import yaml
 from pydantic import AwareDatetime, JsonValue, TypeAdapter, ValidationError
 
 from heinzel import __version__
-from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Standing
+from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
+from heinzel.modules.heinzel._note_standing import Standing
 from heinzel.modules.heinzel._note_text import tags_in
 from heinzel.modules.heinzel._okf_head import Facts, facts_of, listed, moment_of
 

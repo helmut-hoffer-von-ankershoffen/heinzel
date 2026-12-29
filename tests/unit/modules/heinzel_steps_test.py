@@ -13,6 +13,7 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 
 from heinzel import CurrentUser
 from heinzel.kernel import exposed
+from heinzel.modules.heinzel._chat_rules import SPEAK
 from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_reader import for_its_reader, for_who_waited
@@ -24,7 +25,6 @@ from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_did import did_so_far
 from heinzel.modules.heinzel._turn_progress import _UNKNOWN, _WORDS, Titles
 from heinzel.modules.heinzel._turn_said import MOST_LETTERS, words_beside
-from heinzel.modules.heinzel._turn_talk import SPEAK
 from heinzel.spec._chat_tool_contracts import HEAD
 from heinzel.testing import scaled
 from tests.unit.modules.heinzel_job_places_test import LIBRARY, Reader, library

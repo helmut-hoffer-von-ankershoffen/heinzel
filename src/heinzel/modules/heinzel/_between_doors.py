@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._between_call",
+    "heinzel.modules.heinzel._between_lets",
     "heinzel.modules.heinzel._this_workspace",
 ]
 
@@ -20,7 +21,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
 from http import HTTPStatus
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from pydantic import JsonValue, ValidationError
 
@@ -38,10 +39,10 @@ from heinzel.modules.heinzel._between_keys import (
     request_fits,
     sign_answer,
 )
+from heinzel.modules.heinzel._between_lets import lets_chats
 from heinzel.modules.heinzel._between_models import (
     MOST_ANSWER,
     MOST_BODY,
-    Behind,
     Connect,
     Hello,
     NoteName,
@@ -58,11 +59,14 @@ from heinzel.modules.heinzel._between_models import (
     Wire,
 )
 from heinzel.modules.heinzel._between_skills import LinkedSkills, SkillPart, SkillStates, WantSkill
-from heinzel.modules.heinzel._between_store import Connection, Store, lets_chats
+from heinzel.modules.heinzel._between_store import Connection, Store
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._this_workspace import as_folder
 from heinzel.modules.heinzel._workspace_known import KnownFacts
 from heinzel.spec._between import DoorAnswer
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._between_models import Behind
 
 _EVENTS = get_logger("heinzel.between")
 WINDOW: Final = 300.0
@@ -140,7 +144,7 @@ class Inside(Protocol):
         """This workspace was heard, with what its notes and skills are now. Returns at once."""
         ...
 
-    def behind(self, connection: Connection) -> list[Behind]:
+    def behind(self, connection: Connection) -> "list[Behind]":
         """The other Macs that get the skills of this one."""
         ...
 

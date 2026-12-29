@@ -4,8 +4,6 @@ __lazy_modules__ = ["heinzel.modules.heinzel._move_marks"]
 
 import contextlib
 import re
-from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -17,6 +15,9 @@ from heinzel.modules.heinzel._move_marks import leaves_by
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+
+    from heinzel.modules.heinzel._between_pages import Page
     from heinzel.modules.heinzel._between_store import Connection
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
@@ -24,38 +25,6 @@ if TYPE_CHECKING:
 def moment(at: float | None) -> datetime | None:
     """A time that is kept as a number."""
     return None if at is None else datetime.fromtimestamp(at, UTC)
-
-
-@dataclass(frozen=True, slots=True)
-class Page:
-    """What the page of a Heinzel says about it, wherever it lives."""
-
-    workspace: str
-    session: str
-    path: str
-    """The file, from the folder of its workspace on."""
-    mood: str = ""
-    because: str = ""
-    tags: tuple[str, ...] = ()
-    marked: bool = False
-    """Whether somebody else's words or private data may stand in it: then only its file is told."""
-
-
-class Crew:
-    """What the notes know of the Heinzels; without notes it is nothing."""
-
-    def pages(self) -> Iterable[Page]:
-        """Every page, those that came from other workspaces too."""
-        return ()
-
-    def follows(self, heinzel: str) -> Iterable[str]:
-        """The tags a Heinzel of this workspace wants to hear of."""
-        del heinzel
-        return ()
-
-    def all_follow(self, heinzels: Iterable[str]) -> dict[str, list[str]]:
-        """The same of many, for each of them."""
-        return {each: list(self.follows(each)) for each in heinzels}
 
 
 def living_there(joined: "Sequence[Connection]", sessions: "SessionCrud") -> "Iterator[tuple[Connection, Person]]":
@@ -82,7 +51,7 @@ def _moved_away(sessions: "SessionCrud", heinzel: str) -> bool:
     return False  # what hz can't read lives here still
 
 
-def neighbour(there: "Connection", one: Person, page: Page | None, *, believed: bool, chats: bool) -> Neighbour:
+def neighbour(there: "Connection", one: Person, page: "Page | None", *, believed: bool, chats: bool) -> Neighbour:
     """One Heinzel of another workspace: what that one said, with what its page says.
 
     `believed`: the copies of its notes count as the crew's word. Of a page that is not, or that may repeat a
@@ -125,4 +94,4 @@ def _look(person: Person) -> HeinzelAppearance | None:
         return None
 
 
-__all__ = ["Crew", "Page", "living_there", "moment", "neighbour", "only_a_name"]
+__all__ = ["living_there", "moment", "neighbour", "only_a_name"]

@@ -16,7 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._model_versions",
     "heinzel.modules.heinzel._talk_model",
-    "heinzel.modules.heinzel._talk_operations",
+    "heinzel.modules.heinzel._talk_way",
 ]
 
 from dataclasses import dataclass, replace
@@ -40,7 +40,7 @@ from heinzel.modules.heinzel._model_versions import (
     version_of,
 )
 from heinzel.modules.heinzel._talk_model import named, takes
-from heinzel.modules.heinzel._talk_operations import way_of
+from heinzel.modules.heinzel._talk_way import way_of
 
 if TYPE_CHECKING:
     from heinzel.kernel import Effort

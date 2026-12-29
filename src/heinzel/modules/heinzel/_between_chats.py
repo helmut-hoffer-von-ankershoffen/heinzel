@@ -13,6 +13,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._between_call",
+    "heinzel.modules.heinzel._between_lets",
 ]
 
 import json
@@ -41,9 +42,10 @@ from heinzel.modules.heinzel._between_keys import (
     seal_fits,
     sign_request,
 )
+from heinzel.modules.heinzel._between_lets import lets_chats
 from heinzel.modules.heinzel._between_models import MOST_BODY, Begins, Does, KeptMessage, KeptMessages
 from heinzel.modules.heinzel._between_reach import ANSWER, CHAT, STREAM, Here, refusal
-from heinzel.modules.heinzel._between_store import Connection, Kept, Store, lets_chats, opens_chats
+from heinzel.modules.heinzel._between_store import Connection, Kept, Store, opens_chats
 from heinzel.spec._between import DoorAnswer
 from heinzel.spec._between_chats import Came, Errand, WorkspaceChats
 

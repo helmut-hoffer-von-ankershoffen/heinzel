@@ -18,7 +18,7 @@ from heinzel.kernel import FOUND_MODULE, FoundMcpServers, redact_emails, untrust
 from heinzel.modules.system.runner.chat._models import ChatAction
 from heinzel.modules.system.runner.chat._unsure import unsure
 from heinzel.services.core._logging import log_event
-from heinzel.services.session._chat_services import ACCOUNT_SERVER
+from heinzel.services.session._account_server import ACCOUNT_SERVER
 from heinzel.services.session._chat_writes import write_log
 from heinzel.spec._outcomes import SaidNo, nobody_knows
 from heinzel.spec._run_changes import Seal

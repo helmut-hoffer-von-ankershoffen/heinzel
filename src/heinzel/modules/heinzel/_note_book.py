@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._note_versions",
     "heinzel.modules.heinzel._okf_lists",
+    "heinzel.modules.heinzel._shared_lists",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._this_workspace",
     "heinzel.modules.heinzel._two_places",
@@ -52,7 +53,8 @@ from heinzel.modules.heinzel._note_text import (
 )
 from heinzel.modules.heinzel._note_versions import Kept, Versions, not_taken_back, since_when
 from heinzel.modules.heinzel._okf_lists import MOST_LISTED, take_lists_back, write_lists
-from heinzel.modules.heinzel._shared_space import NOTES, lists_wanted, shared_folder
+from heinzel.modules.heinzel._shared_lists import lists_wanted
+from heinzel.modules.heinzel._shared_space import NOTES, shared_folder
 from heinzel.modules.heinzel._this_workspace import workspace_name
 from heinzel.modules.heinzel._two_places import theirs
 from heinzel.services.core._private_control import private_directory

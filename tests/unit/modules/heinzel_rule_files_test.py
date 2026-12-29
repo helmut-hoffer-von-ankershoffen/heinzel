@@ -464,11 +464,13 @@ def test_a_closed_note_is_not_read_and_an_open_one_is(world, monkeypatch):
     path = world.put("own/Plan.md", _boxes(2), top=notes)
     closed = list[Path]()
     monkeypatch.setattr(_rule_files, "closed_notes", lambda _kernel: tuple(closed))
-    of = {"file": "Notes/own/plan.md", "take": "open"}
-    assert value(world, of).value == 2
+    own, other = ({"file": f"Notes/own/{name}", "take": "open"} for name in ("Plan.md", "plan.md"))
+    alike = path.with_name("plan.md").exists()  # on a Mac; elsewhere other letters name another file, and there is none
+    assert (value(world, own).value, value(world, other).value) == (2, 2 if alike else None)
     closed.append(path.resolve())
-    assert "note is closed" in value(world, of).why  # also by a name in other letters
-    assert "note is closed" in value(world, of, trial=True).why
+    for of, why in ((own, "note is closed"), (other, "note is closed" if alike else "no such file")):
+        assert why in value(world, of).why
+        assert why in value(world, of, trial=True).why
 
 
 def test_a_disk_that_never_answers_holds_nothing_up(world, monkeypatch):

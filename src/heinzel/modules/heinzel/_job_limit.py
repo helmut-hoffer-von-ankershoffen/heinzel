@@ -16,10 +16,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_models",
-    "heinzel.modules.heinzel._job_notice",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._key_bills",
     "heinzel.modules.heinzel._notice_identity",
+    "heinzel.modules.heinzel._notice_sender",
 ]
 
 import logging
@@ -32,10 +32,10 @@ from heinzel import HeinzelError, NoticeKind, Notifications, SessionEvent
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit
 from heinzel.modules.heinzel._job_journal import digest_of
 from heinzel.modules.heinzel._job_models import HeinzelAsk
-from heinzel.modules.heinzel._job_notice import emitter
 from heinzel.modules.heinzel._job_records import ANSWERED, ENDED
 from heinzel.modules.heinzel._key_bills import ASKED, BILLED, billed
 from heinzel.modules.heinzel._notice_identity import notice_helper
+from heinzel.modules.heinzel._notice_sender import emitter
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
 

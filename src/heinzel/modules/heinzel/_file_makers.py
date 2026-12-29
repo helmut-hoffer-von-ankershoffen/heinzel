@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._shared_lists",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._space_maker",
     "heinzel.modules.heinzel._thing_folder",
@@ -18,7 +19,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._shared_space import NOTES, SKILLS, lies_in, shared_folder
+from heinzel.modules.heinzel._shared_lists import lies_in
+from heinzel.modules.heinzel._shared_space import NOTES, SKILLS, shared_folder
 from heinzel.modules.heinzel._space_maker import Maker
 from heinzel.modules.heinzel._thing_folder import SharedFolder
 

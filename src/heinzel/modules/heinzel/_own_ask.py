@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_ask_models",
     "heinzel.modules.heinzel._own_journal",
     "heinzel.modules.heinzel._own_records",
+    "heinzel.modules.heinzel._own_runs_on",
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._session_bodies",
@@ -40,9 +41,10 @@ from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._job_models import HeinzelAsk
 from heinzel.modules.heinzel._job_records import ANSWERED
 from heinzel.modules.heinzel._own_ask_models import WakeAsk, WakeWords
-from heinzel.modules.heinzel._own_journal import OwnJournal, as_kept, model_beside, seen_whole, with_its_model
+from heinzel.modules.heinzel._own_journal import OwnJournal, as_kept, seen_whole
 from heinzel.modules.heinzel._own_models import OwnEntry
 from heinzel.modules.heinzel._own_records import OWN_DROPPED
+from heinzel.modules.heinzel._own_runs_on import model_beside, with_its_model
 from heinzel.modules.heinzel._own_times import Kept, line_of
 from heinzel.modules.heinzel._rule_models import rule_in
 from heinzel.modules.heinzel._session_bodies import immutable_body

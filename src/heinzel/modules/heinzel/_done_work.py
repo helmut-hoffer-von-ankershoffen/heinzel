@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._command_words",
     "heinzel.modules.heinzel._done_answers",
     "heinzel.modules.heinzel._done_hidden",
+    "heinzel.modules.heinzel._step_ends",
 ]
 
 from collections import deque
@@ -27,6 +28,9 @@ from heinzel.modules.heinzel._command_words import plain
 from heinzel.modules.heinzel._done_answers import Answers, looks_for, short
 from heinzel.modules.heinzel._done_hidden import HIDDEN, hidden, in_a_key
 from heinzel.modules.heinzel._done_models import LONGEST, DoneWork, DoneWorkOpened, DoneWorks
+from heinzel.modules.heinzel._step_ends import (
+    commands_as as failed_of,  # an hz up to 0.9.99rc93, still in memory, calls it so
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -271,4 +275,4 @@ def _place(before: str) -> tuple[datetime, str] | None:
         raise HeinzelError(msg) from None
 
 
-__all__ = ["PIECE", "Works", "last_lines", "newest_line", "state_of"]
+__all__ = ["PIECE", "Works", "failed_of", "last_lines", "newest_line", "state_of"]

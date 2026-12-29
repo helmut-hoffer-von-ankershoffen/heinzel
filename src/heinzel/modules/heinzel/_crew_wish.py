@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_models",
     "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_tool_words",
+    "heinzel.modules.heinzel._judged_fields",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._task_times",
     "heinzel.modules.heinzel._with_sound",
@@ -20,11 +21,12 @@ from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._change_models import MAX_WHY
-from heinzel.modules.heinzel._crew_schemas import JOB, JUDGED, WHEN
+from heinzel.modules.heinzel._crew_schemas import JOB, WHEN
 from heinzel.modules.heinzel._job_day_tool import named_fields
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_setup import with_setup
 from heinzel.modules.heinzel._job_tool_words import OtherChange
+from heinzel.modules.heinzel._judged_fields import JUDGED
 from heinzel.modules.heinzel._one_day import refuse_a_pause_for_one_day
 from heinzel.modules.heinzel._other_models import MAX_ROLE
 from heinzel.modules.heinzel._task_times import freed

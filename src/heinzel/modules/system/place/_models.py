@@ -5,8 +5,9 @@ from urllib.parse import urlsplit
 
 from pydantic import AwareDatetime, Field, field_validator
 
-from heinzel import ModuleSettings, Place
+from heinzel import ModuleSettings
 from heinzel.spec._model import BaseModel
+from heinzel.spec._place import Place  # not from heinzel: an older hz that updates itself lacks it there
 
 SERVICE: Final = "https://photon.komoot.io"
 _LOCAL: Final = frozenset({"localhost", "127.0.0.1", "::1"})

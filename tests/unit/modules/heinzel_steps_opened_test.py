@@ -11,7 +11,8 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel._done_calls import Calls
-from heinzel.modules.heinzel._done_models import ALL, LONGEST
+from heinzel.modules.heinzel._done_command import ALL
+from heinzel.modules.heinzel._done_models import LONGEST
 from heinzel.modules.heinzel._search_journal import note_done, note_page
 from heinzel.modules.heinzel._search_models import PageRead, Searched
 from heinzel.modules.heinzel._session_crud import SessionCrud

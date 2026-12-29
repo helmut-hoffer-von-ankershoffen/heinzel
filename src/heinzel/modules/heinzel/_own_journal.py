@@ -8,10 +8,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._own_page_models",
     "heinzel.modules.heinzel._own_pages",
+    "heinzel.modules.heinzel._own_runs_on",
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._session_bodies",
@@ -21,20 +21,20 @@ __lazy_modules__ = [
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Final, override
+from typing import TYPE_CHECKING, Final, override
 
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._change_models import THE_PERSON, Author
 from heinzel.modules.heinzel._job_journal import JobJournal
-from heinzel.modules.heinzel._job_model import as_chosen
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun
 from heinzel.modules.heinzel._job_records import ENDED, STARTED
 from heinzel.modules.heinzel._own_models import A_DAY, ALONE_A_DAY, MAX_OWN, TURNS_A_DAY, OwnEntry
 from heinzel.modules.heinzel._own_page_models import page_of, watches
 from heinzel.modules.heinzel._own_pages import refuse_more_pages
 from heinzel.modules.heinzel._own_records import KEPT_FOR_NEWS, OWN_DROPPED, OWN_SAVED, OwnFacts, own_facts
+from heinzel.modules.heinzel._own_runs_on import model_beside, with_its_model
 from heinzel.modules.heinzel._own_times import Due, Kept, due, kept, wakes_a_day
 from heinzel.modules.heinzel._rule_models import rule_in
 from heinzel.modules.heinzel._session_bodies import immutable_body
@@ -43,7 +43,6 @@ from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.spec._unseen import without_unseen
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from datetime import timedelta
 
     from pydantic import JsonValue
@@ -307,17 +306,6 @@ def as_kept(entry: OwnEntry) -> "JsonValue":
     """
     without = {name for name in ("skill", "ends_when") if not getattr(entry, name)}
     return entry.model_dump(mode="json", exclude=without | {"runs_on"})
-
-
-def model_beside(entry: OwnEntry) -> "dict[str, JsonValue]":
-    """What the entry wakes on, for the record that holds its text."""
-    return {"runs_on": entry.runs_on.model_dump(mode="json")} if entry.runs_on is not None else {}
-
-
-def with_its_model(body: object, beside: "Mapping[str, Any]") -> OwnEntry:
-    """An entry as its record holds it, with the model that stands beside it."""
-    entry = OwnEntry.model_validate(body)
-    return entry.model_copy(update={"runs_on": as_chosen(beside.get("runs_on"))})
 
 
 def seen_whole(entry: OwnEntry) -> OwnEntry:

@@ -113,6 +113,7 @@ def test_a_server_that_comes_in_while_the_mac_asks_is_not_agreed_to(kernel, thro
     assert heinzels(kernel, user) == 1
 
 
+@pytest.mark.usefixtures("here")  # Linux has no such question: there every folder is refused
 def test_a_rehearsal_and_a_folder_without_git_name_no_server(through, session, blog):  # noqa: F811
     def servers(access: Access):
         return through("ask-access", access=access).servers

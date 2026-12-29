@@ -11,10 +11,10 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._alert_word",
     "heinzel.modules.heinzel._answer_said",
-    "heinzel.modules.heinzel._crew_schemas",
     "heinzel.modules.heinzel._job_judged",
     "heinzel.modules.heinzel._job_runs_on",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._judged_fields",
     "heinzel.modules.heinzel._own_ask",
     "heinzel.modules.heinzel._own_end",
     "heinzel.modules.heinzel._own_entries",
@@ -44,11 +44,11 @@ from heinzel import HeinzelError, Kernel
 from heinzel.modules.heinzel._alert_word import asks_sound
 from heinzel.modules.heinzel._answer_said import is_stray
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
-from heinzel.modules.heinzel._crew_schemas import JUDGED
 from heinzel.modules.heinzel._job_judged import Judged
 from heinzel.modules.heinzel._job_models import ClockTime, JobWhen, Tell, Weekday
 from heinzel.modules.heinzel._job_runs_on import wakes_line
 from heinzel.modules.heinzel._job_times import changed, next_time
+from heinzel.modules.heinzel._judged_fields import JUDGED
 from heinzel.modules.heinzel._one_day import SaidDay, refuse_a_pause_for_one_day
 from heinzel.modules.heinzel._own_ask import ask_for_wake, open_own_asks
 from heinzel.modules.heinzel._own_end import Endings, named_end, refuse_to_end

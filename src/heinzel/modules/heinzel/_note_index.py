@@ -31,7 +31,8 @@ from typing import Final, cast
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._note_folder import ENDING, NoteFolder, Seen, is_a_list
 from heinzel.modules.heinzel._note_head import by_hand, said_beside, standing_in, taken_off
-from heinzel.modules.heinzel._note_models import STANDS, NoteBy, NoteMark, Standing
+from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
+from heinzel.modules.heinzel._note_standing import STANDS, Standing
 from heinzel.modules.heinzel._note_text import (
     around,
     flat,

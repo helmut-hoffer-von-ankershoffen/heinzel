@@ -9,14 +9,14 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._chat_access",
-    "heinzel.modules.heinzel._crew_schemas",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_named",
+    "heinzel.modules.heinzel._judged_fields",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._model_names",
     "heinzel.modules.heinzel._model_versions",
     "heinzel.modules.heinzel._talk_model",
-    "heinzel.modules.heinzel._talk_operations",
+    "heinzel.modules.heinzel._talk_way",
     "heinzel.modules.heinzel._user_chat",
 ]
 
@@ -25,9 +25,9 @@ from typing import TYPE_CHECKING, Final, get_args
 from heinzel import HeinzelError
 from heinzel.kernel import Effort, ModelOffer
 from heinzel.modules.heinzel._chat_access import CLAUDE_CODE
-from heinzel.modules.heinzel._crew_schemas import JUDGED
 from heinzel.modules.heinzel._job_model import MAX_REASON, JobModel, in_words, words_in
 from heinzel.modules.heinzel._job_named import mentions, names_effort, names_model
+from heinzel.modules.heinzel._judged_fields import JUDGED
 from heinzel.modules.heinzel._levels import declared_levels
 from heinzel.modules.heinzel._model_names import short, title_of
 from heinzel.modules.heinzel._model_versions import (
@@ -40,7 +40,7 @@ from heinzel.modules.heinzel._model_versions import (
     version_of,
 )
 from heinzel.modules.heinzel._talk_model import why_not
-from heinzel.modules.heinzel._talk_operations import way_of
+from heinzel.modules.heinzel._talk_way import way_of
 from heinzel.modules.heinzel._user_chat import UserChatService
 
 if TYPE_CHECKING:

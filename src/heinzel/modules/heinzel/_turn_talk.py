@@ -41,13 +41,6 @@ HOW: Final = (
     "conversation says. `done_for_it` beside an answer of yours is hz's own record of the steps you took for it: they "
     "happened. You no longer see what they brought, so don't check or take back an earlier answer unless they ask. "
 )
-SPEAK: Final = (
-    "Before a step that takes a while, such as a search, a page, a command or a sub-Heinzel, say in one short sentence "
-    "what you do now, in the language they write in: they read it while they wait. It goes beside the call, never "
-    "alone. Say it only where something new begins, not before every step, and never say there what you found: that "
-    "belongs in your answer. "
-)
-"""Only in a chat, and only while its person sees the steps of an answer (ADR 0252)."""
 _BY_BLOCKS: Final = frozenset({"claude-code", "anthropic"})
 """The ways to Claude: its cache holds whole blocks. Others compare the text itself, and some take only one text."""
 _WAITED: Final = timedelta(minutes=2)

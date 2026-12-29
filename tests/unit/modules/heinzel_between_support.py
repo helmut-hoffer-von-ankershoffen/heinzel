@@ -16,7 +16,7 @@ from heinzel.modules.heinzel._between_call import Answered, NotThereError
 from heinzel.modules.heinzel._between_erased import NotesErasing
 from heinzel.modules.heinzel._between_keys import Keys
 from heinzel.modules.heinzel._between_models import Record, Taken
-from heinzel.modules.heinzel._between_neighbours import Crew, Page
+from heinzel.modules.heinzel._between_pages import Crew, Page
 from heinzel.modules.heinzel._between_store import Connection
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._job_journal import JobJournal

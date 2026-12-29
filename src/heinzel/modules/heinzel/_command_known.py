@@ -1,42 +1,16 @@
-"""A command while it is started, and as it stands afterwards (ADR 0224).
+"""A command as it stands (ADR 0224).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Final, NamedTuple
+from typing import Final
 
-from heinzel.modules.heinzel._command_fence import Openings
-from heinzel.modules.heinzel._command_models import Asked, Command, Ended
-from heinzel.modules.heinzel._space_record import Change
+from heinzel.modules.heinzel._command_models import Command, Ended
 
 KEPT: Final = 7 * 86_400.0
 """Seconds the output of a command stays."""
-
-
-class Reach(NamedTuple):
-    """What one command may use, and what that makes of what it prints and writes."""
-
-    openings: Openings
-    outside: int
-    read: bool
-
-
-@dataclass(slots=True)
-class Running:
-    """A command that has been started, or why it was not."""
-
-    asked: Asked
-    about: Command | None = None
-    problem: str = ""
-    asks: bool = False
-    """Whether it was not started because its person has to say yes first."""
-    pipe: int = -1
-    ended: Ended | None = None
-    changes: list[Change] = field(default_factory=list[Change])
-    hidden: int = 0
-    """How many places stayed closed to it because they may hold a stranger's words."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,4 +27,4 @@ class Known:
         return self.ended is not None and datetime.now(UTC).timestamp() - self.ended.at > KEPT
 
 
-__all__ = ["KEPT", "Known", "Reach", "Running"]
+__all__ = ["KEPT", "Known"]

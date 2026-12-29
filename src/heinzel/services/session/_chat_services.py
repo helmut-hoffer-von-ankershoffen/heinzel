@@ -130,10 +130,6 @@ No module's qualified name holds a colon, so a confirmation can never mistake it
 """
 
 
-ACCOUNT_SERVER = "account:"
-"""How the id of a connector of the person's Claude account begins (ADR 0216)."""
-
-
 @_published
 @dataclass(frozen=True)
 class FoundMcpTool:

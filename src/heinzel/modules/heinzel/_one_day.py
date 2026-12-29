@@ -7,7 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180): an hz in memory 
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._own_months",
+    "heinzel.modules.heinzel._in_its_month",
 ]
 
 import re
@@ -18,8 +18,8 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, cast
 from pydantic import BeforeValidator, ConfigDict, Field, JsonValue, field_validator
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._in_its_month import in_its_month
 from heinzel.modules.heinzel._job_models import ClockTime
-from heinzel.modules.heinzel._own_months import is_one_of
 from heinzel.services.core._restart_first import RESTART_FIRST
 from heinzel.spec._model import BaseModel
 
@@ -126,12 +126,6 @@ def own_moments(when: "JobWhen") -> list[datetime]:
     return sorted(moment_on(day, clock) for day, clocks in apart(when).items() for clock in clocks)
 
 
-def in_its_month(when: "JobWhen", day: date) -> bool:
-    """Whether this is one of the days of the month it comes on; every day is where none are named."""
-    named = getattr(when, "of_month", None)
-    return not named or is_one_of(named, day)
-
-
 def comes_at(when: "JobWhen", slot: datetime) -> bool:
     """Whether a time of the usual ones counts: on a day with times of its own only if it is one of these."""
     here = slot.astimezone()
@@ -197,7 +191,6 @@ __all__ = [
     "apart",
     "but_words",
     "comes_at",
-    "in_its_month",
     "left_today",
     "moment_on",
     "own_moments",

@@ -75,6 +75,7 @@ def online(monkeypatch: pytest.MonkeyPatch) -> Map:
         ask()
         ended = threading.Thread()
         ended.start()
+        ended.join()  # a slow computer still finds it alive, and then hz asks nothing more
         return ended
 
     there = Map()

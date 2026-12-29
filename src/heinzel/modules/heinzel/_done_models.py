@@ -8,14 +8,13 @@ from typing import Annotated, Final, Literal
 
 from pydantic import Field
 
-from heinzel.modules.heinzel._command_models import How, State
+from heinzel.modules.heinzel._command_models import State
+from heinzel.modules.heinzel._done_command import DoneCommand
 from heinzel.modules.heinzel._search_models import Searched
 from heinzel.spec._model import BaseModel
 
 LONGEST: Final = 60_000
 """The most letters of one text that is opened."""
-ALL: Final = 1_000_000
-"""The same when its person asks for all of it."""
 Before = Annotated[str, Field(max_length=200, description="Go on behind this place, as `before` of the last answer.")]
 Words = Annotated[str, Field(max_length=200, description="Only what holds these words.")]
 
@@ -160,16 +159,6 @@ class DoneWorks(BaseModel):
 # Calls ----------------------------------------------------------------------------------------------------------------
 
 
-class DoneCommand(BaseModel):
-    """One command of a call, and how it stands."""
-
-    id: str = Field(description="Which one it is, as `done-work` takes it.")
-    state: State = Field(description="Whether it is at work, and else how it ended.")
-    how: How | None = Field(default=None, description="What ended it; none while it is at work.")
-    code: int = Field(default=0, description="The number it ended with; 0 says that it worked.")
-    by_you: bool = Field(default=False, description="Whether you stopped it, and not its Heinzel or hz.")
-
-
 class DoneCall(BaseModel):
     """One call of a tool."""
 
@@ -271,7 +260,6 @@ class DoneCalls(BaseModel):
 
 
 __all__ = [
-    "ALL",
     "LONGEST",
     "Before",
     "DoneAnswer",
@@ -279,7 +267,6 @@ __all__ = [
     "DoneCall",
     "DoneCallOpened",
     "DoneCalls",
-    "DoneCommand",
     "DoneField",
     "DoneFile",
     "DoneFileOpened",

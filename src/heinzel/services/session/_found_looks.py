@@ -12,10 +12,12 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from heinzel.services.core._logging import log_event
-from heinzel.services.session._chat_services import ACCOUNT_SERVER, FoundMcpServers, FoundMcpTool
+from heinzel.services.session._account_server import ACCOUNT_SERVER
+from heinzel.services.session._chat_services import FoundMcpServers, FoundMcpTool
 from heinzel.services.session._chat_writes import guarded_audit
 from heinzel.services.session._data_guard import goes_on_a_card
-from heinzel.services.session._data_heard import note_place, note_stranger
+from heinzel.services.session._data_heard import note_stranger
+from heinzel.services.session._place_heard import note_place
 from heinzel.services.session._stays_private import keep_profile
 from heinzel.spec._agent_write_policy import AgentWriteLog, Caller, WriteOutcome
 from heinzel.spec._errors import HeinzelError

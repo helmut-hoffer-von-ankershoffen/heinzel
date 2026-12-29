@@ -7,11 +7,11 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._chat_access",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._talk_model",
+    "heinzel.modules.heinzel._talk_way",
     "heinzel.modules.heinzel._user_chat",
 ]
 
@@ -22,8 +22,7 @@ from pydantic import Field
 
 from heinzel import CurrentUser, HeinzelError, Module
 from heinzel.kernel import Effort
-from heinzel.kernel.ai._ai_models import ModelOffer, list_offers
-from heinzel.modules.heinzel._chat_access import CLAUDE_CODE
+from heinzel.kernel.ai._ai_models import ModelOffer
 from heinzel.modules.heinzel._key_limit import limit_behind
 from heinzel.modules.heinzel._levels import asked_as, effort_for
 from heinzel.modules.heinzel._model_names import EFFORT_TITLES, RanOn, ran_on, short
@@ -32,13 +31,13 @@ from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._talk_model import (
     Wanted,
     choose_for_talk,
-    claude_offers,
     named,
     newest,
     takes,
     wanted_in,
     why_not,
 )
+from heinzel.modules.heinzel._talk_way import way_of
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.spec._ai_model_types import Level as Tier
 from heinzel.spec._model import BaseModel
@@ -49,8 +48,6 @@ if TYPE_CHECKING:
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]
-_FIRST = {None: 0, "high": 1, "medium": 2, "low": 3}
-"""The order to show: the one beyond the levels, then the strongest first."""
 
 
 class EffortOffer(BaseModel):
@@ -109,18 +106,6 @@ def _tried[T](read: Callable[[], T]) -> tuple[T | None, str | None]:
         return read(), None
     except HeinzelError as exc:
         return None, str(exc)
-
-
-def way_of(chat: UserChatService, session: str | None) -> tuple[str | None, str, list[ModelOffer]]:
-    """The way to the AI the Heinzel is on, whose models it brings, and these."""
-    access = chat.access_of(session)
-    if access == CLAUDE_CODE:
-        return access, "Anthropic", claude_offers(chat.names_kept)
-    if access is None or (source := chat.source_of(access)) is None:
-        return access, "", []
-    offers, _note = list_offers(source)
-    offers = sorted((each for each in offers), key=lambda each: _FIRST[each.level])
-    return access, source.goes_to or "", offers
 
 
 def talk_offers(offers: list[ModelOffer], tier: Tier) -> list[TalkOffer]:

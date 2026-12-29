@@ -160,11 +160,6 @@ def _connection(row: sqlite3.Row) -> Connection:
     return Connection(**values)
 
 
-def lets_chats(connection: Connection, chats: ChatsStand) -> bool:
-    """Whether chats here may be opened from there: its person pressed so, and the two share everything."""
-    return connection.joined and connection.shares == "everything" and chats.lets
-
-
 def opens_chats(connection: Connection, chats: ChatsStand) -> bool:
     """Whether the chats of that workspace open here: it said so, and its person did not switch that off here."""
     return connection.joined and connection.shares == "everything" and chats.there and not chats.shut
