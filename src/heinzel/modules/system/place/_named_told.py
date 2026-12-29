@@ -58,6 +58,14 @@ class SaidCrossing(_Heard):
     late: bool = False
 
 
+class SaidPlace(_Heard):
+    """How exactly the device holds the middle of a place, never where that is."""
+
+    id: str = Field(max_length=64)
+    point: str = Field(max_length=64)
+    centre: Literal["exact", "rough"] = "rough"
+
+
 class Said(_Heard):
     """One request of an app."""
 
@@ -70,6 +78,7 @@ class Said(_Heard):
     portable: bool = False
     touched: AwareDatetime | None = None
     fix: Fix | None = None
+    places: list[SaidPlace] = Field(default_factory=list[SaidPlace], max_length=200)
     circles: list[SaidCircle] = Field(default_factory=list[SaidCircle], max_length=200)
     cannot: list[str] = Field(default_factory=list[str], max_length=200)
     crossings: list[SaidCrossing] = Field(default_factory=list[SaidCrossing], max_length=100)
@@ -79,6 +88,7 @@ class Said(_Heard):
         its.screen, its.may, its.heard, its.knows = self.screen, self.may, now, self.know
         its.zone = self.zone if zone_of(self.zone) is not None else ""
         its.portable, its.cannot = self.portable, self.cannot
+        its.holds = [each.point for each in self.places if each.centre == "exact"]
         its.touched = min(self.touched, now) if self.touched is not None else its.touched
         if self.fix is not None and (its.fix is None or self.fix.at >= its.fix.at):
             its.fix = self.fix.model_copy(update={"at": min(self.fix.at, now), "zone": its.zone})

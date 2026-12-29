@@ -138,7 +138,11 @@ Chosen option: **an expression as data, that hz checks in its background service
     special: “home” and “work” are only the first two names. A rule keeps the id, so a new name changes nothing.
 29. It is set by saying so: “I'm at home now”, “my parents live in Porto”. “Here” is where the device is on which they
     write, else their iPhone, if it told that within half an hour and good to 1 km. A town comes out of hz's own list,
-    is as wide as the town and is called rough. Undo stands below the answer. hz looks up no address.
+    is as wide as the town and is called rough. Undo stands below the answer. hz looks up no address. Settings > Places
+    lists all of them with the distance, since when they are set and which kinds of devices hold the exact middle.
+    There the person changes, forgets and brings back, and in an app that tells only while it is open stands the button
+    “Also when the app is closed”. A browser says in words what is missing. hz knows who holds a middle because the
+    app says so for each point; an id of the point says nothing of where it is.
 30. The exact middle stays on the person's devices. hz keeps a point with two decimals, and for each line around a place
     on which side the person is, since when. An app hears circles by an id, never by a name, at most 100 of them, those
     of the rules first. It tells each crossing with an id and its own time. hz keeps a crossing until every rule has

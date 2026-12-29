@@ -169,6 +169,29 @@ def forget_named(
     return service.view()
 
 
+@module.operation(
+    name="restore-named",
+    read_only=False,
+    render=render_named,
+    private=True,
+    heads=_HEADS,
+    audience="everyday",
+    agents="never",
+)
+def restore_named(  # noqa: PLR0913, PLR0917 - a place as `named` listed it
+    service: NamedPlaceService,
+    kernel: Kernel,
+    place: Annotated[str, Field(min_length=1, max_length=64, description="The id it had in the list.")],
+    name: Annotated[str, Field(min_length=1, max_length=40, description="What it was called.")],
+    km: Annotated[float, Field(description="How near counted as being there, in kilometres.")],
+    point: Annotated[str, Field(min_length=1, max_length=64, description="Which point it was, by its id in the list.")],
+) -> NamedPlacesView:
+    """Undo: bring a place back that you forgot, within a day."""
+    service.bring_back(place, name=name, km=km, point=point)
+    _jobs_changed.tell(kernel.settings.state_dir)
+    return service.view()
+
+
 __all__ = [
     "NamedPlaceService",
     "NamedPlacesView",

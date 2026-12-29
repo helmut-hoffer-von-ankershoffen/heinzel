@@ -7098,6 +7098,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/place/restore-named": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo: bring a place back that you forgot, within a day.
+         * @description Undo: bring a place back that you forgot, within a day.
+         */
+        post: operations["system_place_restore_named"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/place/show": {
         parameters: {
             query?: never;
@@ -21958,6 +21978,11 @@ export interface components {
              */
             away?: number | null;
             /**
+             * Held
+             * @description The kinds of devices that keep its exact middle; hz itself never does.
+             */
+            held?: string[];
+            /**
              * Id
              * @description Stays the same when the place is called something else.
              */
@@ -21968,6 +21993,11 @@ export interface components {
              */
             km: number;
             /**
+             * Known
+             * @description When you set it to where it is, if hz noted that.
+             */
+            known?: string | null;
+            /**
              * Name
              * @description What you call it.
              */
@@ -21977,6 +22007,11 @@ export interface components {
              * @description Whether you are there; none when it is not known.
              */
             near?: boolean | null;
+            /**
+             * Point
+             * @description Which point it is, by an id of its own that says nothing of where; for Undo.
+             */
+            point: string;
             /**
              * Rough
              * @description Whether it is only as exact as a town. Say it once more while you are there.
@@ -37743,6 +37778,29 @@ export interface components {
              */
             sure: boolean;
         };
+        /** system_place_restore_named_Input */
+        system_place_restore_named_Input: {
+            /**
+             * Km
+             * @description How near counted as being there, in kilometres.
+             */
+            km: number;
+            /**
+             * Name
+             * @description What it was called.
+             */
+            name: string;
+            /**
+             * Place
+             * @description The id it had in the list.
+             */
+            place: string;
+            /**
+             * Point
+             * @description Which point it was, by its id in the list.
+             */
+            point: string;
+        };
         /** system_place_switch_Input */
         system_place_switch_Input: {
             /**
@@ -38768,6 +38826,7 @@ export type SchemaSystemNotifyPushRegisterInput = components['schemas']['system_
 export type SchemaSystemPlaceChangeNamedInput = components['schemas']['system_place_change_named_Input'];
 export type SchemaSystemPlaceForgetInput = components['schemas']['system_place_forget_Input'];
 export type SchemaSystemPlaceForgetNamedInput = components['schemas']['system_place_forget_named_Input'];
+export type SchemaSystemPlaceRestoreNamedInput = components['schemas']['system_place_restore_named_Input'];
 export type SchemaSystemPlaceSwitchInput = components['schemas']['system_place_switch_Input'];
 export type SchemaSystemPlaceTellOthersInput = components['schemas']['system_place_tell_others_Input'];
 export type SchemaSystemRunnerChatProposeReleaseDraftShareInput = components['schemas']['system_runner_chat_propose_release_draft_share_Input'];
@@ -49417,6 +49476,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NamedPlacesView"];
+                };
+            };
+        };
+    };
+    system_place_restore_named: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["system_place_restore_named_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamedPlacesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

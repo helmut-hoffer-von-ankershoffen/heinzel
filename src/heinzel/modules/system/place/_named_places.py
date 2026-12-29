@@ -158,7 +158,7 @@ class NamedPlaceService(NamedPlaces):
                 where=town,
                 point=str(uuid.uuid4()),
             )
-            _put(kept, KeptPlace(place=place, asked=now), now)
+            _put(kept, KeptPlace(place=place, asked=now, known=now), now)
         return place
 
     @override
@@ -193,7 +193,7 @@ class NamedPlaceService(NamedPlaces):
                 rough=True,
                 point=str(uuid.uuid4()),
             )
-            _put(kept, KeptPlace(place=place), now)
+            _put(kept, KeptPlace(place=place, known=now), now)
         return place
 
     @override
@@ -249,7 +249,7 @@ class NamedPlaceService(NamedPlaces):
                 msg = "hz keeps where a place was for one day only, so there is no Undo any more; say the place anew"
                 raise HeinzelError(msg)
             new = was.place.model_copy(update={"name": self._new_name(kept, name, but=place), "km": _distance(km)})
-            _put(kept, KeptPlace(place=new), now)
+            _put(kept, KeptPlace(place=new, known=was.known), now)
         return new
 
     # What the devices and the background service say ------------------------------------------------------------------
@@ -364,9 +364,9 @@ class NamedPlaceService(NamedPlaces):
         its = look.teller
         return NamedPlacesView(
             on=on,
-            places=[self._viewed(kept, each.place, look, on=on) for each in kept.places],
+            places=[self._viewed(kept, each, look, on=on) for each in kept.places],
             tells=NamedTeller(
-                name=f"{'an' if its.screen in {IPHONE, IPAD} else 'a'} {_KIND[its.screen]}",
+                name=_a_kind(its),
                 this=asker is not None and asker.device == look.key,
                 heard=its.heard,
                 since=kept.leads_since if kept.leads == look.key else None,
@@ -379,7 +379,9 @@ class NamedPlaceService(NamedPlaces):
         )
 
     @staticmethod
-    def _viewed(kept: Everything, place: NamedPlace, look: "_Look", *, on: bool) -> NamedPlaceView:
+    def _viewed(kept: Everything, its: KeptPlace, look: "_Look", *, on: bool) -> NamedPlaceView:
+        place = its.place
+        holders = [_a_kind(each) for each in kept.tellers.values() if place.point in each.holds]
         stands = look.stands(place.id) if on else Standing(why=_SHUT)
         return NamedPlaceView(
             id=place.id,
@@ -387,6 +389,9 @@ class NamedPlaceService(NamedPlaces):
             km=place.km,
             where=place.where,
             rough=place.rough,
+            point=place.point,
+            known=its.known,
+            held=sorted(set(holders)),
             near=stands.inside,
             away=round(stands.km, 1) if stands.km is not None else None,
             since=stands.since,
@@ -600,6 +605,11 @@ def _to_others() -> bool:
     """Whether the answer goes to an agent that is no Heinzel of this person."""
     caller = caller_or_none()
     return from_outside() or (caller is not None and caller.agent and caller.kind != "heinzel")
+
+
+def _a_kind(each: Teller) -> str:
+    """“an iPhone”."""
+    return f"{'an' if each.screen in {IPHONE, IPAD} else 'a'} {_KIND.get(each.screen, 'device')}"
 
 
 def _candidate(key: str, each: Teller) -> Candidate:

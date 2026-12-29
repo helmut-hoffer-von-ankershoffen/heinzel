@@ -491,6 +491,23 @@ def test_the_view_names_the_tasks_and_the_device(places, phone) -> None:
     assert places.all() == []
 
 
+def test_the_view_says_since_when_and_which_device_keeps_the_middle_and_undo_brings_it_back(places, phone, clock):
+    made = home(places, phone)
+    phone.says(places=[{"id": made.id, "point": made.point, "centre": "exact"}])
+    town = places.set_town("parents", "Porto")
+    [one, other] = places.view().places
+    assert (one.known, one.held, other.held, other.rough) == (NOW, ["an iPhone"], [], True)
+    clock.wait(hours=3)
+    places.change(made.id, km=3)
+    places.forget(made.id)
+    assert [each.name for each in places.view().places] == ["parents"]
+    places.bring_back(one.id, name=one.name, km=one.km, point=one.point)
+    back = next(each for each in places.view().places if each.id == made.id)
+    assert (back.name, back.km, back.known, back.held) == ("home", 1, NOW, ["an iPhone"])
+    assert "38.7" not in places.view().model_dump_json()
+    assert town.id in {each.id for each in places.view().places}
+
+
 def test_a_guest_stays_one_after_the_cache_was_cleaned(places, phone, tmp_path) -> None:
     home(places, phone)
     friend = App(places, "friend")

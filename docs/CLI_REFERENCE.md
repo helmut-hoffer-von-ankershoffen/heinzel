@@ -6749,6 +6749,7 @@ $ hz system place [OPTIONS] COMMAND [ARGS]...
 * `forget`: Forget the place of a device, or of the...
 * `forget-named`: Forget a place you named.
 * `named`: List the places you named, whether you are...
+* `restore-named`: Undo: bring a place back that you forgot,...
 * `show`: Show where you are and where this...
 * `switch`: Change whether hz knows where a device is,...
 * `tell-others`: Change whether other programs, such as an...
@@ -6823,6 +6824,29 @@ List the places you named, whether you are there, and which device tells it.
 ```console
 $ hz system place named [OPTIONS]
 ```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place restore-named`
+
+Undo: bring a place back that you forgot, within a day.
+
+**Usage**:
+
+```console
+$ hz system place restore-named [OPTIONS] {place} {name} {km} {point}
+```
+
+**Arguments**:
+
+* `place <str>`: The id it had in the list.  [required]
+* `name <str>`: What it was called.  [required]
+* `km <float>`: How near counted as being there, in kilometres.  [required]
+* `point <str>`: Which point it was, by its id in the list.  [required]
 
 **Options**:
 

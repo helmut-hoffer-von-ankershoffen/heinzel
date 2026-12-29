@@ -16,6 +16,11 @@ class NamedPlaceView(BaseModel):
     km: float = Field(description="How near counts as being there, in kilometres.")
     where: str = Field(default="", description="The town it is in; empty when hz has no name for it.")
     rough: bool = Field(description="Whether it is only as exact as a town. Say it once more while you are there.")
+    point: str = Field(description="Which point it is, by an id of its own that says nothing of where; for Undo.")
+    known: AwareDatetime | None = Field(default=None, description="When you set it to where it is, if hz noted that.")
+    held: list[str] = Field(
+        default_factory=list[str], description="The kinds of devices that keep its exact middle; hz itself never does."
+    )
     near: bool | None = Field(default=None, description="Whether you are there; none when it is not known.")
     away: float | None = Field(default=None, description="How far you are from it, in kilometres, if that is known.")
     since: AwareDatetime | None = Field(default=None, description="Since when, where a device told that.")

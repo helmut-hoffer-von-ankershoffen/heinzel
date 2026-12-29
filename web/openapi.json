@@ -22478,6 +22478,14 @@
             "description": "How far you are from it, in kilometres, if that is known.",
             "title": "Away"
           },
+          "held": {
+            "description": "The kinds of devices that keep its exact middle; hz itself never does.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Held",
+            "type": "array"
+          },
           "id": {
             "description": "Stays the same when the place is called something else.",
             "title": "Id",
@@ -22487,6 +22495,19 @@
             "description": "How near counts as being there, in kilometres.",
             "title": "Km",
             "type": "number"
+          },
+          "known": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When you set it to where it is, if hz noted that.",
+            "title": "Known"
           },
           "name": {
             "description": "What you call it.",
@@ -22504,6 +22525,11 @@
             ],
             "description": "Whether you are there; none when it is not known.",
             "title": "Near"
+          },
+          "point": {
+            "description": "Which point it is, by an id of its own that says nothing of where; for Undo.",
+            "title": "Point",
+            "type": "string"
           },
           "rough": {
             "description": "Whether it is only as exact as a town. Say it once more while you are there.",
@@ -22548,7 +22574,8 @@
           "id",
           "name",
           "km",
-          "rough"
+          "rough",
+          "point"
         ],
         "title": "NamedPlaceView",
         "type": "object"
@@ -49672,6 +49699,45 @@
         "title": "system_place_forget_named_Input",
         "type": "object"
       },
+      "system_place_restore_named_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "km": {
+            "description": "How near counted as being there, in kilometres.",
+            "title": "Km",
+            "type": "number"
+          },
+          "name": {
+            "description": "What it was called.",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "description": "The id it had in the list.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Place",
+            "type": "string"
+          },
+          "point": {
+            "description": "Which point it was, by its id in the list.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Point",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place",
+          "name",
+          "km",
+          "point"
+        ],
+        "title": "system_place_restore_named_Input",
+        "type": "object"
+      },
       "system_place_switch_Input": {
         "additionalProperties": false,
         "properties": {
@@ -65577,6 +65643,48 @@
           }
         },
         "summary": "List the places you named, whether you are there, and which device tells it.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/restore-named": {
+      "post": {
+        "description": "Undo: bring a place back that you forgot, within a day.",
+        "operationId": "system_place_restore_named",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_restore_named_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedPlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo: bring a place back that you forgot, within a day.",
         "tags": [
           "system"
         ]

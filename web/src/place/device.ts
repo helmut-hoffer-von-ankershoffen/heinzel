@@ -14,6 +14,11 @@ type AppPlace = {
   settings?: () => Promise<unknown>;
   /** A switch or a place changed at hz: the app on the workspace's own Mac asks it anew whether it may measure. */
   changed?: () => Promise<unknown>;
+  /** What the system lets it do: "always", "open" (only while it is open), "no", "not-precise" or "not-asked"; null
+   *  where nobody said yes to this workspace. */
+  may?: () => Promise<unknown>;
+  /** After a press: the system's question whether it may tell with the app closed, or its settings; then as `may`. */
+  always?: () => Promise<unknown>;
 };
 type AppWindow = Window & { heinzelDesktop?: { clientFlavor?: string; place?: AppPlace } };
 

@@ -240,6 +240,8 @@ export const keys = {
     capability: { list: ["system", "capability", "list"] },
     /** `hz system place show`: where this device is, and where the workspace. */
     place: ["system", "place"],
+    /** `hz system place named`: the places the person named. */
+    namedPlaces: ["system", "named-places"],
     /** `hz system channel`: the channel's statement and what Dev takes today, for the channel it was asked for. */
     channel: (value: unknown) => ["system", "channel", value] as const,
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,

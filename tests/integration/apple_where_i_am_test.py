@@ -41,7 +41,7 @@ def test_the_app_and_the_real_hz_understand_each_other(tmp_path: Path) -> None:
     binary = _run(tmp_path, ["apple/App/WhereIAm.swift", *own], HEINZEL_BODIES=str(bodies))
     said = [json.loads(line) for line in bodies.read_text().splitlines()]
     assert len(said) > 50
-    assert all(set(each) - {"places"} <= set(Said.model_fields) for each in said), "hz would not hear a new word"
+    assert all(set(each) <= set(Said.model_fields) for each in said), "hz would not hear a new word"
     now = [datetime.fromisoformat("2027-01-01T00:00:00Z")]
     places = places_in(tmp_path, lambda: now[0])
     home = places.set_town("home", "Lisbon", 1)

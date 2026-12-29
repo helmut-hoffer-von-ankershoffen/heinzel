@@ -78,6 +78,8 @@ class Teller(_Kept):
     near: dict[str, Side] = Field(default_factory=dict[str, Side])
     """Whether it is at a place, by the id of that: in at the inner circle, out at the outer one."""
     cannot: list[str] = Field(default_factory=list[str])
+    holds: list[str] = Field(default_factory=list[str])
+    """The points of which it keeps the exact middle, by their ids."""
     ids: list[str] = Field(default_factory=list[str])
     """The crossings it told last, so that none counts twice."""
 
@@ -95,6 +97,8 @@ class KeptPlace(_Kept):
     place: NamedPlace
     asked: AwareDatetime | None = None
     """When the person said “here”; none for a town, whose exact middle no device may take."""
+    known: AwareDatetime | None = None
+    """When it was set to where it is; another name or distance changes nothing about it."""
     gone: AwareDatetime | None = None
     """When it was changed or forgotten."""
 

@@ -675,6 +675,7 @@ Where you are and where this workspace runs, for the weather, the time and your 
 | List the places you named, whether you are there, and which device tells it. | `hz system place named` | — | — | `GET /api/system/place/named` |  |  |
 | Call a place you named something else, or change how near counts as being there. | `hz system place change-named` | — | — | `POST /api/system/place/change-named` | yes |  |
 | Forget a place you named. | `hz system place forget-named` | — | — | `POST /api/system/place/forget-named` | yes |  |
+| Undo: bring a place back that you forgot, within a day. | `hz system place restore-named` | — | — | `POST /api/system/place/restore-named` | yes |  |
 
 Settings: [`[system.place]`](CONFIGURATION.md#systemplace).
 
