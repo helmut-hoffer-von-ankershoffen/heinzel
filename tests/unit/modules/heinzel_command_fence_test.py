@@ -116,6 +116,33 @@ def test_git_keeps_a_repository_among_the_files(space, git):
     assert (code, said) == (0, "first\n")
 
 
+SMALL, *CHOSEN = fence._APPLE
+XCODES = [each for each in CHOSEN if each.is_dir() and each.resolve() != SMALL]
+OWN = [
+    ("small", "git init -q shop && cd shop && git status --short --branch", "## No commits yet"),
+    ("small", "python3 -c 'print(6 * 7)'", "42"),
+    (
+        "small",
+        "printf '#include <stdio.h>\\nint main(){puts(\"tea\");}' > a.c && cc a.c && ./a.out",
+        "tea",
+    ),
+    ("xcode", "git init -q shop && cd shop && git status --short --branch", "## No commits yet"),
+    ("xcode", "python3 -c 'print(6 * 7)'", "42"),
+]
+
+
+@pytest.mark.parametrize(("only", "line", "says"), OWN, ids=lambda each: each.split(" ")[0])
+def test_the_programs_of_apple_start_by_their_names_where_nobody_installed_others(space, monkeypatch, only, line, says):
+    if not (SMALL.is_dir() if only == "small" else XCODES):
+        pytest.skip("these tools of Apple are not here")
+    monkeypatch.setattr(fence, "FOLDERS", ("/usr/bin", "/bin"))
+    monkeypatch.setattr(fence, "_APPLE", (SMALL,) if only == "small" else (space.root / "none", *XCODES))
+    kept = fence.environment(space.home, space.openings, space.notes)
+    named = " ".join(f"{name}={kept[name]}" for name in ("PATH", "DEVELOPER_DIR") if name in kept)
+    ended, said = space.run(f"export {named}; {line}")
+    assert (ended, said.splitlines()[-1].startswith(says)) == (0, True), said
+
+
 def test_python_starts(space):
     assert space.run("python3 -c 'import json, ssl, subprocess, sys; print(sum(range(5)))'") == (0, "10\n")
 

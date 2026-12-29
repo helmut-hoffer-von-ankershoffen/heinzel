@@ -16,6 +16,7 @@ SIGN_IN_TEXT = _sign_in.SIGN_IN_TEXT
 URL_TEXT = _sign_in.URL_TEXT
 Grant = _sign_in.Grant
 GrantStatus = _sign_in.GrantStatus
+SignInSecret = _sign_in.SignInSecret
 SignInStatus = _sign_in.SignInStatus
 SignInProgress = _sign_in.SignInProgress
 SignInOutcome = _sign_in.SignInOutcome

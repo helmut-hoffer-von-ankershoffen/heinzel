@@ -25,6 +25,7 @@ export const heinzel = {
   "page.say.toChat": "To the chat",
   "page.look.done": "Done",
   "page.saveElsewhere": "Not saved. It was changed elsewhere meanwhile; this is how it is now.",
+  "page.saveUnread": "Not saved. hz could not read what this page sent. Reload the page and try again.",
   "page.born": "Born on {day}.",
   "page.born.by": "Born on {day}, made by {by}.",
   "page.home": "Lives on {place}.",
@@ -380,6 +381,9 @@ export const heinzel = {
   "data.kind.mail": "mail",
   "data.kind.calendar": "calendar",
   "data.kind.documents": "documents",
+  "data.kind.messages": "chat messages",
+  "data.sees.messages":
+    "It then sees the channels and direct messages you are in: who wrote what, and when. The text goes to {ai}.",
   "data.wants": "{name} wants to read your {kind}.",
   "data.closed":
     "{name} asked to read your {kind}. Closed because the chat went on: nothing was done or shared. Ask again to get the question back.",
@@ -460,6 +464,7 @@ export const heinzel = {
     "The proposal outcome is unknown. It was not repeated; inspect the saved schedule before taking another action.",
   "durable.create": "Create a personal Heinzel",
   "durable.openChat": "Open chat",
+  "durable.chatWith": "Chat with {name}",
   "artifacts.title": "Personal Heinzelmännchen associations",
   "artifacts.note": "You added these links. hz has not checked your access to the files.",
   "artifacts.none": "No local file associations for this Heinzel.",

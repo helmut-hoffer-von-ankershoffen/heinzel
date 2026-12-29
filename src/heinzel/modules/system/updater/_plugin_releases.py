@@ -125,6 +125,8 @@ class PyPIPluginReleases(PluginChoice):
         self._unread: list[str] = []
         """One line for each plugin whose repository couldn't be read, at the last look."""
         self._followed: list[str] = []
+        self._bare: list[str] = []
+        self._unread_why: dict[str, str] = {}
         """The plugins pinned to a GitHub commit whose repository tags their releases, at the last look."""
         self._pinned_out: list[str] = []
         self._repositories: dict[str, tuple[str, str]] = {}
@@ -163,6 +165,7 @@ class PyPIPluginReleases(PluginChoice):
         self._older.clear()
         self._gone.clear()
         self._pinned_out, self._unread = [], []
+        self._bare, self._unread_why = [], {}
         pins = self._installation.plugin_pins()
         for pin in pins:
             try:
@@ -206,13 +209,18 @@ class PyPIPluginReleases(PluginChoice):
                 self._unread.append(
                     f"{plugin} waits: its repository can't be read. `hz system keep {plugin}` keeps it as installed."
                 )
-                has_tags = False
+                self._unread_why[plugin] = "Its repository can't be read."
+                del lost[plugin]
+                continue
             del lost[plugin]
             if has_tags:
                 followed.append(plugin)
+            else:
+                self._bare.append(plugin)
         if failure is not None and len(lost) == len(tagged) and not newer:
             raise failure
         self._unread += [f"{plugin} waits: its repository couldn't be reached just now." for plugin in lost]
+        self._unread_why |= dict.fromkeys(lost, "Its repository couldn't be reached just now.")
         return sorted([*followed, *(plugin for plugin in lost if plugin in self._followed)])
 
     def _read_tagged(self, plugin: str, base: str, current: str | None, newer: dict[str, PluginRelease]) -> bool:

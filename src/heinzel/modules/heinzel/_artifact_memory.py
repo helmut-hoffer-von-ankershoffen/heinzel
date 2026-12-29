@@ -10,7 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 import contextlib
 import os
 import secrets
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
@@ -79,6 +79,24 @@ def forget(state_dir: Path, there: Collection[str], before: datetime) -> None:
                 each.unlink()
 
 
+def keep_only(state_dir: Path, there: Callable[[], Collection[str]]) -> None:
+    """Take away the values of all other pages now, also half-written ones: a Heinzel was deleted for good.
+
+    `there` is asked after the files were listed, so the value of a page that was made meanwhile stays.
+
+    Raises:
+        OSError: If one can't be removed now.
+    """
+    folder = state_dir.joinpath(*_FOLDER)
+    if not folder.is_dir():
+        return
+    found = [each for each in folder.iterdir() if ".json" in each.name]
+    pages = there() if found else ()
+    for each in found:
+        if each.name.lstrip(".").partition(".json")[0] not in pages:
+            each.unlink(missing_ok=True)
+
+
 def failed(before: Remembered | None, digest: str, why: str, now: datetime) -> Remembered:
     """The value after a look that brought nothing: its last rows stay, with their time."""
     if before is None or before.digest != digest:
@@ -94,4 +112,4 @@ def failed(before: Remembered | None, digest: str, why: str, now: datetime) -> R
     )
 
 
-__all__ = ["Memory", "Remembered", "failed", "forget", "recall", "remember"]
+__all__ = ["Memory", "Remembered", "failed", "forget", "keep_only", "recall", "remember"]

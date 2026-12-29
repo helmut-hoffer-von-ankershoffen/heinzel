@@ -10,7 +10,7 @@ import re
 import time
 from collections.abc import Callable, Iterable
 
-from heinzel import Check, HealthLet, HeinzelError, Kernel, Login, ModuleRecord, SetupLet, Status
+from heinzel import Check, Credentials, HealthLet, HeinzelError, Kernel, Login, ModuleRecord, SetupLet, Status
 from heinzel.kernel import CAPABILITIES, MODES, CapabilityView, ProviderLet, Requirement, declared_unsupported
 from heinzel.modules.system.connector._models import (
     Access,
@@ -257,6 +257,15 @@ class ConnectorService:
             HeinzelError: If the connector has no sign-in hz can run.
         """
         return self._sign_ins.access(name, self.title(name), live=live)
+
+    def store_secret(self, name: str, secret: str, value: str, credentials: Credentials) -> Access:
+        """Keep a secret `name`'s sign-in asks for, then say how the sign-in stands.
+
+        Raises:
+            HeinzelError: If the sign-in asks for no such secret, the value is blank, or the store refuses it.
+        """
+        self._sign_ins.store(name, secret, value, credentials)
+        return self.access(name, live=False)
 
 
 def _key(capability: str) -> str:

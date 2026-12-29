@@ -104,9 +104,10 @@ export function AtWork({
     </Button>
   );
   return (
+    // Where both don't fit, as with a keyboard open in landscape, this gets shorter and scrolls, never the message box.
     <section
       aria-label={t("atWork.label", { name })}
-      className={cn("flex flex-col", !listed && "border-b border-border", open ? "min-h-0" : "shrink-0")}
+      className={cn("flex flex-col", !listed && "min-h-0 shrink-[999] overflow-y-auto border-b border-border")}
     >
       {!listed && (
         <div className="flex min-w-0 shrink-0 items-center pr-1">

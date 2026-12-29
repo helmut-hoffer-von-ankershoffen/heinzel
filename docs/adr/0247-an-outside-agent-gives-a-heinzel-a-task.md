@@ -50,7 +50,9 @@ Chosen option: **a task with a record and a run of its own**.
    over an owner-only socket to the hz that runs. Over HTTP the same tools stand beside the others. A token that only
    reads may find and look. A tool refuses an argument it does not know. Half of the places on the socket are kept for
    calls that do not wait. An agent with only a shell has `hz heinzel task-give`, `task-say` and `task-wait`, which go
-   the same way; `task-wait` ends when the task is over or wants something, and carries on over a restart of hz.
+   the same way; `task-wait` ends when the task is over or wants something, and carries on over a restart of hz. A
+   task goes to a Heinzel by its name. A program that knows the id of its chat may give that instead, for two Heinzels
+   may have the same name; no agent is told an id.
 
 **Who asks**
 
@@ -78,8 +80,10 @@ Chosen option: **a task with a record and a run of its own**.
 8. The run hears the task, what was said about it, the Heinzel's name and role, and nothing of its chat. The chat shows
    a line "From NAME", the agent's words and the answer.
 9. At most 20 tasks of one agent are open, and 40 of all agents. Tasks from outside may use half of the Heinzel's money
-   limit of a day; the rest is for the person's own jobs. An answer wakes no agent, so
-   nothing goes round in a circle.
+   limit of a day; the rest is for the person's own jobs. An answer wakes no agent by itself, but an agent may wait for
+   it and speak again. So hz takes six words of an agent in one task without a word of its person, and refuses the
+   seventh. The task itself is the first word. A word of the person is a press on a card of this task, or a message
+   they wrote themselves to its Heinzel in the app or on the phone; after it the agent has six again.
 
 **The rights**
 
@@ -99,6 +103,28 @@ Chosen option: **a task with a record and a run of its own**.
     task says which agent wanted it. The Heinzel hears only that the card waits, for its report goes out.
     One change of a task is one card: a reminder at the same times and in nearly the same words, or a new Heinzel of the
     same name, is the card that stands. If only the times are the same, hz asks the Heinzel back once.
+    A change at a connected place (ADR 0197) names the agent as well, and the task waits for it like for any other. Two
+    different changes there stand side by side. The very same one again takes the place of the older card, also when
+    another agent asks for it; then both hear what became of it.
+    A letter that a later run of the same task writes again, with another text, takes the place of the older one, too.
+    Another task that waits for the older text keeps its card. A card names an agent whose task still waits for it.
+13. A person has to read each of these cards, so at most 20 of all tasks wait for one Heinzel's person, and at most 10
+    of them from one agent. What takes the place of one that waits is not refused. A task whose last run could not leave
+    a change for this reason is `declined` once nothing of it waits any more, and `why` says so; its next run hears it,
+    too. If that run asked its agent something, the task is `asks-you` with the same `why`.
+14. The agent hears when nobody pressed a card for a week, and when the person took back what the Heinzel may change
+    there: then the task is `declined`, until a later run of it ends well. When a change failed after the press, or
+    nobody knows how it ended, the task is `failed`, and `why` says which. So it is when a card can't be read any more,
+    until a run has begun after the loss: each run writes down which cards were lost when it began.
+15. `task_stop` also takes back the changes at places that nobody has decided: their cards are gone and make room. That
+    holds for a task that is over but for such a card, too. A card another task waits for as well stays until that one
+    is stopped. A question of another kind, such as a reminder, stays with the person. "Take away" stops only what
+    waits or is being done, so the cards of a task that is over stay as well.
+    While the record of the tasks can't be read, hz can't tell what was stopped or replaced: the cards wait, and a press
+    is refused and changes nothing.
+16. An agent's name has no sign that looks like a quotation mark, for hz puts it between them; an apostrophe inside a
+    word stays. What hz wrote down while it kept such names counts for the name as it is now: who was sent away stays
+    away, finds its tasks once it is let in again, and the same `request` is still the same task.
 
 ### Consequences
 
@@ -106,14 +132,17 @@ Chosen option: **a task with a record and a run of its own**.
 - Good, because a tool that comes later keeps answers here until somebody says that it is public.
 - Bad, because a Heinzel does not know in a task what it knows in its chat; the agent has to say it.
 - Bad, because everything a cut-off run had found is lost.
+- Bad, because an agent can begin a new task instead of saying a seventh word; only the limits on open tasks and on the
+  money of a day bound that.
 - Neutral, because whoever runs programs as this person can take any name over stdio, and the yes and the "Take away"
   of that name with it; they could read hz's files too. The card and Settings say so. A token proves its name.
 
 ### Confirmation
 
 `tests/unit/modules/heinzel_outside_test.py`, `heinzel_outside_ask_test.py`, `heinzel_outside_cards_test.py`,
-`heinzel_outside_rights_test.py`, `heinzel_outside_state_test.py`, `heinzel_outside_shell_test.py` and
-`tests/unit/heads/crew_server_test.py`.
+`heinzel_outside_rights_test.py`, `heinzel_outside_state_test.py`, `heinzel_outside_shell_test.py`,
+`heinzel_outside_places_test.py`, `heinzel_outside_room_test.py`, `heinzel_outside_words_test.py`,
+`heinzel_outside_deleted_test.py`, `heinzel_outside_again_test.py` and `tests/unit/heads/crew_server_test.py`.
 
 Not built: topics, files of a result, and a task for a Heinzel on a linked computer (`crew_find` names it and says
 that it can't be reached from here).

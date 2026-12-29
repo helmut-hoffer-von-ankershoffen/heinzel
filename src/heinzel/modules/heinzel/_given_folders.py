@@ -35,6 +35,8 @@ class GivenTo:
     """Whether it may change what is in there; else it only looks."""
     why: str = ""
     """Why it can't be used now, in a sentence: then it stays closed. Empty if it can."""
+    code: bool = False
+    """Whether it is the Heinzel's own copy of a code folder, not the person's folder itself."""
 
 
 def folders_of(crud: "SessionCrud", session_id: str) -> tuple[GivenTo, ...]:

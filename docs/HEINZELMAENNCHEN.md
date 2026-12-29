@@ -188,6 +188,23 @@ hz heinzel retire <session-id> retire-1 --json
 hz heinzel restore <session-id> restore-1 --json
 ```
 
+To remove a Heinzel for good, open the menu at its name in the chat, or its page, and press **Delete … for good**. One
+question names what goes: the chat, what it remembers, its files here, its jobs, its widgets, its page and its diary.
+All other notes, files and skills stay, also those it made. There is no way back, so the question also offers to retire
+it, which you can undo. What it does at that moment is stopped first, its commands and sub-Heinzels too. What was said
+about it in other chats stays in them, and so does what it and other Heinzels or outside agents wrote to each other. A
+task from outside that is still open is stopped, and nothing more of its answers goes out. A copy of its page on
+another Mac of yours goes as soon as hz reaches that Mac. hz keeps a line that a Heinzel was deleted, without its name:
+its number, the time, and what it cost; `hz ai usage` counts that under "deleted Heinzels". Messages it already
+sent, notifications your system already showed, drafts it placed in documents and your backups stay as they are. Only
+you can do this, in the app: no Heinzel, no job and no command has it. A program that runs as your user with a shell,
+such as a coding agent, can still reach what the app reaches. Parts of hz that run meanwhile may hold some of its words
+in memory, at the longest until hz is started again.
+
+If a damaged chat can't be read, hz can't tell whose it is. It stays, and hz tells you: it may hold words of the Heinzel
+you deleted, or be another one's. You can delete each such chat with a press of its own. Later, `hz system doctor` names
+it and where it lies.
+
 ### 12. Chat with it
 
 ```bash
@@ -406,10 +423,16 @@ hz heinzel task-wait <task-id> --named "Claude Code" --program claude-code --jso
 hz heinzel task-say <task-id> "The one in front of the house" --named "Claude Code" --program claude-code --json
 ```
 
+If two of your Heinzels have the same name, `--to` also takes the id of a chat, which stands in its address
+(`?chat=hz-...`).
+
 `task-wait` ends with 0 when the task is done, with 1 when it failed, was declined or stopped, with 2 when it asks the agent
 something or needs you, and with 75 when its time is over (`--most`, in seconds).
 
 What a Heinzel would change or send for an agent waits for your own press. If you say no, the agent hears that too.
+
+An agent can say six things in one task, the task itself included. Then hz takes no more from it until you answer a card
+of that task or write to the Heinzel yourself, in the app or on your phone.
 
 ### 15. Schedule a Heinzel that thinks
 

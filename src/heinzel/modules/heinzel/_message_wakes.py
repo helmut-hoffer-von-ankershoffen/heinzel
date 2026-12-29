@@ -251,6 +251,8 @@ class MessageWakes(JobRuns):
 
     def _why_not(self, session: str, facts: "MessageFacts", *, at_most: bool = False) -> str:
         """Why it can't be woken now, for whoever wrote to it; empty when it can."""
+        if session not in self._crud.repository.reserved_session_ids():
+            return "It was deleted for good"
         if is_retired(self._crud.repository.control_read(session).events):
             return "It is retired"
         if problem := self._chat.access_problem(session):

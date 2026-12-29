@@ -91,7 +91,14 @@ def test_chat_color_suggestion_requires_owner_save_and_survives_reopen(make_kern
     reopened = client.get("/api/heinzel/session", headers=AUTH, params=params).json()
     assert reopened["appearance"] == look
     assert reopened["name"] == "Original"
-    assert client.post("/api/heinzel/profile", headers=AUTH, json={**save, "request_id": "stale"}).status_code != 200
+    stale = client.post("/api/heinzel/profile", headers=AUTH, json={**save, "request_id": "stale"})
+    assert stale.status_code == 400
+    assert stale.json() == {
+        "error": "This Heinzel's profile changed; reload before saving your appearance",
+        "code": "profile_changed",  # the web app says "changed elsewhere" by this code, and only then
+    }
+    drawn = {**save, "request_id": "drawn", "expected_revision": 2, "appearance": {**look, "mood": "happy"}}
+    assert client.post("/api/heinzel/profile", headers=AUTH, json=drawn).status_code == 422
     foreign = CurrentUser(tmp_path / "other-owner" / "identity")
     with foreign.local("cli"):
         foreign_crud = SessionCrud(PersonalSessionRepository(foreign), crud.costs)

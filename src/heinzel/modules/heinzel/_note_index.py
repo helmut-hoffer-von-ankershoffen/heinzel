@@ -180,6 +180,11 @@ class NoteIndex:
         finally:
             db.close()
 
+    @property
+    def is_there(self) -> bool:
+        """Whether there is an index; without one no words of a note are in it."""
+        return self._file.exists()
+
     def wipe(self) -> None:
         """Take out what files that are gone said, also from what the index has not written into its file yet.
 
@@ -188,12 +193,14 @@ class NoteIndex:
         """
         db = self._fresh()
         try:
-            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            busy = bool(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0])  # it says so and raises nothing
         except sqlite3.DatabaseError:
-            msg = "The index of the notes is in use; try again"
-            raise HeinzelError(msg) from None
+            busy = True
         finally:
             db.close()
+        if busy:
+            msg = "The index of the notes is in use; try again"
+            raise HeinzelError(msg)
 
     def _fresh(self) -> sqlite3.Connection:
         """The index as the files are now; a damaged one is made anew, for it holds nothing that is not in a file.
@@ -524,6 +531,14 @@ class Look:
             if row["id"] in notes:
                 found.setdefault(row["tag"], []).append(notes[row["id"]])
         return dict(sorted(found.items(), key=lambda each: (-len(each[1]), each[0])))
+
+    def tag_counts(self) -> dict[str, int]:
+        """Every tag with how many notes have it, in the order of `tags`; no note is made up for that."""
+        asked = (
+            "SELECT tags.tag, count(*) AS many FROM tags JOIN notes ON notes.id = tags.id "
+            "WHERE NOT notes.unread GROUP BY tags.tag ORDER BY many DESC, tags.tag"
+        )
+        return {row[0]: row[1] for row in self._db.execute(asked)}
 
     def workspaces(self) -> list[tuple[str, int]]:
         """The workspaces there are notes of, each with how many."""

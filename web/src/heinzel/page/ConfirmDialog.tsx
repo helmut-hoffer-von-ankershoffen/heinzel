@@ -11,7 +11,8 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 type Props = {
   title: string;
   children: ReactNode;
-  confirm: string;
+  /** Left out when there is nothing to confirm: then it only says something. */
+  confirm?: string;
   cancel: string;
   /** Where focus goes when the dialog closes: the button that opened it, unless the page points it elsewhere. */
   opener: RefObject<HTMLElement | null>;
@@ -20,7 +21,7 @@ type Props = {
   ready?: boolean;
   /** Confirming takes something away that does not come back: the button is red. */
   destructive?: boolean;
-  onConfirm: () => void;
+  onConfirm?: () => void;
   onCancel: () => void;
 };
 
@@ -100,15 +101,17 @@ export function ConfirmDialog({
           <PaneAction ref={safe} icon={X} disabled={busy} onClick={onCancel}>
             {cancel}
           </PaneAction>
-          <PaneAction
-            icon={destructive ? Trash2 : Check}
-            primary
-            destructive={destructive}
-            disabled={busy || !ready}
-            onClick={onConfirm}
-          >
-            {confirm}
-          </PaneAction>
+          {confirm && (
+            <PaneAction
+              icon={destructive ? Trash2 : Check}
+              primary
+              destructive={destructive}
+              disabled={busy || !ready}
+              onClick={onConfirm}
+            >
+              {confirm}
+            </PaneAction>
+          )}
         </PaneActions>
       </div>
     </dialog>,

@@ -86,12 +86,14 @@ def plist(path: Path) -> Plist:
 
 
 def check_info(info: Plist, keychain: str, *, widget: bool) -> None:
-    """Require enrollment, shared Keychain group and app-only background capture/audio."""
+    """Require enrollment, shared Keychain group and app-only background capture/audio and camera."""
     role = "Widget" if widget else "App"
     require(
         "UIBackgroundModes" not in info if widget else info.get("UIBackgroundModes") == APP_MODES,
         f"{role} background capture modes differ",
     )
+    # Without the sentence, taking a photo in a chat ends the app.
+    require(widget or bool(info.get("NSCameraUsageDescription")), "App does not say what it uses the camera for")
     require(info.get("HeinzelWidgetEnrollmentEnabled") is True, f"{role} must enable widget enrollment")
     require(info.get("HeinzelWidgetKeychainGroup") == keychain, f"{role} widget Keychain group differs")
     if widget:

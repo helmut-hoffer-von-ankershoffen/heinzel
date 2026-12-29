@@ -128,6 +128,38 @@ function scroll(list: HTMLElement, to: number) {
   list.dispatchEvent(new Event("scroll"));
 }
 
+it.each([
+  ["at once, and tells of it last", ["wide", "observer", "scroll"]],
+  ["at once, and tells of it first", ["wide", "scroll", "observer"]],
+  ["in two steps, and tells of it between them", ["observer", "wide", "scroll", "observer"]],
+])("knows a turned phone's taller list stands at its end: it grows %s", (_, steps) => {
+  const { list, end, view } = conversation(200, 1817, 2017);
+  const at = stayAtEnd(list, end);
+  list.scrollTop = 1757; // in landscape, a little above the end
+  list.dispatchEvent(new Event("scroll"));
+  view.height = 596;
+  list.scrollTop = 1421; // the browser's own doing: there is no more below
+  const step = {
+    wide: () => {
+      view.width = 200;
+    },
+    scroll: () => list.dispatchEvent(new Event("scroll")),
+    observer: () => resized(),
+  };
+  for (const name of steps) step[name as keyof typeof step]();
+  expect(at.follows()).toBe(true);
+  // The keyboard opens, the phone is turned back, and the keyboard goes.
+  for (const [width, height] of [
+    [200, 234],
+    [300, 60],
+    [300, 200],
+  ] as const) {
+    Object.assign(view, { width, height });
+    resized();
+  }
+  expect(list.scrollTop).toBe(1817);
+});
+
 it("follows an answer while it is written, for whoever is at the end", () => {
   const { list, end, view } = conversation(500, 500);
   const at = stayAtEnd(list, end);

@@ -89,7 +89,7 @@ def test_the_meetings_answer_comes_from_kept_reads_and_still_shows_an_act_at_onc
     monkeypatch.setenv("HZ_ORG_COUNTDOWN__INVITATIONS", "off")  # their own read runs in the background
     countdown = client.get("/api/org/meetings", headers=AUTH).json()["countdown"]
     read = Diary.reads
-    assert read == 3  # the agenda, the week and the countdown's events, read side by side
+    assert read == 1  # the agenda, the week and the countdown's events share one read
 
     assert say(client, {"id": countdown["id"], "rev": countdown["rev"], "act": "mute", "on": True}).status_code == 200
     acted = Diary.reads

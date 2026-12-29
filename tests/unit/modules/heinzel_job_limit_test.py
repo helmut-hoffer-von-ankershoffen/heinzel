@@ -217,7 +217,9 @@ def test_a_press_runs_a_held_job_all_the_same(dear):
 @pytest.mark.parametrize("ends", ["by hz", "by the system", "too long"])
 def test_a_run_whose_request_never_ended_has_used_something(dear, monkeypatch, ends):
     """A job too heavy for its time is ended each time; without a count it would never reach the limit."""
-    pace = TurnPace(requests=12, seconds=3.0, history_bytes=0, closing_seconds=1.0, request_seconds=0.5)
+    pace = TurnPace(
+        requests=12, seconds=scaled(3), history_bytes=0, closing_seconds=scaled(1), request_seconds=scaled(0.5)
+    )
     monkeypatch.setattr(_job_runs, "PACE", pace)
     dear.claude.ends = ends
     dear.job(tell="never")

@@ -79,6 +79,9 @@ def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
     require(info.get("HeinzelWidgetEnrollmentEnabled") == "NO", "widget credential enrollment is enabled")
     if bundle_id == APP:
         require(info.get("HeinzelManagedInstall") == "YES", "not the managed desktop application")
+        # The page offers a photo as soon as the plist has the sentence, and macOS allows it only with the entitlement.
+        require(info.get("NSCameraUsageDescription"), "the app does not say what it uses the camera for")
+        require(signed.get("com.apple.security.device.camera") is True, "signed camera access differs")
         expected = "YES" if cloud_sign_in else "NO"
         require(info.get("HeinzelCloudSignIn") == expected, f"iCloud sign-in is not {expected}")
         identifier = signed.get("com.apple.application-identifier")

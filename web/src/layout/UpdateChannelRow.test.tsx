@@ -1,10 +1,17 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SchemaSettingInfo } from "@/api/client";
 import { Providers, queryClient } from "@/app/providers";
-import { channelsToday, offeredChannels, saveFailed, staysLine } from "@/features/runtime/updates/channel";
+import {
+  channelsToday,
+  offeredChannels,
+  saveFailed,
+  staysLine,
+  useChannelReport,
+} from "@/features/runtime/updates/channel";
 import { PaneChannel } from "@/features/runtime/updates/PaneChannel";
 import { expectAccessible, mockApi } from "@/test/render";
 import { Row } from "./SettingControls";
@@ -76,6 +83,28 @@ function show(
       .map((call) => Object.fromEntries(new URL(call.url).searchParams));
   return { ...view, saves };
 }
+
+function Today() {
+  return <p>{channelsToday(useChannelReport("dev").data).join(" ")}</p>;
+}
+
+it("asks again at the next look when Beta couldn't be asked, not after five minutes", async () => {
+  let beta: string | null = null;
+  mockApi({ "/api/system/channel": () => ({ ...report("dev", "0.9.95", false), beta }) });
+  const client = new QueryClient();
+  const look = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <Today />
+      </QueryClientProvider>,
+    );
+  const first = look();
+  expect(await screen.findByText("Beta today: couldn't check right now. Dev today: 0.9.95.")).toBeInTheDocument();
+  first.unmount();
+  beta = "0.9.94";
+  look();
+  expect(await screen.findByText("Beta today: 0.9.94. Dev today: 0.9.95.")).toBeInTheDocument();
+});
 
 describe("channel words", () => {
   it("offers Stable, Beta and Dev, Main only to someone already on it, and only what the schema allows", () => {

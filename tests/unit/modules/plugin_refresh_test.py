@@ -16,6 +16,7 @@ from heinzel.modules.system.plugin import _refresh
 from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService
 from heinzel.testing import scaled
+from heinzel.testing.heads import operate
 from tests.unit.modules.plugin_service_test import isolated_python, tool_env
 
 __all__ = ["isolated_python", "tool_env"]
@@ -267,3 +268,15 @@ def test_refresh_of_an_unknown_plugin_is_refused(service, tool_env):
     installed_from(tool_env, {"specifier": ">=1"})
     with pytest.raises(HeinzelError, match="not installed"):
         made.refresh("heinzel-nothing")
+
+
+def test_the_web_look_at_a_commit_of_a_monorepo_plugin_is_an_answer(service, tool_env, make_kernel):
+    made, calls = service
+    commit_id = "a" * 40
+    source = f"https://github.com/org/plugins?subdirectory=plugins%2F{NAME}&rev={commit_id}"
+    installed_from(tool_env, {"git": source}, revision=commit_id)
+    kernel = make_kernel(builtins=True)
+    kernel.resolve(PluginService)._installation = made._installation
+    answer = operate("web", kernel, "system.plugin.refresh", distribution=NAME, preview=True)
+    assert (answer.status, answer.payload["state"]) == (200, "blocked")
+    assert not calls

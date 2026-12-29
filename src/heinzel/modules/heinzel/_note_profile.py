@@ -23,6 +23,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
     from heinzel import Kernel
     from heinzel.modules.heinzel._note_book import Open
     from heinzel.modules.heinzel._note_head import Head
+    from heinzel.modules.heinzel._note_index import Look
 
 HERE_FOR: Final = "What I am here for"
 TO_DO: Final = "To do"
@@ -79,6 +81,25 @@ class Profile:
     """Whether a stranger\'s words or private data may be in it."""
 
 
+type _Stamp = tuple[int, int, int, int]
+_PAGES_READ: dict[Path, dict[str, "tuple[_Stamp, Open]"]] = {}
+"""For each folder of notes, the pages as they were last read. A file that was not touched says the same."""
+
+
+def forget_pages() -> None:
+    """Hold no page any more, after one was deleted for good; the others are read anew at the next question."""
+    _PAGES_READ.clear()
+
+
+def _stamp(file: Path) -> _Stamp | None:
+    """What is different when a file was written; None when it can't be said, and then it is read."""
+    try:
+        said = file.stat(follow_symlinks=False)
+    except OSError:
+        return None
+    return said.st_mtime_ns, said.st_ctime_ns, said.st_size, said.st_ino
+
+
 class Profiles:
     """The pages of the Heinzels of whoever is signed in."""
 
@@ -93,11 +114,31 @@ class Profiles:
         page = self.book.page_of(session)
         return self._seen(page) if page is not None else None
 
-    def all(self) -> list[Profile]:
-        """Every Heinzel with a page, those of other workspaces last; what those say of themselves is their word."""
-        with self.book.looking() as look:
-            pages = look.pages()
-        return [self._seen(self.book.opened(page)) for page in pages]
+    def all(self, look: "Look | None" = None, *, kept: bool = False) -> list[Profile]:
+        """Every Heinzel with a page, those of other workspaces last; what those say of themselves is their word.
+
+        `kept`: a page whose file was not touched since it was last read is not read again.
+        """
+        if look is None:
+            with self.book.looking() as looking:
+                return self.all(looking, kept=kept)
+        pages = look.pages()
+        if not kept:
+            return [self._seen(self.book.opened(page)) for page in pages]
+        root = self.book.folder.root
+        before, now = _PAGES_READ.get(root, {}), dict[str, "tuple[_Stamp, Open]"]()
+        found = list[Profile]()
+        for page in pages:
+            stamp, held = _stamp(root / page.path), before.get(page.path)
+            if stamp is not None and held is not None and held[0] == stamp:
+                opened = replace(held[1], note=page)  # what the index says of it now, such as whether it is trusted
+            else:
+                opened = self.book.opened(page)
+            if stamp is not None:  # taken before it was read: what is written meanwhile is read the next time
+                now[page.path] = stamp, opened
+            found.append(self._seen(opened))
+        _PAGES_READ[root] = now  # only what is there, so nothing that was erased stays
+        return found
 
     def section(self, session: str, heading: str) -> str:
         """The text below a heading, without it; empty when nothing is there."""
@@ -164,7 +205,7 @@ class Profiles:
     def own(self, session: str, *, tags: Iterable[str] | None = None, by: NoteBy) -> Profile:
         """Give a Heinzel the tags it goes by; they are its own."""
         with self.book.looking() as look:
-            wanted = Tags(self.book).meant(tags, look.tags())[0] if tags is not None else None
+            wanted = Tags(self.book).meant(tags, look.tag_counts())[0] if tags is not None else None
 
         def new(head: "Head", text: str) -> "tuple[Head, str]":
             return head if wanted is None else replace(head, tags=wanted), prepared(text)
@@ -326,4 +367,4 @@ def prepared(text: str) -> str:
     return text
 
 
-__all__ = ["BY_HZ", "FACTS", "HEADINGS", "Profile", "Profiles", "in_parts"]
+__all__ = ["BY_HZ", "FACTS", "HEADINGS", "Profile", "Profiles", "forget_pages", "in_parts"]

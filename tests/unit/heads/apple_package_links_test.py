@@ -238,6 +238,7 @@ def _write_signing_fixture(contents: Path, *, widget: bool, problem: str | None)
         signed["com.apple.security.app-sandbox"] = True
     else:
         signed["com.apple.security.device.audio-input"] = True
+        signed["com.apple.security.device.camera"] = True
         signed["keychain-access-groups"] = [app_id, f"{prefix}.team.heinzel.push"]
         # The fixture package is an Apple Development build (the script's default): development pushes only.
         signed["com.apple.developer.aps-environment"] = "development"

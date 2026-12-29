@@ -13,7 +13,7 @@ type Bridge = {
   clientFlavor?: "native" | "electron";
   /** The Swift app opens its file panel for the page. */
   addFiles?: true;
-  /** The Swift app may use the camera: only one that declares it to the system says so, and none does yet. */
+  /** The Swift app may use the camera: only one that declares it to the system says so. */
   camera?: true;
   /** The Swift app takes a screenshot, or on a phone lets one choose from those there are. */
   screenshot?: (way: ShotWay) => Promise<NativeShot | null>;
@@ -26,7 +26,7 @@ const bridge = () => (window as Window & { heinzelDesktop?: Bridge }).heinzelDes
 export const takesWithSystemCamera = () => isIOS() || /Android/.test(navigator.userAgent);
 
 /**
- * A Swift app that may not use the camera. On the iPhone and iPad taking a photo would end it, and the system's own menu
+ * An older Swift app, which may not use the camera. On the iPhone and iPad taking a photo would end it, and the system's own menu
  * for photos offers that too, so there a file field may name no kind of picture: then it opens Files at once.
  */
 export const noCamera = (): boolean => bridge()?.clientFlavor === "native" && !bridge()?.camera;

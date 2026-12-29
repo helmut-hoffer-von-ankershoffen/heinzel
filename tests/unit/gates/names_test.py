@@ -76,10 +76,12 @@ from heinzel.modules.system.doctor import _activity
 from heinzel.modules.system.lifecycle import _launcher_transition, _store
 from heinzel.modules.system.lifecycle import _service as _web
 from heinzel.modules.system.notify import _action_port, _push
+from heinzel.modules.system.notify import _removal as _notice_removal
 from heinzel.modules.system.notify._device_action import DeviceActionCheck
 from heinzel.modules.system.plugin import _service as _plugins
 from heinzel.modules.system.runner import chat
 from heinzel.modules.system.runner.chat import _policy as _chat_rules
+from heinzel.modules.system.runner.chat import _task_cards
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.system.skill import _service as _skills
 from heinzel.modules.system.ui._click import SaveOnClickChoices
@@ -132,6 +134,7 @@ from tests.unit.gates import (
     job_places_test,
     job_test,
     live_page_test,
+    look_test,
     make_test,
     own_test,
     promote_test,
@@ -146,6 +149,7 @@ pytestmark = pytest.mark.unit
 TABLES = (
     alert_test,
     live_page_test,
+    look_test,
     release_test,
     promote_test,
     install_test,
@@ -293,6 +297,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         _themes.require_static_avatar,
         _bookmarks.BookmarkService._require_room,
         _claude_code._allowed_executable_stat,
+        _notice_removal._may_name,
         _setup.Runner._require_tools,
         _tool_install.verify_fresh_python_policy,
         _tool_python._allows,
@@ -496,6 +501,15 @@ WHOLE = (
     Shown(
         _outside_runs.OutsideTasks._require_still,
         "unit/modules/heinzel_outside_test.py::test_a_task_goes_on_only_while_it_is_wanted_and_nothing_is_taken_back",
+    ),
+    Shown(
+        _task_cards.require_known_task,
+        "unit/modules/heinzel_outside_again_test.py::"
+        "test_nothing_is_pressed_while_nobody_can_say_whether_its_task_was_stopped",
+    ),
+    Shown(
+        _task_cards.require_room,
+        "unit/modules/heinzel_outside_places_test.py::test_only_so_many_cards_of_tasks_wait_at_once",
     ),
     Shown(
         _claude_verifier.ClaudeVerifier.verify,

@@ -25,6 +25,10 @@ SMALL: Final = 480
 """The longer side of the small picture a person sees, in pixels."""
 LARGE: Final = 1_600
 """The same once they press it."""
+_HISTORY: Final = (
+    "Whether it is under git and a Heinzel can copy it here: then it reads all that was ever committed to the branch, "
+    "also hidden and deleted files."
+)
 LOOKS: Final = 1_000
 """The longer side of a picture an AI gets, in pixels.
 
@@ -155,6 +159,7 @@ class FolderGiven(BaseModel):
     name: str = Field(description="What it is called.")
     change: bool = Field(description="Whether the Heinzel may change what is in it; else it only looks.")
     why: str = Field(default="", description="Why it can't be used now, such as that it was moved; empty if it can.")
+    history: bool = Field(default=False, description=_HISTORY)
 
 
 class FoldersGiven(BaseModel):
@@ -209,6 +214,7 @@ class Folders(BaseModel):
     files: int = Field(description="How many files in it can be read, also in the folders below; at most 5,000.")
     folders: list[Folder] = Field(description="The folders in it.")
     closed: str = Field(default="", description="Why it can't be opened, in a sentence; empty if it can.")
+    history: bool = Field(default=False, description=_HISTORY)
 
 
 __all__ = [

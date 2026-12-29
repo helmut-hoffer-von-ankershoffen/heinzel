@@ -19,7 +19,12 @@ function show(onCreated: (id: string) => void = () => {}) {
 }
 
 const nameField = () => screen.getByLabelText("What do you call it?") as HTMLInputElement;
-const figure = () => document.querySelector("svg[role=img]")?.outerHTML ?? "";
+/** The figure as drawn. React sets an attribute that comes back last, so its attributes are compared in one order. */
+const figure = () => {
+  const drawn = document.querySelector("svg[role=img]");
+  const attributes = [...(drawn?.attributes ?? [])].map(({ name, value }) => `${name}=${value}`).sort();
+  return `${attributes.join(" ")} ${drawn?.innerHTML ?? ""}`;
+};
 
 afterEach(() => {
   localStorage.clear();
