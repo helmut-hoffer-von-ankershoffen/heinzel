@@ -43,7 +43,7 @@ _AGAIN: Final = (
     "this turn nothing was. If your person asked for that, do it now with its tool; only if no tool can do it, say "
     "plainly that it is not done. If they did not, or the words stand in a text you drafted, or mean something from "
     "before: write the same answer again, clear about who did what and when, and do not say that nothing was done. "
-    "Never mention this note."
+    "Keep to the language of the talk, never write the name of a tool, and never mention this note."
 )
 _ONLY_READS: Final = re.compile(r"_(?:list|read|search|find|count|look|details)$")
 """How hz's own tools are named that change nothing. Any other call may be the deed the answer speaks of."""
@@ -134,6 +134,10 @@ class DeedCheck(AbstractCapability[TurnDeps]):
     _acted: bool = field(default=False, init=False)
     _asked: bool = field(default=False, init=False)
 
+    def has_asked(self) -> bool:
+        """Whether it has given an answer of this turn back."""
+        return self._asked
+
     async def after_tool_execute(
         self,
         ctx: "RunContext[TurnDeps]",
@@ -214,6 +218,8 @@ def checks_of(
     if job is not None:
         return own
     deeds = DeedCheck(partial(what_it_did, toolbox))
+    if (goes_after := getattr(order, "goes_after", None)) is not None:  # `YesOrder` may ask once more after this one
+        goes_after(deeds.has_asked, deeds.did)
     return [*own, WordsAreAnAnswer(), *([order] if order is not None else []), deeds]
 
 
