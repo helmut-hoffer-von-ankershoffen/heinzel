@@ -332,9 +332,9 @@ def test_a_model_that_only_waits_on_a_card_never_counts_with_an_effort(nele):  #
     said(nele, "Use high effort for this job.", effort="high")
     [ask] = nele("jobs").asks
     on = ask.other.job.runs_on
-    assert (chosen(nele), on.model, on.effort) == (None, "opus", "high")
+    assert (chosen(nele), runs(nele), on.model, on.effort) == ((None, "high"), ("haiku", "high"), "opus", None)
     said(nele, "Do this one with Opus, high effort.", **OPUS_HIGH)
-    assert chosen(nele) == ("opus", "high")
+    assert (chosen(nele), nele("jobs").asks) == (("opus", "high"), [])
 
 
 def test_the_dearest_on_a_card_never_counts_with_an_effort_that_costs_less(nele):  # noqa: F811
@@ -343,7 +343,7 @@ def test_the_dearest_on_a_card_never_counts_with_an_effort_that_costs_less(nele)
     said(nele, "Use medium effort for this job.", effort="medium")
     [ask] = nele("jobs").asks
     on = ask.other.job.runs_on
-    assert (chosen(nele), on.model, on.effort) == (("opus", "max"), "fable", "medium")
+    assert (chosen(nele), on.model, on.effort) == (("opus", "medium"), "fable", "medium")
 
 
 def test_a_model_chosen_for_another_ai_is_not_kept(nele):  # noqa: F811

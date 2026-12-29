@@ -16,7 +16,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._history_fts",
     "heinzel.modules.heinzel._history_search",
     "heinzel.modules.heinzel._input_receipts",
-    "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._level_operations",
     "heinzel.modules.heinzel._model_grants",
     "heinzel.modules.heinzel._model_policy_operations",
@@ -27,7 +26,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._self_chat_questions",
     "heinzel.modules.heinzel._session_list",
-    "heinzel.modules.heinzel._session_repository",
+    "heinzel.modules.heinzel._session_service",
     "heinzel.modules.heinzel._source_suggestions",
     "heinzel.modules.heinzel._turn_operations",
     "heinzel.modules.heinzel._turn_stop",
@@ -82,7 +81,6 @@ from heinzel.modules.heinzel._draft_workflow_share import DraftWorkflowShare, sh
 from heinzel.modules.heinzel._history_fts import IndexedHistoryPage, indexed_search
 from heinzel.modules.heinzel._history_search import HistorySearchPage, HistorySearchRequest, search_history
 from heinzel.modules.heinzel._input_receipts import InputSnapshotPage, snapshot_history
-from heinzel.modules.heinzel._key_limit import limits_now
 from heinzel.modules.heinzel._level_operations import register_level_operations
 from heinzel.modules.heinzel._model_grants import ModelGrants
 from heinzel.modules.heinzel._model_policy_operations import ModelPolicyService, register_model_policy_operations
@@ -117,7 +115,7 @@ from heinzel.modules.heinzel._session_models import (
     SkillSharingPage,
     SkillSharingProposal,
 )
-from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
+from heinzel.modules.heinzel._session_service import HostedSessions
 from heinzel.modules.heinzel._source_suggestions import SourceSuggestion, latest_source_suggestion
 from heinzel.modules.heinzel._turn_operations import register_turn_operations
 from heinzel.modules.heinzel._turn_stop import process_ends
@@ -132,8 +130,8 @@ Appearance = Annotated[
 ]
 
 
-def _crud(current: CurrentUser) -> SessionCrud:
-    return SessionCrud(PersonalSessionRepository(current), limits_now)
+def _crud(current: CurrentUser, kernel: Kernel) -> SessionCrud:
+    return HostedSessions(current, kernel)
 
 
 class _SessionApprovalIssuer(ApprovalIssuer):
