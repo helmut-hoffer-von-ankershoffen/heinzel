@@ -9,6 +9,7 @@ import { AlertScreen } from "@/alerts/AlertScreen";
 import { useConfig } from "@/api/queries";
 import { AudioVisualizer } from "@/audio/AudioVisualizer";
 import { InsideHost } from "@/chat/inside/InsideHost";
+import { isQuiet } from "@/chat/inside/parts";
 import { CHAT_LEAST, type ChatPlace, ChatPlaceContext, INSIDE, setInside, useInsideShown } from "@/chat/inside/place";
 import { useSlot } from "@/chat/inside/slots";
 import { AvatarThemeProvider } from "@/components/AvatarTheme";
@@ -560,8 +561,11 @@ function Layout() {
   // A link to one conversation (?chat=) on a narrow screen opens its Chat tab instead of leaving the person on the page.
   // Declared after the navigation effect above, which drops any scroll request when the address changes.
   const chatParam = params.get("chat");
+  // A chat that only got its address, for it was made a moment ago, brings nobody back who has left it since.
+  const quietly = useRef(false);
+  quietly.current = isQuiet(location.state) && (location.state as { front?: string }).front !== "chat";
   useEffect(() => {
-    if (!chatParam || window.innerWidth >= 1024) return;
+    if (!chatParam || window.innerWidth >= 1024 || quietly.current) return;
     setActivePanel("chat");
     // The workspace sits below the page there: bring the conversation into view, as choosing its tab does.
     requestScroll("chat");

@@ -3,13 +3,13 @@
 // else the one whose page is open, else the last one you talked to in this browser, else your first that is not
 // retired; with none yet, the first message makes one. Its conversation lives in hz, so it survives a reload. There is no general chat any more: earlier
 // general-chat sessions stay on disk untouched and unused (no migration, owner 2026-11-14).
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
 import { standing } from "@/api/standing";
 import { defaultHeinzel, rememberedHeinzel } from "@/chat/defaultHeinzel";
 import { FirstHeinzel } from "@/chat/FirstHeinzel";
-import { largeIn } from "@/chat/inside/parts";
+import { largeIn, QUIETLY } from "@/chat/inside/parts";
 import { BareHead } from "@/chat/inside/WayBack";
 import { settleFirstHeinzel } from "@/chat/startRequest";
 import { OneChat } from "@/chat/there/OneChat";
@@ -21,6 +21,9 @@ import { splash } from "@/splash/store";
 export function ChatPanel({ onCollapse, beside = false }: { onCollapse: () => void; beside?: boolean }) {
   const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
+  /** The address as it is now: the first start is confirmed late, and what was opened since then stays open. */
+  const address = useRef(params);
+  address.current = params;
   const linked = params.get("chat");
   // Where a Heinzel's large view is on the page, the chat is that Heinzel's: words meant for it never go to another one.
   const itsPage = largeIn(pathname);
@@ -71,14 +74,15 @@ export function ChatPanel({ onCollapse, beside = false }: { onCollapse: () => vo
       boxBeside={beside && pathname === "/heinzel"}
       onCreated={(sessionId) =>
         setParams(
-          (current) => {
-            const next = new URLSearchParams(current);
+          () => {
+            const next = new URLSearchParams(address.current);
             clearChatLink(next);
             next.set("chat", sessionId);
             return next;
           },
           // At once: the list may show the chat first, and a press there would go on from an address without it.
-          { flushSync: true },
+          // Quietly: who has gone back to the page since is not taken to the chat again.
+          { flushSync: true, state: QUIETLY },
         )
       }
     />
