@@ -24,7 +24,7 @@ from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.services.ai._sign_in import keep_key
 from heinzel.spec._web_search import SearchFault, WebSearchSource
-from tests.unit.cross_version_imports_test import Published, source_tree, swap_problems  # noqa: F401 - a fixture
+from tests.unit.cross_version_imports_test import Published, swap_problems_of_few
 from tests.unit.modules.heinzel_job_runs_test import House
 from tests.unit.modules.heinzel_search_test import SITE, Web
 
@@ -250,7 +250,7 @@ def test_the_app_knows_the_reasons_the_key_can_mend():
     assert listed.count('"') == 2 * len(mended)
 
 
-def test_an_hz_updated_beneath_itself_still_has_its_search_settings(source_tree):  # noqa: F811 - the fixture
+def test_an_hz_updated_beneath_itself_still_has_its_search_settings():
     """0.9.99rc92 holds these files from its start or its first search, and loads the others from the new version."""
     here = "heinzel.modules.heinzel."
     old = Published(
@@ -273,7 +273,7 @@ def test_an_hz_updated_beneath_itself_still_has_its_search_settings(source_tree)
             (f"{here}_search_operations", f"{here}_search_render", ["render_searches", "render_standing"]),
         ],
     )
-    assert swap_problems(old, source_tree) == {}
+    assert swap_problems_of_few(old) == {}
 
 
 def test_without_a_key_the_ai_does_it_and_the_service_hears_nothing(house):

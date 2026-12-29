@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.runner.chat._task_cards",
     "heinzel.modules.system.runner.chat._unsure",
     "heinzel.modules.system.runner.chat._waiting",
+    "heinzel.modules.system.runner.chat._whole_lines",
 ]
 
 import contextlib
@@ -64,6 +65,7 @@ from heinzel.modules.system.runner.chat._shown import let_go, note_shown
 from heinzel.modules.system.runner.chat._task_cards import require_room
 from heinzel.modules.system.runner.chat._unsure import cut_off, waits
 from heinzel.modules.system.runner.chat._waiting import anew, card_of, origin, put_in_order, texts_of
+from heinzel.modules.system.runner.chat._whole_lines import whole_lines
 from heinzel.spec._run_changes import Card, WaitingText
 
 PRIVATE_DIR = 0o700
@@ -564,8 +566,7 @@ class ChatStore(McpChatSessions):
         if not path.is_file():
             return []
         actions: list[ChatAction] = []
-        # A text may hold other line breaks as they are, and a line that was cut off may end inside a letter.
-        for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
+        for line in whole_lines(path):
             with contextlib.suppress(ValidationError):
                 actions.append(ChatAction.model_validate_json(line))
         return actions
