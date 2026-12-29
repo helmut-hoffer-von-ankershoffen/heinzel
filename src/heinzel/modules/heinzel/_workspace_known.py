@@ -8,9 +8,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._between",
-    "heinzel.modules.heinzel._crew_tools",
-    "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._this_workspace",
+    "heinzel.modules.heinzel._turn_talk",
 ]
 
 import json

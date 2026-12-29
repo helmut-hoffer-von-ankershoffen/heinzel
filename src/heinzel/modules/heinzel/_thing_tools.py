@@ -34,6 +34,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._transcript_tools",
     "heinzel.modules.heinzel._who_it_is",
     "heinzel.modules.heinzel._work_tool",
+    "heinzel.modules.heinzel._workspace_known",
 ]
 
 import contextlib

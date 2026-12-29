@@ -1,6 +1,7 @@
 """The web head: another workspace of the person comes in by its signature alone, through six doors (ADR 0219)."""
 
 import contextlib
+import json
 import socket
 import threading
 import time
@@ -10,7 +11,9 @@ from contextlib import contextmanager
 import httpx
 import pytest
 import uvicorn
+from packaging.version import Version
 
+from heinzel import __version__
 from heinzel.modules.heinzel import _between_call
 from heinzel.modules.heinzel._between_call import Direct, NotThereError
 from heinzel.modules.heinzel._this_workspace import name_workspace
@@ -108,6 +111,25 @@ def test_two_real_servers_connect_share_a_note_and_part(make_kernel, settings, t
         birch.press("workspace-cut", connection=connection)
         until(lambda: larch.get("workspaces")["connections"][0]["state"] == "ended")
         assert birch.get("workspaces")["connections"] == []
+
+
+def test_two_real_servers_know_each_others_version_and_when_one_was_last_heard(
+    make_kernel, settings, tmp_path, monkeypatch
+):
+    def birch_at_larch() -> dict:
+        return larch.get("workspaces")["connections"][0]
+
+    with serving(make_kernel, settings, tmp_path, "larch", monkeypatch) as larch:
+        with serving(make_kernel, settings, tmp_path, "birch", monkeypatch) as birch:
+            connect(larch, birch)
+            facts = until(lambda: (birch_at_larch()["facts"] or {}).get("tells") and birch_at_larch()["facts"])
+            assert (facts["runs"], facts["compared"]) == (str(Version(__version__).public), "same")
+            assert larch.get("workspaces")["facts"]["runs"] == facts["runs"]
+            told = json.dumps(facts)
+            assert "127.0.0.1" not in told
+            assert str(tmp_path) not in told
+        kept = birch_at_larch()
+        assert (kept["facts"]["runs"], bool(kept["heard"])) == (facts["runs"], True)
 
 
 def test_without_a_connection_there_is_no_door_and_no_other_one_ever(make_kernel, settings):

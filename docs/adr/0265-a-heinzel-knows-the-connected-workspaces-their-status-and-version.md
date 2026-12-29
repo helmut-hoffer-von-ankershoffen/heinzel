@@ -13,7 +13,7 @@ related: 0180, 0219, 0229, 0243
 A person with hz on several Macs asks one Heinzel: which Mac runs which version, is the Studio up, why does the Laptop
 not answer? A Heinzel knew the names of the Heinzels elsewhere
 ([0219](0219-two-workspaces-of-one-person-are-connected-directly.md)) and how its own Mac is
-([0229](0229-heinzels-sense-their-surroundings.md)), but nothing of the other workspaces themselves.
+([0229](0229-a-heinzel-senses-its-surroundings.md)), but nothing of the other workspaces themselves.
 
 ## Decision Drivers
 

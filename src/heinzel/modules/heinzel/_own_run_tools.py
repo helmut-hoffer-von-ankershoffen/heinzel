@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._crew_tools",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_tools",
+    "heinzel.modules.heinzel._workspace_known",
 ]
 
 import json

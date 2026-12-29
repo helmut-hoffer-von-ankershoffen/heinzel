@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
     "heinzel.modules.heinzel._between_chats",
     "heinzel.modules.heinzel._between_doors",
+    "heinzel.modules.heinzel._between_neighbour",
     "heinzel.modules.heinzel._between_rounds",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_times",
@@ -19,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_view",
     "heinzel.modules.heinzel._this_workspace",
     "heinzel.modules.heinzel._turn_talk",
+    "heinzel.modules.heinzel._workspace_known",
 ]
 
 import contextlib

@@ -29,6 +29,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._senses",
     "heinzel.modules.heinzel._task_times",
     "heinzel.modules.heinzel._undo_button",
+    "heinzel.modules.heinzel._workspace_known",
 ]
 
 import contextlib

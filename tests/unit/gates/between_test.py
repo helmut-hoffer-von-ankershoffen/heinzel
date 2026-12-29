@@ -38,6 +38,7 @@ def workspace(world, **parts):
         _unread="",
         _visits=SimpleNamespace(problems={}),
         rounds=SimpleNamespace(nudge=lambda: None),
+        known=SimpleNamespace(of=lambda _: None),
     )
     one.__dict__.update(parts)
     return one

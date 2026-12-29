@@ -7,6 +7,10 @@ to what a name needs before a Heinzel hears them.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._turn_talk",
+]
+
 import re
 from collections.abc import Iterable, Sequence
 from contextlib import suppress

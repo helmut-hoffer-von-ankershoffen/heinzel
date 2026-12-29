@@ -3,6 +3,10 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._schedule_plan",
+]
+
 import json
 import os
 from datetime import datetime
