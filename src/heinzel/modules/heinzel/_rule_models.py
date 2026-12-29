@@ -37,6 +37,7 @@ _GROUPS: Final[tuple[Literal["all", "any", "not"], ...]] = ("all", "any", "not")
 _WAYS: Final = ("more", "less", "is", "is_not")
 _BESIDE: Final = frozenset({"of", "at", "back", "unit", "within", "every", *_WAYS})
 _CLOCK: Final = re.compile(r"(?:[01]?\d|2[0-3]):[0-5]\d")
+_NUMBER: Final = re.compile(r"[+-]?\d{1,300}(?:\.\d{1,300})?", re.ASCII)
 
 type Way = Literal["more", "less", "is", "is_not"]
 type Literals = bool | float | str | tuple[str, ...]
@@ -342,6 +343,8 @@ def holds(each: Comparison, value: Literals, before: bool | None) -> bool | None
         wanted = each.value if isinstance(each.value, tuple) else (each.value,)
         so = any(_same(value, one) for one in wanted)
         return so if each.way == "is" else not so
+    if isinstance(value, str):  # a number stands as text in many files and answers
+        value = value if (number := plain_number(value)) is None else number
     if isinstance(value, bool | str | tuple):
         return None
     limit = minutes_of_day(each.value) if isinstance(each.value, str) else each.value
@@ -357,10 +360,18 @@ def holds(each: Comparison, value: Literals, before: bool | None) -> bool | None
 
 def _same(value: Literals, wanted: Literals) -> bool:
     if isinstance(value, bool) or isinstance(wanted, bool):
-        return value is wanted
+        return str(value).strip().casefold() == str(wanted).strip().casefold()  # a text may say true, too
     if isinstance(value, str) and isinstance(wanted, str):
         return value.strip().casefold() == wanted.strip().casefold()
+    if isinstance(value, str) or isinstance(wanted, str):
+        one, other = (plain_number(each) if isinstance(each, str) else each for each in (value, wanted))
+        return one is not None and one == other
     return value == wanted
+
+
+def plain_number(text: str) -> float | None:
+    """The number a text plainly is, like 12.5; None for any other text."""
+    return float(text) if _NUMBER.fullmatch(text.strip()) else None
 
 
 def counts(each: Comparison, *, so: bool | None, since: datetime | None, now: datetime) -> bool | None:
@@ -429,6 +440,7 @@ __all__ = [
     "counts",
     "holds",
     "minutes_of_day",
+    "plain_number",
     "read",
     "rule_in",
     "truth",

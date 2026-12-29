@@ -13,6 +13,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._rule_memory",
+    "heinzel.modules.heinzel._rule_sources",
     "heinzel.modules.heinzel._rule_words",
     "heinzel.modules.heinzel._rules",
     "heinzel.modules.heinzel._self_chat_questions",
@@ -40,6 +41,7 @@ from heinzel.modules.heinzel._own_records import own_facts
 from heinzel.modules.heinzel._own_runs import OwnRuns
 from heinzel.modules.heinzel._own_times import Due
 from heinzel.modules.heinzel._rule_memory import Change
+from heinzel.modules.heinzel._rule_sources import source_of
 from heinzel.modules.heinzel._rule_words import of_others
 from heinzel.modules.heinzel._rules import Known, Ruled, Rules, ruled
 from heinzel.modules.heinzel._self_chat_questions import short_lived_process
@@ -201,6 +203,8 @@ class RuleRuns(OwnRuns):
         tools.keeps_files = job.when.rule is not None and job.job_id.startswith("own-")
         if by is not None and any(why.outside for change in by[1] for why in change.because):
             tools.repeats_a_stranger()  # somebody else may have written the value that stands in its first words
+        if by is not None and any(source_of(each)[1].private for each in by[0].rule.comparisons):
+            tools.told_in_private = True  # and that value may be the person's own
         return tools
 
     @override

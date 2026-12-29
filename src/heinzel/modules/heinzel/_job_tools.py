@@ -92,7 +92,7 @@ from heinzel.modules.heinzel._one_day import ONE_DAY
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import MAX_ROLE, HeinzelRole, NewState
 from heinzel.modules.heinzel._own_tools import OwnTools
-from heinzel.modules.heinzel._rule_wake import SAME_RULE, as_listed, rule_in, with_rule_tried
+from heinzel.modules.heinzel._rule_wake import SAME_RULE, as_listed, rule_in
 from heinzel.modules.heinzel._said_changes import (
     SAID,
     job_line,
@@ -285,6 +285,7 @@ class JobTools:
             words=message,
         )
         """Its own schedule (ADR 0206)."""
+        self._own.rights = rights
         self._artifacts = ArtifactTools(
             crud,
             session,
@@ -496,7 +497,7 @@ class JobTools:
             raise HeinzelError(msg) from None
 
     def _do(self, name: str, arguments: "dict[str, JsonValue]") -> str:
-        return with_rule_tried(self._as_job, name, arguments, self._kernel, self._journal.crud, self._session)
+        return self._own.with_rule_tried(self._as_job, name, arguments)
 
     def _as_job(self, name: str, arguments: "dict[str, JsonValue]") -> str:
         match name:
