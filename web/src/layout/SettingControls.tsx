@@ -4,7 +4,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { api, type SchemaSettingInfo, unwrap as unwrapResponse } from "@/api/client";
-import { useConfig, useSetSetting } from "@/api/queries";
+import { useConfig, useLookUpTown, useSetSetting } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useAutoUpdateHeld } from "@/features/runtime/updates/autoUpdateApi";
@@ -34,16 +34,21 @@ export function Row({ setting }: { setting: SchemaSettingInfo }) {
   if (key === AUTO_UPDATE) return <AutoUpdateRow setting={setting} />;
   if (key === TEAM_SHORT_NAME_KEY) return <TeamShortNameRow setting={setting} />;
   if (key === CHANNEL_KEY) return <UpdateChannelRow setting={setting} />;
-  if (key === PLACE)
-    return (
-      <>
-        <li className="border-b border-border/70 py-4">
-          <PlacesPane />
-        </li>
-        <SettingRowEditor setting={setting} managed={null} />
-      </>
-    );
+  if (key === PLACE) return <PlaceRow setting={setting} />;
   return <SettingRowEditor setting={setting} managed={null} />;
+}
+
+/** The town of the workspace set by hand, under both places. Once saved it is looked up, and the pane says how it went. */
+function PlaceRow({ setting }: { setting: SchemaSettingInfo }) {
+  const look = useLookUpTown();
+  return (
+    <>
+      <li className="border-b border-border/70 py-4">
+        <PlacesPane looking={look.isPending} />
+      </li>
+      <SettingRowEditor setting={setting} managed={null} onSaved={() => look.mutate()} />
+    </>
+  );
 }
 
 /** Automatic updates never run while hz runs for development: its switch is off, disabled, and says why. */
@@ -60,10 +65,12 @@ function SettingRowEditor({
   setting,
   managed,
   suggestion,
+  onSaved,
 }: {
   setting: SchemaSettingInfo;
   managed: string | null;
   suggestion?: string;
+  onSaved?: () => void;
 }) {
   const save = useSetSetting();
   const key = `${setting.section}.${setting.key}`;
@@ -102,10 +109,10 @@ function SettingRowEditor({
   const live = schema?.["x-live"] === true;
   const commit = (next: unknown) => {
     if (live) {
-      save.mutate({
-        key,
-        value: next === null ? null : key === TEAM_SHORT_NAME_KEY ? toToml(next) : asConfig(next),
-      });
+      save.mutate(
+        { key, value: next === null ? null : key === TEAM_SHORT_NAME_KEY ? toToml(next) : asConfig(next) },
+        ...(onSaved ? [{ onSuccess: onSaved }] : []),
+      );
       return;
     }
     pendingSettings.stage(

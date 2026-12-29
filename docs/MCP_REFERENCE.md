@@ -4114,7 +4114,7 @@ Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: bo
 
 Tell the town and the time zone this workspace runs in; never where its person is.
 
-Module `system.place`. Read-only. Result: `WorkspaceTown {known: boolean, town: string, country: string, clock: string}`.
+Module `system.place`. Read-only. Result: `WorkspaceTown {known: boolean, town: string, country: string, credit: string, clock: string}`.
 
 ```json
 {

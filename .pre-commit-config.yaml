@@ -6,7 +6,9 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
-        exclude: ^uv\.lock$ # generated dependency metadata is checked by uv-lock, including a fresh scaffold's lock
+        # Generated dependency metadata is checked by uv-lock, including a fresh scaffold's lock. The list of towns is
+        # made by scripts/build_towns.py, packed; tests/unit/modules/system_place_test.py holds its own limit.
+        exclude: ^(uv\.lock|src/heinzel/modules/system/place/towns\.tsv\.xz)$
       - id: check-case-conflict
       - id: debug-statements
       - id: detect-private-key

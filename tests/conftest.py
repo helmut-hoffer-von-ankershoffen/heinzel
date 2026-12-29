@@ -26,6 +26,7 @@ from heinzel._light_imports import load_lightly
 from heinzel.kernel import Origin, _desktop_app, discover
 from heinzel.modules.org import _discovery as discovery
 from heinzel.modules.system import _github, _release_index
+from heinzel.modules.system.place import _unlisted
 from heinzel.modules.system.plugin import _feed
 from heinzel.modules.system.prerequisite._host import ToolHost
 from heinzel.modules.system.updater import _adapter_tags
@@ -231,14 +232,18 @@ def _release_redirect_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_github, "_head", offline)
 
 
-OFFLINE_HOSTS = {"api.github.com", b"api.github.com", "updates.heinzel.team", b"updates.heinzel.team"}
+OFFLINE_HOSTS = {
+    *("api.github.com", b"api.github.com", "updates.heinzel.team", b"updates.heinzel.team"),
+    *("photon.komoot.io", b"photon.komoot.io"),
+}
 
 
 @pytest.fixture(autouse=True)
 def _github_api_offline(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     """No test asks api.github.com: all the machines behind one address share its 60 anonymous requests an hour.
 
-    Nor hz's own update address, whose answer of the day would decide what a test sees.
+    Nor hz's own update address, whose answer of the day would decide what a test sees, nor the map online that names
+    a town hz's list doesn't have: it is a gift for a few questions of people.
 
     It refuses the name lookup, below everything a test may fake (`_github.get_json`, `_github._open`, the Mac app's own
     reader), and names the test. An `hz` that a test starts has `tests/fixtures/github_offline` for this.
@@ -252,6 +257,19 @@ def _github_api_offline(monkeypatch: pytest.MonkeyPatch, request: pytest.Fixture
         return lookup(host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", offline)
+
+
+@pytest.fixture(autouse=True)
+def _no_town_is_asked_online(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test has a town looked up in the background unless it brings its own map (`system_place_online_test.py`)."""
+
+    def nobody_asks(_ask: Callable[[], None]) -> threading.Thread:
+        ended = threading.Thread()
+        ended.start()
+        ended.join()
+        return ended
+
+    monkeypatch.setattr(_unlisted, "in_the_background", nobody_asks)
 
 
 @pytest.fixture(autouse=True)

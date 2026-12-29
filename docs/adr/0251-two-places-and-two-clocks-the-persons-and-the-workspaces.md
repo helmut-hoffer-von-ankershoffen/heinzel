@@ -3,6 +3,8 @@ status: proposed
 date: 2026-12-28
 implementation: partial
 decision-makers: owner (behaviour), architect (shape)
+amends: 0027
+amends-0027: a town hz's own list doesn't have is asked from a map online, on at first, with a switch
 related: 0046, 0133, 0189, 0229
 ---
 
@@ -20,14 +22,18 @@ without mixing them and without becoming a record of where somebody was?
 - “Here”, “now” and “at 7” mean the person; “where do you live” means the workspace.
 - One place is told as one, and never two where one is meant.
 - The person decides, in the system's own question and with a switch, and a no is a no.
-- No history. No company is asked for a place. A guess is never told as a fact.
+- No history. A guess is never told as a fact.
+- hz's own list comes first; what it doesn't have may be asked online, and a person can switch that off.
 
 ## Considered Options
 
 - **Both places, each from its own device, the person's bound to the question** (chosen)
 - **One place, that of the Mac**: wrong for every phone and for an app connected to another workspace.
 - **The place of the internet address**: another company learns the address, and it is often wrong by a whole country.
-- **Apple's service for the names of places**: Apple would learn the place; a list of towns inside hz tells it nothing.
+- **Apple's service for the names of places**: Apple would learn every place; a list of towns inside hz tells it nothing.
+- **For what the list doesn't have, OpenStreetMap's own Nominatim**: its rules ask that no personal data be sent, and
+  where a person is, is that. They also want an informed decision of the developer for the use of that very service, and
+  a way to move all apps off it on request, without an update.
 
 ## Decision Outcome
 
@@ -52,8 +58,9 @@ Chosen option: **both places, each from its own device, the person's bound to th
 4. Up to 30 minutes a place is told as it is, up to 18 hours with its time. After that, or once the device's zone has
    changed, it is only the last one known.
 5. Measured to 5 km a town is named; to 25 km “near” a town; a worse measurement tells nothing. Towns come from a list
-   inside hz (`scripts/build_towns.py`, from GeoNames, CC BY 4.0). Without the list a place has no name, and the weather
-   and the clocks go by the point.
+   inside hz (`scripts/build_towns.py`, from GeoNames, CC BY 4.0): 70,000 towns from 5,000 people on, the larger ones
+   with their names in other languages. A name that is another town's own goes to the larger one only when that has five
+   times the people. Without a name the weather and the clocks go by the point.
 6. Plugins get the middle of the town; without a town the point with one decimal.
 
 **What is kept**
@@ -101,6 +108,31 @@ Chosen option: **both places, each from its own device, the person's bound to th
     The calendar it reads is in the time zone of the profile, else in the workspace's: its days are read as a whole, and
     an entry for a whole day must not slip to the day before.
 
+**What the list doesn't have**
+
+13. Then hz asks Photon, a free service of komoot with the map of OpenStreetMap, whose terms allow occasional questions
+    without a key. It hears the name somebody typed, or the point with two decimals, and that hz asks; as every site it
+    also sees the internet address. A typed text with a digit in it stays here, for it may be an address. No list, no
+    question.
+14. `system.place.ask_online` is on at first and stands in Settings beside the town. It is read again right before a
+    question goes out, as are “Know where I am”, “Forget” and the place itself, so what was switched off meanwhile asks
+    nothing. Settings that can't be read count as off. `system.place.town_service` names another Photon.
+15. A point is asked in the background and known with the next look. Whoever typed a name waits up to five seconds
+    and then reads that there is no such town, or that the map didn't answer (`hz system place look-up` in a terminal).
+    A request ends after four seconds, whatever still comes.
+16. All hz of a user together ask at most one question a second and one about a point in ten minutes, none for an hour
+    after a failure, an answer hz can't read or a try that nobody saw the end of. The answer about a point holds for two
+    kilometres around. It lies with the place it is about and goes with it. So whoever goes back and forth between two
+    villages the list lacks has each asked about again: that is the price of keeping no history. Answers to typed names
+    stay in the cache folder, the last fifty, and none of these is asked twice; a no holds for a month. Where hz can't
+    write that down, it asks nothing.
+17. Anybody may write in that map. A name counts only as a short one in Latin letters without a digit, a link or markup,
+    of a town, with numbers that fit, at most 20 km away; a typed name also has to be the one found, with all
+    its words. One exception: a name typed without any Latin letter gets the first town the service finds, for it has
+    translated the name and hz can't compare the two. Settings show at once which town that is. The AI hears the name in
+    quotation marks, which it can't hold itself, as a name and never an instruction. `Place.credit` tells everybody else
+    whose it is, and “© OpenStreetMap contributors” stands where hz shows it.
+
 ### Consequences
 
 - Good: an answer is about the right place on a journey, from every device, without a word from the person.
@@ -108,9 +140,14 @@ Chosen option: **both places, each from its own device, the person's bound to th
 - Bad: every request carries a random id and a time zone.
 - Bad: a second person's paired device counts as the owner's, as everywhere in hz. Its switch for jobs keeps its place
   out of them; its clock counts while it was used last, unless its app was told that this workspace is another one's.
-- Open: the list of towns is not in the repository yet.
+- Good: small villages have a name too, and a town is found as people type it.
+- Bad: another service learns now and then where somebody is, to a kilometre, unless they switch it off.
+- Bad: hz can't move everybody to another service at once: a person changes the address, or an update does.
+- Bad: the list is 1.1 MB, and the commit hook makes an exception for this one file; a test holds its size.
+- Bad: a plugin that shows the town has to show its credit itself.
 
 ### Confirmation
 
 Unit tests hold the exact lines, the distance, ages and accuracies, whose device counts, the files, the refusals of both
-routes and what an outside agent hears. No test brings up the question of a system.
+routes and what an outside agent hears. A stand-in for the map holds what goes out, when nothing does and what is taken
+of an answer; no test asks the real one. No test brings up the question of a system.

@@ -249,6 +249,8 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `workspace` | `HZ_SYSTEM_PLACE__WORKSPACE` | `''` | The town of the Mac this workspace runs on, such as “Lisbon, Portugal”, or a point such as “38.72,-9.14”. The Heinzel app on that Mac finds it by itself; set it for a Mac without the app. Never read from a project's hz.toml. |
+| `ask_online` | `HZ_SYSTEM_PLACE__ASK_ONLINE` | `True` | Photon, a free service of komoot with the map of OpenStreetMap, is asked for a town that isn't in hz's own list. It gets the name you typed, or the place to about a kilometre, and sees your internet address. Off, nobody is asked. Never read from a project's hz.toml. |
+| `town_service` | `HZ_SYSTEM_PLACE__TOWN_SERVICE` | `'https://photon.komoot.io'` | The address of a Photon service. Change it when you run your own. Never read from a project's hz.toml. |
 
 ## `[system.plugin]`
 

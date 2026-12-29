@@ -52,7 +52,7 @@ from heinzel.modules.heinzel._message_names import Names
 from heinzel.modules.heinzel._mood import Happened, Kind
 from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._this_mac import all_of_it, look_ahead
-from heinzel.modules.heinzel._two_places import lives_somewhere, person_zone, remember, workspace_town
+from heinzel.modules.heinzel._two_places import lives_somewhere, person_zone, remember, town_told, workspace_town
 from heinzel.services.core._computer import computer_name
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._logging import log_event
@@ -259,7 +259,8 @@ def outside_of(kernel: "Kernel") -> dict[str, str | float]:
     if signals is None:
         return {}
     said = kernel.invoke(signals)
-    told = {"part_of_the_day": said.daypart, "weather": said.weather, "degrees": said.temperature, "town": said.town}
+    town = town_told(said.town) if said.town else said.town
+    told = {"part_of_the_day": said.daypart, "weather": said.weather, "degrees": said.temperature, "town": town}
     return {what: value for what, value in told.items() if value is not None}
 
 

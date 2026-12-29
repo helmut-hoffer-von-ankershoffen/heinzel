@@ -13,6 +13,7 @@ download.geonames.org/export/dump has them (CC BY 4.0). It fetches nothing itsel
 
 import lzma
 import sys
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +24,34 @@ QUARTER = "PPLX"
 GONE = frozenset({"PPLH", "PPLQ", "PPLW", "PPLCH"})
 NEAR = 0.3
 """Degrees within which the largest town is a quarter's city."""
+KNOWN = 50_000
+"""People from which a town's names in other languages come along, such as München and Lissabon."""
+SHORT = 3
+"""Letters a name in another language has at least."""
+SIGNS = frozenset(" -'\N{RIGHT SINGLE QUOTATION MARK}.")
+"""What may stand in such a name beside letters."""
+
+
+def plain(name: str) -> str:
+    """A name without accents and capitals: the same as `plain` in the module that reads the list."""
+    return "".join(sign for sign in unicodedata.normalize("NFKD", name.casefold()) if not unicodedata.combining(sign))
+
+
+def other_names(row: list[str]) -> str:
+    """What else a larger town is called, in Latin letters and folded with `plain`.
+
+    No codes such as LHR, and nothing in small letters alone: so GeoNames spells what stands in another script.
+    """
+    if int(row[14] or 0) < KNOWN or row[7] == QUARTER:
+        return ""
+    names = set()
+    for each in row[3].split(","):
+        name = each.strip()
+        letters = all("LATIN" in unicodedata.name(sign, "") or sign in SIGNS for sign in name)
+        if len(name) >= SHORT and name not in {name.upper(), name.lower()} and letters:
+            names.add(plain(name))
+    names.discard(plain(row[1]))
+    return "|".join(sorted(names))
 
 
 def packed(cities: str, regions: str, countries: str) -> bytes:
@@ -49,7 +78,7 @@ def packed(cities: str, regions: str, countries: str) -> bytes:
             ]
             city = max(around, key=lambda each: int(each[14] or 0))[1] if around else ""
         said = row[1], region.get(f"{row[8]}.{row[10]}", ""), country.get(row[8], ""), f"{lat:.2f}", f"{lon:.2f}"
-        lines.append("\t".join([*said, str(people), city]))
+        lines.append("\t".join([*said, str(people), city, other_names(row)]))
     return lzma.compress("\n".join([lines[0], *sorted(lines[1:])]).encode(), preset=9 | lzma.PRESET_EXTREME)
 
 

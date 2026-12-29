@@ -432,6 +432,18 @@ export const useChangePlaces = () => {
   });
 };
 
+/** `hz system place look-up`: the town just set by hand, asked online where hz's list doesn't have it (5 s at most). */
+export const useLookUpTown = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/system/place/look-up")),
+    onSuccess: (now) => {
+      client.setQueryData(keys.system.place, now);
+      askAgainForThePlace(client);
+    },
+  });
+};
+
 /** `hz ai access use <name>`: the one choice, like the theme; it binds the runner the option names too. */
 export const useSetAiAccess = () => {
   const client = useQueryClient();

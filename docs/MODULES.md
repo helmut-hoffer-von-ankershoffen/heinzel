@@ -709,6 +709,7 @@ Where you are and where this workspace runs, for the weather, the time and your 
 | Tell the town and the time zone this workspace runs in; never where its person is. | `hz system place town` | `system_place_town` | `GET /system/place/town` | `GET /api/system/place/town` |  | expert |
 | Change whether hz knows where a device is, and whether your jobs and alerts use it. | `hz system place switch` | — | — | `POST /api/system/place/switch` | yes |  |
 | Forget the place of a device, or of the workspace, at once. | `hz system place forget` | — | — | `POST /api/system/place/forget` | yes |  |
+| Find the town set by hand, online when hz's own list doesn't have it; takes 5 seconds at most. | `hz system place look-up` | — | — | `POST /api/system/place/look-up` | yes |  |
 | Change whether other programs, such as an agent over MCP, may hear the workspace's town. | `hz system place tell-others` | — | — | `POST /api/system/place/tell-others` | yes |  |
 
 Settings: [`[system.place]`](CONFIGURATION.md#systemplace).

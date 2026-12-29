@@ -2,15 +2,17 @@
 
 import json
 import lzma
+import runpy
 import stat
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from heinzel import HeinzelError, Settings
-from heinzel.modules.system.place import PlaceService, PlaceSettings, _kept, render, render_town
+from heinzel.modules.system.place import PlaceService, PlaceSettings, _kept, _towns, render, render_town
 from heinzel.modules.system.place._towns import Towns
 from heinzel.services.ai._callers import calling
 from heinzel.spec._agent_write_policy import Caller
@@ -409,7 +411,7 @@ def test_a_switch_that_goes_off_while_a_place_comes_in_wins(make, monkeypatch: p
 
 
 def test_a_place_that_cannot_be_taken_out_of_its_file_is_an_error_and_is_not_used(make, monkeypatch) -> None:
-    real = _kept._write
+    real = _kept.write
 
     def full(file, said) -> None:
         if file.name == "now.json":
@@ -421,7 +423,7 @@ def test_a_place_that_cannot_be_taken_out_of_its_file_is_an_error_and_is_not_use
             make().tell(PHONE, "device:1", "given", fix(LISBON), pressed=True)
             assert make().both().person is not None
             with monkeypatch.context() as disk:
-                disk.setattr(_kept, "_write", full)
+                disk.setattr(_kept, "write", full)
                 with pytest.raises(HeinzelError, match="may still lie there"):
                     undo()
             assert make().both().person is None
@@ -552,9 +554,78 @@ def test_a_terminal_of_this_mac_is_at_the_workspace_and_one_far_away_is_not(
 def test_a_town_that_is_not_found_is_said_and_a_point_without_a_name_is_known(make) -> None:
     lost = make(by_hand="Atlantis")
     assert (
-        lost.view().workspace.note == "Not known: hz doesn't find “Atlantis”. A point such as 38.72,-9.14 always works."
+        lost.view().workspace.note == "Not known: hz doesn't have “Atlantis” in its list and asks a map online. "
+        "A point such as 38.72,-9.14 always works."
     )
     assert str(render_town(lost.for_others())).startswith("Not known (")
     sea = make(by_hand="0.0,-30.0").for_others()
     assert (sea.known, sea.town) == (True, "")
     assert str(render_town(sea)).startswith("A place hz has no name for (")
+
+
+@pytest.mark.parametrize(
+    ("words", "name", "country"),
+    [
+        ("Lissabon", "Lisbon", "Portugal"),
+        ("wien", "Vienna", "Austria"),
+        ("Zurich", "Zürich", "Switzerland"),
+        ("Cologne", "Köln", "Germany"),  # and no village in Italy
+        ("Frankfurt", "Frankfurt am Main", "Germany"),
+        ("Halle", "Halle (Saale)", "Germany"),  # and not the one in Belgium
+        ("Porto, Portugal", "Porto", "Portugal"),
+        ("Bath", "Bath", "United Kingdom"),
+    ],
+)
+def test_the_list_hz_ships_knows_a_town_as_people_type_it(words: str, name: str, country: str) -> None:
+    towns = Towns()
+    assert towns.there
+    found = towns.named(words)
+    assert (found.name, found.country) == (name, country)
+    assert towns.at(found.point, 1000) is not None
+
+
+def test_a_name_no_town_has_finds_none_and_codes_are_no_names() -> None:
+    assert Towns().named("Xyzzy") is None
+    assert Towns().named("LHR") is None
+
+
+def test_more_names_than_hz_remembers_are_still_found(make) -> None:
+    towns = make().towns
+    for number in range(2 * _towns._KEPT):
+        assert towns.named(f"Nowhere {number}") is None
+        assert towns.named("lisbon").people == 500_000
+        assert len(towns._asked) <= _towns._KEPT
+
+
+def test_the_list_is_folded_as_hz_folds_what_is_typed_and_no_larger_than_allowed() -> None:
+    """The commit hook lets this one file be large; so its own limit is held here."""
+    build = runpy.run_path(str(Path(__file__).parents[3] / "scripts/build_towns.py"))
+    names = ["Zürich", "São Tomé", "İstanbul", "Łódź", "Straße", "'s-Hertogenbosch", "Đà Nẵng"]
+    assert [build["plain"](name) for name in names] == [_towns.plain(name) for name in names]
+    assert _towns.LIST.stat().st_size <= build["MOST"]
+    others = [name for town in Towns()._all for name in town.others.split("|") if name]
+    assert len(others) > 10_000
+    assert all(_towns.plain(name) == name for name in others)
+
+
+def test_the_builder_takes_other_names_of_larger_towns_alone_and_no_codes() -> None:
+    build = runpy.run_path(str(Path(__file__).parents[3] / "scripts/build_towns.py"))
+
+    def row(name: str, others: str, people: int, kind: str = "PPL") -> str:
+        cells = ["1", name, name, others, "38.72", "-9.14", "P", kind, "PT", "", "14", "", "", "", str(people)]
+        return "\t".join(cells)
+
+    cities = "\n".join(
+        [
+            row("Lisbon", "LIS,Lisboa,Lissabon,lysbwn,Лиссабон,Lisbon", 500_000),
+            row("Alfama", "Alfama Velha", 60_000, "PPLX"),
+            row("Small", "Klein", 6_000),
+        ]
+    )
+    made = lzma.decompress(build["packed"](cities, "PT.14\tLisbon", "PT\t\t\t\tPortugal")).decode().splitlines()
+    assert made[0].startswith("# Towns from GeoNames")
+    assert made[1:] == [
+        "Alfama\tLisbon\tPortugal\t38.72\t-9.14\t60000\tLisbon\t",
+        "Lisbon\tLisbon\tPortugal\t38.72\t-9.14\t500000\t\tlisboa|lissabon",
+        "Small\tLisbon\tPortugal\t38.72\t-9.14\t6000\t\t",
+    ]

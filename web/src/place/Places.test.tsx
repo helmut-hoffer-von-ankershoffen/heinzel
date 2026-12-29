@@ -107,6 +107,27 @@ it("says one place once, and nothing at an hz without places", () => {
   expect(render(<PlacesPane />).container).toBeEmptyDOMElement();
 });
 
+it("says whose names of towns these are, and of the map online only where one is from there", () => {
+  view.data = places({ towns: true });
+  const { unmount } = render(<PlacesPane />);
+  expect(screen.getByText("Names of towns: GeoNames (geonames.org), CC BY 4.0.")).toBeVisible();
+  unmount();
+  const credit = "© OpenStreetMap contributors";
+  view.data = places({
+    towns: true,
+    workspace: { note: "Vilar Velho, Portugal, set by hand.", place: { ...lisbon, town: "Vilar Velho", credit } },
+  });
+  render(<PlacesPane />);
+  expect(screen.getByText(/CC BY 4\.0; © OpenStreetMap contributors \(openstreetmap\.org\/copyright\)/)).toBeVisible();
+});
+
+it("says that a town just typed is being looked for", () => {
+  const { rerender } = render(<PlacesPane looking />);
+  expect(screen.getByText("Looking for the town…")).toBeVisible();
+  rerender(<PlacesPane />);
+  expect(screen.getByText("Not known: nobody has said it.")).toBeVisible();
+});
+
 it("comes into view for a link that names it, and stays where it is otherwise", () => {
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;
