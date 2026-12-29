@@ -126,8 +126,9 @@ export function Head({
   const face = { look: appearance, state: activityPose(activity, true), mood: knownMood(mood) };
   return (
     <header className="flex flex-col gap-4">
-      {/* While the look is changed, as high as the highest figure (old, with an umbrella): what is below stays in its place. */}
-      <div className={cn("flex items-start gap-4 @lg:gap-6", part && "min-h-69")}>
+      {/* While the look is changed, as high as the highest figure (old, with an umbrella): what is below stays in its place.
+          Nor may the browser scroll along with a figure that gets lower: Undo would leave the finger. */}
+      <div className={cn("flex items-start gap-4 @lg:gap-6", part && "min-h-69 [overflow-anchor:none]")}>
         {part ? (
           <LookFigure name={name} {...face} part={part} onPart={setPart} />
         ) : (

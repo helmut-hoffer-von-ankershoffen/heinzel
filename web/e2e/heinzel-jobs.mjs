@@ -1681,7 +1681,10 @@ async function first(options) {
     // Streamed: the answer is the last event.
     "/api/stream/heinzel/answer-chat": ({ request_id }) => {
       messages[0].status = "completed";
-      const text = "This is who I would suggest. One press and it begins. You can change its words and its time later.";
+      // Longer than a screen: without a hand on the page the card would stay below the edge.
+      const text = Array(12)
+        .fill("This is who I would suggest. One press and it begins. You can change its words and its time later.")
+        .join("\n\n");
       messages.push({ id: "m2", seq: 2, role: "assistant", text, status: "completed", turn_id: "t1", at: at(0) });
       hz.now.asks = [asked("e", { heinzel: kuno })];
       const answer = { session_id: pip, request_id, message: { role: "assistant", text } };
@@ -1711,9 +1714,10 @@ async function first(options) {
   // Its buttons stand in the conversation's own scroll area, above the composer, without a hand on the page.
   await page.waitForFunction(() => {
     const [button] = [...document.querySelectorAll("button")].filter((one) => one.textContent === "Create Kuno");
-    const list = button?.closest(".overflow-y-auto")?.getBoundingClientRect();
+    const scroller = button?.closest(".overflow-y-auto");
+    const list = scroller?.getBoundingClientRect();
     const own = button?.getBoundingClientRect();
-    return own && own.top >= list.top && own.bottom <= list.bottom;
+    return own && scroller.scrollTop > 0 && own.top >= list.top && own.bottom <= list.bottom;
   });
   assert.equal(await page.getByText("Not answered").count(), 0);
   assert.equal(wanted.length, 1);

@@ -177,6 +177,34 @@ describe("what is read anew for what was told", () => {
     expect(most).toBe(3);
   });
 
+  it("reads its AI at once, also while the rest of a change before it is still being read", async () => {
+    const hz = changingHeinzel();
+    const client = queryClient();
+    let busy = false;
+    const held: (() => void)[] = [];
+    const slow = () => (busy ? new Promise<object>((done) => held.push(() => done({}))) : {});
+    const rest = [
+      keys.heinzel.ownSchedule(sessionId),
+      keys.heinzel.givenFolders(sessionId),
+      keys.heinzel.todo(sessionId),
+      keys.heinzel.mind(sessionId),
+    ].map((key) => watched(client, key, slow));
+    const level = watched(client, keys.heinzel.level(sessionId), () => ({ level: "auto", profile_revision: 1 }));
+    await waitFor(() => expect([...rest, level].every(({ reads }) => reads === 1)).toBe(true));
+    await soon();
+    busy = true;
+    hz.tell("own");
+    takeNews(client, news(hz, 1000, ["own", "folders", "todo", "mind"]), 1000);
+    await waitFor(() => expect(held).toHaveLength(3)); // no more at once: the fourth waits
+    const before = level.reads;
+    hz.tell("talk");
+    takeNews(client, news(hz, 1001, ["talk", "level"]), 1001);
+    await waitFor(() => expect(level.reads).toBe(before + 1));
+    busy = false;
+    for (const done of held) done();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+  });
+
   it("reads all once more when hz can't say what was missed", async () => {
     const client = queryClient();
     const all = [keys.heinzel.sessions, keys.heinzel.jobs(OTHER), keys.heinzel.skills.all].map((key) =>

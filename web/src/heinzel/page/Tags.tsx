@@ -2,11 +2,12 @@
 import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
 import { useMind } from "@/heinzel/mind";
+import { useTagsNow } from "@/heinzel/news";
 import { t } from "@/i18n";
 
 export function Tags({ sessionId, name }: { sessionId: string; name: string }) {
   const navigate = useNavigate();
-  const tags = useMind(sessionId).data?.row.tags ?? [];
+  const tags = useTagsNow(sessionId, useMind(sessionId).data);
   if (tags.length === 0) return null;
   return (
     <ul aria-label={t("page.tags", { name })} className="flex flex-wrap gap-1.5 pt-1">

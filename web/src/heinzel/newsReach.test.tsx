@@ -1,6 +1,6 @@
 // Where the news of one Heinzel reach what is said of it elsewhere, and what is read anew though nothing was told.
 import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
@@ -9,8 +9,9 @@ import { queryClient } from "@/app/providers";
 import { followHeinzels } from "@/heinzel/changed";
 import { type HeinzelChange, useUndoChange } from "@/heinzel/jobs/changes";
 import { type HeinzelNews, takeNews } from "@/heinzel/news";
+import { Tags } from "@/heinzel/page/Tags";
 import { BLUE, RED } from "@/test/changingHeinzel";
-import { sessionId } from "@/test/heinzelPage";
+import { renderPage, sessionId } from "@/test/heinzelPage";
 import { mockApi } from "@/test/render";
 
 const OTHER = "hz-0123456789abcdef0123456789abcdef";
@@ -92,4 +93,26 @@ it("a refused Undo brings the list anew though no news are missing", async () =>
   act(() => result.current.mutate({ change_id: "c", undo: { also: [], result: [] } } as unknown as HeinzelChange));
   await waitFor(() => expect(result.current.isError).toBe(true));
   await waitFor(() => expect(reads).toBe(2));
+});
+
+it("shows new tags with the news, while the page they stand on is still being read", async () => {
+  let reads = 0;
+  mockApi(
+    {
+      "/api/heinzel/note": () => {
+        reads += 1;
+        return reads === 1
+          ? { row: { mark: { strangers: false }, tags: ["garden"] }, sections: [], links_to: [] }
+          : new Promise(() => {}); // hz has much to do
+      },
+    },
+    () => 1000,
+  );
+  const { client } = renderPage(<Tags sessionId={OTHER} name="Otto" />);
+  await screen.findByRole("button", { name: "#garden" });
+  const told = news(1001, row(1001, "Otto"), ["self", "mind"]);
+  for (const one of told.heinzels ?? []) one.tags = ["hedgehog"];
+  act(() => takeNews(client, told, 1000));
+  expect(await screen.findByRole("button", { name: "#hedgehog" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "#garden" })).toBeNull();
 });

@@ -92,7 +92,7 @@ async function walk(browser, width) {
   const figure = header.locator('svg[data-view="full"]').first();
   const head = page
     .getByRole("complementary", { name: "Chat" })
-    .getByRole("button", { name: /\. Switch Heinzel$/ })
+    .getByRole("button", { name: /^Customize / })
     .locator('svg[data-view="bust"]');
   /** The drawing shows exactly the look that hz has. */
   const shows = async (drawing, { appearance }, where) => {
