@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from heinzel import CurrentUser, Delivery, JobLet, Module, NoticeKind, Notifications, OperationLet
+from heinzel import CurrentUser, Delivery, HeinzelError, JobLet, Module, NoticeKind, Notifications, OperationLet
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
 from heinzel.heads.web import _auto_update, _stream
@@ -321,7 +321,7 @@ def test_a_read_has_the_number_from_before_it_began(client, kernel, monkeypatch)
     assert int(client.get("/api/heinzel/sessions", headers=AUTH).headers[HEADER]) == before
 
 
-def test_a_stream_begins_with_the_number_alone_and_then_says_each_change_at_once(client, kernel, monkeypatch):
+def test_a_stream_begins_with_what_was_just_before_and_then_says_each_change_at_once(client, kernel, monkeypatch):
     monkeypatch.setattr(_heinzel_news, "LOOK_SECONDS", 60.0)  # it has to be told, for it does not look
     made, number = press(client, "new-chat", request_id="request-1", name="Pip")
 
@@ -359,8 +359,38 @@ def test_a_stream_begins_with_the_number_alone_and_then_says_each_change_at_once
         return found
 
     first, second = asyncio.run(asyncio.wait_for(run(), scaled(20)))
-    assert first == {"mark": str(number), "number": number}
+    assert (first["mark"], first["number"]) == (str(number), number)
+    assert [each["now"]["name"] for each in first["heinzels"]] == ["Pip"]  # made in the last minute
     assert [each["now"]["name"] for each in second["heinzels"]] == ["Emma"]
+
+
+def test_a_new_page_hears_how_those_stand_that_changed_in_the_last_minute(client, kernel, monkeypatch):
+    """Its first reads can begin before a change and end after it; by the number alone it would read all once more."""
+    clock, real = [0], _heinzel_news._now
+    monkeypatch.setattr(_heinzel_news, "_now", lambda: real() + clock[0])
+    clock[0] = -120_000
+    press(client, "new-chat", request_id="request-1", name="Pip")
+    clock[0] = 0
+    _, number = press(client, "new-chat", request_id="request-2", name="Emma")
+    with kernel.resolve(CurrentUser).using(identity(kernel)):
+        news = StreamNews(kernel)
+    now, text = news.since(None) or (0, "{}")
+    first = json.loads(text)
+    assert now == first["number"] == number
+    assert 0 < first["since"] < number
+    assert [each["now"]["name"] for each in first["heinzels"]] == ["Emma"]
+    monkeypatch.setattr(kernel, "invoke", lambda *_, **__: (_ for _ in ()).throw(HeinzelError("No")))
+    assert news.since(None) == (number, f'{{"mark":"{number}","number":{number}}}')
+
+
+def test_the_news_name_the_presses_they_have_counted(client):
+    """A page keeps its press on top until hz has it, and hears that also while the answer is on its way."""
+    one, _ = press(client, "new-chat", request_id="request-1", name="Pip")
+    for at, name in enumerate(["Emma", "Nele"], 2):
+        body = {"request_id": f"request-{at}", "expected_revision": at - 1, "name": name}
+        press(client, "profile", session_id=one["session_id"], **body)
+    [row] = said(client, 0)["heinzels"]
+    assert row["presses"][-2:] == ["request-2", "request-3"]
 
 
 def test_a_stream_reads_as_the_one_who_opened_it(kernel):

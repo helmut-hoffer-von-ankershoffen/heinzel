@@ -10,7 +10,10 @@ export type StreamEvent =
   | { event: "changed"; latest: string | null }
   /** What the windows show of updates changed; also the first thing every stream says, so what was missed is asked. */
   | { event: "update" }
-  /** What changed of the Heinzels after the number `since`, and how each of them stands now (ADR 0255). */
+  /**
+   * What changed of the Heinzels after the number `since`, and how each of them stands now (ADR 0255). A page that has no
+   * number yet hears of the last minute, and hz says from which number on that is all; 0 when it can't say.
+   */
   | { event: "heinzels"; news: HeinzelNews; since: number }
   /** The stream is old and ends in good order: the next one is opened at once. */
   | { event: "again" };
@@ -34,7 +37,7 @@ export function parseEvents(buffer: string): { events: StreamEvent[]; rest: stri
       else if (name === "changed") events.push({ event: "changed", latest: (value?.latest as string | null) ?? null });
       else if (name === "update" || name === "again") events.push({ event: name });
       else if (name === "heinzels" && typeof value?.number === "number")
-        events.push({ event: "heinzels", news: value as HeinzelNews, since: 0 });
+        events.push({ event: "heinzels", news: value as HeinzelNews, since: Number(value.since) || 0 });
     } catch {
       // A damaged event is skipped; the next `changed` brings the list up to date anyway.
     }
@@ -79,6 +82,7 @@ export async function follow(
     const close = () => line.abort();
     signal.addEventListener("abort", close);
     let silent = false;
+    let spoke = false;
     let again = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const listen = () => {
@@ -111,6 +115,7 @@ export async function follow(
             const { value: chunk, done } = await reader.read();
             if (done) break;
             patience = SILENT_MS;
+            spoke = true;
             listen();
             heard();
             const parsed = parseEvents(buffer + chunk);
@@ -118,7 +123,7 @@ export async function follow(
             for (const event of parsed.events) {
               if (event.event === "again") again = true;
               else if (event.event === "heinzels") {
-                onEvent({ ...event, since: from });
+                onEvent({ ...event, since: from || event.since });
                 from = event.news.number;
               } else onEvent(event);
             }
@@ -136,7 +141,8 @@ export async function follow(
       clearTimeout(timer);
       signal.removeEventListener("abort", close);
     }
-    if (silent) patience = Math.min(patience * 2, MAX_SILENT);
+    // One that spoke before it died says nothing about the next one.
+    if (silent && !spoke) patience = Math.min(patience * 2, MAX_SILENT);
     if (again || silent) continue; // hz is there, or nobody knows: nothing is won by waiting
     await wait(delay);
     delay = Math.min(delay * 2, MAX_DELAY);

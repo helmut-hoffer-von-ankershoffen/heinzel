@@ -56,6 +56,8 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
   let told = number;
   let parts: string[] = [];
   let revision = 1;
+  /** The presses on its look and name that it has counted, by their ids. */
+  const counted: string[] = [];
   let undone = false;
   let open: HeinzelAsk[] = [];
   /** What came of its cards, as hz keeps it. */
@@ -162,6 +164,7 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
               role: now.role,
               tags: [],
               asks: open.map((one) => one.ask_id),
+              presses: [...counted],
             },
           ],
   });
@@ -227,8 +230,12 @@ export function changingHeinzel(begins: Partial<Self> = {}) {
       return changes();
     },
     "/api/heinzel/profile": async (request: Request) => {
-      const { name, appearance, parts } = (await request.json()) as Self & { parts: string[] };
+      const { name, appearance, parts, request_id } = (await request.json()) as Self & {
+        parts: string[];
+        request_id: string;
+      };
       const worn = Object.fromEntries(Object.entries(appearance).filter(([part]) => parts.includes(part)));
+      counted.push(request_id);
       change({ name: parts.includes("name") ? name : now.name, appearance: { ...now.appearance, ...worn } });
       return session();
     },

@@ -27,6 +27,10 @@ class HeinzelNow(BaseModel):
     asks: list[str] | None = Field(
         default=None, description="The questions that are open now, by their ids; null as for the role."
     )
+    presses: list[str] = Field(
+        default_factory=list[str],
+        description="The last requests that changed its name, look or level, by their ids: these are counted in here.",
+    )
 
 
 class HeinzelNews(BaseModel):

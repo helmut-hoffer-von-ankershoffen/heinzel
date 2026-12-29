@@ -61,6 +61,7 @@ describe("what is read anew for what was told", () => {
     made: ["artifacts", "done"],
     crew: ["topics", "crew-net", "crew-talk", "messages", "outside-agents"],
     looks: ["changes", "jobs", "topics"],
+    cost: ["usage"],
     names: ["changes", "jobs", "coming", "alerts", "topics", "notes", "artifacts", "crew-net", "crew-talk", "messages"],
   };
 

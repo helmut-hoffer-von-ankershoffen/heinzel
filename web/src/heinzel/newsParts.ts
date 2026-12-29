@@ -23,6 +23,8 @@ export type NewsPart =
   | "chat"
   | "crew"
   | "calendar"
+  /** What its AI used stands in hz's record now. */
+  | "cost"
   /** Not from hz: it has another name or state, and an answer about others names it. */
   | "names"
   /** Nor this: it has another look, which an answer about others draws. Most figures are drawn from the news. */
@@ -63,6 +65,7 @@ const SHOWS: readonly (readonly [QueryKey, ...NewsPart[]])[] = [
   [keys.heinzel.crewTalk("", null, 0), "crew", "names"],
   [keys.heinzel.crewMessages("", 0, ""), "crew", "names"],
   [keys.heinzel.outsideAgents, "crew"],
+  [keys.ai.usage(""), "cost"],
 ];
 
 /** Another Heinzel that an answer kept under one Heinzel tells of: its cards, what came of them, what it did with others. */
@@ -86,6 +89,11 @@ export const EVERY_KIND: ReadonlySet<string> = new Set([LIST, ...SHOWS.map(([key
 const ABOUT = new Map<string, Set<string>>();
 for (const [key, ...parts] of SHOWS)
   for (const part of parts) ABOUT.set(part, (ABOUT.get(part) ?? new Set()).add(kindOf(key)));
+const AREAS = new Map(SHOWS.map(([key]) => [kindOf(key), String(key[0])]));
+/** Whether the news say when this answer is old. */
+export const isTold = ([area, kind]: QueryKey): boolean =>
+  typeof kind === "string" && EVERY_KIND.has(kind) && (AREAS.get(kind) ?? "heinzel") === area;
+
 /** They say nothing that has to be read: the row itself came with the news, and the calendar asks its own place. */
 const NOTHING = new Set<string>();
 for (const part of ["self", "calendar"]) ABOUT.set(part, NOTHING);

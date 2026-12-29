@@ -17826,6 +17826,14 @@
             "title": "Parts",
             "type": "array"
           },
+          "presses": {
+            "description": "The last requests that changed its name, look or level, by their ids: these are counted in here.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Presses",
+            "type": "array"
+          },
           "profile_revision": {
             "description": "The revision of its name and look.",
             "minimum": 1.0,

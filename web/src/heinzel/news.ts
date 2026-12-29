@@ -15,7 +15,7 @@ import type { SchemaSessionSnapshot } from "@/api/client";
 import { keys } from "@/api/keys";
 import { answers, forgetNumbers, isAsNewAs, numberOf } from "@/api/numbers";
 import type { components } from "@/api/schema";
-import { EVERY_KIND, kindsAbout, LIST, type NewsPart, othersIn } from "./newsParts";
+import { isTold, kindsAbout, LIST, type NewsPart, othersIn } from "./newsParts";
 
 export { numbered } from "@/api/numbers";
 
@@ -38,7 +38,8 @@ const AT_ONCE = 3;
 
 const known = new Map<string, Known>();
 const newest = new Map<string, HeinzelNow>();
-const presses = new Map<string, { look: Partial<Shown> }[]>();
+/** What is pressed and lies on top; `request`: the id under which hz counts it. */
+const presses = new Map<string, { look: Partial<Shown>; request: string }[]>();
 /** Up to which number each part was told: of one Heinzel, of no one ("") and of any (null). */
 const told = new Map<string | null, Map<string, number>>();
 /** Answers from before this number are old, whatever they are about: nobody told this page what came in between. */
@@ -222,10 +223,11 @@ export function takeSnapshot(client: QueryClient, now: Snapshot): void {
 }
 
 /**
- * Shown at once and over everything, until hz has answered: call what this gives back then. If hz has refused, what stood
- * there before, or what was told since, is there again.
+ * Shown at once and over everything, until hz has counted it: the news say so by its `request`, also while the answer is
+ * still on its way, and what comes after is drawn at once. Call what this gives back when hz has answered. If hz has
+ * refused, what stood there before, or what was told since, is there again.
  */
-export function pressed(client: QueryClient, id: string, look: Partial<Shown>): () => void {
+export function pressed(client: QueryClient, id: string, look: Partial<Shown>, request = ""): () => void {
   if (!presses.get(id)?.length) {
     const own = client.getQueryData<Snapshot>(keys.heinzel.session(id));
     const row = client.getQueryData<List>(keys.heinzel.sessions)?.sessions?.find((one) => one.session_id === id);
@@ -233,7 +235,7 @@ export function pressed(client: QueryClient, id: string, look: Partial<Shown>): 
       learn(id, { seq: row.last_seq, number: numberOf(row) ?? 0, shown: lookOf(row), mood: row.mood, row }, true);
     if (own) learn(id, knownFrom(own), true);
   }
-  const one = { look };
+  const one = { look, request };
   presses.set(id, [...(presses.get(id) ?? []), one]);
   const show = () => {
     layOver(client, id);
@@ -249,6 +251,13 @@ export function pressed(client: QueryClient, id: string, look: Partial<Shown>): 
     );
     show();
   };
+}
+
+/** hz has counted these: they lie on top no more, nor does what was pressed before the last of them. */
+function counted(id: string, requests: readonly string[]): void {
+  const all = presses.get(id) ?? [];
+  const last = all.findLastIndex(({ request }) => request !== "" && requests.includes(request));
+  if (last >= 0) presses.set(id, all.slice(last + 1));
 }
 
 /** How a Heinzel stands now, for any figure: what is told, else the list, else what the figure was given. */
@@ -300,8 +309,9 @@ const waiting = new Map<string, Query>();
 let running = 0;
 
 /** The number of the last news about what this answer shows; 0 when there were none. */
-function needs({ queryKey: [area, kind, id], state: { data } }: Query): number {
-  if (area !== "heinzel" || typeof kind !== "string" || !EVERY_KIND.has(kind)) return 0;
+function needs({ queryKey, state: { data } }: Query): number {
+  if (!isTold(queryKey)) return 0;
+  const [kind, id] = [String(queryKey[1]), queryKey[2]];
   const about = typeof id === "string" && id.startsWith("hz-") ? new Set([id, "", ...othersIn(data)]) : [null];
   let need = floor;
   for (const whose of about)
@@ -418,6 +428,7 @@ export function takeNews(client: QueryClient, news: HeinzelNews, since = newsNum
     const id = one.now.session_id;
     const before = known.get(id)?.shown ?? listed(client, id);
     if ((newest.get(id)?.number ?? 0) <= one.number) newest.set(id, one);
+    counted(id, one.presses ?? []);
     learn(id, {
       seq: one.now.last_seq,
       number: one.number,
@@ -455,12 +466,11 @@ export async function readEverything(
   known: readonly QueryKey[] = [],
 ): Promise<void> {
   const said = new Set(known.map((key) => hashKey(key)));
-  const about = ({ queryHash, queryKey: [area, kind, id] }: Query) =>
-    area === "heinzel" &&
-    typeof kind === "string" &&
-    EVERY_KIND.has(kind) &&
-    !said.has(queryHash) &&
-    !(ids && typeof id === "string" && id.startsWith("hz-") && !ids.includes(id));
+  const about = ({ queryHash, queryKey }: Query) => {
+    const id = queryKey[2];
+    const others = ids && typeof id === "string" && id.startsWith("hz-") && !ids.includes(id);
+    return isTold(queryKey) && !said.has(queryHash) && !others;
+  };
   const first = client.getQueryCache().findAll({
     fetchStatus: "fetching",
     predicate: (query) => query.state.data === undefined && query.isActive() && about(query),

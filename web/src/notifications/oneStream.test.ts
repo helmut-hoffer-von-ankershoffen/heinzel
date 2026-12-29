@@ -204,3 +204,17 @@ it("opens a stream for each window where a browser has no locks", async () => {
   await open();
   expect(opened).toHaveLength(2);
 });
+
+it("tells a window that opens the news of the last minute, for its first reads may be from before", async () => {
+  const first = await open();
+  last().say(news(1001));
+  await settled();
+  await pass(5_000);
+  last().say(news(1002));
+  await settled();
+  const second = await open();
+  expect([first.heard, second.heard]).toEqual([
+    [1001, 1002],
+    [1001, 1002],
+  ]);
+});

@@ -17,6 +17,8 @@ export type Profile = { name: string; appearance: Look };
 type Part = "name" | keyof Look;
 /** What one press makes different, and how it was before. */
 type Step = { parts: Part[]; before: Profile; after: Profile };
+/** `request`: hz counts it under this id, and its news name it. */
+type Sent = Step & { request: string; back?: true };
 
 const DEFAULT_LOOK: Look = { age: "grown", build: "regular" };
 export const profileOf = ({ name, appearance }: Snapshot): Profile => ({
@@ -59,11 +61,11 @@ export function useProfile(snapshot: Snapshot) {
   const [steps, setSteps] = useState<readonly Step[]>([]);
   /** Why the last press was not saved, and the revision of the look these words stand beside. */
   const [failure, setFailure] = useState<{ words: string; revision: number } | null>(null);
-  const press = usePress<Snapshot, Step & { back?: true }>(sessionId, ({ parts }) => `look ${parts.join(" ")}`, {
-    send: async ({ parts, after: { name, appearance } }) => {
+  const press = usePress<Snapshot, Sent>(sessionId, ({ parts }) => `look ${parts.join(" ")}`, {
+    send: async ({ parts, request, after: { name, appearance } }) => {
       const body = {
         session_id: sessionId,
-        request_id: crypto.randomUUID(),
+        request_id: request,
         name,
         appearance,
         parts,
@@ -80,11 +82,12 @@ export function useProfile(snapshot: Snapshot) {
         profileOf(client.getQueryData<Snapshot>(keys.heinzel.session(sessionId)) ?? snapshot),
         step,
       );
-      const { parts } = step;
-      return pressed(client, sessionId, {
+      const { parts, request } = step;
+      const look = {
         ...(parts.includes("name") ? { name } : {}),
         ...(parts.some((part) => part !== "name") ? { appearance } : {}),
-      });
+      };
+      return pressed(client, sessionId, look, request);
     },
     takes: async (now) => {
       // A read that began before the press would bring the old look back: it is asked anew.
@@ -96,9 +99,10 @@ export function useProfile(snapshot: Snapshot) {
   });
   // The words go when a newer look is there.
   if (failure && revision > failure.revision) setFailure(null);
-  const put = (step: Step & { back?: true }) => {
+  const put = (step: Omit<Sent, "request">) => {
     setFailure(null);
-    press.mutate(step, {
+    const sent = { ...step, request: crypto.randomUUID() };
+    press.mutate(sent, {
       onError: (error) => {
         setSteps([]);
         const now = client.getQueryData<Snapshot>(keys.heinzel.session(sessionId))?.profile_revision ?? revision;

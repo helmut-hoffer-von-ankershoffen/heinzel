@@ -17,9 +17,11 @@ if TYPE_CHECKING:
 
 PARTS: Final = (
     *("self", "jobs", "asks", "changes", "own", "talk", "level", "folders", "data", "places", "alerts", "topics"),
-    *("notes", "skills", "todo", "mind", "made", "chat", "crew", "calendar"),
+    *("notes", "skills", "todo", "mind", "made", "chat", "crew", "calendar", "cost"),
 )
-"""All there are. `self` is what the row of the list has: name, look, mood, state, what it does and what waits."""
+"""All there are. `self` is what the row of the list has: name, look, mood, state, what it does and what waits.
+
+`cost` is told by the ledger of what the AI used (`heinzel.modules.ai._usage`), once the entry stands in it."""
 
 QUIET: Final[tuple[str, ...]] = ()
 """Nothing a window shows by itself: it comes with the end of the answer, or is only counted."""

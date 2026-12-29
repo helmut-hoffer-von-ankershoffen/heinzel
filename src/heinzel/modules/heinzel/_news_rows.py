@@ -10,6 +10,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_limit",
     "heinzel.modules.heinzel._job_reader",
+    "heinzel.modules.heinzel._levels",
+    "heinzel.modules.heinzel._news_models",
     "heinzel.modules.heinzel._news_parts",
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._one_row",
@@ -29,6 +31,7 @@ from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_limit import open_day_ask
 from heinzel.modules.heinzel._job_reader import is_the_owner
+from heinzel.modules.heinzel._levels import HeinzelIntelligence
 from heinzel.modules.heinzel._news_models import HeinzelNews, HeinzelNow
 from heinzel.modules.heinzel._news_parts import PARTS
 from heinzel.modules.heinzel._note_book import NoteBook
@@ -49,6 +52,8 @@ if TYPE_CHECKING:
 log = get_logger("news")
 
 _UNREAD: Final = (HeinzelError, OSError, ValueError)
+_PRESSES: Final = 12
+"""So many of the last changes of a profile are named: a window has fewer of its own on their way."""
 
 
 def news_since(kernel: "Kernel", crud: "SessionCrud", number: int, only: Collection[str] | None = None) -> HeinzelNews:
@@ -84,15 +89,15 @@ def _as_they_stand(kernel: "Kernel", crud: "SessionCrud", words: "list[told.Word
     if not words:
         return []
     heads, now = {head.session: head for head in crud.repository.heads()}, crud.clock()
-    rows = dict[str, tuple[SessionSummary, int]]()
+    rows = dict[str, tuple[SessionSummary, HeinzelIntelligence, int]]()
     for word in words:
         if (head := heads.get(word.session)) is None:
             continue  # somebody else's, deleted, or one that is only being made
         try:
-            rows[word.session] = summary_of(crud, head, now), crud.intelligence(word.session)[1]
+            rows[word.session] = summary_of(crud, head, now), *crud.intelligence(word.session)
         except _UNREAD as exc:  # one that is damaged says so in the list; the others are told all the same
             log_event(log, "heinzel.news.unread", level=logging.WARNING, error_type=type(exc).__name__)
-    counted = with_cards(SessionList(sessions=[row for row, _ in rows.values()]), kernel)
+    counted = with_cards(SessionList(sessions=[row for row, *_ in rows.values()]), kernel)
     standing = {row.session_id: row for row in counted.sessions}
     person = is_the_owner(kernel.resolve(CurrentUser))
     tags = _tags(kernel) if person and standing else None
@@ -101,15 +106,26 @@ def _as_they_stand(kernel: "Kernel", crud: "SessionCrud", words: "list[told.Word
             number=word.number,
             parts=list(word.parts),
             now=standing[word.session],
-            profile_revision=rows[word.session][1],
-            intelligence=crud.intelligence(word.session)[0],
+            profile_revision=rows[word.session][2],
+            intelligence=rows[word.session][1],
             role=_role(crud, word.session) if person else None,
             tags=None if tags is None else tags.get(word.session, []),
             asks=_asks(crud, word.session) if person else None,
+            presses=_presses(crud, word.session),
         )
         for word in words
         if word.session in standing
     ]
+
+
+def _presses(crud: "SessionCrud", session: str) -> list[str]:
+    """The last requests whose change of the profile stands in its record, so a window knows its own as counted."""
+    try:
+        events = crud.repository.control_read(session).events
+    except _UNREAD:
+        return []
+    made = [event.key for event in events if event.kind == "profile.updated" and event.key]
+    return [key.removeprefix("profile-") for key in made[-_PRESSES:] if key.startswith("profile-")]
 
 
 def _role(crud: "SessionCrud", session: str) -> str | None:

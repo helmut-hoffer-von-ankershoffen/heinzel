@@ -13,6 +13,9 @@ const HOLDER_SILENT_MS = 8_000;
 /** The person has just come back to this window: whatever stopped while it was out of sight is found out at once. */
 const FRONT_SILENT_MS = 3_000;
 const LOOK_MS = 1_000;
+/** So long the news are kept for a window that opens, and not more than so many of them. */
+const RECENT_MS = 60_000;
+const RECENT_MOST = 40;
 
 type Passed =
   | { say: "event"; event: StreamEvent; to?: string }
@@ -64,6 +67,9 @@ export async function followTogether(
   const mine = () => reading !== null && !reading.aborted;
   let heardAt = Date.now();
   let latest: StreamEvent | null = null;
+  /** The news of the last minute: the first reads of a window that opens now may be from before them. */
+  let recent: { at: number; event: StreamEvent }[] = [];
+  const isRecent = ({ at }: { at: number }) => Date.now() - at < RECENT_MS;
   let steal = false;
   let turn = new AbortController();
 
@@ -71,7 +77,7 @@ export async function followTogether(
     if (data.say === "hello") {
       // It has just opened: it hears at once what a stream of its own would have begun with.
       if (mine())
-        for (const event of [latest, { event: "update" } as const])
+        for (const event of [latest, { event: "update" } as const, ...recent.filter(isRecent).map((one) => one.event)])
           if (event) pass({ say: "event", event, to: data.from });
       return;
     }
@@ -95,6 +101,8 @@ export async function followTogether(
       follow(
         (event) => {
           if (event.event === "changed") latest = event;
+          if (event.event === "heinzels")
+            recent = [...recent.filter(isRecent).slice(1 - RECENT_MOST), { at: Date.now(), event }];
           pass({ say: "event", event });
           hearing.event(event, true);
         },

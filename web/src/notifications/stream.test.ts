@@ -72,6 +72,8 @@ it("asks less and less often while every new stream is silent, too", async () =>
   opened[4]?.say(": ping\n\n");
   await vi.advanceTimersByTimeAsync(SILENT_MS + 10);
   expect(opened).toHaveLength(6); // it spoke, so six seconds are enough again
+  await vi.advanceTimersByTimeAsync(SILENT_MS + 10);
+  expect(opened).toHaveLength(7); // also for the one after it
   line.abort();
   await over;
 });
@@ -88,6 +90,24 @@ it("opens the next stream at once after one that ended in good order, and that i
   await vi.advanceTimersByTimeAsync(10);
   expect(opened).toHaveLength(2);
   expect([lost.mock.calls.length, wait.mock.calls.length]).toEqual([0, 0]);
+  line.abort();
+  await over;
+});
+
+it("takes from hz where the news of a new page begin, and goes on from its own number", async () => {
+  const opened = lines();
+  const line = new AbortController();
+  const since: number[] = [];
+  const over = follow((event) => void (event.event === "heinzels" && since.push(event.since)), {
+    popups: false,
+    signal: line.signal,
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  const first = { number: 1005, since: 900, all: false, heinzels: [], shared: [] };
+  opened[0]?.say(`event: heinzels\ndata: ${JSON.stringify(first)}\n\n`);
+  opened[0]?.say(news(1009));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(since).toEqual([900, 1005]);
   line.abort();
   await over;
 });

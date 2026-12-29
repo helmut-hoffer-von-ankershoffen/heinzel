@@ -25,6 +25,7 @@ from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import Bindings
 from heinzel.services.ai._usage_gone import FILE, ends_in_half_a_line, put_whole, usage_lock, without_the_gone
 from heinzel.services.core._durable_state import StateUnreadableError, read_text, refused_once
+from heinzel.services.core._heinzel_news import tell
 from heinzel.spec._model import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -165,6 +166,10 @@ class UsageLedger(UsageLog):
                     file.write(line)
                 if self.path.stat().st_size > LIMIT:
                     self._prune()
+            if (
+                entry.session
+            ):  # told when it can be read: the end of the answer or run is told on its own, before or after
+                tell(self.path.parent.parent, entry.session, "cost")
         except StateUnreadableError as refused:  # the cut waits for the next record; said once
             refused_once(refused, self.path)
         except Exception as exc:  # noqa: BLE001 - recording never fails the run it records

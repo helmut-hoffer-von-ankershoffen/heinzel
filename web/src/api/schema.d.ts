@@ -19071,6 +19071,11 @@ export interface components {
              */
             parts: string[];
             /**
+             * Presses
+             * @description The last requests that changed its name, look or level, by their ids: these are counted in here.
+             */
+            presses?: string[];
+            /**
              * Profile Revision
              * @description The revision of its name and look.
              */
