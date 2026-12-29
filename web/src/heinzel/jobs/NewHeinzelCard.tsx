@@ -21,7 +21,7 @@ import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { BetweenFact } from "./BetweenFact";
 import { ConnectButton, Fact, MayFacts, ReadsFact } from "./Facts";
-import { AfterReading, WantedBy } from "./QuestionCard";
+import { AfterReading, Guessed, WantedBy } from "./QuestionCard";
 import { useHeinzelJobs } from "./queries";
 import { useNoticePlace, useUsage } from "./thisHz";
 import type { HeinzelAsk, NewHeinzel, Source } from "./types";
@@ -50,6 +50,7 @@ export function NewHeinzelCard({
   afterReading = false,
   wantedBy = null,
   heard,
+  guessed,
   onAnswer,
 }: {
   heinzel: NewHeinzel;
@@ -65,6 +66,8 @@ export function NewHeinzelCard({
   wantedBy?: string | null;
   /** Where the words came from that it had read. */
   heard?: HeinzelAsk["heard"];
+  /** What of its times and its notifications nobody said. */
+  guessed?: HeinzelAsk["guessed"];
   onAnswer: (yes: boolean) => void;
 }) {
   const title = useId();
@@ -87,6 +90,7 @@ export function NewHeinzelCard({
       </Portrait>
       {wantedBy && <WantedBy agent={wantedBy} />}
       {afterReading && <AfterReading heard={heard} />}
+      <Guessed guessed={guessed} />
       {/* Never folded: the yes covers these words, and a notification carries the title. */}
       {jobs.map((job) => (
         <div key={job.job_id} className="flex flex-col gap-1 border-l-2 border-border pl-3">

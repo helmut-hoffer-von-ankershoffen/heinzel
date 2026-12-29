@@ -144,6 +144,22 @@ it("shows what would be new about a job beside what stands today, and warns afte
   expect(await press?.json()).toEqual({ session_id: pip, ask_id: "ask-job", digest: "c".repeat(64), yes: true });
 });
 
+it.each([
+  [["at"], "You did not say when. The time is my guess."],
+  [["every_minutes", "from", "to"], "You did not say when. The time is my guess."],
+  [["tell"], "You did not say how you hear of it. That is my guess."],
+  [["days", "tell"], "You did not say when, nor how you hear of it. Both are my guess."],
+  [[], null],
+])("says what of a Heinzel, new or known, is only guessed: %j", async (guessed, words) => {
+  hz(heinzelJobs({ asks: [suggest(kuno, { guessed }), change({ guessed })] }), () => null);
+  show();
+  for (const name of ["Kuno", CHANGE]) {
+    const card = await screen.findByRole("region", { name });
+    if (words) expect(within(card).getByText(words)).toBeVisible();
+    else expect(within(card).queryByText(/my guess/)).toBeNull();
+  }
+});
+
 it("names another level of a job, for the yes covers it too", async () => {
   hz(heinzelJobs({ asks: [change({ job: morning({ thinking: "thorough" }) })] }), () => heinzelJobs());
   show();

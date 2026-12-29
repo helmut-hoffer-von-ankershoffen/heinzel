@@ -40,6 +40,9 @@ export const jobs = {
   "jobs.ask.unreadable":
     "{name} asks you something this app can't show. Reload the page; if it stays, write to {name} what you want.",
   "jobs.ask.unavailable": "Couldn't load what your Heinzel asks you. Reload to try.",
+  "jobs.ask.guess.when": "You did not say when. The time is my guess.",
+  "jobs.ask.guess.tell": "You did not say how you hear of it. That is my guess.",
+  "jobs.ask.guess.both": "You did not say when, nor how you hear of it. Both are my guess.",
   "jobs.ask.afterReading":
     "It had read your data or something from outside before it wrote this, so somebody else may have had a say in it. Is this what you want?",
   "jobs.ask.afterReadingOf":
