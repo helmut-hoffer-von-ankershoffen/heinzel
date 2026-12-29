@@ -13,7 +13,7 @@ import { ASKS, CARD_THAT_ASKS } from "@/lib/steadyPress";
 const SLACK = 24;
 /** The room left under the card. */
 const ROOM = 12;
-/** How much of a card's top may go for its buttons: its edge and the small line above its name. */
+/** How much may be missing for its buttons to come before its top: the room above it, and 36 px of the card itself. */
 const TOP = 48;
 /** How long after the last scroll or letter a person counts as done with it. */
 const PAUSE_MS = 2000;
@@ -61,12 +61,18 @@ export function cardInView(
     const [mine, all] = [one.getBoundingClientRect(), list.getBoundingClientRect()];
     return { top: mine.top - all.top, bottom: mine.bottom - all.top, view: all.height };
   };
+  /** How far down its buttons go, with the room under them. The folded details may stand below that. */
+  const foot = (one: Element) => {
+    const { bottom } = within(one);
+    const last = [...one.querySelectorAll("button")].filter((each) => !each.closest("details")).at(-1);
+    if (!last) return bottom;
+    return Math.min(bottom, last.getBoundingClientRect().bottom - list.getBoundingClientRect().top + ROOM);
+  };
   const inView = (one: Element) => {
     const { top, bottom, view } = within(one);
     return bottom > SLACK && top < view - SLACK;
   };
-  /** The buttons stand at its end. */
-  const canPress = (one: Element) => within(one).bottom > SLACK && within(one).bottom <= within(one).view;
+  const canPress = (one: Element) => foot(one) > SLACK && foot(one) <= within(one).view;
   const count = () => {
     const all = cards();
     const now = {
@@ -89,10 +95,12 @@ export function cardInView(
   };
   const place = (one: Element) => {
     const { top, bottom, view } = within(one);
-    const over = bottom - top + ROOM - view;
+    const buttons = foot(one);
+    /** What its buttons lack when its beginning is shown. */
+    const over = buttons - top + ROOM - view;
     const slightly = over > 0 && over <= TOP;
     // Whole pixels, for WebKit drops the rest, and the buttons' edge with it.
-    const down = slightly ? Math.ceil(bottom - view) : Math.min(bottom - view + ROOM, top - ROOM);
+    const down = slightly ? Math.ceil(buttons - view) : Math.min(bottom - view + ROOM, top - ROOM);
     // One that has become too tall for that shows its beginning again.
     if (down > 0 || (cut === one && !slightly)) list.scrollTop += down;
     cut = slightly ? one : null;

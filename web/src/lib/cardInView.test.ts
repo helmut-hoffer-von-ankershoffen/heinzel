@@ -115,6 +115,52 @@ it("lets the top of a card go for its buttons where only a little is missing", (
   expect(card.getBoundingClientRect().bottom).toBeLessThanOrEqual(460);
 });
 
+/** Buttons 32 high that end `under` above the card's end, and what is folded there with a button of its own. */
+function buttons(card: Element, under: number) {
+  const [yes, details, copy] = [1, 2, 3].map((n) => document.createElement(n === 2 ? "details" : "button"));
+  if (!yes || !details || !copy) throw new Error("no elements");
+  details.append(copy);
+  card.append(yes, details);
+  const from = (up: number) => () => new DOMRect(0, card.getBoundingClientRect().bottom - up - 32, 100, 32);
+  yes.getBoundingClientRect = from(under);
+  copy.getBoundingClientRect = from(0);
+  return yes;
+}
+
+it.each([
+  ["in view already: its beginning stays", 430, 12],
+  ["in view to the pixel: its beginning stays", 436, 12],
+  ["slightly out: they come in", 460, -12],
+  ["far out: its beginning", 520, 12],
+])("measures a card to its buttons, not to what is folded under them, %s", (_, height, top) => {
+  const { list, draw, view } = chat(600, () => true);
+  const card = draw(height);
+  const yes = buttons(card, 60);
+  view.arrived();
+  expect(card.getBoundingClientRect().top).toBe(top);
+  if (height < 500) expect(yes.getBoundingClientRect().bottom).toBeLessThanOrEqual(400 - 12);
+  const stands = list.scrollTop;
+  view.offer();
+  resized();
+  expect(list.scrollTop).toBe(stands);
+});
+
+it("brings the buttons back when a lower list hides them, and moves nothing while only the details go", () => {
+  const { list, size, draw, view } = chat(600, () => true);
+  const card = draw(300);
+  const yes = buttons(card, 60);
+  view.arrived();
+  const stands = list.scrollTop;
+  list.dispatchEvent(new Event("pointerdown"));
+  size.list = 360; // the field below grows by a line or two
+  resized();
+  expect(list.scrollTop).toBe(stands);
+  size.list = 280;
+  resized();
+  expect(yes.getBoundingClientRect().bottom).toBeLessThanOrEqual(280);
+  expect(card.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+});
+
 it("leaves a card whose top went where the person has put it", () => {
   const { list, size, draw, view } = chat(600, () => true);
   draw(430);
