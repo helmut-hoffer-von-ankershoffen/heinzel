@@ -28,6 +28,18 @@ export function AfterReading({ heard }: { heard?: HeinzelAsk["heard"] }) {
   );
 }
 
+/** What nobody said of when it comes and how one hears of it, before a yes covers it (ADR 0193). */
+export function Guessed({ guessed = [] }: { guessed?: readonly string[] }) {
+  const tell = guessed.includes("tell");
+  const when = guessed.some((name) => name !== "tell");
+  if (!tell && !when) return null;
+  return (
+    <p className="border-l-2 border-warn pl-3 [overflow-wrap:anywhere]">
+      {t(`jobs.ask.guess.${tell && when ? "both" : tell ? "tell" : "when"}`)}
+    </p>
+  );
+}
+
 /** An outside agent gave the task this came from (ADR 0247): the wish is its own, not the Heinzel's. */
 export const WantedBy = ({ agent }: { agent: string }) => (
   <p className="[overflow-wrap:anywhere]">{t("outside.wanted", { agent: seen(agent) })}</p>
@@ -41,13 +53,14 @@ export const CardHead = ({
   children,
 }: {
   id: string;
-  look: HeinzelLook;
+  /** null: nobody knows how it looks, and no other face stands in for it. */
+  look: HeinzelLook | null;
   /** For a card that takes the place of another one: the keyboard goes on from its title. */
   heading?: Ref<HTMLHeadingElement>;
   children: ReactNode;
 }) => (
   <div className="flex items-center gap-3">
-    <HeinzelAvatar view="bust" {...look} className="size-10 shrink-0 overflow-hidden" />
+    {look && <HeinzelAvatar view="bust" {...look} className="size-10 shrink-0 overflow-hidden" />}
     <h3
       id={id}
       ref={heading}
@@ -64,10 +77,12 @@ export const CARD = "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 t
 export type QuestionProps = {
   ask: HeinzelAsk;
   name: string;
-  look: HeinzelLook;
+  look: HeinzelLook | null;
   busy: boolean;
   /** Why the last press did not count, in hz's words. */
   problem?: string | null;
+  /** The other computer it lives on, where the yes is pressed; here there is only the no. */
+  place?: string;
   onAnswer: (yes: boolean, digest: string) => void;
 };
 
@@ -77,6 +92,7 @@ export function QuestionCard({
   look,
   busy,
   problem,
+  place,
   onAnswer,
   asks,
   yes,
@@ -124,6 +140,7 @@ export function QuestionCard({
       )}
       {ask.wanted_by && <WantedBy agent={ask.wanted_by} />}
       {ask.after_reading && <AfterReading heard={ask.heard} />}
+      <Guessed guessed={ask.guessed} />
       {ask.why && (
         <figure className="flex flex-col gap-1">
           <figcaption className="text-xs font-medium text-muted-foreground">
@@ -136,8 +153,9 @@ export function QuestionCard({
       )}
       {children}
       {problem && <p role="alert">{problem}</p>}
+      {place && <p>{t("there.pressedThere", { place })}</p>}
       <div className="flex flex-wrap gap-2">
-        {(unable ? [false] : [true, false]).map((answer) => (
+        {(unable || place ? [false] : [true, false]).map((answer) => (
           <Button
             key={String(answer)}
             type="button"
@@ -150,7 +168,7 @@ export function QuestionCard({
             {answer ? yes : no}
           </Button>
         ))}
-        {way}
+        {!place && way}
       </div>
     </section>
   );

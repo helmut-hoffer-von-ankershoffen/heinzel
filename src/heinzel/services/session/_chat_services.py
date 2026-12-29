@@ -7,6 +7,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from heinzel.spec._run_changes import Card, Seal, WaitingText
 
 
@@ -86,6 +88,10 @@ class McpChatSessions:
         del durable_session
         return []
 
+    def readable_cards(self, durable_session: str) -> "tuple[list[Card], bool]":
+        """As `cards`, but a chat that can't be read refuses nothing: whether cards may be left out is said instead."""
+        return self.cards(durable_session), False
+
     def waiting(self) -> dict[str, int]:
         """How many cards of each of the owner's Heinzels wait for a press; none without a provider."""
         return {}
@@ -149,6 +155,10 @@ class FoundMcpTool:
     mark: str = ""
     """A digest of the tool as its server offers it, all of its words among it; a run calls only what its person said
     yes to by this. Empty when nobody made one: then a run needs a press."""
+    private: bool = False
+    """Whether what it answers is the person's own: then no other place hears of it without a press (ADR 0216)."""
+    untold: bool = False
+    """Whether hz knows only its name yet, not what it is for or what it takes (`FoundMcpServers.learn`)."""
 
     @property
     def only_looks(self) -> bool:
@@ -235,11 +245,23 @@ class FoundMcpServers:
     def look_beside(self) -> None:
         """Ask the servers never seen what they offer, in the process that holds them; nobody waits for it."""
 
+    def learn(self, tools: "Sequence[FoundMcpTool]") -> None:
+        """Find out what those of `tools` are for of which only the name is known; it may take seconds."""
+
+    def told(self, tool: FoundMcpTool) -> FoundMcpTool:
+        """`tool` with what was found out about it since."""
+        return tool
+
     def stop_all(self) -> None:
         """Stop every server this process runs, as before it is replaced by another one."""
 
-    def call(self, server: str, tool: str, arguments: dict[str, Any], *, same: "Seal | None" = None) -> str:
+    def call(
+        self, server: str, tool: str, arguments: dict[str, Any], *, same: "Seal | None" = None, pressed: bool = False
+    ) -> str:
         """Call `tool` of the server `server` and return its text, which is untrusted data.
+
+        `pressed`: the person pressed the card of this very call. Only a connector of their Claude account is told,
+        and without it that one runs nothing but a look (ADR 0216).
 
         With `same`, a key and a stamp, only the very program or address the stamp stands for is called; and with an
         offer in it only the very tool that was offered, while its server marks it as one that only looks.

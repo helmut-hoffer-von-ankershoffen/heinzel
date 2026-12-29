@@ -96,7 +96,7 @@ class Capabilities:
             compiled: Requesters of jobs compiled from data (ADR 0021), asked afresh for every matrix.
             settings_of: The effective settings of a class, e.g. `Kernel.resolve`, for hosts that settings decide;
                 such hosts are unknown without it.
-            feature_on: Whether a preview feature is on now, for requirements that belong to one.
+            feature_on: Whether a feature flag or switch is on now, for requirements that belong to one.
             own: The connectors built-in modules' own settings name, in place of the bound ones (ADR 0141).
         """
         self.adapters: dict[tuple[str, str], list[Adapter]] = {}
@@ -121,7 +121,15 @@ class Capabilities:
         self.in_flight = _InFlight(self.fan_out_cap)
 
     def adapter_for(self, requirement: Requirement) -> tuple[Adapter | None, str | None]:
-        """The adapter that serves `requirement` (pinned or bound), and why it can't, if it can't."""
+        """The adapter that serves `requirement` (pinned or bound), and why it can't, if it can't.
+
+        With several bound (ADR 0161) it is the first that can: one that is not there or only reads takes nothing from
+        the others (ADR 0200). When none can, the first bound says why, as it does when no mode is asked for.
+        """
+        if requirement.adapter is None and requirement.modes:
+            for adapter in self._serving(requirement.capability, requirement.modes):
+                if requirement.modes <= adapter.let.modes:
+                    return adapter, None
         name = requirement.adapter or self.bound(requirement.capability)
         if name is None or name == NO_ADAPTER:
             return None, "no adapter bound"
@@ -202,7 +210,7 @@ class Capabilities:
         return [use for requester, use in rows if requester not in idle]
 
     def offered_only_when_served(self, label: str) -> bool:
-        """Whether the requester `label` offers only what is served: of a preview feature, or for a kind of data."""
+        """Whether the requester `label` offers only what is served: of a feature, or for a kind of data."""
         return any(r.health_feature or r.data for r in self.requesters if r.label == label)
 
     def hosts_of(self, adapter: Adapter) -> tuple[tuple[str, ...], str | None]:
@@ -294,6 +302,12 @@ class Capabilities:
             if len(candidates) == 1 and modes & candidates[0].let.modes:
                 serving.append(candidates[0])
         return serving
+
+    def absent(self, capability: str) -> list[tuple[str, str]]:
+        """The bound adapters of `capability` that can't be asked at all, and why: nobody else would name them."""
+        why = {0: "its plugin is not installed or did not load", 2: "two plugins provide it"}
+        counts = ((name, len(self.adapters.get((capability, name), []))) for name in self.bindings(capability)[0])
+        return [(name, why[min(count, 2)]) for name, count in counts if count != 1]
 
     def remember(self, capability: str, refs: Iterable[str | None], source: str) -> None:
         """Note that `source` gave out `refs`, so a later call naming one without a link goes back to it.
@@ -648,6 +662,13 @@ class Capabilities:
             raise HeinzelError(msg)
         return candidates[0], self._instance(candidates[0], CAPABILITIES[capability])
 
+    def lacks(self, capability: str, method: str) -> bool:
+        """Whether what serves `capability` can't do `method`, or nothing serves it."""
+        declared = CAPABILITIES[capability]
+        mode = declared.methods.get(method)
+        adapter = self.serving("", Requirement(capability, frozenset({mode})))[0] if mode is not None else None
+        return adapter is None or method in declared_unsupported(self._instance(adapter, declared), declared)
+
     def installed(self, capability: str) -> list[str]:
         """The names of the installed adapters of `capability`, sorted."""
         return sorted({adapter for (name, adapter) in self.adapters if name == capability})
@@ -735,7 +756,7 @@ class CapabilityView:
         return self._capabilities.unknown_bindings()
 
     def offered_only_when_served(self, requester: str) -> bool:
-        """Whether an adapter without the mode `requester` needs is no finding: for a preview, or a kind of data."""
+        """Whether an adapter without the mode `requester` needs is no finding: for a feature, or a kind of data."""
         return self._capabilities.offered_only_when_served(requester)
 
     def serves(self, requirement: Requirement, module: str | None = None) -> tuple[str | None, str | None]:
@@ -746,6 +767,10 @@ class CapabilityView:
         """
         adapter, problem = self._capabilities.serving(module or "", requirement)
         return (adapter.let.adapter if adapter else None), problem
+
+    def lacks(self, capability: str, method: str) -> bool:
+        """Whether what serves `capability` can't do an optional `method` (ADR 0160), to say so before it is needed."""
+        return self._capabilities.lacks(capability, method)
 
     def installed(self, capability: str) -> list[str]:
         """The names of the installed adapters of `capability`, sorted."""

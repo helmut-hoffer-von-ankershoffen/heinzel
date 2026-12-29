@@ -37,7 +37,14 @@ import {
   SOFTWARE_MAX_PIXELS,
   stepState,
 } from "./aurora";
-import { type CapturedAudio, captureAudio, captureMicrophone, hasDesktopAudio, systemAudioAvailable } from "./capture";
+import {
+  type CapturedAudio,
+  captureAudio,
+  captureMicrophone,
+  hasDesktopAudio,
+  hearsLevelsOnly,
+  systemAudioAvailable,
+} from "./capture";
 import { useOwnAudio } from "./own";
 import { useBeatHops } from "./useBeatHops";
 import { Analysis, bandRanges } from "./viz/analysis";
@@ -109,12 +116,33 @@ function markNoSystem() {
   }
 }
 
+type AppBridge = { clientFlavor?: string; clientOS?: string; mobileWorkspace?: boolean };
+const appBridge = () => (window as Window & { heinzelDesktop?: AppBridge }).heinzelDesktop;
+
+/** The Swift app, on a Mac, an iPhone or an iPad. */
+const inNativeApp = () => appBridge()?.clientFlavor === "native" || appBridge()?.mobileWorkspace === true;
+
+const inMacApp = () => appBridge()?.clientFlavor === "native" && appBridge()?.clientOS === "macOS";
+
+/** Why system audio is not among the sources: `null` while it is offered or the app has not answered. */
+function systemMissing(system: boolean | null): string | null {
+  if (!hasDesktopAudio())
+    return inMacApp()
+      ? "This version of the Mac app offers system audio only for the hz on this Mac. Update the app to use it here."
+      : "System audio works only in the desktop app.";
+  if (system !== false || appBridge()?.mobileWorkspace) return null;
+  if (systemFailed()) return NO_SYSTEM;
+  // Every Mac this app runs on can capture; a no there is about this moment. Elsewhere it stays a no.
+  return inMacApp()
+    ? "The app cannot offer system audio here at the moment."
+    : "The app cannot offer system audio on this computer.";
+}
+
 /** A system audio failure that asking again cannot fix: not a decline or a cancel. */
 function systemBroken(error: unknown) {
-  // The iOS sharing picker and its audio session can fail transiently. Keep the
-  // explicit retry available; only a definite unsupported result rules it out.
-  if ((window as Window & { heinzelDesktop?: { mobileWorkspace?: boolean } }).heinzelDesktop?.mobileWorkspace)
-    return error instanceof DOMException && error.name === "NotSupportedError";
+  // In the Swift app a start can fail for a moment (its audio session, the picker, the page's own audio). One such
+  // failure must not take system audio away for as long as the page is open; only a definite unsupported result does.
+  if (inNativeApp()) return error instanceof DOMException && error.name === "NotSupportedError";
   return !(error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "AbortError"));
 }
 
@@ -346,11 +374,24 @@ export function AudioVisualizer({
   useEffect(() => {
     if (!hasDesktopAudio()) return;
     let live = true;
-    void systemAudioAvailable().then((available) => {
-      if (live) setSystem(available && !systemFailed());
-    });
+    let offered = false;
+    // Asked again when the window comes to the front: an app that was still switching to this workspace said no.
+    const ask = () => {
+      if (offered || systemFailed()) {
+        if (!offered) setSystem(false);
+        return;
+      }
+      void systemAudioAvailable().then((available) => {
+        if (!live) return;
+        offered ||= available;
+        setSystem(offered && !systemFailed());
+      });
+    };
+    ask();
+    if (inMacApp()) window.addEventListener("focus", ask);
     return () => {
       live = false;
+      window.removeEventListener("focus", ask);
     };
   }, []);
   useEffect(() => {
@@ -656,6 +697,7 @@ export function AudioVisualizer({
   const workspaceAudio = workspaceAudioCapability() === true;
   const sharedWord = workspaceAudio ? "Workspace audio" : "Shared audio";
   const looped = session?.label === "System audio";
+  const missing = systemMissing(system);
   const canPromptForSource = (listenable || sharing || systemOffered) && remembered !== "off";
   const listening: Source = session ? (microphone ? "mic" : looped ? "system" : "tab") : "off";
   const listeningTo = microphone ? "the microphone" : looped ? "system audio" : sharedWord.toLowerCase();
@@ -825,7 +867,7 @@ export function AudioVisualizer({
                   />
                 </div>
               )}
-              {!hasDesktopAudio() && <HiddenChoice line="System audio works only in the desktop app." />}
+              {missing && missing !== notice && <HiddenChoice line={missing} />}
             </>
           )}
           <p className="flex items-start gap-1.5 text-sm">
@@ -842,7 +884,9 @@ export function AudioVisualizer({
           <p className="text-xs text-muted-foreground">
             {t(
               onSystem || (systemOffered && !listenable && !sharing)
-                ? "audio.visualizerHelpSystem"
+                ? hearsLevelsOnly()
+                  ? "audio.visualizerHelpLevels"
+                  : "audio.visualizerHelpSystem"
                 : sharing && listenable
                   ? "audio.visualizerHelp"
                   : sharing

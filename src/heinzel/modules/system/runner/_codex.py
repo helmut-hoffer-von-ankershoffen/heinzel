@@ -231,7 +231,8 @@ class CodexRunner:
                 detail=f"stopped after {timeout}, the run's timeout",
                 warnings=warnings,
             )
-        result = parse_events(outcome.stdout.splitlines(), duration, self._settings.codex_model)
+        lines = outcome.stdout.split("\n")  # a text in it may hold other line breaks as they are
+        result = parse_events(lines, duration, self._settings.codex_model)
         if outcome.returncode != 0 and result.status == "completed":
             result = result.model_copy(update={"status": "failed", "draft": ""})
         if result.status == "failed" and outcome.returncode != 0:

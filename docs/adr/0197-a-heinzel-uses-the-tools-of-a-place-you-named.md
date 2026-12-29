@@ -133,6 +133,12 @@ know what `search_public_and_private` is.
     token, MCP and a run, as it does for the yes to a job (ADR 0194). A token may read the card. That does not stop a
     program of the same person on this Mac, and hz does not claim otherwise. A Heinzel with commands is to run in a
     machine of its own, which is decided elsewhere.
+    **In the chat** the same card comes from a word of the person: "say yes", about a mail it showed them. They are
+    there and ask for this one, so it takes no yes beside the one to read mail, and the Heinzel writes at once what is
+    plain. Everything after that is the same: hz takes from the mail whom it goes to, and only a press in the app sends
+    it. The card names no job. While an answer to the mail waits, that one is written anew; after a no the person can
+    ask for another. Whoever writes from another chat, and a mailbox that only reads, gets no such tool, and the
+    Heinzel says so and gives the text to copy.
 15. **One mail gets one answer.** A run writes none to a mail its Heinzel answered already. Two Heinzels may each have
     one waiting; hz keeps a list of the mails that were answered by a press, without a word or an address of them. Once
     one went out, the other card says so, with that answer and its time, and leaves only by "Send a second answer". The

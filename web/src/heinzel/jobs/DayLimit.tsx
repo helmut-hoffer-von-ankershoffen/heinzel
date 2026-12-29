@@ -4,8 +4,9 @@ import { Play } from "lucide-react";
 import { useId } from "react";
 import { StableSelect } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
+import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
-import { reasonOf } from "./JobAsks";
+import { money } from "@/lib/cost";
 import { useDayLimit } from "./queries";
 import type { HeinzelJobs } from "./types";
 
@@ -13,6 +14,7 @@ const CHOICES = [0.5, 1, 2, 5];
 /** hz's own word for no limit. */
 const NONE = "none";
 
+/** A limit; what was used of it says `money`. */
 export const dollars = (usd: number) => `$${usd.toFixed(2)}`;
 
 /** The jobs wait for tomorrow: why, and the press that lets them go on, for as much once more. */
@@ -21,7 +23,7 @@ export function HeldUntilTomorrow({ sessionId, jobs: { limit } }: { sessionId: s
   if (!limit.until || limit.usd === null) return null;
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-warn p-3 text-sm">
-      <p>{t("jobs.held", { used: dollars(limit.used_usd), limit: dollars(limit.usd) })}</p>
+      <p>{t("jobs.held", { used: money(limit.used_usd), limit: dollars(limit.usd) })}</p>
       <Button
         type="button"
         data-pane-action
@@ -62,7 +64,7 @@ export function LimitChoice({ sessionId, jobs: { limit } }: { sessionId: string;
       </StableSelect>
       <p className="text-xs text-muted-foreground">{t(limit.unpriced ? "jobs.limit.unpriced" : "jobs.limit.means")}</p>
       {limit.went_on > 0 && !limit.until && limit.usd !== null && (
-        <p className="text-xs text-muted-foreground">{t("jobs.limit.wentOn", { used: dollars(limit.used_usd) })}</p>
+        <p className="text-xs text-muted-foreground">{t("jobs.limit.wentOn", { used: money(limit.used_usd) })}</p>
       )}
       {change.isError && (
         <p role="alert" className="text-sm">

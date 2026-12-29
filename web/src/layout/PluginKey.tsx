@@ -1,10 +1,15 @@
 // The API key a plugin's AI takes, with the most it may cost: one place, one press (ADR 0202).
+import { useQueryClient } from "@tanstack/react-query";
 import { Settings2, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { SchemaAccessOption } from "@/api/client";
+import { keys } from "@/api/keys";
 import { useConfig, useRemoveAiKey, useSetAiKey, useSetSetting } from "@/api/queries";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
+import { dollars, limitsIn } from "./aiLimits";
+import { KeyOnMyMacs, SharedKeyOffer, TakeBack, useSharedKey, useSharedKeyAct, useSharedKeyBusy } from "./KeyOnMyMacs";
+import { actOnSharedKey, pressSharedKey, SharedKeyError } from "./sharedKey";
 
 /** The limits in dollars. None may be higher than the one it lies `within`; the last two are folded away. */
 const LIMITS = [
@@ -33,34 +38,25 @@ type LimitKey = Limit["key"];
 const FIRST = LIMITS.slice(0, 2);
 const FOLDED = LIMITS.slice(2);
 
-/** The limits as they are now, and which are set in the environment and can't be changed from here. */
-function useLimits() {
-  const settings = useConfig().data?.settings.filter((setting) => setting.section === "heinzel") ?? [];
-  const found = (key: LimitKey) => settings.find((setting) => setting.key === key);
-  const usd = (key: LimitKey) => Number(found(key)?.value ?? found(key)?.default ?? Number.NaN);
-  const limits = {
-    all_month_max_usd: usd("all_month_max_usd"),
-    session_max_usd: usd("session_max_usd"),
-    message_max_usd: usd("message_max_usd"),
-    jobs_day_max_usd: usd("jobs_day_max_usd"),
-  };
-  if (Object.values(limits).some(Number.isNaN)) return null;
-  return { limits, fixed: (key: LimitKey) => found(key)?.source === "env" };
-}
-
-const dollars = (usd: number) => `$${Number.isInteger(usd) ? usd : usd.toFixed(2)}`;
-
 /** Typed here, kept by the plugin in the credentials store, never shown again; the limits are saved with it. */
 export function PluginKey({ option }: { option: SchemaAccessOption }) {
   const [secret, setSecret] = useState("");
   const [typed, setTyped] = useState<Partial<Record<LimitKey, string>>>({});
   const [more, setMore] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [stopped, setStopped] = useState("");
+  const client = useQueryClient();
   const store = useSetAiKey(option.name);
   const remove = useRemoveAiKey(option.name);
   const save = useSetSetting();
-  const now = useLimits();
-  const known = option.limits ? now : null;
-  const busy = store.isPending || remove.isPending || save.isPending;
+  const config = useConfig();
+  const shared = useSharedKey(option).data;
+  const everywhere = useSharedKeyAct(option);
+  const [shareToo, setShareToo] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const known = option.limits ? limitsIn(config.data?.settings) : null;
+  const sharingNow = useSharedKeyBusy(option);
+  const busy = working || remove.isPending || sharingNow;
   const kept = option.key === "kept";
   const secretField = useRef<HTMLInputElement>(null);
   // A missing key is what the set-up is open for.
@@ -77,17 +73,60 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
   };
   const wrong = LIMITS.map(wrongWith).find((words) => words !== null);
   const changed = LIMITS.filter(({ key }) => known && typed[key] !== undefined && usd(key) !== known.limits[key]);
-  const error = save.error ?? store.error ?? remove.error;
-  const ready = !busy && !wrong && (secret.trim() !== "" || changed.length > 0);
+  const error = save.error ?? store.error ?? remove.error ?? everywhere.error ?? config.error;
+  // A new key goes where the one before it went, unless its switch says otherwise.
+  const sharing = secret.trim() !== "" && (shareToo || shared?.offer?.used === true);
+  const elsewhere =
+    shared?.offer != null || shared?.copies.some((copy) => !copy.here && ["uses", "older"].includes(copy.state));
+  // A key whose limits can't be shown is not taken.
+  const shown = known !== null || !option.limits;
+  const ready = !busy && shown && !wrong && (secret.trim() !== "" || changed.length > 0);
   const submit = async () => {
     if (!ready) return;
-    remove.reset();
-    // The limits first: no answer is billed before they hold.
-    for (const { key } of changed) await save.mutateAsync({ key: `heinzel.${key}`, value: String(usd(key)) });
+    fresh();
+    setWorking(true);
+    try {
+      // The app counts the press only now, before anything is awaited.
+      const press = sharing ? await pressSharedKey("share", option.name) : null;
+      await keep(press);
+    } catch (problem) {
+      // What hz refused, its own request says below.
+      if (problem instanceof SharedKeyError) setStopped(problem.message);
+    } finally {
+      setWorking(false);
+    }
+  };
+  /** What went wrong at an earlier press says nothing about this one. */
+  const fresh = () => {
+    for (const earlier of [save, store, remove, everywhere]) earlier.reset();
+    setStopped("");
+  };
+  /** Saves the limits typed here and says whether the ones in force are now those the form shows. */
+  const keepLimits = async () => {
+    // One that looks unchanged was typed too, and somebody may have raised it elsewhere since this page read it.
+    if (!known) return true;
+    for (const { key } of LIMITS)
+      if (typed[key] !== undefined) await save.mutateAsync({ key: `heinzel.${key}`, value: String(usd(key)) });
+    const held = limitsIn((await config.refetch({ throwOnError: true })).data?.settings)?.limits;
     setTyped({});
-    if (!secret.trim()) return;
-    await store.mutateAsync(secret.trim());
+    if (LIMITS.every(({ key }) => held?.[key] === amount(key))) return true;
+    setStopped(secret.trim() ? t("aiAccess.setup.otherLimitsNoKey") : t("aiAccess.setup.otherLimits"));
+    return false;
+  };
+  const keep = async (press: string | null) => {
+    // The limits first: no answer is billed before they hold.
+    if (!(await keepLimits()) || !secret.trim()) return;
+    const key = secret.trim();
+    await store.mutateAsync(key);
     setSecret(""); // gone from the page as soon as it is kept
+    if (press === null) return;
+    try {
+      await actOnSharedKey("share", option.name, press, key);
+      setShareToo(false); // from here on the switch shows what is so
+    } catch (problem) {
+      setStopped(t("sharedKey.keptHereOnly", { why: problem instanceof Error ? problem.message : String(problem) }));
+    }
+    await client.invalidateQueries({ queryKey: keys.ai.access.shared(option.name) });
   };
   const field = (limit: Limit) => (
     <label key={limit.key} className="flex flex-col gap-1 text-sm">
@@ -100,6 +139,7 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
         aria-invalid={wrongWith(limit) !== null}
         onChange={(event) => {
           save.reset();
+          setStopped("");
           setTyped({ ...typed, [limit.key]: event.target.value });
         }}
         className="w-28 rounded-md border border-border bg-background px-2 py-1 text-ui-sm"
@@ -111,7 +151,7 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
       className="flex flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        void submit().catch(() => undefined); // said below
+        void submit(); // what goes wrong is said below
       }}
     >
       <label className="flex flex-col gap-1 text-sm">
@@ -135,6 +175,17 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
         {kept ? t("aiAccess.setup.keyKept") : t("aiAccess.setup.keyNote")}
       </p>
       {known && (
+        <SharedKeyOffer
+          option={option}
+          limits={known.limits}
+          keepLimits={() => {
+            fresh();
+            return keepLimits();
+          }}
+          disabled={busy || wrong !== undefined || secret.trim() !== ""}
+        />
+      )}
+      {known && (
         <fieldset className="flex flex-col gap-2">
           <legend className="pb-1 text-sm font-medium">{t("aiAccess.setup.limits")}</legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2">{FIRST.map(field)}</div>
@@ -156,17 +207,50 @@ export function PluginKey({ option }: { option: SchemaAccessOption }) {
             <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-foreground">{FOLDED.map(field)}</div>
             <p className="mt-2">{t("aiAccess.setup.moreNote")}</p>
           </details>
+          {LIMITS.some(({ key }) => known.fixed(key)) && (
+            <p className="text-ui-sm text-muted-foreground">{t("aiAccess.setup.fixedLimit")}</p>
+          )}
           <p className="text-ui-sm text-muted-foreground">{t("aiAccess.setup.monthCounted")}</p>
+          <KeyOnMyMacs
+            option={option}
+            typing={secret.trim() !== ""}
+            wanted={shareToo}
+            onWanted={setShareToo}
+            allMonth={amount("all_month_max_usd")}
+            busy={busy}
+          />
         </fieldset>
       )}
-      {error && (
+      {(error || stopped) && (
         <p role="alert" className="text-sm text-bad">
-          {error.message}
+          {error?.message ?? stopped}
         </p>
+      )}
+      {removing && kept && elsewhere && (
+        <TakeBack
+          text={t("sharedKey.removeText", { who: option.goes_to || t("sharedKey.issuer") })}
+          busy={busy}
+          choices={[
+            { act: "here", label: t("sharedKey.here"), icon: Trash2 },
+            { act: "everywhere", label: t("sharedKey.everywhere"), icon: Trash2 },
+          ]}
+          onChoose={(act) => {
+            const done = { onSuccess: () => setRemoving(false) };
+            if (act === "here") remove.mutate(undefined, done);
+            else everywhere.mutate({ act }, done);
+          }}
+          onCancel={() => setRemoving(false)}
+        />
       )}
       <PaneActions align="end" words="all">
         {kept && (
-          <PaneAction key="remove" icon={Trash2} type="button" disabled={busy} onClick={() => remove.mutate()}>
+          <PaneAction
+            key="remove"
+            icon={Trash2}
+            type="button"
+            disabled={busy}
+            onClick={() => (elsewhere ? setRemoving(true) : remove.mutate())}
+          >
             {t("aiAccess.setup.removeKey")}
           </PaneAction>
         )}

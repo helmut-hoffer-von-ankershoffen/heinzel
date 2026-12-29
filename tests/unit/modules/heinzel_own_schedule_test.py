@@ -12,10 +12,11 @@ from pydantic import ValidationError
 
 from heinzel import CallIdentity, HeinzelError, JobInactive, NothingDue
 from heinzel.kernel import DaemonAttestation
-from heinzel.modules.heinzel import _job_runs, _own_standing, _web_fetch
+from heinzel.modules.heinzel import _job_runs, _own_standing, _two_places, _web_fetch
 from heinzel.modules.heinzel._about_itself import about_itself
+from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._job_models import JobRun, JobWhen
-from heinzel.modules.heinzel._job_records import RESTORED, RETIRED
+from heinzel.modules.heinzel._job_records import REMOVED, RESTORED, RETIRED
 from heinzel.modules.heinzel._job_tools import JobTools
 from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_models import A_DAY, MAX_OWN, OwnEntry, OwnPause, OwnWhen
@@ -26,8 +27,13 @@ from heinzel.modules.heinzel._own_standing import StandingEntry, register_standi
 from heinzel.modules.heinzel._own_times import _clocks, in_plain_words, next_own
 from heinzel.modules.heinzel._own_view import own_times
 from heinzel.modules.heinzel._page_fetch import Brought
+from heinzel.modules.heinzel._runs_on import BEGINS
 from heinzel.modules.heinzel._session_models import MessageRequest
+from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.modules.heinzel._two_places import led_from_outside, set_from_outside
+from heinzel.spec._place import Asker, asking
 from tests.unit.modules.heinzel_job_runs_test import ALL, House
+from tests.unit.modules.heinzel_message_test import AtHome
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -161,7 +167,9 @@ def test_every_hour_until_six_and_then_it_is_gone(house):
     assert house.ticks(30) == 0
     assert house.lines() == []
     first, last = house.prompts[0], house.prompts[-1]
-    assert first.startswith("It is Saturday, 2026-12-26, 11:00 (Europe/Berlin). This is its time.")
+    itself, _, said = first.partition("\n")
+    assert itself.startswith(BEGINS)
+    assert said.startswith("It is Saturday, 2026-12-26, 11:00 (Europe/Berlin). This is its time.")
     assert "You set yourself to wake now: looks whether the washing machine is done (entry own-" in first
     assert "\nLook whether the washing machine is done. It began at ten.\n" in first
     assert "It comes again by itself, next today at 12:00, also when this time is done" in first
@@ -175,6 +183,56 @@ def test_every_morning_with_a_question(house):
     assert house.last().meant_for == datetime(2026, 12, 27, 6, tzinfo=UTC)
     assert len(house.notices.sent) == 1  # what it writes is the notification
     assert "hz sends your `report` as a notification" in house.prompts[-1]
+
+
+@pytest.mark.parametrize("outside", [True, False])
+def test_what_was_set_for_an_outside_agent_is_not_told_where_the_person_is(house, monkeypatch, outside):
+    """Also what such a run sets in its turn, and a command it leaves behind, go back to that agent (ADR 0251)."""
+    monkeypatch.setattr(_two_places, "_known", [AtHome()])
+    with asking(Asker(outside=outside)):
+        house.says(WASHING)
+    house.steps = [("wake_me", GRATEFUL)]
+    assert house.ticks(60) == 1
+    assert ("Lisbon" in house.prompts[-1]) is not outside
+    both = [each.entry.entry_id for each in house.its.kept(house.session)]
+    assert [set_from_outside(house.crud, house.session, each) for each in both] == [outside, outside]
+    turn = interactive_turn_id(house.last().run_id)
+    assert led_from_outside(house.crud, house.session, turn) is outside
+
+
+@pytest.mark.parametrize("outside", [True, False])
+def test_a_job_saved_for_an_outside_agent_is_not_told_where_the_person_is(house, monkeypatch, outside):
+    monkeypatch.setattr(_two_places, "_known", [AtHome()])
+    with asking(Asker(outside=outside)):
+        house.job()
+    house.runs.now(house.session, "blog", wait=True)
+    assert ("Lisbon" in house.prompts[-1]) is not outside
+
+
+def test_a_job_made_anew_under_its_old_title_has_no_mark_of_the_one_before(house):
+    """A run of the one before keeps the mark it began with."""
+
+    def marked() -> bool:
+        return set_from_outside(house.crud, house.session, "blog")
+
+    with asking(Asker(outside=True)):
+        house.job()
+    turn = interactive_turn_id(house.runs.now(house.session, "blog", wait=True).run_id)
+    house.journal.change(house.session, "blog", REMOVED)
+    assert marked()  # nothing stands anew: a run that removed its own job still goes on
+    house.job(task="Something else.")
+    assert not marked()
+    assert led_from_outside(house.crud, house.session, turn)
+
+
+def test_an_undo_of_the_removal_brings_the_mark_back(house):
+    with asking(Asker(outside=True)):
+        house.job()
+    house.journal.change(house.session, "blog", REMOVED)
+    undo = Changes(house.crud, house.session)
+    undo.undo(undo.seen().changes[0].change_id, [])
+    assert [each.job.job_id for each in house.journal.jobs(house.session)] == ["blog"]
+    assert set_from_outside(house.crud, house.session, "blog")
 
 
 def test_it_wakes_a_heinzel_that_has_no_job(house):
@@ -740,6 +798,23 @@ def test_what_hz_sets_may_wait_for_a_better_moment(house, dreams):
     house.wait(minutes=1)
     house.tick()
     assert len(dreams) == 1  # the same moment, later
+
+
+def test_what_hz_sets_comes_the_same_night_though_another_entry_has_used_up_its_day(house, dreams, monkeypatch):
+    busy = [True]
+    entry = _own_standing.standing_entry("own-hz-dream")
+    register_standing_entry(replace(entry, waits=lambda _crud, _session, _now: busy[0]))
+    house.now = datetime(2026, 12, 27, 5, 0, tzinfo=UTC)
+    house.says(WASHING | {"every_minutes": 5, "until": None, "times": 6})
+    monkeypatch.setattr("heinzel.modules.heinzel._own_journal.A_DAY", 1)
+    assert house.ticks(5) == 1
+    house.wait(minutes=5)
+    said = house.tick()
+    assert (said.until, dreams) == (house.now + timedelta(minutes=15), [])
+    assert "times today" in said.result.reason
+    busy[0], house.now = False, said.until
+    house.tick()
+    assert len(dreams) == 1
 
 
 def test_a_day_of_the_schedule_holds_what_the_owner_asked_for():

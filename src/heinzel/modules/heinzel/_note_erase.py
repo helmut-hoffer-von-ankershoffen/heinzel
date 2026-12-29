@@ -136,6 +136,22 @@ def erase_rest(kernel: "Kernel") -> int:
     return len(rest)
 
 
+def drop_file(book: NoteBook, path: str, note: str) -> None:
+    """Delete a file of the trash, and the versions of its note unless another file has the same id. Under the lock.
+
+    Raises:
+        HeinzelError: If nobody can tell that now, for something can't be read or the folder is not there; then both
+            stay, so that they go together later.
+    """
+    there = _ids(book, but=path) if note else set[str]()
+    if there is None:
+        msg = "The folder of the notes is not there now"
+        raise HeinzelError(msg)
+    book.folder.take_away(path)
+    if note and note not in there:
+        book.versions.drop(note)
+
+
 def _without_a_file(book: NoteBook, notes: list[str]) -> list[str]:
     """Which of these notes have no file any more, neither in the folder nor in the trash.
 
@@ -144,14 +160,24 @@ def _without_a_file(book: NoteBook, notes: list[str]) -> list[str]:
     Raises:
         HeinzelError: If a file or a folder can't be read now.
     """
-    if not notes:
-        return []
+    there = _ids(book) if notes else None
+    return [] if there is None else [each for each in notes if each not in there]
+
+
+def _ids(book: NoteBook, but: str = "") -> set[str] | None:
+    """The ids of all files in the folder and in the trash, without the file `but`.
+
+    None while the folder is not there or is a link: nobody can tell then.
+
+    Raises:
+        HeinzelError: If a file or a folder can't be read now.
+    """
     own, trash = (inside / book.folder.own for inside in (book.folder.root, book.folder.root / TRASH))
-    files = _files(own) + _files(trash)
-    there = {_id_in(book, file.relative_to(book.folder.root).as_posix()) for file in files}
+    files = [file.relative_to(book.folder.root).as_posix() for file in _files(own) + _files(trash)]
+    there = {_id_in(book, file) for file in files if file != but}
     if not book.folder.is_there() or own.is_symlink() or trash.is_symlink():  # after the look: a disk can go during it
-        return []
-    return [each for each in notes if each not in there]
+        return None
+    return there
 
 
 def _end(book: NoteBook, kept: _Erased, notes: list[str]) -> None:
@@ -165,9 +191,20 @@ def _end(book: NoteBook, kept: _Erased, notes: list[str]) -> None:
         if book.versions.all(each):
             msg = "The older versions of a note can't be deleted now; try again"
             raise HeinzelError(msg)
-    book.index.wipe()
+    _wipe(book)
     begun = [each for each in kept.begun if each not in notes]
     _keep(book, _Erased(begun=begun, done={**kept.done, **dict.fromkeys(notes, datetime.now(UTC))}))
+
+
+def _wipe(book: NoteBook) -> None:
+    """Take what is gone out of the lists beside the notes, and only then out of the index, which holds those as well.
+
+    Raises:
+        HeinzelError: If the index is in use or can't be made anew now.
+    """
+    if (write_lists := getattr(book, "_list", None)) is not None:  # 0.9.99rc93, updated meanwhile, has no lists yet
+        write_lists()
+    book.index.wipe()
 
 
 def spare(book: NoteBook, note: str) -> None:
@@ -233,7 +270,7 @@ def erase_copies(kernel: "Kernel", workspace: str, notes: Iterable[str]) -> int:
                     _remove(book, path)
                     gone += 1
         if gone or (wanted and book.index.is_there):  # the try before may have ended between the files and the index
-            book.index.wipe()
+            _wipe(book)
     return gone
 
 
@@ -290,4 +327,15 @@ def _keep(book: NoteBook, erased_: _Erased) -> None:
     private_write(book.own / "erased.json", erased_.model_dump_json())
 
 
-__all__ = ["DIARY", "drop", "erase", "erase_copies", "erase_heinzel", "erase_rest", "erased", "notes_of", "spare"]
+__all__ = [
+    "DIARY",
+    "drop",
+    "drop_file",
+    "erase",
+    "erase_copies",
+    "erase_heinzel",
+    "erase_rest",
+    "erased",
+    "notes_of",
+    "spare",
+]

@@ -17,6 +17,7 @@ from heinzel import HeinzelError, SessionEvent
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
+    from heinzel.modules.heinzel._context_had import Heard
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 CONTEXT: Final = "interactive.context"
@@ -88,6 +89,8 @@ class Answering(Protocol):
     """An answer that is being written."""
 
     last: Measured | None
+    heard: "Heard | None"
+    """Which messages its talk is made of, once the turn has said so."""
 
 
 ANSWERING: Final[WeakValueDictionary[str, Answering]] = WeakValueDictionary()

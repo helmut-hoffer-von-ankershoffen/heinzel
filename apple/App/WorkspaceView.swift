@@ -37,6 +37,8 @@ struct WorkspaceView: WebRepresentable {
     var openWorkspaceChooser: () -> Bool = { false }
     var selectedWorkspaceName: () -> String? = { nil }
     var severalWorkspaces: () -> Bool = { false }
+    /// Whether the workspace is this Mac's own, or came from the person's iCloud.
+    var isOwnWorkspace: () -> Bool = { false }
     var machineWorkspaces: () -> [MachineWorkspace] = { [] }
     /// Opens a Heinzel's chat in another workspace this app is signed in to; false when it can't.
     var openChatElsewhere: (_ address: String, _ heinzel: String) -> Bool = { _, _ in false }
@@ -63,7 +65,7 @@ struct WorkspaceView: WebRepresentable {
         Navigation(endpoint: endpoint, isSelected: isSelected, requiresVerification: requiresVerification, ready: ready, reportHostName: reportHostName, reportBackendVersion: reportBackendVersion,
                    reportWidgetBackendUnsupported: reportWidgetBackendUnsupported, reportError: reportError,
                    isWidgetWorkspaceCurrent: isWidgetWorkspaceCurrent, isMenuWorkspaceCurrent: isMenuWorkspaceCurrent,
-                   selectedWorkspaceName: selectedWorkspaceName, severalWorkspaces: severalWorkspaces,
+                   selectedWorkspaceName: selectedWorkspaceName, severalWorkspaces: severalWorkspaces, isOwnWorkspace: isOwnWorkspace,
                    openWorkspaceChooser: openWorkspaceChooser,
                    machineWorkspaces: machineWorkspaces, openChatElsewhere: openChatElsewhere,
                    isEnrollmentViewCurrent: isEnrollmentViewCurrent)
@@ -97,6 +99,9 @@ struct WorkspaceView: WebRepresentable {
             context.coordinator, contentWorld: .page, name: "heinzelNotices"
         )
         configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelPlace"
+        )
+        configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "heinzelAlbum"
         )
         configuration.userContentController.addScriptMessageHandler(
@@ -118,11 +123,17 @@ struct WorkspaceView: WebRepresentable {
         #endif
         var audioMember = ""
         #if os(macOS) || canImport(ScreenCaptureKit)
-        if #available(iOS 27, *), offersSystemAudio {
+        if #available(iOS 27, *) {
             configuration.userContentController.addScriptMessageHandler(
                 context.coordinator, contentWorld: .page, name: "heinzelAudio"
             )
+            #if os(macOS)
+            // A page from another computer finds only the levels: one from before them offers no system audio.
+            audioMember = SystemAudioConsent(origin: endpoint.origin).handover == .samples
+                ? "systemAudio: () => audio('available'), nativeAudio: audio," : "systemLevels: audio,"
+            #else
             audioMember = "systemAudio: () => audio('available'), nativeAudio: audio,"
+            #endif
         }
         #endif
         #if os(macOS)
@@ -131,6 +142,9 @@ struct WorkspaceView: WebRepresentable {
         )
         configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .page, name: "heinzelAttention"
+        )
+        configuration.userContentController.addScriptMessageHandler(
+            context.coordinator, contentWorld: .page, name: "heinzelKeys"
         )
         configuration.userContentController.addScriptMessageHandler(
             context.coordinator, contentWorld: .defaultClient, name: "heinzelDrag"
@@ -145,7 +159,9 @@ struct WorkspaceView: WebRepresentable {
                 about: () => window.webkit.messageHandlers.heinzelWindow.postMessage('about'),
                 lifecycle: () => window.webkit.messageHandlers.heinzelWindow.postMessage('lifecycle'),
                 inUse: () => window.webkit.messageHandlers.heinzelWindow.postMessage('in-use'),
-                """
+                """ + (Navigation.sharedKeys == nil ? "" : """
+                keys: request => window.webkit.messageHandlers.heinzelKeys.postMessage(request),
+                """)
             : ""
         let chrome = """
             titlebar: Object.freeze({ height: \(Int(WindowButtons.rowHeight)), left: \(Int(WindowButtons.insetLeft)), right: 0 }), onFullscreen, browserPlayerCutout: true, alertWindow: true,
@@ -210,6 +226,19 @@ struct WorkspaceView: WebRepresentable {
                         options ? { action, geometry: options } : action);
                 const browser = request => window.webkit.messageHandlers.heinzelBrowser.postMessage(request);
                 const notices = request => window.webkit.messageHandlers.heinzelNotices.postMessage(request);
+                // Where this device is (`web/src/place`): the app asks and decides, and a question needs a press.
+                const place = Object.freeze({
+                    id: \(Self.javascriptString(WhereIAm.shared.id(for: endpoint.placeName))),
+                    now: ask => window.webkit.messageHandlers.heinzelPlace.postMessage(
+                        ask === true && navigator.userActivation?.isActive ? "ask" : "now"),
+                    settings: () => navigator.userActivation?.isActive
+                        ? window.webkit.messageHandlers.heinzelPlace.postMessage("settings") : Promise.resolve(false),
+                    changed: () => window.webkit.messageHandlers.heinzelPlace.postMessage("changed"),
+                    // For the places the person named: what the system allows, and also while the app is closed.
+                    may: () => window.webkit.messageHandlers.heinzelPlace.postMessage("may"),
+                    always: () => window.webkit.messageHandlers.heinzelPlace.postMessage(
+                        navigator.userActivation?.isActive ? "always" : "may")
+                });
                 const share = request => window.webkit.messageHandlers.heinzelShare.postMessage({ title: String(request?.title ?? ""), url: String(request?.url ?? "") });
                 const screenshot = way => window.webkit.messageHandlers.heinzelScreenshot.postMessage(way === "window" ? "window" : "area");
                 const push = request => {
@@ -227,7 +256,7 @@ struct WorkspaceView: WebRepresentable {
                 };
                 // `addFiles`: this app opens its file panel for the page. `camera`: it may use the camera.
                 Object.defineProperty(window, "heinzelDesktop", {
-                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, notices, \(pushMember) album, albums: \(Self.albumIDs), \(Endpoint.cameraMember(Bundle.main.infoDictionary)) share, addFiles: true, screenshot, workspaceAudio: false, \(appBuildMember) \(audioMember) })
+                    value: Object.freeze({ clientFlavor: "native", clientOS: \(Self.javascriptString(Self.clientOS)), \(chrome) \(connection) workspaces, browser, \(agentsMember) notices, place, \(pushMember) album, albums: \(Self.albumIDs), \(Endpoint.cameraMember(Bundle.main.infoDictionary)) share, addFiles: true, screenshot, workspaceAudio: false, \(appBuildMember) \(audioMember) })
                 });
             })();
             """,
@@ -252,12 +281,16 @@ struct WorkspaceView: WebRepresentable {
         return view
     }
 
-    private var offersSystemAudio: Bool {
+    /// `browserAgents`: the switch of Settings > Browser, on this Mac's own workspace alone, whose agents it is about.
+    private var agentsMember: String {
         #if os(macOS)
-        // The Mac's system tap is only for the locally launched workspace.
-        endpoint.origin.scheme == "http"
+        guard endpoint.isThisMac else { return "" }
+        return """
+        browserAgents: on => browser({ action: "agents", ...(typeof on === "boolean" ? { on } : {}) })
+            .then(state => state.agents !== false),
+        """
         #else
-        true
+        return ""
         #endif
     }
 

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { onMenuAction } from "@/about/menu";
 import * as browser from "@/lib/browser";
 import { shell } from "@/test/fixtures";
 import { stubMediaMatches } from "@/test/mediaQuery";
@@ -120,12 +121,11 @@ function CalendarSettingsLocation() {
   );
 }
 
-const NOTE =
-  "The fixture calendar connector can't list your calendars, so only its main calendar is read. A newer version may: hz system update";
+const NOTE = "Only your main calendar is read so far. An update may bring the others.";
 
 it.each([
   { inventory: null, note: null, status: "Calendar choices unavailable." },
-  // k5azd: the server says which connector lists no calendars and how to update it.
+  // k5azd: the server says that only one calendar is read; the way to the others is a button beside it.
   { inventory: null, note: NOTE, status: NOTE },
   { inventory: [], note: null, status: "No readable calendars." },
 ])("keeps Calendar settings visible without choices ($status)", async ({ inventory, note, status }) => {
@@ -152,6 +152,11 @@ it.each([
   if (inventory === null) expect(screen.getByRole("button", { name: /Existing meeting/ })).toBeInTheDocument();
   const settings = screen.getByRole("button", { name: "Calendar settings" });
   await expectAccessible(container);
+  const updates = vi.fn();
+  const stop = onMenuAction(["updates"], updates);
+  for (const button of screen.queryAllByRole("button", { name: "Check for updates" })) await userEvent.click(button);
+  stop();
+  expect(updates).toHaveBeenCalledTimes(note ? 1 : 0);
   await userEvent.setup().click(settings);
   expect(onClose).toHaveBeenCalledOnce();
   expect(screen.getByTestId("calendar-settings-location")).toHaveTextContent("?settings=connectors");
@@ -230,6 +235,47 @@ it("keeps the footer pane to one short line for an expired sign-in, so the popov
   renderIn(<FooterPane />);
   expect(await screen.findByText("Sign-in expired. Open the calendar for the fix.")).toBeVisible();
   expect(screen.queryByText(/invalid_grant|hz setup/)).not.toBeInTheDocument();
+});
+
+it("tells my answer to each meeting in the footer pane while the calendar is offline, and lists none I declined", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const now = Date.now();
+  const entry = (title: string, from: number, response: string) => ({
+    ...baseEvent,
+    id: title,
+    title,
+    start: new Date(now + from * 60_000).toISOString(),
+    end: new Date(now + (from + 20) * 60_000).toISOString(),
+    response,
+  });
+  const next = entry("Planning", 40, "accepted");
+  const asked = entry("Supplier review", 30, "pending");
+  const later = [entry("No thanks", 60, "declined"), entry("Perhaps", 90, "tentative"), entry("Open", 120, "pending")];
+  let up = true;
+  const down = () => new Response("busy", { status: 503 });
+  mockApi({
+    "/api/org/agenda": () => (up ? { current: null, next, asked, unanswered: 2, problem: null } : down()),
+    "/api/org/calendar": () => (up ? weekOf([asked, next, ...later]) : down()),
+  });
+  renderIn(
+    <>
+      <Footer />
+      <FooterPane />
+    </>,
+  );
+  await screen.findByRole("region", { name: "Then" });
+  up = false;
+  await act(() => vi.advanceTimersByTimeAsync(61_000)); // the agenda is read once a minute
+  // Offline the footer pane is the same summary: both say it.
+  await waitFor(() => expect(screen.getAllByRole("region", { name: "Then" })).toHaveLength(2));
+  expect(screen.getAllByText(/^Offline · as of/)).toHaveLength(2);
+  for (const then of screen.getAllByRole("region", { name: "Then" })) {
+    expect(within(then).getAllByRole("listitem")).toHaveLength(2);
+    expect(then).toHaveTextContent(/Perhaps .*Maybe.*Open Not answered$/);
+  }
+  for (const own of screen.getAllByRole("region", { name: "Your answer" }))
+    expect(own).toHaveTextContent(/Supplier review Not answered.*2 not answered$/);
+  expect(screen.queryByText(/No thanks/)).not.toBeInTheDocument();
 });
 
 const personal = { id: "personal", title: "Personal", primary: true };
@@ -851,6 +897,14 @@ it("announces Now and Next in one polite status line and nowhere else", async ()
   expect(container.querySelectorAll("[aria-live]")).toHaveLength(0);
   act(() => vi.advanceTimersByTime(15 * 60_000));
   expect(status).toHaveTextContent("Now: nothing. Next: Review with Anna in 1 h 27 min.");
+});
+
+it("says a meeting I said maybe to as running, with that word, and one I declined or did not answer never", async () => {
+  const running = (id: string, response: string) =>
+    meeting(id, id, "2026-11-08T07:00:00Z", "2026-11-08T07:30:00Z", { response });
+  agenda([running("No thanks", "declined"), running("Open question", "pending"), running("Perhaps", "tentative")]);
+  await screen.findByText("Perhaps");
+  expect(screen.getByRole("status")).toHaveTextContent("Now: Perhaps (maybe), 12 min left. Next: nothing.");
 });
 
 it("takes every string from the catalogue", () => {

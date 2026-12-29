@@ -5,6 +5,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._note_head",
+    "heinzel.modules.heinzel._note_index",
     "heinzel.modules.heinzel._note_profile",
     "heinzel.modules.heinzel._note_text",
 ]
@@ -13,7 +14,8 @@ from collections import Counter
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._note_head import by_hand, said_beside
+from heinzel.modules.heinzel._note_head import by_hand, facts_in, said_beside
+from heinzel.modules.heinzel._note_index import PERSON, Leads
 from heinzel.modules.heinzel._note_models import (
     Note,
     NoteEdge,
@@ -27,6 +29,7 @@ from heinzel.modules.heinzel._note_models import (
     TagJoin,
 )
 from heinzel.modules.heinzel._note_profile import in_parts
+from heinzel.modules.heinzel._note_standing import NoteCheck, NoteSource, NoteStanding
 from heinzel.modules.heinzel._note_text import key_of, words_of
 
 if TYPE_CHECKING:
@@ -34,7 +37,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from heinzel.modules.heinzel._note_book import NoteBook, Open
-    from heinzel.modules.heinzel._note_index import Indexed, Leads, Look
+    from heinzel.modules.heinzel._note_index import Indexed, Look
 
 MISSING: Final = "missing:"
 """In front of the title of a note in the graph that nobody has written yet."""
@@ -55,7 +58,7 @@ def row(book: "NoteBook", note: "Indexed", links: int, away: bool = False) -> No
         at=note.at,
         links=links,
         mark=note.mark,
-        heinzel=note.about or None,
+        heinzel=note.about if note.about not in {"", PERSON} else None,
         away=note.at if away else None,
     )
 
@@ -101,6 +104,7 @@ def listed(  # noqa: PLR0913 - each is one way to ask for less
             tags=[NoteTag(tag=tag, notes=len(its), by=_writers(its)) for tag, its in look.tags().items()],
             workspaces=[NotePlace(workspace=name, notes=count) for name, count in look.workspaces()],
             unread=look.unread(),
+            called_as_lists=look.called_as_lists(by_hand=True),
             joins=[*joins],
         )
 
@@ -110,7 +114,7 @@ def _said(note: "Indexed") -> str:
 
 
 def _writers(notes: "Sequence[Indexed]") -> list[str]:
-    from heinzel.modules.heinzel._note_kit import who  # noqa: PLC0415 - the tools and the app name them alike
+    from heinzel.modules.heinzel._note_said import who  # noqa: PLC0415 - the tools and the app name them alike
 
     return who(notes)
 
@@ -150,12 +154,50 @@ def _whole(book: "NoteBook", look: "Look", opened: "Open", number: int | None, *
         version=opened.version,
         text=text,
         head=said_beside(opened.head),
+        standing=_standing(look, opened),
         links_to=[_link(each).model_copy(update={"deleted": _deleted(each, gone)}) for each in to],
         linked_from=[_link(each) for each in back],
         versions=[each.seen() for each in reversed(kept)],
-        sections=in_parts(text) if note.about else [],
-        can_undo=mine and bool(kept) and not by_hand(opened.head, opened.text),
+        sections=in_parts(text) if note.about not in {"", PERSON} else [],
+        can_undo=mine and bool(kept) and not by_hand(opened.head, opened.text) and _takes_back(book, look, note),
         shown=number,
+    )
+
+
+def _takes_back(book: "NoteBook", look: "Look", note: "Indexed") -> bool:
+    """Whether its last change can be taken back here; that of the profile may be one of another Mac."""
+    if note.about != PERSON:
+        return True
+    from heinzel.modules.heinzel._person_profile import last_change  # noqa: PLC0415 - only for this one note
+
+    return last_change(book, look) is not None
+
+
+def _standing(look: "Look", opened: "Open") -> NoteStanding:
+    """How far a note holds, worked out by the rules of the format."""
+    note, head = opened.note, opened.head
+    facts = facts_in(head, note.at if by_hand(head, opened.text) else None)
+    current, instead = set(facts.current), look.instead(note)
+    checks = sorted(
+        ((at, each) for each in facts.checks if (at := each.moment)), key=lambda each: each[0], reverse=True
+    )
+    return NoteStanding(
+        status=facts.status,
+        fresh=facts.fresh(),
+        stale_after=facts.stale_after,
+        instead=_link(Leads(instead.title, instead, "")) if instead is not None else None,
+        tier=facts.tier,
+        checks=[NoteCheck(by=each.by, person=each.human, at=at, current=each in current) for at, each in checks],
+        sources=[
+            NoteSource(
+                resource=each.resource,
+                id=each.id,
+                title=each.title,
+                author=each.author,
+                last_modified=each.last_modified,
+            )
+            for each in facts.sources
+        ],
     )
 
 

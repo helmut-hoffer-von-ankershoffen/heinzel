@@ -44,7 +44,7 @@ be replayed from a log.
 
 - The app makes one Ed25519 key per workspace on the device and never exports it. The page registers its public key as
   `action_key` with the push registration (`push-register`), with `action_scopes`: `notice.reply`, `notice.decide`,
-  `share.send`, each a separate switch. hz refuses an action key unless the registration came over a paired device's
+  `share.send`, each a separate switch, and `places` for the places the person named (below). hz refuses an action key unless the registration came over a paired device's
   own token (not the session token, not the CLI, and only for the web head's audience), and records that paired
   device as the key's parent. A registration without the key removes it. A key another paired device registered is
   replaced only once its parent no longer stands or the key expired.
@@ -56,24 +56,36 @@ be replayed from a log.
   `push_notices` off (below); the registration now says so too. A **key-only registration** (`push-register` with
   `device`, `name`, `platform`, `action_key` and `action_scopes`, and without `token`, `public_key`, `topic` and
   `environment`, which are given all together or not at all) is accepted from a paired device when an action's own
-  feature is on (the countdown: `attention_countdown`), whether `push_notices` is on or off, and keeps only the
+  flag or switch is on (the countdown: the setting `attention_countdown`), whether `push_notices` is on or off, and keeps only the
   scopes whose action is switched on by its own feature, never `notice.reply` or `notice.decide`: it asks for less
   than a push registration and widens nothing. The record has no token, so nothing is sent to the relay, no push
   goes to it, and it is not listed as a push device; a sandbox build can hold one. A key-only registration never
   takes a push device's token away, and a later full registration of the same device replaces it. The app makes the
   key and the device id with the push keychain alone (bridge action `key`) and the paired page registers it on load
   while the feature is on; with it off, hz refuses the registration and the route answers 404.
+- **Named places (ADR 0264) have a scope of their own**, `place`, so that a phone with the countdown and push off can
+  tell of them. It opens the action `place` alone, and no other scope opens that action. The page asks for it with
+  `places: true` where the person said that the workspace is their own, and with `places: false` where not. hz gives it
+  only while `home_and_work` is on and a place is named. With the first place, and when the switch changes, the open
+  page registers again. The action is gone (404) as soon as the switch is off, also for an older key. When the last
+  place is forgotten the app hears the empty list once more, so that it forgets too; with that answer the scope ends.
+  - It is no word of `action_scopes`: the device's record keeps it in a field of its own (`places`). An older hz skips
+    a field it doesn't know, but drops a device with a scope it doesn't know, and with it the push.
+  - A registration without `places` comes from a page or an app from before. Its key tells of places with the scope
+    `attention`, as it did, while the countdown is on.
+  - An hz from before `places` answers 422. The page then registers once more without the word, so neither push nor
+    the countdown is lost. The app itself sends what it sent before.
 - Settings > Notifications has one switch on a registered device, "Answer from notifications on this device" (on by
   default, kept by the page on that device): off, the page registers without `notice.reply` and `notice.decide`, and
   without the key when no other scope is left.
 - Signed requests go to `POST /api/_web/device-action/{name}`, outside the API's bearer middleware; a bearer neither
-  helps nor hurts. An action with a preview feature of its own (the meeting countdown, scope `attention`,
-  `attention_countdown`) is switched by that feature instead of `push_notices`, under the same checks; with `push_notices`
+  helps nor hurts. An action with a flag or switch of its own (the meeting countdown, scope `attention`,
+  `attention_countdown`) is switched by that one instead of `push_notices`, under the same checks; with `push_notices`
   off, a key that asks for such a scope registers with only those of its asked scopes, without asking the relay. Otherwise the route answers 404 while
   `push_notices` is off and for any name without an action; each action
   names the one scope it needs. No action reads chats, settings or lists.
   The countdown's requirements (calendar read and write, mail write) are declared with
-  `health_feature="attention_countdown"`: health lists them only while the feature is on, and a missing adapter or write
+  `health_feature="attention_countdown"`: health lists them only while the countdown is on, and a missing adapter or write
   mode is no finding, because that act is then not offered. A binding to a connector that isn't installed stays one.
 - The web head tells the injected `Notifications` once how to ask its paired devices whether a parent still stands
   (`trust_paired`); until it has, no key is accepted or replaced. Per request it first asks whether the action exists
@@ -89,7 +101,7 @@ be replayed from a log.
   a timestamp within five minutes of hz's clock, the registered key verifies, the key was registered or used within 30
   days, the parent is still paired (paired no later than the key was registered, and itself not expired), the nonce is
   new for that device, and the scope is switched on. A failed signature, a replay, a stale timestamp or a lost parent
-  answer 401 with one message; a scope 403; anything that cannot be checked 503.
+  answer 401 with one message; a scope 403 (that of places 404, at which the app stops watching); anything that cannot be checked 503.
 - Nonces are kept in a private file beside the push devices until their timestamp leaves the window, read strictly: a
   missing file is empty, a damaged or unreadable one answers 503 and is never rewritten. When 400 are kept, or 100 of
   one device, a new request is refused (429), never an old nonce forgotten. Refusals are logged at most once a minute

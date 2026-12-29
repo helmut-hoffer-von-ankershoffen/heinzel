@@ -37,6 +37,7 @@ import stat
 import sys
 import tempfile
 import time
+import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -64,6 +65,12 @@ USER_SETTINGS = {
     "hz.auto_update_min_age_hours": "0",
     "hz.auto_update_plugin_min_age_hours": "0",
 }
+
+
+INSTALLED_BEFORE = {"0.9.98": "typer<0.31"}
+"""What a published release needs held back to install the way its users have it. Its metadata can't be changed any more:
+Typer 0.31.0 (2026-12-29) stops a fresh 0.9.98, and the story here is the update of a copy that works. The limit covers
+B1 alone; the update resolves without it."""
 
 
 def previous_release(version, releases):
@@ -415,10 +422,15 @@ def run_scenario(args, parent, result, ctx_base):
         case.provide_uv()
         case.step("the user's default state folder, inside the private home", lambda: default_state_folder(case))
         case.env["HZ_APP_PROFILE"] = old["url"]
+        if old["version"] in INSTALLED_BEFORE:
+            case.step("what the published release needs held back", lambda: hold_back(case, old["version"]))
         try:
             HARNESS.app_cycle(case, f"published {old['version']} install", ["uvx", f"heinzel@{old['version']}"])
         finally:
             case.env.pop("HZ_APP_PROFILE", None)
+            case.env.pop("UV_CONSTRAINT", None)
+        if old["version"] in INSTALLED_BEFORE:
+            case.step("the limit taken back, as if it never was", lambda: let_go(case, old["version"]))
         record(result, "B1", "PASS", case)
         at("B2")
         case.step("user state before the update", lambda: prepare_state(case, args.plugin_age_hours))
@@ -473,6 +485,55 @@ def published_steps(case, result, releases, servers, at, deadline):
     case.step("stop both servers", lambda: stop_all(case, servers))
     case.step("state after the update", lambda: verify_after(case, old, new))
     record(result, "B5", "PASS", case)
+
+
+def hold_back(case, version):
+    """Limit what uv resolves for the first install of `version`; nothing for a release that needs no limit."""
+    limit = INSTALLED_BEFORE.get(version)
+    if limit is None:
+        return None
+    path = case.root / "installed-before.txt"
+    path.write_text(limit + "\n")
+    case.env["UV_CONSTRAINT"] = str(path)
+    return {"held_back": limit}
+
+
+RECORD_AGAIN = """
+from heinzel import Progress
+from heinzel.kernel import Installation
+installation = Installation(Progress())
+installation.record_startup_state(expected=installation.startup_fingerprint())
+print(installation.startup_state_matches() and not installation.tool_constraints())
+"""
+"""The installed release records its tool folder, with its own code, as its installer did a moment before."""
+
+
+def let_go(case, version):
+    """Take the limit out of uv's receipt too: a user's copy has none, so no later change may meet one.
+
+    The release's startup checkpoint covers the receipt's bytes, and only a checkpoint that matches lets a plugin
+    change keep the app profile's wheels. A receipt changed behind it isn't a user's copy any more: the next
+    `hz system plugin add` refuses. So the checkpoint has to match before, and is recorded again after.
+    """
+    python = str(case.prefix / "bin/python")
+
+    def says_true(code, label):
+        _, out, _ = case.run([python, "-I", "-c", code], label, HARNESS.SHORT_DEADLINE)
+        HARNESS.check(out.strip().splitlines()[-1:] == ["True"], f"{label}: the installed release does not confirm it")
+
+    says_true(HARNESS.CHECKPOINT, "checkpoint-with-the-limit")
+    receipt = case.prefix / HARNESS.UV_RECEIPT
+    name, bound = re.fullmatch(r"([a-z0-9-]+)(<.+)", INSTALLED_BEFORE[version]).groups()
+    text = receipt.read_text()
+    line = f'constraints = [{{ name = "{name}", specifier = "{bound}" }}]\n'
+    HARNESS.check(text.count(line) == 1, "uv's receipt does not name exactly the first install's limit")
+    kept = text.replace(line, "")
+    want = tomllib.loads(text)
+    del want["tool"]["constraints"]
+    HARNESS.check(tomllib.loads(kept) == want, "More than the limit would leave uv's receipt")
+    receipt.write_text(kept)
+    says_true(RECORD_AGAIN, "checkpoint-without-the-limit")
+    return {"receipt_names_the_limit": False, "startup_checkpoint": True}
 
 
 def candidate_steps(case, result, old, new, at):
@@ -544,6 +605,8 @@ def receipt_limits(*, candidate: bool) -> list[str]:
             "live daemon ownership are outside this gate.",
             "The starting release and candidate use the default state folder inside the private home. The scenario "
             "checks that state survives the update.",
+            "The explicit update installs every dependency again, in the newest version the candidate takes. A scheduled "
+            "one keeps those the candidate still takes; that is outside this gate.",
             "Native apps and plugin upgrades are outside this gate.",
         ]
     return [

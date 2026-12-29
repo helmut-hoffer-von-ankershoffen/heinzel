@@ -10,6 +10,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._between_call import Answered
+from heinzel.modules.heinzel._between_rounds import SURE
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_models import OwnEntry, OwnWhen
@@ -172,6 +173,19 @@ def test_a_cut_holds_when_the_other_one_is_off_and_it_finds_out_later(two: Two):
     two.rounds(3)
     assert two.larch.crate.came == {}
     assert two.birch.connection.there is False
+    with two.birch.user.local("cli"):
+        assert two.birch.between.view().connections[0].problem == ""  # hz may just be starting there
+    two.clock.later(SURE)
+    two.rounds()
+    with two.birch.user.local("cli"):
+        [seen] = two.birch.between.view().connections
+    assert seen.state == "joined"  # nobody signed that, so it ends nothing
+    assert "cut it here too" in seen.problem
+    two.off(two.larch)
+    two.clock.later(3600)
+    two.rounds()
+    with two.birch.user.local("cli"):
+        assert two.birch.between.view().connections[0].problem == ""
 
 
 # Who may do it --------------------------------------------------------------------------------------------------------
@@ -184,6 +198,9 @@ PRESSES = [
     ("workspace-accept", {"connection": "ws-" + "0" * 32, "shown": "0" * 32}),
     ("workspace-cut", {"connection": "ws-" + "0" * 32}),
     ("workspace-hand-over", {"connection": "ws-" + "0" * 32, "kind": "note", "what": "Garden.md"}),
+    ("workspace-chats-let", {"connection": "ws-" + "0" * 32, "shown": "0" * 32, "on": True}),
+    ("workspace-chats-show", {"connection": "ws-" + "0" * 32, "on": False}),
+    ("workspace-allow", {"connection": "ws-" + "0" * 32, "what": "heinzels", "on": True}),
 ]
 
 

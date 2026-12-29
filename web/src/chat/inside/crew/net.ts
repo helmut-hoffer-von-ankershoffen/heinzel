@@ -25,7 +25,7 @@ export type CrewNet = {
   missing: string[];
 };
 export type TopicsOf = {
-  follows: { topic: string; since: string | null; at_once: boolean; last: Last }[];
+  follows: { topic: string; since: string | null; at_once: boolean; alert: boolean; last: Last }[];
   writes: { topic: string; times: number; last: Last; followers: Address[] }[];
 };
 

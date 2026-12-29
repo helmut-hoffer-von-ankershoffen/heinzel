@@ -93,6 +93,18 @@ def test_the_output_is_stable_and_check_reads_back_what_it_lists():
     ]
 
 
+def test_the_data_hz_ships_is_credited_and_check_notices_when_it_is_not():
+    rendered = attributions.render([package("x")], [])
+    expected = {attributions.PYTHON_SECTION: {"x 1.0"}}
+    assert attributions.differences(rendered, expected) == []
+    for word in ("GeoNames", "https://creativecommons.org/licenses/by/4.0/", "© OpenStreetMap contributors"):
+        assert word in attributions.DATA
+        assert attributions.differences(rendered.replace(word, "someone"), expected) == [
+            "Data: not as scripts/attributions.py has it"
+        ]
+    assert (REPO / "ATTRIBUTIONS.md").read_text(encoding="utf-8").endswith(f"\n\n{attributions.DATA}")
+
+
 def test_headings_inside_a_license_text_are_not_packages_or_parts():
     epl = "# Eclipse Public License\n\n## Web app (JavaScript) packages\n\n### 1. DEFINITIONS\n"
     rendered = attributions.render([package("x", texts=(("LICENSE.md", epl),))], [package("react", "19.3.1")])

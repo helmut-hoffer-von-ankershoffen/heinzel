@@ -74,7 +74,7 @@ def test_a_failed_linux_test_refuses_the_run(linux_refused, name, step):
         job(step_conclusion="cancelled"),  # GitHub lost the machine: a repeat clears it, no test failed
         job(step="Install what the tests need, and no more"),  # a download that failed says nothing about the change
         job("Sonar scan", "Wait for this analysis and its quality gate"),
-        job("macOS tests", "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)"),
+        job("macOS tests", "Integration tests, sessions 1, 3, 5 and 7 (4 workers, stop at the first failure)"),
         {**job(), "status": "in_progress", "conclusion": None},
         {"name": TEST, "status": "queued", "conclusion": None, "run_attempt": 1, "steps": []},
         {"name": TEST, "status": "completed", "conclusion": "failure", "run_attempt": 1, "steps": None},
@@ -194,5 +194,5 @@ def test_the_second_long_session_asks_again():
     steps = JOBS["macos-units"]["steps"]
     [again] = [n for n, step in enumerate(steps) if step.get("run") == ASK and n > 1]
     assert steps[again]["if"] == f"${{{{ !cancelled() && {ORDINARY} }}}}"
-    assert steps[again + 1]["env"]["INTEGRATION_SESSIONS"] == "2 4"
+    assert steps[again + 1]["env"]["INTEGRATION_SESSIONS"] == "2 4 6"
     assert f"steps.{steps[again]['id']}.outcome != 'failure'" in steps[again + 1]["if"]

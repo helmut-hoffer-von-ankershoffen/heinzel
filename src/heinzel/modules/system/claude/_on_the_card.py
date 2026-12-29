@@ -93,6 +93,8 @@ def behind(entry: Mapping[str, object]) -> str:
     """What a server's entry says is started or reached, as the card has it."""
     if command := entry.get("command"):
         return on_the_card(str(command), _arguments(entry))
+    if connector := entry.get("connector"):
+        return f"{connector}, {entry.get('host')}"
     address = entry.get("url")
     return _address(address) if isinstance(address, str) else ""
 
@@ -100,6 +102,8 @@ def behind(entry: Mapping[str, object]) -> str:
 def written(entry: Mapping[str, object]) -> str:
     """The same as it is written there, whatever it holds: for the eyes of the person alone."""
     command = entry.get("command")
+    if entry.get("connector"):
+        return behind(entry)
     return shlex.join([str(command), *_arguments(entry)]) if command else str(entry.get("url") or "")
 
 

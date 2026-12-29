@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import Config, SessionEvent
-from heinzel.modules.heinzel import _senses, _senses_so
+from heinzel.modules.heinzel import _senses, _senses_so, _this_mac
 from heinzel.modules.heinzel._senses import (
     Sheet,
     around,
@@ -71,7 +71,6 @@ def sheet(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], Sheet]:
     monkeypatch.setattr(_senses, "computer_name", lambda: "larch")
     monkeypatch.setattr(_senses.os, "getloadavg", lambda: (3.0, 3.0, 3.0))
     monkeypatch.setattr(_senses.os, "cpu_count", lambda: 10)
-    monkeypatch.setattr(_senses, "_power", str)
     return kept
 
 
@@ -90,7 +89,7 @@ def test_the_first_answer_of_a_day_hears_all_of_it() -> None:
     assert said["made_by"] == "your person, in the chat of Nele"
     assert said["lives_on"] == {"computer": "larch", "kind": "Mac mini, Apple M5, 16 GB memory, macOS 27.2"}
     assert said["load"] == "calm (3.0 on 10 cores)"
-    assert said["heinzels"] == {"here_with_you": 4, "elsewhere_as_last_heard": {"birch": 2}}
+    assert said["heinzels"] == {"others_here": 3, "elsewhere_as_last_heard": {"birch": 2}}
     assert "used_today" not in said  # it would be wrong at the next question, and the line stays
     itself = sensed(crud(), "hz-helmi", [event("profile.updated", BORN), asks()])
     assert itself["used_today"] == {"tokens": 1200, "minutes_at_work": 0.0}
@@ -196,7 +195,9 @@ def test_a_made_up_hour_with_ten_questions_says_nothing_twice(
         said = senses_told(crud(now), "hz-helmi", events, "message-1", lines)
         news_of.append(sorted(heard([said])) if said else [])
         lines += [said] if said else []
-    assert news_of[1:] == [[], [], ["outside"], ["your_person"], ["load"], [], ["outside"], ["load", "your_person"], []]
+    # The weather is of a place, and this line stays in the talk for good: a tool says it, never the line (ADR 0251).
+    assert news_of[1:] == [[], [], [], ["your_person"], ["load"], [], [], ["load", "your_person"], []]
+    assert not any("weather" in line for line in lines)
     assert sum(map(len, lines[1:])) / 9 < 60  # letters for each question: some fifteen tokens
 
 
@@ -219,8 +220,31 @@ def test_what_is_unknown_or_too_old_is_left_out(sheet: dict[tuple[str, str], She
         sheet.clear()
     assert told([event("profile.updated", BORN), asks()]) == {}
     said = sensed(crud(), "hz-helmi", [event("profile.updated", BORN), asks()])
-    assert set(said) == {"day", "time", "born", "load", "used_today"}
+    assert set(said) == {"day", "time", "born", "load", "your_mac", "used_today"}
     assert set(said["used_today"]) == {"minutes_at_work"}
+
+
+def test_the_battery_of_the_mac_the_tests_run_on_is_not_sensed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Mac with a battery and one without must run these tests alike; what a test puts there is sensed, once."""
+    import psutil
+
+    found = SimpleNamespace(percent=62.0, power_plugged=False)
+    monkeypatch.setattr(psutil, "sensors_battery", lambda: found, raising=False)
+    events = [event("profile.updated", BORN), asks()]
+    assert "power" not in told(events)
+    assert "power" not in sensed(crud(), "hz-helmi", events)
+    assert "battery" not in _this_mac.in_a_line()
+
+    monkeypatch.setattr(_this_mac, "power", lambda: "on battery, 62%")
+    said = sensed(crud(), "hz-helmi", events)
+    assert said["power"] == "on battery, 62%"
+    assert "power" not in said["your_mac"]
+
+
+def test_what_was_sensed_before_a_mac_slept_is_not_said_after_it(sheet: dict[tuple[str, str], Sheet]) -> None:
+    slept = Sheet(at=time.monotonic(), read=time.time() - 9 * 3600, here=4, workspaces=("Laptop: there, 1.0",))
+    sheet["/larch", "u-ada"] = slept  # the clock of `at` stood still
+    assert told([event("profile.updated", BORN), asks()]) == {}
 
 
 def test_a_count_that_is_behind_is_left_out(sheet: dict[tuple[str, str], Sheet]) -> None:
@@ -340,9 +364,9 @@ def test_what_was_once_said_stays_in_the_talk_letter_for_letter(  # the AI finds
         talk.turn(number)
         now = lines(talk.sent[-1])
         assert now[: len(before)] == before
-        # Its answer, the new question, what is new, and the question's language.
-        assert not before or len(now) == len(before) + 4
-        assert f'\\"here_with_you\\": {number}' in now[-2]
+        # Its answer, the new question, what is new, what it runs on, and the question's language.
+        assert not before or len(now) == len(before) + 5
+        assert f'\\"others_here\\": {number - 1}' in now[-3]
         before = now
 
 

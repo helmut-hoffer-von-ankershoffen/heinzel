@@ -1,6 +1,6 @@
 """What hz keeps of a skill: a version whole, its line in the list, and what may stand in one (ADR 0237).
 
-A file of its own, which no published hz has loaded (ADR 0180).
+From 0.9.99rc88 on, an hz whose files are replaced beneath it may hold an older one of this file in memory (ADR 0180).
 """
 
 import json
@@ -10,12 +10,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, Field
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._note_models import NoteBy
 from heinzel.modules.heinzel._skill_folder import Contents
 from heinzel.modules.heinzel._skill_models import SkillNeed, SkillState, SkillVersion
+from heinzel.modules.heinzel._skill_reason import MOST_SAID, SkillHow, SkillSaid
 from heinzel.modules.heinzel._skill_text import SkillText, cleaned, needs_in, taken_apart
 from heinzel.spec._model import BaseModel
 from heinzel.spec._skill_declarations import (
@@ -44,6 +45,10 @@ class Kept(BaseModel):
     undoes: int | None = None
     after_reading: bool = False
     """Whether its writer had read private data or a stranger's words: it may repeat them, also after the yes."""
+    how: SkillHow = ""
+    yes: bool = False
+    said: list[SkillSaid] = Field(default_factory=list[SkillSaid], max_length=MOST_SAID)
+    """These three are empty in a version from before they were kept, and in one that took something back."""
 
     def seen(self) -> SkillVersion:
         """The same without its text."""
@@ -55,6 +60,8 @@ class Kept(BaseModel):
             why=self.why,
             undoes=self.undoes,
             after_reading=self.after_reading,
+            how=self.how,
+            yes=self.yes,
         )
 
 
@@ -79,6 +86,8 @@ class Known:
     """In the trash: what it was before."""
     after_reading: bool = False
     """Whether the version that counts was written after reading something private or from outside."""
+    came: str = ""
+    """The other Mac of the person it came from."""
 
     @property
     def brief(self) -> str:
@@ -205,6 +214,7 @@ def known_of(row: sqlite3.Row) -> Known:
         gone=datetime.fromisoformat(row["gone"]) if row["gone"] else None,
         was=row["was"],
         after_reading=about["after_reading"],
+        came=row["mac"] or "",
     )
 
 

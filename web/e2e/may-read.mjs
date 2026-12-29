@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
 import {
+  cardTakesPresses,
   heinzelComposer,
   openAppWithSetupClosed,
   openDetails,
@@ -40,6 +41,7 @@ async function sound(page, target, name) {
     await target.evaluate((node) =>
       Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)),
     );
+    await cardTakesPresses(target);
     if (pictures) await page.screenshot({ path: `${pictures}/${name}-${engine}-${width}-${colorScheme}.png` });
     await page.evaluate(axe);
     const violations = await target.evaluate(async (node) => {
@@ -177,7 +179,7 @@ async function journey(page) {
     .last()
     .waitFor({ timeout: scaled(30_000) });
 
-  // Its page says since when, and takes it back. No schedule ran here, so the answer is given what one would leave.
+  // "Customize" says since when, and takes it back. No schedule ran here, so the answer is given what one would leave.
   const dataRights = "**/api/heinzel/data-rights*";
   await page.route(dataRights, async (route) => {
     const response = await route.fetch();
@@ -185,10 +187,10 @@ async function journey(page) {
   });
   await openDetails(page, { show: "page" });
   await page
-    .getByRole("button", { name: /^.+ may look at /m })
+    .getByRole("button", { name: /^.+ may (look at|use) /m })
     .first()
     .press("Enter");
-  const rights = page.getByRole("region", { name: "What it may look at" });
+  const rights = page.getByRole("region", { name: /^What .+ may use$/ });
   await rights.getByText(/^Always, since /).waitFor({ timeout: scaled(20_000) });
   await rights.getByText(/: it left out a web page or another tool, /).waitFor({ timeout: scaled(20_000) });
   await sound(page, rights, "page");

@@ -18,6 +18,7 @@ pytestmark = [
 ]
 
 
+@pytest.mark.e2e_early
 @pytest.mark.timeout(900)
 def test_what_a_hand_pulls_comes_along_and_goes_or_springs_back():
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]

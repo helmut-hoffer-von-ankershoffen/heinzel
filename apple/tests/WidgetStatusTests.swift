@@ -44,9 +44,20 @@ struct WidgetStatusTests {
     }
 
     static func testAttentionSummaryAgreesWithCount() {
-        precondition(ActivityWidgetData.attentionSummary(1) == "1 needs attention")
-        precondition(ActivityWidgetData.attentionSummary(2) == "2 need attention")
-        precondition(ActivityWidgetData.attentionSummary(12) == "12 need attention")
+        precondition(ActivityWidgetData.waitingSummary([]) == nil)
+        precondition(ActivityWidgetData.waitingSummary(["Mika"]) == "Mika waits for you")
+        precondition(ActivityWidgetData.waitingSummary(["Mika", "Lea"]) == "2 wait for you")
+        precondition(ActivityWidgetData.waitingSummary(Array(repeating: "Mika", count: 12)) == "12 wait for you")
+    }
+
+    static func testAnOpenQuestionSaysMoreThanTooMuchToDo() {
+        func troubled(_ activity: String, question: Bool?) -> Bool {
+            WidgetHeinzel(id: "example", name: "Example", state: "active", activity: activity, asks: nil,
+                lastApproved: nil, nextWake: nil, portrait: nil, question: question).troubled
+        }
+        precondition(troubled("overloaded", question: nil) && troubled("overloaded", question: false))
+        precondition(!troubled("overloaded", question: true))
+        precondition(troubled("stuck", question: true) && !troubled("waiting_for_you", question: false))
     }
 
     #if os(macOS)
@@ -192,6 +203,7 @@ struct WidgetStatusTests {
         testMenuStatesAndWorkspaceInvalidation()
         testMenuOpenClosedCadence()
         testAttentionSummaryAgreesWithCount()
+        testAnOpenQuestionSaysMoreThanTooMuchToDo()
         testMenuMixedRosterGrouping()
         func item(_ activity: String?, state: String = "active") -> WidgetHeinzel {
             WidgetHeinzel(id: "fixture", name: "Example", state: state, activity: activity,

@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from heinzel import Config
-from heinzel.modules.org._attention_service import FEATURE
 from heinzel.testing import scaled
 from heinzel.testing.transports import WebHarness
 
@@ -108,7 +107,7 @@ def test_apple_countdown_probe(tmp_path: Path, name: str) -> None:
 def test_the_flag_gates_the_macs_connection(make_kernel, monkeypatch, on: bool) -> None:
     """What `MacCountdown` relies on: without a credential 404 while off and 401 while on; the paired page's widget
     credential then reads."""
-    monkeypatch.setenv("HZ_FEATURES", FEATURE if on else "")
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", str(on).lower())
     kernel = make_kernel(builtins=True, config=Config(files=(), data={}))
     client = WebHarness(kernel, token=TOKEN, port=8000).client()
     empty = {"Authorization": "Bearer ", "X-Hz-Workspace-Id": ""}
@@ -126,7 +125,7 @@ def test_the_flag_gates_the_macs_connection(make_kernel, monkeypatch, on: bool) 
 @pytest.mark.parametrize("where", ["nowhere", "own", "project"])
 def test_the_pop_up_hears_whether_to_hide_titles(make_kernel, monkeypatch, tmp_path: Path, where: str) -> None:
     """Off by default, read again with every look, and never from a project's file (ADR 0191)."""
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     project = tmp_path / "project"
     project.mkdir()

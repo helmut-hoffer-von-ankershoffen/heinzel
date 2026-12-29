@@ -31,7 +31,7 @@ SAYS: Final = "Name in `guessed` each field whose value you assumed."
 REACHES: Final = frozenset({"at", "every_minutes", "from", "to", "days", "tell"})
 """What a card about a Heinzel marks: when and how it reaches the person. A name or a look is a suggestion."""
 BESIDES_AN_ASK: Final[set[str]] = {
-    *("ask_id", "asked_at", "has", "was", "was_role", "problem", "look", "touches", "digest", "guessed")
+    *("ask_id", "asked_at", "has", "was", "was_role", "problem", "look", "touches", "digest", "guessed", "servers")
 }
 """What of such a card doesn't make two questions different: when it was asked, and how things stand beside it."""
 

@@ -6,6 +6,10 @@ after, and the tablets of today were never spoken of.
 A file of its own, which no published hz has loaded (ADR 0180): an hz in memory may hold times that know no such day.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._in_its_month",
+]
+
 import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
@@ -14,6 +18,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, cast
 from pydantic import BeforeValidator, ConfigDict, Field, JsonValue, field_validator
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._in_its_month import in_its_month
 from heinzel.modules.heinzel._job_models import ClockTime
 from heinzel.services.core._restart_first import RESTART_FIRST
 from heinzel.spec._model import BaseModel
@@ -125,7 +130,7 @@ def comes_at(when: "JobWhen", slot: datetime) -> bool:
     """Whether a time of the usual ones counts: on a day with times of its own only if it is one of these."""
     here = slot.astimezone()
     own = apart(when).get(here.date())
-    return own is None or f"{here:%H:%M}" in own
+    return in_its_month(when, here.date()) if own is None else f"{here:%H:%M}" in own
 
 
 def with_days(
@@ -141,10 +146,10 @@ def with_days(
     for each in said:
         day, clocks = each["day"], list(dict.fromkeys(each["at"]))
         if day < now.date():
-            msg = f"{day} has passed; it is {now:%Y-%m-%d %H:%M} now"
+            msg = f"{day} has passed; it is {now:%Y-%m-%d %H:%M} now by the workspace's clock"
             raise HeinzelError(msg)
         if clocks and moment_on(day, max(clocks)) <= now:
-            msg = f"{max(clocks)} has passed today; it is {now:%H:%M} now"
+            msg = f"{max(clocks)} has passed today; it is {now:%H:%M} now by the workspace's clock"
             raise HeinzelError(msg)
         days[day] = sorted(clocks)
         if days[day] == usual(day):

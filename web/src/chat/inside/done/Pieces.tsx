@@ -1,12 +1,18 @@
 // What the three lists of "Done" share: the search, the end of a list, and a text that was kept.
-import { type ReactNode, useId } from "react";
+import { type ReactNode, type Ref, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { NotYet } from "../Block";
 
 /** A text as it was, in a box of its own that scrolls. */
-export function Kept({ title, children, mono = true }: Readonly<{ title: string; children: string; mono?: boolean }>) {
+export function Kept({
+  title,
+  children,
+  mono = true,
+  box,
+  onScroll,
+}: Readonly<{ title: string; children: string; mono?: boolean; box?: Ref<HTMLElement>; onScroll?: () => void }>) {
   const heading = useId();
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -14,6 +20,8 @@ export function Kept({ title, children, mono = true }: Readonly<{ title: string;
         {title}
       </p>
       <section
+        ref={box}
+        onScroll={onScroll}
         aria-labelledby={heading}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls is reached by the keyboard
         tabIndex={0}

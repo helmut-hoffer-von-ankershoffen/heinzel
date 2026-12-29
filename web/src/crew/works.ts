@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { useThere } from "@/api/there";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 import type { CommandView } from "./types";
 
@@ -19,9 +20,11 @@ export type Work = {
   newest: string;
   /** What a helper brought, its first line; empty for a command. */
   found: string;
+  /** An answer waits for it. */
+  waited: boolean;
 };
 
-const workOf = ({ kind, id, name, started, ended, words, last }: CommandView): Work => ({
+const workOf = ({ kind, id, name, started, ended, words, last, background }: CommandView): Work => ({
   id,
   kind,
   title: name,
@@ -29,6 +32,7 @@ const workOf = ({ kind, id, name, started, ended, words, last }: CommandView): W
   ended: ended ?? null,
   newest: ended ? words : last.trim(),
   found: kind === "helper" && ended ? last.trim() : "",
+  waited: background === false,
 });
 
 /**
@@ -37,9 +41,11 @@ const workOf = ({ kind, id, name, started, ended, words, last }: CommandView): W
  */
 export function useAtWork(sessionId: string, newest: string, answering: boolean) {
   const client = useQueryClient();
+  const there = useThere(sessionId);
   const read = useQuery({
     queryKey: keys.heinzel.commands(sessionId, newest),
     queryFn: () => unwrap(api.GET("/heinzel/commands", { params: { query: { session_id: sessionId } } })),
+    enabled: !there,
     placeholderData: (previous) => previous,
     retry: false,
     refetchInterval: ({ state }) =>

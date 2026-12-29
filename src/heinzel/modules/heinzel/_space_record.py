@@ -46,8 +46,11 @@ from heinzel.modules.heinzel._space_changes import (
     change_of,
     fitting,
     older,
+    to_replace,
     whose_of,
 )
+from heinzel.modules.heinzel._space_maker import NO_LINKS as _NO_LINKS
+from heinzel.modules.heinzel._space_maker import UNSURE, Doubts, Maker, above_of, as_seen, is_unlisted, names_somebody
 
 KEPT_DAYS: Final = 30
 LARGE: Final = 10 * 1024 * 1024
@@ -71,11 +74,8 @@ STRANGER: Final = 2
 _MARK: Final = b"dev.heinzel.outside"
 _FROM_THE_WEB: Final = b"com.apple.quarantine"
 """What a browser or a mail program leaves on a file it saved."""
-_NO_LINKS: Final = 0x20000000 if sys.platform == "darwin" else os.O_NOFOLLOW
-"""`O_NOFOLLOW_ANY`: no link on the whole way."""
 _NO_COPIES: Final = 2
 """In a list whose last look kept no copies."""
-_UNSEEN: Final = frozenset({"node_modules", "__pycache__"})
 _TABLES: Final = """
 -- Of a change, `outside` is the mark of what the file was before, and `since` the one it has from then on.
 CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, ino INTEGER, size INTEGER, mtime INTEGER, ctime INTEGER,
@@ -96,6 +96,15 @@ class _Row(NamedTuple):
     outside: int
 
 
+class _By(NamedTuple):
+    """Whose a change is, and when a look found it."""
+
+    db: sqlite3.Connection
+    at: float
+    whose: Sequence[Whose]
+    said: str
+
+
 _SHUT: Final = _Row(0, 0, 0, 0, None, STRANGER)
 """How a folder stands in the list that hz can't see into: as one with a stranger's words."""
 
@@ -103,11 +112,6 @@ _SHUT: Final = _Row(0, 0, 0, 0, None, STRANGER)
 def _came_since(db: sqlite3.Connection, at: float) -> int:
     """The mark of what has come into the folder since then, at worst."""
     return int(db.execute("SELECT max(outside) FROM came WHERE at >= ?", (at,)).fetchone()[0] or 0)
-
-
-def _hidden(path: str) -> bool:
-    """Whether nobody lists it: it lies in a hidden folder, such as git's, or is made anew by a program at will."""
-    return any(part.startswith(".") or part in _UNSEEN for part in path.split("/"))
 
 
 class _Mac:
@@ -191,7 +195,7 @@ class SpaceRecord:
 
     # Looking ----------------------------------------------------------------------------------------------------------
 
-    def look(self, whose: Sequence[Whose] = (), *, outside: int = 0) -> Looked:  # noqa: C901 - one list, one transaction
+    def look(self, whose: Sequence[Whose] = (), *, outside: int = 0) -> Looked:
         """Find what is different since the last look, and note it as done by `whose` and by the commands that run.
 
         `outside`: whose words they may have written; whatever they made or changed gets that mark. So does what they
@@ -202,7 +206,7 @@ class SpaceRecord:
             by_a_tool = outside if any(not each.command for each in whose) else 0  # commands tell each other (`beside`)
             state = db.execute("PRAGMA application_id").fetchone()[0]
             first = not state  # an empty folder is a first look too
-            seen, whole, shut = self._walk()
+            seen, whole, shut, twice = self._walk()
             running = list(self._runs())  # after the walk: one is written down before it starts
             whose = [*whose, *(each.whose for each in running if each.whose not in whose)]
             outside = max([outside, *(max(each.outside, _came_since(db, each.since)) for each in running)])
@@ -216,12 +220,14 @@ class SpaceRecord:
                 by_a_tool and not first and any(known.get(path, ())[:4] != found for path, found in seen.items())
             ):
                 db.execute("INSERT INTO came VALUES (?, ?)", (now, max(came, by_a_tool)))
-            changes: list[Change] = []
-            said = json.dumps(whose)
+            changes, doubts = list[Change](), Doubts(db)
+            by = _By(db, now, whose, json.dumps(whose))
             for path, found in seen.items():
-                before, keep = known.get(path), self._keeps and len(seen) <= MOST_KEPT and not _hidden(path)
+                before, keep = known.get(path), self._keeps and len(seen) <= MOST_KEPT and not is_unlisted(path)
                 still = before is not None and before[:4] == found
+                missed = doubts.missed(path, new=before is None and not first)
                 if still and not (keep and state == _NO_COPIES):  # else a command may change it from now on
+                    doubts.sees(path)
                     continue
                 moved, had = known.get(by_number.get(found[0], "")), before.outside if before else 0
                 marked = had if still else max(outside, had, moved.outside if moved else 0)
@@ -229,24 +235,39 @@ class SpaceRecord:
                 if row is None:
                     continue  # it is gone again, or no plain file any more
                 db.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?, ?, ?, ?, ?)", (path, *row))
-                if first or still or _hidden(path) or (before is not None and self._same(before, row)):
+                doubts.sees(path)
+                if first or still or is_unlisted(path):
+                    continue
+                if before is not None and self._same(before, row):
+                    # As long and as old as before: without two copies to compare it may be another one all the same.
+                    doubts.about(path, so=bool(whose or missed) and None in {before.copy, row.copy})
                     continue
                 what: What = "made" if before is None else "changed"
-                changes.append(self._note(db, now, what, path, row.size, before, row.outside, whose, said))
-            for path in shut:
-                db.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?, ?, ?, ?, ?)", (path, *_SHUT))
-            for path in known.keys() - seen.keys() - shut if whole else ():
-                if any(above in shut for above in _above(path)):
-                    continue
-                db.execute("DELETE FROM files WHERE path = ?", (path,))
-                if not _hidden(path) and known[path] != _SHUT:
-                    gone = known[path]
-                    changes.append(self._note(db, now, "removed", path, None, gone, gone.outside, whose, said))
+                changes.append(self._note(by, what, path, row.size, before, row.outside))
+                doubts.ends(changes[-1], unsure=missed and not whose)
+            db.executemany(
+                "INSERT OR REPLACE INTO files VALUES (?, ?, ?, ?, ?, ?, ?)", ((path, *_SHUT) for path in shut)
+            )
+            away = known.keys() - seen.keys() - shut
+            left = {path for path in away if not whole or any(above in shut for above in above_of(path))}
+            doubts.misses(left | twice if whose else twice)
+            changes += self._gone(by, {path: known[path] for path in away - left}, doubts)
             db.execute(f"PRAGMA user_version = {int(not whole)}")
             db.execute(f"PRAGMA application_id = {1 if self._keeps else _NO_COPIES}")
             if changes or first:
                 self._tidy(db, now)
         return Looked(sorted(changes, key=lambda each: each.path), whole)
+
+    def _gone(self, by: _By, files: dict[str, _Row], doubts: Doubts) -> list[Change]:
+        """Note that these are no longer there."""
+        found = list[Change]()
+        for path, was in files.items():
+            doubts.sees(path)
+            by.db.execute("DELETE FROM files WHERE path = ?", (path,))
+            if not is_unlisted(path) and was != _SHUT:
+                found.append(self._note(by, "removed", path, None, was, was.outside))
+                doubts.ends(found[-1])
+        return found
 
     def _came(self, seen: dict[str, tuple[int, int, int, int]], known: dict[str, _Row]) -> int:
         """The mark of the files that carry one and were not known to do so: whose words came in since the last look."""
@@ -266,22 +287,14 @@ class SpaceRecord:
 
     @staticmethod
     def _note(  # noqa: PLR0913, PLR0917 - one line of the list
-        db: sqlite3.Connection,
-        at: float,
-        what: What,
-        path: str,
-        size: int | None,
-        before: _Row | None,
-        outside: int,
-        whose: Sequence[Whose],
-        said: str,
+        by: _By, what: What, path: str, size: int | None, before: _Row | None, outside: int
     ) -> Change:
         copy = before.copy if before is not None else None
-        made = db.execute(
+        made = by.db.execute(
             "INSERT INTO changes (at, what, path, size, copy, outside, whose, since) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (at, what, path, size, copy, before.outside if before is not None else 0, said, outside),
+            (by.at, what, path, size, copy, before.outside if before is not None else 0, by.said, outside),
         )
-        return Change(made.lastrowid or 0, at, what, path, size, copy is not None, outside, tuple(whose))
+        return Change(made.lastrowid or 0, by.at, what, path, size, copy is not None, outside, tuple(by.whose))
 
     def _same(self, before: _Row, now: _Row) -> bool:
         """Whether only something about the file is different, such as when it was touched, and not what is in it."""
@@ -298,12 +311,14 @@ class SpaceRecord:
             pass
         return False
 
-    def _walk(self) -> tuple[dict[str, tuple[int, int, int, int]], bool, set[str]]:
-        """Every plain file with its number, size and times; whether that is all; and the folders hz can't see into.
+    def _walk(self) -> tuple[dict[str, tuple[int, int, int, int]], bool, set[str], set[str]]:
+        """Every plain file with its number, size and times; whether that is all; the folders hz can't see into.
 
-        Such a folder is one that nobody may open, or one so deep that its files have no name macOS takes.
+        Such a folder is one that nobody may open, or one so deep that its files have no name macOS takes. Last the
+        files with a second name (`ln`): whoever has that one changes them from elsewhere.
         """
-        found, left, shut = dict[str, tuple[int, int, int, int]](), [""], set[str]()
+        found, left = dict[str, tuple[int, int, int, int]](), [""]
+        shut, twice = set[str](), set[str]()
         while left:
             above = left.pop()
             try:
@@ -327,20 +342,15 @@ class SpaceRecord:
                             left.append(path)
                         elif stat.S_ISREG(about.st_mode):
                             if len(found) >= MOST_SEEN:
-                                return found, False, shut
+                                return found, False, shut, twice
+                            twice |= {path} if about.st_nlink > 1 else set()
                             found[path] = (about.st_ino, about.st_size, about.st_mtime_ns, about.st_ctime_ns)
             finally:
                 os.close(opened)
-        return found, True, shut
+        return found, True, shut, twice
 
     def _taken(
-        self,
-        path: str,
-        found: tuple[int, int, int, int],
-        marked: int,
-        room: int,
-        *,
-        keep: bool,
+        self, path: str, found: tuple[int, int, int, int], marked: int, room: int, *, keep: bool
     ) -> tuple[_Row | None, int]:
         """The file as it is now, with a copy if there is to be one; and how many bytes may still be copied."""
         try:
@@ -413,14 +423,14 @@ class SpaceRecord:
                 (str(path), int(outside) > above and path not in but)
                 for path, outside in db.execute("SELECT path, outside FROM files")
             ]
-        clean = {up for path, outside in rows if not outside for up in _above(path)}
+        clean = {up for path, outside in rows if not outside for up in above_of(path)}
         places = set[str]()
         for path, outside in rows:
             if outside:
-                places.add(next((up for up in _above(path) if up not in clean), path))
+                places.add(next((up for up in above_of(path) if up not in clean), path))
         if len(places) > _NAMED:
             places = {place.rpartition("/")[0] for place in places}
-            places = {place for place in places if not any(up in places for up in _above(place))}
+            places = {place for place in places if not any(up in places for up in above_of(place))}
         if "" in places or len(places) > _NAMED:
             return None
         return tuple(self.folder / place for place in sorted(places))
@@ -453,6 +463,32 @@ class SpaceRecord:
                 (*fitting(db, wanted), *older(wanted)),
             ).fetchall()
         return [change_of(row) for row in rows]
+
+    def looked(self) -> bool:
+        """Whether hz ever looked at the files in here, as it does before the first command."""
+        with self._list() as db:
+            return db.execute("SELECT 1 FROM files LIMIT 1").fetchone() is not None
+
+    def maker(self, path: str) -> Maker:
+        """Who made this file what it is now.
+
+        No Heinzel, where its person or another program changed it since. While a command may write in here, whatever
+        no look has seen yet counts as its work.
+        """
+        try:
+            now = (self.folder / path).stat(follow_symlinks=False)
+        except OSError:
+            return Maker()
+        with self._list() as db:
+            found, other = as_seen(db, path, now, self.folder / path, self._copies)
+        if other and (whose := tuple(each.whose for each in self._runs())):
+            return Maker(Change(0, now.st_mtime, "changed", path, now.st_size, False, GIVEN, whose))  # noqa: FBT003
+        return found
+
+    def names_somebody(self, path: str) -> bool:
+        """Whether a Heinzel ever changed this file as far as hz knows here, or hz can't tell."""
+        with self._list() as db:
+            return names_somebody(db, path)
 
     def files(self, wanted: Page) -> list[Newest]:
         """The files something was done to, each once: by its newest change, the newest first."""
@@ -534,7 +570,7 @@ class SpaceRecord:
                 worst = _came_since(db, at)
         except (sqlite3.Error, OSError):
             return STRANGER
-        seen, _, shut = self._walk()
+        seen, _, shut, _ = self._walk()
         return max(worst, self._came(seen, known), STRANGER if shut - known.keys() else 0)
 
     def mark_before(self, number: int) -> int:
@@ -602,7 +638,7 @@ class SpaceRecord:
         """
         above, _, last = name.strip("/").rpartition("/")
         last = last if over is not None else last.lstrip(".") or "file"
-        if any(part in {"", ".", ".."} or _hidden(part) for part in [*(above.split("/") if above else []), last]):
+        if any(part in {"", ".", ".."} or is_unlisted(part) for part in [*(above.split("/") if above else []), last]):
             msg = f"“{name}” is no name for a file here"
             raise HeinzelError(msg)
         self.look()  # what somebody else did since is noted as theirs, and kept; and a first look notes nothing
@@ -635,7 +671,7 @@ class SpaceRecord:
                 file.write(raw)
                 file.flush()
                 if over is not None:
-                    os.fchmod(file.fileno(), _to_replace(folder, name, over))
+                    os.fchmod(file.fileno(), to_replace(folder, name, over))
             if over is not None:
                 os.rename(new, name, src_dir_fd=folder, dst_dir_fd=folder)
                 return name
@@ -704,7 +740,7 @@ class SpaceRecord:
         try:
             db = sqlite3.connect(self._own / "space.sqlite", timeout=20, isolation_level=None)
             os.chmod(self._own / "space.sqlite", 0o600)  # noqa: PTH101 - beside the line that makes it
-            db.executescript(_TABLES)
+            db.executescript(_TABLES + UNSURE)
             db.execute("BEGIN IMMEDIATE")
             if "since" not in {str(row[1]) for row in db.execute("PRAGMA table_info(changes)")}:
                 db.execute("ALTER TABLE changes ADD COLUMN since INTEGER")  # a list from before 26 December 2026
@@ -731,39 +767,11 @@ class SpaceRecord:
             yield from [entry.name for entry in entries]
 
 
-def _to_replace(folder: int, name: str, over: str) -> int:
-    """The rights of a file that may be replaced now, for the new one.
-
-    Raises:
-        HeinzelError: If it is another file than the one that was read, or its person locked it.
-    """
-    try:
-        with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder), "rb") as file:
-            about = os.fstat(file.fileno())
-            same = stat.S_ISREG(about.st_mode) and hashlib.file_digest(file, "sha256").hexdigest() == over
-    except FileNotFoundError:
-        about = None
-        same = False
-    if about is None or not same:
-        msg = f"“{name}” was changed by somebody else since it was read, so nothing was written; read it again first"
-        raise HeinzelError(msg)
-    if not about.st_mode & stat.S_IWUSR:
-        msg = f"“{name}” is locked against changes, so nothing was written"
-        raise HeinzelError(msg)
-    return stat.S_IMODE(about.st_mode)
-
-
 def not_written(name: str, exc: OSError) -> str:
     """Why a file could not be written, for a person."""
     if exc.errno in {errno.ENOSPC, errno.EDQUOT}:
         return f"The disk is full, so “{name}” was not saved. Make some room and try again"
     return f"“{name}” can't be written: {exc.strerror}"
-
-
-def _above(path: str) -> list[str]:
-    """The folders a file is in, the outermost first, without the shared one itself."""
-    parts = path.split("/")[:-1]
-    return ["/".join(parts[: number + 1]) for number in range(len(parts))]
 
 
 __all__ = [

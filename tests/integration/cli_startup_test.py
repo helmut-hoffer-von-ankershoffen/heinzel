@@ -118,9 +118,9 @@ def _shape(command):
     return type(command), command.name, command.help, command.context_settings, group, parameters
 
 
-@pytest.mark.parametrize("half", [0, 1])  # every second command each: one tree per command takes long
+@pytest.mark.parametrize("part", range(4))  # every fourth command each: one tree per command takes long
 @pytest.mark.parametrize("expert", [False, True])
-def test_every_command_written_out_is_the_same_alone_as_in_the_whole_tree(expert, half, make_kernel):
+def test_every_command_written_out_is_the_same_alone_as_in_the_whole_tree(expert, part, make_kernel):
     from heinzel import Module, Settings
     from heinzel.heads.cli._mount import command_at
 
@@ -152,7 +152,7 @@ def test_every_command_written_out_is_the_same_alone_as_in_the_whole_tree(expert
         if only is None:
             continue
         alone.add(path)
-        if number % 2 != half:
+        if number % 4 != part:
             continue
         narrow = typer.main.get_command(cli.build(kernel, only=only))
         in_narrow, in_whole = narrow, whole

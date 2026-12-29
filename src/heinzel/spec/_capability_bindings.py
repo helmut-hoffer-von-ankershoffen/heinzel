@@ -118,11 +118,11 @@ class CapabilitySettings(ModuleSettings):
         description="The connectors for documents and pages, such as Google Docs and Confluence; switch on several.",
         json_schema_extra=_options("documents", multiple=True),
     )
-    mail: str | None = Field(
+    mail: str | list[str] | None = Field(
         default=None,
         title="Mail",
-        description="The connector that reads your mail, such as Google.",
-        json_schema_extra=_options("mail"),
+        description="The connectors that read your mail, such as Google and a mailbox elsewhere; switch on several.",
+        json_schema_extra=_options("mail", multiple=True),
     )
     meetings: str | None = Field(
         default=None,
@@ -144,6 +144,12 @@ class CapabilitySettings(ModuleSettings):
             "default), or one a plugin brings."
         ),
         json_schema_extra=_options("team-graph"),
+    )
+    files: str | None = Field(
+        default=None,
+        title="Files",
+        description="Where a Heinzel finds, makes and changes your files, such as Google Drive.",
+        json_schema_extra=_options("files"),
     )
     web_search: str | None = Field(
         default=None,
@@ -173,6 +179,7 @@ class CapabilitySettings(ModuleSettings):
             "code_host",
             "directory",
             "documents",
+            "files",
             "local_model",
             "mail",
             "meetings",
@@ -189,7 +196,7 @@ class CapabilitySettings(ModuleSettings):
             return {str(key).replace("-", "_"): value for key, value in cast("Mapping[str, Any]", data).items()}
         return data  # pragma: no cover - pydantic-settings always passes a mapping
 
-    @field_validator("documents", mode="before")
+    @field_validator("documents", "mail", mode="before")
     @classmethod
     def _several(cls, value: object) -> object:
         return _names(value)
@@ -244,7 +251,7 @@ class Requester:
     """Whether it does without its own requirements when nothing serves them (an optional operation): an unmet one
     is no doctor finding, and its injected handle refuses only when called."""
     health_feature: str = ""
-    """Health-only metadata: the preview feature the requester's own requirements belong to."""
+    """Health-only metadata: the feature flag or switch the requester's own requirements belong to."""
     serves: tuple[tuple[str, str], ...] = ()
     """For a module that only provides adapters, the (capability, adapter) pairs it provides: its requirements are
     needed only while one of them serves someone."""

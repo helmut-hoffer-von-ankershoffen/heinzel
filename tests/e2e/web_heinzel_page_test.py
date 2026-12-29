@@ -40,3 +40,32 @@ def test_the_page_of_a_heinzel_says_what_it_does_and_changes_at_a_press(engine):
     assert json.loads(result.stdout.strip().splitlines()[-1]) == [
         {"browser": engine, "width": width, "mode": mode} for width in (390, 820, 1280) for mode in ("light", "dark")
     ]
+
+
+@pytest.mark.skipif(sys.platform == "darwin" and "CI" in os.environ, reason="runs in the Linux browser lanes")
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_a_heinzel_that_changed_is_seen_at_once_at_every_place_and_in_every_window(engine):
+    run = [sys.executable, str(REPO / "scripts" / "web_build.py"), "exec"]
+    subprocess.run(
+        [*run, "playwright-core", "install", engine], cwd=REPO, capture_output=True, check=True, timeout=scaled(600)
+    )
+    result = subprocess.run(
+        [*run, "node", "e2e/shows-itself.mjs", engine],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(300),
+    )
+    assert result.returncode == 0, result.stderr
+    assert list(json.loads(result.stdout.strip().splitlines()[-1])) == [
+        "hat",
+        "hat-undone",
+        "shirt",
+        "beard",
+        "name",
+        "tags",
+        "elsewhere",
+        "on a phone",
+    ]

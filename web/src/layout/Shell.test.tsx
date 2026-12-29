@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { requestMenuAction } from "@/about/menu";
 import { createDraftPath } from "@/lib/chatIntent";
 import { config, doctor, expert, noTeam, profile, shell } from "@/test/fixtures";
-import { lookInside } from "@/test/lookInside";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -152,18 +151,19 @@ describe("Shell", () => {
     }
   });
 
-  it("keeps Chat chosen on a phone when it is pressed right after the panel opens the Heinzel's page", async () => {
+  it("keeps Chat chosen on a phone when it is pressed right after something leads to the Heinzel's page", async () => {
     mockApi({ ...answers, ...withHelmi });
     const initialWidth = window.innerWidth;
     try {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
-      renderAt("/doctor");
+      const { router } = renderAt("/doctor");
       const user = userEvent.setup();
       await user.click(await screen.findByRole("tab", { name: "Chat" }));
-      await lookInside(/^All about /);
+      await screen.findByRole("button", { name: "Look inside" });
+      await act(() => router.navigate(`/heinzel/${helmi}`));
       // The very next press, before anything else settles: the person's choice of Chat wins over the new address.
       await user.click(await screen.findByRole("tab", { name: "Chat" }));
-      await screen.findByRole("heading", { level: 1, name: "Helmi", hidden: true });
+      await screen.findByRole("heading", { level: 1, name: "Inside Helmi", hidden: true });
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 50));
       });
@@ -289,7 +289,7 @@ describe("Shell", () => {
     ).toBeVisible();
     account.focus();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("menuitem", { name: "Profile" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "My profile" })).toBeVisible();
     expect(screen.getByRole("menuitem", { name: "Learn more" })).toHaveAttribute(
       "href",
       "https://heinzel.team/guides/first-steps/",

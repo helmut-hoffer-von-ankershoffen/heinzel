@@ -20,6 +20,7 @@ from heinzel.modules.heinzel._steer import TAKEN_IN
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.testing import scaled
+from tests.unit.modules.heinzel_between_support import elsewhere
 from tests.unit.modules.long_turn_test import Models, desk, look, say, size, time_is_up  # noqa: F401 - fixtures
 from tests.unit.modules.long_turn_test import Plugin as OneModel
 from tests.unit.modules.turn_summary_test import NOTES, summing
@@ -126,7 +127,23 @@ def test_the_next_turn_knows_that_it_was_taken_in(desk, ask):  # noqa: F811
     assert [talk.count(words) for words in ("Only the blue ones", TAKEN_IN, "Done")] == [1, 1, 1]
 
 
-@pytest.mark.parametrize("case", ["follow_up", "files", "agent", "unwatched"])
+def test_two_messages_from_the_same_other_computer_belong_together(desk, ask):  # noqa: F811
+    with elsewhere(desk.current):
+        write(desk, "first", "Look", "follow_up")
+
+    def respond(_sent, info):
+        if len(desk.sent) > 1:
+            return say(info, "Done")
+        with elsewhere(desk.current):
+            write(desk, "second", "Only the blue ones")
+        return look(1)
+
+    desk.respond = respond
+    ask("first").result(scaled(30))
+    assert theirs(desk.sent[1]) == ["Look", "Only the blue ones"]
+
+
+@pytest.mark.parametrize("case", ["follow_up", "files", "agent", "unwatched", "elsewhere"])
 def test_what_does_not_belong_into_the_running_answer_waits(desk, ask, case, monkeypatch):  # noqa: F811
     def respond(_sent, info):
         if len(desk.sent) > 1:
@@ -135,6 +152,9 @@ def test_what_does_not_belong_into_the_running_answer_waits(desk, ask, case, mon
             # Refused by now; an earlier hz kept it, and such a one still waits in its chat.
             with monkeypatch.context() as earlier, desk.current.local("mcp-stdio"):
                 earlier.setattr(_session_crud, "require_somebody_answers", lambda _origin: None)
+                write(desk, "second", "Wait")
+        elif case == "elsewhere":  # an answer that was begun here may do more than one for another computer
+            with elsewhere(desk.current):
                 write(desk, "second", "Wait")
         else:
             along = {"attachment_ids": [notes]} if case == "files" else {}

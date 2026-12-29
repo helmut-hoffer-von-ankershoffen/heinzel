@@ -102,6 +102,17 @@ def test_half_a_line_goes_with_the_name_and_the_whole_one_behind_it_counts(ledge
     assert ADA not in ledger.path.read_text()
 
 
+@pytest.mark.parametrize("behind", ["{", '{"', '{"a', '{"at'])
+def test_two_half_lines_glued_to_each_other_keep_no_name(ledger, behind):
+    line = entry().model_dump_json()
+    with ledger.path.open("a") as file:
+        file.write(line[: line.index(ADA) + 6] + behind + "\n")
+
+    forget(ledger)
+
+    assert [each for each in ledger.path.read_text().splitlines() if "Ada" in each and NAMESAKE not in each] == []
+
+
 def test_the_next_line_is_not_added_to_half_a_one(ledger):
     with ledger.path.open("ab") as file:
         file.write(b'{"at":"2026')

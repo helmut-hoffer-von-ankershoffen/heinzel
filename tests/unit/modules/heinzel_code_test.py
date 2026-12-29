@@ -22,6 +22,7 @@ from heinzel.modules.heinzel._thing_journal import ThingJournal
 from heinzel.services.core._git import CommandFailed
 from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.testing import process_hang
+from tests.unit.modules.heinzel_between_support import elsewhere
 from tests.unit.modules.heinzel_command_card_test import cards, press
 from tests.unit.modules.heinzel_command_test import (
     hands_on,  # noqa: F401 - a fixture
@@ -268,6 +269,23 @@ def test_nobody_works_on_code_while_nobody_watches(ada):
     assert "Not run yet" in ran
     assert "Nobody watches this answer" in changed
     assert not (at / "new.txt").exists()
+
+
+def test_a_message_from_another_computer_has_no_tools_for_code(ada, monkeypatch):
+    begins(ada)
+    accept = ada.crud.accept
+
+    def from_there(*about):
+        with elsewhere(ada.user):
+            return accept(*about)
+
+    with monkeypatch.context() as there:
+        there.setattr(ada.crud, "accept", from_there)
+        said = does(ada, ("code_change", {"path": "new.py", "content": "x = 1\n"}))
+    assert not any("Made new.py" in each for each in said)
+    assert not {"code_copy", "code_change", "code_commit", "code_send", "run"} & ada.tools
+    does(ada)
+    assert {"code_copy", "code_change", "code_commit", "code_send", "run"} <= ada.tools, "written here it has them"
 
 
 def test_a_folder_that_is_taken_back_closes_its_copy_and_what_waits_on_a_card(ada):

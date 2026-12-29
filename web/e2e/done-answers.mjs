@@ -1,4 +1,4 @@
-// What hz answers to the tab "Done" of "Look inside" (chat-inside.mjs): a list of the household that was changed twice
+// What hz answers to the tab "Done" of "Inside NAME" (chat-inside.mjs): a list of the household that was changed twice
 // and then deleted, more files than stand beside the chat, a sub-Heinzel and a command that ended, and calls of tools.
 
 /** `session`: whose; `at`: the moment so many minutes ago. `state.able`: whether hz keeps files here at all. */

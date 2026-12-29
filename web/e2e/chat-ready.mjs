@@ -58,7 +58,13 @@ export async function toChat(page) {
 
 /** Show the page of a phone: back from the chat, or by its tab when something else stands below. */
 export async function toPage(page) {
-  if (await backToPage(page).isVisible()) await backToPage(page).press("Enter");
+  if (await backToPage(page).isVisible())
+    await backToPage(page)
+      .press("Enter", { timeout: scaled(5000) })
+      .catch(async (error) => {
+        // An address that was just opened may show the page by itself, and the way back goes with the chat.
+        if (await backToPage(page).isVisible()) throw error;
+      });
   const tab = page.getByRole("tab", { name: "Page", exact: true });
   if (!(await tab.count())) return;
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.press("Enter");
@@ -71,20 +77,40 @@ export const chooseFirst = (page) =>
     .getByRole("complementary", { name: "Chat" })
     .getByRole("button", { name: "Choose a name and a look first", exact: true });
 
-/** Open the Heinzel's page (`/heinzel/:id`) beside its chat, once; `openRecords` unfolds its reviews, terms and turns. */
-// "All about ..." in the chat's side panel opens it. Then wait for the page's heading, show the chat again on a phone, and
-// restyle a select the WebKit quirk below hides.
+/** On a phone "Inside NAME" has one size. Its address holds all the same, as a link does that leads there. */
+async function toItsAddress(page) {
+  await page.evaluate(async () => {
+    let id = new URLSearchParams(location.search).get("chat");
+    if (!id) {
+      const credential = sessionStorage.getItem("hz.token") ?? localStorage.getItem("hz.device");
+      const read = await fetch("/api/heinzel/sessions", { headers: { Authorization: `Bearer ${credential}` } });
+      id = (await read.json()).sessions[0].session_id;
+    }
+    history.pushState(null, "", `/heinzel/${id}${location.search}`);
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+}
+
 /**
- * Open the Heinzel's page beside its chat. On a phone, where one of them has the whole screen, `show` picks the one to
- * end on: the chat (default), or the page when a check needs the page's controls.
+ * Open "Inside NAME" large (`/heinzel/:id`) beside its chat, at "Customize": wait for its title, show the chat again on
+ * a phone, and restyle a select the WebKit quirk below hides. On a phone, where one of them has the whole screen, `show`
+ * picks the one to end on: the chat (default), or the page when a check needs what is on it.
  */
 export async function openDetails(page, { show = "chat" } = {}) {
   await heinzelComposer(page).waitFor({ timeout: scaled(30000) });
   const heading = page.locator("main").getByRole("heading", { level: 1 });
   // On a phone the page may be there already, out of sight behind the chat.
   const there = /^\/heinzel\/hz-/.test(new URL(page.url()).pathname);
-  // A new address shows the page on a phone by itself, just after it is rendered: wait for that, press nothing.
-  if (!there) await openInside(page, /^All about /, { waits: false });
+  if (!there) {
+    await lookInside(page, "Customize");
+    const large = insideOf(page).getByRole("button", { name: "Make it large" });
+    if (await large.isVisible()) await large.click();
+    else {
+      if ((await insideOf(page).getAttribute("data-form")) !== "column") await page.keyboard.press("Escape");
+      await toItsAddress(page);
+      await toPage(page);
+    }
+  }
   // It stands beside the chat, or alone on a phone.
   else if (!(await heading.isVisible())) await toPage(page);
   await heading.waitFor({ timeout: scaled(30000) });
@@ -95,22 +121,22 @@ export async function openDetails(page, { show = "chat" } = {}) {
   await restyleSelects(page, "openDetails");
 }
 
-/** Pausing, resuming and retiring it, behind the last line of its page: open it where it is closed. */
+/** Pausing and resuming its check-in, and retiring it: both stand open under "Customize". */
 export async function openRetire(page) {
-  const section = page.getByRole("region", { name: "Retire", exact: true });
-  const line = page.getByRole("button", { name: /^(Pause or retire|Resume or retire|Retire) /, expanded: false });
-  if (!(await section.isVisible())) await line.click();
-  await section.waitFor();
-  return section;
+  await page.locator("main").getByRole("tab", { name: "Customize" }).press("Enter");
+  const region = (name) => page.locator("main").getByRole("region", { name, exact: typeof name === "string" });
+  await region("Retire").waitFor();
+  return { checkIn: region(/'s check-in$/), retire: region("Retire") };
 }
 
 /**
- * Unfold "Older records" at the foot of the Heinzel's page, as a person does, and leave it open when it is. The fold is
+ * Unfold "Older records" at the foot of the tab "Done", as a person does, and leave it open when it is. The fold is
  * there as soon as one record holds something. On a phone it ends on the page: `toChat` leads back. A key press needs no position, so a chat that still scrolls can't move
  * the fold from under it.
  */
 export async function openRecords(page) {
   await toPage(page); // they stand on the page, which a phone shows alone
+  await page.locator("main").getByRole("tab", { name: "Done" }).press("Enter");
   const fold = page.getByRole("region", { name: "Older records" }).locator("details").first();
   await fold.waitFor({ timeout: scaled(30000) });
   if (!(await fold.evaluate((node) => node.open))) await fold.locator("summary").first().press("Enter");
@@ -306,6 +332,19 @@ export async function openAppWithSetupClosed(page, url) {
   await appTakesInput(page);
 }
 
+/** Wait until every button of a card takes a press. For half a second after it came or moved by itself hz takes none on it
+ * and draws it half as strong (`data-rests`, web/src/lib/steadyPress.ts), as a disabled one: what is measured is the card
+ * a person can answer. hz looks every 100 ms, so none may rest for 300 ms on end. A card that never comes to rest fails. */
+export async function cardTakesPresses(card) {
+  const deadline = Date.now() + 5000;
+  let since = Date.now();
+  while (Date.now() - since < 300) {
+    if (await card.locator("button[data-rests]").count()) since = Date.now();
+    if (Date.now() > deadline) throw new Error("a button of the card still takes no press after 5 seconds");
+    await card.page().waitForTimeout(50);
+  }
+}
+
 /** Press a button of a card that asks for something, as a person does: once it stands still and could be read. hz takes no
  * press on it in the half second after it came or moved by itself (web/src/lib/steadyPress.ts). */
 export async function pressOnCard(button, press = () => button.click()) {
@@ -455,17 +494,31 @@ export async function checkUntilKept(checkbox, unlocks, { timeout = 15000 } = {}
   throw new Error(`the checkbox did not stay checked: ${last}`);
 }
 
-/**
- * Press one line of the chat's side panel, which opens for it: "Search this chat", "Everything it did here", "Check in
- * every five minutes", "All about ...". Where the panel covers the chat it makes room, and that is waited for.
- */
-export async function openInside(page, name, { waits = true } = {}) {
-  const button = page.getByRole("button", { name: "Look inside", exact: true });
-  const panel = page.getByRole("complementary", { name: /^Inside / });
-  if (!(await panel.isVisible())) await button.click();
-  const covers = (await panel.getAttribute("data-form")) !== "column";
-  await panel.getByRole("button", typeof name === "string" ? { name, exact: true } : { name }).click();
-  if (covers && waits) await panel.waitFor({ state: "detached" });
+/** The small "Inside NAME" at the chat. */
+const insideOf = (page) => page.getByRole("complementary", { name: /^Inside / });
+
+/** Open "Inside NAME" beside the chat at one of its tabs. */
+export async function lookInside(page, tab = "Now") {
+  if (!(await insideOf(page).isVisible())) await page.getByRole("button", { name: "Look inside", exact: true }).click();
+  await insideOf(page).getByRole("tab", { name: tab, exact: true }).click();
+  return insideOf(page);
+}
+
+/** Propose a look at this chat every five minutes. Where the view covers the chat it makes room, and is waited for. */
+export async function openCheckIn(page) {
+  const inside = await lookInside(page, "Customize");
+  const covers = (await inside.getAttribute("data-form")) !== "column";
+  await inside.getByRole("button", { name: "Look in on this chat every five minutes" }).click();
+  if (covers) await inside.waitFor({ state: "detached" });
+}
+
+/** The search of the chat: a line of the menu at the name. */
+export async function openSearch(page) {
+  await page
+    .getByRole("complementary", { name: "Chat" })
+    .getByRole("button", { name: /\. Switch Heinzel$/ })
+    .click();
+  await page.getByRole("button", { name: "Search this chat", exact: true }).click();
 }
 
 /** Open the steps under every answer: the exact record of its tools stands below their plain words. */

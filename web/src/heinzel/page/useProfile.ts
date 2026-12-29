@@ -1,115 +1,168 @@
-// A Heinzel's name and look, saved with the press that changes them: the page shows the new ones at once, and Undo puts
-// back what stood before. One after the other, each over what hz answered to the one before, so quick presses never meet
-// each other; a change made elsewhere meanwhile (the chat, the CLI) is refused by hz and shown, never written over.
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+// A Heinzel's name and look, saved with the press that changes them: every figure of this window shows the new ones at
+// once, and Undo puts back what stood before. A press names only the parts it changes, and hz puts those on what stands
+// then: so quick presses never meet each other, and neither does a change made in the chat or elsewhere meanwhile.
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError, api, problem } from "@/api/client";
+import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import { inTurn, keepOwn, newestSeen } from "@/api/ownRevisions";
 import type { components } from "@/api/schema";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
+import { registerReloadHold } from "@/features/runtime/updates/work";
+import { heinzelChanged, wasCounted } from "@/heinzel/changed";
+import { pressed, takeSnapshot } from "@/heinzel/news";
+import { reasonOf, usePress } from "@/heinzel/press";
 import type { Look } from "@/heinzel/surprise";
 import { t } from "@/i18n";
 
 type Snapshot = components["schemas"]["SessionSnapshot"];
 export type Profile = { name: string; appearance: Look };
-/** What one press wants, and the revision that was on the screen then. */
-type Press = { wanted: Profile; seen: number };
-/** Why the last press was not saved, and the revision of the look these words stand beside. */
-type Failure = { words: string; elsewhere: boolean; revision: number };
+type Part = "name" | keyof Look;
+/** What one press makes different, and how it was before. */
+type Step = { parts: Part[]; before: Profile; after: Profile };
+/** `request`: hz counts it under this id, and its news name it. */
+type Sent = Step & { request: string; back?: true };
 
 const DEFAULT_LOOK: Look = { age: "grown", build: "regular" };
-export const sameProfile = (a: Profile, b: Profile) =>
-  a.name === b.name && JSON.stringify(a.appearance) === JSON.stringify(b.appearance);
 export const profileOf = ({ name, appearance }: Snapshot): Profile => ({
   name,
   appearance: appearance ?? DEFAULT_LOOK,
 });
 
-const changedElsewhere = (error: unknown) => error instanceof ApiError && error.code === "profile_changed";
-function whyNot(error: unknown): string {
-  if (changedElsewhere(error)) return t("page.saveElsewhere");
+/** One part as text; what nobody has chosen is the same whether it is left out, null or an empty list. */
+const partOf = ({ name, appearance }: Profile, part: Part): string => {
+  const value = part === "name" ? name : appearance[part];
+  return Array.isArray(value) && value.length === 0 ? "null" : JSON.stringify(value ?? null);
+};
+const same = (a: Profile, b: Profile, parts: readonly Part[]) =>
+  parts.every((part) => partOf(a, part) === partOf(b, part));
+const differing = (a: Profile, b: Profile): Part[] => {
+  const all = new Set(["name", ...Object.keys(a.appearance), ...Object.keys(b.appearance)] as Part[]);
+  return [...all].filter((part) => !same(a, b, [part])).toSorted();
+};
+export const sameProfile = (a: Profile, b: Profile) => differing(a, b).length === 0;
+
+/** `parts` of the one put on the other. */
+const putOn = (stands: Profile, { parts, after }: Pick<Step, "parts" | "after">): Profile => {
+  const worn = parts.filter((part) => part !== "name").map((part) => [part, after.appearance[part] ?? null]);
+  return {
+    name: parts.includes("name") ? after.name : stands.name,
+    appearance: { ...stands.appearance, ...Object.fromEntries(worn) },
+  };
+};
+
+const whyNot = (error: unknown): string =>
   // hz's words for a body it can't read are for programmers.
-  if (error instanceof ApiError && error.status === 422) return t("page.saveUnread");
-  return t("jobs.save.failed", { reason: reasonOf(error) });
+  error instanceof ApiError && error.status === 422
+    ? t("page.saveUnread")
+    : t("jobs.save.failed", { reason: reasonOf(error) });
+
+/** Presses hz has not answered yet, of any page: they are in this window alone, so it asks before it closes. */
+let unanswered = 0;
+const stay = (event: BeforeUnloadEvent) => event.preventDefault();
+function count(by: 1 | -1) {
+  unanswered += by;
+  if (unanswered > 0) window.addEventListener("beforeunload", stay);
+  else window.removeEventListener("beforeunload", stay);
 }
+registerReloadHold(() => unanswered > 0);
 
 export function useProfile(snapshot: Snapshot) {
   const { session_id: sessionId, profile_revision: revision } = snapshot;
   const client = useQueryClient();
-  const saved = profileOf(snapshot);
-  /** The newest press, until hz has answered it. */
-  const [open, setOpen] = useState<Press | null>(null);
-  const [earlier, setEarlier] = useState<Profile[]>([]);
-  const [undone, setUndone] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const save = useMutation({
-    scope: inTurn(sessionId),
-    networkMode: "always", // hz is on this computer: it saves without the net, too
-    mutationFn: async ({ wanted: { name, appearance }, seen }: Press) => {
+  const shown = profileOf(snapshot);
+  const [steps, setSteps] = useState<readonly Step[]>([]);
+  /** Why the last press was not saved, and the revision of the look these words stand beside. */
+  const [failure, setFailure] = useState<{ words: string; revision: number } | null>(null);
+  const press = usePress<Snapshot, Sent>(sessionId, ({ parts }) => `look ${parts.join(" ")}`, {
+    send: async ({ parts, request, after: { name, appearance } }) => {
       const body = {
         session_id: sessionId,
-        request_id: crypto.randomUUID(),
-        name: name.trim(),
+        request_id: request,
+        name,
         appearance,
-        expected_revision: newestSeen(client, sessionId, seen),
+        parts,
+        expected_revision: revision,
       };
-      const ask = () => api.POST("/heinzel/profile", { body });
+      const ask = () => unwrap(api.POST("/heinzel/profile", { body }));
       // No answer may be a lost one: hz counts the same request once, however often it comes.
-      const { data, error, response } = await ask().catch(ask);
-      if (!response.ok || !data) throw problem(response.status, error);
-      if (data.session_id !== sessionId) throw new Error("Invalid profile acknowledgement");
-      keepOwn(client, sessionId, data.profile_revision);
-      return data;
+      return ask()
+        .catch((error) => (error instanceof ApiError ? Promise.reject(error) : ask()))
+        .then((now) => {
+          // A 503 with a body comes as an answer (`unwrap`), and is none of hz's to this.
+          if (now.session_id !== sessionId) throw new Error("Invalid profile acknowledgement");
+          return now;
+        })
+        .catch(async (error) => {
+          // The answer was lost and the press was not: hz names it, and then it is saved, whatever the browser says.
+          // So it is when something on the way, or hz after it had saved, answered with an error of a server. A no of hz
+          // is a 4xx: nothing was saved.
+          const refused = error instanceof ApiError && error.status < 500;
+          if (refused || !(await wasCounted(client, sessionId, request))) throw error;
+          return client.getQueryData<Snapshot>(keys.heinzel.session(sessionId)) ?? snapshot;
+        });
     },
-    onSuccess: (data, sent) => {
-      client.setQueryData(keys.heinzel.session(sessionId), data);
-      // A read that began before the save would bring the old look back: it is asked anew.
-      if (client.isFetching({ queryKey: keys.heinzel.session(sessionId), exact: true }))
-        void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId), exact: true });
-      setOpen((now) => (now === sent ? null : now)); // a newer press is still on its way
-      setFailure(null);
-      void client.invalidateQueries({ queryKey: keys.heinzel.sessions });
+    shows: (step) => {
+      const { name, appearance } = putOn(
+        profileOf(client.getQueryData<Snapshot>(keys.heinzel.session(sessionId)) ?? snapshot),
+        step,
+      );
+      const { parts, request } = step;
+      const look = {
+        ...(parts.includes("name") ? { name } : {}),
+        ...(parts.some((part) => part !== "name") ? { appearance } : {}),
+      };
+      const off = pressed(client, sessionId, look, request);
+      count(1);
+      return () => {
+        count(-1); // hz has answered; also when its page is gone by then
+        off();
+      };
     },
-    onError: (error, sent) => {
-      const elsewhere = changedElsewhere(error);
-      const now = client.getQueryData<Snapshot>(keys.heinzel.session(sessionId))?.profile_revision ?? sent.seen;
-      const over = newestSeen(client, sessionId, sent.seen);
-      setFailure({ words: whyNot(error), elsewhere, revision: elsewhere ? over : now });
-      setOpen((now) => (now === sent ? null : now));
-      setEarlier([]);
-      void client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
+    takes: async (now) => {
+      // A read that began before the press would bring the old look back: it is asked anew.
+      await client.cancelQueries({ queryKey: keys.heinzel.session(sessionId), exact: true });
+      takeSnapshot(client, now);
+      void heinzelChanged(client, [sessionId]);
     },
+    refused: () => heinzelChanged(client, [sessionId]),
   });
-  // The words go when a newer look is there. "This is how it is now" is said of the look somebody else gave it, which
-  // comes only after these words: they stay with that one and go with the next.
-  if (failure && revision > failure.revision)
-    setFailure(failure.elsewhere ? { ...failure, elsewhere: false, revision } : null);
-  const shown = open?.wanted ?? saved;
-  const put = (wanted: Profile) => {
-    const press = { wanted, seen: revision };
-    setOpen(press);
-    save.mutate(press);
+  // The words go when a newer look is there.
+  if (failure && revision > failure.revision) setFailure(null);
+  const put = (step: Omit<Sent, "request">) => {
+    setFailure(null);
+    const sent = { ...step, request: crypto.randomUUID() };
+    press.mutate(sent, {
+      onError: (error) => {
+        setSteps([]);
+        const now = client.getQueryData<Snapshot>(keys.heinzel.session(sessionId))?.profile_revision ?? revision;
+        setFailure({ words: whyNot(error), revision: now });
+      },
+    });
   };
+  const last = steps.at(-1);
+  // Somebody else changed the same part since then: an Undo of ours would take that away with it.
+  const back = last && same(shown, last.after, last.parts) ? last : null;
+  const { variables: newest } = press;
+  const stands = press.isSuccess && newest && same(shown, newest.after, newest.parts);
   return {
     shown,
     change: (next: Profile) => {
-      if (sameProfile(next, shown)) return;
-      setEarlier((steps) => [...steps, shown]);
-      setUndone(false);
-      put(next);
+      const after = { ...next, name: next.name.trim() };
+      const parts = differing(shown, after);
+      if (parts.length === 0) return;
+      const step = { parts, before: shown, after };
+      setSteps(back ? [...steps, step] : [step]);
+      put(step);
     },
     undo: () => {
-      const before = earlier.at(-1);
-      if (!before) return;
-      setEarlier((steps) => steps.slice(0, -1));
-      setUndone(true);
-      put(before);
+      if (!back) return;
+      setSteps(steps.slice(0, -1));
+      put({ parts: back.parts, before: back.after, after: back.before, back: true });
     },
-    canUndo: earlier.length > 0,
+    canUndo: back !== null,
     /** Why the last press was not saved, in words. */
-    failed: open ? null : (failure?.words ?? null),
-    state: !save.isSuccess || open ? null : undone ? ("undone" as const) : ("saved" as const),
+    failed: press.isPending ? null : (failure?.words ?? null),
+    /** What to say of the last press: nothing any more once somebody else has changed the same part. */
+    state: press.slow ? ("saving" as const) : !stands ? null : newest.back ? ("undone" as const) : ("saved" as const),
   };
 }
 export type ProfileSaving = ReturnType<typeof useProfile>;

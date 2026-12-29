@@ -9,7 +9,8 @@ focused-job workflow runs one selection on the requested runner instead. Its inp
 environment only, are validated here, and become argument lists: nothing is passed through a shell.
 
     FOCUSED_KIND      e2e | pytest | vitest | browser-journey
-    FOCUSED_SELECTOR  e2e: a lane (cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6) or ids under tests/e2e/;
+    FOCUSED_SELECTOR  e2e: a lane (cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6, web-7, web-8, web-9)
+                      or ids under tests/e2e/;
                       pytest: test ids under tests/; vitest: test files under web/ (with or without the `web/` prefix),
                       or exactly `web/ALL` for the whole Vitest suite; browser-journey: exactly `journey`, the
                       candidate's `make desktop-browser-journey` under Xvfb (FOCUSED_OS ubuntu-24.04 only).
@@ -42,11 +43,11 @@ KINDS = ("e2e", "pytest", "vitest", "browser-journey")
 JOURNEY = "journey"  # the browser-journey kind's one selector: the whole journey, as the candidate's job runs it
 JOURNEY_TALLY = "HZ_JOURNEY_TALLY"  # where the journey runner writes its in-frame tally (ci.yml sets it the same)
 JOURNEY_OS = "ubuntu-24.04"  # the runner of ci.yml's Browser journey (Xvfb) job; the recipe refuses any other host
-LANES = ("cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6")
-MAX_IDS = 4096
+LANES = ("cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7", "web-8", "web-9")
+MAX_IDS = 8192
 """The limit on ids in a non-Python lane: above any number of test files, so it never binds (owner rule, 2026-11-14:
 focused tests for PRs of any size). The key stays until the steuermaschine stops reading it, then goes."""
-PYTHON_CI_MAX_IDS = 4096
+PYTHON_CI_MAX_IDS = 8192
 """The canonical Python lane's limit: above any number of test files, so it never binds (owner rule, 2026-11-14: focused
 tests for PRs of any size). A head's selection may name every test it needs; the key stays until the steuermaschine
 stops reading it, then goes."""

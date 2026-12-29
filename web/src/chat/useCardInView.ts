@@ -1,7 +1,7 @@
 // What a Heinzel asks stands below the newest message: when a new card comes, the chat shows it down to its buttons,
 // unless another one is before the person already: then it says how many wait below.
 import { useQuery } from "@tanstack/react-query";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDataRights, useWebSearches } from "@/api/queries";
 import { readActions, waits } from "@/chat/HeinzelActions";
 import { useHeinzelJobs } from "@/heinzel/jobs/queries";
@@ -17,16 +17,17 @@ export function useCardInView(
   list: RefObject<HTMLElement | null>,
   end: RefObject<HTMLElement | null>,
   newest: string,
-  listEnd?: RefObject<Pick<AtEnd, "follows"> | null>,
+  listEnd?: RefObject<Pick<AtEnd, "follows" | "reads"> | null>,
 ): { cards: RefObject<HTMLDivElement | null>; below: Below } {
   const cards = useRef<HTMLDivElement>(null);
   const view = useRef<CardInView | null>(null);
   const [below, setBelow] = useState<Below>({ count: 0, more: false });
   const known = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!list.current || !end.current || !cards.current || typeof ResizeObserver === "undefined") return;
     const follows = () => listEnd?.current?.follows() ?? false;
-    view.current = cardInView(list.current, end.current, cards.current, follows, setBelow);
+    const reads = () => listEnd?.current?.reads() ?? false;
+    view.current = cardInView(list.current, end.current, cards.current, follows, setBelow, reads);
     return () => view.current?.stop();
   }, [list, end, listEnd]);
   const asks = useHeinzelJobs(sessionId).data?.asks ?? [];
@@ -39,7 +40,8 @@ export function useCardInView(
     ...(search ? [`search-${search.id}`] : []),
     ...chats.flatMap(({ id, actions }) => (actions ?? []).filter(waits).map((action) => `action-${id}-${action.id}`)),
   ].join(" ");
-  useEffect(() => {
+  // Before it is painted: a card that stands below the edge first, and jumps up later, meets a finger on its way.
+  useLayoutEffect(() => {
     const now = open.split(" ").filter(Boolean);
     const fresh = now.some((digest) => !known.current.has(digest));
     known.current = new Set(now);

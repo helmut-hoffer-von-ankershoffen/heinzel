@@ -1,7 +1,8 @@
 // The question before a Heinzel is deleted for good: it names what goes, and only the red button deletes.
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { useHeld, useUnsaved, ViewOf } from "@/chat/inside/unsaved";
 import { renderPage } from "@/test/heinzelPage";
 import { mockApi } from "@/test/render";
 import { DeleteForGood } from "./DeleteForGood";
@@ -14,6 +15,14 @@ const gone = {
   waits_for: [] as string[],
   stays_on: [] as string[],
 };
+
+function Typed() {
+  useUnsaved(true);
+  return null;
+}
+function Held() {
+  return <output data-testid="held">{useHeld().join()}</output>;
+}
 
 afterEach(() => {
   sessionStorage.clear();
@@ -64,6 +73,19 @@ it("says that jobs and files go when hz can't tell which", async () => {
   expect(said.getByRole("button", { name: "Delete for good" })).toBeEnabled();
 });
 
+it("says of one that moved where it goes on, and where its chat from before still is", async () => {
+  const bare = { ...preview, jobs: [], files: 0 };
+  ask({ "/api/heinzel/deletion-preview": { ...bare, lives_on: "Garden Mac" } });
+  const said = await dialog();
+  expect(await said.findByText(/^Helmi lives on Garden Mac now and goes on there/)).toBeVisible();
+  expect(said.queryByText(/Helmi's page and diary/)).not.toBeInTheDocument();
+  cleanup();
+  ask({ "/api/heinzel/deletion-preview": { ...bare, came_from: "Old Mac" } });
+  const here = await dialog();
+  expect(await here.findByText(/before Helmi moved here is still on Old Mac\. Delete it there, too\./)).toBeVisible();
+  expect(here.getByText(/Helmi's page and diary/)).toBeVisible();
+});
+
 it("deletes with one press and forgets what this browser kept of the chat", async () => {
   sessionStorage.setItem(`hz.composer.${id}`, "a draft");
   localStorage.setItem("hz.chat.heinzel", id);
@@ -77,6 +99,35 @@ it("deletes with one press and forgets what this browser kept of the chat", asyn
   expect(sessionStorage.getItem(`hz.composer.${id}`)).toBeNull();
   expect(localStorage.getItem("hz.chat.heinzel")).toBeNull();
   expect(localStorage.getItem("hz.width")).toBe("300");
+});
+
+it.each([
+  { what: "drops", answer: gone, held: "" },
+  { what: "keeps, when hz refuses,", answer: () => new Response("{}", { status: 400 }), held: id },
+])("$what the words somebody typed in its view and never saved", async ({ answer, held }) => {
+  mockApi({ "/api/heinzel/deletion-preview": preview, "/api/heinzel/delete-for-good": answer });
+  renderPage(
+    <>
+      <ViewOf value={id}>
+        <Typed />
+      </ViewOf>
+      <Held />
+      <DeleteForGood
+        sessionId={id}
+        name="Helmi"
+        retired={false}
+        opener={{ current: null }}
+        onClose={() => {}}
+        onGone={() => {}}
+      />
+    </>,
+  );
+  expect(screen.getByTestId("held")).toHaveTextContent(id);
+  const red = (await dialog()).getByRole("button", { name: "Delete for good" });
+  await waitFor(() => expect(red).toBeEnabled());
+  await userEvent.click(red);
+  await waitFor(() => expect(red).toBeEnabled());
+  await waitFor(() => expect(screen.getByTestId("held").textContent).toBe(held));
 });
 
 it("keeps everything when hz refuses, and says hz's own words", async () => {

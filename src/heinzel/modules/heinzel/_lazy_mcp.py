@@ -126,6 +126,8 @@ class ExternalTools:
         tool = self._find(server, name)
         if tool is None:
             return "Error: no such enabled tool."
+        if tool.untold and (tool := tool.learned()).untold:
+            return "Error: what it takes could not be read now. Try again."
         return self._schema_page(tool, offset)
 
     @staticmethod

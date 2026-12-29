@@ -9,10 +9,12 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._card_done",
     "heinzel.modules.heinzel._changes",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._crew_undo",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._undo_names",
     "heinzel.modules.heinzel._undo_words",
 ]
 
@@ -24,11 +26,13 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._card_done import cards_done
 from heinzel.modules.heinzel._change_models import UndoHere
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._crew_undo import Lasts, meant, which_one
 from heinzel.modules.heinzel._job_records import OFFERED, RETIRED
+from heinzel.modules.heinzel._undo_names import naming
 from heinzel.modules.heinzel._undo_words import WORDS, says
 
 if TYPE_CHECKING:
@@ -49,14 +53,18 @@ _SENT_AWAY: Final = f"lifecycle-{_BY_BUTTON}"
 _NO_SIGN: Final = frozenset({"Cc", "Cf", "Co", "Cs", "Cn"})
 _STANDS: Final = (
     "That change still counts, for nothing was taken back now, and hz puts no Undo button for it here. Tell your "
-    "person both, and that they can take it back on the Heinzel's page in the app: every change stands there"
+    "person both, and that they can take it back in the app, inside the Heinzel, under Done: every change stands there"
+)
+_ON_ITS_CARD: Final = (
+    "That change still counts, for nothing was taken back now, and hz puts no second button for it here. Tell your "
+    "person both, and that “Undo” stands on the card above in this chat, where they said yes to it"
 )
 _NOTHING: Final = "Nothing was changed here that can be taken back. Say so"
 _ALREADY: Final = "What was done here last was an Undo, and it worked: that change is undone already. "
 """What the model hears first when nothing was done here since; without it, it says that the change still counts."""
 _NO_MORE: Final = (
     "Nothing more was taken back now. Say in one short sentence that it is undone already and how it is again. What "
-    "was done before that they can take back on the Heinzel's page in the app"
+    "was done before that they can take back in the app, inside the Heinzel, under Done"
 )
 _BEFORE_IT: Final = "Say that first; what follows is about the change before it. "
 _ABOUT_YOU: Final = "This is about you, so say “I” and “my”, never your own name."
@@ -91,6 +99,12 @@ def gives_no_more(last: "Last") -> bool:
 def _no_more(part: "ChangePart") -> bool:
     """Whether one thing put back is no more than now; `part`: as it is, and as it will be."""
     return part.what in WORDS or (part.what == "state" and part.was == "on" and part.now != "on")
+
+
+def _is_look(last: "Last") -> bool:
+    """Whether it changed a look and nothing else: only then does it tell nobody anything that its words fit."""
+    undo = last.change.undo if last.change is not None else None
+    return undo is not None and bool(undo.result) and all(part.what.startswith("look") for part in undo.result)
 
 
 class UndoButtons:
@@ -143,7 +157,7 @@ class UndoButtons:
         Whoever asks for it here may be a stranger, and those could be a stranger's words. Then the person looks at them
         on the page first. What they had corrected still counts as such while a word of it was left.
         """
-        if not gives_no_more(last):
+        if not gives_no_more(last) or last.back_from_a_read:
             return False
         change = last.change
         if change is None or change.undo is None or change.kind != "changed":
@@ -179,13 +193,18 @@ class UndoButtons:
         named_ones = [each for each in found if each.key == words.strip() and _key(each) in given]
         last = next(iter(named_ones or meant(found, words, datetime.now(UTC), only_last=True)), None)
         if last is None:
+            its = next(iter(meant(found, words, datetime.now(UTC)) if naming(words) else []), None)
+            if (
+                its is not None and _is_look(its) and not self._may_stand(its)
+            ):  # known which one, and no button may stand
+                raise HeinzelError(self._where(its))
             fine = [each for each in found if self._may_stand(each)]
             given.update(_key(each) for each in fine)
             if fine:
                 raise HeinzelError(already + which_one(fine, heard, self._heard_name))
-            raise HeinzelError(already + _NO_MORE if already else _STANDS if found else _NOTHING)
+            raise HeinzelError(already + _NO_MORE if already else self._where(found[0]) if found else _NOTHING)
         if not self._may_stand(last):
-            raise HeinzelError(already + _NO_MORE if already else _STANDS)
+            raise HeinzelError(already + _NO_MORE if already else self._where(last))
         with self._crud.repository.control_writer(self._session) as writer:
             data: dict[str, JsonValue] = {"other": last.session, "change": last.key, "language": language}
             writer.append(OFFERED, key=f"{turn}-undo", turn=turn, data=data)
@@ -197,6 +216,15 @@ class UndoButtons:
             "Only your person can press it, and it says “Undo” in every language. Tell them in one short sentence that "
             f"they press “Undo” if they mean this, and never that it is undone. {_ABOUT_YOU if own else ''}".rstrip()
         )
+
+    def _where(self, last: "Last") -> str:
+        """Where the person takes this back themselves: on its card, if that stands in this chat with an Undo."""
+        with contextlib.suppress(HeinzelError, OSError, ValueError):
+            events = self._crud.repository.control_read(self._session).events
+            here = [each for each in cards_done(self._crud, self._session, events) if each.turn_id and each.yes]
+            if any(change.change_id == last.key and change.undo for each in here for change in each.changes):
+                return _ON_ITS_CARD
+        return _STANDS
 
     def seen(self) -> list[UndoHere]:
         """The newest button as it stands now; none once that is undone, or the same thing has changed since."""
@@ -240,7 +268,7 @@ class UndoButtons:
             raise HeinzelError(_LOOK_AGAIN)
         last = found[1]
         if last.change is not None:
-            Changes(self._crud, last.session).undo(last.change.change_id, [], newest=self._newest(last))
+            Changes(self._crud, last.session, kernel).undo(last.change.change_id, [], newest=self._newest(last))
             return
         self._crud.retire(last.session, f"{_BY_BUTTON}{digest[:40]}", origin=origin)
         Commands(kernel, self._crud, last.session).end_all("retired")

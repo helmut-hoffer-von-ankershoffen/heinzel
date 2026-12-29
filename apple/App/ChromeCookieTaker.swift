@@ -30,7 +30,7 @@ import Foundation
 /// Who decides an import is the person, in this app's own dialog (`ask`): only its click issues a grant, and the grant is
 /// bound to the purpose, the profile and the sites that dialog listed. `cookies_set` (cookie values from outside)
 /// is refused always: this app reads Chrome's key and decrypts itself, and no value enters or leaves it over the
-/// bridge. Every command for tabs is refused too: this app does not drive the browser for agents.
+/// bridge. Every command for tabs is refused here too: the app takes those on a socket of its own (`BrowserAgentTaker`).
 ///
 /// No cookie stays in the browser that Core has no undo record for: an import is taken out again unless Core
 /// acknowledges it (`cookies_ack`, sent only after Core's ledger file is written). It is undone when the answer could
@@ -547,18 +547,33 @@ actor ChromeCookieTaker {
     }
 }
 
+/// What answers hz's commands behind one of the app's sockets: the cookie import, or the tabs of agents.
+protocol BridgeTaker: Sendable {
+    /// Before the first frame of a service.
+    func recover() async
+    /// The answer to one frame; nil when there is nothing to answer.
+    func answer(frame data: Data) async -> Data?
+    /// The answer to this command never reached hz.
+    func undelivered(id: String) async
+}
+
+extension ChromeCookieTaker: BridgeTaker {}
+
 /// The app's end of the socket to Core: a token for each attach, the proof that both sides know it, and dialling again.
 ///
 /// The token goes to Core over `hz ui attach`, whose control socket only this person can reach, and never over the port:
 /// whoever listens there while hz is down sees random values. Core proves first that it knows the token, for this one
-/// connection and this port; only then does the app prove the same, and only then does it answer anything.
+/// connection and this port; only then does the app prove the same, and only then does it answer anything. The app has
+/// two: one for the cookie import, and one with the place `tabs`, a token and a taker of its own for agents (ADR 0162).
 @MainActor
 final class ChromeCookieSocket {
     nonisolated static let path = "api/browser-bridge"
     nonisolated static let hello = "hz-browser-bridge"
     nonisolated static let version = 1
 
-    private let taker: () -> ChromeCookieTaker
+    private let taker: () -> any BridgeTaker
+    /// Which place of the bridge this socket asks for; none is the cookie import's.
+    private let place: String?
     /// How many seconds the other side has to prove itself; one that says nothing does not hold the app.
     private let patience: Double
     /// A socket that is refused or finds no service is tried again after `pause` seconds, `quick` times in a row: a
@@ -573,10 +588,11 @@ final class ChromeCookieSocket {
     /// `taker` is made at the first connection, not before: it reads the site list and this app's signature.
     init(
         patience: Double = 5, again: (quick: Int, pause: Double, rest: Double) = (60, 1, 30),
-        taker: @escaping () -> ChromeCookieTaker
+        place: String? = nil, taker: @escaping () -> any BridgeTaker
     ) {
         self.patience = patience
         self.again = again
+        self.place = place
         self.taker = taker
     }
 
@@ -609,6 +625,7 @@ final class ChromeCookieSocket {
         var request = URLRequest(url: url)
         request.setValue("http://127.0.0.1:\(port)", forHTTPHeaderField: "Origin")
         let token = token, taker = taker(), patience = patience, again = again
+        let hello = Hello(place: place, token: token, where: "127.0.0.1:\(port)")
         let opened: @MainActor @Sendable () -> Void = { [weak self] in self?.opened(token, origin) }
         let ended: @MainActor @Sendable () -> Void = { [weak self] in self?.live = nil }
         session = Task {
@@ -616,7 +633,7 @@ final class ChromeCookieSocket {
             var refused = 0
             while !Task.isCancelled {
                 let served = await Self.serve(
-                    request, token: token, at: "127.0.0.1:\(port)", taker: taker, patience: patience, opened: opened
+                    request, as: hello, taker: taker, patience: patience, opened: opened
                 )
                 if !Task.isCancelled { ended() }
                 refused = served ? 0 : refused + 1
@@ -639,9 +656,16 @@ final class ChromeCookieSocket {
     /// One session for all tries: one for each is never given back, about 10 KB, all day while there is no hz.
     private nonisolated static let tries = URLSession(configuration: .ephemeral)
 
+    /// Who dials: the place it asks for, the token it proves and the port the proof is bound to.
+    struct Hello: Sendable {
+        let place: String?
+        let token: String
+        let `where`: String
+    }
+
     /// Serve one socket until it ends; whether Core proved itself and took this app.
     nonisolated static func serve(
-        _ request: URLRequest, token: String, at place: String, taker: ChromeCookieTaker, patience: Double,
+        _ request: URLRequest, as hello: Hello, taker: any BridgeTaker, patience: Double,
         opened: @MainActor @Sendable () -> Void
     ) async -> Bool {
         let socket = tries.webSocketTask(with: request)
@@ -649,7 +673,7 @@ final class ChromeCookieSocket {
         socket.resume()
         // Waiting for a frame doesn't end with the task: only closing the socket ends it, and frees the app's place at hz.
         return await withTaskCancellationHandler {
-            let served = await talk(over: socket, token: token, at: place, taker: taker, patience: patience, opened: opened)
+            let served = await talk(over: socket, as: hello, taker: taker, patience: patience, opened: opened)
             socket.cancel(with: .goingAway, reason: nil)
             return served
         } onCancel: {
@@ -658,8 +682,8 @@ final class ChromeCookieSocket {
     }
 
     private nonisolated static func talk(
-        over socket: URLSessionWebSocketTask, token: String, at place: String, taker: ChromeCookieTaker,
-        patience: Double, opened: @MainActor @Sendable () -> Void
+        over socket: URLSessionWebSocketTask, as me: Hello, taker: any BridgeTaker, patience: Double,
+        opened: @MainActor @Sendable () -> Void
     ) async -> Bool {
         let late = Task {
             try await Task.sleep(for: .seconds(patience))
@@ -675,11 +699,13 @@ final class ChromeCookieSocket {
             return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
         }
         let nonce = random()
-        guard await say(["hello": hello, "version": version, "nonce": nonce]) else { return false }
+        var first: [String: Any] = ["hello": hello, "version": version, "nonce": nonce]
+        first["place"] = me.place
+        guard await say(first) else { return false }
         let answer = await hear()
         guard Set(answer.keys) == ["nonce", "proof"], let theirs = answer["nonce"] as? String,
-              let shown = answer["proof"] as? String, shown == proof(token, "hz", place, nonce, theirs),
-              await say(["proof": proof(token, "app", place, nonce, theirs)]) else { return false }
+              let shown = answer["proof"] as? String, shown == proof(me.token, "hz", me.where, nonce, theirs),
+              await say(["proof": proof(me.token, "app", me.where, nonce, theirs)]) else { return false }
         let ready = await hear()
         guard ready["ready"] as? Bool == true, ready["version"] as? Int == version else { return false }
         late.cancel()

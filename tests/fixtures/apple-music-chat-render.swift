@@ -65,12 +65,14 @@ struct Link<Label: View>: View {
         music.phase = "ready"
         music.verified = 12
         music.total = 12
-        func heinzel(_ index: Int, _ name: String, _ activity: String, asks: Int = 0) -> WidgetHeinzel {
+        func heinzel(_ index: Int, _ name: String, _ activity: String, asks: Int = 0, says: String? = nil) -> WidgetHeinzel {
             WidgetHeinzel(id: "hz-" + String(repeating: "0", count: 25) + String(index), name: name, state: "active",
-                          activity: activity, asks: asks, lastApproved: nil, nextWake: nil, portrait: nil)
+                          activity: activity, asks: asks, lastApproved: nil, nextWake: nil, portrait: nil, says: says,
+                          // Midnight: always today and never ahead, whenever the probe runs.
+                          saidAt: says == nil ? nil : Calendar.current.startOfDay(for: now).timeIntervalSince1970)
         }
-        let roster = [heinzel(1, "Mika", "working", asks: 2), heinzel(2, "Nora", "waiting_for_you", asks: 1),
-                      heinzel(3, "Sam", "proud"), heinzel(4, "Lea", "stuck"), heinzel(5, "Kai", "working"),
+        let roster = [heinzel(1, "Mika", "working", asks: 2), heinzel(2, "Nora", "waiting_for_you", asks: 1, says: "Shall I book the train at 9:12?"),
+                      heinzel(3, "Sam", "proud", says: "Dinner for eight is planned."), heinzel(4, "Lea", "stuck"), heinzel(5, "Kai", "working"),
                       heinzel(6, "Otto with a very long name for the row", "asleep"), heinzel(7, "Ida", "idle")]
         var snapshot = ActivityWidgetData(awake: 7, waiting: 1, updatedAt: now.addingTimeInterval(-90), heinzels: roster)
         snapshot.workspaceScope = String(repeating: "a", count: 64)
@@ -129,9 +131,10 @@ struct Link<Label: View>: View {
         let expectedChats = state == "full" ? (item.family == .systemExtraLarge ? 5 : 2) : 0
         if chats != expectedChats { problems.append("\(chats) chat rows, expected \(expectedChats)") }
         let prompts = count(NativeRoute.writePrompt.url)
-        if prompts != (state == "empty" ? 2 : 1) { problems.append("\(prompts) New/prompt links") }
+        if prompts != 1 { problems.append("\(prompts) New links") }
         if state == "full", count(NativeRoute.chooseHeinzel.url) != 1 { problems.append("no '+N more' link") }
-        if state == "signedout", count(NativeRoute.workspace.url) != 1 { problems.append("no sign-in link") }
+        // Without a Heinzel there is nobody to write to: the workspace is where one is made, or where one signs in.
+        if state != "full", count(NativeRoute.workspace.url) != 1 { problems.append("no link to the workspace") }
         let art = links.filter { $0.url.contains("/sound/") }.count
         let expectedArt = item.typeSize.isAccessibilitySize && item.family == .systemLarge ? 2 : 3
         if art != expectedArt { problems.append("\(art) player links, expected \(expectedArt)") }
@@ -197,7 +200,7 @@ struct Link<Label: View>: View {
         }
         precondition(WidgetChatPanel.Copy.title == "Chats" && WidgetChatPanel.Copy.newChat == "New"
             && WidgetChatPanel.Copy.more(6) == "+6 more" && WidgetChatPanel.Copy.openChats == "Open chats"
-            && WidgetChatPanel.Copy.emptyTitle == "No chats yet" && WidgetChatPanel.Copy.signedOutTitle == "Sign in to see your chats")
+            && WidgetChatPanel.Copy.emptyTitle == "No Heinzel yet" && WidgetChatPanel.Copy.signedOutTitle == "Who needs you?")
         for item in cases(now: now) {
             let image = render(item, artwork: artwork)
             precondition(image.width == Int(item.size.width * 2) && image.height == Int(item.size.height * 2))

@@ -304,9 +304,46 @@ def test_a_release_whose_needs_cannot_be_read_now_holds_only_its_own_plugin():
 def test_without_a_network_the_look_fails_after_two_repositories():
     github = Unreached(TAGS, away=NEW)
     releases = PyPIPluginReleases(Receipt([tagged_pin(name) for name in NEW], INSTALLED), github=github)
-    with pytest.raises(OSError, match="timed out"):
+    with pytest.raises(OSError, match="timed out") as failed:
         releases.newer_releases(5.0)
     assert len(github.asked) == 2
+    assert failed.value.unread == dict.fromkeys(NEW, "Its repository couldn't be reached just now.")
+
+
+def test_without_a_network_a_plugin_from_the_index_hides_no_repository_that_was_not_read():
+    def away(url, timeout):
+        msg = "timed out"
+        raise OSError(msg)
+
+    pins = [CorePin("index", "heinzel-newer"), tagged_pin("heinzel-maps")]
+    installed = {"heinzel-newer": "1.0.0", "heinzel-maps": "0.4.0"}
+    with pytest.raises(OSError, match="timed out") as failed:
+        PyPIPluginReleases(Receipt(pins, installed), away, Unreached(TAGS, away=NEW)).newer_releases(5.0)
+    assert list(failed.value.unread) == ["heinzel-maps"]
+
+
+@pytest.mark.parametrize("failure", [OSError("HTTP Error 403: rate limit exceeded"), ValueError("no JSON")])
+def test_a_look_that_ends_at_an_older_release_says_which_repositories_it_read(failure):
+    newest = "c" * 40
+    github = GitHub(
+        {"heinzel-weather": [("0.4.1", NEW["heinzel-weather"]), ("0.4.2", newest)], "heinzel-clock": []},
+        dates={newest: TAGGED + timedelta(hours=20)},
+    )  # and no answer for the repository of heinzel-maps: it can't be read
+
+    def ask(path):
+        if path == f"{API}/releases/tags/heinzel-weather/v0.4.1":
+            raise failure
+        return github(path)
+
+    receipt = Receipt([tagged_pin(name) for name in NEW], INSTALLED)
+    releases = PyPIPluginReleases(receipt, github=ask, requires=lambda name: [])
+    with pytest.raises(OSError, match=str(failure)) as failed:
+        releases.announceable(5.0, AgeGate(24, TAGGED + timedelta(hours=25)))
+    assert failed.value.unread == {
+        "heinzel-weather": "Its repository couldn't be reached just now.",
+        "heinzel-maps": "Its repository can't be read.",
+    }
+    assert failed.value.bare == ["heinzel-clock"]
 
 
 def test_a_plugin_from_the_index_goes_on_while_github_is_away():

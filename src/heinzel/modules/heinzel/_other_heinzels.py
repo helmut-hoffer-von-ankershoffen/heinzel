@@ -15,18 +15,20 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_fields",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._task_times",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 import contextlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import JsonValue, ValidationError
 
@@ -35,17 +37,23 @@ from heinzel.modules.heinzel import _new_self
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld, without_words
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._changes import Changes
-from heinzel.modules.heinzel._job_fields import different
+from heinzel.modules.heinzel._job_fields import changed_in
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob, digest_of
 from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen
 from heinzel.modules.heinzel._job_records import RESTORED
+from heinzel.modules.heinzel._job_setup import with_setup
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._older_in_memory import jobs_of, profile_of
 from heinzel.modules.heinzel._other_models import ChangedHeinzel, NewState, OtherHeinzel
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._said_changes import paused_for_the_model
 from heinzel.modules.heinzel._session_crud import is_retired
+from heinzel.modules.heinzel._session_models import HeinzelAppearance
 from heinzel.modules.heinzel._task_times import freed
+from heinzel.modules.heinzel._with_sound import refuse_unheard
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._job_model import JobModel
 
 _TOO_LONG: Final = "too long to stand here: its words can be changed in its own chat"
 _PAUSED: Final[dict[NewState | None, bool]] = {"pause": True, "resume": False}
@@ -156,7 +164,9 @@ class Others:
             msg = f"Nobody is called “{name}”. There are: {names}. Ask your person in one short sentence whom they mean"
             raise HeinzelError(msg)
         if len(found) > 1 and job:
-            found = [each for each in found if any(_same(own.job.title, job) for own in each.jobs)]
+            found = [
+                each for each in found if any(own.job.job_id == job or _same(own.job.title, job) for own in each.jobs)
+            ]
         if len(found) != 1:
             titles = _named(own.job.title for each in living if _same(each.name, name) for own in self.told(each))
             msg = (
@@ -246,7 +256,8 @@ class Others:
                     state, until = waits.other.state, waits.other.until
             if times is not None:
                 fields = fields | {"when": times(begun.when).model_dump()}
-            fields = freed(begun, fields)
+            fields = freed(begun, with_setup(begun, fields))
+            refuse_unheard(begun, fields)
             after = HeinzelJob.model_validate(begun.model_dump() | fields)
             after = after if fields and after != was else None
         if state is not None and _is_so(meant, state, until):
@@ -280,6 +291,26 @@ class Others:
             return profile_of(self._crud, other.session_id).name
         return other.name
 
+    def _deleted(self, other: OtherHeinzel | None) -> bool:
+        with contextlib.suppress(HeinzelError, OSError):
+            return other is not None and self._crud.repository.deletion_state(other.session_id) != "live"
+        return False
+
+    def _look_of(self, session: str) -> HeinzelAppearance | None:
+        """How one looks that may be retired: the card would else show the face of the one that asks."""
+        with contextlib.suppress(HeinzelError, OSError, ValidationError):
+            return profile_of(self._crud, session).appearance
+        return None
+
+    def _for_this_ai(self, session: str, chosen: "JobModel | None") -> None:
+        """Refuse a choice that was made for another AI; an older hz in memory can't tell.
+
+        Raises:
+            HeinzelError: If the Heinzel has another AI than the one it was chosen for.
+        """
+        if (fits := getattr(self._crud, "for_this_ai", None)) is not None:
+            fits(session, chosen)
+
     def as_it_stands(self, ask: HeinzelAsk) -> dict[str, Any]:
         """What the card shows beside the question: the other Heinzel today, and the change as it would be made now."""
         other = ask.other
@@ -292,9 +323,13 @@ class Others:
         found = self._touched(other) if other is not None else None
         if other is None or found is None:
             named = other.model_copy(update={"name": self._called(other)}) if other is not None else None
-            gone = f"{named.name if named is not None else 'It'} is retired or has no such job any more"
+            called = named.name if named is not None else "It"
+            gone = (
+                f"{called} was deleted" if self._deleted(other) else f"{called} is retired or has no such job any more"
+            )
             return {
                 "other": named,
+                "look": self._look_of(other.session_id) if other is not None else None,
                 "problem": f"{gone}, so nothing would change.",
                 "digest": digest_of([ask.digest, None]),
             }
@@ -311,15 +346,39 @@ class Others:
         }
         if other.job is not None:
             now = jobs[0].job
-            job = now.model_copy(update=different(ask.was or now, other.job))
-            said |= {"was": now, "other": other.model_copy(update={"job": job})}
+            wanted = changed_in(ask.was or now, other.job)
+            try:
+                wanted = self._keeping_the_model(one.session, now, wanted)
+                self._for_this_ai(one.session, wanted.get("runs_on"))
+            except HeinzelError as exc:
+                said["problem"] = f"{str(exc).removesuffix('.')}. So nothing would change."
+            said |= {"was": now, "other": other.model_copy(update={"job": now.model_copy(update=wanted)})}
+            if (on := wanted.get("runs_on")) is not None:
+                # The model may be another one by now with no record changed: a yes covers only the one that was seen.
+                said["digest"] = digest_of([said["digest"], on.model_dump(mode="json")])
         words = other.job is not None and said["other"].job != said["was"]
         so = other.state is None or _is_so(jobs, other.state, other.until)
+        if "problem" in said:
+            return said
         if other.until is not None and other.until <= datetime.now(UTC):
             said["problem"] = f"{one.name} would be on again by now, so nothing would change."
         elif not words and other.state != "retire" and other.job_is is None and so:
             said["problem"] = f"{one.name} is like this already, so nothing would change."
         return said
+
+    def _keeping_the_model(self, session: str, now: HeinzelJob, wanted: dict[str, Any]) -> dict[str, Any]:
+        """What a card wants, where an effort alone goes with the model the job has got since it was asked (ADR 0227).
+
+        Raises:
+            HeinzelError: If that model doesn't take the effort, or hz can't tell now which model it is.
+        """
+        new, has = wanted.get("runs_on"), now.runs_on
+        if new is None or new.model is not None or (now.thinking is None and (has is None or has.model is None)):
+            return wanted
+        if (with_effort := getattr(self._crud, "with_effort", None)) is None:  # an older hz in memory
+            msg = "hz can't tell now which model this job runs on"
+            raise HeinzelError(msg)
+        return wanted | {"runs_on": with_effort(session, now, new.effort)}
 
     def carry_out(self, ask: HeinzelAsk) -> ChangedHeinzel:
         """Do what the card says, for the person has pressed yes on it.
@@ -340,7 +399,7 @@ class Others:
         if other.itself is not None or other.job_is is not None:
             changes = _new_self.do(self._journal, ask, other)
             return ChangedHeinzel(session_id=other.session_id, name=other.name, changes=changes)
-        fields = different(ask.was, other.job) if ask.was is not None and other.job is not None else {}
+        fields = changed_in(ask.was, other.job) if ask.was is not None and other.job is not None else {}
         author = Author(asked=True, after_reading=ask.after_reading)
         jobs = [
             (job.job_id, before != now)

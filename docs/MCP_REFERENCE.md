@@ -353,7 +353,7 @@ Module `heinzel`. Read-only. Result: `SkillDraftPage {items: list[SkillDraftRefe
 
 Create a durable personal Heinzel with an idempotent request, name and look.
 
-Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null}`.
+Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null, rewound: RewoundTalk \| null, place: integer \| null}`.
 
 ```json
 {
@@ -644,7 +644,7 @@ Module `heinzel`. Read-only. Result: `SessionList {sessions: list[SessionSummary
 
 Open one durable Heinzel at its newest messages, or at an older page, even during an active turn.
 
-Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null}`.
+Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null, rewound: RewoundTalk \| null, place: integer \| null}`.
 
 ```json
 {
@@ -676,6 +676,34 @@ Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind:
       "minimum": 1,
       "title": "Limit",
       "type": "integer"
+    },
+    "place": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Open around the message of this number instead.",
+      "title": "Place"
+    },
+    "at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Open around the first message said from this moment on instead.",
+      "title": "At"
     }
   },
   "required": [
@@ -688,9 +716,9 @@ Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind:
 
 ## `heinzel_profile`
 
-Save this Heinzel's name or look against the exact profile revision you saw.
+Save this Heinzel's name or look over the profile revision you saw, or only the parts you name.
 
-Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null}`.
+Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null, rewound: RewoundTalk \| null, place: integer \| null}`.
 
 ```json
 {
@@ -972,6 +1000,22 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
       ],
       "default": null,
       "description": "The complete personal appearance overrides; null leaves the current look unchanged."
+    },
+    "parts": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Only these are changed, on top of how it stands now, so a newer revision refuses nothing: name, or parts of the look such as hat. Null: all you give, and only over that exact revision.",
+      "title": "Parts"
     }
   },
   "required": [
@@ -988,7 +1032,7 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
 
 Propose local five-minute check-ins; the schedule stays inactive until activated.
 
-Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null}`.
+Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null, rewound: RewoundTalk \| null, place: integer \| null}`.
 
 ```json
 {
@@ -1270,7 +1314,7 @@ Module `heinzel`. Read-only. Result: `ScheduledAgentProposal {session_id: string
 
 Pause a schedule; activation and resume require an exact-intent approval from a trusted issuer.
 
-Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null}`.
+Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean, earlier_cursor: string \| null, rewound: RewoundTalk \| null, place: integer \| null}`.
 
 ```json
 {
@@ -1513,6 +1557,248 @@ Module `heinzel`. Read-only. Result: `OwnTimes {session_id: string, entries: lis
     "session_id"
   ],
   "title": "heinzel_own_scheduleArguments",
+  "type": "object"
+}
+```
+
+## `heinzel_task_rule`
+
+Show the trigger of a task: its rule, what each part says now, and why it did or didn't run.
+
+Module `heinzel`. Read-only. Result: `TaskRule {session_id: string, task_id: string, title: string, runs_on: 'trigger' \| 'schedule', active: boolean, switched_off: boolean, sentence: RuleWords, wake: Wake, lines: list[RuleLine], outcome: boolean \| null, since: string \| null, looked_at: string \| null, changes: list[RuleChange], text: string}`.
+
+```json
+{
+  "properties": {
+    "session_id": {
+      "description": "The stable personal session id returned by new-chat or sessions.",
+      "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "task_id": {
+      "description": "The task: a job as `jobs` names it, or an entry of `own-schedule`.",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+      "title": "Task Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session_id",
+    "task_id"
+  ],
+  "title": "heinzel_task_ruleArguments",
+  "type": "object"
+}
+```
+
+## `heinzel_claude_tasks`
+
+List the scheduled tasks of Claude on this Mac and how far a Heinzel is with each.
+
+Module `heinzel`. Read-only. Result: `ScheduledTasks {tasks: list[ScheduledTask], problems: list[string]}`.
+
+```json
+{
+  "properties": {},
+  "title": "heinzel_claude_tasksArguments",
+  "type": "object"
+}
+```
+
+## `heinzel_claude_task`
+
+Show what a scheduled task does, when, what it needs, and which of that a Heinzel has.
+
+Module `heinzel`. Read-only. Result: `TakeoverPlan {task: ClaudeTask, when: string, job: HeinzelJob \| null, new_when: string, same_times: boolean, needs: list[Need], access: Access, skill: string, heinzel: string, limits: list[string], problem: string, digest: string}`.
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "The task, as `claude-tasks` names it; no name of an account.",
+      "pattern": "^[a-f0-9]{16}$",
+      "title": "Key",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "title": "heinzel_claude_taskArguments",
+  "type": "object"
+}
+```
+
+## `heinzel_propose_takeover`
+
+Suggest that a Heinzel takes over a scheduled task of the list; the person reads it and presses.
+
+Module `heinzel`. Changes state. Result: `ScheduledTask {key: string, source: 'code' \| 'cowork' \| 'told', title: string, about: string, when: string, on: boolean, sees: boolean, last_run: string \| null, state: 'found' \| 'proposed' \| 'trial' \| 'moved', proposed_by: string, session_id: string \| null, heinzel: string, job_id: string, paused: boolean, changed: boolean, problem: string}`.
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "The task, as `claude-tasks` names it; no name of an account.",
+      "pattern": "^[a-f0-9]{16}$",
+      "title": "Key",
+      "type": "string"
+    },
+    "agent": {
+      "description": "What the agent is called.",
+      "maxLength": 60,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+      "title": "Agent",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key",
+    "agent"
+  ],
+  "title": "heinzel_propose_takeoverArguments",
+  "type": "object"
+}
+```
+
+## `heinzel_offer_scheduled_task`
+
+Describe a scheduled task hz can't see, such as one in a cloud, for a Heinzel to take over.
+
+Module `heinzel`. Changes state. Result: `ScheduledTask {key: string, source: 'code' \| 'cowork' \| 'told', title: string, about: string, when: string, on: boolean, sees: boolean, last_run: string \| null, state: 'found' \| 'proposed' \| 'trial' \| 'moved', proposed_by: string, session_id: string \| null, heinzel: string, job_id: string, paused: boolean, changed: boolean, problem: string}`.
+
+```json
+{
+  "properties": {
+    "agent": {
+      "description": "What the agent is called.",
+      "maxLength": 60,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+      "title": "Agent",
+      "type": "string"
+    },
+    "title": {
+      "description": "Its name.",
+      "maxLength": 80,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1f\\x7f\\x85\\u2028\\u2029]*$",
+      "title": "Title",
+      "type": "string"
+    },
+    "prompt": {
+      "description": "The whole prompt.",
+      "maxLength": 60000,
+      "minLength": 1,
+      "title": "Prompt",
+      "type": "string"
+    },
+    "cron": {
+      "default": "",
+      "description": "Its times as a cron line of five fields in local time; or empty.",
+      "maxLength": 200,
+      "title": "Cron",
+      "type": "string"
+    },
+    "tools": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The tools it uses, by Claude's names, like Bash.",
+      "title": "Tools"
+    },
+    "folders": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The folders it works in, as full paths.",
+      "title": "Folders"
+    },
+    "changes": {
+      "default": false,
+      "description": "Whether it changes files in them.",
+      "title": "Changes",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "agent",
+    "title",
+    "prompt"
+  ],
+  "title": "heinzel_offer_scheduled_taskArguments",
+  "type": "object"
+}
+```
+
+## `heinzel_turns_compare`
+
+Compare how a Heinzel's turns went by model, version and effort: time, tokens, cost, failures.
+
+Module `heinzel`. Read-only. Result: `TurnsCompared {since: string, turns: integer, groups: list[TurnsAlike], notes: list[string]}`.
+
+```json
+{
+  "properties": {
+    "session_id": {
+      "description": "The stable personal session id returned by new-chat or sessions.",
+      "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "days": {
+      "default": 30,
+      "description": "How many days back.",
+      "maximum": 366,
+      "minimum": 1,
+      "title": "Days",
+      "type": "integer"
+    },
+    "kind": {
+      "anyOf": [
+        {
+          "enum": [
+            "chat",
+            "job",
+            "helper"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Only chat, job or helper; empty: all of them.",
+      "title": "Kind"
+    }
+  },
+  "required": [
+    "session_id"
+  ],
+  "title": "heinzel_turns_compareArguments",
   "type": "object"
 }
 ```
@@ -3867,6 +4153,20 @@ Module `system.notify`. Read-only. Result: `PushStatus {feature: boolean, on: bo
 {
   "properties": {},
   "title": "system_notify_pushArguments",
+  "type": "object"
+}
+```
+
+## `system_place_town`
+
+Tell the town and the time zone this workspace runs in; never where its person is.
+
+Module `system.place`. Read-only. Result: `WorkspaceTown {known: boolean, town: string, country: string, credit: string, clock: string}`.
+
+```json
+{
+  "properties": {},
+  "title": "system_place_townArguments",
   "type": "object"
 }
 ```

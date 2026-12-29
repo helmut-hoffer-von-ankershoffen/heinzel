@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_keeper",
     "heinzel.modules.heinzel._command_kept",
@@ -28,6 +29,7 @@ from typing import TYPE_CHECKING, Final
 from pydantic import TypeAdapter
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel import _folder_rehearsal
 from heinzel.modules.heinzel._command_ending import FOLDER, STOPPING, alone, end, keeper_of
 from heinzel.modules.heinzel._command_keeper import again
 from heinzel.modules.heinzel._command_kept import forgotten
@@ -43,7 +45,7 @@ _SESSION: Final = TypeAdapter[str](SessionId)
 
 
 def forget(crud: "SessionCrud", session_id: str) -> None:
-    """End the commands of this chat and remove all hz knows of them.
+    """End the commands of this chat and remove all hz knows of them, with what its runs in a folder left.
 
     Raises:
         HeinzelError: If one can't be ended or something can't be removed, so ask again later. The person reads it.
@@ -53,6 +55,7 @@ def forget(crud: "SessionCrud", session_id: str) -> None:
     if (state / FOLDER).is_dir():
         with alone(state / FOLDER):
             _remove(state / FOLDER / session)
+    _folder_rehearsal.forget(state, session)
     for place in (state / RECORDS).glob("*/space.sqlite"):
         _blank(place, session)
     forget_copies(state, session)

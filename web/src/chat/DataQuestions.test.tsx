@@ -3,7 +3,7 @@
 import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { SchemaDataRights } from "@/api/client";
+import type { SchemaDataRights, SchemaJobSource } from "@/api/client";
 import { useDataRights } from "@/api/queries";
 import { Providers, queryClient } from "@/app/providers";
 import { dataRights } from "@/test/dataRights";
@@ -41,10 +41,38 @@ describe("the question", () => {
     expect(card).toHaveAccessibleDescription(`${sees} Claude Code, its AI.`);
     expect(card).toHaveTextContent("For an hour: only reading, only in this chat.");
     expect(card).toHaveTextContent(
-      "Always also covers its scheduled work. Once it has read there, it uses nothing that could pass your data on, such as web pages. You can take Always back on the page of Pip.",
+      "Always also covers its scheduled work. Once it has read there, it uses nothing that could pass your data on, such as web pages. You can take Always back inside Pip, under Customize.",
     );
     expect(card).not.toHaveTextContent(items.id);
     await expectAccessible(container);
+  });
+
+  const mailbox = { data: "mail", provider: "google", beside: [], accounts: [], others: [], problem: "", partly: "" };
+  const OUT = "You are not signed in to Family. Sign in there in Settings.";
+  it.each([
+    ["accounts", { accounts: ["Work", "Family"], partly: OUT }, "Reads your mail: Work and Family", OUT],
+    ["connectors", { beside: ["imap"] }, "Reads your mail: Google and Mailbox", ""],
+    [
+      "one connector while another is gone",
+      { partly: "Imap can't be reached." },
+      "Reads your mail: Google",
+      "Imap can't",
+    ],
+    ["accounts that all are signed out", { accounts: ["Work", "Family"], problem: OUT }, "Work and Family", OUT],
+  ])("names all %s a yes covers, and what can't be read", async (_, more, reads, wrong) => {
+    const { container } = show({ questions: [{ ...mail, source: { ...mailbox, ...more } as SchemaJobSource }] });
+    const card = await screen.findByRole("region", { name: "Pip wants to read your mail." });
+    expect(card).toHaveTextContent(reads);
+    if (wrong) expect(card).toHaveTextContent(wrong);
+    else expect(card).not.toHaveTextContent("Settings");
+    expect(card).toHaveAccessibleDescription(expect.stringContaining(reads));
+    await expectAccessible(container);
+  });
+
+  it("says no more than before when there is one account", async () => {
+    show({ questions: [{ ...mail, source: { ...mailbox, others: ["imap"] } as SchemaJobSource }] });
+    const card = await screen.findByRole("region", { name: "Pip wants to read your mail." });
+    expect(card).not.toHaveTextContent("Google");
   });
 
   it("names no AI when hz can't tell which one", async () => {

@@ -13,6 +13,9 @@ only one thread at a time go on.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = ["heinzel.modules.heinzel._this_mac"]
+
+import asyncio
 import threading
 import time
 from contextvars import copy_context
@@ -20,6 +23,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Protocol
 
 from heinzel import CurrentUser, HeinzelError
+from heinzel.modules.heinzel._this_mac import UNHURRIED, look_ahead
 from heinzel.services.session._first_answer import FirstAnswer
 
 if TYPE_CHECKING:
@@ -61,14 +65,26 @@ def load_engine() -> None:
         )
 
 
-def turn_begins() -> float:
+def turn_begins(*, look: bool = True) -> float:
     """Somebody asks something now: nothing is rehearsed any more, and what an answer runs on is there.
+
+    `look`: False for a job's run, which waits for the facts of its Mac (`begin_turn`).
 
     Returns the moment it began, by the monotonic clock.
     """
     ASKED.set()
     began = time.monotonic()
     load_engine()
+    if look:
+        look_ahead()  # the slow facts of its Mac, in the background: the answer waits a moment at most
+    return began
+
+
+async def begin_turn(*, hurried: bool) -> float:
+    """The same for a turn; one that nobody waits for, a job's run, first hears how its Mac is now."""
+    began = turn_begins(look=hurried)
+    if not hurried:
+        await asyncio.to_thread(look_ahead, UNHURRIED)
     return began
 
 

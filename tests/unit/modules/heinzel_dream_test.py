@@ -12,7 +12,7 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CallIdentity, HeinzelError
-from heinzel.modules.heinzel import _dream, _own_standing, _session_crud
+from heinzel.modules.heinzel import _dream, _dream_rest, _own_standing, _session_crud
 from heinzel.modules.heinzel._about_itself import about_itself
 from heinzel.modules.heinzel._change_models import Author
 from heinzel.modules.heinzel._data_journal import note_read, note_stranger
@@ -309,6 +309,11 @@ AT = "The call with Lisbon is on 27 December at 10:30 Berlin time."
     [
         (LISBON, AT, "Always say Berlin time.", AT, False),
         (LISBON, AT, "Yes, right.", AT, True),
+        (LISBON, AT, "Right.", AT, True),
+        (LISBON, AT, "Right now I am busy.", AT, False),
+        (LISBON, AT, "Ok, but in the evening.", AT, False),
+        (LISBON, AT, "Ok, at 11.", AT, False),
+        (LISBON, AT, "Ja, aber nicht am Sonntag.", AT, False),
         (LISBON, AT, "Always say Berlin time.", "The call with Lisbon is at 09:30 UTC.", True),
         (LISBON, "Fine.", "Thanks.", "The call with Lisbon is on 27 December at 09:30 UTC.", False),
         (LISBON, "Fine.", "Thanks.", "As of 2026-12-26 the call with Lisbon is at 09:30 UTC.", True),
@@ -749,6 +754,21 @@ def test_a_new_rule_is_a_question_and_changes_nothing_by_itself(sleeper):
     assert [change.did for change in night.changes] == ["asked"]
 
 
+def test_a_rule_counts_when_the_ai_names_the_answer_to_it_too(sleeper):
+    sleeper.talk.said("Always say Berlin time.", "Understood, always Berlin time, and 24 hours.")
+    sleeper.things = [fact("Always say Berlin time.", "Always say", "Understood", kind="rule")]
+    [asked] = sleeper.night().changes
+    assert (asked.did, len(asked.places)) == ("asked", 1)
+    sources = next(data for kind, data in sleeper.asked if kind == "sentences")["sentences"][0]["sources"]
+    assert [each["who"] for each in sources] == ["person"]
+
+
+def test_a_rule_with_a_number_only_the_answer_has_does_not_count(sleeper):
+    sleeper.talk.said("Always say Berlin time.", "Understood, always Berlin time, and 24 hours.")
+    sleeper.things = [fact("Always say Berlin time, in 17 letters.", "Always say", "Understood", kind="rule")]
+    assert sleeper.night().changes == []
+
+
 @pytest.mark.parametrize(
     ("rule", "asks"),
     [
@@ -866,6 +886,27 @@ def test_the_diary_has_one_line_for_the_day(sleeper, said, place, stands):
         [diary] = [sleeper.book.opened(each).text for each in look.all() if each.kind == "Diary"]
     assert len(diary.splitlines()) == 1
     assert f": {stands} (Helga, " in diary
+
+
+def test_a_no_after_a_night_costs_no_line_of_that_night(sleeper):
+    sleeper.talk.said("The choir sings on Tuesdays.", "Shall I sing every morning?")
+    sleeper.things = [fact("The choir sings on Tuesdays.", "The choir sings")]
+    sleeper.day, sleeper.day_places = "You told of the choir.", ["Shall I sing", "The choir sings"]
+    sleeper.night()
+    with sleeper.person.user.local("cli"):
+        journal = JobJournal(sleeper.crud)
+        ask = journal.ask(sleeper.session, HeinzelRole(words="Sing every morning."), by="heinzel")
+        journal.answer(sleeper.session, ask.ask_id, ask.digest, yes=False)  # its place is a message of that night
+    sleeper.talk.said("The boat needs new paint.", "Noted.")
+    sleeper.things = [fact("The boat needs new paint.", "The boat", about="Boat")]
+    sleeper.day, sleeper.day_places = "You told of the boat.", ["The boat"]
+    sleeper.night()
+    with sleeper.person.user.local("cli"), sleeper.book.looking() as look:
+        [diary] = [sleeper.book.opened(each).text for each in look.all() if each.kind == "Diary"]
+    assert [line.split(": ")[1].split(" (")[0] for line in diary.splitlines()] == [
+        "You told of the choir.",
+        "You told of the boat.",
+    ]
 
 
 def test_its_diary_never_goes_on_in_a_note_of_somebody_else_with_that_title(sleeper):
@@ -1165,7 +1206,8 @@ def test_it_dreams_past_three_and_an_hour_later_each_time_somebody_writes_shortl
 
 @pytest.fixture
 def switched_on(monkeypatch) -> None:
-    """Every Heinzel dreams at night; hz as it ships does not switch it on yet."""
+    """Every Heinzel dreams at night, on a computer nobody works at."""
+    monkeypatch.setattr(_dream_rest, "bad_moment", lambda: False)
     monkeypatch.setattr(_own_standing, "_REGISTERED", {})
     register_dreaming()
 

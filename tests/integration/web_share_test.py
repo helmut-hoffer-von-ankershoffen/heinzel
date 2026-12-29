@@ -171,7 +171,7 @@ def test_a_retired_heinzel_refuses(world):
 
 
 def test_the_scope_is_required(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", f"{FEATURE},attention_countdown")
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)  # the countdown is on by itself
     world = World(make_kernel, monkeypatch, scopes=("attention",))
     answer = world.share(type="text", text="hello")
     assert answer.status_code == 403

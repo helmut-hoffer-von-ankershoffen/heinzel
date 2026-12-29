@@ -69,6 +69,20 @@ def register_alert_operations(module: Module) -> None:
         Alerts(kernel, service).end_right(session_id, right_id)
         return Alerts(kernel, service).rights(session_id)
 
+    @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
+    def sound_alert_right(  # noqa: PLR0913, PLR0917 - which right, and yes or no
+        kernel: Kernel,
+        service: SessionCrud,
+        current: CurrentUser,
+        session_id: Identity,
+        right_id: Annotated[str, Field(max_length=60, description="The right, as `alert-rights` names it.")],
+        on: Annotated[bool, Field(description="Whether it makes a sound.")] = True,
+    ) -> AlertRights:
+        """Let what a Heinzel alerts you to make a sound, or none again."""
+        owner_only(current)
+        Alerts(kernel, service).sound(session_id, right_id, on=on)
+        return Alerts(kernel, service).rights(session_id)
+
     @module.job(schedule="* * * * *", name="alerts-later", timeout="1m")
     def alerts_later(kernel: Kernel, service: SessionCrud) -> NothingDue | dict[str, int]:
         """Send the notice of an alert that was put off and is due again."""

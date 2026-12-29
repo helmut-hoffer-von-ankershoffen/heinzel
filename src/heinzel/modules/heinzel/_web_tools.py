@@ -221,6 +221,7 @@ def fetch_for(  # noqa: PLR0913 - whose turn it is, and what it has
     of a chat, which may open without a card what the chat itself could. `keeps`: a file may be
     kept, for the person watches.
     """
+    from heinzel.modules.heinzel._profile_out import goes_out  # noqa: PLC0415 - as below
     from heinzel.modules.heinzel._search_journal import PageNotes  # noqa: PLC0415 - only a turn that opens something
     from heinzel.modules.heinzel._shared_space import FILES, shared_folder  # noqa: PLC0415 - as above
     from heinzel.modules.heinzel._typed_words import typed_here  # noqa: PLC0415 - as above
@@ -228,6 +229,9 @@ def fetch_for(  # noqa: PLR0913 - whose turn it is, and what it has
     from heinzel.modules.heinzel._web_fetch import TurnFetch  # noqa: PLC0415 - as above
 
     notes = PageNotes(crud, session, turn)
+    repeats = goes_out(kernel, crud, session)
+    if search is not None:
+        search.repeats = repeats
 
     def files() -> "Path":
         if kernel is None:
@@ -249,6 +253,7 @@ def fetch_for(  # noqa: PLR0913 - whose turn it is, and what it has
         keeps=keeps,
         approved=notes.approved() if asks else "",
         files=files,
+        repeats=repeats,
         helps=helps,
         count=count_of(session, turn),
     )
@@ -384,6 +389,10 @@ class WebTools(JobTools):
     def read_where(self) -> str:
         """The site the call that has just ended read, once; for the line in the chat."""
         return self.web.fetch.where()
+
+    def reads_next(self, wanted: object) -> str:
+        """The site a call that begins is about to read, for the line of now."""
+        return self.web.fetch.ahead(wanted)
 
     @property
     @override

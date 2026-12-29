@@ -165,6 +165,15 @@ class OrgSettings(ModuleSettings):
         examples=["09-18"],
         json_schema_extra={"x-unit": "hour-of-day"},
     )
+    travel_minutes: int = Field(
+        default=30,
+        ge=0,
+        le=240,
+        title="Way to a place",
+        description="How many minutes hz keeps free before and after an entry with a place when it looks for a free "
+        "time. A call has no way. 0 keeps none.",
+        json_schema_extra={"x-unit": "minutes"},
+    )
     github: str | None = Field(
         default=None,
         title="GitHub login",
@@ -197,7 +206,7 @@ class OrgSettings(ModuleSettings):
     _retired_role: str | None = PrivateAttr(default=None)
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
-        {"handle", "role", "timezone", "working_hours", "github", "coding_agent", "name", "email"}
+        {"handle", "role", "timezone", "working_hours", "travel_minutes", "github", "coding_agent", "name", "email"}
     )
 
     @property

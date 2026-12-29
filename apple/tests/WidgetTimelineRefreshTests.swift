@@ -155,6 +155,59 @@ private final class TimelineKeychain: WidgetCredentialKeychain {
         guard case .hidden = retryRecovered, secondKeychain.deletes > 0 else {
             preconditionFailure("remembered cleanup did not progress after Keychain recovery")
         }
+        try await lastKnownState(directory: directory, workspace: workspace)
         print("PASS: coalescing, restart, publication, rotation and rejected credential fencing")
+    }
+
+    /// Away from hz the card keeps the last state for a day, in a new process too, and never after a refusal.
+    @MainActor static func lastKnownState(directory: URL, workspace: String) async throws {
+        let url = directory.appendingPathComponent("last-known.sqlite")
+        _ = ActivityCatalog(url: url)!
+        let keychain = TimelineKeychain()
+        let store = WidgetCredentialStore(catalogURL: url, keychain: keychain)
+        let pending = ActivityCatalog.activate(url: url, endpoint: fixtureEndpoint)!
+        let credential = WidgetCredential(endpoint: pending.endpoint, workspaceID: workspace,
+            generation: UUID().uuidString, token: "hzw_" + String(repeating: "z", count: 40),
+            expiresAt: .now.addingTimeInterval(3600))
+        let data = try JSONEncoder().encode(credential)
+        let activation = ActivityCatalog.installCredential(url: url, expected: pending, workspaceID: workspace,
+            generation: credential.generation, install: { keychain.write(data) })!
+        var refused: Set<String> = []
+        func process() -> WidgetTimelineRefresh {
+            let fresh = WidgetTimelineRefresh()
+            fresh.noteRefused = { refused.insert($0) }
+            fresh.wasRefused = { refused.contains($0) }
+            return fresh
+        }
+        func state(age: TimeInterval, scope: String? = nil) -> ActivityWidgetData {
+            ActivityWidgetData(awake: 1, waiting: 0, updatedAt: .now.addingTimeInterval(-age), heinzels: [],
+                               workspaceScope: scope ?? activation.scope)
+        }
+        func away(_ process: WidgetTimelineRefresh, _ stored: ActivityWidgetData?) async -> WidgetTimelineAccess {
+            await process.refresh(store: store, fetch: { _ in .unavailable }, publish: { _, _ in true }, read: { stored })
+        }
+        let hour = state(age: 3600)
+        let kept = await away(process(), hour)
+        guard case .lastKnown(let scope, let until) = kept, scope == activation.scope,
+              abs(until.timeIntervalSinceNow - 23 * 3600) < 60 else { preconditionFailure("an hour old state was not kept") }
+        precondition(process().snapshot(access: kept, catalogURL: url, read: { hour }) == hour)
+        precondition(kept.mayDisplay(at: until.addingTimeInterval(-1)) && !kept.mayDisplay(at: until))
+        for stored in [nil, state(age: 24 * 3600 + 1), state(age: 60, scope: String(repeating: "b", count: 64))] {
+            guard case .hidden = await away(process(), stored) else { preconditionFailure("showed a state it must not") }
+        }
+        // A sign-in that ran out was not refused: nobody opened the app for a day.
+        keychain.data = nil
+        guard case .lastKnown = await away(process(), hour) else { preconditionFailure("an ended sign-in emptied the card") }
+        keychain.data = data
+
+        let refusing = process()
+        let rejection = await refusing.refresh(store: store, fetch: { .rejected($0, .init(revoked: false, purged: false)) },
+                                               publish: { _, _ in true }, read: { hour })
+        guard case .hidden = rejection, refused.count == 1 else { preconditionFailure("a refusal was not noted") }
+        precondition(refusing.snapshot(access: kept, catalogURL: url, read: { hour }) == nil)
+        precondition(process().snapshot(access: kept, catalogURL: url, read: { hour }) == nil)
+        guard case .hidden = await away(process(), hour) else {
+            preconditionFailure("the next process showed what a refused sign-in had read")
+        }
     }
 }

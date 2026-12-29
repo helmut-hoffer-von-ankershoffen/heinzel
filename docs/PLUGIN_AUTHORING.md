@@ -243,8 +243,8 @@ def cards() -> Cards:
 
 A page can offer this with a button of its own. `sdk.startPointing()` takes no argument and opens the picker of "Suggest
 a change", as the button in the footer does. It works only within a click of the person on your page; at any other time
-it does nothing. It is `undefined` while the preview `point_at_it` is off or no tracker takes suggestions, and on an
-older Heinzel. So read it each time you draw, and leave the button out without it:
+it does nothing. While no tracker is chosen it first asks who gets the suggestions. It is `undefined` once the person
+switched "Suggest a change" off (`hz.point_at_it`), and on an older Heinzel. So read it each time you draw, and leave the button out without it:
 
 ```javascript
 sdk.startPointing && h(sdk.Button, { onClick: () => sdk.startPointing?.() }, "Point at it");
@@ -511,9 +511,10 @@ the method may be left out. People see a plain "can't do that here" in the CLI, 
 
 #### A tracker that takes suggestions
 
-With the preview `point_at_it` on, people point at something in Heinzel and say what should be different (ADR 0141).
-Heinzel files that through your `tracker` adapter and tells them when it is done, once they chose it for this:
-`hz system config set suggest.tracker acme`, or in Settings under "Suggest a change". The tracker bound in
+People point at something in Heinzel and say what should be different (ADR 0141), unless they switched that off
+(`hz.point_at_it`). Heinzel files it through your `tracker` adapter and tells them when it is done, once they chose it
+for this: Heinzel asks at the first press of "Suggest a change", and it can be changed in Settings or with
+`hz system config set suggest.tracker acme`. The tracker bound in
 `[capabilities]` is for their work and gets no suggestion unless it is chosen there too. Beside Send they read where it
 goes: your adapter's name as people write it, and the project. Your adapter needs:
 
@@ -636,6 +637,13 @@ It builds each adapter your module provides as Heinzel does, and checks it again
   is offered in the connector's settings with one button that signs in again asking for it. What no sign-in can
   change (an app's redirect address, a token only the vendor's page issues) goes in `configure`, with the page in
   `configure_url`.
+  - **Something the page doesn't ask for**, such as an address and an app password, or a key file: `SignInForm`.
+    `fields()` lists it and `sign_in_with(values)` tries it, and keeps it only when the vendor accepts it. When every
+    field is optional, the vendor's page follows. Heinzel passes the values on once, from its own page only.
+  - **Several accounts at once**, such as Private and Family: `SeveralAccounts`. `accounts()` lists them,
+    `for_account(name)` gives the sign-in of one (a new name adds one, its `sign_out` removes it), and
+    `rename_account` renames it. Your adapter reads them all: say whose a mail is in `MailMessage.account`, keep ids
+    unique across accounts, and return `Gathered(items, failures)` when one of them can't be read.
 - **A finding in plain words.** The card on Today and the doctor's notice show one finding to a person who may be no
   programmer. Give a `Check` that can fail a `cause` ("The weather key is missing") and a `remedy` ("Store it under
   Settings, Credentials"), both without a command, path, full stop or anybody's name: they go to phones and chats too.

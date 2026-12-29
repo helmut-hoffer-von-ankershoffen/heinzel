@@ -20,6 +20,8 @@ const release: SchemaNotice = {
   at: "2026-11-07T14:31:00Z",
   due: "2026-11-07T14:31:00Z",
   popup: true,
+  with_sound: false,
+  person_only: false,
   held: null,
   delivered_by: null,
   delivered_at: null,

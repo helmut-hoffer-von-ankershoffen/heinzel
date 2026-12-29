@@ -9,11 +9,18 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._job_model",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._job_unread",
+    "heinzel.modules.heinzel._look_now",
+    "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._one_day",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._task_times",
+    "heinzel.modules.heinzel._two_places",
+    "heinzel.modules.heinzel._with_sound",
 ]
 
 from dataclasses import dataclass
@@ -21,8 +28,13 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
+from heinzel.modules.heinzel._about_itself import LEFT_OUT
+from heinzel.modules.heinzel._job_model import in_words
+from heinzel.modules.heinzel._job_setup import setup_of
 from heinzel.modules.heinzel._job_times import next_time, when_in_words
 from heinzel.modules.heinzel._job_unread import unmarked
+from heinzel.modules.heinzel._look_now import last_dress
+from heinzel.modules.heinzel._look_words import look_words
 from heinzel.modules.heinzel._one_day import apart, left_today
 from heinzel.modules.heinzel._said_language import (
     NAMELESS,
@@ -33,10 +45,12 @@ from heinzel.modules.heinzel._said_language import (
     times,
 )
 from heinzel.modules.heinzel._task_times import timeless
+from heinzel.modules.heinzel._two_places import by_whose_clock, clock_of, theirs
+from heinzel.modules.heinzel._with_sound import rings
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._job_journal import StandingJob
-    from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob
+    from heinzel.modules.heinzel._job_models import HeinzelAsk, HeinzelJob, JobWhen
     from heinzel.modules.heinzel._other_models import OtherHeinzel
 
 _FEW: Final = 3
@@ -91,11 +105,12 @@ def would(name: str, ask: "HeinzelAsk", other: "OtherHeinzel") -> str:
     `name`: as this chat said it. The saved name may be a stranger's words.
     """
     if other.state == "retire":
-        return f"{name} would retire, and you can bring it back on its page"
+        return f"{name} would retire, and you can bring it back"
     if (new := _later(other, "itself")) is not None:
+        look = look_words(new.look, new.was_look, dress=last_dress()) if new.look and new.was_look else ""
         parts = [
             *([f"be called {new.name}"] if new.name is not None else []),
-            *(["look as the card shows"] if new.look is not None else []),
+            *([f"look different: {look}"] if look else []),
             *(["be there for what the card says"] if new.role is not None else []),
         ]
         return f"{name} would {' and '.join(parts)}"
@@ -183,19 +198,27 @@ def _text_line(who: str, language: str, old: str, new: str, *, says: "_Says") ->
 
 
 def soon(moment: datetime, now: datetime) -> str:
-    """A time to come where the person is: “19:00”, “tomorrow at 07:00”, “Monday at 07:00” or “1 February at 07:00”."""
-    there = moment.astimezone()
-    days = (there.date() - now.astimezone().date()).days
+    """A time to come on the person's clock: “19:00”, “tomorrow at 07:00”, “Monday at 07:00”, “1 February at 07:00”.
+
+    Where the clocks differ then, the workspace's stands behind it.
+    """
+    there = theirs(moment)
+    days = (there.date() - theirs(now).date()).days
     if days == 0:
-        return f"{there:%H:%M}"
+        return clock_of(moment)
     day = "tomorrow" if days == 1 else f"{there:%A}" if 0 < days < 7 else f"{there.day} {there:%B}"  # noqa: PLR2004 - a week
-    return f"{day} at {there:%H:%M}"
+    return f"{day} at {clock_of(moment)}"
+
+
+def runs_when(when: "JobWhen") -> str:
+    """When a job runs, and whose clock that is on if yours and the workspace's differ (ADR 0251)."""
+    return by_whose_clock(when_in_words(when))
 
 
 def day_or_time(moment: datetime, now: datetime | None = None) -> str:
     """Until when: “14:00”, “tomorrow” or “Monday” where the day begins, else “Monday at 14:00”."""
     said = soon(moment, now or datetime.now(UTC))
-    return said.removesuffix(" at 00:00")
+    return said.partition(" at 00:00")[0]
 
 
 def paused_in_words(until: datetime | None) -> str:
@@ -264,26 +287,41 @@ def _today_is_over(before: "StandingJob", now: "StandingJob", moment: datetime) 
 
 
 def _how_lines(language: str, who: str, old: "HeinzelJob", new: "HeinzelJob") -> list[str]:
-    """How hard it thinks and which skill it goes by, where that is different."""
-    said = list[str]()
-    was, thinks = (getattr(each, "thinking", None) for each in (old, new))  # an older hz in memory has no such field
-    if was != thinks:
-        said.append(
-            say(language, "{who} thinks {hard} now.", who=who, hard=times(language, _HARD[thinks]))
-            if thinks in _HARD
-            else say(language, "How hard {who} thinks is up to this app again.", who=within(who))
-        )
+    """What it runs on, how hard it thinks and which skill it goes by, where that is different."""
+    said = _runs_on_line(language, who, old, new)
     had, has = (getattr(each, "skill", None) for each in (old, new))
     if had != has:
         line = "{who} goes by the skill {skill} now." if has else "{who} no longer goes by the skill {skill}."
         said.append(say(language, line, who=who, skill=quoted(has or had or "", language)))
+    if setup_of(old) != setup_of(new):
+        said.append(say(language, "What stands fixed for each run of {who} is different now.", who=within(who)))
     return said
+
+
+def _runs_on_line(language: str, name: str, old: "HeinzelJob", new: "HeinzelJob") -> list[str]:
+    """What is different about its model or how hard it thinks; an older hz in memory has no such fields.
+
+    It always names the job, also the only one: the Heinzel itself answers in the chat on what it had before.
+    """
+    whose = f"Der Job von {name}" if language == "German" else f"The job of {name}"
+    who = quoted(new.title, language) if new.title != LEFT_OUT else whose  # its title may not be heard in this chat
+    (was, had), (thinks, chosen) = ((getattr(e, "thinking", None), getattr(e, "runs_on", None)) for e in (old, new))
+    if chosen is not None and had != chosen:
+        return [say(language, "{who} runs on {model} now.", who=who, model=in_words(chosen, language))]
+    if thinks in _HARD and was != thinks:
+        return [say(language, "{who} thinks {hard} now.", who=who, hard=times(language, _HARD[thinks]))]
+    if had != chosen:
+        return [say(language, "What {who} runs on is up to this app again.", who=within(who))]
+    return [say(language, "How hard {who} thinks is up to this app again.", who=within(who))] if was != thinks else []
 
 
 def job_line(name: str, before: "StandingJob", now: "StandingJob", *, only: bool) -> str:
     """What is different about a job; empty when nothing is. `only`: the Heinzel has no other, so its name says it."""
     old, new, moment, language = before.job, now.job, datetime.now(UTC), language_of(name)
-    who, runs = unmarked(name) if only else quoted(new.title, language), times(language, when_in_words(new.when))
+    who, runs = (
+        unmarked(name) if only else quoted(new.title, language),
+        times(language, runs_when(new.when)),
+    )
     said = list[str]()
     if (before.paused, _later(before, "until")) != (now.paused, _later(now, "until")):
         said.append(_pause_line(language, who, now, runs))
@@ -291,7 +329,7 @@ def job_line(name: str, before: "StandingJob", now: "StandingJob", *, only: bool
         line = "Its times once it is on again: {runs}." if now.paused else "{who} runs {runs} now."
         said.append(say(language, line, who=who, runs=runs))
     if old.when != new.when:  # the person sees what is gone, and “undo that” in the next message finds it
-        said.append(say(language, "Before: {runs}.", runs=times(language, when_in_words(old.when))))
+        said.append(say(language, "Before: {runs}.", runs=times(language, runs_when(old.when))))
         said += [say(language, "Nothing comes today any more.")] if _today_is_over(before, now, moment) else []
     if said and not now.paused and (due := next_time(new.when, moment)) is not None:
         said.append(say(language, "Next: {soon}.", soon=times(language, soon(due, moment))))
@@ -302,6 +340,9 @@ def job_line(name: str, before: "StandingJob", now: "StandingJob", *, only: bool
         said.append(_text_line(who, language, old.task, new.task, says=_TASK))
     if old.tell != new.tell:
         said.append(say(language, _TELLS[new.tell], who=who))
+    if rings(old) is not rings(new) and new.tell != "never":  # without a notification nobody waits for a sound
+        line = "{who} makes a sound with its notifications now." if rings(new) else "{who} makes no sound any more."
+        said.append(say(language, line, who=who))
     said += _how_lines(language, who, old, new)
     if old.today is not new.today:
         said.append(say(language, "{who} is on Today now." if new.today else "{who} is no longer on Today.", who=who))

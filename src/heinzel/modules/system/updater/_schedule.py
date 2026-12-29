@@ -112,6 +112,7 @@ from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
+from heinzel.services.core import _runs_at_work
 from heinzel.services.core._error_kind import broke
 from heinzel.services.install import _chosen_wheel, _replaced_files
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
@@ -205,10 +206,10 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
         self._read_settings = settings or self._reread
         self._run_update = update or self._update
         self.development = development(kernel.settings.state_dir) if callable(development) else development
-        self._lock = threading.Lock()
+        self._lock, self._stop = threading.Lock(), threading.Event()
         # One person-asked look at a time; a press meanwhile waits for it and shares its answer.
         self._recheck_lock = threading.Lock()
-        self._stop = threading.Event()
+        self._runs = _runs_at_work.RunsAtWork(kernel.settings.state_dir)
         folder = kernel.settings.state_dir / "web"
         self._path = folder / FILENAME
         self._plan_lock = folder / "auto-update.lock"
@@ -218,8 +219,8 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
         self._skips: dict[str, str | None] = {}
         """The last skip line logged per decision (why off, check failed, hz held back): each kept once per change."""
         self._looked: tuple[datetime, bool, bool] | None = None
-        self._repositories: tuple[list[str], dict[str, str]] = ([], {})
         """When hz and the plugins were last asked for news, and whether each answered; this process only."""
+        self._repositories: tuple[list[str], dict[str, str]] = ([], {})
         self._error: str | None = None
         """Why the last look for news, or the last automatic update, failed; this process only."""
         self._waited: list[str] = []
@@ -289,7 +290,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
         return bool(self._activity.running() + self._busy_waits())
 
     def waiting_for(self) -> list[str]:
-        """What holds off the countdown now, by name: requests that change state, or a daemon job."""
+        """What holds off the countdown now, by name: requests that change state, a daemon job, a Heinzel at work."""
         running = self._activity.running() + self._busy_waits()
         if self._kernel.provides(DaemonAttestation):
             try:
@@ -297,7 +298,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
                     running.append("a daemon job")
             except Exception:
                 log.debug("the daemon's tick lock couldn't be read", exc_info=True)
-        return running
+        return [*running, *([_runs_at_work.AT_WORK] if self._runs.hold() else [])]
 
     # The loop --------------------------------------------------------------------------------------------------------
 
@@ -441,6 +442,9 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload, S
             log_event(log, "update.auto.check", outcome="error", target="plugins", error=_said(exc))
             news = None
             plugins_ok = False
+            if (unread := getattr(exc, "unread", None)) is not None:  # any other error leaves the earlier answers
+                bare = list(dict.fromkeys([*self._repositories[0], *getattr(exc, "bare", ())]))
+                self._repositories = (bare, {n: why for n, why in unread.items() if n not in bare})
             self._plugins_error = error_reason(exc)
             errors.append(f"plugins: {self._plugins_error}")
         self._looked = (now, core_ok, plugins_ok)

@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockApi } from "@/test/render";
 import { HeinzelHeader } from "./HeinzelHeader";
@@ -24,17 +24,28 @@ const row = (session_id: string, extra: object = {}) => ({
   ...extra,
 });
 
-function show(busy: boolean) {
+function Address() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="address">{pathname + search}</output>;
+}
+
+function show(busy: boolean, at = "/", onClose = () => {}) {
   const view = (flag: boolean) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[at]}>
+        <Address />
         <HeinzelHeader
           sessionId={id}
           name="Helmi"
           look={{}}
           busy={flag}
-          inside={{ open: false, button: { current: null }, toggle: () => {}, close: () => {}, room: undefined }}
-          onClose={() => {}}
+          inside={{
+            ...{ open: false, small: false, room: undefined, toggle: () => {}, close: () => {}, go: () => {} },
+            ...{ button: { current: null }, picture: { current: null }, opener: { current: null } },
+          }}
+          nameButton={{ current: null }}
+          onSearch={() => {}}
+          onClose={onClose}
         />
       </MemoryRouter>
     </QueryClientProvider>
@@ -98,6 +109,31 @@ describe("deleting for good from the chat's own menu", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
   });
+
+  it.each([
+    {
+      view: "its large view, which goes with it",
+      at: `/heinzel/${id}?chat=${id}&inside=now`,
+      to: "/heinzel",
+      closed: 0,
+    },
+    { view: "another page, which stays", at: `/doctor?chat=${id}`, to: "/doctor", closed: 1 },
+  ])("leaves the chat once it is deleted, beside $view", async ({ at, to, closed }) => {
+    mockApi({
+      "/api/heinzel/sessions": { sessions: [row(id)] },
+      "/api/heinzel/deletion-preview": { session_id: id, name: "Helmi", jobs: [], files: 0 },
+      "/api/heinzel/delete-for-good": { session_id: id, deleted_at: "2026-12-28T10:00:00Z" },
+    });
+    const onClose = vi.fn();
+    show(false, at, onClose);
+    await userEvent.click(await screen.findByRole("button", { name: /^Helmi.*Switch Heinzel$/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete Helmi for good…" }));
+    const red = await screen.findByRole("button", { name: "Delete for good" });
+    await waitFor(() => expect(red).toBeEnabled());
+    await userEvent.click(red);
+    await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent(new RegExp(`^${to}$`)));
+    expect(onClose).toHaveBeenCalledTimes(closed);
+  });
 });
 
 describe("the header's state", () => {
@@ -105,11 +141,12 @@ describe("the header's state", () => {
     mockApi({ "/api/heinzel/sessions": { sessions: [row(id)] } });
     const { again } = show(false);
     const face = await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ });
+    const picture = () => screen.getByRole("button", { name: "Customize Helmi" }).querySelector("svg");
     await waitFor(() => expect(face).toHaveAccessibleName("Helmi. Switch Heinzel"));
-    expect(face.querySelector("svg")).toHaveAttribute("data-state", "idle");
+    expect(picture()).toHaveAttribute("data-state", "idle");
     again(true);
     expect(face).toHaveAccessibleName("Helmi, Thinks. Switch Heinzel");
-    expect(face.querySelector("svg")).toHaveAttribute("data-state", "hammering");
+    expect(picture()).toHaveAttribute("data-state", "hammering");
   });
 
   it("says what the running answer does, whatever else waits", async () => {

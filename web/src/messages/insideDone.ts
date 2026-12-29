@@ -1,4 +1,4 @@
-// Messages of the tab "Done" of "Look inside": files, ended tasks and calls; assembled in ../i18n.ts (ADR 0039).
+// Messages of the tab "Done" of "Look inside": files, ended tasks and calls (one call: steps.ts); assembled in ../i18n.ts (ADR 0039).
 export const insideDone = {
   "done.all": "All of it",
   "done.older": "Show older",
@@ -79,13 +79,9 @@ export const insideDone = {
   "done.work.plan": "in your subscription",
   "done.work.noCost": "cost not known",
   "done.work.model": "{model}, effort {effort}",
-  "done.work.line": "The command",
   "done.work.task": "Its task",
-  "done.work.output": "What it printed",
   "done.work.answer": "Its answer",
-  "done.work.silent": "It printed nothing.",
   "done.work.noAnswer": "It gave no answer.",
-  "done.work.earlier": "Show earlier lines",
   "done.work.files": "Files it changed",
   "done.work.steps": "What it did",
 
@@ -96,22 +92,4 @@ export const insideDone = {
   "done.calls.every": "All tools",
   "done.calls.tools": "{title} ({count})",
   "done.calls.failedOnly": "Only what failed",
-  "done.calls.completed": "Worked",
-  "done.calls.failed": "Failed",
-  "done.calls.denied": "Not allowed",
-  "done.calls.proposed": "Asked for your yes",
-  "done.calls.running": "Still at it",
-  "done.calls.dropped": "Not finished",
-  "done.calls.oneFailed": "1 command failed",
-  "done.calls.someFailed": "{count} commands failed",
-  "done.calls.wentIn": "What went in",
-  "done.calls.cameBack": "What came back",
-  "done.calls.found": "What the sub-Heinzel found",
-  "done.calls.nothingIn": "Nothing.",
-  "done.calls.nothingBack": "Nothing came back.",
-  "done.calls.itsCalls": "What this sub-Heinzel did",
-  "done.calls.run": "hz keeps no words of a job’s calls, only which tools it used and how that went.",
-  "done.calls.search":
-    "hz keeps no words from an answer that searched the web, because search results may not be kept.",
-  "done.calls.no": "hz has no copy of what went in and what came back.",
 } as const;

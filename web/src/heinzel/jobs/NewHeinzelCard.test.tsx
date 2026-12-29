@@ -1,12 +1,14 @@
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { onMenuAction } from "@/about/menu";
 import { posted, renderPage } from "@/test/heinzelPage";
-import { heinzelJobs, helga, job, kuno, pip, reads, run, suggest, view } from "@/test/jobs";
+import { cardDone, heinzelJobs, helga, job, kuno, pip, reads, run, suggest, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
+import { CardResult } from "./CardResults";
 import { JobAsks } from "./JobAsks";
-import { CreatedHeinzel, NewHeinzelCard } from "./NewHeinzelCard";
-import type { HeinzelJobs, NewHeinzel, Source } from "./types";
+import { NewHeinzelCard } from "./NewHeinzelCard";
+import type { CardDone, HeinzelJobs, NewHeinzel, Source } from "./types";
 
 const born = "hz-01ARZ3NDEKTSV4RRFFQ69G5FBB";
 const facts = () => screen.getAllByRole("listitem").map((item) => item.textContent);
@@ -72,12 +74,21 @@ it("says how hard it thinks only when the person spoke of it", async () => {
   expect(facts()).toContain("Thinks thoroughly each time, which uses the most");
 });
 
+it("says that it tells with a sound only when the person asked for one", async () => {
+  show({ ...kuno, jobs: kuno.jobs.map((job) => ({ ...job, tell: "every-time" as const, with_sound: true })) });
+  await screen.findByText("Uses a little of your Claude plan");
+  expect(facts()).toContain("Its notifications come with a sound");
+});
+
 const calendars = (more: object) => ({ provider: "larch", read: [], switched_off: [], problem: "", ...more });
 const from = (data: "mail" | "calendar", more: Partial<Source> = {}): Source => ({
   data,
   provider: "larch-mail",
+  beside: [],
+  accounts: [],
   others: [],
   problem: "",
+  partly: "",
   ...more,
 });
 const showFrom = (sources: Source[], more: object = {}) => {
@@ -106,6 +117,26 @@ it("says where it reads from, and who is connected too but not read", async () =
   expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
 });
 
+it("says that only the main calendar is read, with a press that looks for an update", async () => {
+  const note = "Only your main calendar is read so far. An update may bring the others.";
+  const updates = vi.fn();
+  const stop = onMenuAction(["updates"], updates);
+  showFrom([from("calendar", { provider: "larch-days" })], { sources_note: note, problem: null });
+  expect(await screen.findByText(note)).toBeVisible();
+  expect(screen.getByText("Reads your calendars: Larch Days")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+  stop();
+  expect(updates).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
+});
+
+it("names every connector that is read, also while one of them can't be", async () => {
+  const partly = "You are not signed in to Spare Mail. Sign in there in Settings.";
+  showFrom([from("mail", { beside: ["spare-mail"], partly })]);
+  expect(await screen.findByText("Reads your mail: Larch Mail and Spare Mail")).toBeVisible();
+  expect(facts()).toEqual(expect.arrayContaining([partly]));
+});
+
 it("says before the press what can't be read here yet, with the way to mend it", async () => {
   const none = "No mailbox is connected yet. Connect one in Settings.";
   showFrom([from("mail", { provider: "", problem: none }), from("calendar")], { read: ["Ada"] });
@@ -117,8 +148,8 @@ it("says before the press what can't be read here yet, with the way to mend it",
 });
 
 it("promises nothing about reading alone where a Heinzel works in a folder", () => {
-  show({ ...helga, access: { may: [{ kind: "folder", folder: "/Users/ada/blog" }] } });
-  expect(facts()).toContain("Works in ~/blog and may run any command there, with your rights");
+  show({ ...helga, access: { may: [{ kind: "folder", folder: "/Users/ada/blog", rehearsal: false }] } });
+  expect(facts()).toContain("Works in ~/blog by itself, with your rights and internet");
   expect(screen.queryByText(/Only reads/)).toBeNull();
 });
 
@@ -182,18 +213,33 @@ it("shows the title and every character of the task without a press, also for a 
   expect(screen.getByText(/Say the time\./).textContent).toBe("Say the time.\nThen\\u{200b} stop.");
 });
 
+it("shows word for word what stands fixed for each run, and nothing where nothing does", () => {
+  const fixed = [
+    { name: "REHEARSAL", value: "1\u200b" },
+    { name: "RUN", value: "{run}" },
+  ];
+  show({ ...kuno, jobs: [job({ ...kuno.jobs[0], setup: { fixed, ask_first: "tools/may-run --today" } })] });
+  const stands = screen.getByRole("region", { name: "Fixed for each run" });
+  expect(stands).toHaveTextContent("REHEARSAL=1\\u{200b} RUN={run}");
+  expect(stands).toHaveTextContent("In place of {run} stands hz's own name for the run.");
+  expect(within(stands).getByText("tools/may-run --today")).toBeVisible();
+  cleanup();
+  show(kuno);
+  expect(screen.queryByRole("region", { name: "Fixed for each run" })).toBeNull();
+});
+
 function hz(after: HeinzelJobs) {
-  let answered = false;
+  let done: CardDone[] = [];
+  const jobs = () => heinzelJobs({ asks: done.length > 0 ? [] : [suggest(kuno)], done });
   return mockApi({
     ...thisHz(),
     "/api/heinzel/jobs": (request: Request) =>
-      new URL(request.url).searchParams.get("session_id") === born
-        ? after
-        : heinzelJobs({ asks: answered ? [] : [suggest(kuno)] }),
+      new URL(request.url).searchParams.get("session_id") === born ? after : jobs(),
     "/api/heinzel/answer-ask": async (request: Request) => {
-      answered = true;
       const { yes } = await request.clone().json();
-      return { ...heinzelJobs(), created: yes ? born : null };
+      const made = { session_id: born, name: "Kuno", did: "made", says: "" } as const;
+      done = [cardDone({ about: "heinzel", yes, ...(yes ? made : { did: "nothing", says: "" }) })];
+      return { ...jobs(), created: yes ? born : null };
     },
   });
 }
@@ -225,9 +271,12 @@ it("creates it with one press, then says what comes, and where it is changed or 
   });
 });
 
-it("leads to Today where the report will stand", () => {
-  mockApi({ "/api/heinzel/jobs": heinzelJobs({ session_id: born }) });
-  renderPage(<CreatedHeinzel sessionId={born} heinzel={helga} />);
+it("leads to Today where the report will stand", async () => {
+  mockApi({ "/api/heinzel/jobs": heinzelJobs({ session_id: born, jobs: [view({ job: job({ today: true }) })] }) });
+  renderPage(
+    <CardResult chat={pip} of={cardDone({ about: "heinzel", did: "made", session_id: born, name: "Helga" })} />,
+  );
+  await screen.findByRole("link", { name: "Open Today" });
   const links = screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
   expect(links).toEqual([
     ["Open Today", "/"],
@@ -239,7 +288,7 @@ it("creates nobody on Not now", async () => {
   hz(bornJobs(null));
   renderPage(<JobAsks sessionId={pip} name="Pip" look={{}} />);
   await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
-  expect(await screen.findByText("All right. Nothing was created.")).toBeVisible();
+  expect(await screen.findByText("Nothing was changed.")).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("region", { name: "Kuno" })).toBeNull());
   expect(screen.queryByRole("link")).toBeNull();
 });

@@ -1,6 +1,7 @@
 // The card for a search and the lines under an answer (ADR 0213): the exact words, who gets them, and only a press.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { SchemaHeinzelSearches, SchemaPageRead, SchemaSearched } from "@/api/client";
 import { Providers, queryClient } from "@/app/providers";
@@ -8,7 +9,7 @@ import { SearchedFor } from "@/heinzel/SearchedFor";
 import { dataRights } from "@/test/dataRights";
 import { posted, sessionId } from "@/test/heinzelPage";
 import { expectAccessible, mockApi } from "@/test/render";
-import { SearchQuestion } from "./SearchQuestion";
+import { SearchQuestion, TurnSearched } from "./SearchQuestion";
 
 const question = {
   kind: "search" as const,
@@ -68,6 +69,18 @@ describe("the card of a search", () => {
     );
     expect(card).toHaveTextContent("Whoever owns a page can see that it was opened.");
     expect(within(card).getByRole("button", { name: "Search and open pages" })).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("asks one time for all pictures of an answer, each on its own line", async () => {
+    const words = "Robin\nhttps://larch.org/a?who=ada";
+    const { container } = show({
+      question: { ...question, kind: "pictures", words, goes_to: "Wikipedia and larch.org" },
+    });
+    const card = await screen.findByRole("region", { name: "Helga wants to show you pictures from the web." });
+    expect(card).toHaveAccessibleDescription(/exactly these names and addresses go to Wikipedia and larch\.org:/);
+    expect(card.querySelector("blockquote")?.textContent).toBe(words);
+    expect(within(card).getByRole("button", { name: "Show these pictures" })).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -164,5 +177,80 @@ describe("what was searched for", () => {
     expect(
       screen.getByText("Brave Search: it did not take your key. Anthropic searched for: last train Bremen"),
     ).toBeInTheDocument();
+  });
+
+  it("says the reason once, however many searches heard it", () => {
+    const instead = "Brave Search: it did not take your key";
+    const words = ["larch", "pine", "fir"];
+    render(<SearchedFor searched={words.map((each) => one({ words: each, goes_to: "Anthropic", instead }))} />);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      `${instead}. Anthropic searched for: larch`,
+      "Anthropic searched for: pine",
+      "Anthropic searched for: fir",
+    ]);
+  });
+
+  it("says it once also where nobody searched", () => {
+    const why = "Brave Search: it refused this search";
+    render(<SearchedFor searched={[one({ words: "larch", why }), one({ words: "pine", why })]} />);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      `Searched for: larch. Not found out: ${why}.`,
+      "Searched for: pine. Not found out.",
+    ]);
+  });
+
+  const mend = { service: "Brave Search", to: "/?settings=web-search" };
+  const below = (instead: string) =>
+    render(
+      <MemoryRouter>
+        <SearchedFor searched={[one({ goes_to: "Anthropic", instead })]} mend={mend} />
+      </MemoryRouter>,
+    );
+
+  it.each([
+    "it has no key yet",
+    "it did not take your key",
+    "your plan there does not include this search",
+    "it refused this search",
+  ])("leads to the key where it can be the cause: %s", (why) => {
+    below(`Brave Search: ${why}`);
+    expect(screen.getByRole("link", { name: "Check the key of Brave Search" })).toBeInTheDocument();
+  });
+
+  it.each([
+    "your 1,000 searches of this month are used up",
+    "all Heinzels together reached your limit of $5.00 a month",
+    "your searches there are used up for this month",
+    "it was asked too often just now",
+    "it does not answer now",
+  ])("does not blame the key for: %s", (why) => {
+    below(`Brave Search: ${why}`);
+    expect(screen.getByRole("listitem")).toHaveTextContent(why);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("leads from the reason to the key's field, once", async () => {
+    sessionStorage.setItem("hz.token", "test-token");
+    const instead = "Brave Search: your plan there does not include this search";
+    const searched = ["larch", "pine"].map((words) => one({ words, goes_to: "Anthropic", instead }));
+    mockApi({
+      "/api/heinzel/web-searches": () => ({
+        session_id: sessionId,
+        question: null,
+        turns: [{ turn_id: "turn-1", searched, read: [] }],
+      }),
+      "/api/heinzel/web-search-standing": () => ({ service: "Brave Search", key: "kept" }),
+    });
+    const { container } = render(
+      <MemoryRouter>
+        <Providers client={queryClient()}>
+          <TurnSearched sessionId={sessionId} turnId="turn-1" newest="1" />
+        </Providers>
+      </MemoryRouter>,
+    );
+    const way = await screen.findByRole("link", { name: "Check the key of Brave Search" });
+    expect(way).toHaveAttribute("href", "/?settings=web-search");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    await expectAccessible(container);
   });
 });

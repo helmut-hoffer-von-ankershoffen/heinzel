@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
 import { DurableSession } from "../src/chat/DurableSession";
+import { InsideHost } from "../src/chat/inside/InsideHost";
 import { ThemeTokens } from "../src/layout/ThemeTokens";
 import { steadyPress } from "../src/lib/steadyPress";
 import "../src/index.css";
@@ -45,6 +46,8 @@ createRoot(root).render(
             }
           />
         </Routes>
+        {/* What the face beside an answer opens, as in the app: closed, it draws nothing. */}
+        <InsideHost beside={false} pageSeen={false} chatSeen sheet />
       </div>
     </MemoryRouter>
   </Providers>,

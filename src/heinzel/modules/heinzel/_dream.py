@@ -2,7 +2,8 @@
 
 Seven small steps with checks between them: is there anything new; collect the day; ask what is worth keeping; look
 whether the transcript bears each sentence out; ask where it goes; write it; keep what was done, with its Undo. A step
-that fails ends the night, and the next one looks at the same day again.
+that fails ends the night, and the next one looks at the same day again; after two such nights in a row hz waits until
+the person says something new.
 
 Nobody watches a night. So it writes only notes and the Heinzel's own “What I learned”; a change of what the Heinzel is
 there for is a question to its person, one at most.
@@ -12,15 +13,18 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._at_work",
     "heinzel.modules.heinzel._dream_ask",
     "heinzel.modules.heinzel._dream_check",
     "heinzel.modules.heinzel._dream_day",
     "heinzel.modules.heinzel._dream_heard",
     "heinzel.modules.heinzel._dream_life",
     "heinzel.modules.heinzel._dream_lock",
+    "heinzel.modules.heinzel._dream_rest",
     "heinzel.modules.heinzel._dream_write",
     "heinzel.modules.heinzel._job_journal",
     "heinzel.modules.heinzel._job_limit",
+    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._note_book",
     "heinzel.modules.heinzel._note_models",
     "heinzel.modules.heinzel._note_profile",
@@ -31,11 +35,14 @@ __lazy_modules__ = [
 
 import asyncio
 import hashlib
+import json
 import logging
+import re
 import secrets
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from operator import itemgetter
 from typing import TYPE_CHECKING, Final
@@ -44,9 +51,19 @@ from pydantic import JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import LEFT_OUT, withheld
-from heinzel.modules.heinzel._dream_ask import GATHER, HOLD, SORT, Asking
+from heinzel.modules.heinzel._at_work import at_work
+from heinzel.modules.heinzel._dream_ask import (
+    AFTER_THE_LOOK,
+    GATHER,
+    HOLD,
+    LAST,
+    SORT,
+    Asking,
+    TooDearError,
+    after_the_day,
+)
 from heinzel.modules.heinzel._dream_check import as_line, day_words, is_agreed, why_not
-from heinzel.modules.heinzel._dream_day import DREAMED, Day, day_of
+from heinzel.modules.heinzel._dream_day import DREAMED, TRIES, Day, Entry, broke_off, day_of
 from heinzel.modules.heinzel._dream_heard import LESSONS, key_of_line
 from heinzel.modules.heinzel._dream_life import (
     LifeLine,
@@ -73,9 +90,11 @@ from heinzel.modules.heinzel._dream_models import (
     Sorted,
     Thing,
 )
-from heinzel.modules.heinzel._dream_write import Pen, in_the_way, plan, sheets_for
+from heinzel.modules.heinzel._dream_rest import QUIET, switched_on
+from heinzel.modules.heinzel._dream_write import PAGE, Pen, Sheet, in_the_way, plan, sheets_for
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_limit import limit_of
+from heinzel.modules.heinzel._move_marks import not_elsewhere
 from heinzel.modules.heinzel._note_book import NoteBook, ThereAlreadyError
 from heinzel.modules.heinzel._note_models import NoteBy, Whose
 from heinzel.modules.heinzel._note_profile import LEARNED, Profiles
@@ -97,8 +116,6 @@ logger = logging.getLogger(__name__)
 FIRST_HOUR: Final = 3
 HOURS: Final = 4
 """A night is at three, or at four, five or six if somebody writes then."""
-_QUIET: Final = timedelta(minutes=30)
-"""Nobody has written for so long before it begins."""
 CONTRACT: Final = 4_000
 
 
@@ -117,14 +134,14 @@ def when_it_dreams(crud: SessionCrud, session: str, now: datetime | None = None)
     said = [event.ts for event in events[-400:] if by_a_person(event)]
     first = now.replace(hour=FIRST_HOUR, minute=minute, second=0, microsecond=0)
     hours = [first + timedelta(hours=later) for later in range(HOURS)]
-    quiet = (at for at in hours if not any(at - _QUIET <= ts <= at for ts in said))
+    quiet = (at for at in hours if not any(at - QUIET <= ts <= at for ts in said))
     return OwnWhen(times=[f"{next(quiet, hours[-1]):%H:%M}"])
 
 
 def somebody_writes(crud: SessionCrud, session: str, now: datetime) -> bool:
     """Whether its person wrote just now. A night that was missed, for the Mac slept, does not come into a talk."""
     events = crud.repository.control_read(session).events[-400:]
-    return any(now - _QUIET <= event.ts for event in events if by_a_person(event))
+    return any(now - QUIET <= event.ts for event in events if by_a_person(event))
 
 
 def dream(wake: "StandingWake") -> JsonValue:
@@ -149,12 +166,17 @@ class Night:
     night: str = field(default_factory=lambda: f"night-{secrets.token_hex(12)}")
     refused: int = field(default=0, init=False)
     _blocked: int = field(default=0, init=False)
+    _unchecked: int = field(default=0, init=False)
+    """Sentences there was no money left to check."""
+    _broken: int = field(default=0, init=False)
+    """How many nights have broken off over the same talk before this one."""
     _pages: Profiles | None = field(default=None, init=False)
 
     def run(self) -> DreamNight | None:
         """Dream; None when there is nothing to dream about or nothing may be spent today."""
         self.still()
-        with one_night(self.kernel, self.session):
+        with at_work(self.crud, self.session), one_night(self.kernel, self.session):
+            self.still()  # it may have moved away right before
             return self._dreamed()
 
     def _dreamed(self) -> DreamNight | None:
@@ -162,6 +184,9 @@ class Night:
         day = day_of(self.crud, self.session, events)
         if day.is_empty or limit_of(self.crud, self.session).until is not None:
             return None
+        self._broken = broke_off(events)
+        if self._broken >= TRIES and self.chat.current.context().authentication == "daemon":
+            return None  # the same talk would only cost the same again; a person's press is another matter
         since = max((event.ts.timestamp() for event in events if event.kind == DREAMED), default=0.0)
         asking = Asking(self.chat, self.session, self.night, self.still)
         pen: Pen | None = None
@@ -169,44 +194,66 @@ class Night:
         try:
             profiles = self._pages = Profiles(self.kernel)
             pen = Pen(NoteBook(self.kernel), profiles, self.session, self._name(), self.turn)
-            things, days = asyncio.run(self._gathered(asking, day))
+            agreed = self._agreed()
+            day = _what_fits(asking, day, len(json.dumps(agreed, ensure_ascii=False)))
+            things, days = asyncio.run(self._gathered(asking, day, agreed))
             rules = [thing for thing in things if thing.kind == "rule"]
             rest = [thing for thing in things if thing.kind != "rule"]
             blocked = in_the_way(pen.book, [thing for thing in rest if thing.kind != "lesson"])
             self._blocked = len(blocked)
             rest = [thing for thing in rest if thing not in blocked]
             sheets = sheets_for(pen.book, profiles, self.session, rest, since)
-            sorted_ = Sorted()
-            if len(sheets) > 1 or (rest and sheets[0].lines):
-                data: dict[str, JsonValue] = {
-                    "things": [
-                        {"number": n, "kind": each.kind, "about": each.about, "text": each.text}
-                        for n, each in enumerate(rest, start=1)
-                    ],
-                    "notes": [sheet.shown() for sheet in sheets],
-                }
-                sorted_ = asyncio.run(asking.ask(SORT, data, Sorted))
+            sorted_ = self._sorted(asking, rest, sheets)
             self.still()  # the AI took its time: it may be retired by now
             pen.write(plan(rest, sorted_, sheets, day, pen.name))
             self._ask_for(rules, day, pen)
             if pen.changes:
                 self._diary(pen, days, day)
+            if self._unchecked:
+                problem = "To check all of it would cost more than a night may"
         except Exception as exc:  # noqa: BLE001 - a night that breaks off says so, and the next one does it again
             problem = str(exc) if isinstance(exc, HeinzelError) else "Something went wrong; the log has more"
             log_event(logger, "heinzel.dream.broke_off", level=logging.WARNING, error=broke(exc))
         return self._keep(day, pen, days, problem, asking)
 
+    @staticmethod
+    def _sorted(asking: Asking, things: list[Thing], sheets: list[Sheet]) -> Sorted:
+        """Where each thing goes, asked with as many of the notes as there is room for; the others leave `sheets`."""
+        if len(sheets) == 1 and not (things and sheets[0].lines):
+            return Sorted()
+        shown = list[JsonValue]()
+        data: dict[str, JsonValue] = {
+            "things": [
+                {"number": n, "kind": each.kind, "about": each.about, "text": each.text}
+                for n, each in enumerate(things, start=1)
+            ],
+            "notes": shown,
+        }
+        for sheet in list(sheets):
+            shown.append(sheet.shown())
+            if asking.has_room(SORT, data, LAST):
+                continue
+            shown.pop()
+            if sheet.handle == PAGE:
+                sheet.unshown = True  # hz itself still compares with its lines
+            else:
+                sheets.remove(sheet)
+        return asyncio.run(asking.ask(SORT, data, Sorted, LAST)) if shown else Sorted()
+
     def still(self) -> None:
         """Whether this night may go on: for the owner alone, by the background service or by a person's press.
 
         Raises:
-            HeinzelError: If somebody else asks, or the Heinzel is retired.
+            HeinzelError: If somebody else asks, the Heinzel is retired, or its person switched dreaming off.
         """
         context = self.chat.current.context()
         if context.authentication != "daemon":
             self.chat.person()
         elif context.principal != self.chat.current.owner():
             msg = "Only the background service lets a Heinzel dream by itself"
+            raise HeinzelError(msg)
+        elif not switched_on():
+            msg = "Dreaming is switched off in Settings"
             raise HeinzelError(msg)
         if is_retired(self.crud.repository.control_read(self.session).events):
             msg = "This Heinzel is retired"
@@ -220,43 +267,40 @@ class Night:
         others = Others(JobJournal(self.crud), self.session, hears_all=False)
         return [self._name(), *(name for each in others.living() if (name := others.heard_name(each)) != LEFT_OUT)]
 
-    async def _gathered(self, asking: Asking, day: Day) -> tuple[list[Thing], list[DreamDay]]:
+    def _agreed(self) -> str:
+        """What it is there for, unless that was written after it had read something."""
+        hidden = ("", "role") in withheld(self.crud, self.session)
+        return "" if hidden else JobJournal(self.crud).standing(self.session).role
+
+    async def _gathered(self, asking: Asking, day: Day, agreed: str) -> tuple[list[Thing], list[DreamDay]]:
         """What of the day counts: asked for, looked up by hz, and held against its sources once more."""
-        entries: list[JsonValue] = [
-            {"place": e.place, "when": f"{e.at.astimezone():%A %Y-%m-%d %H:%M}", "who": e.who, "text": e.text}
-            for e in day.entries
-        ]
-        hidden = ("", "role") in withheld(self.crud, self.session)  # written after it had read something
-        agreed = "" if hidden else JobJournal(self.crud).standing(self.session).role
-        shown: dict[str, JsonValue] = {"day": entries}
+        shown: dict[str, JsonValue] = {"day": [_shown(entry) for entry in day.entries]}
         if agreed:
             shown["agreed"] = agreed
-        found = await asking.ask(GATHER, shown, Gathered)
+        need = after_the_day(sum(len(entry.text) for entry in day.entries))
+        found = await asking.ask(GATHER, shown, Gathered, need)
         read, crooked = found.read()
         days, no_days = found.read_days()
         self.refused += crooked + no_days
-        things = [thing for thing in read if self._counts(thing, day)]
+        things = [thing for each in read if self._counts(thing := _from_the_person(each, day), day)]
         dated = [(on, each) for each in days if (on := _date_of(each, day)) is not None and self._counts(each, day)]
         days = [each for _, each in sorted(dated, key=itemgetter(0))[-MOST_DAYS:]]
-        every = [*things, *days]
-        if not every:
+        names = self._heinzels()
+        while asked := _to_check(names, things, days, day):
+            if len(things) + len(days) == 1 or asking.has_room(HOLD, asked, AFTER_THE_LOOK):
+                break
+            longest = max([*things, *days], key=lambda each: sum(len(entry.text) for entry in _sources(each, day)))
+            its = days if any(each is longest for each in days) else things
+            its[:] = [each for each in its if each is not longest]
+            self._unchecked += 1
+        if asked is None:
             return [], []
-        sentences: list[JsonValue] = [
-            {
-                "number": n,
-                "for": "note" if n <= len(things) else "diary",
-                "text": thing.text,
-                "sources": [
-                    {"who": e.who, "when": f"{e.at.astimezone():%A %Y-%m-%d}", "said": e.text}
-                    for place in thing.places
-                    if (e := day.at(place)) is not None
-                ],
-            }
-            for n, thing in enumerate(every, start=1)
-        ]
-        said = await asking.ask(HOLD, {"heinzels": self._heinzels(), "sentences": sentences}, Held)
+        said = await asking.ask(HOLD, asked, Held, AFTER_THE_LOOK)
         wrong = {each.number for each in said.wrong}
-        self.refused += sum(n in wrong for n in range(1, len(every) + 1))
+        for n, each in enumerate([*things, *days], start=1):
+            if n in wrong:
+                self.refused += 1
+                log_event(logger, "heinzel.dream.refused", kind_of_thing=each.kind, why="the second look")
         told = dict[date, DreamDay]()
         for n, each in enumerate(days, start=len(things) + 1):
             if n not in wrong and (on := _date_of(each, day)) is not None:
@@ -300,10 +344,15 @@ class Night:
         for on, line in lines or [(last.at.astimezone().date(), did)]:
             months.setdefault(f"Diary of {pen.name}, {on:%B %Y}", []).append(line)
         for title, its in months.items():
-            self._into_diary(pen, title, "\n".join(its))
+            self._into_diary(pen, title, "\n".join(its), day.new_places())
 
-    def _into_diary(self, pen: Pen, title: str, text: str) -> None:
-        """Into its own diary. A note of that title may be the person's, or of another Heinzel that had this name."""
+    def _into_diary(self, pen: Pen, title: str, text: str, read: set[str]) -> None:
+        """Into its own diary. A note of that title may be the person's, or of another Heinzel that had this name.
+
+        A line from one of the places this night was the first to `read` is of a night that was cut off: only such a one
+        leaves them to the next. The line of this night, which knows all of that day, takes its place, however the AI
+        words it now.
+        """
         for number in range(1, _DIARIES + 1):
             try:
                 pen.book.make(Whose(pen.by), title if number == 1 else f"{title}, {number}", text, kind="Diary")
@@ -311,7 +360,15 @@ class Night:
                 first = next(iter(pen.book.versions.all(exc.note.note)), None)
                 if exc.note.kind != "Diary" or first is None or first.by.heinzel != self.session:
                     continue
-                pen.book.go_on(Whose(pen.by), exc.note.note, add=text)
+                with pen.book.looking() as look:  # a night that was cut off after this looks at the same day again
+                    now = pen.book.open(look, exc.note.note)
+                there, new = now.text.splitlines(), {_day_of_line(line): line for line in text.splitlines()}
+                if exc.note.by.heinzel == self.session:  # in what the person wrote there since, nothing is replaced
+                    again = {n: _day_of_line(line) for n, line in enumerate(there) if _place_of_line(line) in read}
+                    there = [new.pop(again[n], line) if n in again else line for n, line in enumerate(there)]
+                there += [line for line in new.values() if line not in there]
+                if there != now.text.splitlines():
+                    pen.book.go_on(Whose(pen.by), exc.note.note, text="\n".join(there), seen=now.version)
             return
 
     def _life(self, days: list[DreamDay], pages: Profiles | None) -> list[str]:
@@ -336,7 +393,7 @@ class Night:
         night = DreamNight(
             night=self.night,
             at=datetime.now(UTC),
-            line=in_one_line(changes, problem),
+            line=in_one_line(changes, problem, again=self._broken + 1 < TRIES),
             day=days[-1].text if days else "",
             days=days,
             life=life,
@@ -360,6 +417,72 @@ class Night:
         return night
 
 
+def _shown(entry: Entry) -> dict[str, JsonValue]:
+    when = f"{entry.at.astimezone():%A %Y-%m-%d %H:%M}"
+    return {"place": entry.place, "when": when, "who": entry.who, "text": entry.text}
+
+
+def _what_fits(asking: Asking, day: Day, beside: int) -> Day:
+    """The newest part of the day that the whole night has room for, with `beside` more letters in its first question.
+
+    Raises:
+        TooDearError: If that is nothing the person said, so that nothing is asked.
+    """
+    sizes = [len(json.dumps(_shown(entry), ensure_ascii=False)) + 2 for entry in day.entries]
+
+    def fits(first: int) -> int:
+        letters = sum(sizes[first:])
+        return int(asking.fits(len(GATHER) + beside + 40 + letters, after_the_day(letters)))
+
+    first = bisect_left(range(len(sizes)), 1, key=fits)
+    kept = replace(day, entries=day.entries[first:], too_much=day.too_much + first)
+    if first and kept.is_empty:
+        msg = "With this AI even the last messages would cost more than a night may"
+        raise TooDearError(msg)
+    return kept
+
+
+def _sources(thing: Thing, day: Day) -> list[Entry]:
+    return [entry for place in thing.places if (entry := day.at(place)) is not None]
+
+
+def _to_check(
+    names: list[JsonValue], things: Sequence[Thing], days: Sequence[Thing], day: Day
+) -> dict[str, JsonValue] | None:
+    """What the second look is asked: each sentence, now only next to its sources; None without any."""
+    sentences: list[JsonValue] = [
+        {
+            "number": n,
+            "for": "note" if n <= len(things) else "diary",
+            "text": thing.text,
+            "sources": [
+                {"who": e.who, "when": f"{e.at.astimezone():%A %Y-%m-%d}", "said": e.text} for e in _sources(thing, day)
+            ],
+        }
+        for n, thing in enumerate([*things, *days], start=1)
+    ]
+    return {"heinzels": names, "sentences": sentences} if sentences else None
+
+
+def _day_of_line(line: str) -> str:
+    """The day a line of the diary is about, as it begins."""
+    return line.split(": ", 1)[0].strip()
+
+
+def _place_of_line(line: str) -> str:
+    """The place a line of the diary is from, as it ends."""
+    found = re.search(r", (\S+)\)$", line.rstrip())
+    return found[1] if found is not None else ""
+
+
+def _from_the_person(thing: Thing, day: Day) -> Thing:
+    """A rule stands on the person's words alone, so an answer the AI names beside them is no source of it."""
+    if thing.kind != "rule":
+        return thing
+    said = [place for place in thing.places if (entry := day.at(place)) is not None and entry.who == "person"]
+    return thing.model_copy(update={"places": said}) if said else thing
+
+
 def _date_of(sentence: Thing, day: Day) -> date | None:
     """The one day all places of this sentence are of; None when they are of several."""
     of = {entry.at.astimezone().date() for place in sentence.places if (entry := day.at(place)) is not None}
@@ -380,10 +503,11 @@ _WORDS: Final = {
 }
 
 
-def in_one_line(changes: Sequence[DreamChange], problem: str = "") -> str:
-    """The night for the person, in one line."""
+def in_one_line(changes: Sequence[DreamChange], problem: str = "", *, again: bool = True) -> str:
+    """The night for the person, in one line; `again`: the next night looks at the same day by itself."""
     if problem and not changes:
-        return f"Last night broke off: {problem}. The next one looks at the same day again."
+        then = "The next one looks at the same day again" if again else "It looks again once you have written to it"
+        return f"Last night broke off: {problem}. {then}."
     if not changes:
         return "Thought back on its day and found nothing worth keeping."
     counted = Counter(change.did for change in changes)
@@ -480,6 +604,7 @@ def undo(kernel: "Kernel", crud: SessionCrud, session: str, night: str, number: 
         raise HeinzelError(msg)
     if change.undone:
         return found
+    not_elsewhere(crud.repository.control_read(session).events)
     if change.did == "learned":
         Profiles(kernel).change_section(session, LEARNED, lambda now: _taken_back(now, change), NoteBy())
     else:

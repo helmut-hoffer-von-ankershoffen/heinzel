@@ -35,7 +35,7 @@ BASE = "HEAD^1"  # the base of the test merge a pull request run checks out; nev
 THRESHOLD = 90
 MAX_FILES = 200
 MAX_REPORTED = 12
-ALL_LANES = ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6"]
+ALL_LANES = ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7", "web-8", "web-9"]
 # Repository-wide rules: they read the tree, not an import of the changed file, so the graph cannot find them.
 GUARDS = (
     "tests/unit/standards_test.py",

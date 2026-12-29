@@ -1,7 +1,8 @@
 // The look editor on the page of a Heinzel that shows a mood, against a real hz: at least one value of every part, quick
 // presses, and "Surprise me", on a desk and on a phone. Each is saved, and seen on the page, in the chat's head and after
 // a reload. A made-up hz takes any body: with one, no press counted for days and no walk saw it.
-// argv: the app's URL, the Heinzel's id, the engine. HZ_LOOK_PICTURES: a folder for pictures.
+// Without a Heinzel yet, the first start: its figure changes under a scrolled page on a phone.
+// argv: the app's URL, the Heinzel's id or "-" for the first start, the engine. HZ_LOOK_PICTURES: a folder for pictures.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, webkit } from "playwright-core";
@@ -41,15 +42,17 @@ async function asked(path, body) {
 }
 const saved = () => asked(`/api/heinzel/session?session_id=${session}`);
 /** As it was born, before anybody opens its page: what is pressed is always something new. */
-async function plain() {
+async function plain(age = "grown") {
   const { revision } = await saved();
-  const appearance = { age: "grown", build: "regular" };
+  const appearance = { age, build: "regular" };
   await asked("/api/heinzel/profile", { request_id: crypto.randomUUID(), expected_revision: revision, appearance });
 }
 
 /** The part, the value that is pressed there, and what hz has then. */
 const EVERY = [
-  ["Hat", "Teal", { hat: "teal" }],
+  ["Hat", "No hat", { hat_kind: "none" }],
+  // A colour puts a hat on again: pressed without one it showed nothing.
+  ["Hat", "Teal", { hat: "teal", hat_kind: null }],
   ["Hat", "Straw hat", { hat_kind: "straw" }],
   ["Hair", "Curls", { hair_style: "curls" }],
   ["Hair", "Blond", { hair: "blond" }],
@@ -73,6 +76,10 @@ async function walk(browser, width) {
   const page = await context.newPage();
   page.setDefaultTimeout(scaled(15_000));
   const refused = [];
+  let sent = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/heinzel/profile") sent += 1;
+  });
   page.on("response", async (response) => {
     if (new URL(response.url()).pathname === "/api/heinzel/profile" && response.status() !== 200)
       refused.push(`${response.status()} ${await response.text().catch(() => "")}`);
@@ -85,7 +92,7 @@ async function walk(browser, width) {
   const figure = header.locator('svg[data-view="full"]').first();
   const head = page
     .getByRole("complementary", { name: "Chat" })
-    .getByRole("button", { name: /\. Switch Heinzel$/ })
+    .getByRole("button", { name: /^Customize / })
     .locator('svg[data-view="bust"]');
   /** The drawing shows exactly the look that hz has. */
   const shows = async (drawing, { appearance }, where) => {
@@ -116,20 +123,55 @@ async function walk(browser, width) {
     await editor.waitFor();
   };
   /** hz has the look after `count` more changes; the page says so, and the chat's head shows it as well. */
-  const counts = async (before, count, what) => {
+  const counts = async (before, count, what, { words = "Saved", there = () => true } = {}) => {
     const until = Date.now() + scaled(10_000);
     let now = await saved();
-    while (now.revision < before.revision + count && Date.now() < until) {
+    while ((now.revision < before.revision + count || !there(now.appearance)) && Date.now() < until) {
       await page.waitForTimeout(50);
       now = await saved();
     }
     assert.deepEqual(refused, [], what);
-    assert.equal(now.revision, before.revision + count, `hz has saved ${what}`);
-    await header.getByText("Saved", { exact: true }).waitFor();
+    assert.ok(now.revision >= before.revision + count && there(now.appearance), `hz has saved ${what}`);
+    await header.getByText(words, { exact: true }).waitFor();
     assert.equal(await header.getByRole("alert").count(), 0, `nothing is said against ${what}`);
     await shows(figure, now, `the page after ${what}`);
     if (!phone) await shows(head, now, `the chat's head after ${what}`);
     return now;
+  };
+  const choose = async (part, ...values) => {
+    await press(
+      editor.getByRole("radiogroup", { name: "What to change" }).getByRole("radio", { name: part, exact: true }),
+    );
+    for (const value of values)
+      await press(editor.getByRole(part === "Extras" ? "checkbox" : "radio", { name: value, exact: true }));
+  };
+  /** Undo stays under the finger: three presses on the spot where it stood first take back three looks. */
+  const backThrice = async (before, what, there) => {
+    const undo = header.getByRole("button", { name: "Undo", exact: true });
+    await undo.scrollIntoViewIfNeeded();
+    const box = await undo.boundingBox();
+    const spot = [box.x + box.width / 2, box.y + box.height / 2];
+    await picture(`undo-before-${what.replaceAll(" ", "-")}`);
+    for (let count = 0; count < 3; count += 1) {
+      await (phone ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
+      await page.waitForTimeout(300);
+    }
+    const now = await counts(before, 1, `three presses on the spot of Undo after ${what}`, {
+      words: "Back as it was",
+      there,
+    });
+    await picture(`undo-after-${what.replaceAll(" ", "-")}`);
+    return now;
+  };
+  /** The page anew with a Heinzel of this age, the editor open. */
+  const anew = async (age) => {
+    await plain(age);
+    await page.reload();
+    await appTakesInput(page);
+    await toPage(page);
+    await pageRests(page);
+    await open();
+    return saved();
   };
   try {
     await plain();
@@ -147,17 +189,96 @@ async function walk(browser, width) {
       await press(values.last());
       now = await counts(now, 1, `${part}: ${value}`);
       for (const [field, one] of Object.entries(look))
-        assert.deepEqual(now.appearance[field], one, `${part}: ${value}`);
+        assert.deepEqual(now.appearance[field] ?? null, one, `${part}: ${value}`);
     }
+    const part = (name) =>
+      editor.getByRole("radiogroup", { name: "What to change" }).getByRole("radio", { name, exact: true });
+    const age = async (name) => {
+      await press(part("Age"));
+      await press(editor.getByRole("radio", { name, exact: true }));
+      now = await counts(now, 1, `Age: ${name}`);
+    };
+    await age("Baby");
+    await press(part("Hat"));
+    await editor.getByText("A baby wears no hat yet.", { exact: true }).waitFor();
+    assert.equal(await editor.getByRole("radio", { name: "Teal", exact: true }).count(), 0, "no choice shows nothing");
+    await picture("baby-hat");
+    await age("Old");
     await picture("every-part");
-    // Quick presses, none of which waits for the one before: each counts, and the last one stays.
+    // Quick presses, none of which waits for the one before: all of the window shows the last one at once, it stays, and
+    // those in between that hz had not begun are not sent.
     await press(
       editor.getByRole("radiogroup", { name: "What to change" }).getByRole("radio", { name: "Hat", exact: true }),
     );
-    const quick = ["Rust", "Blue", "Green", "Purple"];
-    for (const hat of quick) await press(editor.getByRole("radio", { name: hat, exact: true }));
-    now = await counts(now, quick.length, "four quick presses");
-    assert.equal(now.appearance.hat, "purple");
+    const quick = ["Rust", "Blue", "Green", "Ochre", "Rust", "Grey", "Teal", "Blue", "Green", "Purple"];
+    sent = 0;
+    const hats = await Promise.all(
+      quick.map((name) => editor.getByRole("radio", { name, exact: true }).elementHandle()),
+    );
+    // hz gets none of them before the figures were looked at: what they wear is the press alone.
+    const looked = Promise.withResolvers();
+    const save = "**/api/heinzel/profile";
+    await page.route(save, async (route) => {
+      await looked.promise;
+      await route.continue();
+    });
+    const drawings = await Promise.all((phone ? [] : [figure, head]).map((drawing) => drawing.elementHandle()));
+    const worn = await page.evaluate(
+      async ([radios, figures]) => {
+        for (const radio of radios) radio.click();
+        const seen = [];
+        const until = performance.now() + 100;
+        do {
+          await new Promise((drawn) => requestAnimationFrame(drawn));
+          seen.push(figures.map((each) => each.getAttribute("data-hat")).join());
+        } while (performance.now() < until);
+        return seen;
+      },
+      [hats, drawings],
+    );
+    if (!phone) assert.equal(worn.at(-1), "purple,purple", `every figure has the last press at once, not ${worn}`);
+    looked.resolve();
+    now = await counts(now, 1, "ten quick presses", { there: ({ hat }) => hat === "purple" });
+    await page.waitForTimeout(300);
+    await page.unroute(save);
+    assert.equal((await saved()).appearance.hat, "purple", "the last press stays");
+    assert.ok(sent <= 3, `ten quick presses are few calls, not ${sent}`);
+    // Undo takes back one after the other, also what was pressed so quickly that hz never heard of it.
+    now = await backThrice(now, "ten quick presses", ({ hat }) => hat === "teal");
+    // The picture is higher or lower with the look, and a baby has no beard to choose: Undo still stays where it was.
+    now = await anew("old");
+    await choose("Hat", "Rust", "Blue");
+    await choose("Extras", "Umbrella");
+    await choose("Hat", "Green");
+    now = await counts(now, 1, "an umbrella among the hats", {
+      there: ({ hat, accessories }) => hat === "green" && inOrder(accessories) === "umbrella",
+    });
+    now = await backThrice(
+      now,
+      "an umbrella among the hats",
+      ({ hat, accessories }) => hat === "rust" && !inOrder(accessories),
+    );
+    assert.equal(now.appearance.hat, "rust");
+    assert.equal(inOrder(now.appearance.accessories), "");
+    now = await anew("grown");
+    await choose("Age", "Baby", "Young", "Old");
+    await choose("Beard");
+    now = await counts(now, 1, "three ages", { there: ({ age }) => age === "old" });
+    now = await backThrice(now, "three ages with Beard open", ({ age }) => age === "grown");
+    assert.equal(now.appearance.age, "grown");
+    await choose("Hat");
+    now = await saved();
+    // Somebody else changes another part, and the press comes before this window has heard of it.
+    const beard = { ...now.appearance, beard: "long" };
+    await asked("/api/heinzel/profile", {
+      request_id: crypto.randomUUID(),
+      expected_revision: now.revision,
+      appearance: beard,
+    });
+    await press(editor.getByRole("radio", { name: "Teal", exact: true }));
+    now = await counts(now, 2, "a press right after a change elsewhere", { there: ({ hat }) => hat === "teal" });
+    assert.equal(now.appearance.beard, "long", "what the other one changed stays");
+    await picture("after-elsewhere");
     await press(editor.getByRole("button", { name: "Surprise me" }));
     const surprised = await counts(now, 1, "Surprise me");
     assert.notDeepEqual(surprised.appearance, now.appearance);
@@ -182,10 +303,83 @@ async function walk(browser, width) {
   }
 }
 
+/** Meet your first Heinzel (step 7 of the setup) on a phone, scrolled so that the figure is half in view: a new look of
+ * another height moves nothing under the finger. Chromium would anchor its scroll to the figure and move the pane. */
+async function meet(browser) {
+  const context = await browser.newContext({
+    serviceWorkers: "block",
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(scaled(15_000));
+  const press = (target) => target.tap();
+  const picture = async (what) => {
+    if (pictures) await page.screenshot({ path: `${pictures}/${what}-${engine}-390.png` });
+  };
+  try {
+    const to = new URL(address);
+    await openAppWithSetupClosed(page, to);
+    to.searchParams.set("onboarding", "");
+    await page.evaluate(() =>
+      localStorage.setItem("hz.onboarding", JSON.stringify({ step: "you", visited: [], closed: true })),
+    );
+    await page.goto("about:blank");
+    await page.goto(to.href);
+    const setup = page.getByRole("dialog", { name: "Set up hz" });
+    await setup.waitFor();
+    for (let step = 1; step < 7; step += 1) {
+      await setup.getByText(`Step ${step} of 7`).waitFor();
+      await press(setup.getByRole("button", { name: /^(Next|Skip)/ }).last());
+    }
+    await setup.getByText("Step 7 of 7").waitFor();
+    // The same new looks in every run, young and old, so high and low figures.
+    await page.evaluate(() => {
+      let seed = 1;
+      Math.random = () => {
+        seed = (seed * 48_271) % 2_147_483_647;
+        return seed / 2_147_483_647;
+      };
+    });
+    const surprise = setup.getByRole("button", { name: "Surprise me" });
+    const figure = setup.locator('svg[data-view="full"]').first();
+    for (const top of [240, 270]) {
+      await surprise.evaluate((button, top) => {
+        let pane = button.parentElement;
+        while (pane.scrollHeight <= pane.clientHeight || !/auto|scroll/.test(getComputedStyle(pane).overflowY))
+          pane = pane.parentElement;
+        pane.scrollTop += button.getBoundingClientRect().top - top;
+      }, top);
+      await page.waitForTimeout(300);
+      const box = await surprise.boundingBox();
+      assert.ok(Math.abs(box.y - top) < 2, `the page is scrolled: ${box.y}`);
+      const spot = [box.x + box.width / 2, box.y + box.height / 2];
+      const heights = [];
+      // Until the figure's height has changed a few times: without that the presses say nothing.
+      for (let count = 1; count <= 30; count += 1) {
+        await page.touchscreen.tap(...spot);
+        await page.waitForTimeout(150);
+        assert.deepEqual(await surprise.boundingBox(), box, `"Surprise me" at ${top} stays after ${count} presses`);
+        heights.push(Math.round((await figure.boundingBox()).height));
+      }
+      assert.ok(new Set(heights).size > 1, "the figure was higher and lower");
+    }
+    await picture("meet-scrolled");
+    return 390;
+  } catch (error) {
+    await picture("meet-failed");
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
 const browser = await (engine === "webkit" ? webkit : chromium).launch({ headless: true });
 try {
   const widths = [];
-  for (const width of [1280, 390]) widths.push(await walk(browser, width));
+  if (session === "-") widths.push(await meet(browser));
+  else for (const width of [1280, 390]) widths.push(await walk(browser, width));
   console.log(JSON.stringify({ engine, widths }));
 } catch (error) {
   process.stderr.write(

@@ -13,16 +13,34 @@
           "every_minutes": null,
           "first": null,
           "last": null,
-          "but": null
+          "but": null,
+          "of_month": null,
+          "not_after": null
         },
         "tell": "needs-you",
         "today": false,
+        "with_sound": false,
         "thinking": null,
-        "skill": null
+        "skill": null,
+        "runs_on": null,
+        "setup": null
       },
       "saved": 2,
       "state": "on",
       "paused_until": null,
+      "runs_on": {
+        "now": {
+          "model": "dummy-42",
+          "title": "Dummy (42)",
+          "effort": null,
+          "effort_title": null
+        },
+        "words": "Dummy (42), no effort to choose",
+        "chosen": "",
+        "why": "",
+        "instead": "",
+        "problem": null
+      },
       "next_run": "2026-03-04T12:00:00Z",
       "last_run": null
     }
@@ -59,12 +77,17 @@
               "every_minutes": 60,
               "first": null,
               "last": null,
-              "but": null
+              "but": null,
+              "of_month": null,
+              "not_after": null
             },
             "tell": "every-time",
             "today": false,
+            "with_sound": false,
             "thinking": null,
-            "skill": null
+            "skill": null,
+            "runs_on": null,
+            "setup": null
           }
         ],
         "access": {
@@ -81,11 +104,13 @@
       "was_role": "",
       "other": null,
       "skill": null,
+      "profile": null,
       "look": null,
       "touches": [],
       "after_reading": false,
       "heard": null,
       "wanted_by": null,
+      "servers": null,
       "digest": "2856d750f542c95cd7baeb4af87d28b6069eccff0061d73623145468e7ed53f8",
       "asked_at": "2026-03-04T12:00:00Z",
       "state": "open",
@@ -120,11 +145,13 @@
       "was_role": "",
       "other": null,
       "skill": null,
+      "profile": null,
       "look": null,
       "touches": [],
       "after_reading": false,
       "heard": null,
       "wanted_by": null,
+      "servers": null,
       "digest": "96a35f6764b7723e124733665a91fe0056e7b5b70c237a9401012d420484aed7",
       "asked_at": "2026-03-04T12:00:00Z",
       "state": "open",
@@ -148,24 +175,35 @@
   },
   "service": false,
   "readable": ["calendar", "work-items"],
+  "folders": false,
   "sources": [
     {
       "data": "work-items",
       "provider": null,
+      "beside": [],
+      "accounts": [],
       "others": [],
-      "problem": "Nothing is connected yet for your issues. Connect it in Settings."
+      "problem": "Nothing is connected yet for your issues. Connect it in Settings.",
+      "partly": ""
     },
     {
       "data": "mail",
       "provider": null,
+      "beside": [],
+      "accounts": [],
       "others": [],
-      "problem": "No mailbox is connected yet. Connect one in Settings."
+      "problem": "No mailbox is connected yet. Connect one in Settings.",
+      "partly": ""
     },
     {
       "data": "calendar",
       "provider": null,
+      "beside": [],
+      "accounts": [],
       "others": [],
-      "problem": "No calendar is connected yet. Connect one in Settings."
+      "problem": "No calendar is connected yet. Connect one in Settings.",
+      "partly": ""
     }
-  ]
+  ],
+  "done": []
 }

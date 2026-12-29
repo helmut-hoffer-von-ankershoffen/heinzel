@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
-import { chooseFirst, findingsHaveStood, openAppWithSetupClosed, openInside, toChat, toPage } from "./chat-ready.mjs";
+import { chooseFirst, findingsHaveStood, openAppWithSetupClosed, openSearch, toChat, toPage } from "./chat-ready.mjs";
 
 const require = createRequire(import.meta.url);
 const url = new URL(process.argv[2] ?? "");
@@ -107,7 +107,8 @@ try {
   await list.getByText("Waiting for you").waitFor();
   assert.equal(await list.locator('svg[data-state="waiting"]').count(), 1, "the row shows the waiting pose");
   await face.getByText("Waits for your yes").waitFor();
-  assert.equal(await face.locator('svg[data-state="waiting"]').count(), 1, "the header shows the waiting pose");
+  const picture = chat.getByRole("button", { name: "Customize Helmi" }).first();
+  assert.equal(await picture.locator('svg[data-state="waiting"]').count(), 1, "the header shows the waiting pose");
   await accessible('[role="dialog"]');
   await accessible('[aria-label="Chat"] .chat-panel-header');
   await page.unroute("**/heinzel/sessions*");
@@ -119,19 +120,20 @@ try {
   await look.click();
   const inside = chat.getByRole("complementary", { name: "Inside Helmi" });
   assert.equal(await inside.getByRole("button", { name: "Earlier chats" }).count(), 0, "no earlier general chats");
-  await inside.getByRole("button", { name: "Search this chat" }).click();
+  await inside.waitFor();
+  await look.click();
+  await inside.waitFor({ state: "detached" });
+  await openSearch(page);
   const search = chat.getByRole("search", { name: "Search Heinzel chats" });
   await search.waitFor();
-  // One field with a scope choice; Escape closes it and focus returns to the panel's button.
+  // One field; Escape closes it and focus returns to the panel's button.
   assert.ok(
     await search.getByLabel("Search messages").evaluate((node) => node === document.activeElement),
     "field focus",
   );
-  await search.getByRole("radio", { name: "All Heinzels" }).waitFor({ state: "attached" });
   await page.keyboard.press("Escape");
   await search.waitFor({ state: "detached" });
-  assert.ok(await look.evaluate((node) => node === document.activeElement), "focus returns to the head after search");
-  if (await inside.isVisible()) await look.click();
+  assert.ok(await face.evaluate((node) => node === document.activeElement), "focus returns to the name after search");
 
   // On a phone and in a narrow window the chat takes the whole height: its own bar is the first thing on the screen.
   // Its box grows with the text up to a third of the window, and what stands at the end of the text stays in view.
@@ -210,28 +212,26 @@ try {
   assert.ok(reached, "the message is reachable by keyboard");
   await chat.locator("[data-message-time]").waitFor();
   assert.ok((await row.boundingBox())?.height >= 44, "the row is a 44 px target");
+  // The row fades in; its colours are what they are once it stands.
+  await row.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map(({ finished }) => finished)));
   await accessible('[aria-label="Chat"] [data-message-time-row]');
   await page.keyboard.press("Escape");
   assert.equal(await chat.locator("[data-message-time]").count(), 0, "Escape hides the time");
 
-  // Search finds the sent message in this chat and in all Heinzels; a result jumps to it, focused and highlighted.
-  const openSearch = async () => {
-    await openInside(page, "Search this chat");
-    await search.waitFor();
-  };
-  await openSearch();
+  // Search shows the sent message while one types; in all Heinzels a result jumps to it, focused and highlighted.
+  await openSearch(page);
+  await search.waitFor();
   await search.getByLabel("Search messages").fill("Good morning");
-  await search.getByRole("button", { name: "Search", exact: true }).click();
-  await search.getByRole("status").filter({ hasText: "1 result" }).waitFor({ timeout: 30_000 });
+  await search.getByRole("status").filter({ hasText: "1 of 1" }).waitFor({ timeout: 30_000 });
   await accessible('[role="search"]');
-  await search.getByRole("radio", { name: "All Heinzels" }).check({ force: true });
-  await search.getByLabel("Search messages").fill("Good morning");
-  await search.getByRole("button", { name: "Search", exact: true }).click();
+  await search.getByRole("button", { name: "Who, when and where" }).click();
+  await search.getByRole("button", { name: "All Heinzels" }).click();
   const hit = search.getByRole("button", { name: /Helmi.*Good morning/ });
   await hit.waitFor({ timeout: 30_000 });
   const box44 = await hit.boundingBox();
   assert.ok(box44 && box44.height >= 44, "the result is a 44 px target");
   await hit.click();
+  await search.getByLabel("Search messages").press("Escape");
   await search.waitFor({ state: "detached" });
   const jumped = chat.locator('[id^="message-"]', { hasText: "Search result" });
   await jumped.waitFor();

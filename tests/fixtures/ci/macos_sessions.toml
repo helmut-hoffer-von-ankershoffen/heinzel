@@ -14,39 +14,65 @@ margin = 1.25
 hang = 2.0
 slack = 60
 
+# An integration session on the slowest Mac: its files' cost / `workers` + `overhead`, at most `share` of its 420 s.
+workers = 3
+overhead = 20
+share = 0.8
+
 [job."macOS tests"]
 workflow_job = "macos-tests"
 before = 222
-# unit and integration p95 from the four former cells, macOS-only from 150 runs (13 hit the old 420 s budget).
+# The launches of the built Notifier (MACOS_ONLY=e2e), all that is left after a whole suite: the slowest of five runs.
+# Integration: seven sessions since 29 December 2026. That day the slowest Mac (3 workers) cut off the fifth of five after
+# 420 s with 1,405 of its 1,571 tests run, all green (job 162673489003), beside 327 and 372 s for the first and third.
+# The macOS costs in tests/integration/lane_costs.toml are set to that machine: 72 files timed anew on faster Macs, the
+# others from the old table, all scaled until those three sessions add up to what they took. For the two sessions it never
+# ran that is an estimate. Together about 5,600 worker-seconds. A seventh of them on 3 workers is 265 s, and each session
+# needs 12 to 33 s more to start, collect and end.
 sessions = [
-    { name = "integration-1", target = "test-parallel", levels = "integration", p95 = 324 },
-    { name = "integration-3", target = "test-parallel", levels = "integration", p95 = 320 },
+    { name = "integration-1", target = "test-parallel", levels = "integration", p95 = 300 },
+    { name = "integration-3", target = "test-parallel", levels = "integration", p95 = 300 },
+    { name = "integration-5", target = "test-parallel", levels = "integration", p95 = 300 },
+    { name = "integration-7", target = "test-parallel", levels = "integration", p95 = 300 },
+    { name = "macos", target = "test-macos-specific", given = "MACOS_ONLY=e2e", p95 = 115 },
+]
+
+# What the same job runs when the whole suite does not: every macOS-only test, p95 from 150 runs (13 hit the old 420 s).
+[alone."macOS tests"]
+workflow_job = "macos-tests"
+before = 222
+sessions = [
     { name = "macos", target = "test-macos-specific", p95 = 436 },
 ]
 
 # Split from the job above, which ran all six sessions one after another. Of the ways to share them out, this one had
 # the shortest longer job in 25 runs of 23 and 24 December 2026: 12 minutes in the median, where one job took 22.
-# The unit tests in two halves since 27 December 2026, a job each. Not measured yet: on the slowest Mac 32,292 of the
-# 41,945 tests had run when the one session ended at its cap (run 52077773379, 673 s), and half of all takes 448 s at that
-# rate.
+# The unit tests in four quarters since 29 December 2026, one here and three in the job below. In two halves the slowest
+# Mac (3 workers) was cut off after 660 s with 63 % of its half run (job 162458870031: 20,131 of 31,711 tests): at that
+# rate a half takes 1040 s, and 866 s by the other half's 433 s on 6 workers. The dearer of the two makes a third 693 s,
+# more than the 660 s session, and a quarter 520.
 [job."macOS unit and integration tests"]
 workflow_job = "macos-units"
 before = 222
 sessions = [
-    { name = "unit-1", target = "test-parallel", levels = "unit-1", p95 = 448 },
-    { name = "integration-2", target = "test-parallel", levels = "integration", p95 = 302 },
-    { name = "integration-4", target = "test-parallel", levels = "integration", p95 = 237 },
+    { name = "unit-1", target = "test-parallel", levels = "unit-1", p95 = 520 },
+    { name = "integration-2", target = "test-parallel", levels = "integration", p95 = 286 },
+    { name = "integration-4", target = "test-parallel", levels = "integration", p95 = 286 },
+    { name = "integration-6", target = "test-parallel", levels = "integration", p95 = 286 },
 ]
 
 [job."macOS unit tests"]
 workflow_job = "macos-units-second"
 before = 222
 sessions = [
-    { name = "unit-2", target = "test-parallel", levels = "unit-2", p95 = 448 },
+    { name = "unit-2", target = "test-parallel", levels = "unit-2", p95 = 520 },
+    { name = "unit-3", target = "test-parallel", levels = "unit-3", p95 = 520 },
+    { name = "unit-4", target = "test-parallel", levels = "unit-4", p95 = 520 },
 ]
 
 # The browser files are in six lanes instead of four since 27 December 2026: web-1 to web-4 keep the p95 of before and
-# now run less than that, web-5 and web-6 have the estimate of ci_e2e_lanes_test.py.
+# now run less than that, web-5 and web-6 have the estimate of ci_e2e_lanes_test.py. Eight lanes, and web-7, since
+# 29 December, for the time they take on Linux: web-8 and web-9 have that estimate, the others keep their p95.
 # The e2e sessions keep the p95 of their former one-suite jobs; `before` is the slowest of them.
 [job."macOS web end-to-end"]
 workflow_job = "macos-web"
@@ -54,11 +80,14 @@ before = 163
 sessions = [
     { name = "web-1", target = "test-e2e", p95 = 572 },
     { name = "web-3", target = "test-e2e", p95 = 597 },
-    { name = "web-5", target = "test-e2e", p95 = 429 },
-    { name = "web-6", target = "test-e2e", p95 = 451 },
+    { name = "web-5", target = "test-e2e", p95 = 446 },
+    { name = "web-6", target = "test-e2e", p95 = 389 },
+    { name = "web-8", target = "test-e2e", p95 = 398 },
 ]
 
 # Split from the two jobs around it so the three end-to-end jobs end together; `before` is the web job's.
+# web-7 has only tests that the hosted Mac skips (Linux runs both engines): it is selected here all the same, starts its
+# worker and ends, under the budget the browser lanes share. Not measured yet: 60 s is an upper estimate.
 [job."macOS supervised and web end-to-end"]
 workflow_job = "macos-supervised"
 before = 163
@@ -66,6 +95,8 @@ sessions = [
     { name = "supervised", target = "test-e2e", p95 = 424 },
     { name = "web-2", target = "test-e2e", p95 = 576 },
     { name = "web-4", target = "test-e2e", p95 = 576 },
+    { name = "web-7", target = "test-e2e", p95 = 60, shared = true },
+    { name = "web-9", target = "test-e2e", p95 = 239, shared = true },
 ]
 
 [job."macOS apps and CLI end-to-end"]

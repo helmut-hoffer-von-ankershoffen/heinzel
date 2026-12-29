@@ -175,6 +175,17 @@ class PointedThings(Things):
         ids = [each.file for each in self.here.values() if each.kind == "folder" and each.path == found[0]]
         return (ids[0], "/".join(filter(None, [found[1], path.strip("/")]))) if ids else (file, path)
 
+    @override
+    def lies_at(self, file: str, path: str = "") -> Path | None:
+        """Where a file of a given folder lies, or the folder itself, also by its name; None for any other file."""
+        file, path = self._called(file, path)
+        if file == SHARED:
+            return None
+        if file in self.here:
+            return super().lies_at(file, path)
+        given = self._given_at(file, "")
+        return Path(*given, path.strip("/")) if given is not None else None
+
     def _by_name(self, file: str) -> bool:
         return self.places is not None and self._hears_all and file not in self.here and not _ID.fullmatch(file)
 

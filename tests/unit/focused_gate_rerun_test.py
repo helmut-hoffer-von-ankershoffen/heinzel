@@ -23,8 +23,8 @@ TOTALS = f"actions/runs/{RUN}/artifacts?name=coverage-total"
 ARTIFACTS = f"actions/runs/{RUN}/artifacts?per_page=100"
 OTHER = "f" * 40
 SPLIT = {
-    "Test (ubuntu-24.04, Python 3.15, unit)": 3,
-    "Test (ubuntu-24.04, Python 3.15, integration)": 5,
+    "Test (ubuntu-24.04, Python 3.15, unit)": 6,
+    "Test (ubuntu-24.04, Python 3.15, integration)": 6,
 }
 """One job each in the recorded run; so many side by side since then."""
 ADDED = {
@@ -33,15 +33,20 @@ ADDED = {
     "macOS unit tests": "macOS tests",
     "End-to-end web-5 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
     "End-to-end web-6 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
+    "End-to-end web-7 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
+    "End-to-end web-8 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
+    "End-to-end web-9 (ubuntu-24.04)": "End-to-end web-4 (ubuntu-24.04)",
     "Web component tests (1/2)": "Lint, contracts and types",
     "Web component tests (2/2)": "Lint, contracts and types",
+    "Coverage tests (unit-2)": "Coverage tests (integration-1)",
 }
 """No jobs of the recorded run, and the recorded one beside which each runs today."""
 
 
 def as_today(listing):
     """The recorded job listing as today's workflow makes it, each added job with its own ID: a job that was split is
-    several, and the added ones run beside theirs."""
+    several, and the added ones run beside theirs. The covered unit job that failed is the first of two halves now."""
+    next(job for job in listing["jobs"] if job["name"] == "Coverage tests (unit)")["name"] = "Coverage tests (unit-1)"
     for number, (name, beside) in enumerate(ADDED.items(), 1):
         its = next(job for job in listing["jobs"] if job["name"] == beside)
         listing["jobs"].append(deepcopy(its) | {"name": name, "id": its["id"] * 10 + number})
@@ -56,6 +61,16 @@ def as_today(listing):
         listing["total_count"] += count - 1
 
 
+def data_as_today(listing):
+    """The recorded coverage data under today's names: one artifact for each covered half of the unit level."""
+    for row in listing["artifacts"]:
+        if row["name"] == "coverage-data-unit":
+            row["name"] = "coverage-data-unit-1"
+    beside = next(row for row in listing["artifacts"] if row["name"] == "coverage-data-integration-1")
+    listing["artifacts"].append(deepcopy(beside) | {"name": "coverage-data-unit-2", "id": beside["id"] * 10})
+    listing["total_count"] += 1
+
+
 class Recorded:
     """GitHub's answers and the test merge of that run; a test changes them before it asks the judge."""
 
@@ -67,6 +82,7 @@ class Recorded:
         self.pull = self.github["pulls/1475"]
         for attempt in (FIRST, SECOND):
             as_today(self.github[attempt])
+        data_as_today(self.github[ARTIFACTS])
         self.notes = []
 
     def job(self, name, attempt=2):
@@ -128,7 +144,7 @@ def recorded(monkeypatch):
 
 def test_the_recorded_second_attempt_is_evidence_with_the_coverage_it_measured(recorded):
     assert recorded.verify() == "Whole-project coverage measured by full PR CI"
-    repeated = "CI OK, Coverage, Coverage floor, Coverage tests (unit)"
+    repeated = "CI OK, Coverage, Coverage floor, Coverage tests (unit-1)"
     assert recorded.notes == [
         f"Attempt 2 decides. Ran again: {repeated}; every other job is kept from its pass.",
         "Whole-project coverage: measured 93.68%, required 80.0%. Scope: the whole project.",
@@ -146,7 +162,7 @@ def test_an_attempt_that_kept_its_coverage_counts_with_the_total_of_that_executi
     verdict, coverage = recorded.job("CI OK"), recorded.job("Coverage", 1)
     recorded.job("Build").update(started_at="2026-12-22T20:06:20Z", completed_at="2026-12-22T20:07:00Z")
     build = recorded.job("Build")["id"]
-    for name in ("Coverage", "Coverage floor", "Coverage tests (unit)"):
+    for name in ("Coverage", "Coverage floor", "Coverage tests (unit-1)"):
         recorded.keep(name)
     recorded.evidence[f"actions/jobs/{build}/steps/2/logs"] = {"lines": recorded.log("Coverage", 2)}
     old = next(row for row in recorded.github[TOTALS]["artifacts"] if row["created_at"] < coverage["completed_at"])
@@ -154,15 +170,15 @@ def test_an_attempt_that_kept_its_coverage_counts_with_the_total_of_that_executi
     old.update({key: new[key] for key in ("id", "digest", "size_in_bytes")})
     recorded.github[TOTALS].update(total_count=1, artifacts=[old])
     for row in recorded.github[ARTIFACTS]["artifacts"]:
-        if row["name"] == "coverage-data-unit":
-            row["created_at"] = recorded.job("Coverage tests (unit)", 1)["completed_at"]
+        if row["name"] == "coverage-data-unit-1":
+            row["created_at"] = recorded.job("Coverage tests (unit-1)", 1)["completed_at"]
     assert verdict["started_at"] > "2026-12-22T20:07:00Z"
     assert recorded.verify() == "Whole-project coverage measured by full PR CI"
     assert recorded.notes[0].startswith("Attempt 2 decides. Ran again: Build, CI OK;")
 
 
 def failed_job_shown_as_kept(recorded):
-    recorded.keep("Coverage tests (unit)")
+    recorded.keep("Coverage tests (unit-1)")
 
 
 def red_latest_attempt(recorded):
@@ -208,8 +224,8 @@ def more_totals_than_attempts(recorded):
 
 
 def coverage_data_of_the_failed_part(recorded):
-    data = next(row for row in recorded.github[ARTIFACTS]["artifacts"] if row["name"] == "coverage-data-unit")
-    data["created_at"] = recorded.job("Coverage tests (unit)", 1)["completed_at"]
+    data = next(row for row in recorded.github[ARTIFACTS]["artifacts"] if row["name"] == "coverage-data-unit-1")
+    data["created_at"] = recorded.job("Coverage tests (unit-1)", 1)["completed_at"]
 
 
 def coverage_data_of_no_part(recorded):
@@ -219,7 +235,7 @@ def coverage_data_of_no_part(recorded):
 
 
 def repeated_job_on_another_commit(recorded):
-    lines = recorded.log("Coverage tests (unit)", 3)
+    lines = recorded.log("Coverage tests (unit-1)", 3)
     lines[:] = [line.replace(recorded.merge, OTHER) for line in lines]
 
 
@@ -310,7 +326,7 @@ def test_a_repeated_sonar_scan_of_anything_but_the_head_is_refused(recorded, oth
 
 
 def test_only_the_sonar_scan_may_check_out_the_head(recorded):
-    lines = recorded.log("Coverage tests (unit)", 3)
+    lines = recorded.log("Coverage tests (unit-1)", 3)
     lines[:] = [line.replace(recorded.merge, recorded.pull["head"]["sha"]) for line in lines]
     with pytest.raises(recorded.fg.CandidateError, match="tested another merge commit"):
         recorded.verify()

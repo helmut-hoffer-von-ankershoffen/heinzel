@@ -1,14 +1,15 @@
 """What another workspace can ask of this one, and nothing else (ADR 0219).
 
-Six doors, each by its name. What is asked is read only after its signature fits a connection the person made, its time
-is now and its nonce is new. An answer is signed too. What isn't signed gets one and the same refusal, whatever is wrong
-with it: which connections there are is nobody's business.
+Nine doors, each by its name. What is asked is read only after its signature fits a connection the person made, its
+time is now and its nonce is new. An answer is signed too. What isn't signed gets one and the same refusal, whatever is
+wrong with it: which connections there are is nobody's business.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._between_call",
+    "heinzel.modules.heinzel._between_lets",
     "heinzel.modules.heinzel._this_workspace",
 ]
 
@@ -20,7 +21,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
 from http import HTTPStatus
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from pydantic import JsonValue, ValidationError
 
@@ -38,6 +39,7 @@ from heinzel.modules.heinzel._between_keys import (
     request_fits,
     sign_answer,
 )
+from heinzel.modules.heinzel._between_lets import lets_chats
 from heinzel.modules.heinzel._between_models import (
     MOST_ANSWER,
     MOST_BODY,
@@ -56,9 +58,15 @@ from heinzel.modules.heinzel._between_models import (
     Who,
     Wire,
 )
+from heinzel.modules.heinzel._between_skills import LinkedSkills, SkillPart, SkillStates, WantSkill
 from heinzel.modules.heinzel._between_store import Connection, Store
+from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._this_workspace import as_folder
+from heinzel.modules.heinzel._workspace_known import KnownFacts
 from heinzel.spec._between import DoorAnswer
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._between_models import Behind
 
 _EVENTS = get_logger("heinzel.between")
 WINDOW: Final = 300.0
@@ -78,6 +86,7 @@ _FORMS: Final = {
 REFUSED: Final = "Refused"
 STILL_WAITS: Final = "This connection still waits for a press"
 CLOCKS: Final = "The clocks of the two computers differ by more than five minutes"
+NOT_SHARED: Final = "The skills are not shared with this workspace"
 TOO_MANY: Final = "Too many requests; it goes on in a few minutes"
 _LOG_EVERY: Final = 60.0
 
@@ -88,6 +97,11 @@ class Inside(Protocol):
     @property
     def name(self) -> str:
         """What this workspace is called."""
+        ...
+
+    @property
+    def known(self) -> KnownFacts:
+        """How this workspace is."""
         ...
 
     def people(self, connection: Connection) -> list[Person]:
@@ -118,8 +132,25 @@ class Inside(Protocol):
         """Keep a record, once for each id."""
         ...
 
-    def visited(self, connection: Connection, notes: str | None) -> None:
-        """This workspace was heard; `notes`: what its notes are now. Returns at once."""
+    def lets_move(self, connection: Connection) -> bool:
+        """Whether a Heinzel can move here from there."""
+        ...
+
+    def move(self, connection: Connection, asked: MoveAsk) -> MoveWord:
+        """What this workspace says about a Heinzel that moves."""
+        ...
+
+    def visited(self, connection: Connection, hello: Hello) -> None:
+        """This workspace was heard, with what its notes and skills are now. Returns at once."""
+        ...
+
+    def behind(self, connection: Connection) -> "list[Behind]":
+        """The other Macs that get the skills of this one."""
+        ...
+
+    @property
+    def skills(self) -> LinkedSkills:
+        """The skills, for each connection that shares them."""
         ...
 
     def ended(self, connection: Connection) -> None:
@@ -169,6 +200,17 @@ def _json(value: JsonValue) -> bytes:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
 
 
+def _shared[T](told: T | None) -> T:
+    """What the person shares.
+
+    Raises:
+        _SaidNoError: If they don't share it.
+    """
+    if told is None:
+        raise _SaidNoError(HTTPStatus.FORBIDDEN, NOT_SHARED)
+    return told
+
+
 def narrower(one: Shares, other: Shares) -> Shares:
     """What both sides agreed to."""
     return "everything" if one == other == "everything" else "handed-over"
@@ -190,7 +232,7 @@ class _Log:
 
 
 class Doors:
-    """The six doors."""
+    """The nine doors."""
 
     def __init__(self, store: Store, keys: Keys, inside: Inside, clock: Callable[[], float] = time.time) -> None:
         """Keep what they check with."""
@@ -201,6 +243,9 @@ class Doors:
             "message": self._message,
             "notes": self._notes,
             "note": self._note,
+            "move": self._move,
+            "skills": self._skills,
+            "skill": self._skill,
             "cut": self._cut,
         }
 
@@ -224,8 +269,8 @@ class Doors:
 
     # Whoever is connected ---------------------------------------------------------------------------------------------
 
-    def _known(self, door: str, headers: Mapping[str, str], body: bytes) -> DoorAnswer:
-        """One request of a connection.
+    def _signer(self, door: str, headers: Mapping[str, str], body: bytes) -> tuple[Connection, Signer]:
+        """The connection that signed a request, and the key its answer is signed with.
 
         Raises:
             _TurnedAwayError: If it is not signed with the key of one.
@@ -239,6 +284,31 @@ class Doors:
             raise _TurnedAwayError(_Why.SIGNATURE)
         if (key := self._keys.get(connection.id)) is None:
             raise _TurnedAwayError(_Why.NO_KEY)
+        return connection, key
+
+    def visitor(self, door: str, headers: Mapping[str, str], body: bytes) -> tuple[Connection, Signer] | DoorAnswer:
+        """Who knocks at a door that answers by itself, once it is sure who that is; else what goes back at once."""
+        try:
+            _well_formed(headers)
+            connection, key = self._signer(door, headers, body)
+            try:
+                self._let_in(connection, door, headers)
+            except _SaidNoError as no:
+                return self._signed(key, headers, door, no.status, _json({"error": no.why}))
+        except _TurnedAwayError as refused:
+            self._log.turned_away(str(refused))
+            return DoorAnswer(HTTPStatus.UNAUTHORIZED, _json({"error": REFUSED}))
+        except Exception as exc:  # noqa: BLE001 - fail closed: what can't be checked is not answered
+            self._log.turned_away(type(exc).__name__)
+            return DoorAnswer(HTTPStatus.SERVICE_UNAVAILABLE, _json({"error": "Not now"}))
+        return connection, key
+
+    def no(self, key: Signer, headers: Mapping[str, str], door: str, status: HTTPStatus, why: str) -> DoorAnswer:
+        """A signed no to somebody who was let in."""
+        return self._signed(key, headers, door, status, _json({"error": why}))
+
+    def _known(self, door: str, headers: Mapping[str, str], body: bytes) -> DoorAnswer:
+        connection, key = self._signer(door, headers, body)
         try:
             self._let_in(connection, door, headers)
             told, status = _json(self._doors[door](connection, body).model_dump(mode="json")), HTTPStatus.OK
@@ -281,7 +351,8 @@ class Doors:
         now = self._store.connection(connection.id) or connection
         if not now.joined:
             return Who(name=self._inside.name, state="waits", shares=now.shares)
-        self._inside.visited(now, hello.notes)
+        self._store.set_chats(now.id, there=hello.chats)
+        self._inside.visited(now, hello)
         return Who(
             name=self._inside.name,
             state="joined",
@@ -290,6 +361,11 @@ class Doors:
             nameless=self._inside.nameless(now),
             notes=self._inside.all_notes(now),
             hz=__version__,
+            facts=self._inside.known.told_to(now),
+            chats=lets_chats(now, self._store.chats(now.id)),
+            moves=self._inside.lets_move(now),
+            skills=self._inside.skills.digest(now),
+            behind=self._inside.behind(now),
         )
 
     def _message(self, connection: Connection, body: bytes) -> Taken:
@@ -313,6 +389,17 @@ class Doors:
             found.append(NoteText(sha256=note.sha256, text=text))
             room -= size
         return NoteTexts(notes=found)
+
+    def _move(self, connection: Connection, body: bytes) -> MoveWord:
+        """A Heinzel moves to here or from here; only between two that share everything."""
+        return self._inside.move(connection, MoveAsk.model_validate_json(body))
+
+    def _skills(self, connection: Connection, body: bytes) -> SkillStates:
+        Nothing.model_validate_json(body)
+        return _shared(self._inside.skills.states(connection))
+
+    def _skill(self, connection: Connection, body: bytes) -> SkillPart:
+        return _shared(self._inside.skills.part(connection, WantSkill.model_validate_json(body)))
 
     def _cut(self, connection: Connection, body: bytes) -> Nothing:
         Nothing.model_validate_json(body)

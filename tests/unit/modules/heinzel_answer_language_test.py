@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from heinzel.modules.heinzel._answer_language import ANOTHER, woken_in, written_in
+from heinzel.modules.heinzel._answer_language import ANOTHER, OPEN, woken_in, written_in
 from heinzel.modules.heinzel._answer_words import ANSWERING, DU
 from heinzel.modules.heinzel._session_models import MessageRequest
 from tests.unit.modules.long_turn_test import desk, size  # noqa: F401 - fixtures
@@ -26,8 +26,27 @@ pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
         ("Hello Helmi.", "English"),
         ("Hi, I was in Berlin.", "English"),
         ("What does “Der Hund ist auf dem Tisch” mean?", "English"),
+        ("Call Müller tomorrow", "English"),
+        ("Add Jürgen", "English"),
+        ("Müller: call him", "English"),
+        ("ask müller", "English"),
+        ("Call (Müller)", OPEN),
+        ("Müller invoice", OPEN),
+        ("Erstelle Übersicht", OPEN),
+        ("Neue Aufträge", OPEN),
+        ("Suche Flüge", OPEN),
+        ("Drucke Verträge", OPEN),
+        ("Fasse Verträge zusammen", OPEN),
+        ("Alle Aufträge", OPEN),
+        ("Lösche Aufträge", "German"),
+        ("Können Bäume weinen?", "German"),
+        ("Was ist das? Müller?", "German"),
+        ("Summarize the invoice of Bäcker Köhler", "English"),
         ("Was ist das?", "German"),
         ("Hallo Helmi", "German"),
+        ("Für Jürgen", "German"),
+        ("Straße sperren", OPEN),
+        ("ruf Müller zurück", "German"),
         ("Was steht in fruits.txt?", "German"),
         ("Was liegt in Files?", "German"),
         ("What was in fruits.txt?", "English"),
@@ -64,9 +83,10 @@ def test_each_message_comes_with_its_language_and_the_talk_before_it_stays_the_s
         ]
     ):
         heard = asked(talk, number, text)
-        *_, message, line = [json.loads(each) for each in heard]
+        said = [json.loads(each) for each in heard]
+        message, line = next(each for each in reversed(said) if each["role"] == "user"), said[-1]
         assert message["text"] == text
-        assert line["role"] == "system"
+        assert line["role"] == "system", "the last word, also after how it looks"
         assert says in line["text"]
         assert "unless they asked for another" in line["text"]
         assert heard[: len(before)] == before
@@ -75,6 +95,30 @@ def test_each_message_comes_with_its_language_and_the_talk_before_it_stays_the_s
 
 def test_the_first_word_of_a_talk_that_tells_none_is_answered_in_english(talk):  # noqa: F811
     assert "too short to tell, write in English" in asked(talk, 1, "ok")[-1]
+
+
+def test_a_german_name_in_an_english_message_does_not_ask_for_a_german_answer(talk):  # noqa: F811
+    """hz itself said “write your answer in German” beside “Call Müller tomorrow”."""
+    for number, text in enumerate(["Call Müller tomorrow", "Müller: call him"]):
+        assert "Write your answer in English" in asked(talk, number, text)[-1]
+
+
+@pytest.mark.parametrize("text", ["Call (Müller)", "Müller invoice", "Erstelle Übersicht", "Neue Aufträge"])
+def test_where_only_letters_like_ue_speak_no_language_is_named(talk, text):  # noqa: F811
+    """They are in German words and in names: named, either language was wrong for half of these."""
+    heard = asked(talk, 1, text)[-1]
+    assert "in the language of this message" in heard
+    assert "German" not in heard
+    assert "English" not in heard
+    assert "too short to tell, write in the language they wrote in before" in asked(talk, 2, "6:15")[-1]
+    assert "the language your person last wrote to you in" in woken_in(talk.crud, talk.session)
+
+
+def test_a_name_alone_goes_on_in_the_language_before_it(talk):  # noqa: F811
+    asked(talk, 1, "Who is it?")
+    heard = asked(talk, 2, "Müller")[-1]
+    assert "too short to tell, write in the language they wrote in before" in heard
+    assert "German" not in heard
 
 
 def test_who_is_woken_writes_as_its_person_last_wrote_to_it(talk):  # noqa: F811

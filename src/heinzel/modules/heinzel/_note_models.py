@@ -11,6 +11,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field
 
+from heinzel.modules.heinzel._note_standing import NoteStanding
 from heinzel.spec._model import BaseModel
 
 MAX_TEXT: Final = 40_000
@@ -128,6 +129,9 @@ class NoteList(BaseModel):
     tags: list[NoteTag] = Field(description="The tags there are, the most used first.")
     workspaces: list[NotePlace] = Field(description="The workspaces there are notes of.")
     unread: list[str] = Field(description="Files that can't be read as a note, by their path in the folder.")
+    called_as_lists: list[str] = Field(
+        description="Files a person wrote as `index.md` or `log.md`, the names of lists: they count as no notes."
+    )
     joins: list[TagJoin] = Field(description="Tags that were made one, the newest first; each can be taken back.")
 
 
@@ -167,6 +171,7 @@ class Note(BaseModel):
     version: str = Field(description="What the text is now, in a word: `note-save` wants it back.")
     text: str = Field(description="Its text in Markdown, without the head of the file.")
     head: dict[str, str] = Field(description="What else stands in the head of its file, each as text.")
+    standing: NoteStanding = Field(description="How far it holds, and what it is made from.")
     links_to: list[NoteLink] = Field(description="The notes it links to, in the order of the text.")
     linked_from: list[NoteLink] = Field(description="The notes that link to it, the newest first.")
     versions: list[NoteVersion] = Field(description="Its versions, the newest first; none for a copy.")

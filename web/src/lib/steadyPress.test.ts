@@ -1,6 +1,6 @@
 // A finger never presses a button that has just come under it.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { LOOK_MS, RESTS_MS, steadyPress } from "./steadyPress";
+import { LOOK_MS, RESTS, RESTS_MS, steadyPress } from "./steadyPress";
 
 let stop = () => {};
 let top = 500;
@@ -72,6 +72,35 @@ it("takes a press while an answer grows above and the chat holds the card where 
     await later(60);
   }
   holds.disconnect();
+  click(yes);
+  expect(pressed).toHaveBeenCalledTimes(1);
+});
+
+it("shows that a button takes no press yet, each time it comes to stand somewhere else", async () => {
+  const yes = await question();
+  await later(100);
+  expect(yes).toHaveAttribute(RESTS);
+  await later(RESTS_MS);
+  expect(yes).not.toHaveAttribute(RESTS);
+  top = 300;
+  click(yes); // before the next look: the press itself finds out, and shows it
+  expect(pressed).not.toHaveBeenCalled();
+  expect(yes).toHaveAttribute(RESTS);
+  await later(RESTS_MS + LOOK_MS);
+  expect(yes).not.toHaveAttribute(RESTS);
+  click(yes);
+  expect(pressed).toHaveBeenCalledTimes(1);
+});
+
+it("takes a press after the person's own wheel also when the chat had just moved the card", async () => {
+  const yes = await question();
+  await later(RESTS_MS);
+  scrolled = 100; // the chat
+  await later(LOOK_MS);
+  yes.dispatchEvent(new Event("wheel", { bubbles: true }));
+  scrolled = 200;
+  await later(LOOK_MS);
+  expect(yes).not.toHaveAttribute(RESTS);
   click(yes);
   expect(pressed).toHaveBeenCalledTimes(1);
 });

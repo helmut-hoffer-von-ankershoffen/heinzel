@@ -13,7 +13,10 @@ import pytest
 from heinzel import CallIdentity, CurrentUser, HeinzelError, Principal, Settings
 from heinzel.modules.heinzel import _note_book, _note_index
 from heinzel.modules.heinzel._models import HeinzelSettings
-from heinzel.modules.heinzel._note_book import Change, ChangedMeanwhileError, NoteBook, ThereAlreadyError
+from heinzel.modules.heinzel._note_book import ChangedMeanwhileError, NoteBook, ThereAlreadyError
+from heinzel.modules.heinzel._note_change import Change
+from heinzel.modules.heinzel._note_erase import drop
+from heinzel.modules.heinzel._note_folder import RESERVED
 from heinzel.modules.heinzel._note_index import FolderGoneError
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark, Whose
 from heinzel.modules.heinzel._note_text import words_of
@@ -71,7 +74,7 @@ def test_notes_and_trash_go_on_when_the_workspace_has_another_name(book, kernel,
     assert book.go_on(HELMI, kept, add="In June, too.").file == f"{name}/Beans.md"
     assert [each.note.title for _, each in book.trash()] == ["Old"]
     assert book.bring_back(ME, gone).file == f"{name}/Old.md"
-    assert [each.name for each in book.folder.root.iterdir() if not each.name.startswith(".")] == [name]
+    assert [each.name for each in book.folder.root.iterdir() if each.is_dir() and each.name[0] != "."] == [name]
 
 
 def test_a_folder_begun_by_an_early_hz_is_known_by_its_versions(book, kernel):
@@ -95,7 +98,7 @@ def test_an_early_folder_that_can_not_be_told_is_not_guessed(book, kernel):
     (kernel.settings.state_dir / "heinzel" / "workspace-name").write_text("birch\n")
     with pytest.raises(FolderGoneError):
         NoteBook(kernel).make(HELMI, "Roses", "In June.")
-    assert {each.name for each in book.folder.root.iterdir()} == {"larch", "oak"}
+    assert {each.name for each in book.folder.root.iterdir() if each.is_dir()} == {"larch", "oak"}
 
 
 def test_the_folder_of_another_workspace_is_not_taken_for_one_copy_in_it(book, kernel):
@@ -110,7 +113,7 @@ def test_the_folder_of_another_workspace_is_not_taken_for_one_copy_in_it(book, k
     (kernel.settings.state_dir / "heinzel" / "workspace-name").write_text("birch\n")
     with pytest.raises(FolderGoneError):
         NoteBook(kernel).make(HELMI, "Roses", "In June.")
-    assert [each.name for each in book.folder.root.iterdir()] == ["oak"]
+    assert [each.name for each in book.folder.root.iterdir() if each.is_dir()] == ["oak"]
     assert {each.name for each in oak.iterdir()} == {"Beans.md", "Apples.md", "Peas.md"}
 
 
@@ -185,7 +188,8 @@ def test_a_new_title_keeps_the_id_and_mends_the_links(book):
     assert text_of(book, "Visit") == "[Nele Berg](Nele%20Berg.md) and [she](Nele%20Berg.md) come."
     assert text_of(book, "Nele") == "My sister."  # the old name still leads to it
     book.go_on(HELMI, note, title="NELE BERG")
-    assert [path.name for path in sorted((book.folder.root / "larch").iterdir())] == ["NELE BERG.md", "Visit.md"]
+    files = {path.name for path in (book.folder.root / "larch").iterdir()}
+    assert files - RESERVED == {"NELE BERG.md", "Visit.md"}
 
 
 def test_undo_goes_back_step_by_step(book):
@@ -256,6 +260,44 @@ def test_after_thirty_days_it_is_gone_for_good(book):
     assert book.versions.all(note) == []
 
 
+@pytest.mark.parametrize("goes", ["by a press", "after 30 days"])
+def test_a_copy_that_leaves_the_trash_takes_no_version_of_the_note_that_stays(book, kernel, goes):
+    note = book.make(HELMI, "Bike", "Red.").note
+    book.go_on(HELMI, note, text="Blue.")
+    file = book.folder.root / "larch" / "Bike.md"
+    raw = file.read_bytes()
+    book.delete(HELMI, note)
+    file.write_bytes(raw)  # the person puts back a copy they had made
+    if goes == "by a press":
+        drop(kernel, note)
+    else:
+        assert book.tidy(datetime.now(UTC) + timedelta(days=31)) == 1
+    assert book.trash() == []
+    assert [each.text for each in book.versions.all(note)] == ["Red.", "Blue."]
+    book.undo(ME, note)
+    assert text_of(book, note) == "Red."
+
+
+@pytest.mark.parametrize("why", ["a file can't be read", "the folder is not there"])
+def test_versions_go_with_the_file_in_the_trash_also_when_nobody_could_tell_at_first(book, why):
+    gone = book.make(HELMI, "Bike", "Red.").note
+    book.make(HELMI, "Other", "Green.")
+    book.delete(HELMI, gone)
+    own, late = book.folder.root / "larch", datetime.now(UTC) + timedelta(days=31)
+    if why == "a file can't be read":
+        (own / "Other.md").chmod(0)
+        assert book.tidy(late) == 0
+        (own / "Other.md").chmod(0o600)
+    else:
+        own.rename(own.with_name("elsewhere"))
+        assert book.tidy(late) == 0
+        own.with_name("elsewhere").rename(own)
+    assert [each.note.note for _, each in book.trash()] == [gone]  # it waits, and its versions with it
+    assert [each.text for each in book.versions.all(gone)] == ["Red."]
+    assert book.tidy(late) == 1
+    assert (book.trash(), book.versions.all(gone)) == ([], [])
+
+
 def test_what_the_person_put_into_the_trash_themselves_stays_there(book):
     trash = book.folder.root / ".trash" / book.folder.own
     trash.mkdir(parents=True)
@@ -304,6 +346,28 @@ def test_a_mark_stays_with_the_note(book):
     book.go_on(HELMI, note, text="Said again.")
     with book.looking() as look:
         assert look.by_id(note).mark == NoteMark(private=["mail"], strangers=True)
+
+
+@pytest.mark.parametrize("private", [[], ["mail"]])
+def test_a_mark_comes_back_with_the_text_it_was_for(book, private):
+    marked = Whose(NoteBy(heinzel="hz-1", name="Helmi"), NoteMark(private=private, strangers=True))
+    read = NoteMark(private=private)  # that somebody read it makes it no less private
+    note = book.make(marked, "Offer", "From a mail.").note
+
+    def mark():
+        with book.looking() as look:
+            return look.by_id(note).mark
+
+    book.go_on(ME, note, checked=True)
+    book.go_on(ME, note, text="My own words.")
+    assert book.undo(ME, note).marked is bool(private)
+    assert (text_of(book, note), mark()) == ("From a mail.", read), "the person had said that of this text"
+    assert book.undo(ME, note).marked is True
+    assert (text_of(book, note), mark()) == ("From a mail.", marked.mark), "and has taken it back"
+    book.go_on(ME, note, text="My own words.", checked=True)
+    assert mark() == read
+    book.undo(ME, note)
+    assert (text_of(book, note), mark()) == ("From a mail.", marked.mark)
 
 
 def test_a_link_leads_out_of_nothing(book):

@@ -45,7 +45,8 @@ def test_the_python_ci_limit_never_binds_a_real_selection():
 
 def test_every_other_limit_never_binds_a_real_selection():
     files = [*(REPO / "tests").rglob("*_test.py"), *(REPO / "web").rglob("*.test.ts*")]
-    assert 2 * len(files) < focused_job.MAX_IDS
+    ours = [each for each in files if "node_modules" not in each.parts]  # what a package brings is never selected
+    assert 2 * len(ours) < focused_job.MAX_IDS
 
 
 def test_only_explicit_python_ci_plan_accepts_up_to_the_python_limit():

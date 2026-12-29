@@ -1,6 +1,6 @@
 """Folders of this Mac that a person can add to a chat, and what can be done in one: list and read (ADR 0214).
 
-hz looks itself, and by the rules of a run with files only (ADR 0195): every part of a path is opened from the folder
+hz looks itself, and by strict rules: every part of a path is opened from the folder
 above it with the word to refuse a link, so nothing leads out of the folder, also not a link somebody makes meanwhile.
 Only plain files are read, no device and no pipe. What begins with a dot stays out, and so does the person's Library:
 there are keys, sign-ins and programs' own data. Nothing here writes.
@@ -19,7 +19,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable, Generator, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from socket import gethostname
 from typing import Final, NamedTuple
@@ -155,7 +155,9 @@ def look(path: str) -> Seen:
 
 
 def to_give(path: str) -> Seen:
-    """The folder at `path`, if a person can give it to a Heinzel.
+    """The folder at `path`, if a person can give it to a Heinzel, by its name as the disk writes it.
+
+    A Mac opens `shop` as `SHOP` too, and hz keeps by the path what it knows of a folder.
 
     Raises:
         HeinzelError: If it is the whole home folder, or can't be read.
@@ -166,7 +168,9 @@ def to_give(path: str) -> Seen:
     seen = look(path)
     if seen.closed:
         raise HeinzelError(seen.closed)
-    return seen
+    home = _home()
+    there = home / GivenFolder(str(home)).written("/".join(_parts(path)))
+    return replace(seen, name=there.name, path=str(there), parent=str(there.parent))
 
 
 def why_closed(path: str) -> str:
@@ -249,8 +253,10 @@ def is_here(info: os.stat_result) -> bool:
     return _is_here(info)
 
 
-def _files(top: Path, parts: tuple[str, ...], until: float, most: int = MOST_COUNTED) -> Iterator[File]:
-    """The plain files below a folder.
+def _files(
+    top: Path, parts: tuple[str, ...], until: float, most: int = MOST_COUNTED, deepest: int = DEEPEST
+) -> Iterator[File]:
+    """The plain files below a folder, and in the folders of it down to `deepest`.
 
     Yields:
         Each by its path from there.
@@ -267,7 +273,7 @@ def _files(top: Path, parts: tuple[str, ...], until: float, most: int = MOST_COU
                 for each in found:
                     if _hidden(each.name) or not each.name.isprintable():
                         continue
-                    if each.is_dir(follow_symlinks=False) and deep < DEEPEST:
+                    if each.is_dir(follow_symlinks=False) and deep < deepest:
                         open_ones.append(((*below, each.name), deep + 1))
                     elif each.is_file(follow_symlinks=False):
                         info = each.stat(follow_symlinks=False)
@@ -311,6 +317,25 @@ def _in_it(path: str) -> tuple[str, ...]:
     return parts
 
 
+def _name_on_disk(here: int, part: str) -> str:
+    """What stands in the folder `here` and opens by the name `part`, as the folder's list writes it.
+
+    The number of the file finds it. A folder that is a disk of its own has another number in that list, so it is found
+    by the names that read alike, and else stays as it was given.
+
+    Raises:
+        OSError: If there is nothing by this name.
+    """
+    info = os.stat(part, dir_fd=here, follow_symlinks=False)
+    numbered = info.st_dev == os.fstat(here).st_dev
+    with os.scandir(here) as entries:
+        listed = [(each.name, numbered and each.inode() == info.st_ino) for each in entries]
+    same = [name for name, found in listed if found] or [name for name, _ in listed if same_name(name, part)]
+    if part in same or not same:
+        return part
+    return min(same, key=lambda name: not same_name(name, part))  # two names of one file: the one that reads alike
+
+
 class GivenFolder:
     """The folder a person has given to a chat."""
 
@@ -330,10 +355,26 @@ class GivenFolder:
             msg = "This folder can't be read any more: it was moved or closed"
             raise HeinzelError(msg) from None
 
+    def top(self, most: int = 1_000, seconds: float = 0.5) -> list[File]:
+        """Its plain files at the top and in the folders right below it: a first look that costs next to nothing.
+
+        Raises:
+            HeinzelError: If the folder can't be read any more.
+        """
+        try:
+            return list(_files(self._top, self._given, time.monotonic() + seconds, most, 1))
+        except OSError:
+            msg = "This folder can't be read any more: it was moved or closed"
+            raise HeinzelError(msg) from None
+
     @property
     def place(self) -> Path:
         """Where it is; whoever goes there by this name may be led elsewhere by a link made since."""
         return self._top.joinpath(*self._given)
+
+    def below(self, parts: tuple[str, ...]) -> contextlib.AbstractContextManager[int]:
+        """The folder `parts` in it, opened part by part and never through a link."""
+        return _opened(self._top, (*self._given, *parts))
 
     def every(self, seconds: float = 5.0) -> list[File]:
         """Its plain files, for a search: many more than `files` names.
@@ -422,13 +463,8 @@ class GivenFolder:
         try:
             for part in _in_it(path):
                 with _opened(self._top, (*self._given, *real)) as here:
-                    number = os.stat(part, dir_fd=here, follow_symlinks=False).st_ino
-                    with os.scandir(here) as entries:
-                        same = [each.name for each in entries if each.inode() == number]
-                if part not in same:  # two names of one file: the one that reads alike
-                    same.sort(key=lambda name: _folded(name) != _folded(part))
-                real.append(part if part in same else same[0])
-        except (OSError, IndexError):
+                    real.append(_name_on_disk(here, part))
+        except OSError:
             raise HeinzelError(_NONE) from None
         return "/".join(real)
 

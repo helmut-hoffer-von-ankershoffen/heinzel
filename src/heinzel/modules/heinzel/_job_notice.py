@@ -2,7 +2,9 @@
 
 One for each run, only as the job says. After a run that may read the person's data it says only what waits, in hz's
 own words and under the Heinzel's name: a report, a run that did not get done, or something that may need the person. A
-phone shows it to everybody who looks at it, and a title can tell, too. What needs
+phone shows it to everybody who looks at it, and a title can tell, too. A run of a task on a trigger has its words for
+the person, but the Heinzel's name instead of a title that may name a place, and no agent finds it in the list (ADR
+0264): that it came says that something turned. What needs
 the person, and a trouble, is not sent again in the words of the run before. What was held back for that is remembered
 too, so that the same trouble stays quiet until a run has nothing to tell or something else. A job that tells every time
 does so with every report, at its time also at night: its person ordered it, and silence would look as if it had not
@@ -15,20 +17,22 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._job_times",
     "heinzel.modules.heinzel._notice_identity",
+    "heinzel.modules.heinzel._notice_sender",
+    "heinzel.modules.heinzel._rule_marks",
     "heinzel.modules.heinzel._session_crud",
 ]
 
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
-from functools import partial
-from inspect import signature
-from typing import Any, Final, Literal
+from typing import Final, Literal
 
 from heinzel import HeinzelError, NoticeKind, Notifications, SessionEvent
 from heinzel.modules.heinzel._job_models import HeinzelJob
 from heinzel.modules.heinzel._job_records import ENDED, STARTED, TOLD
 from heinzel.modules.heinzel._job_times import over_at
 from heinzel.modules.heinzel._notice_identity import notice_helper
+from heinzel.modules.heinzel._notice_sender import emitter
+from heinzel.modules.heinzel._rule_marks import is_ruled
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.spec._unseen import without_unseen
 
@@ -48,14 +52,6 @@ def told_before(events: Iterable[SessionEvent], job_id: str, run_id: str) -> str
     before = runs[: runs.index(run_id)] if run_id in runs else runs
     told = {event.key: str(event.data.get("text", "")) for event in found if event.kind == TOLD}
     return told.get(before[-1], "") if before else ""
-
-
-def _emitter(notifications: Notifications, **more: str | None) -> Callable[..., bool]:
-    """How a notice goes out; the service of an older hz still in memory may know no order and no place."""
-    emit = notifications.emit_once
-    known = signature(emit).parameters
-    said: dict[str, Any] = {name: value for name, value in more.items() if value and name in known}
-    return partial(emit, **said)
 
 
 class RunNotice:
@@ -106,9 +102,12 @@ class RunNotice:
         helper, now = notice_helper(self._crud, self._session, "one of its jobs"), datetime.now(UTC)
         try:
             order = f"{self._session}:{self._job.job_id}" if ordered else None
-            _emitter(self._notifications(), order=order, where=self.where)(
+            loud = getattr(self._job, "with_sound", False) is True  # an hz in memory may know none yet
+            ruled = is_ruled(self._crud, self._session, self._run_id)
+            name = helper.name if helper is not None else "A Heinzel"
+            emitter(self._notifications(), order=order, where=self.where, with_sound=loud, person_only=ruled)(
                 NoticeKind.HEINZEL,
-                self._job.title if not self._private else helper.name if helper is not None else "A Heinzel",
+                name if self._private or ruled else self._job.title,
                 outside if self._private else text,
                 route=f"/heinzel?chat={self._session}",
                 command="hz heinzel sessions",

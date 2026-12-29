@@ -63,3 +63,35 @@ it("is not there without a search service", async () => {
   const { container } = show(standing({ service: "", key: null }));
   await waitFor(() => expect(container.querySelector("section")).toBeNull());
 });
+
+it("tries a kept key only on a press, says that it is paid and how it went", async () => {
+  const user = userEvent.setup();
+  const tried = { works: false, says: "Your plan at Brave Search does not include this search." };
+  const { calls, container } = show(standing({ key: "kept" }), { "/api/heinzel/try-web-search-key": () => tried });
+  const button = await screen.findByRole("button", { name: "Try this key" });
+  expect(screen.getByText(/makes one paid search for fixed words, which costs 0.5 cents/)).toBeInTheDocument();
+  const made = () => calls.filter((call) => call.url.includes("try-web-search-key"));
+  expect(made()).toEqual([]);
+  await expectAccessible(container);
+  await user.click(button);
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(tried.says));
+  expect(made()).toHaveLength(1);
+});
+
+it("offers the try after a new key is kept, and does not make it", async () => {
+  const user = userEvent.setup();
+  const { calls } = show(standing(), { "/api/heinzel/set-web-search-key": () => standing({ key: "kept" }) });
+  expect(screen.queryByRole("button", { name: "Try this key" })).toBeNull();
+  await user.type(await screen.findByLabelText("Key for Brave Search"), KEY);
+  await user.click(screen.getByRole("button", { name: "Keep this key" }));
+  expect(await screen.findByText(/^The key is kept\. Trying it makes one paid search/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Try this key" })).toBeEnabled();
+  expect(calls.filter((call) => call.url.includes("try-web-search-key"))).toEqual([]);
+});
+
+it("puts the cursor in the key's field where a link led there", async () => {
+  window.history.replaceState(null, "", "/?settings=web-search");
+  show(standing({ key: "kept" }));
+  await waitFor(async () => expect(await screen.findByLabelText("Key for Brave Search")).toHaveFocus());
+  window.history.replaceState(null, "", "/");
+});

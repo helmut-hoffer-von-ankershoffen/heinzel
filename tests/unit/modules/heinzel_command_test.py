@@ -32,6 +32,7 @@ from heinzel.modules.heinzel._turn_activity import TurnActivityProjection
 from heinzel.modules.heinzel._turn_stop import ask_to_stop
 from heinzel.services.core._guarded_settings import SettingNames, setting_refusal
 from heinzel.testing import scaled
+from tests.unit.modules.heinzel_between_support import elsewhere
 from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 from tests.unit.modules.heinzel_thing_turn_test import Chat, results
 
@@ -207,7 +208,7 @@ def woken(monkeypatch):
 def test_a_command_in_the_background_ends_after_the_answer_and_wakes_its_heinzel_once(pip, woken):
     (pip.notes / "tea.md").write_text("green tea")
     began = time.monotonic()
-    said = pip.run(one('sleep 2; cat "$NOTES"/*.md | wc -w', "Count the words", background=True))
+    said = pip.run(one('sleep 2; cat "$NOTES"/tea.md | wc -w', "Count the words", background=True))
     assert time.monotonic() - began < 1.9
     assert "runs in the background, at most 1 h. hz wakes you" in said
     [command] = ids(said)
@@ -221,6 +222,58 @@ def test_a_command_in_the_background_ends_after_the_answer_and_wakes_its_heinzel
     assert "“Count the words”" in text
     assert "done, after 2" in text
     assert "\nThe last it printed:\n2\nYour person waits" in text
+
+
+def test_the_end_of_a_command_that_an_outside_agent_led_to_counts_as_from_outside(pip, woken, monkeypatch):
+    """Else the turn it wakes would be told where the person is (ADR 0251)."""
+    asked = []
+    monkeypatch.setattr(_command_ended, "led_from_outside", lambda _crud, *of: asked.append(of) or True)
+    [command] = ids(pip.run(one("true", background=True)))
+    pip.ended(command)
+    with pip.user.local("daemon"):
+        turn = pip.commands.get(command).about.turn
+        assert _command_ended.tell(pip.kernel, pip.session, command)
+    assert asked == [(pip.session, turn)]
+    assert woken[0][2]["outside"] is True
+
+
+def test_a_command_whose_records_cannot_be_read_now_can_still_be_told(pip, woken, monkeypatch):
+    [command] = ids(pip.run(one("true", background=True)))
+    pip.ended(command)
+    with pip.user.local("daemon"):
+        with monkeypatch.context() as broken:
+            broken.setattr(_command_ended, "led_from_outside", lambda *_: (_ for _ in ()).throw(HeinzelError("No.")))
+            with pytest.raises(HeinzelError):
+                _command_ended.tell(pip.kernel, pip.session, command)
+        assert _command_ended.tell(pip.kernel, pip.session, command)
+    assert len(woken) == 1
+
+
+def test_one_unread_record_leaves_no_cut_off_command_untold(pip, woken, monkeypatch):
+    """`settle` names a cut-off command only once, so the next look takes up what isn't told."""
+    started = pip.run(*[one("true", name, background=True) for name in ("First", "Second")])
+    commands = ids(started)
+    for command in commands:
+        pip.ended(command)
+        end = pip.commands._mine / command / "end.json"
+        end.write_text(json.dumps(json.loads(end.read_text()) | {"how": "restarted"}))
+        (end.parent / _commands.TOLD).unlink(missing_ok=True)
+    reads = []
+
+    def once(*_of):
+        reads.append(_of)
+        if len(reads) == 1:
+            msg = "No."
+            raise HeinzelError(msg)
+        return False
+
+    monkeypatch.setattr(_command_ended, "led_from_outside", once)
+    with pip.user.local("daemon"):
+        for _ in range(2):
+            [tidy] = command_jobs(pip.kernel, pip.crud)
+            tidy.func()
+        assert command_jobs(pip.kernel, pip.crud) == []
+    assert sorted(about["mark"] for _, _, about in woken) == sorted(commands)
 
 
 def test_a_command_that_takes_longer_than_an_answer_waits_goes_on_by_itself(pip, monkeypatch, woken):
@@ -620,6 +673,21 @@ def test_without_the_flag_or_the_fence_there_is_no_such_tool(pip, monkeypatch):
     monkeypatch.setattr(_commands, "users_feature_enabled", lambda _name: False)
     pip.says("Hello")
     assert not {"run", "processes"} & pip.tools
+
+
+def test_a_message_from_another_computer_gets_no_commands(pip, monkeypatch):
+    accept = pip.crud.accept
+
+    def from_there(*about):
+        with elsewhere(pip.user):
+            return accept(*about)
+
+    with monkeypatch.context() as there:
+        there.setattr(pip.crud, "accept", from_there)
+        pip.says("List my files")
+        assert not {"run", "processes"} & pip.tools
+    pip.says("List my files")
+    assert {"run", "processes"} <= pip.tools
 
 
 def test_no_command_starts_when_the_fence_does_not_hold(pip, monkeypatch):

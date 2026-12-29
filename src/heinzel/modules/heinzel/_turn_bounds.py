@@ -17,6 +17,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._answer_limits",
     "heinzel.modules.heinzel._direct_tools",
+    "heinzel.modules.heinzel._instruction_turn",
 ]
 
 import asyncio
@@ -49,6 +50,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._answer_limits import counted
 from heinzel.modules.heinzel._direct_tools import REFUSED
 from heinzel.modules.heinzel._engine import TurnDeps, TurnLimits
+from heinzel.modules.heinzel._instruction_turn import stays_whole
 from heinzel.modules.heinzel._side_by_side import ALONE, Group, InOrder, in_the_record
 from heinzel.modules.heinzel._turn_pace import TALK_ANYWHERE, WORK_ANYWHERE
 from heinzel.spec._ai_model_types import TOO_LONG, TOO_LONG_STATUS
@@ -416,8 +418,10 @@ class TurnBounds(AbstractCapability[TurnDeps]):
                     kept += size
                     continue
                 kept = keep  # everything older goes too: the whole part ahead of this one is one stable beginning
-                if size > beginning + SHORT or any(_pictures(other) for other in message.parts):
-                    line = _line(part, calls.get(part.tool_call_id), self.did, beginning)
+                # The instruction files of a folder count for the whole turn, so they stay as long as anything does.
+                stays = beginning and not part.tool_name.startswith(_OUTSIDE) and stays_whole(_content(part))
+                if size > beginning + stays + SHORT or any(_pictures(other) for other in message.parts):
+                    line = _line(part, calls.get(part.tool_call_id), self.did, beginning + stays)
                     if line is not None:
                         lines[part.tool_call_id] = line
                         freed += size - _sent(line)

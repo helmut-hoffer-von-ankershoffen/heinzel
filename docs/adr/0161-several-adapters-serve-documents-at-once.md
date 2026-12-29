@@ -5,6 +5,7 @@ implementation: built
 decision-makers: maintainer (need), builder (shape)
 amends: 0028
 amends-0028: a capability that allows it is served by several adapters at once, routed by item and fanned out for lists
+amended-by: 0200
 related: 0021, 0026, 0028, 0055, 0057, 0159, 0160
 ---
 

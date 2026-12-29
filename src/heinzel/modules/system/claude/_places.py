@@ -9,7 +9,9 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.claude._account_list",
     "heinzel.modules.system.claude._catalogue",
+    "heinzel.modules.system.claude._diary",
     "heinzel.modules.system.claude._launch",
     "heinzel.modules.system.claude._offers",
     "heinzel.modules.system.claude._own_list",
@@ -20,13 +22,17 @@ __lazy_modules__ = [
 
 import contextlib
 import re
+import subprocess
+import sys
 import threading
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from heinzel import HeinzelError
 from heinzel.kernel import FoundMcpServers, SignInLet
-from heinzel.modules.system.claude._catalogue import OFFERS, Offer, canonical, offer_at
+from heinzel.modules.system.claude._account_list import SAYS, Connector
+from heinzel.modules.system.claude._catalogue import CONNECT, OFFERS, Offer, canonical, closed, offer_at, offer_of
 from heinzel.modules.system.claude._connections import FoundConnections
+from heinzel.modules.system.claude._diary import NO_FILES, NO_MESSAGES
 from heinzel.modules.system.claude._launch import NOT_USABLE, NotUsableError
 from heinzel.modules.system.claude._models import FoundServer
 from heinzel.modules.system.claude._offers import marked_as_look
@@ -35,11 +41,25 @@ from heinzel.modules.system.claude._remote_sign_ins import RemoteSignIn
 from heinzel.modules.system.claude._sign_in_notes import Entry, place_of
 from heinzel.modules.system.claude._sources import Everything, spaces_of
 from heinzel.modules.system.claude._wake import wake
-from heinzel.services.session._tool_places import GONE, McpPlace, McpPlaces, Renewed, Source, State
+from heinzel.services.session._tool_places import (
+    GONE,
+    NO_PAGE,
+    AccountHere,
+    McpPlace,
+    McpPlaces,
+    Renewed,
+    Source,
+    State,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 FIRST_LOOK = 8.0
 """Seconds a new place gets to say what it needs, before the list is shown with it."""
-_ORDER: tuple[State, ...] = ("ready", "signed-in", "unknown", "expired", "sign-in", "off", "not-possible")
+_ORDER: tuple[State, ...] = ("ready", "signed-in", "unknown", "expired", "sign-in", "in-claude", "off", "not-possible")
+FILES_PAGE = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+"""Full Disk Access in System Settings."""
 _WORD = re.compile(r"[^\W_]+")
 
 
@@ -66,12 +86,15 @@ class PlacesHere(McpPlaces):
     def __init__(self, connections: FoundConnections) -> None:
         """Work with hz's own MCP client."""
         self._servers = connections
+        self.opener: Callable[[str], None] = _open
 
     # --- reading
 
     @override
     def places(self) -> list[McpPlace]:
         """Every place that is not hidden, the usable ones first, then by name."""
+        if self._servers.account is not None:
+            self._servers.look_at_account()
         self._servers.look_beside()
         found = self._servers.everything()
         spaces, refused = spaces_of([server for server in found.servers if server.enabled])
@@ -81,7 +104,9 @@ class PlacesHere(McpPlaces):
             if server.status == "found" and found.places[server.id] not in found.own.hidden
         ]
         there = {row.place for row in rows} | set(found.own.hidden)
-        rows += [self._offered(offer) for offer in OFFERS if _offer_place(offer) not in there]
+        by_claude = [_connector(found, server) for server in found.servers if server.source == "account"]
+        there |= {_offer_place(offer) for each in by_claude if each and (offer := offer_of(each.place, each.host))}
+        rows += [self._offered(found, offer) for offer in OFFERS if _offer_place(offer) not in there]
         return sorted(rows, key=lambda row: (_ORDER.index(row.state), row.name.lower()))
 
     @override
@@ -106,8 +131,10 @@ class PlacesHere(McpPlaces):
         return book.entry(address) if book is not None and address else Entry()
 
     def _row(self, found: Everything, server: FoundServer, space: str, refused: str | None) -> McpPlace:
-        address = self._at(found, server)
+        address, connector = self._at(found, server), _connector(found, server)
         offer, signed = offer_at(address) if address else None, self._signed(address)
+        if connector is not None:
+            offer = offer_of(connector.place, connector.host)
         known = self._servers.known(server, found.scanner.captured.get(server.id))
         state, why = self._state(found, server, offer, signed)
         if refused and state not in {"off", "not-possible"}:
@@ -115,8 +142,9 @@ class PlacesHere(McpPlaces):
         if state == "ready" and known is None:
             state = "unknown"
         note = self._servers.diary.of(place_of(server.id))
-        name = offer.name if offer is not None else server.name
-        source: Source = "codex" if server.source == "codex" else "added" if server.source == "hz" else "claude"
+        # What the person called it in Claude; two there may be of one maker, such as two accounts.
+        name = offer.name if offer is not None and connector is None else server.name
+        source = _SOURCES.get(server.source, "claude")
         return McpPlace(
             place=found.places[server.id],
             name=name,
@@ -130,41 +158,61 @@ class PlacesHere(McpPlaces):
             since=signed.since or None,
             namespace=space if state in {"ready", "signed-in", "unknown"} else "",
             last_used=note.used or None,
-            last_fault=(note.fault, note.at) if note.fault and state not in {"sign-in", "expired"} else None,
+            last_fault=(note.fault, note.at) if note.fault and state not in _SAYS_ITSELF else None,
+            # One that Claude could not reach is connected there already: there is nothing to do on its page.
+            link=CONNECT if state == "in-claude" and (connector is None or connector.state != "unreachable") else "",
+            needs_files=note.fault in {NO_FILES, NO_MESSAGES},
         )
 
     def _state(self, found: Everything, server: FoundServer, offer: Offer | None, signed: Entry) -> tuple[State, str]:
         """What a server that is set up needs, and why."""
+        connector = _connector(found, server)
+        if connector is not None:
+            return _in_account(connector, server)
         if not server.enabled:
             return "off", ""
-        captured = found.scanner.captured.get(server.id)
-        if captured is None:  # pragma: no cover - the scan captured every entry
-            return "not-possible", GONE
+        if (why := self._unusable(found, server)) is not None:
+            return "not-possible", why
+        if server.auth not in {"none", "none-or-oauth"}:  # its entry has what it needs
+            return "ready", ""
+        return self._signs_in(found, offer, signed)
+
+    def _unusable(self, found: Everything, server: FoundServer) -> str | None:
+        """Why hz can't start a server as its entry stands; None if it can."""
+        if server.id not in found.scanner.captured:  # pragma: no cover - the scan captured every entry
+            return GONE
         try:
             self._servers.launched(server, found.scanner)
         except NotUsableError as exc:
-            return "not-possible", _plain_reason(str(exc), server.name)
+            return _plain_reason(str(exc), server.name)
         except HeinzelError as exc:
-            return "not-possible", f"{exc}."
-        if server.auth not in {"none", "none-or-oauth"}:  # its entry has what it needs
-            return "ready", ""
-        return self._signs_in(offer, signed)
+            return f"{exc}."
+        return None
 
-    @staticmethod
-    def _signs_in(offer: Offer | None, signed: Entry) -> tuple[State, str]:
+    def _signs_in(self, found: Everything, offer: Offer | None, signed: Entry) -> tuple[State, str]:
         if signed.over:
             return "expired", "The sign-in there has ended."
         if signed.since:
             return "signed-in", ""
         if signed.closed:
             return "not-possible", f"{signed.closed.rstrip('.')}."
-        if offer is not None and offer.why:
-            return "not-possible", offer.why
+        if offer is not None and offer.claude:
+            return self._through_claude(found, offer)
         return ("sign-in", "") if signed.wants or (offer is not None and offer.signs_in) else ("ready", "")
 
-    def _offered(self, offer: Offer) -> McpPlace:
+    def _through_claude(self, found: Everything, offer: Offer) -> tuple[State, str]:
+        """What a place needs that lets in Claude and not hz, while the account has no connector for it."""
+        why = closed(offer, account=self._servers.account is not None)
+        if self._servers.account is None:
+            return "not-possible", why
+        if found.account.standing in {"ok", "never"}:
+            return "in-claude", why
+        head, _, rest = why.partition(". ")
+        return "not-possible", " ".join(filter(None, [f"{head.rstrip('.')}.", SAYS[found.account.standing], rest]))
+
+    def _offered(self, found: Everything, offer: Offer) -> McpPlace:
         """A place hz knows and the person has not chosen yet."""
-        state, why = self._signs_in(offer, self._signed(offer.address))
+        state, why = self._signs_in(found, offer, self._signed(offer.address))
         return McpPlace(
             place=_offer_place(offer),
             name=offer.name,
@@ -173,7 +221,35 @@ class PlacesHere(McpPlaces):
             about=offer.about,
             letter=offer.letter or _letter(offer.name),
             why=why,
+            link=CONNECT if state == "in-claude" else "",
         )
+
+    @override
+    def account(self) -> AccountHere | None:
+        """How the person's Claude account stands, and how many of its places are off here."""
+        account = self._servers.account
+        if account is None:
+            return None
+        return AccountHere(
+            asking=account.house.reads(),
+            could=sum(map(len, self._could(self._servers.everything()))),
+            says=SAYS[account.account().standing],
+        )
+
+    @staticmethod
+    def _could(found: Everything) -> tuple[list[str], list[str]]:
+        """What works in the account and is off here: through Claude, and those open to all, which hz asks itself.
+
+        One the person removed is not among them.
+        """
+        rows = [(server, _connector(found, server)) for server in found.servers if not server.enabled]
+        off = [found.places[server.id] for server, each in rows if each is not None and each.state == "connected"]
+        works = [each for each in found.account.connectors if each.state == "connected"]
+        offers = [(each.place, offer_of(each.place, each.host)) for each in works]
+        itself = [place for place, offer in offers if offer is not None and not offer.claude and not offer.signs_in]
+        there = {place: server.enabled for server in found.servers if (place := found.places[server.id])}
+        off = [place for place in off if place not in found.own.hidden]
+        return off, [place for place in itself if place not in found.own.hidden and not there.get(place, False)]
 
     # --- presses
 
@@ -190,10 +266,23 @@ class PlacesHere(McpPlaces):
         """
         found = self._servers.everything()
         server = found.at(place)
-        if server is None or not server.enabled:
+        offer = self._offer(place)
+        account = self._servers.account
+        in_claude = (server is not None and server.source == "account") or (offer is not None and offer.claude)
+        if account is not None and in_claude:
+            before = self._servers.known(server, found.scanner.captured.get(server.id)) if server else None
+            standing = account.house.read_now().standing
+            if standing != "ok":
+                raise HeinzelError(SAYS[standing].rstrip("."))
+            found = self._servers.everything()
+            server = found.at(place)
+            if server is None or not server.enabled:
+                return Renewed(came=[], went=[], changing=[])
+        elif server is None or not server.enabled:
             msg = "That place is off. Switch it on or connect it first"
             raise HeinzelError(msg)
-        before = self._servers.known(server, found.scanner.captured.get(server.id))
+        else:
+            before = self._servers.known(server, found.scanner.captured.get(server.id))
         now = self._servers.asked_anew(server.id)
         old = {str(row["name"]) for row in before.listing} if before is not None else set[str]()
         new = {str(row["name"]): marked_as_look(row) for row in now.listing}
@@ -213,8 +302,9 @@ class PlacesHere(McpPlaces):
             self._switched(found, server, on=on)
             return
         offer = self._offer(place)
-        if offer is None or not offer.address or (on and offer.why):
-            raise HeinzelError(offer.why.rstrip(".") if offer is not None and offer.why else GONE)
+        if offer is None or (on and offer.claude):
+            why = self._through_claude(found, offer)[1] if offer is not None else GONE
+            raise HeinzelError(why.rstrip("."))
         if on:
             self._keep(found, offer.address, offer.name)
 
@@ -224,7 +314,7 @@ class PlacesHere(McpPlaces):
         Raises:
             HeinzelError: If it can't be kept.
         """
-        if server.source == "codex":
+        if server.source in {"codex", "account"}:
             place = found.places[server.id]
             with self._servers.own.change() as mine:
                 mine.switched_on = [each for each in mine.switched_on if each != place] + ([place] if on else [])
@@ -237,6 +327,33 @@ class PlacesHere(McpPlaces):
                 state.switch(server.id, server, others, on=on)
         if not on:
             self._servers.stop(server.id)
+            connector = _connector(found, server)
+            if connector is not None and self._servers.account is not None:
+                self._servers.account.house.leave(connector.server)  # also where another one keeps Claude Code running
+
+    @override
+    def use_account(self) -> None:
+        """Switch on every place that works in the person's Claude account.
+
+        Raises:
+            HeinzelError: If they can't be kept.
+        """
+        could, itself = self._could(self._servers.everything())
+        with self._servers.own.change() as mine:
+            mine.switched_on = [*(each for each in mine.switched_on if each not in could), *could]
+        for place in itself:
+            self.switch(place, on=True)
+
+    @override
+    def open_files(self) -> None:
+        """Open the page of System Settings where the person allows Full Disk Access.
+
+        Raises:
+            HeinzelError: If this computer has none.
+        """
+        if str(sys.platform) != "darwin":
+            raise HeinzelError(NO_PAGE)
+        self.opener(FILES_PAGE)
 
     def _keep(self, found: Everything, address: str, name: str | None) -> None:
         """Put a remote place on the person's list.
@@ -263,10 +380,10 @@ class PlacesHere(McpPlaces):
         """
         address = usable_address(address)
         offer = offer_at(address)
-        if offer is not None and offer.why:
-            raise HeinzelError(offer.why.rstrip("."))
         found = self._servers.everything()
         there = found.at(place_of(address))
+        if offer is not None and offer.claude and there is None:
+            raise HeinzelError(self._through_claude(found, offer)[1].rstrip("."))
         if there is not None and there.status == "found":
             self.show(place_of(address))
             if not there.enabled:
@@ -329,7 +446,7 @@ class PlacesHere(McpPlaces):
         found = self._servers.everything()
         server, offer = found.at(place), self._offer(place)
         address = self._reached_at(found, server) if server is not None else offer.address if offer is not None else ""
-        if not address or (offer is not None and offer.why):
+        if not address or (offer is not None and offer.claude):
             return None
         name = offer.name if offer is not None else server.name if server is not None else ""
 
@@ -361,6 +478,33 @@ class PlacesHere(McpPlaces):
             return self._servers.launched(server, found.scanner).url
         except HeinzelError:
             return ""
+
+
+_SOURCES: dict[str, Source] = {"codex": "codex", "hz": "added", "account": "account"}
+_SAYS_ITSELF: frozenset[State] = frozenset({"sign-in", "expired", "in-claude"})
+"""The states that say what is wrong, so that what went wrong before needs no second line."""
+
+
+def _connector(found: Everything, server: FoundServer) -> Connector | None:
+    """What the Claude account has behind a server; None for one of any other source."""
+    captured = found.scanner.captured.get(server.id) if server.source == "account" else None
+    return found.account.of(str(captured.entry.get("connector"))) if captured is not None else None
+
+
+def _in_account(connector: Connector, server: FoundServer) -> tuple[State, str]:
+    """What a connector of the Claude account needs, and why."""
+    if connector.state == "needs-sign-in":
+        return "in-claude", f"{server.name} needs a new sign-in in Claude."
+    if not server.enabled:
+        return "off", ""
+    if connector.state == "unreachable":
+        return "in-claude", f"Claude could not reach {server.name}. Try again."
+    return "signed-in", ""
+
+
+def _open(page: str) -> None:
+    """Open a page of System Settings on this Mac."""
+    subprocess.run(["/usr/bin/open", page], check=False, timeout=10)  # noqa: S603 - a fixed address of this module
 
 
 def _plain_reason(problem: str, name: str) -> str:

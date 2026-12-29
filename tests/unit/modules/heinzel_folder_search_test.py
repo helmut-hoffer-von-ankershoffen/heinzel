@@ -207,6 +207,6 @@ def test_when_ripgrep_fails_hz_looks_itself(files, monkeypatch, tmp_path):
 @pytest.mark.usefixtures("engine")
 def test_when_nothing_has_the_words_it_says_to_try_the_other_language(files):
     (files / "quinces.txt").write_text("Quinces keep until March.")
-    assert "another language" in find(files, "Quitten")
-    assert "another language" not in find(files, "March")
-    assert "another language" not in find(files, "quinces.txt")
+    assert "look again now with the same words in English" in find(files, "Quitten")
+    assert "look again now with the same words in English" not in find(files, "March")
+    assert "look again now with the same words in English" not in find(files, "quinces.txt")

@@ -1,9 +1,11 @@
 // A Heinzel that lives in another workspace of yours, in the list with your own ones. A press opens its chat where it
-// lives: the app goes to that workspace in the same window, and a browser follows the link.
+// lives: the app goes to that workspace in the same window, and a browser follows the link. Once its person has let that
+// workspace's chats open here, the chat opens here instead (ADR 0243).
 import { ChevronRight } from "lucide-react";
 import type { MouseEvent } from "react";
 import { format, t } from "@/i18n";
 import { nativeWorkspaces } from "@/layout/titlebar";
+import { useOpenChat } from "@/lib/chatIntent";
 import { cn } from "@/lib/utils";
 import { type Neighbour, useNeighbours } from "@/workspaces/workspaces";
 import { ActivityFace } from "./ActivityFace";
@@ -35,7 +37,14 @@ export function NeighbourRow({
   says,
   small,
 }: Readonly<{ one: Neighbour; face: string; says?: string; small?: boolean }>) {
+  const openChat = useOpenChat();
   const go = (event: MouseEvent) => {
+    if (one.chats) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return; // a window of its own, which the browser opens
+      event.preventDefault();
+      openChat(one.id);
+      return;
+    }
     const app = nativeWorkspaces();
     if (!app) return;
     event.preventDefault();
@@ -44,7 +53,7 @@ export function NeighbourRow({
   return (
     <li>
       <a
-        href={`${one.home}${one.path}`}
+        href={one.chats ? `?chat=${one.id}` : `${one.home}${one.path}`}
         data-nav-row
         onClick={go}
         className={cn(

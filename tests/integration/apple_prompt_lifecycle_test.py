@@ -61,3 +61,4 @@ def test_prompt_sheet_and_suspended_send_lifecycle(tmp_path):
         timeout=process_hang(),
     )
     assert "PASS: a widget chat link waits for its workspace page and opens once" in result.stdout
+    assert "PASS: a widget's message has its Heinzel, waits for the page and makes room for the next" in result.stdout

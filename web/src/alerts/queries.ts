@@ -4,7 +4,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { takeIn } from "@/api/overlay";
 import type { components } from "@/api/schema";
+import { tellOtherWindows } from "@/heinzel/changed";
 import type { Full } from "@/heinzel/jobs/types";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
 
@@ -63,6 +65,19 @@ export const useAlertRights = (sessionId: string) =>
     retry: false,
   });
 
+/** Whether what comes up for one right makes a sound. */
+export function useAlertSound(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ right_id, on }: { right_id: string; on: boolean }) =>
+      (await unwrap(
+        api.POST("/heinzel/sound-alert-right", { body: { session_id: sessionId, right_id, on } }),
+      )) as AlertRights,
+    onSuccess: (now) => client.setQueryData(keys.heinzel.alertRights(sessionId), now),
+    onError: () => client.invalidateQueries({ queryKey: keys.heinzel.alertRights(sessionId) }),
+  });
+}
+
 export function useEndAlertRight(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
@@ -70,8 +85,9 @@ export function useEndAlertRight(sessionId: string) {
       (await unwrap(
         api.POST("/heinzel/end-alert-right", { body: { session_id: sessionId, right_id } }),
       )) as AlertRights,
-    onSuccess: (now) => {
-      client.setQueryData(keys.heinzel.alertRights(sessionId), now);
+    onSuccess: async (now) => {
+      await takeIn(client, keys.heinzel.alertRights(sessionId), now);
+      tellOtherWindows([sessionId]);
       void client.invalidateQueries({ queryKey: keys.heinzel.alerts });
     },
     onError: () => client.invalidateQueries({ queryKey: keys.heinzel.alertRights(sessionId) }),

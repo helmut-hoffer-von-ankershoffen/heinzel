@@ -9,18 +9,22 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel",
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._command_kept",
     "heinzel.modules.heinzel._command_others",
     "heinzel.modules.heinzel._command_start",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._connected_heard",
     "heinzel.modules.heinzel._data_journal",
+    "heinzel.modules.heinzel._done_work",
+    "heinzel.modules.heinzel._instruction_place",
     "heinzel.modules.heinzel._space_record",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, override
 
@@ -29,6 +33,7 @@ from pydantic import Field, JsonValue
 from heinzel import HeinzelError
 from heinzel.modules.heinzel import _command_card as card
 from heinzel.modules.heinzel import _command_words as words
+from heinzel.modules.heinzel._came_through import is_from_elsewhere
 from heinzel.modules.heinzel._command_kept import is_packed
 from heinzel.modules.heinzel._command_models import (
     AT_ONCE,
@@ -46,13 +51,18 @@ from heinzel.modules.heinzel._commands import Commands, Known, Running, Turn
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
 from heinzel.modules.heinzel._data_journal import READ, note_read, note_stranger
 from heinzel.modules.heinzel._data_journal import STRANGER as OUTSIDE
+from heinzel.modules.heinzel._done_work import state_of
+from heinzel.modules.heinzel._instruction_place import Place
 from heinzel.modules.heinzel._message_tools import TalkTools
 from heinzel.modules.heinzel._space_record import GIVEN, STRANGER
 from heinzel.modules.heinzel._turn_stop import StopWatch
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._model import BaseModel
 from heinzel.spec._untrusted import framed
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from heinzel import Kernel
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
@@ -91,6 +101,8 @@ class HandTools(TalkTools):
         self._hands: Commands | None = None
         self.changed: list[str] = []
         """The files that are different since the last call of `run`, for the record of the turn."""
+        self.went: dict[str, JsonValue] = {}
+        """How that call went, for the same record: how many failed, never began or were stopped, and what waits."""
         self.says = ""
         """What the turn is told about commands beside its tools: only where the person could switch them on."""
         self._mac = kernel
@@ -99,6 +111,20 @@ class HandTools(TalkTools):
             self._hands = Commands(kernel, crud, session)
         elif kernel is not None and Commands.possible(kernel, crud):
             self.says = _OFF
+
+    def written_elsewhere(self) -> None:
+        """The message of this turn was written at another computer (ADR 0243): it has no commands."""
+        self._hands = None
+
+    @property
+    def hands(self) -> Commands | None:
+        """The commands of this turn, with what `sets` gave them; None where it runs none."""
+        return self._hands
+
+    def sets(self, words: "Mapping[str, str]") -> None:
+        """Give every command of this turn these words of the environment: those of a job, in its runs."""
+        if self._hands is not None and self._mac is not None:
+            self._hands = Commands(self._mac, self._journal.crud, self._session, words)
 
     @property
     @override
@@ -123,14 +149,36 @@ class HandTools(TalkTools):
 
     # run --------------------------------------------------------------------------------------------------------------
 
+    def _begins_in(self, arguments: "dict[str, JsonValue]") -> Iterator[Place]:
+        """Where in folders of its person the commands of this call begin.
+
+        Yields:
+            Each such place; one where a command may not begin the call itself refuses.
+        """
+        if self._hands is None or self._as_it_stands().watched is not True:
+            return  # a folder of the person's is closed to it
+        for each in _Run.model_validate(arguments).commands:
+            with contextlib.suppress(HeinzelError):
+                if (place := self._hands.places.begins_at(each.folder)) is not None:
+                    yield place
+
     def _start(self, hands: Commands, asked: list[Asked]) -> str:
-        self.changed = []
-        started = hands.start(asked, self._as_it_stands())
+        self.changed, self.went = [], {}
+        started, cards = hands.start(asked, self._as_it_stands()), 0
         for each in started:
             if each.asks and not self._run and self._mac is not None:
                 with contextlib.suppress(HeinzelError):  # without a card it hears why it may not
                     each.problem = card.leave(self._mac, self._session, each.asked)
+                    cards += 1
         stopped = hands.wait(started, self._stops())
+        if wrong := sum(_went_wrong(each) for each in started) - cards:
+            self.went["wrong"] = wrong
+        if missing := sum(each.about is None for each in started) - cards:
+            self.went["not_begun"] = missing
+        if halted := sum(each.ended is not None and state_of(each.ended) == "stopped" for each in started):
+            self.went["stopped"] = halted
+        if cards == len(started):
+            self.went["proposed"] = True
         self.changed = list(dict.fromkeys(change.path for each in started for change in each.changes))
         self._mark([each for each in started if each.about is not None and each.ended is not None])
         room = words.HEARD // max(1, len(started))
@@ -171,8 +219,8 @@ class HandTools(TalkTools):
 
     def _as_it_stands(self) -> Turn:
         watched = not self._run and self._rights is not None and self._rights.attended
-        heard = 0 if not self._heard_a_stranger() else GIVEN if self._only_what_was_given() else STRANGER
-        return Turn(self._turn or "", watched=watched, heard=heard, read=self._read_data())
+        heard = 0 if not self._heard_others() else GIVEN if self._only_what_was_given() else STRANGER
+        return Turn(self._turn or "", watched=watched, heard=heard, read=self._read_data(), waits=self.from_elsewhere)
 
     def _only_what_was_given(self) -> bool:
         """Whether every foreign word of this chat came in a file or folder its person gave it."""
@@ -181,7 +229,9 @@ class HandTools(TalkTools):
         except (HeinzelError, OSError):
             return False
         read = {str(event.data.get("kind")) for event in events if event.kind == READ}
-        heard = {str(event.data.get("where")) for event in events if event.kind == OUTSIDE}
+        heard = {
+            str(event.data.get("where")) for event in events if event.kind == OUTSIDE and not is_from_elsewhere(event)
+        }
         return bool(read | heard) and read <= {"documents", "heard"} and heard <= {FROM_FILES, "heard"}
 
     def _mark(self, ended: "list[Running] | list[Known]") -> None:
@@ -225,7 +275,7 @@ class HandTools(TalkTools):
         going = sum(runs for _, runs, *_ in rows)
         said = [f"{going} of yours run now." if going else "None of yours runs now."]
         said += [
-            f"- “{name}” ({which}), begun {began.astimezone():%d %b %H:%M}: {'runs' if runs else ended}"
+            f"- “{name}” ({which}), begun {theirs(began):%d %b %H:%M}: {'runs' if runs else ended}"
             for began, runs, name, which, ended in rows[:20]
         ]
         return "\n".join(said)
@@ -278,6 +328,11 @@ class HandTools(TalkTools):
             said.append(f"“{each.about.name}” ({each.about.id}): {hands.stop(each.about.id).words()}.")
         said.append(words.changed([change for each in going for change in hands.note(each.about)]))
         return "\n".join(filter(None, said))
+
+
+def _went_wrong(one: Running) -> bool:
+    """Whether it did not start, or ended badly; one its person stopped did not."""
+    return one.about is None or (one.ended is not None and state_of(one.ended) not in {"done", "stopped"})
 
 
 def _schemas(programs: list[str], *, online: bool) -> "list[dict[str, JsonValue]]":

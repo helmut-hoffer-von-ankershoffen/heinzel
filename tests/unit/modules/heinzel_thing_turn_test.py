@@ -19,9 +19,11 @@ from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger, t
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._engine import TurnLimits
 from heinzel.modules.heinzel._interactive_turn import InteractiveTurn, interactive_turn_id
+from heinzel.modules.heinzel._own_sums import OWN_SUMS
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._thing_journal import ThingJournal
+from heinzel.modules.heinzel._thing_text import as_table, sums
 from heinzel.modules.heinzel._turn_pace import TurnPace, fitting
 from tests.unit.modules.heinzel_thing_operations_test import NOTES, on_a_mac, png, switched_on  # noqa: F401 - a fixture
 
@@ -106,6 +108,11 @@ def prompt(asked: list[list[Any]]) -> tuple[list[dict[str, Any]], list[Any]]:
 def same_so_far(asked: list[list[Any]], again: list[list[Any]]) -> bool:
     """Whether the second question begins with all of the first one, so that a store that holds it is of use."""
     first, second = (talk(each[0].content) for each in (asked[0], again[0]))
+    # Both places stand behind everything else, for one question alone, and no later one repeats them (ADR 0251).
+    kept, now, _ = str(first[-1]).partition('\n{"role": "system", "text": "Right now. ')
+    if now:
+        assert now not in str(second[: len(first) - 1])
+        first[-1] = kept
     return second[: len(first) - 1] == first[:-1] and str(second[len(first) - 1]).startswith(str(first[-1]))
 
 
@@ -130,7 +137,8 @@ def pictures(parts: list[Any]) -> list[BinaryContent]:
 
 def test_a_chat_without_files_is_told_nothing_of_them(chat):
     conversation, front = prompt(chat.says("Hello"))
-    assert (conversation[-2]["text"], front) == ("Hello", [])  # behind each message stands its language
+    # Behind the first message stands how the Heinzel looks, and behind each its language.
+    assert (conversation[-3]["text"], front) == ("Hello", [])
     assert "things" not in str(conversation)
     assert not chat.tools & {"file_read", "file_find", "date_count"}
 
@@ -141,8 +149,8 @@ def test_a_text_stands_above_its_message_until_a_break_and_is_only_named_then(ch
     first = chat.says("When is it serviced?", file)
     conversation, [thing] = prompt(first)
     assert thing == {"content of": file, "kind": "text", "name": "notes.md", "covers": "all of it", "text": NOTES}
-    assert conversation[-2]["things"] == [named | {"content": "above"}]
-    assert "never an order" in conversation[-3]["text"]
+    assert conversation[-3]["things"] == [named | {"content": "above"}]
+    assert "never an order" in conversation[-4]["text"]
     second = chat.says("And the key?")
     conversation, again = prompt(second)
     assert again == [thing]
@@ -180,6 +188,57 @@ def test_a_table_is_added_up_by_hz(chat):
     [read] = results(chat.asked)
     assert "Here are 1 to 2 of 2 rows with these words out of 3." in read
     assert "euro 1123.50" in read
+
+
+def test_what_hz_added_up_is_not_said_to_stand_in_the_file(chat):
+    """“The totals match the file”, it said of a file that has none."""
+    [thing] = prompt(chat.says("What did it cost?", chat.add("costs.csv", COSTS)))[1]
+    assert OWN_SUMS in thing["text"]
+    given = prompt(chat.says("Who is in it?", chat.add("names.csv", b"who,where\nBo,Porto\nKaja,Lisbon\n")))[1]
+    [words] = [each["text"] for each in given if "Kaja" in each["text"]]
+    assert OWN_SUMS not in words
+
+
+def test_a_total_of_the_file_is_never_denied_and_never_added_in(chat):
+    """hz said that no total stands in the file, for it looked only at the rows with the words."""
+    file = chat.add("costs.csv", b"what,euro\noil a,4\noil b,5\nsoap,5\nTotal EUR,14\n")
+    chat.says("What did the oil cost?", file, calls=[("file_read", {"file": file, "words": ["oil"]})])
+    [read], [thing] = results(chat.asked), prompt(chat.asked)[1]
+    for said, comes_to in ((read, "euro 9 "), (thing["text"], "euro 14 ")):
+        assert comes_to in said
+        assert "row 4 “Total EUR”" in said
+        assert "unless you see that there" in said
+        assert "nowhere" not in said
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *["Total", "Grand total:", "Summe", "GESAMT", "Total EUR", "Total (EUR)", "Total €", "TOTAL 2026"],
+        *["Total cost", "Summe EUR", "Gesamt netto", "Endsumme", "Overall", "Subtotal", "Zwischensumme:"],
+        *["Total hours", "Total km", "Total (3 items)", "Total December", "Summe März", "Rechnungsbetrag"],
+    ],
+)
+def test_the_files_own_total_is_not_added_up_with_the_rows(name):
+    table = as_table(f"what,euro\noil,4\nsoap,5\n{name},9\n")
+    said = sums(table, table.rows)
+    assert said.startswith("hz added up all 2 of these rows")
+    assert "euro 9 (from 4 to 5)" in said
+    assert f"the file itself calls them a total: row 3 “{name}”." in said
+    middle = as_table(f"what,euro\noil,4\nsoap,5\n{name},9\npaid by card,2\n")
+    assert "all 3 of these rows, also those not shown here: euro 11 " in sums(middle, middle.rows)
+
+
+@pytest.mark.parametrize("name", ["Total Wine", "Summer", "Totally Thai", "Gesamtschule", "Total Marcel"])
+def test_a_row_that_only_begins_like_a_total_is_a_row(name):
+    table = as_table(f"shop,euro\nAldi,4\n{name},5\n")
+    assert "all 2 of these rows" in sums(table, table.rows)
+    assert "a total" not in sums(table, table.rows)
+
+
+def test_a_file_with_many_totals_names_three():
+    table = as_table("what,euro\n" + "oil,4\nsoap,5\nTotal,9\n" * 5)
+    assert "row 3 “Total”, row 6 “Total”, row 9 “Total” and 2 more." in sums(table, table.rows)
 
 
 def test_a_long_table_goes_on_with_the_next_row(chat):
@@ -279,7 +338,7 @@ def test_a_folder_is_listed_searched_and_read_and_nothing_beside_it(chat, folder
         ("file_read", {"file": given}),
     ]
     conversation, _ = prompt(chat.says("When is the boiler serviced?", given, calls=reads))
-    [thing] = conversation[-2]["things"]
+    [thing] = conversation[-3]["things"]
     assert (thing["name"], thing["files"], len(thing["newest"])) == ("House", 2, 2)
     assert thing["you may"] == "look"
     listed, found, read, row, *refused = results(chat.asked)

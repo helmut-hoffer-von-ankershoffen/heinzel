@@ -7,8 +7,12 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._not_done",
+    "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._session_protocol",
+    "heinzel.modules.heinzel._step_kinds",
     "heinzel.modules.heinzel._turn_at_rest",
+    "heinzel.modules.heinzel._turn_doing",
     "heinzel.modules.heinzel._turn_done",
     "heinzel.modules.heinzel._turn_now",
     "heinzel.modules.heinzel._turn_stop",
@@ -24,9 +28,13 @@ from pydantic import Field
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.kernel import Emit, Kernel, exposed
+from heinzel.modules.heinzel._not_done import ending
+from heinzel.modules.heinzel._said_language import step_title
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._session_protocol import SessionRepository
+from heinzel.modules.heinzel._step_kinds import HELPERS_WEB
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
+from heinzel.modules.heinzel._turn_doing import Doing, doing_of
 from heinzel.modules.heinzel._turn_done import UNNAMED
 from heinzel.modules.heinzel._turn_now import SAY
 from heinzel.modules.heinzel._turn_stop import stop_wanted
@@ -41,6 +49,17 @@ _WORDS: Mapping[str, str] = {
     "agent:current": "Read what this Heinzel does",
     "agent:propose": "Suggest what this Heinzel does",
     "artifact:associate": "Link a document",
+    "bundle:look": "Look through a folder of notes",
+    "bundle:write": "Write into a folder of notes",
+    "calendar:cancel": "See to taking something out of your calendar",
+    "calendar:change": "See to a change in your calendar",
+    "calendar:free": "Look when you are free",
+    "calendar:put": "See to something for your calendar",
+    "drive:change": "See to a change in one of your files",
+    "drive:find": "Look for one of your files",
+    "drive:make": "See to a new file for you",
+    "drive:read": "Read one of your files",
+    "take:back": "See to taking something back",
     "conversation:summary": "Sum up the older conversation",
     "connected_read": "Read an approved source",
     "connected_read_set": "Read the approved sources",
@@ -57,6 +76,7 @@ _WORDS: Mapping[str, str] = {
     "heinzel:change": "Change a Heinzel",
     "heinzel:list": "Look who is there",
     "heinzel:make": "Make new Heinzels",
+    "heinzel:move": "Move a Heinzel to another workspace",
     "heinzel:propose": "Suggest a new Heinzel",
     "heinzel:read": "Look at one Heinzel",
     "hz:helper": "Ask a sub-Heinzel",
@@ -73,7 +93,9 @@ _WORDS: Mapping[str, str] = {
     "hz:tool-search": "Look for a tool",
     "job:change": "Change one of its jobs",
     "job:list": "Look at its jobs",
+    "job:model": "Choose the AI of one of its jobs",
     "job:tell": "Send you a notice",
+    "known:about_person": "Look up what is known about you",
     "message:list": "Read what the Heinzels wrote to each other",
     "message:send": "Write to another Heinzel",
     "mcp:external-call": "Use a tool of an MCP server",
@@ -86,8 +108,10 @@ _WORDS: Mapping[str, str] = {
     "note:search": "Look through the notes",
     "note:write": "Write a note",
     "mood:set": "Say how it is",
+    "named:place": "Keep a place you named",
     "notification:propose": "Suggest a notice",
     "notification:send": "Send a notice",
+    "own:file": "Write in its text file",
     "picture:change": "Work on a picture",
     "playbook:list": "Look through the playbooks",
     "playbook:preview": "Read a playbook",
@@ -100,6 +124,7 @@ _WORDS: Mapping[str, str] = {
     "processes": "Look at its commands",
     "role:change": "Change what it is there for",
     "run": "Run commands on this Mac",
+    "shared:notes": "Look through the shared notes",
     "skill:open": "Open a skill",
     "skill:propose-draft": "Suggest a skill",
     "skill:retire": "Put a skill away",
@@ -113,12 +138,16 @@ _WORDS: Mapping[str, str] = {
     "tag:list": "Look at the tags",
     "text.word_count": "Count the words",
     "todo": "See to its checklist",
+    "workspace:list": "Look how your workspaces are",
     "wake:me": "See to its own schedule",
+    "deeds:list": "Look up what it did",
     "transcript:read": "Read what was said there",
     "transcript:search": "Look up what was said",
     "transcript:timeline": "Look back on its life",
+    "turns:compare": "Look how its answers went",
     "web:fetch": "Read a page in the web",
     "widget": "Make or change a widget",
+    "web:pictures": "Get pictures from the web",
     "web:read": "Open a page it found",
     "web:search": "Search the web",
     "unavailable": "Ask for a tool that is not there",
@@ -148,8 +177,11 @@ class TurnStep(BaseModel):
 
     step: int = Field(ge=1, description="Its number in the turn.")
     title: str = Field(description="What it does, from the operation's own title.")
-    status: Literal["running", "completed", "proposed", "failed", "denied", "dropped"] = Field(
-        description="How it ended; proposed waits for approval, dropped was begun when the turn ended."
+    status: Literal["running", "completed", "proposed", "failed", "denied", "unchanged", "impossible", "dropped"] = (
+        Field(
+            description="How it ended; proposed waits for approval, unchanged was so already, impossible is nothing "
+            "it can do, dropped was begun when the turn ended."
+        )
     )
     at: datetime = Field(description="When it began, in UTC.")
     seconds: float | None = Field(default=None, ge=0, description="How long it took; absent while it has no end.")
@@ -170,12 +202,20 @@ class Titles:
         """Without a kernel only the turn's own tools have words."""
         self._kernel = kernel
         self._operations: dict[str, str] | None = None
+        self._reads: frozenset[str] = frozenset()
 
-    def __call__(self, name: str) -> str:
+    def picture(self, name: str) -> Doing:
+        """Which picture stands for the activity name `name`."""
+        self._summaries()
+        return doing_of(name, only_reads=name in self._reads)
+
+    def __call__(self, name: str, language: str = "") -> str:
         """The words for the activity name `name`: hz's own or an operation's title, never the name itself."""
+        name = f"web:{name.removeprefix(HELPERS_WEB)}" if name.startswith(HELPERS_WEB) else name
         words = name.removeprefix(SAY) if name.startswith(SAY) else _WORDS.get(name) or self._summaries().get(name)
         if words is None:
             words = _WORDS["mcp:external-call"] if name.startswith("mcp:") else _UNKNOWN
+        words = step_title(language, words)
         return words if len(words) <= _LONGEST else words[: _LONGEST - 1].rstrip() + "…"
 
     def _summaries(self) -> dict[str, str]:
@@ -183,11 +223,13 @@ class Titles:
             self._operations = {}
             if self._kernel is not None:
                 with contextlib.suppress(HeinzelError):  # words are never worth a failed turn
-                    self._operations = {
-                        activity_name(f"mcp__hz__{item.name}"): item.operation.summary.rstrip(". ")
+                    offered = {
+                        activity_name(f"mcp__hz__{item.name}"): item.operation
                         for head in ("mcp-stdio", "mcp", OWN_TURN)  # a turn's toolbox takes from the last two
                         for item in exposed(self._kernel, head)
                     }
+                    self._operations = {name: each.summary.rstrip(". ") for name, each in offered.items()}
+                    self._reads = frozenset(name for name, each in offered.items() if each.read_only)
         return self._operations
 
 
@@ -203,6 +245,7 @@ def step_teller(emit: Emit | None, titles: Titles, turn: str) -> Callable[[int, 
 
     def tell(step: int, name: str, writes: bool) -> None:
         with contextlib.suppress(Exception):  # nobody looks any more: the turn goes on
+            emit("doing", {"turn": turn, "kind": titles.picture(name) if name else "think"})
             emit("step", {"turn": turn, "step": step, "title": titles(name) if name else "", "writes": writes})
 
     return tell
@@ -223,10 +266,10 @@ def turn_steps(
             begun = TurnStep(
                 step=len(found) + 1, title=titles(name), status="running" if running else "dropped", at=event.ts
             )
-        if status in {"completed", "failed", "denied"}:
+        if (ended := ending(event.data)) is not None:
             begun = begun.model_copy(
                 update={
-                    "status": "proposed" if event.data.get("proposed") is True else status,
+                    "status": "proposed" if event.data.get("proposed") is True else ended,
                     "seconds": max(0.0, (event.ts - begun.at).total_seconds()),
                 }
             )
@@ -247,6 +290,21 @@ def seconds_since(events: Iterable[SessionEvent], turn: str, now: datetime | Non
     return max(0, int(((now or datetime.now(UTC)) - began).total_seconds())) if began is not None else None
 
 
+def _picture_now(events: Iterable[SessionEvent], turn: str, titles: Titles) -> Doing:
+    """The picture of the newest call that has no end yet; none runs while the model thinks."""
+    runs: dict[str, str] = {}
+    for event in events:
+        name = event.data.get("tool")
+        if event.kind != "interactive.tool" or event.turn != turn or event.key is None or not isinstance(name, str):
+            continue
+        call = event.key.rsplit("-", 1)[0]
+        if event.data.get("status") in {"completed", "failed", "denied"}:
+            runs.pop(call, None)
+        else:
+            runs[call] = name
+    return titles.picture(list(runs.values())[-1]) if runs else "think"
+
+
 def where_it_stands(events: list[SessionEvent], turn: str, titles: Titles) -> dict[str, Any]:
     """What a running turn's state says beside its status: how long, which step, and whether it is being stopped."""
     steps = turn_steps(events, turn, titles, running=True)
@@ -255,6 +313,7 @@ def where_it_stands(events: list[SessionEvent], turn: str, titles: Titles) -> di
         "seconds": seconds_since(events, turn),
         "step": len(steps),
         "doing": steps[-1].title if steps else "",
+        "doing_kind": _picture_now(events, turn, titles),
         "stopping": stop_wanted(events, turn) is True,
     }
 

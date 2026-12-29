@@ -1,6 +1,7 @@
 // A job's times in words. Clock times are the workspace's own, so nothing here converts them; only the next run is a
 // moment, said in the workspace's zone too, so that "Every day at 00:25" and "today at 00:25" are the same time.
-import { t } from "@/i18n";
+import { ruleWords } from "@/heinzel/rule/words";
+import { ordinal, t } from "@/i18n";
 import { addDays, dayKey } from "@/layout/agendaModel";
 import { knownZone, zoneTime } from "@/lib/zoneTime";
 import { type HeinzelJob, type HeinzelJobs, type JobWhen, WEEKDAYS, type Weekday } from "./types";
@@ -28,6 +29,33 @@ export function dayWords(days: readonly Weekday[]): string {
   if (isSet(days, WEEKDAYS.slice(5))) return t("jobs.when.weekends");
   return together(WEEKDAYS.filter((day) => days.includes(day)).map((day) => t(`jobs.days.${day}`)));
 }
+
+const WHICH = ["first", "second", "third", "fourth", "last"] as const;
+
+/** "the 1st", "the last day", "the last Friday", "the first workday": one day of a month, as `MonthDay` in hz has it. */
+export function monthDayWords(day: string): string {
+  if (day === "last") return t("jobs.month.lastDay");
+  if (/^\d+$/.test(day)) return t("jobs.month.number", { day: ordinal(Number(day)) });
+  const [said, what] = day.split(" ");
+  const which = WHICH.find((one) => one === said);
+  const weekday = WEEKDAYS.find((one) => one === what);
+  if (!which || !(weekday || what === "workday")) return day;
+  return t("jobs.month.which", {
+    which: t(`jobs.month.${which}`),
+    day: weekday ? t(`jobs.month.${weekday}`) : t("jobs.month.workday"),
+  });
+}
+
+/** "On the 1st and the 15th of each month", or the weekdays. */
+export function daysOf({ days, of_month: month }: Pick<JobWhen, "days" | "of_month">): string {
+  if (!month?.length) return dayWords(days);
+  const short = month.some((day) => Number(day) > 28); // such a month has its last day for it
+  return t(short ? "jobs.month.onShort" : "jobs.month.on", { days: together(month.map(monthDayWords)) });
+}
+
+/** ", if missed not after 09:00": the latest start; empty without one. */
+export const latestWords = (latest: JobWhen["not_after"]): string =>
+  latest ? t("jobs.when.notAfter", { time: latest }) : "";
 
 /** The first and the last of full hours in a row, "8:00" and "22:00"; null for any other times. */
 function hourly(times: readonly string[]): { from: string; to: string } | null {
@@ -68,10 +96,10 @@ export function butWords(but: JobWhen["but"], now: Date = new Date()): string {
 
 /** The times with the single days that are different: "Every day at 18:00, but tomorrow at 20:00". */
 export const whenWords = (when: JobWhen, now: Date = new Date()): string =>
-  `${usualWords(when)}${butWords(when.but, now)}`;
+  `${usualWords(when)}${butWords(when.but, now)}${latestWords(when.not_after)}`;
 
 /** "Every day at 00:25 and 07:25", "Every hour, on the hour, day and night", "Every 2 hours from 08:00 to 22:00". */
-export function usualWords({ times, days, every_minutes: every, first, last }: JobWhen): string {
+export function usualWords({ times, days, every_minutes: every, first, last, of_month }: JobWhen): string {
   if (every !== null) {
     if (first && last) {
       const words = t("jobs.when.between", { often: often(every), from: first, to: last });
@@ -83,19 +111,25 @@ export function usualWords({ times, days, every_minutes: every, first, last }: J
   if (times.length === 0) return t("jobs.when.asked");
   const sorted = [...times].sort(byClock);
   const row = hourly(sorted);
-  if (row && everyDay(days)) return t("jobs.when.hourly", row);
-  if (row) return t("jobs.when.hourlyOn", { ...row, days: dayWords(days) });
-  return t("jobs.when.at", { days: dayWords(days), times: together(sorted) });
+  const on = daysOf({ days, of_month });
+  if (row && everyDay(days) && !of_month?.length) return t("jobs.when.hourly", row);
+  if (row) return t("jobs.when.hourlyOn", { ...row, days: on });
+  return t("jobs.when.at", { days: on, times: together(sorted) });
 }
+
+/** When a job runs, whichever of the two it is: its times, or its trigger in the sentence hz wrote for it. */
+export const jobWhen = ({ title, task, when }: Pick<HeinzelJob, "title" | "task" | "when">): string =>
+  when.rule ? ruleWords(when.rule, `${title} ${task}`) : whenWords(when);
 
 /** "every day at 07:00": the same words inside a sentence; a weekday keeps its capital. */
 export const inSentence = (words: string): string =>
-  words.replace(/^(Every|Weekdays|Weekends|Only)/, (word) => word.toLowerCase());
+  words.replace(/^(Every|Weekdays|Weekends|Only|On a trigger|On|When|Each|Wenn|Jedes)\b/, (word) => word.toLowerCase());
 
 /** "Every hour, on the hour, day and night" says enough of an only job; a time of the day comes with the job's name. */
-export function timeWords({ title, when }: HeinzelJob, only: boolean): string {
+export function timeWords(job: HeinzelJob, only: boolean): string {
+  const { title, when } = job;
   const oftenADay = when.every_minutes !== null || hourly([...when.times].sort(byClock)) !== null;
-  return only && oftenADay ? whenWords(when) : t("jobs.new.jobAt", { title, when: inSentence(whenWords(when)) });
+  return only && oftenADay ? whenWords(when) : t("jobs.new.jobAt", { title, when: inSentence(jobWhen(job)) });
 }
 
 const longDay = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });

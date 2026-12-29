@@ -21,11 +21,13 @@ from heinzel import (
     Check,
     ConfiguredApiAccess,
     Credentials,
+    CurrentUser,
+    HeinzelError,
     Kernel,
     Module,
     Progress,
 )
-from heinzel.kernel import AiAccessWebSignIn, AiModelOptions
+from heinzel.kernel import AiAccessWebSignIn, AiModelOptions, clean_text
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._chatgpt import CHATGPT_LOGIN, ChatGptAccess
 from heinzel.modules.ai.access._chatgpt import HOSTS as CHATGPT_HOSTS
@@ -47,6 +49,8 @@ from heinzel.modules.ai.access._pydantic import API_KEY, PydanticAiAccess, model
 from heinzel.modules.ai.access._pydantic import NAME as PYDANTIC_AI
 from heinzel.modules.ai.access._service import AccessService
 from heinzel.services.ai._sign_in import keep_key
+from heinzel.services.core._heinzel_news import tell
+from heinzel.services.core._own_keychain import own_keychain
 from heinzel.spec._model import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -195,6 +199,7 @@ def list_(service: AccessService) -> AccessList:
 @module.operation(read_only=False, render=render, heads={"cli", "web"})
 def use(
     service: AccessService,
+    current: CurrentUser,
     name: Annotated[
         str,
         Field(
@@ -204,7 +209,9 @@ def use(
     ],
 ) -> AccessList:
     """Use an AI access option: sets capabilities.ai_access, and agent_runner if the option names one."""
-    return service.use(name)
+    used = service.use(name)
+    tell(current.directory.parent, "", "level")  # every window shows with which AI a Heinzel answers
+    return used
 
 
 @module.operation(
@@ -339,6 +346,43 @@ def remove_plugin_key(kernel: Kernel, option: PluginOption) -> KeyState:
     """
     keep_key(kernel.ai_models(option), None)
     return KeyState(stored=False)
+
+
+class KeyPlace(BaseModel):
+    """Which credential a plugin's option keeps its key in; never the key itself."""
+
+    option: str = Field(description="The option that asked.")
+    title: str = Field(description="The option's title, e.g. for the Mac app's list of Macs.")
+    service: str = Field(description="Service the key is kept under, as `hz system credential list` shows it.")
+    name: str = Field(description="Name of the credential.")
+    keychain: bool = Field(description="Whether it is kept in this computer's own keychain, under its usual name.")
+
+
+# The Mac app asks this at a press (ADR 0212): so neither a page nor another Mac can name a credential to it.
+@module.operation(private=True, heads={"cli"})
+def key_place(kernel: Kernel, credentials: Credentials, option: PluginOption) -> KeyPlace:
+    """Where the key of a plugin's option is kept, for the Mac app that hands it to your other Macs.
+
+    Raises:
+        HeinzelError: If no option of that name takes a key, or its module declares not exactly one credential.
+    """
+    source = kernel.ai_models(option)
+    if not callable(getattr(source.adapter, "keep_key", None)):
+        msg = f"{source.name} takes no key"
+        raise HeinzelError(msg)
+    own = [declared for declared in credentials.declared if declared.module == source.module]
+    if len(own) != 1:
+        msg = f"{source.name} keeps its key together with others, so it can't be handed to another Mac"
+        raise HeinzelError(msg)
+    title = getattr(source.adapter, "title", None)
+    return KeyPlace(
+        option=source.name,
+        title=clean_text(title)[:64] if isinstance(title, str) and title.strip() else source.name,
+        service=own[0].service,
+        name=own[0].name,
+        # A second hz for trying out names its entries otherwise: the app would look at the usual hz's instead.
+        keychain=getattr(credentials.backend, "os_keychain", False) is True and not own_keychain(),
+    )
 
 
 @module.health

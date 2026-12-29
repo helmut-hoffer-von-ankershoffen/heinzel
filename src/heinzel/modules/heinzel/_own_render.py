@@ -10,7 +10,7 @@ __lazy_modules__ = [
 from rich.console import RenderableType
 from rich.text import Text
 
-from heinzel.modules.heinzel._job_render import labelled
+from heinzel.modules.heinzel._job_render import labelled, runs_on_lines
 from heinzel.modules.heinzel._own_models import OwnTime, OwnTimes
 
 
@@ -18,6 +18,8 @@ def _lines(each: OwnTime) -> list[str]:
     lines = labelled("•", each.line, "")
     if each.next_at is not None:
         lines.append(f"  Next: {each.next_at.astimezone():%a %d %b, %H:%M}")
+    if each.runs_on is not None:
+        lines += runs_on_lines(each.runs_on)
     if each.state == "waits":
         lines.append("  It woke as often today as it may; this waits until tomorrow.")
     if each.prompt:

@@ -41,7 +41,7 @@ class Event(BaseModel):
 def calendar_file(events: Sequence[Event], zone: tzinfo | None = None) -> tuple[bytes, list[str]]:
     """The file, and each date as it is in it, with its day of the week, for the Heinzel to compare.
 
-    `zone`: where its times are meant; that of this Mac if nothing is said.
+    `zone`: where its times are meant, so the person's; that of this Mac if nothing is said.
 
     Raises:
         HeinzelError: If a time can't be read, or none is given.

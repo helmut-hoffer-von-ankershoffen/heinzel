@@ -4,7 +4,8 @@ Both sit outside the API's bearer middleware. The read takes the widget credenti
 paired device's own token: a phone signed in through iCloud holds only that one, and it reads the whole private API
 already. The action takes only a paired device's signature (ADR 0181), checked by the injected `Notifications` before
 `run`.
-While the feature `attention_countdown` is off, both answer 404. The `org` module's operations do the work.
+The setting `attention_countdown` is on unless the person switches it off; then both answer 404. The `org` module's
+operations do the work.
 """
 
 from http import HTTPStatus

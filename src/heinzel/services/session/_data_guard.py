@@ -52,6 +52,30 @@ def keep_in(rights: DataRights | None, *, contained: bool) -> None:
         raise ChatToolError(KEPT_IN)
 
 
+def goes_on_a_card(rights: DataRights | None, place: str, *, account: bool) -> bool:
+    """Whether a look at a server waits for the person's press, as the turn holds private data of another place.
+
+    What a connector of the Claude account answered goes to no other server without it. What hz's own connectors read
+    goes to no connector of the `account` without it either; to other servers it goes where the person watches, as
+    before (ADR 0193). The place it came from may always be asked again.
+
+    Raises:
+        ChatToolError: If nobody is there to press.
+    """
+    elsewhere = getattr(rights, "read_elsewhere", None)
+    if rights is None or elsewhere is None:
+        keep_in(rights, contained=False)
+        return False
+    attended = getattr(rights, "attended", False) is True
+    if not elsewhere(place, only_places=attended and not account):
+        return False
+    if attended:
+        return True
+    rights.note_kept_in()
+    log_event(log, "heinzel.data.kept_in", outcome="skipped", reason="nobody watches")
+    raise ChatToolError(KEPT_IN)
+
+
 def kinds_behind(operation: OperationLet, lets: Iterable[Let]) -> tuple[tuple[DataKind, ...], tuple[Requirement, ...]]:
     """The kinds of data `operation` needs the person's yes for, and what it reads them with.
 
@@ -129,4 +153,4 @@ def _failed(kind: str, exc: Exception) -> None:
     log_event(log, "heinzel.data.read", level=level, kind=kind, outcome="error", error_type=type(exc).__name__)
 
 
-__all__ = ["DRAFTS", "KEPT_IN", "TAKEN_BACK", "keep_in", "kinds_behind", "read_data"]
+__all__ = ["DRAFTS", "KEPT_IN", "TAKEN_BACK", "goes_on_a_card", "keep_in", "kinds_behind", "read_data"]

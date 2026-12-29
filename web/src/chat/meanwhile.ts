@@ -11,6 +11,7 @@ import { type Asked, withAsked } from "@/chat/endedTurn";
 import { leaveTurn } from "@/chat/failedTurn";
 import type { MessageStateKind } from "@/chat/MessageState";
 import { result } from "@/chat/sessionQuery";
+import { isKept } from "@/chat/there/readThere";
 import { useTurnAction } from "@/chat/UncertainTurnRecovery";
 
 type Update = (change: (now: DurableComposerState) => Partial<DurableComposerState>) => boolean;
@@ -132,6 +133,7 @@ export function useMeanwhile(
       // No word from hz: it may have them. They stay, and go out as the very same message once the answer is there.
       if (!(reason instanceof ApiError)) return;
       forget(request_id);
+      if (isKept(reason)) return void client.invalidateQueries({ queryKey: keys.heinzel.allKept });
       update((now) => ({ text: now.text.trim() ? `${message}\n\n${now.text}` : message }));
       setFailed(true);
     } finally {

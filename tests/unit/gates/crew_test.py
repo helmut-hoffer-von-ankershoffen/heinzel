@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _crew_tools, _undo_button
+from heinzel.modules.heinzel import _crew_tools, _own_look, _undo_button
 from heinzel.modules.heinzel._change_models import ChangePart
 from heinzel.modules.heinzel._crew_tools import CrewTools
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
@@ -23,12 +23,20 @@ def ask_own_words(evidence, _world):
 
 
 def ask_at_once(evidence, _world):
-    """A turn by what the person wrote in it, whose words it holds and what it has read."""
+    """A turn by what the person wrote in it, whose words it holds, what it has read and what the change would cost."""
     rights = SimpleNamespace(heard_a_stranger=lambda: give(evidence["heard"]), has_read=lambda: give(evidence["read"]))
     tools = object.__new__(CrewTools)
     tools._message, tools._stranger, tools._rights = evidence["message"], evidence["stranger"], rights
+    tools._fixes = evidence["fixes"]
     tools.unread = SimpleNamespace(read=lambda: give(evidence["unread"]))
+    tools._dear = evidence["dear"]
     return tools._at_once()
+
+
+def ask_its_look_alone(evidence, _world):
+    """A call that changes its own look and nothing else, by what the person typed and by all that the call says."""
+    said = {name: evidence[name] for name in ("name", "look", "why", "beside") if evidence[name] is not None}
+    return _own_look.its_look_alone(evidence["message"], said, lambda name: name in {"", "Helga"})
 
 
 def ask_no_more(evidence, _world):
@@ -49,7 +57,8 @@ def ask_no_read_words(evidence, world):
     change = SimpleNamespace(change_id="change-7", kind="changed", undo=undo, job_id=evidence["job"], entry_id=None)
     buttons = object.__new__(_undo_button.UndoButtons)
     buttons._crud = None
-    return buttons._may_stand(SimpleNamespace(did="changed", session="hz-1", change=change))
+    last = SimpleNamespace(did="changed", session="hz-1", change=change, back_from_a_read=evidence["read"])
+    return buttons._may_stand(last)
 
 
 GATES = [
@@ -57,7 +66,11 @@ GATES = [
         function=_undo_button.UndoButtons._may_stand,
         ask=ask_no_read_words,
         good=lambda: Case(
-            what="task", job="job-time", before=["its start"], strange=frozenset({(("job", "job-other"), "task")})
+            what="task",
+            job="job-time",
+            before=["its start"],
+            strange=frozenset({(("job", "job-other"), "task")}),
+            read=False,
         ),
         parts=[],
         also={
@@ -70,6 +83,7 @@ GATES = [
             "nothing stands before it": (("before",), []),
             "its words came from a read": (("strange",), frozenset({(("job", "job-time"), "task")})),
             "more than now": (("what",), "when"),
+            "the tags that come back are from a read": (("read",), True),
         },
         refused=lambda passed: passed is False,
     ),
@@ -104,17 +118,37 @@ GATES = [
         refused=lambda passed: passed is False,
     ),
     Gate(
-        function=CrewTools._at_once,
-        ask=ask_at_once,
-        good=lambda: Case(message="Make Pia.", stranger=False, heard=False, read=False, unread=[]),
+        function=_own_look.its_look_alone,
+        ask=ask_its_look_alone,
+        good=lambda: Case(message="Make it blue.", name="Helga", look={"hat": "blue"}, why="", beside=None),
         parts=[],
         also={
+            "nothing the person typed": (("message",), ""),
+            "only white space": (("message",), " \n"),
+            "another Heinzel": (("name",), "Anton"),
+            "a name that is none": (("name",), ["Helga"]),
+            "no look": (("look",), None),
+            "an empty look": (("look",), {}),
+        }
+        | {f"beside it {value!r}": (("beside",), value) for value in ("x", 0, False, [], {}, ["eve"])},
+        refused=lambda passed: passed is False,
+    ),
+    Gate(
+        function=CrewTools._at_once,
+        ask=ask_at_once,
+        good=lambda: Case(
+            message="Make Pia.", stranger=False, heard=False, read=False, unread=[], fixes=False, dear=False
+        ),
+        parts=[],
+        also={
+            "a model that costs clearly more": (("dear",), True),
             "nothing the person wrote": (("message",), ""),
             "only white space": (("message",), " \n"),
             "a stranger in what it hears": (("stranger",), True),
             "a stranger in this turn": (("heard",), True),
             "private data read": (("read",), True),
             "a place that was read": (("unread",), ["mail"]),
+            "words that stand fixed for a job": (("fixes",), True),
         },
         refused=lambda passed: passed is False,
     ),

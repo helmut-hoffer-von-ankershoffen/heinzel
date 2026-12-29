@@ -12,6 +12,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._beside",
+    "heinzel.modules.heinzel._came_through",
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._engine",
     "heinzel.modules.heinzel._left_turns",
@@ -29,7 +31,9 @@ from typing import TYPE_CHECKING, Final, cast
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
-from heinzel.modules.heinzel._data_journal import READ, STRANGER
+from heinzel.modules.heinzel._beside import as_said
+from heinzel.modules.heinzel._came_through import is_from_elsewhere
+from heinzel.modules.heinzel._data_journal import READ, STRANGER, place_in
 from heinzel.modules.heinzel._engine import WITHOUT_PICTURE, EngineCheckpoint
 from heinzel.modules.heinzel._left_turns import tools_called
 from heinzel.modules.heinzel._turn_stop import stop_wanted
@@ -57,6 +61,11 @@ _AGAIN: Final = (
 )
 GOES_ON: Final = line({"role": "system", "text": _AGAIN})
 """What a turn hears first when it is taken up."""
+
+
+def said_again(*heard: str | None) -> str:
+    """All that such a turn hears first: that it goes on, and each of these lines that the copy does not keep."""
+    return "\n".join([GOES_ON, *map(line, as_said([text for text in heard if text]))])
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,8 +145,11 @@ def know_again(rights: "TurnDataRights", events: Sequence[SessionEvent], turn: s
     """The turn is bound by what it had read before, for that stands in what it takes up."""
     for event in (event for event in events if event.turn == turn):
         if event.kind == READ:
-            rights.note_read(cast("DataRead", event.data["kind"]))
-        elif event.kind == STRANGER:
+            if event.data["kind"] == "place":
+                rights.note_place(place_in(event))
+            else:
+                rights.note_read(cast("DataRead", event.data["kind"]))
+        elif event.kind == STRANGER and not is_from_elsewhere(event):  # the turn finds that in its talk again
             rights.note_stranger(str(event.data["where"]))
 
 

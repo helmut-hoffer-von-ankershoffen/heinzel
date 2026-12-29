@@ -9,12 +9,11 @@ import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useHeinzelmaennchen, useHeinzelSessions } from "@/api/queries";
 import type { components } from "@/api/schema";
+import { OPEN } from "@/chat/inside/parts";
 import { Loaded, Page } from "@/components/common";
 import { ActivityFace } from "@/heinzel/ActivityFace";
-import { useReadAfterTurns, useTurnMarks } from "@/heinzel/afterTurns";
 import { FileRow, Row } from "@/heinzel/HeinzelList";
 import { NeighbourRow } from "@/heinzel/NeighbourRow";
-import { OPEN } from "@/heinzel/page/Timetable";
 import { t } from "@/i18n";
 import { addDays, dayKey } from "@/layout/agendaModel";
 import { dayHeading } from "@/lib/dayTime";
@@ -144,8 +143,6 @@ function Days({ coming }: { coming: ComingDays }) {
 }
 
 export function Week() {
-  // Said in the chat beside it, “forget that” is gone from here with the answer.
-  useReadAfterTurns(useTurnMarks(), [{ queryKey: keys.heinzel.coming(DAYS) }]);
   const coming = useQuery({
     queryKey: keys.heinzel.coming(DAYS),
     queryFn: () => unwrap(api.GET("/heinzel/coming", { params: { query: { days: DAYS } } })),

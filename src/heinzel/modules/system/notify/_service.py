@@ -282,11 +282,12 @@ class NotifyService(Waiting, Places, DeviceActionPort):
         expires: datetime | None = None,
         order: str | None = None,
         where: Literal["phone", "here", "both"] | None = None,
+        with_sound: bool = False,
+        person_only: bool = False,
     ) -> bool:
         """Persist a notice and replay key together, independent of repeat policy and display retention."""
-        if not (self.enabled(kind) if kind is NoticeKind.CALENDAR else self.settings.wants(kind)):
-            return False
-        if expires is not None and (expires.tzinfo is None or expires.utcoffset() is None):
+        wanted = self.enabled(kind) if kind is NoticeKind.CALENDAR else self.settings.wants(kind)
+        if not wanted or (expires is not None and (expires.tzinfo is None or expires.utcoffset() is None)):
             return False
         now = self._clock()
 
@@ -302,6 +303,8 @@ class NotifyService(Waiting, Places, DeviceActionPort):
                 key=key,
                 order=order,
                 where=where,
+                with_sound=with_sound,
+                person_only=person_only,
                 at=now,
                 due=decision.due,
                 expires=expires,
@@ -487,7 +490,7 @@ class NotifyService(Waiting, Places, DeviceActionPort):
         waiting = self._valid_calendars(waiting, now)
         instant = self._clock()
         waiting = [n for n in waiting if n.expires is None or instant < n.expires]
-        return policy.within_rate(self.settings, notices, waiting, now)
+        return self.calm(policy.within_rate(self.settings, notices, waiting, now))
 
     def _valid_calendars(self, notices: list[Notice], now: datetime) -> list[Notice]:
         """Refresh the provider before a calendar notice is offered or claimed, failing closed."""
@@ -512,10 +515,9 @@ class NotifyService(Waiting, Places, DeviceActionPort):
 
     def _calendar_permitted(self, by: Delivery | None = None) -> bool:
         """Refresh consent and the policy at a presentation boundary, failing closed."""
-        if not self.enabled(NoticeKind.CALENDAR):
-            return False
         return (
-            not self.settings.quiet
+            self.enabled(NoticeKind.CALENDAR)
+            and not self.settings.quiet
             and (not self.settings.working_hours or policy.next_start(self.hours, self._clock()) is None)
             and (by is not Delivery.DAEMON or self.settings.native)
         )
@@ -656,7 +658,12 @@ class NotifyService(Waiting, Places, DeviceActionPort):
         return self.actions.status(self.push_feature(), settings)
 
     def push_register(
-        self, *, action_key: str | None = None, action_scopes: Sequence[str] = (), **values: str
+        self,
+        *,
+        action_key: str | None = None,
+        action_scopes: Sequence[str] = (),
+        places: bool | None = None,
+        **values: str,
     ) -> _push.PushStatus:
         """Register a device for pushes, or rotate its token; with an action key only from a paired device (ADR 0181).
 
@@ -665,12 +672,7 @@ class NotifyService(Waiting, Places, DeviceActionPort):
         Raises:
             HeinzelError: If the feature is off, or the registration is malformed or refused.
         """
-        self.actions.register(values, action_key, action_scopes)
-        return self.push_status()
-
-    def push_unregister(self, device: str, *, own: bool = False) -> _push.PushStatus:
-        """Forget a device here and at the relay; unless it switched itself off, refuse it until allowed again."""
-        self.pusher.unregister(device, own=own)
+        self.actions.register(values, action_key, action_scopes, places)
         return self.push_status()
 
     def _end_leftover_instances(self, *, install: bool = True) -> None:
@@ -799,20 +801,18 @@ class NotifyService(Waiting, Places, DeviceActionPort):
             next=steps,
         )
 
-    def listing(self, limit: int, *, before: str | None = None, resolved: bool = False) -> NoticeList:
+    def listing(self, limit: int, *, before: str | None = None, resolved: bool = False, own: bool = True) -> NoticeList:
         """The latest notices (older than `before`, an id, for paging) and how they reach you.
 
-        Resolved notices have disappeared; `resolved` keeps them, for their history.
+        Resolved notices have disappeared; `resolved` keeps them, for their history. `own`: also the person's own.
         """
         self._damaged.report(self.emit_once, self.store.directory)
-        kept = list(reversed(self.store.read_listed()))
+        listed = (each for each in reversed(self.store.read_listed()) if before is None or each.id < before)
+        kept = [each for each in listed if own or not each.person_only]
         if not resolved:
             kept = self._shown(kept)
-        if before is not None:
-            kept = [notice for notice in kept if notice.id < before]
-        notices = kept[:limit]
-        waiting = sum(1 for n in notices if n.popup and n.delivered_by is None)
-        return NoticeList(notices=notices, waiting=waiting, native=self.notifier.detail)
+        waiting = sum(1 for n in kept[:limit] if n.popup and n.delivered_by is None)
+        return NoticeList(notices=kept[:limit], waiting=waiting, native=self.notifier.detail)
 
     def ack(self, ids: Sequence[str]) -> Delivered:
         """Mark notices as shown by the web app; they are then cleared from the devices they were pushed to."""

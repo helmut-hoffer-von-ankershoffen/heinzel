@@ -1,8 +1,8 @@
 """The Mac's unit, integration and macOS-only tests run in three jobs side by side; each session once, each required.
 
 In one job they were the tail of every merge and every release candidate (24 December 2026: 23 minutes, the next longest
-job 12). The unit tests then outgrew their one session on the slowest Mac (27 December), and the second half got its own
-job. Split, no session may run twice, get lost or become optional.
+job 12). The unit tests then outgrew their one session on the slowest Mac (27 December), and all but the first
+quarter got their own job. Split, no session may run twice, get lost or become optional.
 """
 
 import json
@@ -49,13 +49,15 @@ def _lane(number: int) -> str:
     return f"(integration) and not perf --integration-half={number} --integration-shards={len(ALL_LANES)}"
 
 
-def _half(number: int) -> str:
+def _quarter(number: int) -> str:
     return f"(unit) and not perf --unit-lane={number} --unit-shards={integration_lanes.MAC_UNIT_LANES}"
 
 
 def test_every_session_runs_exactly_once_on_the_mac():
     ran = [session for job in JOBS if job.startswith("macos-") for session in _sessions(job)]
-    assert sorted(ran) == sorted([*map(_half, range(1, integration_lanes.MAC_UNIT_LANES + 1)), *map(_lane, ALL_LANES)])
+    assert sorted(ran) == sorted(
+        [*map(_quarter, range(1, integration_lanes.MAC_UNIT_LANES + 1)), *map(_lane, ALL_LANES)]
+    )
     serial = [j for j, job in JOBS.items() for s in job["steps"] if s.get("run") == "make test-macos-specific"]
     assert serial == [OLD]
 
@@ -101,9 +103,9 @@ def test_the_sessions_cover_every_macos_only_test_that_is_no_launch():
 
 
 def test_the_longest_and_the_macos_only_session_are_in_different_jobs():
-    assert _sessions(NEW) == [_half(1), _lane(2), _lane(4)]
-    assert _sessions(SECOND) == [_half(2)]
-    assert _sessions(OLD) == [_lane(1), _lane(3)]
+    assert _sessions(NEW) == [_quarter(1), _lane(2), _lane(4), _lane(6)]
+    assert _sessions(SECOND) == [_quarter(2), _quarter(3), _quarter(4)]
+    assert _sessions(OLD) == [_lane(1), _lane(3), _lane(5), _lane(7)]
 
 
 def test_the_measured_sessions_are_the_ones_each_job_runs():
@@ -111,9 +113,9 @@ def test_the_measured_sessions_are_the_ones_each_job_runs():
 
     measured = tomllib.loads((REPO / "tests/fixtures/ci/macos_sessions.toml").read_text(encoding="utf-8"))["job"]
     names = {job["workflow_job"]: [session["name"] for session in job["sessions"]] for job in measured.values()}
-    assert names[NEW] == ["unit-1", "integration-2", "integration-4"]
-    assert names[SECOND] == ["unit-2"]
-    assert names[OLD] == ["integration-1", "integration-3", "macos"]
+    assert names[NEW] == ["unit-1", "integration-2", "integration-4", "integration-6"]
+    assert names[SECOND] == ["unit-2", "unit-3", "unit-4"]
+    assert names[OLD] == ["integration-1", "integration-3", "integration-5", "integration-7", "macos"]
     assert {JOBS[job["workflow_job"]]["name"] for job in measured.values()} == set(measured)
 
 
@@ -152,19 +154,24 @@ def test_the_new_job_is_set_up_like_the_old_one_and_waits_for_no_mac_job():
     assert not any("continue-on-error" in step for step in new["steps"][prepared + 1 :])
 
 
-def test_the_second_half_is_set_up_like_the_first():
+def test_the_other_quarters_are_set_up_like_the_first():
     first, second = JOBS[NEW], JOBS[SECOND]
     for key in ("needs", "if", "runs-on", "permissions", "env"):
         assert second[key] == first[key], key
     assert "continue-on-error" not in second
     names = [step.get("name") or step.get("uses") for step in first["steps"]]
     prepared = names.index("Prepare the Debug Mac app outside the timed integration sessions")  # for the others alone
-    assert second["steps"][:-1] == first["steps"][:prepared]
-    mine, its = second["steps"][-1], first["steps"][prepared + 1]
-    assert (mine["name"], its["name"]) == tuple(
-        f"Unit tests, {half} half (4 workers, stop at the first failure)" for half in ("second", "first")
-    )
-    assert {**mine, "name": its["name"], "env": {**mine["env"], "TEST_LEVELS": "unit-1"}} == its
+    assert second["steps"][:-3] == first["steps"][:prepared]
+    quarters = [first["steps"][prepared + 1], *second["steps"][-3:]]
+    for number, (part, step) in enumerate(zip(("first", "second", "third", "fourth"), quarters, strict=True), 1):
+        assert step["name"] == f"Unit tests, {part} quarter (4 workers, stop at the first failure)"
+        assert step["env"]["TEST_LEVELS"] == f"unit-{number}"
+        # A red quarter hides none: each has the first one's condition, `!cancelled()`.
+        assert {**step, "name": "", "env": {**step["env"], "TEST_LEVELS": ""}} == {
+            **quarters[0],
+            "name": "",
+            "env": {**quarters[0]["env"], "TEST_LEVELS": ""},
+        }
 
 
 @pytest.fixture

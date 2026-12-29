@@ -1,4 +1,5 @@
 // The shared SDK hosts installed factories; provider identities and routes remain declarations (ADR 0094).
+
 import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import * as ReactDOM from "react-dom";
@@ -9,6 +10,7 @@ import { afresh } from "@/api/afresh";
 import { api, type SchemaOperationCall, unwrap } from "@/api/client";
 import { readDeadline, timedOut } from "@/api/deadline";
 import { keys } from "@/api/keys";
+import { readInTurn } from "@/api/readTurns";
 import { ReadError, standing } from "@/api/standing";
 import { token } from "@/api/token";
 import { type About, AboutNumbers } from "@/components/AboutNumbers";
@@ -23,6 +25,7 @@ import { clock } from "@/layout/agendaModel";
 import { openLink } from "@/lib/openLink";
 import { confirmOperation, LONG_FORM_VALUE, plainCall, saveOnClickChosen, writeRunning } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
+import { deviceHeaders } from "@/place/device";
 import {
   CLICK_SAVE_BUSY,
   clickSaveFree,
@@ -365,8 +368,9 @@ export function InstalledView({
       // The server builds the source call from its owning module; factories receive values, never bearer tokens.
       const url = new URL(`/api${entry.source.path}`, window.location.origin);
       for (const [name, value] of Object.entries(entry.source.query)) url.searchParams.set(name, String(value));
-      const headers = { Authorization: `Bearer ${token() ?? ""}`, ...afresh() };
-      const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
+      // Which device asks: the weather is for where its person is (ADR 0251).
+      const headers = { Authorization: `Bearer ${token() ?? ""}`, ...afresh(), ...deviceHeaders() };
+      const response = await readInTurn(new Request(url, { headers, signal: readDeadline(signal) }));
       if (!response.ok) throw new ReadError(response.status, "View source is unavailable");
       return response.json();
     },

@@ -40,6 +40,10 @@ class SessionRepository(Protocol):
         """A store of this owner that belongs to no one Heinzel, with a running projection of its own."""
         ...
 
+    def take_in(self, session_id: str, request_id: str) -> None:
+        """Let a Heinzel that another workspace made belong to this owner, by the id it has; again changes nothing."""
+        ...
+
     def budget_read(self, session_id: str) -> SessionRead:
         """Read the authenticated owner's shared budget ledger after checking session ownership."""
         ...
@@ -96,7 +100,14 @@ class SessionRepository(Protocol):
         ...
 
     def control_writer(self, session_id: str) -> AbstractContextManager[SessionWriter]:
-        """Own only the short control append; never acquire or wait for the main writer here."""
+        """Own only the short control append; never acquire or wait for the main writer here.
+
+        Neither this one nor the main writer adds anything for a Heinzel that has left by a move (ADR 0225).
+        """
+        ...
+
+    def mover_writer(self, session_id: str) -> AbstractContextManager[SessionWriter]:
+        """The control writer of the move itself, the only one that writes where a Heinzel has left or comes in."""
         ...
 
     def body(self, session_id: str, body_id: str, *, expected_hash: str, control: bool = False) -> list[JsonValue]:
@@ -109,6 +120,10 @@ class SessionRepository(Protocol):
 
     def deletion_state(self, session_id: str) -> Literal["live", "deleting", "deleted"]:
         """Where one of this owner's reserved sessions stands in deletion for good (ADR 0148)."""
+        ...
+
+    def was_deleted(self, session_id: str) -> bool:
+        """Whether this id is one that was deleted for good here, or is being deleted."""
         ...
 
     def deleted_at(self, session_id: str) -> datetime | None:

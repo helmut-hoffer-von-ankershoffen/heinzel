@@ -45,6 +45,7 @@ const BRANDS: Record<string, string> = {
   github: "GitHub",
   gitlab: "GitLab",
   hz: "hz",
+  imap: "Mailbox", // what it is to a person; the server's language is not
 };
 /** Words written in capitals wherever they appear in a name: `ai access` → `AI access`, never `Ai access`. */
 const ACRONYMS: Record<string, string> = {
@@ -122,7 +123,20 @@ export type Page = {
 };
 
 /** The settings of the core for searching the web: they stand with the connectors, not with the contracts. */
-export const WEB_SEARCH_SETTINGS = ["heinzel.searches_ask_first", "heinzel.searches_month_max"];
+export const WEB_SEARCH_SETTINGS = [
+  "heinzel.searches_ask_first",
+  "heinzel.searches_month_max",
+  "heinzel.pictures_max_mb",
+];
+
+/** What Heinzels do at night by themselves: it stands with the Heinzels, not with the contracts. */
+export const NIGHT_SETTINGS = ["heinzel.dreaming"];
+
+/** How Heinzels come to skills: it stands with the Heinzels, not with the contracts. */
+export const SKILL_SETTINGS = ["heinzel.learn_skills"];
+
+/** Settings of hz itself that belong to a section elsewhere: each stands first in that one. */
+export const STANDS_IN: Record<string, string> = { "hz.attention_countdown": "org.countdown" };
 
 export const PAGES: Page[] = [
   {
@@ -162,16 +176,24 @@ export const PAGES: Page[] = [
     title: "Heinzels",
     icon: Bot,
     heading: "customize",
-    // What a Heinzel can do unless one switches it off: `SWITCHES` in src/heinzel/spec/_feature_flags.py.
+    // What a Heinzel can do unless one switches it off (`SWITCHES` in src/heinzel/spec/_feature_flags.py), its nights
+    // and how it comes to skills.
     owns: [
+      "hz.heinzel_steps",
       "hz.heinzel_things",
       "hz.heinzel_hands",
       "hz.heinzel_hands_network",
+      "hz.heinzel_voice",
       "hz.native_widgets",
+      "hz.wake_rules",
+      "hz.home_and_work",
       "hz.work_sessions",
+      "hz.heinzel_profile",
+      ...NIGHT_SETTINGS,
+      ...SKILL_SETTINGS,
     ],
     keywords:
-      "chat files photos pictures folders screenshot attach commands shell terminal background network widget home screen switch off",
+      "my profile taste preferences style tone chat steps thinking tools files photos pictures folders screenshot attach commands shell terminal background network widget home screen speak speech voice microphone dictate talk dream dreaming night memory notes diary life skill learn correct trigger rule places work switch off",
   },
   {
     id: CONNECTORS,
@@ -202,8 +224,8 @@ export const PAGES: Page[] = [
     title: "You",
     icon: UserRound,
     heading: "organisation",
-    owns: ["org", "report"],
-    keywords: "handle role profile",
+    owns: ["org", "report", "system.place", ...Object.keys(STANDS_IN)],
+    keywords: "handle role profile place town location calendar meeting countdown join on my way running late",
   },
   {
     id: "team",
@@ -267,6 +289,7 @@ export const PAGES: Page[] = [
     icon: Download,
     heading: "computer",
     owns: [],
+    keywords: "scheduled tasks watchdog cron take over skills servers",
   },
   {
     id: "updates",
@@ -289,8 +312,8 @@ export const PAGES: Page[] = [
     title: "System",
     icon: Cpu,
     heading: "computer",
-    owns: ["system", "suggest"],
-    keywords: "directory",
+    owns: ["system", "suggest", "hz.point_at_it"],
+    keywords: "directory suggest a change wish bug idea feedback point tracker issues",
   },
 ];
 

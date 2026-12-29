@@ -2,10 +2,11 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import Customize from "@/chat/inside/customize/Customize";
 import { renderPage, sessionId, snapshot } from "@/test/heinzelPage";
 import { heinzelJobs, job, reads, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
-import { Lines } from "./Lines";
+import { HistoryLine, Lines } from "./Lines";
 
 const access = {
   selected: "claude-code",
@@ -38,6 +39,10 @@ function shown(
     skills?: Record<string, boolean>;
     always?: string[];
     hours?: { kind: string; until: string }[];
+    /** The line that an address names. */
+    row?: string;
+    /** Every way out of the view goes through it. */
+    leave?: (go: () => void) => () => void;
   } = {},
 ) {
   const jobs = heinzelJobs({
@@ -102,10 +107,15 @@ function shown(
     },
     "/api/heinzel/changes": { session_id: sessionId, changes: more.changes ?? [], more: false },
   });
-  return renderPage(<Lines snapshot={snapshot} jobs={jobs} />);
+  return renderPage(
+    <>
+      <Lines snapshot={snapshot} jobs={jobs} row={more.row} leave={more.leave} />
+      <HistoryLine snapshot={snapshot} jobs={jobs} />
+    </>,
+  );
 }
 
-describe("the lines of a Heinzel's page", () => {
+describe("what a Heinzel works with", () => {
   it("says what it may look at", async () => {
     shown({ may: reads("calendar", "mail") });
     expect(
@@ -156,16 +166,25 @@ describe("the lines of a Heinzel's page", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Helmi can use 2 skills" }));
     await expectAccessible(container);
     await userEvent.click(await screen.findByRole("switch", { name: "Garden" }));
-    expect(await screen.findByRole("button", { name: "Helmi can use the skill “Bread”" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Helmi can use 1 skill: Bread" })).toBeVisible();
     await userEvent.click(screen.getByRole("switch", { name: "Bread" }));
-    expect(await screen.findByRole("button", { name: "Helmi uses no skill", expanded: true })).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "All skills are switched off for Helmi", expanded: true }),
+    ).toBeVisible();
     expect(screen.getAllByRole("switch")).toHaveLength(3);
   });
 
-  it("has no line for skills while there is none", async () => {
-    shown();
-    await screen.findByRole("button", { name: "Helmi asks before looking at anything" });
-    expect(screen.queryByText(/ skill/)).not.toBeInTheDocument();
+  it("says that there is no skill yet, and makes room before it leads to the first one", async () => {
+    const left = vi.fn();
+    const leave = (go: () => void) => () => {
+      left();
+      go();
+    };
+    const { router } = shown({ leave });
+    await userEvent.click(await screen.findByRole("button", { name: "Helmi has no skill yet" }));
+    await userEvent.click(screen.getByRole("button", { name: "All skills" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/heinzel/skills"));
+    expect(left).toHaveBeenCalledTimes(1);
   });
 
   it("says what it may alert to, and takes it back there", async () => {
@@ -193,14 +212,14 @@ describe("the lines of a Heinzel's page", () => {
 
   it.each([
     [{ billing: "plan" }, "Helmi thinks with Claude, an AI", "Your subscription to Claude pays for Helmi"],
-    [{ billing: "api" }, "Helmi thinks with Claude, an AI", "This month Helmi cost you about $0.90"],
+    [{ billing: "api" }, "Helmi thinks with Claude, an AI", "This month Helmi cost you about 90 cents"],
     // Who pays is known only for the AI hz uses where nothing else is chosen; what it cost is known anyway.
     [{ billing: "plan", provider: "larch" }, "Helmi thinks with Larch, an AI", "Your subscription pays for Helmi"],
   ])("says which AI it thinks with and who pays, and a press shows what it used: %o", async (more, thinks, pays) => {
     const { container } = shown(more);
     expect(await screen.findByRole("button", { name: thinks })).toBeVisible();
     await userEvent.click(await screen.findByRole("button", { name: pays }));
-    expect(await screen.findByText("about $0.90 for 3 answers")).toBeVisible();
+    expect(await screen.findByText("about 90 cents for 3 answers")).toBeVisible();
     await expectAccessible(container);
   });
 
@@ -219,10 +238,54 @@ describe("the lines of a Heinzel's page", () => {
     expect(line.closest("button") !== null).toBe(changes.length > 0);
   });
 
-  it("says that nothing changed yet, and retires it behind a press that names it", async () => {
-    shown({ billing: "plan" });
+  it("says that nothing changed yet", async () => {
+    shown();
     expect(await screen.findByText("History: nothing changed yet")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Pause or retire Helmi" }));
-    expect(await screen.findByRole("button", { name: "Retire Helmi" })).toBeVisible();
   });
+
+  it.each([
+    ["use", "Helmi asks before looking at anything"],
+    ["ai", "Helmi thinks with Claude, an AI"],
+    ["cost", "Your subscription to Claude pays for Helmi"],
+    ["skills", "Helmi has no skill yet"],
+    ["alerts", "Helmi alerts you at once to “New in #mood”"],
+  ])("stands open at %s when an address names it, and no other line does", async (row, says) => {
+    shown({ billing: "plan", alerts: ["New in #mood"], row });
+    expect(await screen.findByRole("button", { name: says })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(1);
+  });
+
+  it("is given the way out by the tab, and its row by the address", async () => {
+    shown();
+    cleanup();
+    const left = vi.fn();
+    const leave = (go: () => void) => () => {
+      left();
+      go();
+    };
+    renderPage(
+      <Customize
+        {...{ sessionId, snapshot, leave, name: "Helmi", size: "beside", newest: "", retired: false, toAll: null }}
+        {...{ summary: undefined, known: null, chatSeen: true, row: "skills", openRow: () => {} }}
+      />,
+    );
+    const open = { name: "Helmi has no skill yet", expanded: true };
+    expect(await screen.findByRole("button", open)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Make one in the chat" }));
+    expect(left).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("says nothing of its AI and of what it cost before hz has said it", async () => {
+  mockApi({
+    "/api/heinzel/data-rights": {
+      ...{ session_id: sessionId, ai: "", allowed: [], hours: [], questions: [], missed: [], kept_in: null },
+    },
+    "/api/heinzel/level": () => new Promise(() => {}),
+    "/api/ai/usage": () => new Promise(() => {}),
+  });
+  renderPage(<Lines snapshot={snapshot} jobs={heinzelJobs({ session_id: sessionId })} />);
+  expect((await screen.findAllByRole("listitem")).length).toBeGreaterThan(1);
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  expect(screen.queryByText(/nothing this month|no AI|cost/i)).toBeNull();
 });

@@ -17,13 +17,14 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 from heinzel.spec import _addresses, _calendar, _chat, _code_host, _contacts, _documents, _mail, _meetings, _team_graph
 from heinzel.spec._agent_models import AgentRunner
 from heinzel.spec._ai_access import AiAccess
 from heinzel.spec._ai_model_types import AiModels
 from heinzel.spec._calendar_sources import CalendarSources
+from heinzel.spec._files import Files
 from heinzel.spec._local_model import LocalModel
 from heinzel.spec._mail_files import MailFiles
 from heinzel.spec._mail_sources import SeveralMails
@@ -99,7 +100,16 @@ class Capability:
     """Whether several adapters may serve it at once, bound as a list (ADR 0161): the first is the default."""
     routes: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     """With several adapters: each method that acts on one item, with the parameter naming it. A call goes to the
-    adapter whose links match the item's URL, that returned the item before, or that the `adapter:id` form names."""
+    adapter whose links match the item's URL, that returned the item before, or that the `adapter:id` form names. A
+    field of a parameter is written `draft.reply_to`; without a value the first adapter that serves the mode does it."""
+    batches: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    """With several adapters: each read of several items at once, with the parameter that lists them (ADR 0200): every
+    adapter is asked for its own, and the results stand in the order asked, as a list or by the item's id."""
+    ids: frozenset[str] = frozenset()
+    """With several adapters: the fields that hold ids no link leads to, in results and what they contain (ADR 0200).
+    They leave as `adapter:id`, so a call that names one finds its adapter in any process."""
+    ordered_by: str = ""
+    """With several adapters: the field their merged lists are sorted by; without one they are taken in turns."""
     fan_out: frozenset[str] = frozenset()
     """With several adapters: read methods that return a list, asked of every adapter at once and merged."""
     grown: Mapping[str, frozenset[str]] = field(default_factory=lambda: MappingProxyType({}))
@@ -119,7 +129,7 @@ class Capability:
         if any(self.methods.get(name) != "read" for name in self.fan_out):
             msg = f"Capability {self.name!r} fan-out methods must be declared read methods"
             raise ValueError(msg)
-        if not set(self.routes).isdisjoint(self.fan_out) or not set(self.routes) <= set(self.methods):
+        if not set(self.routes).isdisjoint(self.fan_out) or not set(self.routes) <= set(self.handle_methods):
             msg = f"Capability {self.name!r}: routed and fan-out methods must be distinct declared methods"
             raise ValueError(msg)
         for method, keywords in self.grown.items():
@@ -200,12 +210,23 @@ def _held_growth(protocol: object, grown: Mapping[str, frozenset[str]]) -> Mappi
     return MappingProxyType(held)
 
 
-def _calendar_location(protocol: object) -> dict[str, Mode]:
-    """`set_working_location` as a write, when the `Calendar` the process holds has it.
+def _calendar_later(protocol: object) -> dict[str, Mode]:
+    """The writes `Calendar` got later, those of them that the one the process holds has.
 
-    An older one held after a wheel swap doesn't. Optional (ADR 0160): an adapter without it keeps loading.
+    An older one held after a wheel swap has fewer. Optional (ADR 0160): an adapter without them keeps loading.
     """
-    return {"set_working_location": "write"} if callable(getattr(protocol, "set_working_location", None)) else {}
+    later = ("set_working_location", "restore_event")
+    return dict.fromkeys((name for name in later if callable(getattr(protocol, name, None))), "write")
+
+
+_CALENDAR_GROWN: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        "create_event": frozenset({"repeat"}),
+        "update_event": frozenset({"series", "all_day", "notes_end"}),
+        "cancel_event": frozenset({"series"}),
+    }
+)
+"""What the writes of a calendar learned later (ADR 0248)."""
 
 
 def _later_reads(sources: object) -> dict[str, Callable[..., object]]:
@@ -273,7 +294,7 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "update_event": "write",
                             "cancel_event": "write",
                             "respond": "write",
-                            **_calendar_location(held["Calendar"]),
+                            **_calendar_later(held["Calendar"]),
                         }
                     ),
                     optional_reads=MappingProxyType(
@@ -284,7 +305,8 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                         }
                     ),
                     checks=MappingProxyType({("free_busy", "people"): held["free_busy_people"]}),
-                    optional=frozenset(_calendar_location(held["Calendar"])),
+                    optional=frozenset(_calendar_later(held["Calendar"])),
+                    grown=_held_growth(held["Calendar"], _CALENDAR_GROWN),
                 ),
                 Capability(
                     name="chat",
@@ -335,13 +357,33 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                     optional=frozenset({"search"}),
                 ),
                 Capability(
+                    name="files",
+                    title="Files",
+                    purpose="your files in the cloud, which a Heinzel finds, makes and changes for you",
+                    protocol=Files,
+                    summary="A person's files in the cloud: find, read, make, change, move, trash and bring back. "
+                    "Nothing is deleted for good or shared.",
+                    methods=MappingProxyType(
+                        {
+                            "find": "read",
+                            "look": "read",
+                            "content": "read",
+                            "make": "write",
+                            "change": "write",
+                            "trash": "write",
+                            "untrash": "write",
+                        }
+                    ),
+                ),
+                Capability(
                     name="mail",
                     automatic=False,
                     title="Mail",
                     purpose="the mailbox messages and meeting summaries come from",
                     protocol=held["Mail"],
                     summary="A mailbox the user reads: messages in a window by sender, subject or label, their text "
-                    "and conversations; drafts, sending a draft and filing through publish operations.",
+                    "and conversations; drafts, sending a draft and filing through publish operations. Several "
+                    "connectors may serve it at once.",
                     methods=MappingProxyType(
                         {
                             "messages": "read",
@@ -360,6 +402,22 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                             "attachment": MailFiles.attachment,
                         }
                     ),
+                    multiple=True,
+                    routes=MappingProxyType(
+                        {
+                            "read": "message",
+                            "thread": "thread",
+                            "draft": "draft",
+                            "create_draft": "draft.reply_to",
+                            "send_draft": "draft",
+                            "relabel": "thread",
+                            "attachment": "message",
+                        }
+                    ),
+                    batches=MappingProxyType({"read_several": "messages", "attachments": "messages"}),
+                    fan_out=frozenset({"messages"}),
+                    ids=frozenset({"id", "thread"}),
+                    ordered_by="received_at",
                     checks=MappingProxyType({("messages", "query"): held["MailQuery"].parse}),
                 ),
                 Capability(

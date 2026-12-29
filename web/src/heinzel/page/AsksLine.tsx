@@ -18,7 +18,7 @@ export function AsksLine({
   const open = (jobs?.asks ?? []).filter(({ state }) => state === "open").length;
   if (open === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 text-sm sm:text-base">
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 text-sm @lg:text-base">
       <p role="status" className="min-w-0 flex-1 font-medium">
         {open === 1 ? t("page.asks.one", { name }) : t("page.asks.more", { name, count: open })}
       </p>

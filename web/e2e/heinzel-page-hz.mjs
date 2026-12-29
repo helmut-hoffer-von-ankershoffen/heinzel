@@ -1,5 +1,6 @@
 // A made-up hz for the page of one Heinzel: what each of its states answers, and what a press changes. Nothing here is a
 // real person's.
+import { RULES, taskRule } from "./heinzel-page-rules.mjs";
 import { netAnswers } from "./net-answers.mjs";
 
 export const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -13,6 +14,13 @@ const on = (days, time) => {
     Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() + days, hour - 1, minute),
   ).toISOString();
 };
+/** What a skill says of its only version: Helmi wrote it nine days ago, after its person had said so in the chat. */
+const firstVersion = (name) => {
+  const by = { heinzel: helmi, name, turn: "", through: [] };
+  const said = { why: "You showed me how", how: "own", yes: false, session: helmi, cursor: "m1", yours: true };
+  const made = { number: 1, by, at: on(-9, "09:00"), what: "made", undoes: null, after_reading: false, ...said };
+  return { by, at: made.at, made, now: made };
+};
 /** Days until the next Sunday (0) to Saturday (6), at least one. */
 const until = (weekday) => ((weekday - new Date(Date.now() + 3_600_000).getUTCDay() + 6) % 7) + 1;
 const clock = (time, ...days) => ({ times: [time], days, every_minutes: null, first: null, last: null });
@@ -22,6 +30,7 @@ const job = (id, title, task, when, more = {}) => ({
   task,
   when,
   tell: "every-time",
+  with_sound: false,
   today: false,
   thinking: null,
   ...more,
@@ -147,6 +156,24 @@ const mindPage = (mind) => ({
   links_to: [],
 });
 
+/** What it goes by: hz's rules and what it is there for; nobody gave it a folder. */
+const goesByRow = (kind, more) => ({
+  ...{ kind, name: "", folder: "", folder_name: "", path: "", named_in: "", letters: 0, number: null, at: null },
+  ...{ by: "unknown", by_name: "", state: "none", outside: false, why: "", same_as: "" },
+  ...{ goes_on: false, last: "unknown", changed: false, ref: null, digest: "" },
+  ...more,
+});
+const goesBy = () => ({
+  ...{ session_id: helmi, turn_id: null, recorded: false, folders: 0, whole: true, closed: [] },
+  rows: [
+    goesByRow("profile", { letters: 310, at: at(-50), by: "you", state: "on", ref: "profile" }),
+    goesByRow("rules", { by: "hz", state: "on", ref: "rules" }),
+    goesByRow("role", { letters: 60, at: at(-3), by: "you", state: "on", ref: "role" }),
+    goesByRow("learned", { number: 4, letters: 400, at: at(-12), by: "hz", state: "on", ref: "note:learned" }),
+    goesByRow("skills", { number: 0 }),
+  ],
+});
+
 /** An entry of its own schedule; what every Heinzel does at night is `standing`. */
 const wakes = (id, line, next, standing) => ({
   entry_id: id,
@@ -159,6 +186,17 @@ const wakes = (id, line, next, standing) => ({
   after_reading: false,
   standing,
 });
+
+const garden = "Sagt dir, ob der Garten dich braucht";
+const frost = job("frost", "Warn me about frost", "Tell me to bring the plants in, and at which place it freezes.", {
+  ...{ times: [], days: [], every_minutes: null, first: null, last: null, rule: RULES.frost },
+  aside: { schedule: { times: ["07:00"] }, rule: null },
+});
+/** A page it had read wants it to wake itself by a rule: the card has the rule, and no values yet. */
+const wake = {
+  ...{ entry_id: "own-garden", prompt: "Look which bed is dry.", tell: "needs-you", rule: RULES.frost, today: null },
+  line: `Looks after the beds, ${RULES.frost.said.en}`,
+};
 
 /** The states a person can meet: a new one, one at work, one with something running, one that asks, one whose AI doesn't answer, a retired one. */
 export const STATES = {
@@ -180,6 +218,18 @@ export const STATES = {
         false,
       ),
     ],
+  },
+  // One task on a trigger with a schedule to go back to, one that has none, and a question about a third.
+  rules: {
+    jobs: [view(frost, null, run("frost", "Bring in the lemon tree: 2 degrees below zero at home."))],
+    own: [
+      {
+        ...wakes("own-garden", `${garden}, ${RULES.deep.said.en}`, null, false),
+        ...{ rule: RULES.deep, can_switch: false, with_sound: false },
+      },
+    ],
+    asks: [{ ...question, access: null, why: "", after_reading: true, wake }],
+    role: "The garden.",
   },
   runs: {
     jobs: three.slice(0, 1),
@@ -298,7 +348,7 @@ export function madeUpHz(state) {
     profile_revision: now.revision,
     contract_version: null,
     state: now.state,
-    last_seq: 1,
+    last_seq: now.revision, // each change is one more entry in its record
     messages: [],
     pending_actions: [],
     questions: [],
@@ -313,12 +363,12 @@ export function madeUpHz(state) {
   const answers = {
     "/api/heinzel/session": (body, query) => session(whose(body, query)),
     "/api/heinzel/sessions": () => ({
-      sessions: all.map(({ id, name, look, state: stands, asks }) => ({
+      sessions: all.map(({ id, name, look, state: stands, asks, revision }) => ({
         session_id: id,
         name,
         appearance: look,
         state: stands,
-        last_seq: 1,
+        last_seq: revision,
         updated_at: at(-1),
         waiting_count: asks.length,
         runs_last_hour: 0,
@@ -328,8 +378,11 @@ export function madeUpHz(state) {
         activity: asks.length ? "waiting_for_you" : "idle",
       })),
     }),
-    "/api/heinzel/profile": ({ name, appearance }) => {
-      Object.assign(now, { name, look: appearance, revision: now.revision + 1 });
+    "/api/heinzel/profile": ({ name, appearance, parts }) => {
+      const said = (part) => !parts || parts.includes(part);
+      const worn = Object.entries(appearance).filter(([part]) => said(part));
+      const look = { ...now.look, ...Object.fromEntries(worn) };
+      Object.assign(now, { name: said("name") ? name : now.name, look, revision: now.revision + 1 });
       return session(now);
     },
     "/api/heinzel/new-chat": ({ name, appearance }) => {
@@ -387,12 +440,35 @@ export function madeUpHz(state) {
     }),
     "/api/org/calendars": () => ({ provider: "larch-days", read: ["Ada", "Family"], switched_off: [], problem: null }),
     "/api/heinzel/skills": () => ({
-      ...{ folder: "/made-up/Skills", problems: [] },
+      ...{ folder: "/made-up/Skills", problems: [], learns: "on" },
       skills: now.skills.map(([title, description], at) => ({
         ...{ name: title.toLowerCase(), title, description, state: "on", workspace: "", comes_with: "", source: "" },
-        ...{ after_reading: false, by: null, at: on(-3, "09:00"), version: 1, files: [], needs: [], times: 1, well: 1 },
-        ...{ wrong: 0, last: null, goes: null },
-        users: at ? [] : [{ heinzel: helmi, name: now.name, off: false, last: on(-1, "17:21"), times: 1, jobs: [] }],
+        ...{
+          after_reading: false,
+          version: 1,
+          files: [],
+          needs: [],
+          times: 1,
+          well: 1,
+          wrong: 0,
+          last: null,
+          goes: null,
+        },
+        ...firstVersion(now.name),
+        users: at
+          ? []
+          : [
+              {
+                heinzel: helmi,
+                name: now.name,
+                off: false,
+                last: on(-1, "17:21"),
+                times: 1,
+                jobs: [],
+                well: 1,
+                wrong: 0,
+              },
+            ],
       })),
     }),
     "/api/heinzel/end-alert-right": ({ session_id, right_id }) => {
@@ -477,7 +553,39 @@ export function madeUpHz(state) {
       last_run: "",
       works: false,
     }),
+    "/api/heinzel/task-rule": (_, query) =>
+      query.get("task_id") === "job-frost"
+        ? taskRule(helmi, "job-frost", frost.title, "frost")
+        : taskRule(helmi, "own-garden", garden, "deep"),
+    "/api/heinzel/task-runs-on": ({ session_id, task_id, side }) => {
+      now.jobs = now.jobs.map((one) => {
+        const { rule, aside, ...times } = one.job.when;
+        const when =
+          side === "schedule"
+            ? { ...times, ...aside.schedule, aside: { rule, schedule: null } }
+            : { ...times, times: [], rule: aside.rule, aside: { rule: null, schedule: { times: times.times } } };
+        return one.job.job_id === task_id
+          ? { ...one, job: { ...one.job, when }, next_run: side === "schedule" ? on(1, "07:00") : null }
+          : one;
+      });
+      return { session_id, task_id, runs_on: side, says: "" };
+    },
+    "/api/heinzel/run-own-entry-now": ({ entry_id }) => ({
+      ...run("garden", "Nothing in the garden needs you."),
+      job_id: entry_id,
+    }),
     "/api/heinzel/life": () => ({ session_id: helmi, ...now.life }),
+    "/api/heinzel/goes-by": goesBy,
+    "/api/heinzel/chat-tools": (body, query) => ({ session_id: whose(body, query).id, places: [] }),
+    "/api/heinzel/chat-model": () => {
+      const effort = { effort: "medium", title: "Medium" };
+      const runs = { model: "claude-sonnet", title: "Claude Sonnet", effort: "medium", effort_title: "Medium" };
+      return {
+        ...{ session_id: null, provider: "anthropic", company: "Anthropic", problem: null, limit: null },
+        ...{ chosen: null, next: runs, usual: runs },
+        models: [{ model: runs.model, title: runs.title, efforts: [effort], usual_effort: "medium" }],
+      };
+    },
     "/api/heinzel/note": () => mindPage(now.mind),
     "/api/heinzel/note-section-save": ({ heading, text }) => {
       now.mind[heading] = text;
@@ -501,6 +609,7 @@ export function madeUpHz(state) {
       can_sum_up: false,
       questions_left: null,
       cached_until: null,
+      next_billing: "plan",
       next_usd: null,
       next_usd_cold: null,
       on_demand: 0,
@@ -580,5 +689,5 @@ export function madeUpHz(state) {
         return route.fulfill({ json: answer(body, url.searchParams) ?? null });
       },
     );
-  return { serve, presses, now };
+  return { serve, presses, now, answers };
 }

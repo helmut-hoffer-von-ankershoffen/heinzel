@@ -10,11 +10,13 @@ __lazy_modules__ = [
     "heinzel.modules.system.runner.chat._answered",
     "heinzel.modules.system.runner.chat._card",
     "heinzel.modules.system.runner.chat._find",
+    "heinzel.modules.system.runner.chat._left_out",
     "heinzel.modules.system.runner.chat._models",
     "heinzel.modules.system.runner.chat._shown",
     "heinzel.modules.system.runner.chat._task_cards",
     "heinzel.modules.system.runner.chat._unsure",
     "heinzel.modules.system.runner.chat._waiting",
+    "heinzel.modules.system.runner.chat._whole_lines",
 ]
 
 import contextlib
@@ -49,6 +51,7 @@ from heinzel.modules.system.runner.chat._find import (
     unread_chat,
     with_proposals,
 )
+from heinzel.modules.system.runner.chat._left_out import readable
 from heinzel.modules.system.runner.chat._models import (
     ChatAction,
     ChatContext,
@@ -62,6 +65,7 @@ from heinzel.modules.system.runner.chat._shown import let_go, note_shown
 from heinzel.modules.system.runner.chat._task_cards import require_room
 from heinzel.modules.system.runner.chat._unsure import cut_off, waits
 from heinzel.modules.system.runner.chat._waiting import anew, card_of, origin, put_in_order, texts_of
+from heinzel.modules.system.runner.chat._whole_lines import whole_lines
 from heinzel.spec._run_changes import Card, WaitingText
 
 PRIVATE_DIR = 0o700
@@ -465,6 +469,10 @@ class ChatStore(McpChatSessions):
             card_of(chat, action) for chat in self.heinzel_actions_chats(durable_session) for action in chat.actions
         ]
 
+    def readable_cards(self, durable_session: str) -> tuple[list[Card], bool]:
+        """The same as far as it can be read, and whether some may be left out."""
+        return readable(self, durable_session)
+
     def waiting(self) -> dict[str, int]:
         """How many cards of each of the owner's Heinzels wait for a press."""
         waiting = Counter[str]()
@@ -558,7 +566,7 @@ class ChatStore(McpChatSessions):
         if not path.is_file():
             return []
         actions: list[ChatAction] = []
-        for line in path.read_text(encoding="utf-8").split("\n"):  # a text may hold other line breaks as they are
+        for line in whole_lines(path):
             with contextlib.suppress(ValidationError):
                 actions.append(ChatAction.model_validate_json(line))
         return actions
@@ -573,7 +581,7 @@ class ChatStore(McpChatSessions):
         self._check_personal_action(chat, call.module, call.operation, call.arguments)
         path = self.directory(call.session) / PROPOSALS
         descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, PRIVATE_FILE)
-        with os.fdopen(descriptor, "r+", encoding="utf-8") as handle:
+        with os.fdopen(descriptor, "r+", encoding="utf-8", errors="replace") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)  # the agent may call tools in parallel: one id each
             try:
                 chat = self.load(call.session)
@@ -591,7 +599,8 @@ class ChatStore(McpChatSessions):
                     raise HeinzelError(msg)
                 require_room(self, self._kernel, chat, call, now())
                 handle.seek(0)
-                count = sum(1 for line in handle if line.strip())
+                before = handle.read()
+                count = sum(1 for line in before.split("\n") if line.strip())
                 if count >= MAX_PROPOSALS:
                     msg = f"This chat has {count} proposed actions, the most it takes; open a new chat."
                     raise HeinzelError(msg)
@@ -606,7 +615,9 @@ class ChatStore(McpChatSessions):
                     **origin(call),
                     guessed=getattr(call, "guessed", []),  # a call from before an update has none (ADR 0180)
                 )
-                handle.write(action.model_dump_json() + "\n")
+                # Behind a line that was cut off the card begins one of its own, or it would never show.
+                begin = "\n" if before and not before.endswith("\n") else ""
+                handle.write(begin + action.model_dump_json() + "\n")
                 handle.flush()
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)

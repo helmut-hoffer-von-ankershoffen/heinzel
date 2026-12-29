@@ -24,7 +24,7 @@ MOST_WORDS: Final = 200
 MOST_ASKED: Final = 2_000
 """How long what stands on a card can be: the words of a search are shorter, a whole address may not be."""
 
-Kind = Literal["search", "page", "pages"]
+Kind = Literal["search", "page", "pages", "pictures"]
 """What a card about the web asks for."""
 
 
@@ -35,12 +35,12 @@ class SearchQuestion(BaseModel):
     kind: Kind = Field(
         default="search",
         description="What the press allows: `search` a search for these words, `pages` the same and to open what it "
-        "finds, `page` to open this address.",
+        "finds, `page` to open this address, `pictures` to look for a picture of each line and show it.",
     )
     words: str = Field(
         min_length=1,
         max_length=MOST_ASKED,
-        description="Exactly what it would search for, or the address it would open.",
+        description="Exactly what it would search for, or the address it would open; of pictures one on each line.",
     )
     goes_to: str = Field(description="Who gets these words.")
     asked_at: AwareDatetime = Field(description="When it asked, in UTC.")

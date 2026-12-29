@@ -15,9 +15,22 @@ class JobSource(BaseModel):
 
     data: DataKind = Field(description="The kind of data.")
     provider: str | None = Field(default=None, description="The connector it is read from; null when there is none.")
+    beside: list[str] = Field(
+        default_factory=list[str],
+        description="The connectors it is read from too, when several serve it at once; empty for one.",
+    )
+    accounts: list[str] = Field(
+        default_factory=list[str],
+        description="Every account it is read from, by the person's names, when a connector reads several; else empty.",
+    )
     others: list[str] = Field(
         default_factory=list[str], description="Other connectors installed here for it, which are not read."
     )
     problem: str = Field(
-        default="", description="Why it can't be read now and what to do, in one line; empty when nothing is missing."
+        default="",
+        description="Why none of it can be read now and what to do, in one line; empty while some of it can.",
+    )
+    partly: str = Field(
+        default="",
+        description="Which of several connectors or accounts can't be read now, and what to do; empty while all can.",
     )

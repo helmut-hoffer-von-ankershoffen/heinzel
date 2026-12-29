@@ -6,15 +6,21 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { packedAssets } from "./src/pwa/packed.ts";
 import { shellBuild } from "./src/pwa/shellBuild.ts";
+import { workerLicenses } from "./src/pwa/workerLicenses.ts";
 
 const api = process.env.HZ_API_PORT;
 // `make mac-dev WEB=vite` serves the Mac app, which accepts a local workspace at 127.0.0.1 only, and names that origin.
 const vite = process.env.HZ_VITE_ORIGIN ?? "http://localhost:5173";
 
+const LICENSES = "licenses.md";
+
 export default defineConfig({
   // shellBuild stamps public/sw.js with the build's id: a new build is a new worker with a fresh shell cache.
   // packedAssets packs the scripts and styles once, for hz to send to a phone far away.
-  plugins: [react(), tailwindcss(), shellBuild(), packedAssets()],
+  plugins: [react(), tailwindcss(), workerLicenses(LICENSES), shellBuild(), packedAssets()],
+  // Mermaid runs in a worker (src/components/diagram) and is one file: hz checks at most 128 of them after an update
+  // (heads/web/_updates.py), and Mermaid alone would come in 200.
+  worker: { format: "es", rolldownOptions: { output: { codeSplitting: false } } },
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
   build: {
     outDir: "../src/heinzel/heads/web/static",
@@ -24,7 +30,14 @@ export default defineConfig({
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 1024,
     // The licenses of what the app bundles, served next to it: MIT and EPL-2.0 (elkjs) both ask for their notices.
-    license: { fileName: "licenses.md" },
+    license: { fileName: LICENSES },
+    // An icon that two parts of the app show would come as a file of its own, each a few hundred bytes. One file holds
+    // them, for hz checks at most 128 files after an update (tests/e2e/web_diagrams_test.py).
+    rolldownOptions: {
+      output: {
+        codeSplitting: { groups: [{ name: "icons", test: /node_modules[\\/]lucide-react/, minShareCount: 2 }] },
+      },
+    },
   },
   server: api
     ? {

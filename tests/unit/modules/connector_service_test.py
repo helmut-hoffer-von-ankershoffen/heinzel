@@ -59,6 +59,7 @@ def test_a_login_is_one_clean_line():
         ("atlassian", "Read Jira issues.", "Atlassian"),
         ("system.runner", "Run agents.", "Runner"),
         ("brave", "Your Heinzels search the web with Brave Search, on your own key.", "Brave Search"),
+        ("imap", "Reads mailboxes that have IMAP.", "Mailbox"),
     ],
 )
 def test_a_title_takes_the_casing_its_summary_uses(name, summary, title):

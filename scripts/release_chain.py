@@ -567,20 +567,25 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
     if runner == "macos-latest":
         required["Build"] += ("Unpack Heinzel Notifier into the package", "Check the wheel ships Heinzel Notifier")
         required[candidate.MAC_UNITS] = (
-            "Unit tests, first half (4 workers, stop at the first failure)",
-            "Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)",
+            "Unit tests, first quarter (4 workers, stop at the first failure)",
+            "Integration tests, sessions 2, 4 and 6 (4 workers, stop at the first failure)",
         )
-        required[candidate.MAC_UNITS_SECOND] = ("Unit tests, second half (4 workers, stop at the first failure)",)
+        required[candidate.MAC_UNITS_SECOND] = tuple(
+            f"Unit tests, {part} quarter (4 workers, stop at the first failure)"
+            for part in ("second", "third", "fourth")
+        )
         required["macOS tests"] = (
-            "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)",
+            "Integration tests, sessions 1, 3, 5 and 7 (4 workers, stop at the first failure)",
             "Build Heinzel Notifier for the real-launch tests",
             "Tests that only exercise macOS behaviour (marker macos_specific)",
         )
-        required["macOS web end-to-end"] = tuple(f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5, 6))
+        required["macOS web end-to-end"] = tuple(f"Run make test-e2e SUITE=web-{n}" for n in (1, 3, 5, 6, 8))
         required[candidate.MAC_SUPERVISED] = (
             "Run make test-e2e SUITE=supervised",
             "Run make test-e2e SUITE=web-2",
             "Run make test-e2e SUITE=web-4",
+            "Run make test-e2e SUITE=web-7",
+            "Run make test-e2e SUITE=web-9",
         )
         required[candidate.MAC_APPS] = (
             "Run make test-e2e SUITE=cli",

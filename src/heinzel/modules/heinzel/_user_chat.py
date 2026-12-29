@@ -15,16 +15,20 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_set_reviews",
     "heinzel.modules.heinzel._connected_read_sets",
     "heinzel.modules.heinzel._context_kept",
+    "heinzel.modules.heinzel._first_word",
     "heinzel.modules.heinzel._go_on",
     "heinzel.modules.heinzel._helper_tools",
+    "heinzel.modules.heinzel._job_stop",
     "heinzel.modules.heinzel._job_turn",
     "heinzel.modules.heinzel._key_limit",
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._model_names",
     "heinzel.modules.heinzel._model_ready",
+    "heinzel.modules.heinzel._model_versions",
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._newer_message",
     "heinzel.modules.heinzel._plugin_choice",
+    "heinzel.modules.heinzel._profile_out",
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._search_ways",
     "heinzel.modules.heinzel._session_crud",
@@ -40,6 +44,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._unanswered",
 ]
 
@@ -51,11 +56,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, UsageEntry
-from heinzel.kernel import (
-    PRIVATE_WRITE,
-    Emit,
-    RunnerSnapshotProvider,
-)
+from heinzel.kernel import PRIVATE_WRITE, Emit, RunnerSnapshotProvider
 from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
@@ -67,26 +68,27 @@ from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadS
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
 from heinzel.modules.heinzel._context_kept import CLAUDE_WINDOW
+from heinzel.modules.heinzel._first_word import hears_first_word
 from heinzel.modules.heinzel._go_on import begins, next_time, slots_of
 from heinzel.modules.heinzel._helper_tools import Turn, offer_helpers
+from heinzel.modules.heinzel._job_stop import stopped_early
 from heinzel.modules.heinzel._job_turn import JobTurn, intelligence_of
 from heinzel.modules.heinzel._key_limit import key_limit_of
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
 from heinzel.modules.heinzel._model_names import short
 from heinzel.modules.heinzel._model_ready import ready_model
+from heinzel.modules.heinzel._model_versions import claude_watched, noting
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._newer_message import go_past, set_aside
 from heinzel.modules.heinzel._plugin_choice import (  # noqa: TC001 - a published hz finds them here
     PluginModels,
     PluginTurnChoice,
 )
+from heinzel.modules.heinzel._profile_out import goes_out
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
 from heinzel.modules.heinzel._search_ways import Answers, search_in
 from heinzel.modules.heinzel._session_crud import SessionCrud
-from heinzel.modules.heinzel._session_models import (
-    QUESTION_ASKED,
-    BackendBinding,
-)
+from heinzel.modules.heinzel._session_models import QUESTION_ASKED, BackendBinding
 from heinzel.modules.heinzel._stop_now import (
     StoppableWork,
     StoppedTurn,
@@ -100,20 +102,15 @@ from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._talk_length import as_chosen
 from heinzel.modules.heinzel._turn_access import TurnAccess
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
-from heinzel.modules.heinzel._turn_ahead import turn_begins
+from heinzel.modules.heinzel._turn_ahead import begin_turn
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_hooks import measures, shows_pieces
 from heinzel.modules.heinzel._turn_now import UNSEEN
 from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace, fitting
-from heinzel.modules.heinzel._turn_progress import (
-    Titles,
-    UserTurnSteps,
-    step_teller,
-    steps_of_turn,
-    where_it_stands,
-)
+from heinzel.modules.heinzel._turn_progress import Titles, UserTurnSteps, step_teller, steps_of_turn, where_it_stands
 from heinzel.modules.heinzel._turn_stop import ask_to_stop, read_for_attempt
 from heinzel.modules.heinzel._turn_use import TurnMeter, meter_of
+from heinzel.modules.heinzel._two_places import remember
 from heinzel.modules.heinzel._unanswered import NEVER_ANSWERED, left_unstarted
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
@@ -179,6 +176,7 @@ class UserChatService(TurnAccess):
         self._connected = connected
         self._notifications = notifications
         self._playbook_kernel = playbook_kernel
+        remember(playbook_kernel)  # a press may come before the first turn, and its card names a time
         self._tools_kernel = tools_kernel
         """Gives a turn hz's tools, the browser and found MCP servers in-process (ADR 0162); None gives none."""
         self._ends = ends
@@ -354,7 +352,7 @@ class UserChatService(TurnAccess):
         Raises:
             HeinzelError: If the turn may not run, or a recorded state forbids running it again.
         """
-        started = turn_begins()
+        started = await begin_turn(hurried=job is None)
         verify()
         turn = interactive_turn_id(request)
         events = read_for_attempt(self._crud.repository, session, turn)
@@ -373,6 +371,7 @@ class UserChatService(TurnAccess):
         ends = self._ends() if self._ends is not None else lambda: False
         plugin, level = await asyncio.to_thread(self.for_a_turn, session, job, talk=user_proposals)
         meter = meter_of(self._crud, session, turn, "chat" if user_proposals else "scheduled", self._usage, job)
+        emit = hears_first_word(turn, emit)
         hooks = work.steers(self._crud, session, turn, emit) if work and job is None else []
         limits = AnswerLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
         if plugin is None:
@@ -384,8 +383,9 @@ class UserChatService(TurnAccess):
         else:
             model, unchanged, binding, hook = await self._plugin_model(plugin, verify, meter, job)
             hooks.append(hook)
-            limits = limits.model_copy(update={"total_tokens": PLUGIN_TURN_TOKENS})
+            limits = limits.model_copy(update={"total_tokens": (job and job.tokens) or PLUGIN_TURN_TOKENS})
         from heinzel.modules.heinzel._reply_stream import reply_streams  # noqa: PLC0415 - model execution only during a turn
+        from heinzel.modules.heinzel._runs_on import if_known  # noqa: PLC0415 - as above
 
         hooks.extend(reply_streams(emit, model))  # innermost: the guard checks and records a streamed request too
         scheduled_notice = None
@@ -425,6 +425,8 @@ class UserChatService(TurnAccess):
             if job is not None
             else None
         )
+        if rights is not None:
+            rights.repeats = goes_out(self._tools_kernel, self._crud, session)
         toolbox, diagnostics = (
             await prepare_toolbox(
                 # An answer that leaves hz needs no tools, and one could hand it what a turn with rights had put down:
@@ -472,6 +474,7 @@ class UserChatService(TurnAccess):
             rights=rights,
             job=job,
             meter=meter,
+            runs=if_known(binding, plugin, self.last_named),
         )
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"
@@ -601,8 +604,8 @@ class UserChatService(TurnAccess):
             lambda: policy if unchanged() else replace(policy, revision=2),
             slots=SubscriptionSlots(self._crud.repository),
             turn_id=slots_for or turn,
-            execute=self._execute,
-            used=self.hears(meter),
+            execute=claude_watched(self._execute, self.names_kept, CLAUDE_CODE, policy.model, meter),
+            used=self.hears(meter, policy.model),
         )
         binding = BackendBinding(
             backend=CLAUDE_CODE,
@@ -651,6 +654,7 @@ class UserChatService(TurnAccess):
             billing=plugin.source.billing,
             limit=limit,
         )
+        hook.gone, hook.heard = noting(self.names_kept, plugin.source.name, plugin.offer.id, meter)
         binding = BackendBinding(
             backend=plugin.source.name,
             mode="api",
@@ -729,18 +733,19 @@ class UserChatService(TurnAccess):
         Raises:
             HeinzelError: If the caller is not the person who may write here, or the message is nobody's here.
         """
+        self.person()
+        origin = str(self.current.context().authentication)
+        if (early := stopped_early(self._crud, session, request, origin)) is not None:
+            return early
         run = is_run(self._crud.repository.control_read(session).events, request)
         self._owner(session, request, allow_chat_origin=True, allow_daemon_origin=run)
-        origin = str(self.current.context().authentication)
-        stopping = ask_to_stop(self._crud.repository, session, request, origin)
-        answer, finishing = (
-            end_now(self._crud, session, request, self.titles)
-            if stopping
-            else (reply_of(self._crud, session, interactive_turn_id(request)), [])
-        )
-        return StoppedTurn(
-            session_id=session, request_id=request, stopping=stopping, answer=answer, finishing=finishing
-        )
+        if ask_to_stop(self._crud.repository, session, request, origin):
+            answer, finishing = end_now(self._crud, session, request, self.titles)
+            return StoppedTurn(
+                session_id=session, request_id=request, stopping=True, answer=answer, finishing=finishing
+            )
+        answer = reply_of(self._crud, session, interactive_turn_id(request))
+        return StoppedTurn(session_id=session, request_id=request, stopping=False, answer=answer)
 
     def abandon(
         self, session: str, request: str, *, expected_status: Literal["pending", "unresolved"] = "unresolved"

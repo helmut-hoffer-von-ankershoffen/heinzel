@@ -30,7 +30,9 @@ from heinzel.modules.heinzel._turn_history import messages_before, newest_that_f
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
 from heinzel.services.core import _left_programs
+from heinzel.services.core._person_here import PersonHere
 from heinzel.testing import scaled
+from tests.unit.modules.folder_tools import person_here
 from tests.unit.modules.heinzel_job_cases_test import DINNER, HOURLY, Life, life
 from tests.unit.modules.heinzel_job_operations_test import (  # noqa: F401 - fixtures
     CLOCK,
@@ -41,6 +43,7 @@ from tests.unit.modules.heinzel_job_operations_test import (  # noqa: F401 - fix
     user,
 )
 from tests.unit.modules.heinzel_job_runs_test import House
+from tests.unit.modules.heinzel_judged import judged
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -103,8 +106,9 @@ def pip(make_kernel, did):
 
 
 @pytest.fixture
-def folders(monkeypatch):
-    """As it will be once a Heinzel may work in a folder; until then hz refuses the question."""
+def folders(kernel, monkeypatch):  # noqa: F811
+    """A person who says yes to their Mac, and an hz that looks at the folder itself only in the tests about that."""
+    kernel.bind(PersonHere, person_here())
     monkeypatch.setattr("heinzel.modules.heinzel._job_operations.refuse_unable", lambda *_: None)
 
 
@@ -205,7 +209,7 @@ def turn(pip, request: str, *steps, elsewhere: bool = False) -> None:
     """One turn in the app, which the person watches; `elsewhere`: they write in their connected chat."""
     if request in {"day", "later"}:
         pip.crud.accept(pip.session, MessageRequest(request_id=request, text="What is on today?"))
-    pip.steps = list(steps)
+    pip.steps = [(tool, judged(tool, arguments)) for tool, arguments in steps]
     chat = UserChatService(
         pip.crud,
         pip.user,

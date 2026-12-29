@@ -316,7 +316,7 @@ def test_release_candidates_force_the_whole_matrix_for_every_changed_scope(ci_se
     for name, job in ((name, jobs[name]) for name in MAC_JOBS):
         for flag in (key for key in job["env"] if key.startswith("MAC_")):
             assert _mac_flag(name, flag, "pull_request", release_run), flag
-    suites = ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6"]
+    suites = ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7", "web-8", "web-9"]
     assert jobs["e2e"]["strategy"]["matrix"]["suite"] == suites
     for name in MAC_JOBS:
         assert "needs.changes.outputs.full_ci == 'true'" in jobs[name]["if"]
@@ -486,8 +486,8 @@ def test_an_ordinary_pr_selects_upgrade_and_macos_cells(ci_selection, path):
     matrix = jobs["test"]["strategy"]["matrix"]
     assert matrix["os"] == ["ubuntu-24.04"]
     assert matrix["levels"] == [
-        *(f"unit-{lane}" for lane in (1, 2, 3)),
-        *(f"integration-{lane}" for lane in (1, 2, 3, 4, 5)),
+        *(f"unit-{lane}" for lane in range(1, 7)),
+        *(f"integration-{lane}" for lane in range(1, 7)),
     ]
 
 

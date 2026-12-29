@@ -116,8 +116,9 @@ jobs:
           python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - uses: ./.github/actions/setup-uv
       - run: make notifier
+      - run: make mac-helpers
       - name: Pack the app, keeping its executable bit and signature
-        run: tar -czf notifier.tar.gz -C src/heinzel/modules/system/notify/macos HeinzelNotifier.app
+        run: tar -czf notifier.tar.gz -C src -T <(uv run --quiet --script scripts/mac_helpers.py packed) heinzel/modules/system/notify/macos/HeinzelNotifier.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notifier
@@ -369,11 +370,14 @@ jobs:
           name: ${{ needs.promote.outputs.promoted == 'true' && 'promoted-notifier' || 'notifier' }}
       - name: Unpack Heinzel Notifier into the package
         if: needs.notifier.result == 'success' || needs.promote.outputs.promoted == 'true'
-        run: tar -xzf notifier.tar.gz -C src/heinzel/modules/system/notify/macos && rm notifier.tar.gz
+        run: tar -xzf notifier.tar.gz -C src && rm notifier.tar.gz
       - run: make build # Heinzelmännchen builds the core and every first-party plugin, released together
       - name: Check the wheel ships Heinzel Notifier
         if: needs.notifier.result == 'success' || needs.promote.outputs.promoted == 'true'
         run: unzip -l dist/heinzel-[0-9]*.whl | grep -q 'HeinzelNotifier.app/Contents/MacOS/notifier'
+      - name: Check the wheel ships the small Mac programs
+        if: needs.notifier.result == 'success' || needs.promote.outputs.promoted == 'true'
+        run: make mac-helpers-shipped
       - name: Software bill of materials (CycloneDX) of the runtime dependencies
         #: workspace members, such as Heinzelmännchen's first-party plugins, are listed too.
         run: |

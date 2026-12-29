@@ -339,7 +339,17 @@ struct CountdownPanelTests {
         let helmi = "hz-01JZZZZZZZZZZZZZZZZZZZZZ0C", pilz = "hz-01JZZZZZZZZZZZZZZZZZZZZZ0B"
         let named = CountdownLook.pick(snapshot: data, speaker: speaker("helmi"))
         precondition(named == CountdownLook(name: "Helmi", age: "young", build: "slim", beard: "none", hat: "teal",
-                                            shirt: "blue", accessories: ["scarf"], id: helmi), "\(String(describing: named))")
+                                            shirt: "blue", accessories: ["scarf", "glasses", "feather"], id: helmi,
+                                            parts: ["hat_kind": "cap", "hair": "ginger", "hair_style": "braids",
+                                                    "pattern": "dots", "trousers": "red", "boots": "black"]),
+                     "\(String(describing: named))")
+        let drawn = named!.arguments(pose: CountdownPose.allCases[0])
+        precondition(drawn["hair_style"] as? String == "braids" && drawn["boots"] as? String == "black", "\(drawn)")
+        // Kept on the Mac and read back it is the same; one that an app from before the hair kept has no such parts.
+        let kept = try! JSONEncoder().encode(named)
+        precondition((try! JSONDecoder().decode(CountdownLook.self, from: kept)).sanitized == named)
+        let before = Data(#"{"name": "Moos", "age": "old", "build": "slim", "accessories": []}"#.utf8)
+        precondition((try! JSONDecoder().decode(CountdownLook.self, from: before)).sanitized.parts == nil)
         // The speaker's session wins over everything; the snapshot's calendar Heinzel wins over a name; nil speaks as it.
         precondition(CountdownLook.pick(snapshot: data, speaker: speaker("Helmi", pilz))?.name == "Pilz", "session wins")
         precondition(CountdownLook.pick(snapshot: data, speaker: speaker("Pilz"))?.name == "Helmi", "calendar over name")
@@ -350,6 +360,7 @@ struct CountdownPanelTests {
         let first = CountdownLook.pick(snapshot: older, speaker: speaker("Mina"))
         precondition(first?.name == "Pilz" && first?.hat == nil && first?.shirt == "slate", "\(String(describing: first))")
         precondition(first?.accessories == ["umbrella"] && first?.age == "old" && first?.build == "round")
+        precondition(first?.parts == ["hair": "grey"], "\(String(describing: first?.parts))")
         func roster(_ rows: String) -> Data { Data("{\"roster\": [\(rows)]}".utf8) }
         let proposed = roster("""
             {"id": "hz-2", "name": "Zwei", "state": "proposed"}, {"id": "hz-1", "name": "Eins", "state": "proposed"}

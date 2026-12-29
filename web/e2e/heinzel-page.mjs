@@ -1,4 +1,4 @@
-// The page of a Heinzel and the first minute with a new one: the real pages with local API fakes, in Chromium and WebKit
+// "Inside NAME" large, at the address of a Heinzel, and the first minute with a new one: the real pages with local API fakes, in Chromium and WebKit
 // on a phone (with taps), a tablet and a desk, light and dark. Every state is looked at with axe, for its width and for
 // targets of a finger; then a time, a switch and a look are changed, by hand and with the keyboard alone, and a new
 // Heinzel is made with its first message. HZ_PAGE_PICTURES: a folder for pictures; HZ_PAGE_ONLY: one engine and width,
@@ -105,43 +105,48 @@ async function opened({ browser, engine, width, mode }, state, at = PAGE) {
   return { page, press, sound, got, sent, close };
 }
 
+/** The tab that shows a state, where that isn't "Customize". */
+const IN = { runs: "now", life: "done" };
 /** Each state says who it is, and what is the matter with it only once. */
 async function states(options) {
   const says = {
     new: [
-      "What should Helmi do for you?",
-      "Nothing yet. Helmi only answers when you write.",
+      "Nothing yet. Helmi only answers when you write. Try one, or tell Helmi in the chat:",
+      "Look in on this chat every five minutes",
       "Helmi asks before looking at anything",
     ],
     three: [
-      "Tell Helmi what to change",
       "Every day · next: ",
       "Off until you switch it on",
+      "What Helmi works with",
       "Helmi may look at your calendars",
-      "History: “News from the choir” set up ",
     ],
-    reminder: ["Reminds you to send the choir the plan", "Thinks back on its day", "Tell Helmi what to change"],
+    reminder: ["Reminds you to send the choir the plan", "Thinks back on its day"],
+    rules: [
+      "Warn me about frost",
+      "When either it is below 0 °C at home (until above 2 °C) or it is below 0 °C at work (until above 2 °C)",
+      "Sagt dir, ob der Garten dich braucht, jedes Mal, wenn es beginnt oder endet, dass",
+      "Helmi asks you something",
+    ],
     runs: ["Inside Helmi", "At work", "Count the words in all notes", "Clean up the shopping list"],
-    mind: [
-      "What Helmi remembers",
-      "What Helmi learned",
-      "Helmi alerts you at once to “Mail from the school”",
-      "Helmi can use 3 skills",
-    ],
-    life: ["Born on 3 November", "Lives on Mac mini."],
+    mind: ["What Helmi remembers", "Helmi alerts you at once to “Mail from the school”", "Helmi can use 3 skills"],
+    life: ["Born on 3 November", "Lives on Mac mini.", "History: set up with “What is on today”"],
     asks: ["Helmi asks you something", "Answer in the chat", "Every day · next: "],
     broken: [NO_AI, "What Helmi does by itself", "Waits until you sign in · Every day"],
-    retired: ["Your Heinzel, retired: Helmi does nothing any more.", "Bring Helmi back", "What Helmi did by itself"],
+    retired: ["Helmi is retired. Everything Helmi did is still here.", "Bring Helmi back", "What Helmi did by itself"],
   };
   for (const state of Object.keys(STATES)) {
-    const { page, press, sound, close } = await opened(options, state);
+    const { page, press, sound, close } = await opened(
+      options,
+      state,
+      IN[state] ? `${PAGE}?inside=${IN[state]}` : PAGE,
+    );
     for (const words of says[state]) {
       const found = page.getByText(words, { exact: false });
       await found.first().waitFor();
     }
     if (state === "broken") {
       assert.equal(await page.getByText(NO_AI, { exact: false }).count(), 1, "what is wrong is said once");
-      assert.equal(await page.getByRole("textbox").count(), 0, "no words for an AI that doesn't answer");
       assert.equal(await page.getByText("On", { exact: true }).count(), 0, "nothing is on that nobody does");
     }
     if (state === "reminder") {
@@ -150,6 +155,9 @@ async function states(options) {
       assert.match(await rows.last().textContent(), /Thinks back/, "what comes every night stands last");
     }
     if (state === "life") {
+      await page.getByRole("button", { name: "Helmi's life so far" }).waitFor();
+      await press(page.getByRole("tab", { name: "Crew" }));
+      await page.locator('[data-address*="inside=crew"]').waitFor({ state: "attached" });
       await press(page.getByRole("tab", { name: "Done" }));
       await page.locator('[data-address*="inside=done"]').waitFor({ state: "attached" });
       await page.getByRole("button", { name: "Helmi's life so far" }).waitFor();
@@ -158,7 +166,6 @@ async function states(options) {
       assert.equal(await page.getByRole("switch").count(), 0);
       // Only what it did is left, and one tab alone draws no row.
       assert.equal(await page.getByRole("tab").count(), 0);
-      await page.getByRole("region", { name: "Inside Helmi" }).waitFor();
     }
     await sound(state);
     await close();
@@ -196,8 +203,7 @@ async function changes(options) {
   await press(page.getByRole("button", { name: /^Helmi thinks with Claude/ }));
   await page.getByRole("radiogroup", { name: "How hard it thinks" }).waitFor();
   await press(page.getByRole("button", { name: "Your subscription to Claude pays for Helmi" }));
-  await page.getByText("about $0.52 for 12 runs").waitFor();
-  await press(page.getByRole("button", { name: "Retire Helmi, and keep what Helmi did" }));
+  await page.getByText("about 52 cents for 12 runs").waitFor();
   await page.getByRole("button", { name: "Retire Helmi", exact: true }).waitFor();
   await sound("open");
   await close();
@@ -223,7 +229,8 @@ async function example(options) {
 /** What it remembers is read at one press and changed on the spot. */
 async function mind(options) {
   const { page, press, got, close } = await opened(options, "mind");
-  await press(page.getByRole("button", { name: /^What Helmi learned/ }));
+  await press(page.getByRole("button", { name: "What Helmi remembers" }));
+  await press(page.getByRole("button", { name: /^What Helmi learned\s*The bins go out/ }));
   await press(page.getByRole("button", { name: "Change it" }));
   await page.getByRole("textbox", { name: "What Helmi learned" }).fill("The bins go out on Monday evening.");
   await press(page.getByRole("button", { name: "Save", exact: true }));
@@ -233,6 +240,58 @@ async function mind(options) {
     before: "The bins go out on Tuesday evening.",
   });
   await page.getByText("The bins go out on Monday evening.").waitFor();
+  await close();
+}
+
+/** A trigger is read as a sentence, opened as an expression with its values, and turned to a schedule and back. */
+async function rules(options) {
+  const { page, press, sound, got, sent, close } = await opened(options, "rules");
+  const job = page.locator('[data-comes="job-frost"]');
+  await press(job.getByRole("button", { name: /^Warn me about frost/ }));
+  await press(job.getByRole("button", { name: "Show the rule: Warn me about frost" }));
+  await job.getByText("OR degrees at Work less 0, back 2").waitFor();
+  await job.getByText(/^Now -2 °C: true, since /).waitFor();
+  await job.getByText(/It did not run: it turned while the task was paused/).waitFor();
+  await sound("rule");
+  await press(job.getByRole("radio", { name: "On a schedule" }));
+  await got("/api/heinzel/task-runs-on", { task_id: "job-frost", side: "schedule" });
+  await job.getByRole("button", { name: "07:00, change the time of Warn me about frost" }).waitFor();
+  assert.equal(await job.getByRole("button", { name: /^Show the rule/ }).count(), 0, "a schedule has no rule to show");
+  await sound("rule-schedule");
+  await press(job.getByRole("radio", { name: "On a trigger" }));
+  await got("/api/heinzel/task-runs-on", { side: "trigger" }, 2);
+  await job.getByRole("button", { name: /^Show the rule/ }).waitFor();
+
+  // Twelve parts in three brackets, one part a line, in German.
+  const own = page.locator('[data-comes="own-garden"]');
+  await press(own.getByText(/^Sagt dir, ob der Garten dich braucht/));
+  await press(own.getByRole("button", { name: "Show the rule: Sagt dir, ob der Garten dich braucht" }));
+  await own.getByText("AND near at Work is no").waitFor();
+  assert.equal(
+    await own
+      .getByRole("list", { name: /^It runs when this becomes true, and/ })
+      .locator("li")
+      .count(),
+    18,
+  );
+  await own.getByText("Now no: not true, so with NOT it counts").first().waitFor();
+  await sound("rule-deep");
+  await press(own.getByRole("button", { name: /^Do it now: / }));
+  await got("/api/heinzel/run-own-entry-now", { entry_id: "own-garden" });
+  await own.getByText("Nothing in the garden needs you.").waitFor();
+  // It never had times: they are said in the chat, in the language of the task.
+  await press(own.getByRole("radio", { name: "On a schedule" }));
+  await page.locator("html[data-chat=open]").waitFor();
+  assert.match(
+    await page.evaluate(() => JSON.stringify({ ...sessionStorage })),
+    /Lass „Sagt dir, ob der Garten dich braucht“ statt auf einen Auslöser nach Zeitplan laufen: /,
+  );
+  assert.equal(sent("/api/heinzel/task-runs-on").length, 2);
+  // The question beside it has the rule, too, and no values before a yes.
+  const card = page.getByRole("complementary", { name: "Chat" });
+  await press(card.getByText("Show the rule", { exact: true }));
+  await card.getByText("The values stand here once you said yes.").waitFor();
+  await sound("rule-card");
   await close();
 }
 
@@ -248,12 +307,14 @@ async function alerts(options) {
   await close();
 }
 
-/** Its skills are one line, with a switch for each behind it. */
+/** Its skills are one line that an address opens; behind it each unfolds in place, apart from its switch. */
 async function skills(options) {
-  const { page, press, sound, close } = await opened(options, "mind");
-  await press(page.getByRole("button", { name: "Helmi can use 3 skills" }));
+  const { page, press, sound, close } = await opened(options, "mind", `${PAGE}?open=skills`);
+  await page.getByRole("button", { name: "Helmi can use 3 skills and wrote 3 of them", expanded: true }).waitFor();
   await page.getByRole("switch", { name: "Guests" }).waitFor();
-  await page.getByText("Last used yesterday at 17:21").waitFor();
+  await press(page.getByRole("button", { name: /^Bread.*used once, yesterday$/ }));
+  await page.getByText("Reason: You showed me how. Helmi's own idea.").waitFor();
+  await page.getByRole("button", { name: "Where you said it" }).waitFor();
   await sound("skills");
   await close();
 }
@@ -261,7 +322,7 @@ async function skills(options) {
 /** Who it talks with and which topics it follows: read once its tab is open, and nowhere else on the page. */
 async function crew(options) {
   const { page, press, sound, got, sent, close } = await opened(options, "three");
-  await page.getByText("What Helmi senses").waitFor();
+  await page.getByRole("heading", { name: "What Helmi works with" }).waitFor();
   assert.equal(await page.getByText("#choir").count(), 0, "a topic stands only in the tab Crew");
   await press(page.getByRole("tab", { name: "Crew" }));
   await page.locator('[data-address*="inside=crew"]').waitFor({ state: "attached" });
@@ -277,7 +338,7 @@ async function crew(options) {
   assert.doesNotMatch(await page.locator("main").textContent(), /\d [AP]M/, "every time is on the 24-hour clock");
   // Beside the dot, as a finger lands.
   const dot = talks.locator('[data-net-dot][aria-label^="Nele,"]');
-  await dot.scrollIntoViewIfNeeded();
+  await dot.evaluate((node) => node.scrollIntoView({ block: "center" })); // the head stands over the top
   await page.waitForTimeout(300);
   const { x, y, width } = await dot.boundingBox();
   const beside = [x + width / 2 - 21, y + width / 2];
@@ -291,7 +352,7 @@ async function crew(options) {
 
 /** What runs is stopped with one press each, and then the tab says that nothing runs. */
 async function stop(options) {
-  const { page, press, got, close } = await opened(options, "runs");
+  const { page, press, got, close } = await opened(options, "runs", `${PAGE}?inside=now`);
   await press(page.getByRole("button", { name: "Stop: Count the words in all notes" }));
   await got("/api/heinzel/command-stop", { command: "c-count" });
   await page.getByRole("button", { name: "Stop: Count the words in all notes" }).waitFor({ state: "detached" });
@@ -300,15 +361,15 @@ async function stop(options) {
   await close();
 }
 
-/** What should change is said in its chat: the words wait there, and nobody has sent them. */
-async function words(options) {
+/** What should change is said in its chat, which one press opens: there is no second field for it here. */
+async function chat(options) {
   const { page, press, sent, close } = await opened(options, "three");
-  await page.getByRole("textbox", { name: "Tell Helmi what to change" }).fill("Write at eight");
-  await press(page.getByRole("button", { name: "To the chat" }));
+  await page.getByRole("heading", { name: "What Helmi does by itself" }).waitFor();
+  assert.equal(await page.getByRole("textbox").count(), 0, "one writes in the chat");
+  await press(page.getByRole("button", { name: options.width < 1000 ? "To the chat" : "Write to Helmi" }));
   await page.locator("html[data-chat=open]").waitFor();
   await page.locator('[data-address*="chat=hz-"]').waitFor({ state: "attached" });
-  assert.match(await page.evaluate(() => JSON.stringify({ ...sessionStorage })), /Write at eight/);
-  assert.equal(sent("/api/heinzel/chat").length, 0, "the person sends it");
+  assert.equal(sent("/api/heinzel/chat").length, 0);
   await close();
 }
 
@@ -335,7 +396,7 @@ async function another(options) {
   await press(page.getByRole("button", { name: "Every morning at 7: one good thought for the day" }));
   await got("/api/heinzel/new-chat", { name: "Fritz" });
   await got("/api/heinzel/save-job", { title: "A good thought", at: ["07:00"] });
-  await page.getByRole("heading", { level: 1, name: "Fritz" }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Inside Fritz" }).waitFor();
   await page.getByText("Fritz does this from now on.").waitFor();
   await page.getByRole("button", { name: /^Undo: / }).waitFor();
   await sound("made");
@@ -362,7 +423,7 @@ async function week(options) {
   await close();
 }
 
-/** Mornings at seven, and words for its chat, without a pointer. */
+/** Mornings at seven, without a pointer. */
 async function keyboard(options) {
   const { page, got, close } = await opened(options, "three");
   // Safari's Tab goes to every control with Option.
@@ -382,9 +443,8 @@ async function keyboard(options) {
     }
     assert.fail(`the keyboard never came to ${name}`);
   };
-  await page.getByRole("heading", { level: 1, name: "Helmi" }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Inside Helmi" }).waitFor();
   await page.waitForFunction(() => document.activeElement?.tagName === "H1");
-  await reach("Tell Helmi what to change");
   await reach("change the time of What is on today");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.activeElement?.type === "time");
@@ -418,7 +478,7 @@ try {
             await states(options);
             // The colours are looked at in every state; what a press does is the same in both.
             const once = (mode === "light") === (width !== 820);
-            for (const walk of [changes, another, example, words, stop, mind, skills, alerts, crew, week])
+            for (const walk of [changes, another, example, chat, stop, mind, skills, alerts, rules, crew, week])
               if (pictures || once) await walk(options);
             if (once) await yes(options);
             if (once && width === 1280) await keyboard(options);

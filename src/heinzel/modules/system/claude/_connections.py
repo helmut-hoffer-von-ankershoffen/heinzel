@@ -18,15 +18,14 @@ logs carry the server's scope and counts, never its id, arguments or output; a f
 
 __lazy_modules__ = [
     "heinzel.modules.system.claude",
+    "heinzel.modules.system.claude._account",
     "heinzel.modules.system.claude._client",
     "heinzel.modules.system.claude._diary",
     "heinzel.modules.system.claude._held",
     "heinzel.modules.system.claude._known_lists",
     "heinzel.modules.system.claude._launch",
-    "heinzel.modules.system.claude._left",
     "heinzel.modules.system.claude._models",
     "heinzel.modules.system.claude._offers",
-    "heinzel.modules.system.claude._own_list",
     "heinzel.modules.system.claude._pauses",
     "heinzel.modules.system.claude._remote_sign_ins",
     "heinzel.modules.system.claude._scan",
@@ -42,27 +41,25 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pydantic import JsonValue
 
-from heinzel import Check, HeinzelError, Status
-from heinzel.kernel import Credentials, FoundMcpDiagnostic, FoundMcpServers, FoundMcpTool, clean_text
+from heinzel import Check, HeinzelError
+from heinzel.kernel import Credentials, FoundMcpDiagnostic, FoundMcpTool, clean_text
 from heinzel.kernel._logging import log_event, step
 from heinzel.modules.system.claude import _on_the_card
+from heinzel.modules.system.claude._account import AccountClient
 from heinzel.modules.system.claude._client import Client, HttpClient, StdioClient, call_tool, list_tools
 from heinzel.modules.system.claude._diary import Diary
-from heinzel.modules.system.claude._held import Connection, is_same, stamped
-from heinzel.modules.system.claude._known_lists import Known, KnownLists
+from heinzel.modules.system.claude._found_here import FoundHere
+from heinzel.modules.system.claude._held import Connection, is_same, last_words, stamped
+from heinzel.modules.system.claude._known_lists import Known
 from heinzel.modules.system.claude._launch import Launch, NotUsableError, launch, shape_of
-from heinzel.modules.system.claude._left import note_running, running_beside
 from heinzel.modules.system.claude._models import FoundServer
 from heinzel.modules.system.claude._offers import NAME_LIMIT, kept_of, marked_as_look
-from heinzel.modules.system.claude._own_list import OwnList
 from heinzel.modules.system.claude._pauses import Pauses
 from heinzel.modules.system.claude._remote_sign_ins import SignInBook
 from heinzel.modules.system.claude._scan import Captured, Scanner
@@ -76,8 +73,9 @@ from heinzel.modules.system.claude._shared_line import (
     seal_of,
 )
 from heinzel.modules.system.claude._sign_in_notes import place_of
-from heinzel.modules.system.claude._sources import Everything, OneLook, ServerState, everything, spaces_of
+from heinzel.modules.system.claude._sources import ServerState, checks_of
 from heinzel.modules.system.claude._switch import SwitchStore, claude_home, switch_file
+from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._outcomes import SaidNo, UnknownOutcomeError
 from heinzel.spec._run_changes import Seal
 
@@ -89,10 +87,12 @@ DAY = 86400.0
 """Seconds after which the service asks a server again what it offers."""
 FIRST = 2.0
 """Seconds an answer waits for all servers together whose tools the service has never seen."""
+CLAUDE_CONNECTORS = "claude_connectors"
+"""The flag of the connectors in the person's Claude account."""
 GAVE_NONE = "The MCP server {name} gave no answer"
 
 
-class FoundConnections(FoundMcpServers):
+class FoundConnections(FoundHere):
     """The client side of every found, switched-on MCP server, for one home directory."""
 
     def __init__(
@@ -105,29 +105,19 @@ class FoundConnections(FoundMcpServers):
         environ: Mapping[str, str] | None = None,
     ) -> None:
         """Serve the servers found in `home`, switched by `store` (none: every server is off)."""
-        self.sign_ins: SignInBook | None = None
-        self._home = home
-        self.store = store
-        self._note = partial(note_running, running_beside(store.path)) if store is not None else None
+        super().__init__(home, store)
         self._idle = idle
         self._clock = clock
-        self.now: Callable[[], float] = time.time
-        """Tells how old a list of tools is; `clock` measures pauses and idle time."""
-        self._folder = store.path.parent if store is not None else None
-        self.own = OwnList(self._folder)
         self.diary = Diary(self._folder / "diary.json" if self._folder is not None else None)
-        self._lists = KnownLists(self._folder / "lists" if self._folder is not None else None)
         self._environ = environ
         self._lock = threading.Lock()
         self._connections: dict[str, Connection] = {}
-        self._problems: dict[str, str] = {}
         self._pauses = Pauses(self._clock)
         self._renewing: set[str] = set()
         self._line: SharedLine | None = None
         self._wake = threading.Event()
         self._reaper: threading.Thread | None = None
         self._registered = False
-        self._look = OneLook()
 
     @classmethod
     def for_user(cls, credentials: Credentials) -> "FoundConnections":
@@ -135,29 +125,9 @@ class FoundConnections(FoundMcpServers):
         store = SwitchStore(switch_file())
         found = cls(claude_home(), store)
         found.sign_ins = SignInBook(store.path.parent, credentials)
+        if users_feature_enabled(CLAUDE_CONNECTORS):
+            found.use_account()
         return found
-
-    # --- what is switched on
-
-    def everything(self) -> Everything:
-        """Every server there is, on or off; without a readable switch file every one is off."""
-        state = self.store
-        return self._look.take(lambda: everything(self._home, self.own, state.read() if state is not None else None))
-
-    def one_look(self) -> AbstractContextManager[None]:
-        """What is asked inside is answered from one reading of the files."""
-        return self._look.on(self.everything)
-
-    def _servers(self) -> tuple[list[FoundServer], Scanner]:
-        """The switched-on servers that are not hz itself, and the scanner with their raw entries."""
-        found = self.everything()
-        return [s for s in found.servers if s.enabled and s.status == "found"], found.scanner
-
-    def _namespaces(self, servers: list[FoundServer]) -> dict[str, str]:
-        """Each server's id to its name among the tools; why one has none stands with its problems."""
-        names, refused = spaces_of(servers)
-        self._problems.update(refused)
-        return names
 
     # --- FoundMcpServers
 
@@ -284,15 +254,13 @@ class FoundConnections(FoundMcpServers):
         server, _ = self._entry(namespace)
         return self._problems.get(server.id) if server is not None else None
 
-    def _entry(self, namespace: str) -> tuple[FoundServer | None, Captured | None]:
-        """The switched-on server of that name in tools, with its raw entry."""
-        servers, scanner = self._servers()
-        spaces = self._namespaces(servers)
-        server = next((server for server in servers if spaces.get(server.id) == namespace), None)
-        return server, scanner.captured.get(server.id) if server is not None else None
-
-    def call(self, server: str, tool: str, arguments: dict[str, Any], *, same: Seal | None = None) -> str:
+    def call(
+        self, server: str, tool: str, arguments: dict[str, Any], *, same: Seal | None = None, pressed: bool = False
+    ) -> str:
         """Call `tool` of the switched-on server `server`, starting it if it is not running.
+
+        `pressed`: the person pressed the card of this call. A connector of their Claude account changes nothing
+        without it, also when its tool only looked the last time hz read the list.
 
         What is compared with `same` is the entry this very connection was made from, not one read before or after.
         The tool it names an offer of is called only while this very connection offers just that.
@@ -328,7 +296,8 @@ class FoundConnections(FoundMcpServers):
         with self._lock:
             connection.calls, connection.used = connection.calls + 1, self._clock()
         try:
-            text = call_tool(client, tool, arguments, connection.keys)
+            asked = cast("AccountClient", client).for_a_press() if pressed and connection.connector else client
+            text = call_tool(asked, tool, arguments, connection.keys)
         except HeinzelError as exc:
             self._failed(found, connection, client, exc)
             raise
@@ -351,7 +320,8 @@ class FoundConnections(FoundMcpServers):
         with connection.lock:
             if connection.client is client:
                 self._stop_client(connection)
-        self._broke(server, connection.digest, str(exc), worked=True)
+        said = last_words(client, connection.keys)
+        self._broke(server, connection.digest, str(exc), worked=True, said=said)
 
     # --- the web service's servers, for every process
 
@@ -417,6 +387,8 @@ class FoundConnections(FoundMcpServers):
         """In the service: ask the servers hz has never seen what they offer; nobody waits for it."""
         if self._line is None:
             return
+        if self.account is not None:
+            self.account.look(opened=False, then=self._stop_what_is_gone)
         servers, scanner = self._servers()
         spaces = self._namespaces(servers)
         for server in servers:
@@ -424,6 +396,14 @@ class FoundConnections(FoundMcpServers):
                 spec = self.launched(server, scanner) if server.id in spaces else None
                 if spec and self._remembered(server, spec).known is None and self._rests(server, spec) is None:
                     self._beside(server, spec)
+
+    def look_at_account(self) -> None:
+        """In the service: ask the Claude account which connectors it has, as the person looks at them now."""
+        if self.account is not None and self._line is not None:
+            self.account.look(opened=True, then=self._stop_what_is_gone)
+
+    def _stop_what_is_gone(self) -> None:
+        self._stop_those_not_in({server.id for server in self._servers()[0]})
 
     def known(self, server: FoundServer, captured: Captured | None) -> Known | None:
         """What a server offers as far as hz knows; nobody is asked."""
@@ -496,6 +476,8 @@ class FoundConnections(FoundMcpServers):
         self._pauses.over()
         for connection in connections.values():
             self._stop_client(connection)
+        if self.account is not None:
+            self.account.house.stop()
         self._wake.set()
 
     def reap(self) -> int:
@@ -528,20 +510,7 @@ class FoundConnections(FoundMcpServers):
 
     def checks(self) -> list[Check]:
         """Counts only, so doctor names no server: how many run, and how many can't be used."""
-        rows = self.status()
-        broken = sum(row.problem is not None for row in rows)
-        running = sum(row.running for row in rows)
-        if broken:
-            return [
-                Check(
-                    name="claude servers",
-                    status=Status.DEGRADED,
-                    detail=f"{running} running; {broken} switched-on MCP server(s) can't be used by Heinzels",
-                    fix="hz system claude list",
-                    cause="Some of Claude's tools can't be used by Heinzels",
-                )
-            ]
-        return [Check(name="claude servers", status=Status.UP, detail=f"{running} running")]
+        return checks_of(self.status())
 
     # --- internals
 
@@ -567,6 +536,8 @@ class FoundConnections(FoundMcpServers):
         if captured is None:
             msg = "That MCP server is no longer found"
             raise NotUsableError(msg)
+        if server.source == "account" and self.account is not None:
+            self.account.require(server.name, str(captured.entry["connector"]))
         return replace(launch(self._home, server, captured, self._environ), shape=shape_of(server, captured))
 
     # --- what a server offers
@@ -576,11 +547,16 @@ class FoundConnections(FoundMcpServers):
         if captured is None:
             return None
         shape = shape_of(server, captured)
+        if server.source == "account":
+            return self.account.known(server, str(captured.entry["connector"]), shape) if self.account else None
         return held.known if held is not None and held.shape == shape and held.known else self._lists.get(shape)
 
     def _remembered(self, server: FoundServer, spec: Launch) -> Connection:
         """What hz holds for `server`, with what it offered the last time if that is known."""
         connection = self._held(server, spec)
+        if self.account is not None and spec.transport == "account":
+            connection.known = self.account.known(server, spec.connector, spec.shape)
+            return connection
         if connection.known is None or self._line is None:  # the service may have renewed it meanwhile
             connection.known = self._lists.get(spec.shape) or connection.known
         return connection
@@ -623,6 +599,8 @@ class FoundConnections(FoundMcpServers):
     def _is_due(self, connection: Connection) -> bool:
         """Whether a server is to be asked again: once a day, for another entry, and when it says that it changed."""
         known = connection.known
+        if known is not None and connection.connector:
+            return False  # the account as a whole is asked once a day
         if known is None or connection.stale or self.now() - known.taken > DAY:
             return True
         return not self._lists.is_of(known, connection.digest)
@@ -670,7 +648,7 @@ class FoundConnections(FoundMcpServers):
             connection = self._connections.get(server.id)
             stale = connection if connection is not None and connection.digest != spec.digest else None
             if connection is None or stale is not None:
-                connection = Connection(digest=spec.digest, shape=spec.shape, keys=spec.keys)
+                connection = Connection(spec.digest, spec.shape, spec.keys, connector=spec.connector)
                 self._connections[server.id] = connection
         if stale is not None:
             self._stop_client(stale)
@@ -682,10 +660,13 @@ class FoundConnections(FoundMcpServers):
             return f"The MCP server {server.name} needs your sign-in: press Connect next to its name"
         return self._pauses.left(server.id, spec.digest)
 
-    def _broke(self, server: FoundServer, digest: str, why: str, *, worked: bool) -> None:
-        """Note that a server broke, and leave it alone for longer each time; the first time it `worked` before, not."""
+    def _broke(self, server: FoundServer, digest: str, why: str, *, worked: bool, said: str = "") -> None:
+        """Note that a server broke, and leave it alone for longer each time; the first time it `worked` before, not.
+
+        `said`: the last its program wrote before it ended; only the person's list has it, no log and no AI.
+        """
         self._problems[server.id] = why
-        self.diary.failed(place_of(server.id), why)
+        self.diary.failed(place_of(server.id), why, said)
         self._pauses.broke(server.id, digest, why, worked=worked)
 
     def _connect(
@@ -704,15 +685,16 @@ class FoundConnections(FoundMcpServers):
         connection = self._held(server, spec)
         with connection.lock:
             if connection.known is None:
-                connection.known = self._lists.get(spec.shape)
+                self._remembered(server, spec)
             running = connection.client is not None and connection.client.alive()
             if running and not anew and (connection.says() or not heard):
                 return connection
             due = anew or heard or self._is_due(connection)
             if not running:
-                if connection.client is not None:  # one that died on its own while nobody asked it anything
+                if (died := connection.client) is not None:  # on its own, while nobody asked it anything
                     self._stop_client(connection)
-                    self._broke(server, spec.digest, f"The MCP server {server.name} stopped", worked=True)
+                    said = last_words(died, spec.keys)
+                    self._broke(server, spec.digest, f"The MCP server {server.name} stopped", worked=True, said=said)
                 if (why := self._rests(server, spec)) is not None:
                     raise HeinzelError(why)
                 self._start(server, spec, connection)
@@ -729,23 +711,27 @@ class FoundConnections(FoundMcpServers):
             atexit.register(self.stop_all)
         return connection
 
+    def _client(self, server: FoundServer, spec: Launch) -> Client:
+        if spec.transport == "account" and self.account is not None:
+            return AccountClient(server.name, spec.connector, self.account.house)
+        if spec.transport == "stdio":
+            return StdioClient(server.name, spec, self._note)
+        return HttpClient(server.name, spec, self.sign_ins)
+
     def _start(self, server: FoundServer, spec: Launch, connection: Connection) -> None:
         """Start the server of `connection`, whose lock is held.
 
         Raises:
             HeinzelError: If it does not start.
         """
-        client: Client = (
-            StdioClient(server.name, spec, self._note)
-            if spec.transport == "stdio"
-            else HttpClient(server.name, spec, self.sign_ins)
-        )
+        client = self._client(server, spec)
         with step(logger, "claude.server.start", scope=server.scope, transport=spec.transport):
             try:
                 client.start()
             except HeinzelError as exc:
                 client.stop()
-                self._broke(server, spec.digest, str(exc), worked=False)
+                said = last_words(client, spec.keys)
+                self._broke(server, spec.digest, str(exc), worked=False, said=said)
                 raise
 
         def changed() -> None:
@@ -771,7 +757,10 @@ class FoundConnections(FoundMcpServers):
                 return  # it is asked again after the pause; its tools can be called meanwhile
             self._stop_client(connection)
             raise
-        connection.known = self._lists.put(spec.shape, spec.digest, kept_of(listing, spec.keys), self.now())
+        if self.account is not None and spec.transport == "account":
+            connection.known = self.account.heard(spec.shape, listing, self.now())
+        else:
+            connection.known = self._lists.put(spec.shape, spec.digest, kept_of(listing, spec.keys), self.now())
         connection.heard = client
         self.diary.fine(place_of(server.id))
         log_event(logger, "claude.server.listed", scope=server.scope, tools=len(listing))

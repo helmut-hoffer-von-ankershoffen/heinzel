@@ -5,8 +5,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._change_models",
-    "heinzel.modules.heinzel._crew_words",
     "heinzel.modules.heinzel._job_tools",
+    "heinzel.modules.heinzel._look_words",
     "heinzel.modules.heinzel._other_models",
 ]
 
@@ -15,16 +15,19 @@ from typing import TYPE_CHECKING, Final, cast
 from pydantic import JsonValue
 
 from heinzel.modules.heinzel._change_models import MAX_WHY
-from heinzel.modules.heinzel._crew_words import look_schema
+from heinzel.modules.heinzel._job_setup import FIELDS
 from heinzel.modules.heinzel._job_tools import short
+from heinzel.modules.heinzel._judged_fields import JUDGED
+from heinzel.modules.heinzel._look_words import look_schema
 from heinzel.modules.heinzel._other_models import MAX_ROLE
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-WHEN: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day"})
+WHEN: Final = frozenset({"every_minutes", "from", "to", "at", "days", "one_day", "of_month", "not_after"})
 """What a wish says about the times of a job."""
-JOB: Final = WHEN | frozenset({"title", "task", "tell", "today", "thinking", "skill"})
+_ITS_OWN: Final = frozenset({"title", "task", "tell", "today", "with_sound", "thinking", "skill"})
+JOB: Final = WHEN | _ITS_OWN | FIELDS | JUDGED
 """What a wish says about a job."""
 MOST: Final = 6
 """How many new ones one call, and one answer, can make."""
@@ -34,14 +37,26 @@ CREW_SAYS: Final = (
     "they say you should tell, ask or write to one or to all, it is message_send with all they said, and each finds "
     "out itself what fits, so don't ask back for a time. What you yourself shall do later, at times or again and again "
     "is wake_me. For new Heinzels use heinzel_make, one call for all of them. Do these only when they ask for it, then "
-    "at once and without asking back; an idea of your own you say in words. “Undo” or “take that back” is about the "
-    "last change here, also when other messages came since: call heinzel_change with undo, for without it nothing is "
+    "at once and without asking back; an idea of your own you say in words (a skill is the exception: see "
+    "skill_write). “Undo” or “take that back” is about the "
+    "last change here, also when other messages came since: call heinzel_change with undo, or when the last thing was "
+    "a skill, skill_write with undo, for without it nothing is "
     "taken back, and never say that it is. Who is there, how they are and what they "
-    "did, also in other workspaces, only heinzel_list and heinzel_read know. For other ongoing work propose its "
+    "did, also in other workspaces, only heinzel_list and heinzel_read know. Of your person's other computers you "
+    "know only those connected in Settings, Workspaces (“Make a code” on one, “I have a code” on the other); of any "
+    "other say that. For other ongoing work propose its "
     "contract with agent:propose if that is listed, before anything that depends on it. "
+    "“How you look” beside a message is what your person sees of you; the newest such line counts. Asked about your "
+    "hat, your hair or anything on you, name it with its colour from there, never as “the usual one”, and never say "
+    "that you can't tell. “Make it blue” after that is a wish about that part: change your look at once. Asked how "
+    "you are set, such as your AI, a limit or what you may read, look with heinzel_read and say the value; what only "
+    "your person can change, say where. "
 )
 """Part of what every turn of a chat hears."""
-_LOOK_SAYS: Final = "How it looks. Name only what changes; the rest stays."
+_LOOK_SAYS: Final = (
+    "How it looks. Name only what changes, all of it in one call; the rest stays. “It” in “make it blue” is what you "
+    "last talked about. For “surprise me” choose three or four parts yourself, each other than today."
+)
 _NEW_LOOK_SAYS: Final = (
     "How it looks; leave it out unless they said something about it, and hz gives each one a look of its own. A beard "
     "only for a man's name, like Otto, or if they said so."
@@ -61,10 +76,12 @@ def looking() -> list[dict[str, JsonValue]]:
         ),
         short(
             "heinzel_read",
-            "One Heinzel word for word: what it is there for, its look, its jobs, what it may use and what it did "
-            "lately. Without a name it is you, with the time now and what you can ask for. With `when` it is what that "
-            "one did then, from hz's own records with the times: its runs, what changed about it, whom it made or "
-            "changed, its messages and its notes. What was said in its chat then is in transcript_search.",
+            "One Heinzel word for word: what it is there for, how it looks with every colour, its mood, its tags, its "
+            "jobs and how hard each thinks, what it may use and what it did lately. Without a name it is you, with "
+            "the time now, what you can ask for and how you are set, each with where it is changed: your AI, your "
+            "limits, what you may read and alert to, your folders and topics, what is off for you. With `when` it is "
+            "what that one did then, from hz's own records with the times: its runs, what changed about it, whom it "
+            "made or changed, its messages and its notes. What was said in its chat then is in transcript_search.",
             {
                 "name": {"type": "string", "description": "Its name; leave it out for yourself."},
                 "when": {
@@ -83,8 +100,11 @@ def properties(tool: "Mapping[str, JsonValue]") -> dict[str, JsonValue]:
     return dict(cast("dict[str, JsonValue]", schema["properties"]))
 
 
-def change_schema(job: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """The tool that changes one; `job`: what is said about a job of another one, as `_job_tools` has it."""
+def change_schema(job: dict[str, JsonValue], runs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """The tool that changes one; `job`: what is said about a job of another one, as `_job_tools` has it.
+
+    `runs`: what a new job runs on (`_job_judged`); empty where its AI names no models.
+    """
     state, name = job.pop("state"), job.pop("name")
     whom = cast("dict[str, JsonValue]", name) | {"description": "Whom: what the person calls it. Leave it out for you."}
     title, task = (cast("dict[str, JsonValue]", job[each]) for each in ("title", "task"))
@@ -96,14 +116,14 @@ def change_schema(job: dict[str, JsonValue]) -> dict[str, JsonValue]:
             "the task of today with heinzel_read first."
         },
     }
+    also = f", and always with {', '.join(runs)}, which are for a new one alone" if runs else ""
     return short(
         "heinzel_change",
         "Change one Heinzel that is there: you yourself, or another one by its name. Use it for every wish like “wear "
-        "a blue hat”, “be shorter”, “call yourself Pip”, “Anton only until 15:00”, “tomorrow at 8 instead of 6”, "
-        "“pause Helga”, “wake Helga up again” or “I don't need Anton any more”; never make a new one for that. Name "
-        "only what changes, all of it in one call. What the person has just asked for here counts at once; if it has "
-        "to wait on a card, the answer "
-        "says so.",
+        "a blue hat”, “take the glasses off”, “be shorter”, “call yourself Pip”, “Anton only until 15:00”, “tomorrow "
+        "at 8 instead of 6”, “pause Helga”, “wake Helga up again” or “I don't need Anton any more”; never make a new "
+        "one for that. Name only what changes, all of it in one call. What the person has just asked for here counts "
+        "at once; if it has to wait on a card, the answer says so.",
         {
             "name": whom,
             "new_name": {"type": "string", "maxLength": 100, "description": "What it is called from now on."},
@@ -116,10 +136,12 @@ def change_schema(job: dict[str, JsonValue]) -> dict[str, JsonValue]:
                 "about this one answer, not for what is about one job, and not for a fact to remember.",
             },
             **job,
+            **runs,
             "job_is": {
                 "type": "string",
                 "enum": ["new", "gone"],
-                "description": "new: one more job for it, with title, task and times; gone: the job named in `job` "
+                "description": f"new: one more job for it, with title, task and times{also}; "
+                "gone: the job named in `job` "
                 "goes. Leave it out for a change of a job it has.",
             },
             "state": state,
@@ -140,22 +162,26 @@ def change_schema(job: dict[str, JsonValue]) -> dict[str, JsonValue]:
             "undo": {
                 "type": "string",
                 "maxLength": 100,
-                "description": "For “undo”, “take that back” or “undo funnier”: `last` for what the last answer here "
-                "changed, also with wake_me or by a press on a card, or the words they used for the one they mean, "
-                "like `funnier`. hz finds it and puts back what was before. Nothing else goes with it.",
+                "description": "For “undo”, “take that back”, “back to how you were” or “undo funnier”: `last` for "
+                "what the last answer here changed, also with wake_me or by a press on a card, or the words they used "
+                "for the one they mean, like `funnier`. hz finds it and puts back what was before. Only the part "
+                "they name goes, and where more would go hz has you ask first.",
             },
             "why": {"type": "string", "maxLength": MAX_WHY, "description": "Why, in one sentence the person reads."},
         },
     )
 
 
-def make_schema(one: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """The tool that makes new ones; `one`: what is said about one, as `_job_tools` has it."""
+def make_schema(one: dict[str, JsonValue], runs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """The tool that makes new ones; `one`: what is said about one, as `_job_tools` has it; `runs` as above."""
+    if runs:
+        one.pop("thinking", None)
+        one |= runs
     one["look"] = look_schema(_NEW_LOOK_SAYS)
     each: JsonValue = {
         "type": "object",
         "properties": one,
-        "required": ["name", "role", "title", "task"],
+        "required": ["name", "role", "title", "task", *runs],
         "additionalProperties": False,
     }
     return short(

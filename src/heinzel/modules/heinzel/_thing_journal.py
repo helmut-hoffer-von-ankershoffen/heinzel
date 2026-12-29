@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._move_marks",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._thing_folder",
 ]
@@ -33,6 +34,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.modules.heinzel import _thing_fence as fence
 from heinzel.modules.heinzel import _thing_text as reading
+from heinzel.modules.heinzel._move_marks import MOVED
 from heinzel.modules.heinzel._point_models import Pointed, places_of
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._thing_folder import to_give
@@ -58,7 +60,9 @@ NOTED: Final = "thing.noted"
 GONE: Final = "thing.gone"
 MADE: Final = "files.made"
 """The files the commands of a turn made or changed; they stand beside its answer (ADR 0232)."""
-_STAYS: Final = {"message.accepted": "sent", MADE: "shown"}
+PICTURED: Final = "pictures.shown"
+"""The pictures from the web that stand in an answer (ADR 0257)."""
+_STAYS: Final = {"message.accepted": "sent", MADE: "shown", PICTURED: "shown"}
 """The lines after which a file is part of the talk, and what it is called then."""
 _YOUNG: Final = 3600
 """So many seconds a file may be on the disk before its line in the journal is there."""
@@ -70,7 +74,7 @@ KEPT_EDGE: Final = 3_000
 MOST_TOGETHER: Final = 1024**3
 """How much one Heinzel's files may take in all."""
 _FOLDER: Final = "things"
-_STARTS: Final[dict[bytes, fence.Opens]] = {b"\xff\xd8\xff": "jpeg", b"\x89PNG\r\n\x1a\n": "png"}
+_STARTS: Final[dict[bytes, Literal["jpeg", "png"]]] = {b"\xff\xd8\xff": "jpeg", b"\x89PNG\r\n\x1a\n": "png"}
 _HEIC: Final = frozenset({b"heic", b"heix", b"hevc", b"heim", b"heis", b"mif1", b"msf1", b"avif"})
 _TABLES: Final = frozenset({"csv", "tsv"})
 _ENDS: Final[dict[Kind, str]] = {"pdf": "pdf", "picture": "jpg", "text": "txt", "table": "csv", "file": "whole"}
@@ -151,6 +155,12 @@ class ThingJournal:
                         found[each] = found[each].model_copy(update={_STAYS[event.kind]: True})
             elif event.kind == GONE:
                 found.pop(file, None)
+            elif event.kind == MOVED:  # a folder was given on another computer, even if one here is called the same
+                closed = {"given": False, "sent": False, "change": False}
+                found = {
+                    key: each.model_copy(update=closed) if each.kind == "folder" else each
+                    for key, each in found.items()
+                }
         now = now or datetime.now(UTC)
         return sorted((each for each in found.values() if (end := goes_at(each)) is None or end > now), key=_when)[::-1]
 
@@ -637,6 +647,7 @@ __all__ = [
     "MADE",
     "NAMED",
     "NOTED",
+    "PICTURED",
     "Named",
     "Opened",
     "ThingJournal",

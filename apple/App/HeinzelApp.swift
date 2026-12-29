@@ -290,7 +290,17 @@ private extension View {
     }
 }
 
+/// hz also starts this program to ask for the person themself (`PersonCheck`); then it never becomes the app.
 @main
+enum HeinzelMain {
+    @MainActor static func main() {
+        #if os(macOS)
+        PersonCheck.runIfAsked()
+        #endif
+        HeinzelApp.main()
+    }
+}
+
 struct HeinzelApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(LocalService.self) private var service
@@ -306,6 +316,7 @@ struct HeinzelApp: App {
         PushNotifications.cloudSignIn = { origin in
             WorkspaceKeychain.signIn(address: origin.absoluteString, newerThan: nil).flatMap { Endpoint($0.link)?.token }
         }
+        PushNotifications.shared.alsoEnds = { NamedPlaces.shared.forget(scope: $0) }
         #if os(macOS)
         PushNotifications.shared.localOrigin = {
             guard let endpoint = MenuBarWorkspaceLink.shared.navigation?.countdownEndpoint,
@@ -314,6 +325,12 @@ struct HeinzelApp: App {
         }
         #endif
         #if os(iOS)
+        #if targetEnvironment(simulator)
+        // A phone's workspace is behind https; the simulator's may be an hz of its own on this Mac.
+        PushNotifications.shared.localOrigin = {
+            UserDefaults.standard.string(forKey: "serverOrigin").flatMap(URL.init(string:)).flatMap { $0.scheme == "http" ? $0 : nil }
+        }
+        #endif
         // At launch: a Lock Screen button or a notification may be what started the app.
         AttentionPhone.install(links: { PhoneCountdown.links() }, gone: { PhoneCountdown.gone() },
                                signer: { PhoneCountdown.signer() })
@@ -456,6 +473,8 @@ private struct PhoneCountdownHost: ViewModifier {
 
 extension Notification.Name {
     static let showHeinzelConnection = Notification.Name("showHeinzelConnection")
+    /// This device may be somewhere else than before: the page in the window tells its workspace.
+    static let heinzelPlaceChanged = Notification.Name("heinzelPlaceChanged")
 }
 
 #if os(macOS)
@@ -528,7 +547,7 @@ private struct MacWorkspaceHost: NSViewRepresentable {
 
 /// The Mac countdown's connection to the selected workspace's hz.
 ///
-/// The feature `attention_countdown` gates it: without a credential hz answers 404 while it is off and 401 while it is
+/// The setting `attention_countdown` switches it: without a credential hz answers 404 while it is off and 401 while it is
 /// on, and nothing is issued or shown while it is off. The credential lives in memory only.
 @MainActor
 private final class MacCountdown {
@@ -675,6 +694,26 @@ private enum MacAlerts {
 private enum MacAppStartup {
     private static var wired = false
     private static var windowWired = false
+    private static var keyKeeper: Task<Void, Never>?
+
+    /// An AI's key on all of the person's Macs (ADR 0212). A key that was taken back on another Mac leaves this one also
+    /// when nobody sits at it: the app looks once it reached hz, when it comes to the front, and every five minutes.
+    private static func shareKeys(_ service: LocalService) {
+        guard let cloud = SharedKeyCloud.current(Bundle.main.infoDictionary), let machine = SharedKeys.Machine.this else { return }
+        let keys = SharedKeys(store: cloud, login: SharedKeyLoginKeychain(), machine: machine) { [weak service] arguments, input in
+            await service?.command(arguments, input: input)
+        }
+        Navigation.sharedKeys = (keys, { [weak service] in service?.isLocal($0) == true })
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in if service.localSession != nil { await keys.settle() } }
+        }
+        keyKeeper = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: service.localSession == nil ? .seconds(15) : .seconds(300))
+                if service.localSession != nil { await keys.settle() }
+            }
+        }
+    }
 
     static func run(menu: MacStatusMenu, service: LocalService, openWorkspace: (@MainActor () -> Void)? = nil,
                     openQuickChat: (@MainActor () -> Void)? = nil) {
@@ -705,6 +744,7 @@ private enum MacAppStartup {
                 Task { await menu.countdown.run(act, id: id, rev: rev); page.send(["refresh": "meetings"]) }
             }
             Navigation.attentionAct = { act, id, rev in Task { await menu.countdown.run(act, id: id, rev: rev) } }
+            shareKeys(service)
         }
         if let openWorkspace, !windowWired {
             windowWired = true
@@ -1277,7 +1317,7 @@ private struct WorkspaceCommands: Commands {
                 command("Restart Background Service…", .daemon)
             }
             Divider()
-            // The page points and sends it to the person's own tracker; where none takes it, the public issues do.
+            // The page asks who gets it, then points; where that is switched off or no page answers, the public issues.
             Button("Suggest a Change…") {
                 WorkspaceMenuRequest.send(.suggest) { open(repository + "/issues/new") }
             }
@@ -1359,6 +1399,8 @@ struct ConnectionView: View {
         let cloudSignInRejected: Bool
         let menuRevision: Int
         var startsLocal = false
+        /// The person gave a sign-in link: another machine may answer at its address now.
+        var pastedLink = false
     }
 
     @State private var pendingSwitch: PendingSwitch?
@@ -1451,6 +1493,8 @@ struct ConnectionView: View {
     @State private var chatRequest: HeinzelChatRequest?
     @State private var showPromptComposer = false
     @State private var dismissingPromptComposer = false
+    /// The Heinzel a tapped link names, until the workspace is known that can say whether it is here.
+    @State private var tappedRecipient: (scope: String, id: String)?
     @State private var disconnectedPromptComposer = NativePromptComposer()
     private var promptComposer: NativePromptComposer {
         guard let scope = widgetWorkspaceScope else { return disconnectedPromptComposer }
@@ -1508,6 +1552,7 @@ struct ConnectionView: View {
     #if os(macOS)
     @State private var connectionMenuIntent = MacConnectionIntent()
     @State private var follower = AppFollower()
+    @State private var place = WorkspacePlace(.shared)
 
     private var menuState: MacMenuState {
         MacMenuState(hasEndpoint: endpoint != nil, choosingWorkspace: choosingWorkspace,
@@ -1886,6 +1931,7 @@ struct ConnectionView: View {
         if connectFlow?.address == item.address { connectFlow = nil }
         let others = recentWorkspaces.compactMap { URL(string: $0.address)?.host() }
         if let removed = Endpoint(item.address), let host = removed.origin.host() {
+            withdrawSystemAudio(from: removed.origin)
             PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: removed), removed: true)
             let earlier = siteDataRemoval
             siteDataRemoval = Task {
@@ -1974,7 +2020,11 @@ struct ConnectionView: View {
         case .superseded: return false
         case .current: return true
         case .restore(let origin):
-            if case .chat(let scope, _) = request.route, ActivityWidgetData.currentScope(for: origin) != scope { return true }
+            switch request.route {
+            case .chat(let scope, _), .write(let scope, _):
+                if ActivityWidgetData.currentScope(for: origin) != scope { return true }
+            default: break
+            }
             await connectRecent(origin.absoluteString, checkHost: false, preservingShortcut: request.id)
             return endpoint?.origin == origin && sharedWorkspace == nil
         }
@@ -1984,7 +2034,7 @@ struct ConnectionView: View {
     private func openShortcut(_ shortcut: NativeRoute) {
         endConnectionAttempt()
         editingLink = false
-        if showPromptComposer && shortcut != .writePrompt {
+        if showPromptComposer && !shortcut.writes {
             queueShortcut(shortcut)
             dismissingPromptComposer = true
             showPromptComposer = false
@@ -2009,11 +2059,20 @@ struct ConnectionView: View {
             showConnection = false
             showConnectionHelp = false
             showHeinzelPicker = true
-        case .writePrompt:
+        case .writePrompt, .write:
             showConnection = false
             showConnectionHelp = false
             showHeinzelPicker = false
             if endpoint != nil { choosingWorkspace = false }
+            // Before the sheet shows: its field takes the keyboard as it appears.
+            promptComposer.prepareCatalog(scope: widgetWorkspaceScope, snapshot: currentWidgetSnapshot)
+            tappedRecipient = nil
+            if case .write(let scope, let id) = shortcut {
+                tappedRecipient = (scope, id)
+                addressTappedRecipient()
+            } else if let last = lastCorrespondent {
+                promptComposer.address(last)
+            }
             showPromptComposer = true
         case .chat(let scope, let id):
             if currentWidgetSnapshot?.workspaceScope == scope, ActivityWidgetData.find(scope: scope, id: id) != nil {
@@ -2043,6 +2102,15 @@ struct ConnectionView: View {
               snapshot.workspaceScope == scope else { return nil }
         return snapshot
     }
+
+    private func addressTappedRecipient() {
+        guard let tapped = tappedRecipient, let scope = widgetWorkspaceScope else { return }
+        tappedRecipient = nil
+        let here = tapped.scope == scope && ActivityWidgetData.find(scope: scope, id: tapped.id) != nil
+        promptComposer.address(here ? tapped.id : nil)
+    }
+
+    private var lastCorrespondent: String? { currentWidgetSnapshot.flatMap { WidgetChatPanel.correspondent($0.roster)?.id } }
 
     private var mayRefreshWidgetActivity: Bool {
         #if os(macOS)
@@ -2111,8 +2179,8 @@ struct ConnectionView: View {
                                     }
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.name).fontWeight(.medium)
-                                        Text(item.status).font(.caption).foregroundStyle(ConnectionPalette.muted)
-                                        Text(item.id).font(.caption2).foregroundStyle(ConnectionPalette.muted)
+                                        Text(item.wants.flatMap { $0.isEmpty ? nil : $0 } ?? item.line ?? item.status)
+                                            .font(.caption).lineLimit(1).foregroundStyle(ConnectionPalette.muted)
                                     }
                                     Spacer(minLength: 4)
                                     Image(systemName: "chevron.forward").accessibilityHidden(true)
@@ -2121,9 +2189,11 @@ struct ConnectionView: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        HStack {
-                            Button("Previous") { pickerPage -= 1 }.disabled(pickerPage == 0)
-                            Button("Next") { pickerPage += 1 }.disabled(pickerRoster.count < 50)
+                        if pickerPage > 0 || pickerRoster.count >= 50 {
+                            HStack {
+                                Button("Previous") { pickerPage -= 1 }.disabled(pickerPage == 0)
+                                Button("Next") { pickerPage += 1 }.disabled(pickerRoster.count < 50)
+                            }
                         }
                     }
                     .connectionPanel()
@@ -2193,6 +2263,7 @@ struct ConnectionView: View {
             service.onRecovered = { restoreLocalSession($0) }
             service.setForeground(NSApp.isActive)
             followHz()
+            knowThePlace()
             statusMenu.prepareQuickChat = { prepareQuickChat() }
             statusMenu.refreshWorkspaces = {
                 refreshSyncedWorkspaces()
@@ -2230,6 +2301,7 @@ struct ConnectionView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             service.setSleeping(false)
             follower.setSleeping(false)
+            WhereIAm.shared.again()
         }
         .onDisappear {
             service.setForeground(false)
@@ -2310,6 +2382,8 @@ struct ConnectionView: View {
                 widgetRefreshRevision += 1
                 while !Task.isCancelled {
                     promptComposer.prepareCatalog(scope: widgetWorkspaceScope, snapshot: currentWidgetSnapshot)
+                    addressTappedRecipient()
+                    if tappedRecipient == nil { promptComposer.addressIfOpen(lastCorrespondent) }
                     do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 }
             }
@@ -2791,6 +2865,8 @@ struct ConnectionView: View {
                 ? workspaceName(endpoint.origin) : nil
         }, severalWorkspaces: {
             directoryMerge(recentWorkspaces).rows.count > 1
+        }, isOwnWorkspace: {
+            availableCloudWorkspaces.contains { Endpoint($0.address)?.origin == endpoint.origin }
         }, machineWorkspaces: {
             guard self.endpoint == endpoint, confirmedOrigin == endpoint.origin, loadRevision == revision else { return [] }
             return machines(shownAt: endpoint)
@@ -2856,6 +2932,7 @@ struct ConnectionView: View {
             }
             if message.blocksSession { confirmedOrigin = nil }
             if message.revokesAccess && endpoint.origin.scheme == "https" {
+                withdrawSystemAudio(from: endpoint.origin)
                 PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: endpoint))
             }
             if message == .signIn && endpoint.origin.scheme == "https" {
@@ -3888,7 +3965,7 @@ struct ConnectionView: View {
         let value = link
         let storedSource = recentWorkspaces.first { $0.address == target.origin.absoluteString }?.source
         editingLink = false
-        Task { await connect(value, source: storedSource ?? .pasted) }
+        Task { await connect(value, source: storedSource ?? .pasted, pastedLink: true) }
     }
 
     private func refreshSyncedWorkspaces() {
@@ -3949,7 +4026,7 @@ struct ConnectionView: View {
 
     private func connect(_ input: String, remember: Bool = true, checkHost: Bool = true,
                          fallBackToWorkspace: Bool = false, source: RecentWorkspace.Source? = nil,
-                         initialStartup: Bool = false) async {
+                         initialStartup: Bool = false, pastedLink: Bool = false) async {
         // A removal still clearing storage must not erase the sign-in this attempt is about to store.
         await siteDataRemoval?.value
         guard !connecting else { return }
@@ -4010,6 +4087,7 @@ struct ConnectionView: View {
             var cloudSignInRejected = false
             do { try await target.verify() }
             catch ConnectionError.authentication where fallBackToWorkspace {
+                withdrawSystemAudio(from: target.origin)
                 guard let addressOnly = Endpoint(target.origin.absoluteString) else { throw ConnectionError.authentication }
                 target = addressOnly
                 cloudSignInRejected = source == .iCloud
@@ -4023,7 +4101,7 @@ struct ConnectionView: View {
             let selection = PendingSwitch(page: page(target),
                                           previousEndpoint: previousEndpoint, previousRevision: previousRevision,
                                           remember: remember, source: source, cloudSignInRejected: cloudSignInRejected,
-                                          menuRevision: menuRevision)
+                                          menuRevision: menuRevision, pastedLink: pastedLink)
             if staged {
                 _ = await stageWorkspace(selection)
                 return
@@ -4031,11 +4109,13 @@ struct ConnectionView: View {
             installWorkspace(selection, staged: false)
         } catch ConnectionError.authentication {
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
+            withdrawSystemAudio(from: target.origin)
             needsSignIn.insert(target.origin)
             if workspaceEntry == nil { workspaceEntry = .signIn(target.origin) }
             error = "This sign-in link expired or was rejected. Ask the host for a new one."
         } catch {
             guard connectionAttempt == attempt, !Task.isCancelled else { return }
+            if (error as? ConnectionError)?.refuses == true { withdrawSystemAudio(from: target.origin) }
             self.error = (error as? ConnectionError)?.errorDescription ?? "The server could not be reached."
             if workspaceEntry == nil && endpoint != nil && loadFailure != .signIn && !choosingWorkspace { showConnection = true }
         }
@@ -4043,6 +4123,7 @@ struct ConnectionView: View {
 
     private func installWorkspace(_ selection: PendingSwitch, staged: Bool) {
         let target = selection.page.endpoint
+        if selection.pastedLink { withdrawSystemAudio(from: target.origin) }
         monitorGeneration &+= 1
         remoteRecovery = nil
         #if os(macOS)
@@ -4139,6 +4220,7 @@ struct ConnectionView: View {
             return
         }
         if let issue {
+            if issue.revokesAccess { withdrawSystemAudio(from: candidate.page.endpoint.origin) }
             endConnectionAttempt()
             if !showConnection && !choosingWorkspace { chooseAnotherWorkspace() }
             let name = workspaceName(candidate.page.endpoint.origin)
@@ -4190,8 +4272,18 @@ struct ConnectionView: View {
         return recentWorkspaces.first { $0.address == address }?.name ?? RecentWorkspace.displayName(for: address)
     }
 
+    /// Every way a workspace refuses this device, is signed out or is removed takes the yes to system audio with it:
+    /// another machine may answer at the same address later. This Mac's own service keeps its yes.
+    private func withdrawSystemAudio(from origin: URL) {
+        #if os(macOS)
+        guard origin.scheme == "https" else { return }
+        SystemAudioConsent(origin: origin).withdraw()
+        #endif
+    }
+
     private func disconnect() {
         if let endpoint, endpoint.origin.scheme == "https" {
+            withdrawSystemAudio(from: endpoint.origin)
             PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: endpoint))
             #if os(iOS)
             remember(left: endpoint.origin, .signedOut)
@@ -4331,6 +4423,7 @@ struct ConnectionView: View {
                 if lost.issue.blocksSession {
                     confirmedOrigin = nil
                     if lost.issue.revokesAccess {
+                        withdrawSystemAudio(from: target.origin)
                         PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: target))
                     }
                     if lost.issue == .signIn { needsSignIn.insert(watch.origin) }
@@ -4514,6 +4607,24 @@ struct ConnectionView: View {
         returnAfterLocalRecovery = false
     }
 
+    /// The page in the window tells its workspace where its person is; this Mac's own hz hears from the app where the
+    /// Mac is, whichever workspace is in the window (ADR 0251).
+    private func knowThePlace() {
+        let mine = WhereIAm.shared
+        mine.isOffered = service.knowsPlace
+        mine.inFront = { NSApp.isActive }
+        mine.onNew = {
+            NotificationCenter.default.post(name: .heinzelPlaceChanged, object: nil)
+            Task { await place.say() }
+        }
+        mine.onSwitch = { Task { await place.say() } }
+        place.tell = { await service.tellPlace($0, device: mine.headers(for: Endpoint.thisMac, touched: false)) }
+        place.start()
+        if service.knowsPlace {
+            NamedPlaces.shared.start(own: { await service.tellNamedPlaces($0, device: mine.headers(for: Endpoint.thisMac, touched: false)) })
+        }
+    }
+
     /// While another computer is in the window, no page of this Mac's hz asks for the app's update: the app does.
     private func followHz() {
         follower.asks = { service.asksForItself }
@@ -4628,7 +4739,7 @@ private struct NativePromptSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                connectionSheetHeader(inline ? "Quick Chat" : "Write a Prompt") {
+                connectionSheetHeader(inline ? "Quick Chat" : "Write to a Heinzel") {
                     connectionIconButton("xmark", label: "Close") { close() }
                 }
                 if composer.scope == nil {
@@ -4642,10 +4753,9 @@ private struct NativePromptSheet: View {
                             .font(.footnote).foregroundStyle(ConnectionPalette.warning)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Prompt").font(.callout.weight(.semibold))
                         ZStack(alignment: .topLeading) {
                             if composer.text.isEmpty {
-                                Text("What would you like this Heinzel to do?")
+                                Text("Message")
                                     .foregroundStyle(ConnectionPalette.muted)
                                     .padding(.horizontal, 5).padding(.vertical, 8)
                                     .allowsHitTesting(false)
@@ -4655,14 +4765,14 @@ private struct NativePromptSheet: View {
                                 .frame(minHeight: inline ? 100 : 160, maxHeight: inline ? 160 : 260)
                                 .focused($editing)
                                 .disabled(composer.pending != nil)
-                                .accessibilityLabel("Prompt")
+                                .accessibilityLabel("Message")
                                 .accessibilityIdentifier("nativePromptText")
                         }
                         .padding(8)
                         .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
                         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(ConnectionPalette.rule) }
                         if composer.text.unicodeScalars.count > 32_000 {
-                            Text("Keep the prompt under 32,000 characters.")
+                            Text("Keep the message under 32,000 characters.")
                                 .font(.footnote).foregroundStyle(ConnectionPalette.warning)
                         }
                     }
@@ -4678,7 +4788,7 @@ private struct NativePromptSheet: View {
                             Button("Open Chat", systemImage: "bubble.left.and.bubble.right") { openChat(request) }
                                 .prominentButtonStyle().controlSize(.large)
                         }
-                        Button("Write Another Prompt") { composer.newPrompt(); editing = true }
+                        Button("Write Another") { composer.newPrompt(); editing = true }
                             .buttonStyle(.bordered)
                     } else {
                         Button {
@@ -4706,9 +4816,10 @@ private struct NativePromptSheet: View {
                                 }
                             }
                         }
-                        Text(composer.pending == nil ? "Sends to this Heinzel’s chat. If busy, it is queued as a follow-up." :
-                             "Recipient and text stay fixed until delivery is confirmed.")
-                            .font(.footnote).foregroundStyle(ConnectionPalette.muted)
+                        if composer.pending != nil, !composer.sending {
+                            Text("Heinzel and text stay as they are until the delivery is confirmed.")
+                                .font(.footnote).foregroundStyle(ConnectionPalette.muted)
+                        }
                     }
                 }
             }
@@ -4716,7 +4827,22 @@ private struct NativePromptSheet: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
-        .onAppear { editing = true }
+        // The field is there only once a workspace is known, so the keyboard waits for that, not for the sheet.
+        .onChange(of: composer.scope == nil, initial: true) { _, missing in
+            guard !missing, composer.pending == nil else { return }
+            editing = true
+            Task {
+                // While a sheet still rises, iOS can drop the first request.
+                try? await Task.sleep(for: .milliseconds(350))
+                if !composer.sending { editing = true }
+            }
+        }
+        // In the inbox: the answer comes in the chat, so that is where the person goes.
+        .onChange(of: composer.delivered) { _, delivered in
+            guard delivered, let request = composer.pending else { return }
+            openChat(request)
+            composer.handOver()
+        }
         #if os(macOS)
         // The Mac's windows only: on an iPad in landscape the keyboard leaves less, and the title was out of reach.
         .frame(idealWidth: inline ? 348 : 520, minHeight: inline ? 300 : 460, idealHeight: inline ? 430 : 630)
@@ -4742,7 +4868,7 @@ private struct NativePromptSheet: View {
 
     private var sendPromptTitle: String {
         if composer.sending { return "Sending…" }
-        return composer.pending == nil ? "Send Prompt" : "Retry Same Prompt"
+        return composer.pending == nil ? "Send" : "Try Again"
     }
 
     @ViewBuilder
@@ -4757,20 +4883,35 @@ private struct NativePromptSheet: View {
                 Button("Open Workspace", action: openWorkspace).buttonStyle(.bordered)
             }
         } else {
-            TextField("Search Heinzels", text: $composer.search)
-                .onChange(of: composer.search) { composer.page = 0 }
-            Picker("To", selection: $composer.recipientID) {
-                Text("Choose a Heinzel").tag("")
-                ForEach(composer.roster) { item in Text("\(item.name) · \(item.id)").tag(item.id) }
+            let chosen = composer.roster.first { $0.id == composer.recipientID }
+            Menu {
+                Picker("To", selection: $composer.recipientID) {
+                    ForEach(composer.roster) { item in Text(item.name).tag(item.id) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 10) {
+                    if let image = chosen?.portraitImage {
+                        image.resizable().scaledToFit().frame(width: 40, height: 40).accessibilityHidden(true)
+                    }
+                    Text(chosen?.name ?? "Choose a Heinzel").font(.headline).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
+                        .foregroundStyle(ConnectionPalette.muted).accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
-            .pickerStyle(.menu)
+            .buttonStyle(.plain)
+            .accessibilityLabel("To \(chosen?.name ?? "nobody yet")")
             .accessibilityIdentifier("nativePromptRecipient")
-            HStack {
-                Button("Previous") { composer.page -= 1 }.disabled(composer.page == 0)
-                Button("Next") { composer.page += 1 }.disabled(composer.pageCount < 50)
-            }
-            if let item = composer.roster.first(where: { $0.id == composer.recipientID }), let image = item.portraitImage {
-                image.resizable().scaledToFit().frame(width: 48, height: 48).accessibilityHidden(true)
+            // Only a workspace with more than a menu can hold needs to search.
+            if composer.pageCount >= 50 || composer.page > 0 || !composer.search.isEmpty {
+                TextField("Search Heinzels", text: $composer.search)
+                    .onChange(of: composer.search) { composer.page = 0 }
+                HStack {
+                    Button("Previous") { composer.page -= 1 }.disabled(composer.page == 0)
+                    Button("Next") { composer.page += 1 }.disabled(composer.pageCount < 50)
+                }
             }
         }
     }
@@ -4950,6 +5091,14 @@ private struct ConnectionHelp: View {
     @Environment(\.openURL) private var openURL
     @State private var run = 1
     @State private var audioRun = 0
+    #if os(macOS)
+    @State private var audioYes = ConnectionHelp.systemAudioYes()
+
+    private static func systemAudioYes() -> [URL] {
+        ([URL(string: "http://127.0.0.1")].compactMap { $0 } + SystemAudioConsent.others().compactMap { URL(string: $0) })
+            .filter { SystemAudioConsent(origin: $0).allowed }
+    }
+    #endif
     @State private var checking = true
     @State private var testingAudio = false
     @State private var askingPermission = false
@@ -5025,12 +5174,8 @@ private struct ConnectionHelp: View {
     }
 
     private var canTestSystemAudio: Bool {
-        Self.canTestSystemAudio(for: activeWorkspace)
-    }
-
-    fileprivate static func canTestSystemAudio(for workspace: Endpoint?) -> Bool {
         #if os(macOS)
-        SystemAudio.available && (workspace == nil || workspace?.origin.scheme == "http")
+        SystemAudio.available
         #elseif canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
         if #available(iOS 27, *) { SystemAudio.available } else { false }
         #else
@@ -5071,7 +5216,7 @@ private struct ConnectionHelp: View {
             #endif
         }
         #if os(macOS)
-        return Result(.optional, "Open a local Mac workspace to test sharing")
+        return Result(.unavailable, "System audio capture is unavailable on this Mac")
         #elseif targetEnvironment(simulator)
         return Result(.unavailable, "Requires a physical device running \(systemName) 27 or later")
         #else
@@ -5297,6 +5442,16 @@ private struct ConnectionHelp: View {
             if canTestSystemAudio {
                 Button("Test System Audio") { audioRun += 1 }.buttonStyle(.bordered)
             }
+            #if os(macOS)
+            // Every yes can be taken back here, also that of a workspace that is not open.
+            ForEach(audioYes, id: \.self) { origin in
+                let consent = SystemAudioConsent(origin: origin)
+                Button("Stop Sharing with " + (consent.onThisMac ? "This Mac" : origin.host(percentEncoded: false) ?? origin.absoluteString)) {
+                    consent.withdraw()
+                    audioYes = Self.systemAudioYes()
+                }.buttonStyle(.bordered)
+            }
+            #endif
         case .notifications:
             if results[.notifications]?.status == .optional {
                 Button("Enable Notifications") { Task { await requestNotifications() } }.buttonStyle(.bordered)
@@ -5380,9 +5535,6 @@ private struct ConnectionHelp: View {
 
     fileprivate static func audioAvailability(for workspace: Endpoint?) -> Result {
         #if os(macOS)
-        if let workspace, workspace.origin.scheme != "http" {
-            return Result(.optional, "System audio is available in the local Mac workspace")
-        }
         return SystemAudio.available ? Result(.optional, "System audio is available to test with your permission")
                                      : Result(.unavailable, "System audio capture is unavailable on this Mac")
         #elseif canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
@@ -5457,13 +5609,19 @@ private struct ConnectionHelp: View {
                 return Result(.off, "System audio sharing is off. Try again.")
             }
             let confirmed = await withTaskCancellationHandler {
-                await capture.confirm(in: window)
+                await capture.confirm(SystemAudio.testQuestion, in: window)
             } onCancel: {
                 Task { @MainActor in capture.stop() }
             }
             guard confirmed else { return Result(.off, "System audio sharing is off. Try again.") }
             #endif
-            guard !Task.isCancelled, await capture.start() else {
+            guard !Task.isCancelled else { return Result(.off, "System audio sharing didn’t start. Try again.") }
+            #if os(macOS)
+            let started = await capture.start(.levels)
+            #else
+            let started = await capture.start()
+            #endif
+            guard started else {
                 return Result(.off, "System audio sharing didn’t start. Try again.")
             }
             for _ in 0..<20 {
@@ -5520,11 +5678,14 @@ extension LocalService {
     }
 
     /// Before the first attach: offer hz this app's bridge for the person's Chrome cookie import, which this app alone
-    /// does (ADR 0189), and take out what an import left behind that nobody acknowledged before the app ended.
+    /// does (ADR 0189), and one for the tabs of agents (ADR 0162), and take out what an import left behind that nobody acknowledged before the app ended.
     func applicationWillFinishLaunching(_ notification: Notification) {
         let bridge = ChromeCookieBridge(store: { IntegratedBrowser.guestStore() })
         let socket = bridge.socket
         browserBridge = ({ socket.offer() }, { socket.connect(origin: $0) }, { socket.isOpen })
+        let taker = BrowserAgentTaker()
+        let agents = ChromeCookieSocket(place: "tabs", taker: { taker })
+        agentsBridge = ({ agents.offer() }, { agents.connect(origin: $0) }, { agents.isOpen })
         bridge.recoverAtLaunch()
         AreaScreenshot.clear()
     }

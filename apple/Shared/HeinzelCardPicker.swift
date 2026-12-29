@@ -98,12 +98,23 @@ enum HeinzelCardSource {
 
     /// nil: this process cannot ask; the kept card is all there is.
     static func update(_ choice: HeinzelCardStore.Choice) async -> HeinzelCardUpdate.Outcome? {
-        guard let capture = await capture(), let cards = HeinzelCardStore.shared(scope: capture.scope) else { return nil }
+        // First of all: a renewal whose answer was lost is taken up here also when the one before has run out.
+        await WidgetRenewal.keepUp()
+        guard let held = await capture(), let cards = HeinzelCardStore.shared(scope: held.scope) else { return nil }
         cards.wipeOthers()
-        let client = HeinzelCardClient(credential: capture.credential)
-        let outcome = await HeinzelCardUpdate(store: cards, workspaceID: capture.credential.workspaceID)
-            .card(choice, ask: { await client.card(choice, tag: $0) }, picture: { await client.picture($0) })
+        func ask(_ credential: WidgetCredential) async -> HeinzelCardUpdate.Outcome {
+            let client = HeinzelCardClient(credential: credential)
+            return await HeinzelCardUpdate(store: cards, workspaceID: credential.workspaceID)
+                .card(choice, ask: { await client.card(choice, tag: $0) }, picture: { await client.picture($0) })
+        }
+        var outcome = await ask(held.credential)
+        // Renewed meanwhile by the app or by another widget: once more with the newer one.
+        if outcome == .refused, let newer = await capture(), newer.scope == held.scope, newer.credential.token != held.credential.token {
+            outcome = await ask(newer.credential)
+        }
         guard outcome == .refused else { return outcome }
+        // The app or another widget is just being given a new one: the kept card stays meanwhile.
+        if let url = ActivityWidgetData.sharedCatalogURL(), ActivityCatalog.pendingEnrollment(url: url) != nil { return .unreachable }
         // An older hz refuses every route it does not know. Only the status widgets' own question, which each hz
         // answers, tells whether the sign-in is over; it then also ends the credential.
         if case .permitted = await WidgetTimelineRefresh.shared.refreshIfConfigured() { return .notYet }

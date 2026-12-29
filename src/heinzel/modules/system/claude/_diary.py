@@ -16,23 +16,58 @@ from pathlib import Path
 from typing import Any, cast
 
 from heinzel import HeinzelError
+from heinzel.kernel import clean_text, redact_emails
 from heinzel.services.core._private_control import private_read, private_write
 
 MINUTE = 60.0
+_CLAUDE = re.compile(
+    r"Claude could not reach|Claude did not (?:answer|run it)|Claude could not finish it|Claude Code is not installed"
+    r"|Sign in to Claude|Update Claude Code|Your organization does not allow"
+)
+"""What hz says itself about the person's Claude account; it stands as it is."""
+_LOCKED = re.compile(
+    r"full disk access|authorization denied"
+    r"|^(?=.*operation not permitted)(?=.*(?:\b(?:Library|Documents|Desktop|Downloads)/|\.(?:db|sqlite\w*)\b))",
+    re.IGNORECASE | re.MULTILINE,
+)
+"""macOS keeps a program from a file; "Operation not permitted" alone is also said of a port or another program."""
+_MESSAGES = re.compile(r"chat\.db|Library/Messages|imessage", re.IGNORECASE)
+NO_MESSAGES = "macOS doesn't let it read your messages. Allow Heinzelmännchen Full Disk Access."
+NO_FILES = "macOS doesn't let it read what it needs. Allow Heinzelmännchen Full Disk Access."
+"""The faults a press on the row can lead out of."""
+_LAST_LINE = 160
 _PLAIN = (
+    (re.compile(r"needs a new sign-in in Claude"), "It needs a new sign-in in Claude."),
     (re.compile(r"needs your sign-in|sign-in there has ended|no longer takes the sign-in"), "It needs your sign-in."),
     (re.compile(r"answers only the apps"), "It answers only the apps its maker knows."),
     (re.compile(r"doesn't let your account"), "It doesn't let your account do that."),
     (re.compile(r"could not be reached"), "hz could not reach it."),
     (re.compile(r"did not answer|gave no answer|was lost"), "It did not answer in time."),
     (re.compile(r"could not be started|did not start"), "Its program did not start."),
-    (re.compile(r"stopped"), "Its program ended by itself."),
+    (re.compile(r"stopped|is not running"), "Its program ended by itself."),
     (re.compile(r"refused|answered"), "It refused what was asked."),
 )
 
 
-def plain(problem: str) -> str:
-    """What went wrong, for the person: never the server's own words, nor its name, which stands beside it."""
+def _ended(said: str) -> str:
+    """Why a program ended, by the last lines it wrote; empty if it wrote none."""
+    if _LOCKED.search(said):
+        return NO_MESSAGES if _MESSAGES.search(said) else NO_FILES
+    lines = [" ".join(redact_emails(clean_text(line)).split()) for line in said.splitlines()]
+    last = next((line for line in reversed(lines) if line), "")
+    cut = last if len(last) <= _LAST_LINE else f"{last[: _LAST_LINE - 1].rstrip()}…"
+    return f"Its program ended by itself. It said: {cut}" if cut else ""
+
+
+def plain(problem: str, said: str = "") -> str:
+    """What went wrong, for the person: hz's words, without the name of the server, which stands beside it.
+
+    `said`, the last a program wrote before it ended, is told only where it did end.
+    """
+    if (own := _CLAUDE.search(problem)) is not None:
+        return f"{problem[own.start() :].rstrip('.')}."
+    if re.search(r"stopped|did not start|is not running", problem) and (ended := _ended(said)):
+        return ended
     return next((words for pattern, words in _PLAIN if pattern.search(problem)), "Something went wrong there.")
 
 
@@ -75,11 +110,11 @@ class Diary:
             if self._read().get(place, Note()).fault:
                 self._change(place, lambda note: Note(used=note.used))
 
-    def failed(self, place: str, problem: str) -> None:
-        """Something went wrong there now."""
+    def failed(self, place: str, problem: str, said: str = "") -> None:
+        """Something went wrong there now; `said` is the last its program wrote."""
         with self._lock:
             self._written.pop(place, None)  # the next answer is noted at once
-            self._change(place, lambda note: replace(note, fault=plain(problem), at=_iso(self.now())))
+            self._change(place, lambda note: replace(note, fault=plain(problem, said), at=_iso(self.now())))
 
     def forget(self, place: str) -> None:
         """The place is gone."""
@@ -111,4 +146,4 @@ def _iso(at: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
 
 
-__all__ = ["Diary", "Note", "plain"]
+__all__ = ["NO_FILES", "NO_MESSAGES", "Diary", "Note", "plain"]

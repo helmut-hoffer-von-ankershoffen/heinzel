@@ -146,7 +146,7 @@ def test_turn_queue_is_processed_in_order_and_history_contains_prior_reply(tmp_p
             return ModelResponse([ToolCallPart(info.output_tools[0].name, {"report": f"reply {len(prompts)}"})])
 
         runner = InteractiveTurn(crud)
-        with pytest.raises(HeinzelError, match="earlier accepted message"):
+        with pytest.raises(HeinzelError, match="An earlier message has no answer yet"):
             asyncio.run(runner.run(session, "two", FunctionModel(model), limits=TurnLimits()))
         asyncio.run(runner.run(session, "one", FunctionModel(model), limits=TurnLimits()))
         asyncio.run(runner.run(session, "two", FunctionModel(model), limits=TurnLimits()))

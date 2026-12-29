@@ -182,10 +182,13 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0194](0194-a-heinzel-has-jobs-and-you-approve-what-it-may-use.md) A Heinzel has jobs, and you approve what it may use | proposed · 25 Dec<br>partial |  |
 | [0197](0197-a-heinzel-uses-the-tools-of-a-place-you-named.md) A Heinzel uses the tools of a place you named | proposed · 25 Dec<br>partial |  |
 | [0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md) A Heinzel changes itself, and every change can be undone | proposed · 25 Dec<br>partial |  |
+| [0199](0199-a-folder-needs-you-yourself-so-your-mac-asks-for-your-finger-or-password.md) A folder needs you yourself, so your Mac asks for your finger or password | proposed · 25 Dec<br>partial |  |
+| [0200](0200-your-accounts-come-together-and-each-keeps-its-own-key.md) Your accounts come together, and each keeps its own key | proposed · 25 Dec<br>partial |  |
 | [0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md) A Heinzel works through any AI that can run it | proposed · 25 Dec<br>partial |  |
 | [0203](0203-what-a-heinzel-costs-is-seen-kept-small-and-limited.md) What a Heinzel costs is seen, kept small and limited | proposed · 25 Dec<br>built |  |
 | [0206](0206-a-heinzel-wakes-itself-at-times-it-sets-and-its-person-sees-them.md) A Heinzel wakes itself at times it sets, and its person sees them | proposed · 26 Dec<br>partial |  |
 | [0209](0209-dev-offers-only-what-passed-its-tests.md) Dev offers only what passed its tests, and says what it left out | proposed · 25 Dec<br>built |  |
+| [0212](0212-one-ai-key-on-all-of-a-persons-macs.md) One AI key on all of a person's Macs | proposed · 25 Dec<br>partial |  |
 | [0213](0213-a-heinzel-searches-the-web-and-asks-once-it-has-read-something-private.md) A Heinzel searches the web, and asks once it has read something private | proposed · 25 Dec<br>partial |  |
 | [0214](0214-files-and-pictures-are-things-a-heinzel-has.md) Files and pictures are things a Heinzel has | proposed · 26 Dec<br>built |  |
 | [0215](0215-a-heinzel-searches-for-the-tools-of-its-connectors.md) A Heinzel searches for the tools of its Connectors | proposed · 26 Dec<br>partial |  |
@@ -198,14 +201,16 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0222](0222-a-heinzel-looks-up-what-was-said-in-its-own-records.md) A Heinzel looks up what was said in its own records | proposed · 26 Dec<br>built |  |
 | [0223](0223-a-heinzel-thinks-back-on-its-day-once-a-night.md) A Heinzel thinks back on its day once a night | proposed · 26 Dec<br>built |  |
 | [0224](0224-a-heinzel-runs-commands-behind-a-fence.md) A Heinzel runs commands behind a fence | proposed · 26 Dec<br>built |  |
+| [0225](0225-a-heinzel-moves-between-connected-workspaces.md) A Heinzel moves whole between connected workspaces, and never works in two | proposed · 26 Dec<br>built |  |
 | [0226](0226-who-searches-the-web-is-a-plugin-or-else-the-heinzels-own-ai.md) Who searches the web is a plugin, or else the Heinzel's own AI | proposed · 26 Dec<br>partial |  |
 | [0227](0227-the-talk-with-a-heinzel-has-a-model-and-an-effort-of-its-own.md) The talk with a Heinzel has a model and an effort of its own | proposed · 26 Dec<br>built |  |
 | [0228](0228-a-heinzel-sends-helpers.md) A Heinzel sends helpers | proposed · 26 Dec<br>built |  |
 | [0229](0229-a-heinzel-senses-its-surroundings.md) A Heinzel senses its surroundings, and hears only what is different | proposed · 26 Dec<br>partial |  |
-| [0230](0230-speech-becomes-words-on-the-persons-own-mac.md) Speech becomes words on the person's own Mac | proposed · 26 Dec<br>partial |  |
+| [0230](0230-speech-becomes-words-on-the-persons-own-mac.md) Speech becomes words on the person's own Mac | accepted · 26 Dec<br>built |  |
 | [0231](0231-a-topic-is-a-tag-that-heinzels-follow-and-write-to.md) A topic is a tag that Heinzels follow and write to | proposed · 26 Dec<br>built |  |
 | [0232](0232-a-person-points-with-an-at-and-a-heinzel-works-on-a-copy.md) A person points with an @, and a Heinzel works on a copy | proposed · 26 Dec<br>built |  |
 | [0233](0233-a-screenshot-goes-into-the-message-by-one-press.md) A screenshot goes into the message by one press | proposed · 26 Dec<br>built |  |
+| [0234](0234-a-chat-is-walked-by-its-time-and-its-sections.md) A chat is walked by its time and its sections | proposed · 26 Dec<br>partial |  |
 | [0235](0235-a-small-model-on-this-mac-names-and-sorts.md) A small model on this Mac names and sorts | proposed · 26 Dec<br>partial |  |
 | [0236](0236-a-heinzel-works-on-pictures-and-makes-files.md) A Heinzel works on pictures and makes files | proposed · 26 Dec<br>partial |  |
 | [0237](0237-a-heinzel-has-skills-makes-them-and-changes-them.md) A Heinzel has skills, makes them and changes them | proposed · 26 Dec<br>partial |  |
@@ -213,11 +218,23 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0239](0239-what-a-heinzel-says-it-did-is-held-against-what-it-did.md) What a Heinzel says it did is held against what it did | proposed · 26 Dec<br>built |  |
 | [0241](0241-a-heinzel-opens-any-public-address-and-after-something-private-only-a-chosen-one.md) A Heinzel opens any public address, and after something private only one the person chose | proposed · 26 Dec<br>built |  |
 | [0242](0242-everything-about-a-heinzel-can-be-seen-in-one-place.md) Everything about a Heinzel can be seen in one place | proposed · 26 Dec<br>partial |  |
+| [0243](0243-a-chat-with-a-heinzel-on-another-own-computer-is-carried-through-the-connection.md) A chat with a Heinzel on another own computer is carried through the connection | proposed · 28 Dec<br>built |  |
 | [0244](0244-a-page-of-a-heinzel-is-built-from-parts-that-hz-draws.md) A page of a Heinzel is built from parts that hz draws | proposed · 26 Dec<br>partial |  |
 | [0245](0245-a-heinzel-brings-an-alert-up-only-at-its-persons-word.md) A Heinzel brings an alert up only at its person's word | proposed · 26 Dec<br>partial |  |
 | [0246](0246-files-and-skills-are-the-same-on-all-macs-of-a-person.md) Files and skills are the same on all Macs of a person, and words in them are found on each | proposed · 26 Dec<br>partial |  |
 | [0247](0247-an-outside-agent-gives-a-heinzel-a-task.md) An outside agent gives a Heinzel a task | proposed · 26 Dec<br>partial |  |
+| [0248](0248-a-heinzel-works-in-its-persons-calendar-and-files.md) A Heinzel works in its person's calendar and files | proposed · 26 Dec<br>partial |  |
 | [0249](0249-a-native-widget-of-a-heinzel-is-data-that-one-widget-of-the-app-draws.md) A native widget of a Heinzel is data that one widget of the app draws | proposed · 26 Dec<br>partial |  |
+| [0250](0250-a-heinzel-takes-over-a-scheduled-task-of-claude-beside-the-old-one-first.md) A Heinzel takes over a scheduled task of Claude, beside the old one first | proposed · 28 Dec<br>partial |  |
+| [0251](0251-two-places-and-two-clocks-the-persons-and-the-workspaces.md) Two places and two clocks: the person's and the workspace's | proposed · 28 Dec<br>partial |  |
+| [0252](0252-an-answer-shows-its-steps-and-each-of-them-opens.md) An answer shows its steps, and each of them opens | proposed · 28 Dec<br>built |  |
+| [0255](0255-every-change-of-a-heinzel-is-told-once-with-a-number-and-seen-everywhere.md) Every change of a Heinzel is told once, with a number, and seen everywhere | proposed · 28 Dec<br>partial |  |
+| [0256](0256-every-job-says-which-model-version-and-effort-it-runs-on.md) Every job says which model, version and effort it runs on | proposed · 28 Dec<br>built |  |
+| [0257](0257-a-heinzel-shows-pictures-from-the-web-that-hz-fetches-and-keeps.md) A Heinzel shows pictures from the web that hz fetches and keeps | proposed · 28 Dec<br>built |  |
+| [0258](0258-hz-looks-at-a-web-page-for-a-heinzel-and-wakes-it-only-when-it-has-turned-so.md) hz looks at a web page for a Heinzel, and wakes it only when it has turned so | proposed · 28 Dec<br>built |  |
+| [0259](0259-a-heinzel-says-what-it-did-from-hzs-record.md) A Heinzel says what it did from hz's record | proposed · 28 Dec<br>built |  |
+| [0264](0264-a-task-runs-on-a-schedule-or-on-a-trigger-that-hz-checks-without-ai.md) A task runs on a schedule or on a trigger that hz checks without any AI | proposed · 29 Dec<br>partial |  |
+| [0265](0265-a-heinzel-knows-the-connected-workspaces-their-status-and-version.md) A Heinzel knows the connected workspaces, their status and their version | proposed · 29 Dec<br>built |  |
 
 </div>
 <!-- adr-index:end -->

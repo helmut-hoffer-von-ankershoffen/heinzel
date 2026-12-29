@@ -37,6 +37,7 @@ from heinzel.modules.heinzel._web_count import WebCount
 from heinzel.modules.heinzel._web_document import Document, document
 from heinzel.modules.heinzel._web_save import file_name, save
 from heinzel.services.core._outside import is_public, never_public
+from heinzel.services.session._stays_private import NOT_SENT
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -166,6 +167,8 @@ class TurnFetch:
     _next: dict[str, set[str]] = field(default_factory=dict[str, set[str]], init=False)
     """The links on the pages of a site, by that site."""
     _asked: int = field(default=0, init=False)
+    repeats: Callable[[str], bool] = lambda _: False
+    """Whether an address repeats the private profile of the person (`_profile_out`)."""
     helps: bool = False
     """Whether it is a helper of a chat: it asks nobody, and may open what that chat could open without asking."""
     count: WebCount = field(default_factory=WebCount)
@@ -199,6 +202,8 @@ class TurnFetch:
         if had is None:
             self._not_again(address)
             self._refuse(address)
+            if address != self.approved and self.repeats(address):
+                raise HeinzelError(NOT_SENT)
             brought = self._bring(address, SAVES if save_as else READS)
             if brought.why:
                 with self._lock:
@@ -206,6 +211,21 @@ class TurnFetch:
             return self._told(address, brought, part, save_as)
         self._of_this_call.where = said_short(had[0])
         return self._part(address, had[0], had[1], part)
+
+    def lets(self, wanted: str) -> tuple[str, bool]:
+        """The whole address of `wanted`, and whether this turn may open it now without a press (ADR 0257).
+
+        Raises:
+            HeinzelError: If it is none; the text is for the model.
+        """
+        self._of_this_call.typed = None
+        address = self._address(wanted)
+        if self.private() is False or self._free(address):
+            return address, True
+        try:
+            return address, self._is_result(address) is True
+        except HeinzelError:  # it was let out in this answer before
+            return address, True
 
     def take(self) -> list[tuple[str, bytes]]:
         """The pictures of the call that has just ended on this thread, once."""
@@ -218,6 +238,13 @@ class TurnFetch:
         where = getattr(self._of_this_call, "where", "")
         self._of_this_call.where = ""
         return where
+
+    def ahead(self, wanted: object) -> str:
+        """The site of what is about to be opened, by its address or a result's number; empty when hz opens no such."""
+        try:
+            return said_short(self._address(str(wanted)))
+        except HeinzelError:
+            return ""
 
     # What may go out --------------------------------------------------------------------------------------------------
 

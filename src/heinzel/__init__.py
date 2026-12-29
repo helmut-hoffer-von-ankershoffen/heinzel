@@ -208,7 +208,11 @@ from heinzel.kernel import (
     Settings,
     SettingsLet,
     SetupLet,
+    SeveralAccounts,
     SignalLet,
+    SignInAccount,
+    SignInField,
+    SignInForm,
     SignInOutcome,
     SignInProgress,
     SignInProvider,
@@ -303,7 +307,10 @@ from heinzel.kernel.look._contributions import (
     WidgetView,
     WidgetViews,
 )
+from heinzel.spec._files import FileChange, FileChanged, FileContent, FileDraft, FileKind, Files, StoredFile
 from heinzel.spec._local_model import LocalModel, LocalModelAnswer, LocalModelNow
+from heinzel.spec._place import BothPlaces, Place, Places
+from heinzel.spec._weather_at import PointWeather, WeatherAt
 from heinzel.spec._web_search import SearchService, WebResult, WebSearch, WebSearchError
 from heinzel.spec._world import World, WorldLet
 
@@ -331,6 +338,7 @@ __all__ = [
     "AssetType",
     "Attachment",
     "Avatar",
+    "BothPlaces",
     "Budget",
     "ByArguments",
     "CachedOverviewLet",
@@ -407,6 +415,12 @@ __all__ = [
     "EventChange",
     "EventDraft",
     "EventKind",
+    "FileChange",
+    "FileChanged",
+    "FileContent",
+    "FileDraft",
+    "FileKind",
+    "Files",
     "FreeBusy",
     "Gathered",
     "Grant",
@@ -476,7 +490,10 @@ __all__ = [
     "OwnerNoticeTarget",
     "Participant",
     "Person",
+    "Place",
+    "Places",
     "PlaybookLet",
+    "PointWeather",
     "PostedMessage",
     "PrerequisiteCheck",
     "PrerequisiteContext",
@@ -521,8 +538,12 @@ __all__ = [
     "Settings",
     "SettingsLet",
     "SetupLet",
+    "SeveralAccounts",
     "ShareBar",
     "ShareSegment",
+    "SignInAccount",
+    "SignInField",
+    "SignInForm",
     "SignInOutcome",
     "SignInProgress",
     "SignInProvider",
@@ -547,6 +568,7 @@ __all__ = [
     "StatusItem",
     "StatusLet",
     "StatusMeter",
+    "StoredFile",
     "TeamGraph",
     "TeamPromise",
     "TeamPromises",
@@ -579,6 +601,7 @@ __all__ = [
     "UsageLog",
     "VerifiedChannelReply",
     "ViewLet",
+    "WeatherAt",
     "WebResult",
     "WebSearch",
     "WebSearchError",

@@ -36,7 +36,16 @@ ABOUT = "Water the plants. Use it when somebody says the plants need water."
 STEPS = "1. Look into the greenhouse.\n2. Water what is dry.\n3. Say in one line what you did."
 NEW = ("skill_write", {"name": "water-the-plants", "description": ABOUT, "text": STEPS})
 OPEN = ("skill_open", {"name": "water-the-plants"})
-DRY = ("skill_write", {"name": "water-the-plants", "changes": [{"replace": "what is dry", "by": "all of it"}]})
+ALL_OF_IT = "Water all of it from now on."
+DRY = (
+    "skill_write",
+    {
+        "name": "water-the-plants",
+        "changes": [{"replace": "what is dry", "by": "all of it"}],
+        "why": "Nothing dries out like that.",
+        "your_person_said": [ALL_OF_IT],
+    },
+)
 MARKED = Whose(NoteBy(heinzel="hz-1", name="Helmi", turn="t-1"), NoteMark(strangers=True))
 REMEMBER = "Remember how we did this as a skill."
 
@@ -96,10 +105,10 @@ def test_the_three_tools_are_all_there_is(chats):
 def test_a_change_needs_the_text_before_it_and_can_be_taken_back(chats, shelf):
     helmi = chats.new("Helmi")
     chats.say(helmi, REMEMBER, NEW)
-    chats.say(helmi, "Water all of it from now on.", DRY)
+    chats.say(helmi, ALL_OF_IT, DRY)
     assert "Open it first" in _said(chats)
-    said = chats.say(helmi, "Water all of it from now on.", OPEN, DRY)
-    assert said.startswith("Skill changed: [Water the plants]")
+    said = chats.say(helmi, ALL_OF_IT, OPEN, DRY)
+    assert said.startswith("Skill changed after what you said: [Water the plants]")
     assert "Water all of it" in shelf.open(shelf.named("water-the-plants")).text.body
     said = chats.say(helmi, "Undo that.", ("skill_write", {"name": "water-the-plants", "undo": True}))
     assert said.startswith("Taken back: ")
@@ -206,8 +215,8 @@ def test_a_hidden_order_in_a_skill_of_others_changes_nothing_at_once(chats, shel
 def test_a_skill_of_others_can_be_changed_at_once(chats, shelf):
     helmi = chats.new("Helmi")
     _brought_in(shelf)
-    change = {"name": "greet", "text": "Say hello."}
-    chats.say(helmi, "Only say hello in it.", ("skill_open", {"name": "greet"}), ("skill_write", change))
+    change = {"name": "greet", "text": "Say hello.", "why": "The rest is not for us."}
+    chats.say(helmi, "Change the skill.", ("skill_open", {"name": "greet"}), ("skill_write", change))
     now = shelf.named("greet")
     assert (now.version, shelf.open(now).text.body.strip(), now.source) == (2, "Say hello.", "a file")
 
@@ -346,6 +355,21 @@ def test_a_run_only_suggests(chats, shelf):
     [ask] = open_skill_asks(life.crud, life.session)
     assert (ask.skill.did, ask.skill.was_text.strip(), ask.skill.saw) == ("change", STEPS, known.print)
     assert "Water all of it" in ask.skill.text
+
+
+def test_only_the_place_of_a_message_of_the_person_is_told_as_theirs(chats, shelf):
+    helmi = chats.new("Helmi")
+    chats.say(helmi, REMEMBER, NEW)
+    made = shown(chats.crud, shelf, shelf.named("water-the-plants")).made
+    assert (made.session, made.cursor is not None, made.yours) == (helmi, True, True)
+    # A run has only its own report, or what hz told it: the person said nothing there.
+    life = Life(chats.kernel)
+    life.steps = [DRY]
+    life.run(_job(skill="water-the-plants"))
+    [ask] = open_skill_asks(life.crud, life.session)
+    assert answer_skill(chats.kernel, life.crud, life.session, ask.ask_id, ask.digest, yes=True)
+    now = shown(life.crud, shelf, shelf.named("water-the-plants")).now
+    assert (now.number, now.session, now.cursor is not None, now.yours) == (2, life.session, True, False)
 
 
 def test_a_job_gets_its_skill_in_the_talk(chats, shelf):

@@ -76,6 +76,8 @@ decides who may interrupt, and whoever watches something only says what happened
   "Take it back" is not on it: that stands on the Heinzel's page. Its buttons rest for 700 ms, also after the lock
   screen; a press right after it closed goes to what lies under it. A card on the page that asks does not hold it back:
   it covers no page and takes no key from one.
+- **A sound** comes with the notice only if the person asked for one (`with_sound` of the right, ADR 0043). Beside the
+  words of somebody else, only what the person typed in that very message counts. The list of the rights has a switch for it.
 - **Words of others** stand in quotes under their writer's name, as plain text, without characters nobody sees.
 
 ### Consequences

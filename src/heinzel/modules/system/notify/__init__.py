@@ -20,7 +20,7 @@ from typing import Annotated
 from pydantic import Field
 from rich.console import RenderableType
 
-from heinzel import Check, JobInactive, ManualInstall, Module, NothingDue, Notifications
+from heinzel import Check, CurrentUser, JobInactive, ManualInstall, Module, NothingDue, Notifications
 from heinzel.kernel import NotifierHeadRefresh
 from heinzel.modules.system.notify._models import (
     Channel,
@@ -48,6 +48,7 @@ from heinzel.modules.system.notify._push import (
 from heinzel.modules.system.notify._removal import NoticeRemoval
 from heinzel.modules.system.notify._service import NotifyService
 from heinzel.modules.system.notify._upkeep import refresh_notifier
+from heinzel.services.ai._who_reads import an_agent_reads
 from heinzel.services.core._notifications import HeinzelNoticeRemoval
 
 
@@ -120,6 +121,7 @@ HEADS = frozenset({"cli", "mcp", "web"})
 @module.operation(name="list", render=render_list, heads=HEADS)
 def list_(
     service: NotifyService,
+    current: CurrentUser,
     limit: Annotated[int, Field(description="How many of the latest notices to show.", ge=1, le=200)] = 50,
     before: Annotated[
         str | None,
@@ -130,7 +132,7 @@ def list_(
     ] = False,
 ) -> NoticeList:
     """Show the latest notices, whether each popped up and who showed it, and how they reach you."""
-    return service.listing(limit, before=before, resolved=resolved)
+    return service.listing(limit, before=before, resolved=resolved, own=not an_agent_reads(current))
 
 
 @module.operation(read_only=False, heads=HEADS, agents="approve")
@@ -208,7 +210,10 @@ def resolve(
 # Opens a window on the machine hz runs on, for the person who clicked: the CLI and the web app, not agents.
 @module.operation(name="settings", read_only=False, heads={"cli", "web"})
 def open_settings(service: NotifyService) -> Opened:
-    """Open the system's notification settings to allow hz's pop-ups (macOS: System Settings)."""
+    """Open a window on this computer: the system's notification settings, to allow hz's pop-ups there.
+
+    It answers with what it opened, not with any setting. On macOS the window is System Settings.
+    """
     return service.open_settings()
 
 
@@ -263,11 +268,20 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
         list[ActionScope] | None,
         Field(description="What the action key may do, each switched on separately.", max_length=5),
     ] = None,
+    places: Annotated[
+        bool | None,
+        Field(
+            description=(
+                "Whether the action key shall tell when you come to a place you named or leave it (ADR 0264); left out "
+                "by an app from before this question."
+            )
+        ),
+    ] = None,
 ) -> PushStatus:
     """Register this device for pushes, or give it a new APNs token; the same device keeps its route.
 
     Without `token`, `public_key`, `topic` and `environment` it is a key-only registration (ADR 0181): the device
-    gets an action key for the countdown, never a push, and nothing goes to the relay.
+    gets an action key for the countdown and your places, never a push, and nothing goes to the relay.
 
     Raises:
         HeinzelError: If the feature is off, the action key is invalid or not from a paired device, or the relay
@@ -277,6 +291,7 @@ def push_register(  # noqa: PLR0913, PLR0917 - what a device registers, as the a
     return service.push_register(
         action_key=action_key,
         action_scopes=action_scopes or (),
+        places=places,
         device=device,
         name=name,
         platform=platform,

@@ -108,9 +108,9 @@ def _without_desktop_recipes(text: str) -> str:
 
 
 def _without_split_coverage(text: str) -> str:
-    """Drop Core's three-part coverage run and its combine step; a plugin keeps `make test`."""
+    """Drop Core's four-part coverage run and its combine step; a plugin keeps `make test`."""
     text = text.replace(" test-cover coverage-combine", "")
-    return re.sub(r"\n# CI measures the same suite in three jobs.*?(?=\n# TEST_LEVELS )", "", text, flags=re.DOTALL)
+    return re.sub(r"\n# CI measures the same suite in four jobs.*?(?=\n# TEST_LEVELS )", "", text, flags=re.DOTALL)
 
 
 def makefile() -> str:
@@ -234,9 +234,9 @@ def makefile() -> str:
     # Heinzel Notifier, the core's macOS notifier app (ADR 0043): plugins have none.
     # Likewise the macOS-specific tests: the notifier, launchd service and Finder code are the core's.
     # And its small programs for the Mac (ADR 0230).
-    text = re.sub(r"(?m)^(\.PHONY:.*?) notifier mac-helpers\b", r"\1", text)
+    text = re.sub(r"(?m)^(\.PHONY:.*?) notifier mac-helpers mac-helpers-shipped\b", r"\1", text)
     text = re.sub(
-        r"\n(?:notifier|mac-helpers|test-apple-ci|build-apple-ci|mac-dev|build-apple-ios-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
+        r"\n(?:notifier|mac-helpers|mac-helpers-shipped|test-apple-ci|build-apple-ci|mac-dev|build-apple-ios-ci|apple-integration-prepare|test-macos-specific|test-macos-smoke)"
         r":.*?\n(?:\t.*\n)+",
         "\n",
         text,
@@ -580,7 +580,7 @@ def ci_workflow() -> str:
     text = text.replace("End-to-end ${{ matrix.suite }} (", "End-to-end (")
     text = re.sub(
         r"(?m)^        # Core E2E lanes:[^\n]*\n"
-        r"        suite: \[cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6\]\n"
+        r"        suite: \[cli, supervised, web-1, web-2, web-3, web-4, web-5, web-6, web-7, web-8, web-9\]\n"
         r"|^        env:\n          # Create the CLI test venv[^\n]*\n          UV_PYTHON_PREFERENCE: [^\n]*\n",
         "",
         text,
@@ -601,7 +601,9 @@ def ci_workflow() -> str:
         text,
     )
     text = re.sub(r"\n      - name: Unpack Heinzel Notifier into the package\n[^\n]*\n[^\n]*", "", text)
-    text = re.sub(r"\n      - name: Check the wheel ships Heinzel Notifier\n[^\n]*\n[^\n]*", "", text)
+    text = re.sub(
+        r"\n      - name: Check the wheel ships (?:Heinzel Notifier|the small Mac programs)\n[^\n]*\n[^\n]*", "", text
+    )
     text = text.replace(
         ", macos-tests, macos-units, macos-units-second, macos-web, macos-supervised, macos-apps, macos-smoke,"
         " electron, build]",
@@ -630,7 +632,7 @@ def ci_workflow() -> str:
         "consumer-plan",
         "consumer-check",
         "plugins-browser",
-        "coverage-tests",  # Core cuts its measured suite in three; a plugin keeps one Coverage job
+        "coverage-tests",  # Core cuts its measured suite in four; a plugin keeps one Coverage job
         "local-plugin-plan",
         "local-plugin-check",
         "core-wheel",

@@ -36,8 +36,10 @@ def workspace(world, **parts):
         _cargo=SimpleNamespace(waiting=lambda _: []),
         _erased=SimpleNamespace(problem=lambda _: ""),
         _unread="",
-        _visits=SimpleNamespace(problems={}),
+        skills=SimpleNamespace(unread=""),
+        _visits=SimpleNamespace(problems={}, skill_problems={}, skills_there={}, behind={}),
         rounds=SimpleNamespace(nudge=lambda: None),
+        known=SimpleNamespace(of=lambda _: None),
     )
     one.__dict__.update(parts)
     return one
@@ -102,6 +104,23 @@ def ask_door(evidence, world):
     return answer.status == 200
 
 
+def ask_allowed(evidence, world):
+    """Whether the skills go to a workspace, as its connection stands and its switches are."""
+    store = Store(world.tmp)
+    connected(store, evidence["state"], None)
+    store.change(ONE, evidence["state"], shares=evidence["shares"])
+    store.allow(ONE, evidence["switched off"], on=False)
+    return store.allows(store.connection(ONE), "skills")
+
+
+def ask_switch(evidence, world):
+    """Whether the switch of a connection can be put on."""
+    one = workspace(world, view=lambda: None, _view=lambda _: True)
+    connected(one.store, evidence["state"], None)
+    one.store.change(ONE, evidence["state"], shares=evidence["shares"])
+    return one.allow(evidence["connection"], "skills", on=True)
+
+
 def request():
     parts = {"state": "joined", "key": KEY, "signed by": KEY, "at": NOW, "headers": {}, "door": "notes", "body": b"{}"}
     return Case(**parts, before=False)
@@ -145,6 +164,30 @@ GATES = [
             "what was can't be read": (("handed",), HeinzelError("no")),
             "it retired": (("living",), ["nele"]),
             "who lives here can't be read": (("living",), HeinzelError("no")),
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=Store.allows,
+        ask=ask_allowed,
+        good=lambda: Case(**{"state": "joined", "shares": "everything", "switched off": "heinzels"}),
+        also={
+            "the person switched it off": (("switched off",), "skills"),
+            "it gets only what is handed over": (("shares",), "handed-over"),
+            "a press is missing": (("state",), "asks"),
+            "it was cut": (("state",), "ended"),
+        },
+        refused=lambda passed: passed is False,
+    ),
+    Gate(
+        function=Between.allow,
+        ask=ask_switch,
+        good=lambda: Case(state="joined", shares="everything", connection=ONE),
+        also={
+            "it gets only what is handed over": (("shares",), "handed-over"),
+            "a press is missing": (("state",), "asks"),
+            "it was cut": (("state",), "ended"),
+            "there is no such connection": (("connection",), "ws-" + "2" * 32),
         },
         refusal=HeinzelError,
     ),

@@ -9,7 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.mail._service",
 ]
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from inspect import signature
 from typing import Annotated, Literal, TypedDict
 
@@ -24,6 +24,7 @@ from heinzel.modules.mail._models import MAX_ADDRESSES, MAX_HOURS, NewMail, OneM
 from heinzel.modules.mail._service import read_new
 from heinzel.spec._in_sent import InSent
 from heinzel.spec._own_turns import OWN_TURN
+from heinzel.spec._place import Places, who_asks
 
 module = Module("mail", "Your new mail as one list: who wrote, about what, and how it begins.")
 
@@ -53,6 +54,11 @@ def render_new(result: NewMail) -> RenderableType:
     return _render.render_new(result)
 
 
+def _their_zone(kernel: Kernel) -> tzinfo | None:
+    """The zone of the person's clock, while somebody asks; None for that of this Mac, as in a terminal (ADR 0251)."""
+    return kernel.resolve(Places).person_clock() if who_asks() is not None and kernel.provides(Places) else None
+
+
 @module.operation(
     private=True,
     heads={"cli", "web", OWN_TURN},
@@ -64,12 +70,13 @@ def render_new(result: NewMail) -> RenderableType:
 )
 def new(
     mail: Mail,
+    kernel: Kernel,
     hours: Annotated[
         int, Field(ge=1, le=MAX_HOURS, description="How far back to look, in hours, at most three days.")
     ] = 24,
 ) -> NewMail:
     """Show new mail in your inbox, and since when: who wrote, about what, if you read it, how it begins."""
-    return read_new(mail, hours, datetime.now(UTC))
+    return read_new(mail, hours, datetime.now(UTC), _their_zone(kernel))
 
 
 @module.operation(
@@ -80,9 +87,9 @@ def new(
     **MAIL,
     **STAYS_HERE,
 )
-def show(mail: Mail, which: Sign) -> OneMail:
+def show(mail: Mail, kernel: Kernel, which: Sign) -> OneMail:
     """Show one mail of the last days with its whole text."""
-    return show_mail(mail, which, datetime.now(UTC))
+    return show_mail(mail, which, datetime.now(UTC), _their_zone(kernel))
 
 
 @module.operation(private=True, heads={"cli", "web"}, requires=["mail:read"], optional=True, **MAIL, **STAYS_HERE)

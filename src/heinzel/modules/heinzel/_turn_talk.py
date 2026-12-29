@@ -9,14 +9,18 @@ says for one question alone, such as what became of a card, comes last.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._job_times"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._two_places",
+]
 
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from heinzel.modules.heinzel._job_times import here_and_now, zone_name
+from heinzel.modules.heinzel._job_times import here_and_now
+from heinzel.modules.heinzel._two_places import IN_FRONT, theirs
 
 if TYPE_CHECKING:
     from pydantic_ai.messages import UserContent
@@ -44,8 +48,8 @@ _WAITED: Final = timedelta(minutes=2)
 
 
 def moment_said(at: datetime) -> str:
-    """When a message was said, where the person is: Sat 2026-12-26 09:31."""
-    return f"{at.astimezone():%a %Y-%m-%d %H:%M}"
+    """When a message was said, on the person's clock: Sat 2026-12-26 09:31."""
+    return f"{theirs(at):%a %Y-%m-%d %H:%M}"
 
 
 WHO: Final = "Who you are right now. "
@@ -54,9 +58,8 @@ WHO: Final = "Who you are right now. "
 
 def in_front(*notes: str | None) -> list[dict[str, str]]:
     """What hz says before the conversation; the few words about one without work go along in its first line."""
-    zone = f"All times are your person's own ({zone_name()}); name the zone only if they ask."
     who = [text for text in notes if text and text.startswith(WHO)]
-    zone, notes = " ".join([zone, *who]), tuple(text for text in notes if text not in who)
+    zone, notes = " ".join([IN_FRONT, *who]), tuple(text for text in notes if text not in who)
     return [{"role": "system", "text": text} for text in (zone, *notes) if text]
 
 

@@ -44,8 +44,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
               hasCommittedWorkspace, case .idle = provisionalLoad,
               workspace.url.map(endpoint.owns) == true else { return .unavailable }
         let revision = documentRevision
+        // What the page says of the device with every request of its own (`web/src/place/device.ts`).
         let arguments: [String: Any] = [
-            "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text
+            "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text,
+            "device": WhereIAm.shared.headers(for: endpoint.placeName),
         ]
         let current = { [self] in
             revision == documentRevision && isWidgetWorkspaceCurrent() && widgetContextCurrent &&
@@ -61,7 +63,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             let inbox = try await inspectWorkspace(in: workspace, arguments: arguments, body: """
                 const response = await fetch('/api/heinzel/chat', {
                     ...options, method: 'POST',
-                    headers: { ...options.headers, 'Content-Type': 'application/json' },
+                    headers: { ...options.headers, ...device, 'Content-Type': 'application/json' },
                     body: JSON.stringify({ session_id: sessionID, request_id: requestID, message: prompt, when_busy: 'follow_up' })
                 });
                 if (response.status === 401 || response.status === 403) return 'sign-in';
@@ -92,6 +94,40 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     #if os(macOS)
     /// Runs a countdown button the page asked for (`late`, `extend`, `ended`, `gonext`); set by the app at start.
     static var attentionAct: (@MainActor (String, String?, Int?) -> Void)?
+
+    /// The key of an AI on all of the person's Macs (ADR 0212), and which workspace is this Mac's own; set at start, in
+    /// a build that is signed for it.
+    static var sharedKeys: (keys: SharedKeys, isLocal: (Endpoint) -> Bool)?
+
+    /// One request of the page about a shared key: facts, a press, or the act that press is for. Never answers a key.
+    private func sharedKey(_ body: Any, at revision: Int) async -> (Any?, String?) {
+        guard let shared = Self.sharedKeys, shared.isLocal(endpoint), isSelected(), revision == documentRevision,
+              case .idle = provisionalLoad, let request = body as? [String: Any],
+              let action = request["action"] as? String, let option = request["option"] as? String else {
+            return (nil, SharedKeyProblem.build.rawValue)
+        }
+        let keys = shared.keys
+        let press = (request["press"] as? String).flatMap(UUID.init(uuidString:))
+        do {
+            switch action {
+            case "facts": break
+            case "press":
+                guard let act = (request["act"] as? String).flatMap(SharedKeyPress.Act.init(rawValue:)),
+                      let press = keys.pressed(act, option: option) else { throw SharedKeyProblem.press }
+                return (press.uuidString, nil)
+            case "share": try await keys.share(option: option, typed: request["key"] as? String, press: press)
+            case "take": try await keys.take(option: option, press: press)
+            case "back": try await keys.takeBack(option: option, everywhere: false, press: press)
+            case "everywhere": try await keys.takeBack(option: option, everywhere: true, press: press)
+            default: throw SharedKeyProblem.build
+            }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            return (String(decoding: try encoder.encode(await keys.facts(option: option)), as: UTF8.self), nil)
+        } catch {
+            return (nil, (error as? SharedKeyProblem ?? .cloud).rawValue)
+        }
+    }
 
     /// Tells the workspace's page about the countdown (`heinzel:panel { countdown }`) so its sidebar can show the strip.
     func sendPanel(_ detail: [String: Any]) {
@@ -218,9 +254,41 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         load(chat: ready)
     }
 
+    private var chatOpening: Task<Void, Never>?
+
+    /// A page that is up goes to the chat in place (ADR 0170), with what it already knows; loading it anew is for a page
+    /// that does not know the contract, or has no answer in time.
     private func load(chat request: HeinzelChatRequest) {
-        guard let workspace, let destination = chatDestination(for: request) else { return }
-        if workspace.url != destination { workspace.load(URLRequest(url: destination)) }
+        guard let workspace, chatDestination(for: request) != nil else { return }
+        let revision = documentRevision
+        // Of two taps while the page loads, the later one counts: the earlier must not land after it.
+        chatOpening?.cancel()
+        chatOpening = Task { [weak self, weak workspace] in
+            guard let self, let workspace else { return }
+            if await openInPlace(request, in: workspace) { return }
+            guard !Task.isCancelled, self.workspace === workspace, revision == documentRevision, let again = chatDestination(for: request),
+                  workspace.url != again else { return }
+            workspace.load(URLRequest(url: again))
+        }
+    }
+
+    private func openInPlace(_ request: HeinzelChatRequest, in view: WKWebView) async -> Bool {
+        let envelope: [String: Any] = ["v": 1, "id": request.request.uuidString.lowercased(), "action": "open-chat",
+                                       "args": ["heinzel": request.id]]
+        for _ in 0..<15 where !Task.isCancelled {
+            let answer = try? await view.callAsyncJavaScript("""
+                const contract = window.heinzelNativeContract;
+                if (!contract) return "not-ready";
+                if (!contract.versions.includes(1)) return "none";
+                const ack = await contract.deliver(envelope);
+                return ack && ack.ok === false ? ack.reason : "ok";
+                """, arguments: ["envelope": envelope], contentWorld: .page) as? String
+            if answer == "ok" { return true }
+            // Right after the first load it has not published itself yet, or its list of Heinzels is still on the way.
+            guard answer == "not-ready" else { return false }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return false
     }
 
     private func chatDestination(for request: HeinzelChatRequest) -> URL? {
@@ -250,8 +318,11 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
         #else
         guard enabled else {
+            guard widgetActivity != nil else { return }
             widgetActivity?.cancel()
             widgetActivity = nil
+            // What was answered since the last round shows at once: each card asks the workspace itself.
+            ActivityWidgetData.reload()
             return
         }
         guard widgetActivity == nil || widgetRefreshRevision != revision else { return }
@@ -305,7 +376,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         let invalidation = ActivityWidgetData.invalidation
         guard let refreshToken = widgetActivation == nil ? ActivityWidgetData.legacyRefreshToken() : ActivityWidgetData.refreshToken() else { return }
         guard widgetContextCurrent else { return }
-        let refreshActivation = widgetActivation
+        let refreshActivation = renewedActivation
         // The session and device tokens stay inside WebKit.
         guard let scope = ActivityWidgetData.currentScope(for: endpoint.origin) else { return }
         let details = ActivityWidgetData.requestedDetails(scope: scope)
@@ -348,12 +419,19 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             const chosen = eligible.filter(item => detailIDs.includes(item.session_id));
             const selected = new Set(chosen.map(item => item.session_id));
             const rich = [...chosen, ...eligible.filter(item => !selected.has(item.session_id))].slice(0, 40);
+            // The first dozen carry their latest words. A workspace without that operation answers 404: then none do.
+            const asked = rich.slice(0, 12).map(item => 'session_ids=' + encodeURIComponent(item.session_id)).join('&');
+            const said = asked ? await fetch('/api/heinzel/last-words?' + asked, options)
+                .then(response => response.ok ? response.json() : []).catch(() => []) : [];
+            const words = new Map((Array.isArray(said) ? said : []).map(one => [one.session_id, one]));
             const roster = await Promise.all(rich.map(async item => {
+                const last = words.get(item.session_id);
                 const details = detailIDs.includes(item.session_id) ? fetch(
                     '/api/heinzel/session?session_id=' + encodeURIComponent(item.session_id) + '&limit=1', options
                 ).then(response => response.ok ? response.json() : null).catch(() => null) : null;
-                const [portrait, detail] = await Promise.all([
-                    makePortrait(item.appearance ?? {}, item.activity).catch(() => null), details
+                const [portrait, calm, detail] = await Promise.all([
+                    makePortrait(item.appearance ?? {}, item.activity).catch(() => null),
+                    last && poses[item.activity] ? makePortrait(item.appearance ?? {}, 'idle').catch(() => null) : null, details
                 ]);
                 return {
                     id: item.session_id, name: item.name.slice(0, 128), state: item.state,
@@ -361,7 +439,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     asks: Number.isInteger(item.waiting_count) && item.waiting_count >= 0 ? item.waiting_count : null,
                     lastApproved: seconds(item.last_approved_at),
                     nextWake: detail?.schedule?.status === 'active' ? seconds(detail.schedule.next_wake) : null,
-                    portrait
+                    portrait, calm,
+                    ...(last ? {
+                        says: last.words, said_by: last.by, said_at: seconds(last.at), wants: last.asks,
+                        question: last.question === true, wrote_at: seconds(last.wrote_at),
+                        ...(eligible.length === 1 ? { talk: last.talk } : {})
+                    } : {})
                 };
             }));
             return JSON.stringify({
@@ -423,6 +506,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     #endif
     private let browser = IntegratedBrowser()
     private var nativeAudio: AnyObject?
+    private var audioWatch: Task<Void, Never>?
+    #if os(macOS)
+    /// The kept yes, the capture and the window as the bridge sees them; a test puts its own here and opens no tap.
+    var systemAudioDefaults = UserDefaults.standard
+    var makeSystemAudio: () -> any SystemAudioCapture = { SystemAudio() }
+    var systemAudioWindow: (NSWindow?) -> SystemAudioWindow = { .of($0) }
+    /// The app ended a capture whose page is reached over the network: only the person's press starts the next.
+    var audioNeedsPress = false
+    private var audioOffer: (revision: Int, answer: Task<Bool, Never>)?
+    #endif
     private var externalLinks = ExternalLinkHandoff()
     private var guestExternalLinks = ExternalLinkHandoff()
     private let guestDNS = BoundedGuestDNS()
@@ -446,6 +539,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let openWorkspaceChooser: () -> Bool
     private let selectedWorkspaceName: () -> String?
     private let severalWorkspaces: () -> Bool
+    private let isOwnWorkspace: () -> Bool
     private let machineWorkspaces: () -> [MachineWorkspace]
     private let openChatElsewhere: (_ address: String, _ heinzel: String) -> Bool
     private let isEnrollmentViewCurrent: () -> Bool
@@ -456,6 +550,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
          reportError: @escaping (WorkspaceProblem) -> Void, isWidgetWorkspaceCurrent: @escaping () -> Bool,
          isMenuWorkspaceCurrent: @escaping () -> Bool, selectedWorkspaceName: @escaping () -> String?,
          severalWorkspaces: @escaping () -> Bool = { false },
+         isOwnWorkspace: @escaping () -> Bool = { false },
          openWorkspaceChooser: @escaping () -> Bool = { false },
          machineWorkspaces: @escaping () -> [MachineWorkspace] = { [] },
          openChatElsewhere: @escaping (_ address: String, _ heinzel: String) -> Bool = { _, _ in false },
@@ -475,6 +570,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.openWorkspaceChooser = openWorkspaceChooser
         self.selectedWorkspaceName = selectedWorkspaceName
         self.severalWorkspaces = severalWorkspaces
+        self.isOwnWorkspace = isOwnWorkspace
         self.machineWorkspaces = machineWorkspaces
         self.openChatElsewhere = openChatElsewhere
         self.isEnrollmentViewCurrent = isEnrollmentViewCurrent
@@ -500,6 +596,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             self, selector: #selector(pushTokenChanged), name: PushNotifications.tokenChanged, object: nil
         )
         NotificationCenter.default.addObserver(
+            self, selector: #selector(placeChanged), name: .heinzelPlaceChanged, object: nil
+        )
+        NotificationCenter.default.addObserver(
             self, selector: #selector(resumeWidgetRenewal), name: WidgetCredentialStore.resumeRenewal, object: nil
         )
         #if os(macOS)
@@ -509,15 +608,29 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         #endif
     }
 
-    private var widgetContextCurrent: Bool {
-        ActivityWidgetData.currentActivation() == widgetActivation
+    /// What the activation this page was loaded with is by now: itself, or what renewals made of just that one, as the
+    /// widget's own list says. Another pairing is never taken up here; it gets a page of its own.
+    private var renewedActivation: ActivityCatalog.Activation? {
+        guard let loaded = widgetActivation, let current = ActivityWidgetData.currentActivation(), current != loaded,
+              HeinzelCardStore.renewed(loaded, into: current, root: HeinzelCardStore.sharedRoot) else { return widgetActivation }
+        return current
     }
 
-    /// Takes up a renewal that got no answer: the same recorded operation goes on, as it would after a reload.
+    private var widgetContextCurrent: Bool {
+        ActivityWidgetData.currentActivation() == renewedActivation
+    }
+
+    /// Takes up a renewal that got no answer: the same recorded operation goes on, as it would after a reload. An app
+    /// that comes back after more than an hour gives the widgets a new credential.
     @objc private func resumeWidgetRenewal() {
         guard let workspace, !enrolling, hasCommittedWorkspace, case .idle = provisionalLoad,
-              let store = WidgetCredentialStore.configured(),
-              ActivityCatalog.pendingEnrollment(url: store.catalogURL) != nil else { return }
+              let store = WidgetCredentialStore.configured() else { return }
+        #if os(iOS)
+        let due = HeinzelCardHost.pageIsDue(ActivityCatalog.activation(url: store.catalogURL), after: 3600)
+        #else
+        let due = false
+        #endif
+        guard due || ActivityCatalog.pendingEnrollment(url: store.catalogURL) != nil else { return }
         attemptedEnrollment = false
         scheduleWidgetEnrollment(in: workspace, revision: documentRevision)
     }
@@ -538,7 +651,20 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             guard current() else { return }
             let fingerprint = await WidgetEnrollmentTransport.pairedDeviceFingerprint(in: view, endpoint: endpoint.origin, isCurrent: current)
             guard current() else { return }
+            #if os(iOS)
+            // Whatever comes of it below: from here on the widget keeps its credential up without the page.
+            var issued = false
+            let before = ActivityCatalog.activation(url: store.catalogURL) ?? ActivityCatalog.pendingEnrollment(url: store.catalogURL)?.previous
+            defer {
+                if let fingerprint, current() {
+                    HeinzelCardHost.opened(endpoint: endpoint.origin.absoluteString, fingerprint: fingerprint,
+                                           before: before?.credentialGeneration == nil ? nil : before, issued: issued)
+                }
+            }
+            let enrollment = WidgetFencedEnrollment(store: store, follows: before.map { $0.credentialGeneration != nil && $0 == renewedActivation } ?? false)
+            #else
             let enrollment = WidgetFencedEnrollment(store: store)
+            #endif
             let coordinator = WidgetEnrollmentCoordinator(enrollment: enrollment)
             let result: WidgetEnrollmentOutcome
             if let pending = ActivityCatalog.pendingEnrollment(url: store.catalogURL) {
@@ -574,7 +700,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 if let active, active.endpoint != endpoint.origin.absoluteString { return }
                 if let active, active.credentialGeneration != nil {
                     guard let existing = store.renewalCredential(expected: active) else { return }
-                    if existing.expiresAt.timeIntervalSinceNow > 3600 { return }
+                    #if os(iOS)
+                    let due = HeinzelCardHost.pageIsDue(active, after: 600)
+                    #else
+                    let due = false
+                    #endif
+                    if existing.expiresAt.timeIntervalSinceNow > 3600, !due { return }
                 }
                 guard store.keychain.preflight(), current() else { return }
                 guard let expected = active ?? ActivityCatalog.activate(url: store.catalogURL, endpoint: endpoint.origin.absoluteString) else { return }
@@ -583,6 +714,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             guard current() else { return }
             if case .backendUnsupported = result { reportWidgetBackendUnsupported(true) }
             if case .installed = result { reportWidgetBackendUnsupported(false) }
+            #if os(iOS)
+            if case .installed = result { issued = true }
+            #endif
             if case .identityMismatch(let clear) = result {
                 if clear.revoked { ActivityWidgetData.didInvalidate(); ActivityWidgetData.reload() }
                 if !clear.stale && !clear.complete { ActivityWidgetData.reportClearFailure("the previous workspace's widget sign-in could not be removed") }
@@ -632,7 +766,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             let issue = await WorkspaceWebSession.issue(in: view, for: endpoint, requireRenderedShell: false)
             guard isSelected(), workspace === view, revision == documentRevision, !requiresVerification(),
                   let issue else { return }
-            if issue.revokesAccess, let widgetActivation {
+            if issue.revokesAccess, let widgetActivation = renewedActivation {
                 _ = WidgetCredentialStore.invalidateShared(widgetActivation)
                 ActivityWidgetData.reload()
             }
@@ -691,6 +825,27 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         _ controller: WKUserContentController, didReceive message: WKScriptMessage,
         replyHandler: @escaping @MainActor (Any?, String?) -> Void
     ) {
+        #if os(macOS)
+        // Before the check below: a page asks while it loads, and one the app switches to is selected only afterwards.
+        if message.name == "heinzelAudio", message.body as? String == "available" {
+            guard message.frameInfo.isMainFrame, message.webView === workspace,
+                  message.frameInfo.request.url.map(endpoint.owns) == true else {
+                replyHandler(false, nil)
+                return
+            }
+            let revision = documentRevision
+            // One waiting answer for each page, however often it asks.
+            let answer = audioOffer.flatMap { $0.revision == revision ? $0.answer : nil }
+                ?? Task { await offersSystemAudio(at: revision) }
+            audioOffer = (revision, answer)
+            Task {
+                let offered = await answer.value
+                if audioOffer?.revision == revision { audioOffer = nil }
+                replyHandler(offered, nil)
+            }
+            return
+        }
+        #endif
         guard isSelected() else { replyHandler(nil, "Workspace is not selected"); return }
         if message.name == "heinzelExternalLink", message.body as? String == "browser-external" {
             guard case .idle = provisionalLoad, let workspace = verifiedWorkspace(for: message),
@@ -744,6 +899,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 return
             }
         }
+        #if os(macOS)
+        // Each act on a shared key needs the person's own press: it is taken here, and the act that follows names it.
+        if message.name == "heinzelKeys", (message.body as? [String: Any])?["action"] as? String == "press" {
+            guard case .idle = provisionalLoad, verifiedWorkspace(for: message) != nil,
+                  externalLinks.consumeActivation() else {
+                replyHandler(nil, SharedKeyProblem.press.rawValue)
+                return
+            }
+        }
+        #endif
         if message.name == "heinzelAlbum", message.body as? String != "status" {
             guard case .idle = provisionalLoad, verifiedWorkspace(for: message) != nil,
                   externalLinks.consumeActivation() else {
@@ -759,9 +924,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 return
             }
         }
+        // Where this device is: a question of the app or of the system, and its settings, need the person's own press.
+        let pressed = message.name == "heinzelPlace" && ["ask", "settings", "always"].contains(message.body as? String)
+            && externalLinks.consumeActivation()
         let revision = documentRevision
         Task {
-            let (value, error) = await handle(message, at: revision)
+            let (value, error) = await handle(message, at: revision, pressed: pressed)
             replyHandler(value, error)
         }
     }
@@ -856,7 +1024,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         return workspace
     }
 
-    private func handle(_ message: WKScriptMessage, at revision: Int) async -> (Any?, String?) {
+    private func handle(_ message: WKScriptMessage, at revision: Int, pressed: Bool) async -> (Any?, String?) {
         guard let workspace = verifiedWorkspace(for: message) else { return (nil, "Workspace command unavailable") }
         if message.name == "heinzelAlbum" {
             guard revision == documentRevision, case .idle = provisionalLoad,
@@ -957,6 +1125,12 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             HeinzelCardHost.changed()
             return (true, nil)
         }
+        if message.name == "heinzelPlace" {
+            guard revision == documentRevision, case .idle = provisionalLoad, let action = message.body as? String else {
+                return (nil, "Workspace command unavailable")
+            }
+            return (await handlePlace(action, pressed: pressed), nil)
+        }
         if message.name == "heinzelNotices", let request = message.body as? [String: Any] {
             guard revision == documentRevision, case .idle = provisionalLoad else {
                 return (nil, "Workspace command unavailable")
@@ -1036,6 +1210,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                   let used = await IntegratedBrowser.inUse(for: endpoint) else { return (nil, "Not available") }
             return (used, nil)
         }
+        if message.name == "heinzelKeys" { return await sharedKey(message.body, at: revision) }
         if message.name == "heinzelAttention" {
             // A card's button in the app's calendar sidebar: the act is one the countdown offers, run by the Mac's model.
             let body = message.body
@@ -1059,11 +1234,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             guard revision == documentRevision, case .idle = provisionalLoad else {
                 return (action == "read" ? NSNull() : false, nil)
             }
-            #if os(macOS)
-            guard endpoint.origin.scheme == "http" else { return (nil, "System audio unavailable") }
-            #endif
             switch action {
+            #if os(iOS)
             case "available": return (SystemAudio.available, nil)
+            #endif
             case "start", "resume":
                 // "resume": the page restores system audio chosen before, at start, without a click (5325r).
                 let resume = action == "resume"
@@ -1077,20 +1251,29 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 guard window.windowScene?.activationState == .foregroundActive else { return (false, nil) }
                 #endif
                 #if os(macOS)
-                let consent = SystemAudioConsent()
-                let step = consent.step(resume: resume)
+                let consent = SystemAudioConsent(origin: endpoint.origin, defaults: systemAudioDefaults)
+                guard consent.onThisMac || !requiresVerification() else { return (false, nil) }
+                let step = consent.step(resume: resume, window: systemAudioWindow(window), needsPress: audioNeedsPress)
                 if step == .awaitClick { return ("click", nil) }
-                #endif
+                let capture = makeSystemAudio()
+                #else
                 let capture = SystemAudio()
+                #endif
                 nativeAudio = capture
                 #if os(macOS)
-                let confirmed = step == .capture ? true : await capture.confirm(in: window)
-                guard confirmed, isSelected(), revision == documentRevision, nativeAudio === capture else {
+                let question = consent.question(name: selectedWorkspaceName())
+                let confirmed = step == .capture ? true : await capture.confirm(question, in: window)
+                guard confirmed, isSelected(), revision == documentRevision, nativeAudio === capture,
+                      consent.onThisMac || !requiresVerification() else {
                     if nativeAudio === capture { nativeAudio = nil }
                     return (false, nil)
                 }
                 #endif
+                #if os(macOS)
+                let started = await capture.start(consent.handover)
+                #else
                 let started = await capture.start()
+                #endif
                 guard started, isSelected(), revision == documentRevision, nativeAudio === capture else {
                     capture.stop()
                     if nativeAudio === capture { nativeAudio = nil }
@@ -1098,10 +1281,17 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 }
                 #if os(macOS)
                 consent.record()
+                if !resume { audioNeedsPress = false }
+                watchAudio(capture, for: consent, in: workspace, at: revision)
+                if consent.handover == .levels { return (true, nil) }
                 #endif
                 return (capture.sampleRate, nil)
             case "read":
+                #if os(macOS)
+                return ((nativeAudio as? any SystemAudioCapture)?.read() ?? NSNull(), nil)
+                #else
                 return ((nativeAudio as? SystemAudio)?.read() as Any? ?? NSNull(), nil)
+                #endif
             case "stop":
                 stopAudio()
                 return (true, nil)
@@ -1114,8 +1304,50 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         return (await browser.handle(request, in: workspace, excluding: endpoint), nil)
     }
 
+    #if os(macOS)
+    /// Answered once this page is the workspace shown and, over the network, the confirmed one. The page asks once
+    /// while it loads; an early no would leave system audio out for as long as the page is open.
+    private func offersSystemAudio(at revision: Int) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(60)
+        while workspace != nil, revision == documentRevision, ContinuousClock.now < deadline {
+            if isSelected(), endpoint.isThisMac || !requiresVerification() { return SystemAudio.available }
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
+        }
+        return false
+    }
+
+    /// Ends a capture on its own: a page that is gone, or refused, can't send "stop" any more. A page without a window
+    /// gets one more look, half a second later: it may be on its way into or out of a full screen.
+    private func watchAudio(_ capture: any SystemAudioCapture, for consent: SystemAudioConsent, in view: WKWebView, at revision: Int) {
+        audioWatch?.cancel()
+        audioWatch = Task { [weak self, weak view, weak capture] in
+            var missed = false
+            while true {
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard let self, let capture, nativeAudio === capture else { return }
+                let standing = consent.standing(
+                    selected: isSelected(), sameDocument: revision == documentRevision && workspace === view,
+                    window: systemAudioWindow(view?.window), confirmed: !requiresVerification())
+                if standing == .goesOn || (standing == .unsure && !missed) {
+                    missed = standing == .unsure
+                    continue
+                }
+                audioNeedsPress = true
+                stopAudio()
+                return
+            }
+        }
+    }
+    #endif
+
     private func stopAudio() {
-        #if os(macOS) || canImport(ScreenCaptureKit)
+        audioWatch?.cancel()
+        audioWatch = nil
+        #if os(macOS)
+        // A page out of sight that stops by itself, before the watch looks, does not start again by itself either.
+        if nativeAudio != nil, !systemAudioWindow(workspace?.window).attended { audioNeedsPress = true }
+        (nativeAudio as? any SystemAudioCapture)?.stop()
+        #elseif canImport(ScreenCaptureKit)
         if #available(iOS 27, *) { (nativeAudio as? SystemAudio)?.stop() }
         #endif
         nativeAudio = nil
@@ -1198,6 +1430,85 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     @objc private func pushTokenChanged() {
         guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
         workspace.evaluateJavaScript("window.dispatchEvent(new Event('heinzel-push-refresh'))")
+    }
+
+    /// This device may be somewhere else now, so the page asks again and tells its workspace (ADR 0251).
+    @objc private func placeChanged() {
+        guard let workspace, workspace.url.map(endpoint.owns) == true else { return }
+        workspace.evaluateJavaScript("window.dispatchEvent(new Event('heinzel-place-change'))")
+    }
+
+    /// A workspace that a link brought may be another person's. Asked once, after a press, and before the system asks.
+    private func askWhose(_ name: String) async -> PlaceConsent? {
+        guard let window = workspace?.window, window.isKeyWindow else { return nil }
+        #if os(macOS)
+        guard window.attachedSheet == nil else { return nil }
+        let alert = NSAlert()
+        alert.messageText = WhereIAm.whose(name)
+        alert.informativeText = WhereIAm.whoseMore
+        for each in WhereIAm.choices { alert.addButton(withTitle: each.title) }
+        let pressed = await alert.beginSheetModal(for: window).rawValue
+            - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        return WhereIAm.choices.indices.contains(pressed) ? WhereIAm.choices[pressed].consent : nil
+        #else
+        guard let presenter = window.rootViewController, presenter.presentedViewController == nil else { return nil }
+        return await withCheckedContinuation { continuation in
+            let alert = UIAlertController(title: WhereIAm.whose(name), message: WhereIAm.whoseMore, preferredStyle: .alert)
+            for each in WhereIAm.choices {
+                alert.addAction(UIAlertAction(title: each.title, style: .default) { _ in
+                    continuation.resume(returning: each.consent)
+                })
+            }
+            presenter.present(alert, animated: true)
+        }
+        #endif
+    }
+
+    /// Where this device is, for the page of this workspace alone. The page cannot say whose workspace it is, nor that
+    /// the person `pressed`: without that no question comes up and no settings open.
+    private func handlePlace(_ action: String, pressed: Bool) async -> Any? {
+        let where_ = WhereIAm.shared
+        where_.question = { [weak self] in await self?.askWhose($0) }
+        #if os(iOS)
+        where_.inFront = { UIApplication.shared.applicationState == .active }
+        where_.onNew = { NotificationCenter.default.post(name: .heinzelPlaceChanged, object: nil) }
+        #endif
+        switch action {
+        case "now", "ask":
+            let said = await where_.answer(
+                ask: action == "ask" && pressed, workspace: endpoint.placeName,
+                name: selectedWorkspaceName() ?? endpoint.origin.host() ?? "this",
+                isOwn: endpoint.isThisMac || isOwnWorkspace(), isHere: endpoint.isThisMac
+            )
+            namedPlacesOpened()
+            return said
+        case "changed":
+            if endpoint.isThisMac { where_.onSwitch() }
+            namedPlacesOpened()
+            return true
+        case "may": return where_.isMine(endpoint.placeName) ? where_.may.rawValue : nil
+        case "always":
+            // The system asks once; afterwards only its settings help.
+            if pressed, where_.isMine(endpoint.placeName), [.open, .no, .notPrecise].contains(where_.may), !where_.askAlways() {
+                _ = await handlePlace("settings", pressed: true)
+            }
+            return where_.isMine(endpoint.placeName) ? where_.may.rawValue : nil
+        case "settings":
+            guard pressed else { return false }
+            #if os(macOS)
+            let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")
+            return pane.map { NSWorkspace.shared.open($0) } ?? false
+            #else
+            guard let pane = URL(string: UIApplication.openSettingsURLString) else { return false }
+            return await UIApplication.shared.open(pane)
+            #endif
+        default: return nil
+        }
+    }
+
+    /// The app itself asks this workspace for the places its person named there, and tells it of their comings and goings.
+    private func namedPlacesOpened() {
+        NamedPlaces.shared.opened(scope: WorkspaceNotifications.shared.scope(for: endpoint), workspace: endpoint.placeName)
     }
 
     @objc private func nativeNoticeChanged() {
@@ -1327,6 +1638,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelNowPlaying", contentWorld: .page)
         #endif
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelNotices", contentWorld: .page)
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelPlace", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(
             forName: "heinzelExternalLink", contentWorld: .defaultClient
         )
@@ -1334,6 +1646,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         observeWindow(nil)
         NotificationCenter.default.removeObserver(self, name: WorkspaceMenuRequest.notification, object: nil)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelWindow", contentWorld: .page)
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelKeys", contentWorld: .page)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelDrag", contentWorld: .defaultClient)
         #else
         backgroundObservation?.invalidate()
@@ -1404,7 +1717,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     """) as? Bool
                 guard isSelected(), workspace === webView, revision == documentRevision, currentNavigation === navigation else { return }
                 if needsSignIn == true {
-                    if let widgetActivation { _ = WidgetCredentialStore.invalidateShared(widgetActivation); ActivityWidgetData.reload() }
+                    if let widgetActivation = renewedActivation { _ = WidgetCredentialStore.invalidateShared(widgetActivation); ActivityWidgetData.reload() }
                     reportError(.signIn)
                 } else if needsSignIn == false {
                     ready()

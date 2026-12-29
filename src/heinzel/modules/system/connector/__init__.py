@@ -15,7 +15,9 @@ from heinzel.modules.system.connector._models import (
     AdapterCandidate,
     CapabilityChoice,
     Connector,
+    ConnectorAccount,
     ConnectorCapability,
+    ConnectorField,
     ConnectorReport,
     ConnectorTest,
     SignInFlow,
@@ -99,12 +101,23 @@ Show = Annotated[
     ),
 ]
 Flow = Annotated[str, Field(description="The sign-in, by the id `connect` returned.")]
+AccountName = Annotated[
+    str, Field(min_length=1, max_length=100, description="One of its accounts, by the name you gave it.")
+]
+Account = Annotated[
+    str | None,
+    Field(
+        min_length=1,  # an empty one would mean the connector's own
+        max_length=100,
+        description="One of its accounts, by the name you gave it, when it reads several; its own without.",
+    ),
+]
 
 
 @module.operation(heads=SIGN_IN_HEADS, private=True)
-def access(service: ConnectorService, name: Name, live: Live = False) -> Access:
+def access(service: ConnectorService, name: Name, live: Live = False, account: Account = None) -> Access:
     """Show who a connector is signed in as, which of its grants hold, and its latest sign-in here."""
-    return service.access(name, live=live)
+    return service.access(name, live=live, account=account or "")
 
 
 # Web only, like `ai access set-key`: the secret arrives in a strict JSON body of the paired web app (private), never a
@@ -129,11 +142,21 @@ def connect(  # noqa: PLR0913, PLR0917 - its services and one parameter per choi
     allow: Allow = None,
     wait: Wait = True,
     show: Show = False,
+    account: Annotated[
+        str | None,
+        Field(
+            min_length=1,
+            max_length=100,
+            description="For another account beside its own: what you call it, such as Family; a new name adds one.",
+        ),
+    ] = None,
 ) -> SignInFlow:
     """Sign a connector in through its vendor's own page, keeping what it holds and adding what you allow."""
     # Nobody is told on the web head: never hold a worker for the consent, nor open the page unless the click said so.
     waits = wait and prompter.interactive
-    return sign_ins.connect(name, frozenset(allow or ()), wait=waits, prompter=prompter, show=show)
+    return sign_ins.connect(
+        name, frozenset(allow or ()), wait=waits, prompter=prompter, show=show, account=account or ""
+    )
 
 
 @module.operation(name="flow", heads=SIGN_IN_HEADS, private=True)
@@ -155,9 +178,38 @@ def open_(sign_ins: SignIns, flow: Flow) -> SignInFlow:
 
 
 @module.operation(heads=SIGN_IN_HEADS, private=True, read_only=False)
-def disconnect(service: ConnectorService, sign_ins: SignIns, name: Name) -> Access:
-    """Sign a connector's tool out through its own command; reading and writing through it stop."""
-    return sign_ins.disconnect(name, service.title(name))
+def disconnect(service: ConnectorService, sign_ins: SignIns, name: Name, account: Account = None) -> Access:
+    """Sign a connector's tool out, or remove one of its accounts; reading and writing through it stop."""
+    return sign_ins.disconnect(name, service.title(name), account or "")
+
+
+# Web only by design, like `ai.access set-key`: what is typed arrives in the strict JSON body of the paired web app,
+# never a query, a URL, a command line or an MCP payload an agent sees. In a terminal it is the plugin's own setup step.
+@module.operation(private=True, read_only=False, heads={"web"}, audience="everyday")
+def enter(
+    service: ConnectorService,
+    sign_ins: SignIns,
+    name: Name,
+    values: Annotated[
+        dict[str, Annotated[SecretStr, Field(max_length=16_384)]],
+        Field(max_length=10, description="What you typed or chose, by the field's id."),
+    ],
+    account: Account = None,
+) -> Access:
+    """Sign a connector in with what you typed or chose, such as an app password; it is never shown again."""
+    return sign_ins.enter(name, service.title(name), values, account or "")
+
+
+@module.operation(heads=SIGN_IN_HEADS, private=True, read_only=False)
+def rename(
+    service: ConnectorService,
+    sign_ins: SignIns,
+    name: Name,
+    account: AccountName,
+    to: Annotated[str, Field(max_length=100, description="What to call it from now on.")],
+) -> Access:
+    """Give one of a connector's accounts another name, such as Family."""
+    return sign_ins.rename(name, service.title(name), account, to)
 
 
 __all__ = [
@@ -165,7 +217,9 @@ __all__ = [
     "AdapterCandidate",
     "CapabilityChoice",
     "Connector",
+    "ConnectorAccount",
     "ConnectorCapability",
+    "ConnectorField",
     "ConnectorReport",
     "ConnectorService",
     "ConnectorTest",

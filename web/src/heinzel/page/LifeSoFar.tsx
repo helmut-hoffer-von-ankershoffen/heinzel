@@ -1,4 +1,4 @@
-// When a Heinzel was made and where it lives, in one line at the top of its page, and what it has lived through since, folded.
+// When a Heinzel was made and where it lives, in one line, and what it has lived through since, folded: in "Done".
 import { MessageSquare, Milestone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { seen } from "@/heinzel/jobs/words";
@@ -31,7 +31,7 @@ export function BornAndHome({ sessionId }: { sessionId: string }) {
     );
   }
   if (says.length === 0) return null;
-  return <p className="text-sm text-foreground/80 [overflow-wrap:anywhere] sm:text-base">{says.join(" ")}</p>;
+  return <p className="text-sm text-foreground/80 [overflow-wrap:anywhere] @lg:text-base">{says.join(" ")}</p>;
 }
 
 function Entry({ entry, today, onOpen }: { entry: LifeEntry; today: string; onOpen: (cursor: string) => void }) {
@@ -60,14 +60,14 @@ function Entry({ entry, today, onOpen }: { entry: LifeEntry; today: string; onOp
   );
 }
 
-/** Its birth alone stands at the top already. */
+/** Its birth alone stands in the line above already. */
 export function LifeLine({ sessionId, name }: { sessionId: string; name: string }) {
   const entries = useLife(sessionId).data?.entries ?? [];
   const open = useOpenChatAt(sessionId);
   const today = dayOf(new Date());
   if (!entries.some(({ kind }) => kind !== "born")) return null;
   return (
-    <ul className="mt-4 overflow-hidden rounded-xl border border-border bg-card text-sm sm:text-base">
+    <ul className="overflow-hidden rounded-xl border border-border bg-card text-sm @lg:text-base">
       <Line sign={<Milestone aria-hidden />} says={t("page.life", { name })}>
         <ol className="flex flex-col divide-y divide-border">
           {entries.map((entry) => (

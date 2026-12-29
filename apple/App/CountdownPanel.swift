@@ -98,6 +98,8 @@ enum CountdownTravel {
         return parts.url
     }
 
+    static let drivingTime = "countdown.drivingTime"
+
     /// "14 min by car", "1 h 05 by car".
     static func line(_ minutes: Int) -> String {
         minutes < 60 ? "\(minutes) min by car" : "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) by car"
@@ -105,8 +107,10 @@ enum CountdownTravel {
 
     /// Minutes by car from the current location. Only with location access the person already gave this app; it is
     /// never asked for here. Nil without it, for an address Maps can't find, or when the lookup fails.
+    /// Its own switch, off until the person turns it on (a right click on the address): the place is allowed for the
+    /// weather, not for sending the addresses of meetings to Apple Maps (ADR 0251).
     @MainActor static func minutes(to address: String) async -> Int? {
-        guard CLLocationManager.locationServicesEnabled(),
+        guard UserDefaults.standard.bool(forKey: drivingTime), CLLocationManager.locationServicesEnabled(),
               CLLocationManager().authorizationStatus == .authorizedAlways else { return nil }
         let search = MKLocalSearch.Request()
         search.naturalLanguageQuery = address
@@ -906,6 +910,13 @@ final class CountdownModel {
         return travel?.minutes
     }
 
+    /// The person's own switch for it; Apple Maps then gets the address and where this Mac is.
+    func showDrivingTime(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: CountdownTravel.drivingTime)
+        travel = nil
+        Task { await updateTravel() }
+    }
+
     /// Looked up once per countdown, once you are on your way to an address.
     private func updateTravel() async {
         guard let object, object.mode == .going, let address = object.next?.address, travel?.id != object.id else { return }
@@ -1144,16 +1155,32 @@ struct CountdownLook: Hashable, Sendable, Codable {
     let accessories: [String]
     /// The Heinzel's session id, so a kept look can be matched to the speaker.
     var id: String? = nil
+    /// Every other part somebody chose, by the name the script has for it; a look kept by an app from before has none.
+    var parts: [String: String]? = nil
 
     static let ages = ["baby", "young", "grown", "old"]
     static let beards = ["none", "short", "medium", "long"]
     static let hats = ["red", "rust", "ochre", "green", "teal", "blue", "purple", "slate"]
     static let shirts = ["green", "blue", "purple", "red-brown", "ochre", "teal", "slate", "rose"]
     static let builds = ["slim", "regular", "round"]
-    static let worn = ["umbrella", "sunglasses", "scarf"]
+    static let worn = ["umbrella", "sunglasses", "glasses", "scarf", "feather"]
+    static let clothes = shirts + ["red", "brown", "black"]
+    static let others = [
+        "hat_kind": ["pointed", "bobble", "cap", "straw", "top-hat", "none"],
+        "hair": ["blond", "ginger", "brown", "black", "grey", "white"],
+        "hair_style": ["short", "long", "curls", "braids"],
+        "pattern": ["plain", "stripes", "dots", "checks"],
+        "trousers": clothes, "boots": clothes,
+    ]
 
     private static func keep(_ value: Any?, _ list: [String]) -> String? {
         (value as? String).flatMap { list.contains($0) ? $0 : nil }
+    }
+
+    /// The parts of `others` that hold a value of their list; nil when nobody chose one.
+    static func parts(_ values: [String: Any]?) -> [String: String]? {
+        let kept = others.reduce(into: [String: String]()) { $0[$1.key] = keep(values?[$1.key], $1.value) }
+        return kept.isEmpty ? nil : kept
     }
 
     /// The personal Heinzel that speaks the countdown, from a version 2 widget snapshot body, in this order: the row
@@ -1180,7 +1207,7 @@ struct CountdownLook: Hashable, Sendable, Codable {
             name: String(row.name.prefix(40)), age: keep(row.art["age"], ages) ?? "grown",
             build: keep(row.art["build"], builds) ?? "regular", beard: keep(row.art["beard"], beards),
             hat: keep(row.art["hat"], hats), shirt: keep(row.art["shirt"], shirts), accessories: accessories,
-            id: row.id)
+            id: row.id, parts: parts(row.art))
     }
 
     /// A look read back from storage: only the closed lists survive, so nothing stored can reach the script.
@@ -1191,7 +1218,8 @@ struct CountdownLook: Hashable, Sendable, Codable {
             build: Self.keep(build, Self.builds) ?? "regular", beard: Self.keep(beard, Self.beards),
             hat: Self.keep(hat, Self.hats), shirt: Self.keep(shirt, Self.shirts),
             accessories: accessories.compactMap { Self.keep($0, Self.worn) }.filter { seen.insert($0).inserted },
-            id: id.flatMap { $0.wholeMatch(of: /hz-[0-9A-HJKMNP-TV-Z]{26}/) == nil ? nil : $0 })
+            id: id.flatMap { $0.wholeMatch(of: /hz-[0-9A-HJKMNP-TV-Z]{26}/) == nil ? nil : $0 },
+            parts: Self.parts(parts))
     }
 
     /// What the script is called with: only values from the closed lists, so hostile text becomes the default look.
@@ -1202,6 +1230,7 @@ struct CountdownLook: Hashable, Sendable, Codable {
         if let value = Self.keep(beard, Self.beards) { values["beard"] = value }
         if let value = Self.keep(hat, Self.hats) { values["hat"] = value }
         if let value = Self.keep(shirt, Self.shirts) { values["shirt"] = value }
+        for (part, value) in Self.parts(parts) ?? [:] { values[part] = value }
         var seen = Set<String>()
         values["accessories"] = accessories.compactMap { Self.keep($0, Self.worn) }.filter { seen.insert($0).inserted }
         return values
@@ -1588,6 +1617,12 @@ struct CountdownView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Toggle("Show time by car (asks Apple Maps)", isOn: Binding(
+                            get: { UserDefaults.standard.bool(forKey: CountdownTravel.drivingTime) },
+                            set: { model.showDrivingTime($0) }
+                        ))
+                    }
                     .help("Directions in Maps: \(shown.placeFull ?? place)")
                     .accessibilityLabel("Location: \(shown.placeFull ?? place)"
                         + (model.travelMinutes.map { ", \(CountdownTravel.line($0))" } ?? ""))

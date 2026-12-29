@@ -248,12 +248,16 @@ const MO = {
     },
   ],
 };
+/** The steps of `answer-steps-open`, as hz lists them, and the line that folds them. */
 const STEPS = [
-  { step: 1, title: "Look at your calendar", status: "completed", seconds: 2, at: at(-1) },
-  { step: 2, title: "Search your mail", status: "failed", seconds: 4, at: at(-1) },
-  { step: 3, title: "Look at your calendar", status: "completed", seconds: 1, at: at(-1) },
+  { id: 11, title: "Look at your calendar", tool: "calendar:events", status: "completed", seconds: 2, at: at(-1) },
+  { id: 12, title: "Search your mail", tool: "mail:search", status: "failed", seconds: 4, at: at(-1) },
+  { id: 13, title: "Look at your calendar", tool: "calendar:events", status: "completed", seconds: 1, at: at(-1) },
 ];
-const BROKEN = "This Heinzel works through Claude Code, and nobody is signed in to it on this Mac.";
+const DID = { said: "", steps: [{ kind: "tool", count: 3 }], failed: 1, running: 0, first: 11, last: 13 };
+// hz's own words (`Denial.LOGIN_UNCONFIRMED`): by them the chat knows that the sign-in is what to look at again.
+const BROKEN =
+  "Claude Code is not signed in with a Claude subscription. Run `claude auth login`, then re-check AI access in Settings.";
 
 const OPEN = `Here is a letter:
 
@@ -317,6 +321,28 @@ const LIST = `For the five dinners you need:
 - [x] Rice
 - [ ] Peas, frozen
 - [ ] Parmesan`;
+const photo = (what, file, size) =>
+  `![${what}](picture:${file}/${size} "https://commons.wikimedia.org/wiki/File:${what}.jpg")`;
+const PHOTOS = `Three birds that come in winter:
+
+1. **Robin**, all year
+   ${photo("Robin", "f-aaaaaa", "1280x853")}
+2. **Wren**, seldom
+   ${photo("Wren", "f-bbbbbb", "853x1280")}
+
+| Bird | Photo |
+|---|---|
+| Blackbird | ${photo("Blackbird", "f-cccccc", "1280x853")} |
+
+Two more of the robin:
+
+${photo("Robin", "f-dddddd", "1280x853")} ${photo("Robin", "f-eeeeee", "1280x600")}
+
+And the feeder:
+
+${photo("Feeder", "f-ffffff", "1280x853")}
+
+Oats and nuts bring them all.`;
 /** Another AI is signed in, on a plan. */
 const OTHER = { name: "acme", title: "Acme", core_engine: false, plugin: null, models: [], status: "signed in" };
 
@@ -331,16 +357,18 @@ const states = {
   "answer-chart": { messages: [you(1, "How did I sleep?"), pips(2, CURVE)] },
   "answer-bars": { messages: [you(1, "Where did the money go?"), pips(2, BARS)] },
   "answer-list": { messages: [you(1, "What do I have to buy?"), pips(2, LIST)] },
+  "answer-photos": { messages: [you(1, "Which birds come in winter, with photos?"), pips(2, PHOTOS)] },
   "answer-steps-open": {
     messages: [
       you(1, "What do we have on tomorrow?"),
       pips(2, "Two things: **judo** at 16:00, and the parents' evening at 19:30. I could not look into your mail.", {
         steps: 3,
         seconds: 12,
+        did: { language: "English", pieces: [DID] },
       }),
     ],
     does: async (page, press) => {
-      await press(page.locator("[data-steps-taken] summary"));
+      await press(page.getByRole("button", { name: "3 tools used, 1 step did not work" }));
       await page.getByText("Search your mail").waitFor();
     },
   },
@@ -429,9 +457,33 @@ const states = {
     ],
     actions: [DENTIST, LETTER],
   },
+  "question-pictures": {
+    messages: [you(1, "Show me the birds of that mail"), pips(2, "I need your answer below for that.")],
+    search: {
+      kind: "pictures",
+      id: "s2",
+      words: "Robin\nWren\nhttps://larch.example/birds/blackbird",
+      goes_to: "Wikipedia and larch.example",
+      asked_at: at(-1),
+    },
+  },
   "question-data": {
     messages: [you(1, "What do we have on tomorrow?"), pips(2, "For that I have to look into your calendar.")],
-    questions: [{ id: "q1", kind: "calendar" }],
+    questions: [
+      {
+        id: "q1",
+        kind: "calendar",
+        source: {
+          data: "calendar",
+          provider: "google",
+          beside: [],
+          accounts: ["Work", "Family"],
+          others: [],
+          problem: "",
+          partly: "You are not signed in to Family. Sign in there in Settings.",
+        },
+      },
+    ],
   },
   "job-changed": {
     messages: [
@@ -483,7 +535,10 @@ function answersOf(state) {
     asks: state.asks ?? [],
     search: state.search ?? null,
   };
+  const told = messages.length;
   const presses = [];
+  // Once hz has said so, nothing can be sent. Where a message was, the sign-in ran out only after that.
+  const problem = () => (state.sends && !presses.some(([what]) => what === "sent") ? null : (state.problem ?? null));
   const none = () => ({ session_id: pip, items: [], next_cursor: null });
   const session = () => ({
     session_id: pip,
@@ -494,7 +549,8 @@ function answersOf(state) {
     profile_revision: 1,
     contract_version: null,
     state: "awake",
-    last_seq: messages.length,
+    // Going back is one more line in the record: its number only ever grows, though messages are away.
+    last_seq: told + (now.rewound ? 1 : 0),
     messages,
     pending_actions: [],
     questions: [],
@@ -503,6 +559,7 @@ function answersOf(state) {
     costs: { spent_usd: 0, session_max_usd: 2, message_max_usd: 0.2, unknown_turns: 0 },
     schedule: null,
     has_more: false,
+    rewound: now.rewound,
   });
   const actions = () => ({
     id: "c1",
@@ -583,10 +640,38 @@ function answersOf(state) {
         tools: 0,
         turn_id: "t9",
       }),
-      "/api/heinzel/chat-turn-steps": (_, query) => ({
+      "/api/heinzel/done-calls": (_, query) =>
+        query.get("open")
+          ? {
+              opened: {
+                ...{ id: Number(query.get("open")), copy_kept: "yes", went_in: [{ name: "day", value: "tomorrow" }] },
+                ...{ came_back: `Answer of step ${query.get("open")}`, whole: true, hidden: false, outside: false },
+              },
+            }
+          : { answers: [{ why: { turn: "t2", by: "person", asked: "", job: "" }, calls: STEPS }] },
+      "/api/heinzel/rewind-chat": ({ message_id, dry_run }) => {
+        const from = messages.findIndex((one) => one.id === message_id);
+        const goes = messages.slice(from);
+        if (!dry_run) {
+          presses.push(["rewind", message_id]);
+          messages.splice(from);
+          now.rewound = { rewind_id: "rewind-0123456789abcdef", away: [{ since: at(-9), until: at(0) }] };
+        }
+        return {
+          ...{ session_id: pip, rewind_id: now.rewound?.rewind_id ?? "", messages: goes.length },
+          ...{ exchanges: 1, done: [], text: goes[0].text, things: goes[0].things ?? [], pointed: [] },
+        };
+      },
+      "/api/heinzel/answer-done": (_, query) => ({
         session_id: pip,
         turn_id: query.get("turn_id"),
-        items: STEPS,
+        did: [],
+        notes: [],
+      }),
+      "/api/heinzel/answer-context": (_, query) => ({
+        ...{ session_id: pip, turn_id: query.get("turn_id"), recorded: true, at: at(2), model: "a-model", tokens: 900 },
+        parts: [{ kind: "rules", tokens: 900, more: 0, items: [{ ...{ what: "rules", ref: "rules" }, tokens: 900 }] }],
+        waiting: [],
       }),
       "/api/heinzel/tool-activity": none,
       "/api/heinzel/input-snapshot-history": none,
@@ -611,7 +696,7 @@ function answersOf(state) {
         level: "auto",
         provider: null,
         model: null,
-        problem: state.problem ?? null,
+        problem: problem(),
         runs_as: null,
       }),
       "/api/ai/access/list": () => ({
@@ -623,7 +708,7 @@ function answersOf(state) {
             core_engine: false,
             plugin: null,
             models: [],
-            status: state.problem ? "not signed in" : "ready",
+            status: problem() ? "not signed in" : "ready",
           },
           ...(state.options ?? []),
         ],
@@ -637,6 +722,17 @@ function answersOf(state) {
         now.questions = [];
         return { session_id: pip, ai: "Claude Code", allowed: [], questions: [], missed: [], kept_in: null };
       },
+      "/api/heinzel/web-picture": (_, query) => ({
+        file: query.get("file"),
+        width: 1280,
+        height: 853,
+        source: "https://commons.wikimedia.org/wiki/File:Bird.jpg",
+        words: "A bird in Porto",
+        by: "Ada Larch",
+        licence: "CC BY 4.0",
+        picture: "R0lGODlhAQABAIABAEqMdAAAACwAAAAAAQABAAACAkQBADs=",
+        bytes: 43,
+      }),
       "/api/heinzel/web-searches": () => ({ session_id: pip, question: now.search, turns: [] }),
       "/api/heinzel/answer-web-search": (body) => {
         presses.push(["search", body.answer]);
@@ -730,15 +826,25 @@ async function arrives(page, state) {
     const box = page.getByRole("textbox", { name: "Message Pip" });
     await box.fill(state.sends);
     await box.press("Enter");
-    if (
-      await page
-        .waitForFunction(() => "writes" in window, null, { timeout: state.problem ? 1500 : 10_000 })
-        .catch(() => null)
-    )
-      for (const event of state.events ?? []) await page.evaluate((one) => window.writes(one), event);
+    await page.waitForFunction(() => "writes" in window, null, { timeout: 10_000 });
+    for (const event of state.events ?? []) await page.evaluate((one) => window.writes(one), event);
   }
   await page.waitForTimeout(250);
 }
+
+/** How wide and high the place is in which a press lands on the button, measured by what lies under each point. */
+const reach = (button) =>
+  button.evaluate((one) => {
+    one.scrollIntoView({ block: "center" });
+    const box = one.getBoundingClientRect();
+    const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+    const far = (right, down) => {
+      let at = 0;
+      while (at < 60 && one.contains(document.elementFromPoint(x + right * at, y + down * at))) at += 0.5;
+      return at;
+    };
+    return { width: far(-1, 0) + far(1, 0), height: far(0, -1) + far(0, 1), reached: true };
+  });
 
 async function walk({ browser, engine, width, mode }, name, state) {
   const { page, context, press, errors } = await opened(browser, { width, mode, state });
@@ -764,9 +870,11 @@ async function walk({ browser, engine, width, mode }, name, state) {
           const { width, height } = (one.closest("label") ?? one).getBoundingClientRect();
           return { width, height };
         });
-        if (box.height < 43.5)
+        // The small face takes a press around itself, too: what counts is how far a finger may miss it, on each side.
+        if (await button.evaluate((one) => one.matches("[data-face-press]"))) Object.assign(box, await reach(button));
+        if (box.height < 43.5 || (box.reached && box.width < 43.5))
           small.push(
-            `${(await button.getAttribute("aria-label")) ?? (await button.textContent())} ${Math.round(box.width)}x${Math.round(box.height)}`,
+            `${(await button.getAttribute("aria-label")) || (await button.textContent()) || (await button.getAttribute("title"))} ${Math.round(box.width)}x${Math.round(box.height)}`,
           );
       }
   await context.close();
@@ -794,6 +902,10 @@ const asked =
 
 /** Each button by its words, and what has to be true after its press. */
 const RULES = [
+  [
+    /^Customize Pip$/,
+    async ({ page }) => page.getByRole("tab", { name: "Customize", exact: true, selected: true }).waitFor(),
+  ],
   [
     /^Tell Pip whom$/,
     async ({ page }) => {
@@ -832,6 +944,19 @@ const RULES = [
       assert.equal(sentText(all), "Take that out of my calendar again, please: Dentist, Emil");
     },
   ],
+  [
+    // The state begins with its steps open: the line above them folds them away again.
+    /^3 tools used, 1 step did not work$/,
+    async ({ page }) => page.getByText("Search your mail").waitFor({ state: "hidden" }),
+  ],
+  [
+    /^(Look at your calendar|Search your mail)(Worked|Did not work)/,
+    async ({ page, target }) => {
+      assert.equal(await target.getAttribute("aria-expanded"), "true");
+      await page.getByText("tomorrow", { exact: true }).waitFor();
+      await page.getByText(/^Answer of step 1[123]$/).waitFor();
+    },
+  ],
   [/^my guess: /, async ({ page }) => assert.match(await field(page).inputValue(), /^(When|Where): $/)],
   [/^\d more columns?$/, async ({ page }) => page.getByRole("button", { name: "Back to the first columns" }).waitFor()],
   [/^Approve this text for /, did("done", PREPARED.id)],
@@ -843,9 +968,21 @@ const RULES = [
       assert.equal(await page.getByRole("button", { name: /^Approve/ }).count(), 0, "nothing goes out meanwhile");
     },
   ],
+  [
+    /^Look at it$/,
+    async ({ page }) => {
+      const had = page.getByRole("complementary", { name: "What Pip had in mind" });
+      await had.getByRole("button", { name: /^Its instructions/ }).waitFor();
+      await page.keyboard.press("Escape");
+      await had.waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.textContent === "Look at it");
+    },
+  ],
   [/^Look in Sent$/, did("look", UNSURE.id)],
   [/^Send again anyway$/, did("done", UNSURE.id)],
   [/^Search for this$/, did("search", "yes")],
+  [/^Show these pictures$/, did("search", "yes")],
+  [/^Look at the picture “/, async ({ page }) => page.getByRole("dialog").getByText("A bird in Porto").waitFor()],
   [/^Always$/, did("data", "always")],
   [/^For an hour$/, did("data", "hour")],
   [/^No$/, (all) => did(all.state.search ? "search" : "data", "no")(all)],
@@ -868,6 +1005,24 @@ const RULES = [
     /^Change and ask again$/,
     async ({ page, state }) =>
       assert.equal(await field(page).inputValue(), state.messages.findLast((one) => one.role === "user").text),
+  ],
+  [
+    /^Copy this message$/,
+    async ({ page, state }) =>
+      state.messages
+        ? assert.ok(state.messages.some((one) => one.role === "user") && (await copied(page))?.length > 0)
+        : assert.equal(await copied(page), state.sends),
+  ],
+  [
+    /^Rewind to before this message$/,
+    async ({ page, state, presses }) => {
+      // A message without an answer comes first: nothing goes back before the person has said what becomes of it.
+      if (!state.messages) return page.getByText(/^Your last message was not answered\. Say first/).waitFor();
+      await page.getByText(/^The chat went back/).waitFor();
+      const [kind, id] = presses.at(-1);
+      assert.equal(kind, "rewind");
+      assert.equal(await field(page).inputValue(), state.messages.find((one) => one.id === id).text);
+    },
   ],
   [
     /^Ask again$/,
@@ -910,7 +1065,8 @@ const RULES = [
   ],
 ];
 
-const FOOT = /^(Copy this answer|Ask again|About this answer|Change and ask again)$/;
+const FOOT =
+  /^(Customize Pip|Copy this answer|Ask again|About this answer|Change and ask again|Copy this message|Rewind to before this message)$/;
 
 /** What stands in the conversation: its answers and cards, not the head and not the field to write in. */
 const PRESSABLE = `:is(button, a[href], summary, input[type="checkbox"]):not(:disabled)`;
@@ -924,7 +1080,11 @@ const namesOf = (page) =>
       tag: one.tagName,
       seen: one.checkVisibility(),
       href: one.getAttribute("href") ?? "",
-      words: (one.getAttribute("aria-label") ?? one.closest("label")?.textContent ?? one.textContent).trim(),
+      // The small face has no name for a screen reader, which has the one in the head: its title says what it does.
+      words: (one.matches("[data-face-press]")
+        ? one.title
+        : (one.getAttribute("aria-label") ?? one.closest("label")?.textContent ?? one.textContent)
+      ).trim(),
     })),
   );
 
@@ -940,6 +1100,18 @@ async function settledNamesOf(page) {
   return last;
 }
 
+/** The buttons up to this one stand as they did when they were counted: before that its place is another one's. */
+async function sameUpTo(page, names, at, what) {
+  const upTo = (all) => all.slice(0, at + 1).map(({ tag, words }) => `${tag} ${words}`);
+  const until = Date.now() + 30_000; // as long as a press waits for its button
+  let now = await namesOf(page);
+  while (JSON.stringify(upTo(now)) !== JSON.stringify(upTo(names)) && Date.now() < until) {
+    await page.waitForTimeout(50);
+    now = await namesOf(page);
+  }
+  assert.deepEqual(upTo(now), upTo(names), what);
+}
+
 /** Every button of a state is pressed in a chat of its own, and what it says has happened. */
 async function pressAll({ browser, width, mode }, name, state, pressed) {
   const known = () => pressed.map((one) => one.slice(one.indexOf(": ") + 2));
@@ -952,7 +1124,7 @@ async function pressAll({ browser, width, mode }, name, state, pressed) {
     if (!seen) continue;
     const button = `${tag.toLowerCase()} "${words.slice(0, 60)}"`;
     const what = `${name}: ${button}`;
-    // The same foot stands under each answer: without pictures it is pressed under the first one only.
+    // The same foot stands under each answer, and the same face beside it: without pictures it is pressed under the first one only.
     if (!pictures && FOOT.test(words) && known().includes(button)) continue;
     if (tag === "A" && !href.startsWith("?") && !href.startsWith("/")) {
       assert.match(href, /^(https:|mailto:)/, what);
@@ -965,11 +1137,15 @@ async function pressAll({ browser, width, mode }, name, state, pressed) {
     try {
       await arrives(page, state);
       await state.does?.(page, press);
+      await sameUpTo(page, names, at, what);
       const target = inConversation(page).nth(at);
       // A tick and a fold are turned over by a press: a state may begin with its fold open.
       const turned = () =>
         tag === "INPUT" ? target.isChecked() : target.evaluate((one) => one.closest("details").open);
       const before = rule ? null : await turned();
+      // The row under the person's own words shows once their message is pressed, as with a finger.
+      if (await target.evaluate((one) => one.closest("[data-own-row]") !== null))
+        await target.evaluate((one) => one.closest("[data-message-time-row]").click());
       await press(target);
       await page.waitForTimeout(150);
       if (rule) await rule[1]({ page, presses, state, words, target });
@@ -1208,7 +1384,9 @@ try {
         console.error(`${engine}: pressed ${pressed.length}\n${process.env.HZ_CARDS_LIST ? pressed.join("\n") : ""}`);
         if (!looks) continue;
         const desk = { browser, engine, width: 1280, mode: "dark" };
-        for (const [name, text] of Object.entries({ WEEK, RICH, DRAFT, CURVE, BARS, LIST, CODE }).filter(chosen))
+        for (const [name, text] of Object.entries({ WEEK, RICH, DRAFT, CURVE, BARS, LIST, CODE, PHOTOS }).filter(
+          chosen,
+        ))
           for (const where of [phone, desk])
             await grows(where, text).catch((error) => found.push(`GROWS ${name} ${error.message}`));
         if (chosen(["question-stays"]))

@@ -14,8 +14,10 @@ pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
 # The most a lane may cost over the cheapest one, as a share of the dearest: the lanes stay within 5% of each other.
 _SPREAD = 0.05
-# The sessions this platform's CI jobs run: five on Linux, four on the Mac.
+# The sessions this platform's CI jobs run: six on Linux, seven on the Mac.
 _LANES = integration_lanes.MAC_INTEGRATION_LANES if sys.platform == "darwin" else integration_lanes.INTEGRATION_LANES
+CUTS = [("linux", 2), ("linux", 4), ("linux", 6), ("macos", 2), ("macos", 4), ("macos", 7)]
+"""Into how many sessions CI cuts it: Linux jobs into six, the Mac into seven, coverage into two pairs of four."""
 
 
 def _collect_all() -> dict[int, list[str]]:
@@ -50,8 +52,7 @@ def test_the_cost_table_names_exactly_the_integration_files(platform):
     assert all(cost > 0 for cost in costs.values())
 
 
-@pytest.mark.parametrize("platform", integration_lanes.PLATFORMS)
-@pytest.mark.parametrize("shards", [2, 4, 5])
+@pytest.mark.parametrize(("platform", "shards"), CUTS)
 def test_every_file_runs_in_one_session_and_the_sessions_cost_the_same(platform, shards):
     costs = integration_lanes.read_costs()[platform]
     files = conftest.integration_files()
@@ -80,8 +81,7 @@ def test_this_host_cuts_by_its_own_platform_and_the_heaviest_files_sit_in_differ
     assert sorted(conftest.integration_half(name, _LANES) for name in heaviest) == list(range(1, _LANES + 1))
 
 
-@pytest.mark.parametrize("platform", integration_lanes.PLATFORMS)
-@pytest.mark.parametrize("count", [4, 5])
+@pytest.mark.parametrize(("platform", "count"), [cut for cut in CUTS if cut[1] > 2])
 @pytest.mark.parametrize("added", ["integration/a_new_test.py", "integration/m_new_test.py", "unit/z_new_test.py"])
 def test_a_new_or_removed_file_keeps_the_lanes_level(platform, added, count):
     """Round robin in sorted order moved about 47 files and the lane costs with any added file (bead 4okm1)."""

@@ -1,5 +1,6 @@
 // The day and the week under the cards (design v3, 3.5 and 7.2): a Today | Week switch, week paging in the app, the
 // day groups with the "now" line, and a link to the calendar's own web page. The rows moved here from CalendarPanel.
+
 import { useQuery } from "@tanstack/react-query";
 import {
   CakeSlice,
@@ -18,6 +19,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { afresh } from "@/api/afresh";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
+import { readInTurn } from "@/api/readTurns";
 import { ReadError, standing } from "@/api/standing";
 import { token } from "@/api/token";
 import { PaneAction } from "@/components/PaneActions";
@@ -28,6 +30,8 @@ import {
   clock,
   type Day,
   type DayEvent,
+  dateLabel,
+  dayKey,
   groupWeek,
   nextEvent,
   nowIndex,
@@ -41,6 +45,8 @@ import { cn } from "@/lib/utils";
 import { AnswerMark, LOOK, lookOf, settled } from "./answer";
 import type { CardEvent } from "./meetings";
 import { httpsOnly, openUrl } from "./meetings";
+import { SuggestionRow } from "./SuggestionRow";
+import { dayOf, type Suggestion, useSuggestions, weeksAhead } from "./suggestions";
 import { ColorDot, dayPlaces, PlaceEditor, PlaceMarkers } from "./WorkingLocation";
 
 export type Event = CardEvent & {
@@ -82,7 +88,7 @@ export function useWeek(offset: number, enabled = true) {
     queryFn: async ({ signal }): Promise<Week> => {
       const url = new URL("/api/org/calendar", window.location.origin);
       url.searchParams.set("offset", String(offset));
-      const response = await fetch(
+      const response = await readInTurn(
         new Request(url, {
           signal: readDeadline(signal),
           cache: "no-store",
@@ -198,6 +204,7 @@ export function DayWeek({
   const unread = Boolean(data?.warnings?.length);
   const [declined, setDeclined] = useDeclined();
   const refused = data?.events.filter((event) => lookOf(event) === "declined").length ?? 0;
+  const suggested = useSuggestions(act).data ?? [];
   const days = data
     ? groupWeek({
         events: declined ? data.events : data.events.filter((event) => lookOf(event) !== "declined"),
@@ -205,10 +212,13 @@ export function DayWeek({
         until: data.until,
         now,
         tz: data.timezone,
+        keep: suggested.map((one) => dayOf(one, data.timezone)),
       })
     : [];
   const today = days.find((day) => day.relation === "today");
   const shown = view === "today" && offset === 0 && today ? [today] : days;
+  // One that stands on a day that is not on the screen would wait unseen.
+  const hidden = data && suggested.find((one) => !shown.some((day) => day.key === dayOf(one, data.timezone)));
   return (
     <section aria-label={t("calendar.agenda")} className="space-y-1">
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -277,6 +287,21 @@ export function DayWeek({
           {t("calendar.showDeclined", { count: refused })}
         </label>
       )}
+      {hidden && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-auto min-h-8 justify-start text-left whitespace-normal pointer-coarse:min-h-11"
+          disabled={disabled || !paging}
+          onClick={() => {
+            setView("week");
+            setOffset(offset + weeksAhead(dayOf(hidden, data.timezone), dayKey(Date.parse(data.since), data.timezone)));
+          }}
+        >
+          {t("calendar.suggestion.elsewhere", { title: hidden.title, date: dateLabel(dayOf(hidden, data.timezone)) })}
+        </Button>
+      )}
       {week.isPending ? (
         <p className="pt-2">{t("calendar.loading")}</p>
       ) : !read ? (
@@ -303,6 +328,7 @@ export function DayWeek({
                 editable={!!data.working_location_editable && act}
                 act={act}
                 unread={unread}
+                suggested={suggested.filter((one) => dayOf(one, data.timezone) === day.key)}
               />
             ))}
           </ol>
@@ -322,6 +348,7 @@ function DayGroup({
   editable = false,
   act = true,
   unread = false,
+  suggested = [],
 }: {
   day: Day<Event>;
   now: number;
@@ -333,6 +360,8 @@ function DayGroup({
   /** The week is fresh: a meeting can be joined from its row. */
   act?: boolean;
   unread?: boolean;
+  /** What Heinzels would put into this day. */
+  suggested?: Suggestion[];
 }) {
   const isToday = day.relation === "today";
   const id = `agenda-day-${day.key}`;
@@ -415,6 +444,13 @@ function DayGroup({
             {isToday && <NowLine now={now} tz={tz} />}
             {split !== -1 && rows(timed.slice(split))}
           </>
+        )}
+        {suggested.length > 0 && (
+          <ul aria-label={t("calendar.suggestion.list")} className="space-y-1 pt-1 pb-2">
+            {suggested.map((one) => (
+              <SuggestionRow key={one.hand_id} one={one} tz={tz} act={act} />
+            ))}
+          </ul>
         )}
       </section>
     </li>

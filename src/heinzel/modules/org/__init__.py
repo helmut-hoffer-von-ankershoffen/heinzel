@@ -6,6 +6,7 @@ in your user configuration, `[org]`, never in a repository. Other modules ask fo
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_service",
+    "heinzel.modules.org._countdown_shown",
     "heinzel.modules.org._extend_followup",
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
@@ -20,7 +21,7 @@ __lazy_modules__ = [
 ]
 
 from collections.abc import Callable, Mapping
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime
 from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -78,16 +79,18 @@ from heinzel.modules.org._attention_service import (
     serve_read,
 )
 from heinzel.modules.org._calendar_answered import CalendarAnswered
-from heinzel.modules.org._coming import register as register_coming
+from heinzel.modules.org._calendar_look import ChosenCalendars
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
-    check_events,
     contract_status,
+    read_contract,
     render_contract,
 )
+from heinzel.modules.org._countdown_shown import countdown_shown, note_reader, to_remind
 from heinzel.modules.org._extend_followup import Extension, LateNotice, in_background, sender
 from heinzel.modules.org._extend_run import Ways, follow
 from heinzel.modules.org._extend_settings import meeting_settings
+from heinzel.modules.org._free_time import register_reads
 from heinzel.modules.org._invitation_service import AHEAD as INVITED_AHEAD
 from heinzel.modules.org._invitation_service import (
     Around,
@@ -133,6 +136,7 @@ from heinzel.services.core._attention import (
     AttentionRead,
     CalendarEvents,
 )
+from heinzel.spec._calendar_look import CalendarLook
 from heinzel.spec._model import BaseModel
 
 
@@ -155,11 +159,12 @@ module.settings(OrgSettings)
 module.service(ProfileService, ProfileService.from_config)
 module.service(CalendarMaintenance)
 module.service(CalendarChoice)
+module.service(CalendarLook, ChosenCalendars)
 module.service(SyncService)
 module.service(MeetingsCache)
 module.service(LastGood)
 module.service(InvitationReads)
-register_coming(module)
+register_reads(module)
 
 # 100 full-length IDs of 12 bytes a character (ASCII-escaped), the adapter's name and JSON framing fit in 2 MiB.
 CALENDAR_BODY_LIMIT = 2 * 1024 * 1024
@@ -296,9 +301,9 @@ def attention_events(  # noqa: PLR0913, PLR0917 - the injected lets
     health_feature="attention_countdown",
 )
 def reminder_agenda(calendar: Calendar, kernel: Kernel, settings: OrgSettings) -> Agenda:
-    """The agenda the reminders and the cards go by, also while a calendar can't be read."""
+    """The agenda the reminders go by, also while a calendar can't be read; without what you answered."""
     now = local_now(settings.timezone)
-    return kernel.call(known_agenda, calendar=calendar, events=attention_events, now=now)
+    return to_remind(kernel.call(known_agenda, calendar=calendar, events=attention_events, now=now))
 
 
 @module.operation(
@@ -352,6 +357,7 @@ def attention(kernel: Kernel, view: CapabilityView, last: LastGood) -> Attention
     shown = meeting_settings()[0]
     counting = read.object is not None or (read.overlap is not None and read.overlap.ask == "now")
     asks = pops_up(*_invited(kernel, view, counting=counting)) if shown.invitations == "pop-up" else None
+    note_reader(kernel)
     return read.model_copy(update={"hide_titles": shown.hide_titles, "invitation": asks})
 
 
@@ -485,7 +491,8 @@ def calendar_reminders(
 ) -> JobInactive | NothingDue | None:
     """Deliver meeting reminders on time, refreshing your calendar about every 30 seconds.
 
-    With the meeting countdown and pushes to an iPhone on, it pushes the countdown's steps instead.
+    While an app shows the meeting countdown, that stands in for them. With pushes to an iPhone on, it pushes the
+    countdown's steps there.
     """
     counting, connected = countdown_enabled(), view.serves(CALENDAR)[0] is not None
     needed = connected and (counting or notifications.enabled(NoticeKind.CALENDAR))
@@ -506,11 +513,12 @@ def calendar_reminders(
     reads = WorkerReads(
         lambda: kernel.call(reminder_agenda),
         lambda: lifecycle(selected),
-        countdown_enabled,
+        countdown_shown,
         lambda: push_due(
             lambda: counted(kernel, attention_events), notifications, _writes(kernel, view), speaker(kernel)
         ),
-        looks,
+        looks=looks,
+        pushes=lambda: countdown_enabled() and notifications.countdown_push_ready(),
     )
     run_reminders(reads, notifications)
     return None
@@ -525,7 +533,7 @@ def calendar_reminder_worker(kernel: Kernel) -> None:
         notifications = kernel.resolve(Notifications)
     looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))
     run_reminders(
-        WorkerReads(lambda: kernel.call(reminder_agenda), lambda: lifecycle(selected), countdown_enabled, looks=looks),
+        WorkerReads(lambda: kernel.call(reminder_agenda), lambda: lifecycle(selected), countdown_shown, looks=looks),
         notifications,
     )
 
@@ -572,7 +580,13 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
     counting, known = countdown_enabled(), going_on(kernel)
     adapter = view.serves(CALENDAR)[0]
     key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting, known)
-    asks = Asks(reminder_agenda if known else agenda, attention_events if counting else None, around=known)
+
+    def shown_agenda(once: Calendar) -> Agenda:  # with what was answered on a card, which only the reminders leave out
+        if not known:
+            return kernel.call(agenda, calendar=once)
+        return kernel.call(known_agenda, calendar=once, events=attention_events, now=local_now(settings.timezone))
+
+    asks = Asks(shown_agenda, attention_events if counting else None, around=known)
     loaders = one_round(kernel, calendar, view, choice, lambda: local_now(settings.timezone), asks)
     reads = cache.reads(key, loaders)
     shown = cards(reads, Now(now, settings.email), _writes(kernel, view))
@@ -589,25 +603,7 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
 )
 def calendar_contract(calendar: Calendar, view: CapabilityView, settings: OrgSettings) -> CalendarContractReport:
     """Read this week through your calendar connector; report what fills contract 2 and what is wrong."""
-    adapter, problem = view.serves(CALENDAR)
-    if adapter is None or problem is not None:
-        return CalendarContractReport(
-            contract=CALENDAR_CONTRACT,
-            problems=[f"No calendar connector can be read: {problem or 'none is bound'}. {view.fix('calendar')}"],
-        )
-    now = local_now(settings.timezone)
-    monday = now.date() - timedelta(days=now.weekday())
-    window = Window(
-        since=datetime.combine(monday, time(), tzinfo=now.tzinfo),
-        until=datetime.combine(monday + timedelta(days=7), time(), tzinfo=now.tzinfo),
-    )
-    try:
-        events = calendar.events(window)
-    except Exception as exc:  # noqa: BLE001 - a connector that breaks the contract is the finding
-        return CalendarContractReport(
-            contract=CALENDAR_CONTRACT, adapter=adapter, problems=[f"Reading the week failed: {exc}"[:300]]
-        )
-    return check_events(events).model_copy(update={"adapter": adapter})
+    return read_contract(calendar, view, local_now(settings.timezone))
 
 
 # The web stream accepts large selections in its authenticated JSON body without putting opaque IDs in the URL.
@@ -781,6 +777,7 @@ def setup(settings: OrgSettings, prompter: Prompter, editor: ConfigEditor) -> No
 
 
 __all__ = [
+    "CALENDAR_CONTRACT",
     "ROLES",
     "Agenda",
     "Config",
@@ -791,6 +788,7 @@ __all__ = [
     "SyncItem",
     "SyncReport",
     "SyncService",
+    "Window",
     "answer_invitation",
     "location_editable",
     "module",

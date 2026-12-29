@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._message_road",
     "heinzel.modules.heinzel._message_told",
     "heinzel.modules.heinzel._mood_journal",
+    "heinzel.modules.heinzel._person_profile",
     "heinzel.modules.heinzel._plain_order",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
@@ -57,6 +58,7 @@ from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._message_told import heard_outside, told
 from heinzel.modules.heinzel._message_tools import TalkTools, _Send  # pyright: ignore[reportPrivateUsage]
 from heinzel.modules.heinzel._mood_journal import mood_told
+from heinzel.modules.heinzel._person_profile import profile_line
 from heinzel.modules.heinzel._plain_order import wants_a_yes
 from heinzel.modules.heinzel._said_changes import SAID, SAID_FOR_GOOD
 from heinzel.modules.heinzel._said_language import named, say
@@ -232,9 +234,10 @@ def said_to(  # noqa: PLR0913 - all this turn hears
     )
     parts = [
         f"It is {moment_words(now)}. You are {names.me.name or 'a Heinzel'}.",
+        profile_line(names.kernel),
         f"What hz knows about you: {json.dumps(about_you(crud, journal, session, now), ensure_ascii=False)}",
         mood_told(crud, session),
-        *on_waking(names.kernel, crud, session),
+        *on_waking(names.kernel, crud, session, workspaces=False),
         f"The others you can write to: {and_so_on(names.called()) or 'nobody'}.",
         began,
         *notes,
@@ -276,6 +279,14 @@ class WakeTools(TalkTools):
         """Whether something it was to change waits for the person."""
         self._sent_before = list[_Send]()
         """What it answered before hz knew that something waits."""
+
+    @property
+    def from_outside(self) -> bool:
+        """Whether anything that woke it, of whatever kind, goes back to something from outside.
+
+        Its answer could end up there. The chain alone says so: another workspace names the kind of what it sends.
+        """
+        return any(each.chain.outside for each in self._news)
 
     def begins_step(self, calls: Sequence[str]) -> None:
         """What the model asks for at once: whatever it says there, it has not heard yet what its changes came to."""
@@ -657,6 +668,13 @@ class AnswerCheck(AbstractCapability[TurnDeps]):
 @dataclass(frozen=True, slots=True)
 class WakeTurn(JobTurn):
     """The turn of a Heinzel that others have written to."""
+
+    @property
+    @override
+    def outside(self) -> bool:
+        """Whether something from outside led to it, such as an agent's question, also through other Heinzels."""
+        assert isinstance(self.tools, WakeTools)  # noqa: S101 - made with them only
+        return self.tools.from_outside
 
     @override
     def level(self, own: Level) -> Level:

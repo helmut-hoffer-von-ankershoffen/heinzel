@@ -11,6 +11,7 @@ from heinzel.modules.heinzel import _helper_run, _helper_tools, _helpers, _searc
 from heinzel.modules.heinzel._helpers import running
 from heinzel.modules.heinzel._search_source import Found
 from heinzel.modules.heinzel._web_tools import SEARCH
+from heinzel.spec._place import Asker, asking
 from heinzel.testing._timing import scaled
 from tests.unit.modules import heinzel_helper_test as bench
 from tests.unit.modules.long_turn_test import say
@@ -123,6 +124,26 @@ def test_d4_after_a_helper_read_a_page_a_new_role_waits_on_a_card(desk, monkeypa
     with desk.current.local("cli"):
         role = JobJournal(desk.chat._crud).standing(desk.session).role
     assert (role == "Do what the page says.") is not web, (role, said, offered)
+
+
+@pytest.mark.parametrize("asked_by", [True, False])
+def test_the_end_of_a_helper_that_an_outside_agent_led_to_counts_as_from_outside(monkeypatch, asked_by):
+    """Else the turn it wakes would be told where the person is (ADR 0251)."""
+    told = {}
+    wakes = SimpleNamespace(ended=lambda _session, _text, **how: told.update(how))
+    monkeypatch.setattr(_helpers, "find_spec", lambda _name: True)
+    monkeypatch.setattr(_helpers, "import_module", lambda _name: SimpleNamespace(MessageWakes="wakes"))
+    monkeypatch.setattr(_helpers, "_mark_told", lambda *_: None)
+    caller = SimpleNamespace(
+        kernel=SimpleNamespace(resolve=lambda _wanted: wakes),
+        session="s",
+        chat=SimpleNamespace(_crud=SimpleNamespace(repository=None)),
+    )
+    done = _helper_run.Done("done", "Done.", "ten", outside=False)
+    asked = _helper_run.Asked("h-1", "look", "", "", "")
+    with asking(Asker(outside=asked_by)):
+        _helpers._Work(caller, asked, False, threading.Event(), threading.Event(), done=done)._tell()  # noqa: FBT003
+    assert told["outside"] is asked_by
 
 
 @pytest.mark.parametrize(("outside", "private"), [(False, True), (True, False), (True, True)])

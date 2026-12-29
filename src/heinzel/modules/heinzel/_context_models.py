@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from heinzel.kernel import Billing
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.spec._model import BaseModel
 
@@ -30,8 +31,21 @@ What = Literal[
     "rules",
     "note",
     "around",
+    "answer-form",
+    "notes",
+    "profile",
+    "instructions",
 ]
-Can = Literal["see-notes", "change-role", "open-job", "plugin-settings", "connection-settings", "remove"]
+Can = Literal[
+    "see-notes",
+    "change-role",
+    "open-job",
+    "plugin-settings",
+    "connection-settings",
+    "remove",
+    "change-profile",
+    "see-instructions",
+]
 
 
 class ContextItem(BaseModel):
@@ -39,7 +53,10 @@ class ContextItem(BaseModel):
 
     what: What = Field(description="What it is; the app has the words.")
     id: str | None = Field(default=None, description="Of the message, job, file, plugin or server, where it has one.")
-    name: str | None = Field(default=None, description="Its own name: of a file, a job, a plugin or an MCP server.")
+    name: str | None = Field(
+        default=None,
+        description="Its own name: of a file, a job, a plugin or an MCP server; an instruction file with its folder.",
+    )
     seq: int | None = Field(default=None, description="Where the message stands in the chat, as its `seq` there.")
     tokens: int = Field(ge=0, description="About how many tokens it takes.")
     tools: int | None = Field(default=None, ge=0, description="How many tools this place has.")
@@ -48,6 +65,7 @@ class ContextItem(BaseModel):
         default=None, ge=0, description="About how many tokens it would take once it is fetched; null when not known."
     )
     can: Can | None = Field(default=None, description="What the person can do with it; null is nothing.")
+    ref: str | None = Field(default=None, description="What `context-text` takes to show it word for word.")
 
 
 class ContextPart(BaseModel):
@@ -58,7 +76,9 @@ class ContextPart(BaseModel):
         "`connectors` everybody else's; `rules` is how it works and talks, `itself` its task, `around` what it senses."
     )
     tokens: int = Field(ge=0, description="About how many tokens.")
-    items: list[ContextItem] = Field(default=[], description="What it consists of: the 20 largest, largest first.")
+    items: list[ContextItem] = Field(
+        default=[], description="The 20 largest, or all: the largest first, messages in their order."
+    )
     more: int = Field(default=0, ge=0, description="How many smaller ones are not listed.")
 
 
@@ -91,9 +111,14 @@ class ChatContext(BaseModel):
     talk: int = Field(ge=0, description="What the talk takes of `talk_room`, in tokens.")
     talk_room: int = Field(ge=0, description="When the talk outgrows this, its older part is summed up.")
     questions_left: int | None = Field(description="About how many questions until then; null when nobody can tell.")
+    next_billing: Billing | None = Field(
+        default=None, description="Who pays for the next question: `plan` or `api`; null while nobody can tell."
+    )
     next_usd: float | None = Field(description="What the next question costs without its answer; null on a plan.")
     next_usd_cold: float | None = Field(description="The same once the AI no longer has the talk in its cache.")
-    cached_until: datetime | None = Field(description="Until when it has; null when nothing is in it.")
+    cached_until: datetime | None = Field(
+        description="Until when it has, also when that is over; null when nothing was in it."
+    )
     summed_up_at: datetime | None = Field(description="When the older part was summed up last; null if never.")
     summed_up: int = Field(ge=0, description="How many messages the summary stands for.")
     summed_up_to: int = Field(

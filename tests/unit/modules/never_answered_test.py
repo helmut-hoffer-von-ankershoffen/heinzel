@@ -2,11 +2,12 @@
 
 import asyncio
 import json
+from datetime import timedelta
 
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _session_crud
+from heinzel.modules.heinzel import _behind_a_run, _session_crud
 from heinzel.modules.heinzel._never_answered import ANY_LENGTH, refuse_too_long
 from heinzel.modules.heinzel._session_models import MessageRequest
 from tests.unit.modules.long_turn_test import desk, say, size  # noqa: F401 - fixtures
@@ -55,6 +56,13 @@ def test_a_chat_that_was_locked_answers_the_next_message_by_itself(locked):
     assert not locked.events("interactive.abandoned")  # nobody decided anything
 
 
+def test_the_next_message_waits_for_none_of_them(locked, monkeypatch):
+    """No window is about to ask for what an older hz refused, however short ago an answer came."""
+    monkeypatch.setattr(_behind_a_run, "ASKS_WITHIN", timedelta(hours=1))
+    assert locked.ask("next", "Are you there?").text == "Read."
+    assert locked.ask("after", "And now?").text == "Read."
+
+
 def test_each_of_them_can_still_be_answered_when_it_is_sent_again(locked):
     assert locked.answer("list") == "Read."
     snapshot = locked.crud.snapshot(locked.session)
@@ -62,11 +70,12 @@ def test_each_of_them_can_still_be_answered_when_it_is_sent_again(locked):
     assert [locked.answer(request) for request in ("why", "hello")] == ["Read.", "Read."]
 
 
-def test_a_message_of_this_hz_that_waits_is_no_such_message(locked):
+def test_a_message_of_this_hz_that_waits_is_no_such_message(locked, monkeypatch):
+    monkeypatch.setattr(_behind_a_run, "ASKS_WITHIN", timedelta(0))
     locked.accept("long", LONG)
     locked.accept("short", "And this?")
     assert locked.crud.snapshot(locked.session).queue_head.id == "long"
-    with pytest.raises(HeinzelError, match="must finish"):
+    with pytest.raises(HeinzelError, match="An earlier message has no answer yet"):
         locked.answer("short")
     assert [locked.answer(request) for request in ("long", "short")] == ["Read.", "Read."]
     accepted = [event for event in locked.events("message.accepted") if ANY_LENGTH in event.data]

@@ -34,7 +34,8 @@ kind: it only signs, for named acts, on a route of its own.
    presses, and a press counts only for what was shown. Only the signed-in app connects, hands over or cuts. No tool,
    command, MCP or token does, and no Heinzel can ask for it.
 2. **A handful of doors**, `POST /api/_web/between/{door}`: `who`, `message`, `notes`, `note`, and for the ends
-   `connect` and `cut`. Any other name is 404. None takes an operation, a path or a query.
+   `connect` and `cut`. Any other name is 404. None takes an operation, a path or a query; `chat`, which is there only
+   after a press of its own, takes those of a short list ([0243](0243-a-chat-with-a-heinzel-on-another-own-computer-is-carried-through-the-connection.md)).
 3. **Every request and answer is signed** (Ed25519) over connection, door, time, nonce and body. A request counts once
    and for five minutes. So a program at the address of a workspace that is off can't say "arrived" or "it is gone".
 4. **One choice when connecting.** *Everything*: messages, the list, all notes. *Only what is handed over*: messages to
@@ -44,7 +45,8 @@ kind: it only signs, for named acts, on a route of its own.
    than it knows.
 6. **Each writes only its own notes.** Whoever changed something says so with one hash of all notes; the other fetches
    what is different and checks each hash. A note that is gone goes to the trash. An answer that is unsigned or cut off
-   removes nothing.
+   removes nothing. What somebody changes by hand in a copy lasts until
+   something changes there; a note is changed where it was written.
    A note deleted for good is told by its id, as a record that waits as long as the other is off. The other deletes its
    copies, also from its trash, and only those of that workspace; not yet is asked again. Where a connection was cut the
    copies stay, and hz names that workspace. An hz from before this was switched on answers "not yet" until it is
@@ -56,13 +58,16 @@ kind: it only signs, for named acts, on a route of its own.
    can't even word why a message failed. Nothing that comes over is ever a yes.
 8. **The list** gives name, look, mission, mood, jobs with their times, when each wakes itself, and followed tags; its own
    tags stand on the page a Heinzel has among the notes. A chat's list of all Heinzels names them too, and "all" writes
-   to them where everything is shared. From a workspace at work a chat hears names alone, cut to three words. The person's list shows
-   them beside their own, each with its home, and since when a home is off. A press opens the chat at its home: the
-   Apple app goes there in the same window, only from a page of the person's own and only to a workspace it is signed in
-   to; the Electron app shows its list of workspaces, a browser follows the link. That click gets a page of a few words that leads on
-   without what stands behind the `#`: the app acts on that part, so a link of another site must not bring one. No word of a chat goes over, and none
-   written after a read ([0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md)).
-   Of a Heinzel whose name was, the id alone is told. Whoever got a message from it knows its name and can answer.
+   to them where everything is shared. From a workspace at work a chat hears names alone, cut to three words. The
+   person's list shows them beside their own, each with its home, and since when a home is off. No word of a chat goes
+   over, unless the person opened chats from there
+   ([0243](0243-a-chat-with-a-heinzel-on-another-own-computer-is-carried-through-the-connection.md)), and none written after a read ([0198](0198-a-heinzel-changes-itself-and-every-change-can-be-undone.md)). Of a
+   Heinzel whose name was, the id alone is told. Whoever got a message from it knows its name and can answer.
+   A press opens the chat at its home. The Apple app goes there in the same window. It can't see the press itself, so it
+   holds to what it can check: the page is one of the person's own workspaces, the other workspace is one it is signed in
+   to, and the chat only opens, nothing is sent. The Electron app shows its list of workspaces, a browser follows the
+   link. That click gets a page of a few words that leads on without what stands behind the `#`: the app acts on that
+   part, so a link of another site must not bring one.
 9. **On the private network** ([0084](0084-explicit-https-origins-for-private-web-sharing.md)), or on one
    computer. An address is `https` and leads only to private addresses, checked at each call. No redirect, no proxy.
 10. **Keys are in the keychain** ([0030](0030-credentials-live-in-the-os-keychain.md)). A throwaway hz keeps them in its

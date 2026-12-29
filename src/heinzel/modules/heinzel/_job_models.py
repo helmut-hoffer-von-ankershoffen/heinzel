@@ -4,22 +4,31 @@ from datetime import date
 from itertools import pairwise
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, JsonValue, StringConstraints, field_validator, model_validator
 
+from heinzel.modules.heinzel._card_models import CardDone
 from heinzel.modules.heinzel._job_day import DayAsk, DayLimit, Thinking
 from heinzel.modules.heinzel._job_looked_models import LookedAt
+from heinzel.modules.heinzel._job_model import JobModel, JobRunsOn
 from heinzel.modules.heinzel._job_place_models import MayTools
+from heinzel.modules.heinzel._job_setup import JobSetup
 from heinzel.modules.heinzel._job_source import JobSource
-from heinzel.modules.heinzel._model_names import TalkAsk
+from heinzel.modules.heinzel._model_names import RanOn, TalkAsk
+from heinzel.modules.heinzel._news_models import HeinzelNews
 from heinzel.modules.heinzel._other_models import MAX_ROLE, ChangedHeinzel, HeinzelRole, OtherHeinzel
 from heinzel.modules.heinzel._outside_agent_models import HearsAsk
 from heinzel.modules.heinzel._own_ask_models import WakeAsk
+from heinzel.modules.heinzel._own_months import MonthDay
+from heinzel.modules.heinzel._profile_models import ProfileAsk
+from heinzel.modules.heinzel._rule_models import Aside, Rule
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, RequestId, SessionId
 from heinzel.modules.heinzel._skill_models import SkillAsk, SkillWord
 from heinzel.spec._model import BaseModel
 
 MAX_TASK = 6000
 
+BESIDE_A_RULE = frozenset({"rule", "aside", "count", "until"})
+"""What may stand beside a rule: how often, and until when it counts. All else of a task's when are its times."""
 MINUTES_APART = 5
 """How often a job runs at most, by an interval or by clock times."""
 
@@ -61,7 +70,7 @@ class OneDay(_Fixed):
 
 
 class JobWhen(_Fixed):
-    """When a job runs, in the workspace's own time; nothing set means only when asked."""
+    """When a job runs: at times in the workspace's own time, or on a trigger; nothing set means only when asked."""
 
     times: list[ClockTime] = Field(default_factory=list[ClockTime], max_length=24, description="Clock times, HH:MM.")
     days: list[Weekday] = Field(
@@ -85,6 +94,47 @@ class JobWhen(_Fixed):
     but: list[OneDay] | None = Field(
         default=None, max_length=31, description="Single days with other times; every other day stays as it is."
     )
+    of_month: list[MonthDay] | None = Field(
+        default=None,
+        max_length=31,
+        description="Instead of weekdays, only on these days of each month: `1`, `last`, `last fri`, `first workday`. "
+        "A month without a 31st has its last day for it.",
+    )
+    not_after: ClockTime | None = Field(
+        default=None,
+        description="The latest start of a run that was missed or had to wait: the first such time after its own, one "
+        "exactly then counts. Later it is left out, and hz says so. Null: it is made up for whenever it can be.",
+    )
+    rule: Rule | None = Field(
+        default=None,
+        description="Instead of all times: it runs when this becomes so (ADR 0264).",
+        exclude_if=lambda value: value is None,  # an older hz still reads every task that has none
+    )
+    aside: Aside | None = Field(
+        default=None,
+        description="Its other side, the times or the rule it had before; nothing runs by it.",
+        exclude_if=lambda value: value is None,  # as with `rule`
+    )
+
+    @property
+    def schedule(self) -> dict[str, JsonValue]:
+        """The fields that say times, as far as they say something."""
+        said = self.model_dump(mode="json", exclude={*BESIDE_A_RULE})
+        return {name: value for name, value in said.items() if value not in (None, [])}
+
+    @model_validator(mode="after")
+    def one_side(self) -> "JobWhen":
+        """A task runs on a schedule or on a trigger, never on both.
+
+        Raises:
+            ValueError: If a time stands beside a rule.
+        """
+        if self.rule is not None and (times := sorted(self.schedule)):
+            msg = (
+                f"A task runs on a schedule or on a trigger, not on both: {', '.join(times)} can't stand beside a rule"
+            )
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def one_way(self) -> "JobWhen":
@@ -94,6 +144,7 @@ class JobWhen(_Fixed):
             ValueError: If both are set, days stand without times, something is there twice, or times are too close.
         """
         self._between()
+        self._in_a_month()
         if self.every_minutes is not None and (self.times or (self.days and self.first is None)):
             msg = "Choose clock times or every so many minutes, not both"
             raise ValueError(msg)
@@ -109,6 +160,25 @@ class JobWhen(_Fixed):
             msg = f"Leave at least {MINUTES_APART} minutes between two times"
             raise ValueError(msg)
         return self
+
+    def _in_a_month(self) -> None:
+        """Days of the month and a latest start go with times, and leave a run some minutes to begin.
+
+        Raises:
+            ValueError: If they stand alone or beside weekdays, or the latest start is a time of the job itself.
+        """
+        if self.of_month and self.days:
+            msg = "Choose weekdays or days of the month: of_month stands instead of days"
+            raise ValueError(msg)
+        if self.not_after is None:
+            return
+        if not self.times and self.first is None:
+            msg = "A latest start goes with clock times, or with the first and the last time of the day"
+            raise ValueError(msg)
+        latest = int(self.not_after[:2]) * 60 + int(self.not_after[3:])
+        if any((latest - int(at[:2]) * 60 - int(at[3:])) % (24 * 60) < MINUTES_APART for at in self.times):
+            msg = f"Leave at least {MINUTES_APART} minutes between a time and the latest start after it"
+            raise ValueError(msg)
 
     def _between(self) -> None:
         """The first and the last time of the day belong together, and to an interval that meets the clock.
@@ -140,12 +210,24 @@ class HeinzelJob(_Fixed):
         default="needs-you", description="When it sends a notification; the report is in the chat every time."
     )
     today: bool = Field(default=False, description="Whether its latest report stands on Today.")
+    with_sound: bool = Field(
+        default=False, description="Whether its notifications come with a sound, as the person asked for it."
+    )
     thinking: Thinking | None = Field(
         default=None,
         description="How hard it thinks in each run, as the person said it; null: hz chooses by what the job needs.",
     )
     skill: SkillWord | None = Field(
         default=None, description="The skill whose steps each run goes by (ADR 0237); null for none."
+    )
+    runs_on: JobModel | None = Field(
+        default=None,
+        description="The model and effort somebody chose for this job; then `thinking` is null. Null: by `thinking`.",
+    )
+    setup: JobSetup | None = Field(
+        default=None,
+        description="What hz sets for the commands of each run and asks before it; null for nothing. A Heinzel can "
+        "propose it, and only your yes on a card makes it count.",
     )
 
 
@@ -182,6 +264,11 @@ class MayFolder(_Fixed):
     kind: Literal["folder"] = Field(default="folder", description="This entry works in a folder.")
     folder: Folder = Field(
         description="The folder, as a full path; `~/` is your home folder, and hz keeps the real path it leads to."
+    )
+    rehearsal: bool = Field(
+        default=False,
+        description="Whether each run only rehearses: it works in a fresh copy of the folder, without any network and "
+        "without a sign-in, so the folder stays as it is and no command sends anything from this Mac.",
     )
 
 
@@ -224,7 +311,17 @@ class NewHeinzel(_Fixed):
 
 
 Heard = Literal[
-    "work-items", "mail", "calendar", "documents", "messages", "files", "web", "heinzel", "server", "plugin"
+    "work-items",
+    "mail",
+    "calendar",
+    "documents",
+    "messages",
+    "files",
+    "web",
+    "heinzel",
+    "server",
+    "plugin",
+    "elsewhere",
 ]
 """Where words came from that a Heinzel read before it asked something: a word of hz's own, never a name."""
 
@@ -272,6 +369,10 @@ class HeinzelAsk(BaseModel):
         default=None,
         description="A skill it would write, change or retire (ADR 0237); the folder has nothing of it yet.",
     )
+    profile: ProfileAsk | None = Field(
+        default=None,
+        description="Your profile as it would be, for every Heinzel (ADR 0218); nothing of it is written yet.",
+    )
     look: HeinzelAppearance | None = Field(default=None, description="How that other Heinzel looks.")
     touches: list[HeinzelJob] = Field(
         default_factory=list[HeinzelJob], description="The jobs of the other Heinzel it is about, as they stand today."
@@ -289,6 +390,12 @@ class HeinzelAsk(BaseModel):
     )
     wanted_by: str | None = Field(
         default=None, description="The outside agent whose task this came from (ADR 0247); null when there is none."
+    )
+    servers: dict[str, list[str]] | None = Field(
+        default=None,
+        description="With a folder: the servers its git settings name now, by the way in, `https` or `ssh`. git may "
+        "sign in there after a yes and nowhere else, and `digest` covers them. Null where it signs in nowhere, as in "
+        "a rehearsal.",
     )
     digest: str = Field(pattern=r"^[a-f0-9]{64}$", description="What the press must name.")
     asked_at: AwareDatetime = Field(description="When it was asked.")
@@ -314,7 +421,7 @@ class HeinzelAsk(BaseModel):
         """
         one_of = [
             *(self.access, self.heinzel, self.job, self.day, self.talk, self.role, self.other, self.wake),
-            *(self.skill, self.hears),
+            *(self.skill, self.hears, self.profile),
         ]
         if one_of.count(None) != len(one_of) - 1:
             msg = "A question asks for one thing"
@@ -362,6 +469,9 @@ class JobRun(BaseModel):
     limit: str | None = Field(
         default=None, description="The setting whose limit in dollars ended it, e.g. `heinzel.message_max_usd`."
     )
+    ran_on: RanOn | None = Field(
+        default=None, description="The model and effort it really ran on; null when none answered, or it was not kept."
+    )
 
 
 class JobView(BaseModel):
@@ -372,6 +482,9 @@ class JobView(BaseModel):
     state: Literal["on", "paused"] = Field(description="Whether its times count.")
     paused_until: AwareDatetime | None = Field(
         default=None, description="While paused: when its times count again by themselves; null when nobody said."
+    )
+    runs_on: JobRunsOn | None = Field(
+        default=None, description="The model, its version and the effort of its next run, by name (ADR 0256)."
     )
     next_run: AwareDatetime | None = Field(default=None, description="When it runs next.")
     last_run: JobRun | None = Field(default=None, description="The latest run.")
@@ -395,8 +508,13 @@ class HeinzelJobs(BaseModel):
     readable: list[DataWord] = Field(
         description="The kinds of data a Heinzel can read here now; asking for another one is refused."
     )
+    folders: bool = Field(default=False, description="Whether a Heinzel can be given a folder to work in here now.")
     sources: list[JobSource] = Field(
         default_factory=list[JobSource], description="Where each of these kinds comes from, and what is missing for it."
+    )
+    done: list[CardDone] = Field(
+        default_factory=list[CardDone],
+        description="What came of its latest cards and Undo buttons, the oldest first; only you see it.",
     )
 
 
@@ -405,6 +523,7 @@ class Answered(HeinzelJobs):
 
     created: SessionId | None = Field(default=None, description="The Heinzel a yes has made; null otherwise.")
     changed: ChangedHeinzel | None = Field(default=None, description="The other Heinzel a yes has changed, or null.")
+    news: HeinzelNews | None = Field(default=None, description="Every Heinzel this press changed, as it stands now.")
 
 
 class JobReport(BaseModel):

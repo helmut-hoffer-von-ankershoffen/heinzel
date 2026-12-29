@@ -20,6 +20,7 @@ from typing import Literal
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
+from heinzel.heads._errand import ERRAND
 from heinzel.heads._exposure import API_PRIVATE
 from heinzel.heads._kit import PictureKey, SessionKey, picture_refusal
 from heinzel.kernel import CurrentUser, HeinzelError
@@ -27,6 +28,7 @@ from heinzel.kernel._identity import LOCAL_PERMISSIONS, LOCAL_READ_PERMISSIONS, 
 from heinzel.services.core._afresh import HEADER as AFRESH
 from heinzel.services.core._afresh import asking_afresh
 from heinzel.services.core._paired_devices import UNREADABLE, DevicesUnavailableError
+from heinzel.spec._between_chats import AUDIENCE
 
 DIRECTORY_MODE = 0o700
 FILE_MODE = 0o600
@@ -171,6 +173,9 @@ def _web_identity(
     """Who asks, by a session or a paired device's token; None when it is neither."""
     from heinzel.heads import api  # noqa: PLC0415 - historical patchpoints
 
+    # Only the web head itself puts this into a scope, for a request it makes in this process: no header can.
+    if isinstance(errand := request.scope.get(ERRAND), str):
+        return CallIdentity(user.owner(), "web-device", errand, AUDIENCE, LOCAL_PERMISSIONS)
     if not api.authorization_allowed(request, request.headers.get("authorization", ""), bearer, accept):
         return None
     if request.state.auth == "picture":

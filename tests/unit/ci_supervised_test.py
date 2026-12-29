@@ -27,13 +27,15 @@ def test_a_mac_with_cores_to_spare_runs_as_many_browser_tests_side_by_side_as_li
         assert workers(cpus, system.lower()) == expected
 
 
-@pytest.mark.parametrize("suite", ["", "cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6"])
+@pytest.mark.parametrize(
+    "suite", ["", "cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7", "web-8", "web-9"]
+)
 def test_all_e2e_lanes_keep_workers_and_deadlines_and_readme_runs_only_once(suite):
     commands = lane_commands(suite)
-    assert len(commands) == (2 if suite in {"", "cli"} else 1)
+    assert len(commands) == (2 if suite in {"", "cli", "web-7"} else 1)
     for command in commands:
         assert command[:5] == ["uv", "run", "pytest", "-m", "e2e"]
-        assert command[command.index("-n") + 1] == workers()
+        assert command[command.index("-n") + 1] == workers(suite=suite)
         budget = "--session-timeout=" + ("750" if sys.platform == "darwin" else "600")  # ci_macos_budget_test
         assert command.count(budget) == command.count("--maxfail=25") == 1
     if suite in {"", "cli"}:
@@ -61,6 +63,9 @@ def test_supervised_stays_required_in_the_full_ci_matrix():
         "web-4",
         "web-5",
         "web-6",
+        "web-7",
+        "web-8",
+        "web-9",
     ]
     assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]  # the Mac lanes run in the Mac jobs below
     assert e2e["if"] == (

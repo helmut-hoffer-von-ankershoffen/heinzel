@@ -1,17 +1,22 @@
-// The room of one chat for its sign, its window and the side panel: read once an answer is there and again after each,
+// The room of one chat for the gauge in its field and for "Inside NAME": read once an answer is there and again after each,
 // and moved by the numbers that come along while an answer grows.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useNavigate } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import type { SchemaSessionMessage } from "@/api/schema";
+import { layOverAll, takeIn } from "@/api/overlay";
+import type { components, SchemaSessionMessage } from "@/api/schema";
+import { useThere } from "@/api/there";
 import { showInChat } from "@/chat/showInChat";
 import { useSettingsTarget } from "@/components/SettingsShortcut";
 import { useChangePlaces, useToolPlaces } from "@/heinzel/places/places";
+import { usePress } from "@/heinzel/press";
 import { CONNECTORS, PLUGINS } from "@/layout/settingsSections";
 import type { RoomActions } from "./RoomView";
-import { leftAfter, type RoomItem, tokensOf } from "./room";
+import { firstWords, leftAfter, type RoomItem, tokensOf } from "./room";
+
+type ChatContext = components["schemas"]["heinzel__modules__heinzel___context_models__ChatContext"];
 
 /** What an answer that runs has in mind now, from its stream. */
 export type LiveRoom = { used: number; limit: number | null };
@@ -28,21 +33,20 @@ const STEP = 100;
 export const grownTokens = (text: string): number => Math.floor(tokensOf(text) / STEP) * STEP;
 
 /**
- * The room of a chat, and whether its window is open. `ask`: also before the first answer, as in the side panel.
+ * The room of a chat. `ask`: also before the first answer, as inside the Heinzel.
  * `growing`: about how much of the answer is written already (`grownTokens`).
  */
 export function useRoom(sessionId: string, messages: readonly SchemaSessionMessage[], ask: boolean, growing = 0) {
   const newest = messages.at(-1)?.id ?? "";
   const [live, setLive] = useState<(LiveRoom & { newest: string }) | null>(null);
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
   const now = useRef(newest);
   now.current = newest;
   const answered = messages.some(({ role }) => role === "assistant");
+  const there = useThere(sessionId);
   const read = useQuery({
     queryKey: keys.heinzel.room.of(sessionId, newest),
     queryFn: () => unwrap(api.GET("/heinzel/chat-context", { params: { query: { session_id: sessionId } } })),
-    enabled: answered || ask,
+    enabled: !there && (answered || ask),
     placeholderData: (previous) => (previous?.session_id === sessionId ? previous : undefined),
     retry: false,
   });
@@ -60,13 +64,6 @@ export function useRoom(sessionId: string, messages: readonly SchemaSessionMessa
     room: room ?? null,
     /** The sign has something to show: an answer is there. */
     shown: answered && !!room?.talk_room,
-    open,
-    button,
-    toggle: () => setOpen((was) => !was),
-    close: () => {
-      setOpen(false);
-      button.current?.focus();
-    },
     hear: (event: { event: string; data: unknown }) => {
       const heard = liveRoom(event);
       if (heard) setLive({ ...heard, newest: now.current });
@@ -75,35 +72,53 @@ export function useRoom(sessionId: string, messages: readonly SchemaSessionMessa
 }
 export type ChatRoom = ReturnType<typeof useRoom>;
 
-const FIRST_WORDS = 90;
 const messageRow = (seq: number) => document.getElementById(`message-${seq}`);
 
 /** What a press in the view does. `leave` makes room for what it goes to. */
 export function useRoomActions(
   sessionId: string,
   messages: readonly SchemaSessionMessage[],
-  leave: () => void,
-  /** The talk may not be on the screen, as on its page: then nothing leads to a message. */
-  apart = false,
+  {
+    leave,
+    apart,
+    customize,
+  }: {
+    leave: () => void;
+    /** The talk may not be on the screen: then nothing leads to a message. */
+    apart: boolean;
+    /** Opens "Customize" with a job, or with what it helps with. */
+    customize: (what: string) => void;
+  },
 ): RoomActions {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
   const connectors = useSettingsTarget(CONNECTORS);
   const plugins = useSettingsTarget(PLUGINS);
+  const anew = () => {
+    void client.invalidateQueries({ queryKey: keys.heinzel.room.all(sessionId) });
+    void client.invalidateQueries({ queryKey: keys.heinzel.inside.all(sessionId) });
+    void client.invalidateQueries({ queryKey: keys.heinzel.things.all(sessionId) });
+  };
   const change = useMutation({
-    mutationFn: (what: { sumUp: true } | { file: string } | { length: number | null }): Promise<unknown> =>
-      "length" in what
-        ? unwrap(api.POST("/heinzel/sum-up-at", { body: { session_id: sessionId, kb: what.length } }))
-        : "file" in what
-          ? unwrap(api.POST("/heinzel/file-drop", { body: { session_id: sessionId, file: what.file } }))
-          : unwrap(api.POST("/heinzel/sum-up", { body: { session_id: sessionId } })),
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: keys.heinzel.room.all(sessionId) }),
-        client.invalidateQueries({ queryKey: keys.heinzel.inside.all(sessionId) }),
-        client.invalidateQueries({ queryKey: keys.heinzel.things.all(sessionId) }),
-      ]),
+    mutationFn: (what: { sumUp: true } | { file: string }): Promise<unknown> =>
+      "file" in what
+        ? unwrap(api.POST("/heinzel/file-drop", { body: { session_id: sessionId, file: what.file } }))
+        : unwrap(api.POST("/heinzel/sum-up", { body: { session_id: sessionId } })),
+    onSettled: anew,
+  });
+  const newest = messages.at(-1)?.id ?? "";
+  const length = usePress<ChatContext, number | null>(sessionId, "sum up at", {
+    send: (kb) => unwrap(api.POST("/heinzel/sum-up-at", { body: { session_id: sessionId, kb } })),
+    // The summary of a talk stands under the same key, and has no length to choose.
+    shows: (kb) =>
+      layOverAll<ChatContext>(client, keys.heinzel.room.all(sessionId), (now) =>
+        "lengths" in now ? { ...now, sums_up_at: kb } : now,
+      ),
+    takes: async (now) => {
+      await takeIn(client, keys.heinzel.room.of(sessionId, newest), now);
+      anew();
+    },
+    refused: anew,
   });
   const places = useToolPlaces(sessionId).data?.places;
   const switches = useChangePlaces();
@@ -120,10 +135,11 @@ export function useRoomActions(
   return {
     act: ({ can, id }: RoomItem) => {
       if (can === "remove" && id) return change.mutate({ file: id });
+      if (can === "open-job" || can === "change-role") return customize(id ?? "");
+      if (can === "see-instructions") return customize("goes-by");
       leave();
-      if (can === "connection-settings") return void navigate(connectors);
-      if (can === "plugin-settings") return void navigate(plugins);
-      void navigate({ pathname: `/heinzel/${sessionId}`, search: params.toString() });
+      if (can === "change-profile") return void navigate("/profile");
+      void navigate(can === "plugin-settings" ? plugins : connectors);
     },
     switchOff: ({ what, id, name }) => {
       if (what !== "mcp-server") return null;
@@ -140,15 +156,12 @@ export function useRoomActions(
         requestAnimationFrame(() => showInChat(messageRow(seq)));
       };
     },
-    text: (id) => {
-      const words = (ofId(id)?.text ?? "").replace(/\s+/g, " ").trim();
-      return words.length > FIRST_WORDS ? `${words.slice(0, FIRST_WORDS).trimEnd()}…` : words;
-    },
+    text: (id) => firstWords(ofId(id)?.text ?? ""),
     sumUp: () => change.mutate({ sumUp: true }),
-    sumUpAt: (kb) => change.mutate({ length: kb }),
+    sumUpAt: (kb) => length.mutate(kb),
     sums: change.isPending && "sumUp" in change.variables,
     stopSummingUp: () => stop.mutate(),
     busy: change.isPending || switches.isPending,
-    problem: (change.error ?? switches.error)?.message ?? null,
+    problem: (length.error ?? change.error ?? switches.error)?.message ?? null,
   };
 }

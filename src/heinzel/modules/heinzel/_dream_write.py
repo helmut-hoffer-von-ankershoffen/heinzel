@@ -93,10 +93,16 @@ class Sheet:
     into: "Sheet | None" = None
     hidden: frozenset[int] = frozenset()
     """Lines a night neither sees nor touches: on a page with a mark, all that no night wrote."""
+    unshown: bool = False
+    """The night had no room to show it to the AI, which can then say nothing about its lines."""
 
     def seen(self) -> list[str]:
         """The lines a night may see."""
         return [line for number, line in enumerate(self.lines, start=1) if number not in self.hidden]
+
+    def has(self, new: str) -> bool:
+        """Whether this very line stands there, hidden or not: hz looks, so that it writes none a second time."""
+        return any(line.strip() == new for line in self.lines)
 
     def shown(self) -> dict[str, JsonValue]:
         """What the AI sees of it."""
@@ -109,7 +115,7 @@ class Sheet:
 
     def holds(self, number: int) -> bool:
         """Whether there is such a line that says something and is still there."""
-        there = 1 <= number <= len(self.lines) and bool(self.lines[number - 1].strip())
+        there = not self.unshown and 1 <= number <= len(self.lines) and bool(self.lines[number - 1].strip())
         return there and number not in self.gone | self.hidden and number not in self.ended
 
     def text(self) -> str:
@@ -180,7 +186,7 @@ def _own_page(book: "NoteBook", profiles: Profiles, session: str) -> Sheet:
 
 def _may(note: Indexed, book: "NoteBook") -> bool:
     """Whether a night may touch it: a plain note of this workspace that repeats nothing private and no stranger."""
-    return note.workspace == book.folder.own and note.kind == "Note" and note.mark == NO_MARK
+    return note.workspace == book.folder.own and note.kind == "Note" and not note.about and note.mark == NO_MARK
 
 
 def in_the_way(book: "NoteBook", things: Sequence[Thing]) -> list[Thing]:
@@ -227,6 +233,8 @@ class Plan:
     sheets: list[Sheet]
     made: list[New] = field(default_factory=list[New])
     known: int = 0
+    stood: list[str] = field(default_factory=list[str])
+    """Lines of this night that stand on its page already: one that was cut off wrote them and could not say so."""
 
     @property
     def by_handle(self) -> dict[str, Sheet]:
@@ -244,10 +252,12 @@ def plan(things: Sequence[Thing], said: Sorted, sheets: list[Sheet], day: Day, n
         entry = _newest(thing, day)
         if entry is None:
             continue
-        if any(is_known(thing.text, sheet.seen()) for sheet in sheets):
+        new = New(thing, as_line(thing.text, name, entry), day.named(thing.places))
+        if done.by_handle[PAGE].has(new.line):
+            done.stood.append(new.line)
+        if done.stood[-1:] == [new.line] or any(is_known(thing.text, sheet.seen()) for sheet in sheets):
             done.known += 1
             continue
-        new = New(thing, as_line(thing.text, name, entry), day.named(thing.places))
         _place(new, where.get(number, Placed(thing=number, do="new")), done, entry.at)
     return done
 
@@ -368,7 +378,8 @@ class Pen:
         return NoteBy(heinzel=self.session, name=self.name, turn=self.turn)
 
     def write(self, plan: Plan) -> None:
-        """Write all of it."""
+        """Write all of it; what a night that was cut off wrote on its page counts as written by this one."""
+        self.lessons += plan.stood
         for sheet in plan.sheets:
             if sheet.into is None and (sheet.did or sheet.others):
                 self._try(partial(self._page if sheet.handle == PAGE else self._note, sheet))

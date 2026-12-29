@@ -1,11 +1,10 @@
 """hz says "It was sent." only when it finds its own mark in the folder the server marks as Sent (ADR 0197)."""
 
 from datetime import timedelta
-from types import SimpleNamespace
 
 import pytest
 
-from heinzel import CurrentUser, HeinzelError, Participant
+from heinzel import CurrentUser, Gathered, HeinzelError, Participant, SourceFailure
 from heinzel.modules.system.runner.chat import ChatService
 from heinzel.spec._in_sent import card_mark
 from heinzel.spec._mail_signs import mail_sign
@@ -183,11 +182,8 @@ def test_nothing_new_in_the_sent_folder_is_said_as_such(ada, post):
 def test_one_of_several_mailboxes_that_can_not_be_read_makes_no_empty_list(ada, post, monkeypatch):
     lose(ada, post)
     post.out = []
-
-    class Partly(list):
-        failures = (SimpleNamespace(source="Bakery", reason="No sign-in."),)
-
-    monkeypatch.setattr(post.box, "messages", lambda *_: Partly())
+    partly = Gathered([], [SourceFailure(source="Bakery", reason="No sign-in.")])
+    monkeypatch.setattr(post.box, "messages", lambda *_: partly)
     with pytest.raises(HeinzelError, match="Bakery could not be read now, so hz can't tell what was sent"):
         look(ada)
     assert (stands(ada).status, stands(ada).in_sent) == ("uncertain", None)

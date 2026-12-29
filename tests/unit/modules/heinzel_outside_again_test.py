@@ -174,7 +174,8 @@ def test_a_question_stays_one_when_a_change_had_no_room(asked, monkeypatch):  # 
     assert f"hz says: {why}." in asked.pip.said[0]
 
 
-def test_a_press_on_a_card_at_a_place_opens_six_more_words(asked, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("yes", [True, False])
+def test_a_press_on_a_card_at_a_place_opens_six_more_words(asked, monkeypatch, yes):  # noqa: F811
     task = asked.wants("Dune")
     monkeypatch.setattr(OutsideTasks, "look", lambda *_: [])
 
@@ -185,7 +186,7 @@ def test_a_press_on_a_card_at_a_place_opens_six_more_words(asked, monkeypatch): 
         says(number)
     with pytest.raises(HeinzelError, match="You have said 6 things"):
         says("last")
-    asked.press()
+    asked.press(yes=yes)
     says("last")
 
 

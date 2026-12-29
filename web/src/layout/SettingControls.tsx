@@ -4,14 +4,16 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { api, type SchemaSettingInfo, unwrap as unwrapResponse } from "@/api/client";
-import { useConfig, useSetSetting } from "@/api/queries";
+import { useConfig, useLookUpTown, useSetSetting } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useAutoUpdateHeld } from "@/features/runtime/updates/autoUpdateApi";
 import { CHANNEL_KEY } from "@/features/runtime/updates/channel";
 import { TEAM_SHORT_NAME_KEY, useTeamShortName } from "@/features/team/shortName";
 import { t } from "@/i18n";
+import { useFieldText } from "@/lib/useFieldText";
 import { cn } from "@/lib/utils";
+import { PlacesPane } from "@/place/Places";
 import { pendingSettings, usePendingSettings } from "./pendingSettings";
 import { SchemaValue } from "./SchemaValue";
 import { controlFor, type JsonSchema, toToml, unwrap } from "./settingSchema";
@@ -26,13 +28,28 @@ function asConfig(value: unknown): string {
 }
 
 const AUTO_UPDATE = "hz.auto_update";
+const PLACE = "system.place.workspace";
 
 export function Row({ setting }: { setting: SchemaSettingInfo }) {
   const key = `${setting.section}.${setting.key}`;
   if (key === AUTO_UPDATE) return <AutoUpdateRow setting={setting} />;
   if (key === TEAM_SHORT_NAME_KEY) return <TeamShortNameRow setting={setting} />;
   if (key === CHANNEL_KEY) return <UpdateChannelRow setting={setting} />;
+  if (key === PLACE) return <PlaceRow setting={setting} />;
   return <SettingRowEditor setting={setting} managed={null} />;
+}
+
+/** The town of the workspace set by hand, under both places. Once saved it is looked up, and the pane says how it went. */
+function PlaceRow({ setting }: { setting: SchemaSettingInfo }) {
+  const look = useLookUpTown();
+  return (
+    <>
+      <li className="border-b border-border/70 py-4">
+        <PlacesPane looking={look.isPending} />
+      </li>
+      <SettingRowEditor setting={setting} managed={null} onSaved={() => look.mutate()} />
+    </>
+  );
 }
 
 /** Automatic updates never run while hz runs for development: its switch is off, disabled, and says why. */
@@ -49,10 +66,12 @@ function SettingRowEditor({
   setting,
   managed,
   suggestion,
+  onSaved,
 }: {
   setting: SchemaSettingInfo;
   managed: string | null;
   suggestion?: string;
+  onSaved?: () => void;
 }) {
   const save = useSetSetting();
   const key = `${setting.section}.${setting.key}`;
@@ -91,10 +110,10 @@ function SettingRowEditor({
   const live = schema?.["x-live"] === true;
   const commit = (next: unknown) => {
     if (live) {
-      save.mutate({
-        key,
-        value: next === null ? null : key === TEAM_SHORT_NAME_KEY ? toToml(next) : asConfig(next),
-      });
+      save.mutate(
+        { key, value: next === null ? null : key === TEAM_SHORT_NAME_KEY ? toToml(next) : asConfig(next) },
+        ...(onSaved ? [{ onSuccess: onSaved }] : []),
+      );
       return;
     }
     pendingSettings.stage(
@@ -262,10 +281,11 @@ type TextValueProps = {
 
 /** A value edited in place and saved on Enter or when leaving the field; Escape restores it. */
 function TextValue({ id, value, placeholder, numeric, disabled, className, onCommit }: TextValueProps) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  const { text, type, saved, back } = useFieldText(value);
   const commit = () => {
-    if (text.trim() !== value) onCommit(text.trim());
+    if (text.trim() === value) return;
+    saved();
+    onCommit(text.trim());
   };
   return (
     <input
@@ -274,13 +294,13 @@ function TextValue({ id, value, placeholder, numeric, disabled, className, onCom
       inputMode={numeric ? "decimal" : undefined}
       placeholder={placeholder}
       disabled={disabled}
-      onChange={(event) => setText(event.target.value)}
+      onChange={(event) => type(event.target.value)}
       onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();
         if (event.key === "Escape") {
           event.stopPropagation();
-          setText(value);
+          back();
         }
       }}
       className={cn(

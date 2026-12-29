@@ -119,6 +119,12 @@ function OpenModel({ model, on }: Readonly<{ model: SchemaLocalModelNow; on: boo
   );
 }
 
+/** The setup's step: the small model to download, with its size and one press; nothing without one to get. */
+export function OnThisMacOffer() {
+  const now = useOnThisMac(true);
+  return now.data?.open ? <OpenModel model={now.data.open} on={now.data.on} /> : null;
+}
+
 /** `on`: the switch as the settings show it; a change asks again. */
 export function OnThisMac({ on }: Readonly<{ on: boolean }>) {
   const now = useOnThisMac(on);

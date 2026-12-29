@@ -15,6 +15,7 @@ __lazy_modules__ = [
 ]
 
 import re
+from collections.abc import Iterable
 from typing import Final
 
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
@@ -91,6 +92,11 @@ split, wished = _split, _wished
 """The same for the files beside this one: one rule for a wish."""
 
 
+def wishes(message: str) -> list[str]:
+    """The pieces of a message that can hold a wish: none that says no to something, and no plain question."""
+    return [each for each in _split(message) if _wished(each)]
+
+
 def _named(message: str) -> set[str]:
     """Every clock time that stands in the message, but for what it says no to: “not at 7 but at 8” names 8."""
     message = " | ".join(filter(_wished, _split(_LEFT_OUT.sub(" | ", message))))
@@ -102,6 +108,8 @@ def _named(message: str) -> set[str]:
 
 
 def _times(message: str, old: JobWhen, new: JobWhen) -> bool:
+    if any(getattr(old, name, None) != getattr(new, name, None) for name in ("of_month", "not_after")):
+        return False
     if apart(old) != apart(new) or old.days != new.days or new.every_minutes is not None or not new.times:
         return False
     named = _named(message)
@@ -114,3 +122,8 @@ def asks_for(message: str, old: HeinzelJob, new: HeinzelJob) -> bool:
     """Whether only clock times differ between two states of a job, and the message names each of them."""
     moved = old.model_copy(update={"when": new.when})  # a task that named the old time names none after it
     return new in (moved, timeless(moved, old.when)) and _times(message, old.when, new.when)
+
+
+def names_times(message: str, times: Iterable[str]) -> bool:
+    """Whether each of these clock times stands in the message as a wish."""
+    return set(times) <= _named(message)

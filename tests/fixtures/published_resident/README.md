@@ -5,7 +5,8 @@ cross-version tests use these manifests to check what a process can still import
 
 Updates start from 0.9.66 or later ([ADR 0180](../../../docs/adr/0180-updates-start-from-0-9-66-or-later.md)), so the update
 checks read the manifest of that release, of 0.9.98, which everybody on Stable has, of 0.9.99rc33, the last one with the
-earlier names of the channel Dev, and of 0.9.99rc62, a recent one whose app shows the cards of a chat.
+earlier names of the channel Dev, of 0.9.99rc62, whose app shows the cards of a chat, of 0.9.99rc74 and of 0.9.99rc93,
+the newest one published when 0.9.99rc94 was made.
 
 ## Core 0.9.66
 
@@ -75,6 +76,22 @@ modules and 585 lazy imports; its SHA-256 is `b24c05d29287391d79e82763be90eff763
   `47482d371ac5cd26136ce56c05410c36ae55dfb8fc8f1268905b79df79b32d6f`.
 - `0.9.99rc74-daemon` records 623 resident modules, 347 defining modules and 688 lazy imports; its SHA-256 is
   `57ba80bba620e8881c1dcb8f44ab337c8d57b537c6505d70ee1b6321e9742800`.
+
+## Core 0.9.99rc93
+
+- PyPI wheel `heinzel-0.9.99rc93-py3-none-any.whl` has SHA-256
+  `442b6ad94536d4119f3128ce734c779183127b3a13ca718a29d27d1aeb8d717d`, as the
+  [PyPI release metadata](https://pypi.org/pypi/heinzel/0.9.99rc93/json) says; uv installed it from there.
+- Two runs each of `record.py`, `record.py web` and `record.py daemon` with CPython 3.15, isolated uv environments and
+  fresh private homes produced identical text.
+- `0.9.99rc93` records 810 resident modules, 497 defining modules and 1361 lazy imports. Compressed with `gzip -n -9`,
+  its SHA-256 is `4bc2e0d9feb58ceca90b2cf2f29ffac3912cf3b66aa51cae1a3da1d503a1a014`.
+- `0.9.99rc93-web` records 1008 resident modules, 636 defining modules and 1423 lazy imports; its SHA-256 is
+  `cd7338bccf8a1f5369995980cc3aa1804a576676bc290d8b067c1f9455ef724e`.
+- `0.9.99rc93-daemon` records 858 resident modules, 532 defining modules and 1398 lazy imports; its SHA-256 is
+  `598f3dddc57d57282633320ec4a5e320ada1a0c5f1b58cb3a5a6ddb6add8cfdf`.
+- With it 29 names were found that new files took from modules this release holds without them. They are in files of
+  their own now.
 
 ## What an older hz can be asked for
 

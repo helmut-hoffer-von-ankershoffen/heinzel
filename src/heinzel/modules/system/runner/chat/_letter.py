@@ -24,6 +24,9 @@ ANSWER: Final = ("mail", "post-answer")
 """hz's own way to answer a mail; `message` is how the mailbox names that mail, which says nothing to a person."""
 COMMAND: Final = ("heinzel", "run-command")
 CODE: Final = ("heinzel", "code-send")
+_HANDS: Final = "calendar-put calendar-change calendar-cancel files-make files-change files-trash hands-together"
+HANDS: Final = frozenset(("heinzel", name) for name in _HANDS.split())
+"""What a Heinzel does in its person's calendar and files (ADR 0248)."""
 _ABOUT: Final = ("subject", "title")
 _HIDDEN: Final = frozenset({"message", "mailbox", "account"})
 """What an answer to a mail goes with that has its own place on the card, or says nothing to a person."""
@@ -60,13 +63,16 @@ class _Parts(NamedTuple):
 
 
 def answers_a_mail(action: "ChatAction") -> bool:
-    """Whether a run wrote this answer: no agent is offered that operation, only hz writes such a card."""
-    return bool(action.run) and (action.module, action.operation) == ANSWER
+    """Whether hz wrote this card, for a run or in the chat: no agent is offered that operation, or names a place."""
+    return bool(action.run or action.place == ANSWER[0]) and (action.module, action.operation) == ANSWER
 
 
 def only_on_a_card(action: "ChatAction") -> bool:
-    """Whether no agent is offered it: only hz writes such a card, for an answer, a command or code (ADR 0224)."""
-    return answers_a_mail(action) or (action.module, action.operation) in {COMMAND, CODE}
+    """Whether no agent is offered that operation: only hz writes such a card.
+
+    For an answer, for a command or code (ADR 0224), and for the person's calendar and files (ADR 0248).
+    """
+    return answers_a_mail(action) or (action.module, action.operation) in {COMMAND, CODE, *HANDS}
 
 
 def _parts(action: "ChatAction") -> _Parts | None:

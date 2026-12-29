@@ -71,6 +71,12 @@ class Around:
     """Since when a calendar can't be read, in epoch seconds, and whether none can; also one nothing is known of."""
     everything: Sequence[Event] = ()
     """The meetings and what else the calendars hold, such as where the person works that day."""
+    settled: frozenset[str] = frozenset()
+    """The ids of the events whose start is not said late: answered on a meeting card, or left for another one."""
+    together: Mapping[str, str] = field(default_factory=dict[str, str])
+    """For accepted meetings that start at once, by event id: the id of the one their common notice goes by."""
+    several: frozenset[str] = frozenset()
+    """The ids of the meetings the next reminder names in one line; empty when it names one."""
 
     def on(self, now: datetime) -> list[Event]:
         """The meetings running at `now`, the one that began first in front."""
@@ -160,7 +166,10 @@ def missed(around: Around, now: datetime, last: Look | None) -> list[Event]:
     began = [
         event
         for event in on
-        if now - event.start < LATE and not inside(event) and (own is None or _unseen(event, around, now, last))
+        if now - event.start < LATE
+        and event.id not in around.settled
+        and not inside(event)
+        and (own is None or _unseen(event, around, now, last))
     ]
     if any(inside(event) and has_others(event) for event in on):
         began = [event for event in began if titled(event)]

@@ -12,10 +12,10 @@ const page = await context.newPage();
 try {
   await openAppWithSetupClosed(page, url);
   const message = page.getByLabel(/^Message /);
-  // The face in the chat's header sits in the switcher button, which carries the name (ADR 0157).
+  // The face in the chat's header sits in a button of its own, which leads to what can be changed (ADR 0242).
   const header = page
     .getByRole("complementary", { name: "Chat" })
-    .getByRole("button", { name: /^Original.*\. Switch Heinzel$/ })
+    .getByRole("button", { name: "Customize Original" })
     .locator('svg[data-view="bust"]');
   const hatFill = '[fill="#1E88E5"]';
   const checkHeader = async (hatBlue) => {
@@ -23,7 +23,7 @@ try {
     const view = await header.getAttribute("data-view");
     assert.equal(view, "bust");
     // Chosen look: old, long beard, rose shirt, scarf; the hat is green before the change and blue after it. The face
-    // is decoration inside the switcher button, so the look is read from its data and its drawing.
+    // is decoration inside that button, so the look is read from its data and its drawing.
     assert.equal(await header.getAttribute("data-age"), "old");
     assert.equal(await header.getAttribute("data-beard"), "long");
     assert.equal(await header.getAttribute("data-shirt"), "rose");

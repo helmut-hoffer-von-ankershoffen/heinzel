@@ -29,7 +29,6 @@ from heinzel import (
 )
 from heinzel.modules import org
 from heinzel.modules.org import _attention_service, _attention_store
-from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
 from heinzel.modules.system.capability._service import CapabilityService
@@ -234,7 +233,7 @@ class World:
 
 @pytest.fixture
 def world(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)  # push_notices stays off: the countdown works without it
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")  # push_notices stays off: the countdown works without it
     found = World(make_kernel, monkeypatch)
     found.register()
     return found
@@ -354,7 +353,7 @@ def _key_only(world, headers=None, **changes):
 
 
 def test_a_key_alone_answers_the_countdown_with_push_off_and_nothing_goes_to_the_relay(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)  # push_notices off
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")  # push_notices off
     world = World(make_kernel, monkeypatch)
     answer = _key_only(world)
     assert answer.status_code == 200, answer.text
@@ -371,7 +370,7 @@ def test_a_key_alone_answers_the_countdown_with_push_off_and_nothing_goes_to_the
 
 
 def test_a_key_alone_with_push_on_keeps_no_notice_scope_and_pushes_nothing(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", f"{_push.FEATURE},{FEATURE}")
+    monkeypatch.setenv("HZ_FEATURES", _push.FEATURE)
     world = World(make_kernel, monkeypatch)
     answer = _key_only(world, action_scopes=["attention", "notice.reply"])
     assert answer.status_code == 200, answer.text
@@ -380,14 +379,14 @@ def test_a_key_alone_with_push_on_keeps_no_notice_scope_and_pushes_nothing(make_
 
 
 def test_a_key_alone_never_takes_a_push_devices_route(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     world = World(make_kernel, monkeypatch)
     world.register()
     assert _key_only(world).json()["devices"][0]["actions"] == ["attention"]
 
 
 def test_a_key_alone_with_the_countdown_off_is_refused_and_the_route_is_404(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", "")
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "false")
     world = World(make_kernel, monkeypatch)
     assert _key_only(world).status_code >= 400
     assert world.client.post(ACT, content=b"{}").status_code == 404
@@ -572,7 +571,7 @@ def test_a_second_object_does_not_revive_an_answered_one(world):
 
 
 def test_a_key_without_the_scope_is_refused(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", f"{_push.FEATURE},{FEATURE}")
+    monkeypatch.setenv("HZ_FEATURES", _push.FEATURE)
     world = World(make_kernel, monkeypatch, scopes=("notice.reply",))
     world.register()
     world.events = [_meeting("current", -30, 0)]
@@ -581,6 +580,7 @@ def test_a_key_without_the_scope_is_refused(make_kernel, monkeypatch):
 
 def test_with_the_feature_off_neither_route_is_there(make_kernel, monkeypatch):
     monkeypatch.setenv("HZ_FEATURES", _push.FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "false")
     world = World(make_kernel, monkeypatch)
     world.register()
     assert world.client.get(READ, headers=world.widget).status_code == 404
@@ -611,7 +611,7 @@ def test_the_countdown_replaces_the_calendar_notices():
 
 @pytest.fixture
 def writable(make_kernel, monkeypatch):
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     found = World(make_kernel, monkeypatch, writes=True)
     found.register()
     return found
@@ -828,13 +828,13 @@ def _read_only_adapters() -> dict[str, Module]:
 
 @pytest.mark.parametrize("connected", [False, True])
 def test_with_the_feature_off_health_does_not_mention_the_countdown(make_kernel, monkeypatch, connected):
-    monkeypatch.delenv("HZ_FEATURES", raising=False)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "false")
     assert _attention_health(make_kernel, **(_read_only_adapters() if connected else {})) == {}
 
 
 @pytest.mark.parametrize("connected", [False, True])
 def test_with_the_feature_on_a_missing_write_never_degrades(make_kernel, monkeypatch, connected):
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setenv("HZ_ATTENTION_COUNTDOWN", "true")
     health = _attention_health(make_kernel, **(_read_only_adapters() if connected else {}))
     assert sorted(health) == [
         "calendar:read for org attention-events",

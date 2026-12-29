@@ -66,9 +66,9 @@ def test_each_job_names_the_sessions_it_runs():
             step["env"]["INTEGRATION_SESSIONS"] for step in steps if step["env"]["TEST_LEVELS"] == "integration"
         )
 
-    assert sessions("macos-units") == ran("macos-units") == "2 4"
+    assert sessions("macos-units") == ran("macos-units") == "2 4 6"
     # Without the whole suite every macOS-only test runs here, and any selected one may.
-    assert ran("macos-tests") == "1 3"
-    assert sessions("macos-tests") == f"${{{{ {WHOLE} && '1 3' || '1 2 3 4' }}}}"
+    assert ran("macos-tests") == "1 3 5 7"
+    assert sessions("macos-tests") == f"${{{{ {WHOLE} && '1 3 5 7' || '1 2 3 4 5 6 7' }}}}"
     recipe = (ROOT / "Makefile").read_text(encoding="utf-8").split("\napple-integration-prepare:", 1)[1]
     assert '"$(APPLE_DEBUG_BUILD)" $(INTEGRATION_SESSIONS)' in recipe.split("\n\n", 1)[0]

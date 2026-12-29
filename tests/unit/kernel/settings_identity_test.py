@@ -21,6 +21,7 @@ pytestmark = pytest.mark.unit
 USER_ONLY = {
     "activity_sampling": ("false", False, "true"),
     "api_allowed_hosts": ("['user.example.net']", frozenset({"user.example.net"}), "['project.example.net']"),
+    "attention_countdown": ("false", False, "true"),
     "auto_update": ("false", False, "true"),
     "auto_update_min_age_hours": ("12", 12, "0"),
     "auto_update_plugin_min_age_hours": ("48", 48, "0"),
@@ -31,7 +32,10 @@ USER_ONLY = {
     "features": ("['mine']", frozenset({"mine"}), "['theirs']"),
     "heinzel_hands": ("false", False, "true"),
     "heinzel_hands_network": ("false", False, "true"),
+    "heinzel_profile": ("false", False, "true"),
+    "heinzel_steps": ("false", False, "true"),
     "heinzel_things": ("false", False, "true"),
+    "heinzel_voice": ("false", False, "true"),
     "log_dir": ("'/mine/log'", Path("/mine/log"), "'/theirs/log'"),
     "mcp_http": ("false", False, "true"),
     "plugins_enabled": ("false", False, "true"),
@@ -45,6 +49,9 @@ USER_ONLY = {
     "update_channel": ("'beta'", "beta", "'main'"),
     "update_check": ("false", False, "true"),
     "native_widgets": ("false", False, "true"),
+    "point_at_it": ("false", False, "true"),
+    "wake_rules": ("false", False, "true"),
+    "home_and_work": ("false", False, "true"),
     "work_sessions": ("false", False, "true"),
 }
 

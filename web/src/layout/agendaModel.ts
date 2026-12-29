@@ -102,19 +102,21 @@ function weekKeys(since: string, until: string, timeZone: string | null): string
 const startOf = (event: AgendaEvent) => Date.parse(event.start);
 const endOf = (event: AgendaEvent) => Date.parse(event.end);
 
-/** Groups the week by day: Today is kept even when empty, every other day only when it has events. */
+/** Groups the week by day: Today and the days in `keep` stay even when empty, others only when they have events. */
 export function groupWeek<E extends AgendaEvent>({
   events,
   since,
   until,
   now,
   tz,
+  keep = [],
 }: {
   events: E[];
   since: string;
   until: string;
   now: number;
   tz: string | null;
+  keep?: string[];
 }): Day<E>[] {
   const today = dayKey(now, tz);
   const days: Day<E>[] = weekKeys(since, until, tz).map((key) => ({
@@ -148,7 +150,7 @@ export function groupWeek<E extends AgendaEvent>({
   for (const day of days) {
     day.events.sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? startOf(a.event) - startOf(b.event) : 0));
   }
-  return days.filter((day) => day.relation === "today" || day.events.length > 0);
+  return days.filter((day) => day.relation === "today" || day.events.length > 0 || keep.includes(day.key));
 }
 
 export type RowTimes = { allDay: boolean; top: string | null; bottom: string | null };

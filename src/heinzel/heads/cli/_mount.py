@@ -287,11 +287,10 @@ def command_at(kernel: "_head_view.HeadKernel", arguments: Sequence[str]) -> fro
     above: ModuleRecord | None = None
     taken: list[str] = []
     for word in arguments:
-        named = above is not None and any(operation.name == word for operation in _operations(kernel, above))
+        named = _operations(kernel, above, word) if above is not None else []
         record = next((r for r in kernel.children(above.qualname if above else None) if r.module.name == word), None)
         if named and record is None and above is not None:
-            own = next(operation for operation in _operations(kernel, above) if operation.name == word)
-            return None if owns_path(kernel, above, own) else frozenset({*taken, f"{above.qualname}.{word}"})
+            return None if owns_path(kernel, above, named[0]) else frozenset({*taken, f"{above.qualname}.{word}"})
         if named or record is None or record.qualname == MOVED:
             return None
         taken.append(record.qualname)
@@ -312,11 +311,15 @@ def _count(operation: OperationLet) -> Count:
     return Count(1, int(operation.audience == "expert"))
 
 
-def _operations(kernel: "_head_view.HeadKernel", record: ModuleRecord) -> list[OperationLet]:
+def _operations(kernel: "_head_view.HeadKernel", record: ModuleRecord, name: str | None = None) -> list[OperationLet]:
+    """The operations of `record` that the CLI has; with `name` the one so named, without a look at what others need."""
     return [
         let
         for owner, let in kernel.lets(OperationLet)
-        if owner.qualname == record.qualname and kernel.available(let.func) and not restricts(let.heads, "cli")
+        if owner.qualname == record.qualname
+        and name in {None, let.name}
+        and kernel.available(let.func)
+        and not restricts(let.heads, "cli")
     ]
 
 

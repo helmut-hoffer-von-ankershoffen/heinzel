@@ -1165,6 +1165,7 @@ PICTURES = [
             "the notices, which it could claim": (("path",), "/api/system/notify/stream"),
             "the notices outside /api": (("path",), "/system/notify/stream"),
             "the notices with slashes at the end": (("path",), "/api/system/notify/stream//"),
+            "a chat on another computer": (("path",), "/api/there/ws-1/hz-1/heinzel/session"),
         },
         refused=bool,
         crash="a request's method and path are text",

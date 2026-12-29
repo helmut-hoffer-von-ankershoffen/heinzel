@@ -11,15 +11,18 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_first",
+    "heinzel.modules.heinzel._job_folder",
     "heinzel.modules.heinzel._job_language",
     "heinzel.modules.heinzel._job_reads",
+    "heinzel.modules.heinzel._job_setup",
     "heinzel.modules.heinzel._job_times",
+    "heinzel.modules.heinzel._two_places",
 ]
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast, override
 
 from heinzel import Kernel
 from heinzel.modules.heinzel._answer_words import DU, PLAIN
@@ -27,19 +30,24 @@ from heinzel.modules.heinzel._data_journal import WORDS
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._job_day import Thinking
 from heinzel.modules.heinzel._job_first import before_its_time
+from heinzel.modules.heinzel._job_folder import TOKENS, told
 from heinzel.modules.heinzel._job_language import language_line
+from heinzel.modules.heinzel._job_model import JobModel
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobRun, MayRead
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._job_reads import reading_tools
+from heinzel.modules.heinzel._job_setup import in_a_run
 from heinzel.modules.heinzel._job_times import moment_words
 from heinzel.modules.heinzel._job_unread import Unread
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, Level
 from heinzel.modules.heinzel._turn_pace import TurnPace
+from heinzel.modules.heinzel._two_places import theirs
 from heinzel.spec._private_data import DataKind, DataRead
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from heinzel.modules.heinzel._folder_commands import Works
     from heinzel.modules.heinzel._job_report import ReportCheck
     from heinzel.modules.heinzel._job_tools import JobTools
     from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -137,6 +145,22 @@ class JobTurn:
     """Whether it may write answers to its person's mail."""
     searches: bool = False
     """Whether it may search the web, not only open an address."""
+    runs_on: JobModel | None = None
+    """The model and effort chosen for this job, which come before what the Heinzel begins with."""
+    small: bool = False
+    """Whether the small model of its AI does it, also for a Heinzel with a model of its own: a night (ADR 0223)."""
+    works: "Works | None" = None
+    """The folder it works in; None for every other run."""
+
+    @property
+    def tokens(self) -> int | None:
+        """What it may move with an AI that is paid by use; None: as much as an answer in the chat."""
+        return TOKENS if self.works is not None else None
+
+    @property
+    def outside(self) -> bool:
+        """Whether what woke it came from outside; who set the job is known around the run (`set_from_outside`)."""
+        return False
 
     def level(self, own: Level) -> Level:
         """The level this run thinks at: what the person said for the job, then for the Heinzel (`own`).
@@ -146,15 +170,18 @@ class JobTurn:
         """
         if self.thinking is not None:
             return _LEVEL[self.thinking]
-        return own if own != "auto" else _LEVEL["normal" if self.reads or self.places else "quick"]
+        by_itself: Thinking = "thorough" if self.works else "normal" if self.reads or self.places else "quick"
+        return own if own != "auto" else _LEVEL[by_itself]
 
     def is_sample(self, job: HeinzelJob) -> bool:
         """Whether its report right after Create only shows what will come; who reads and tells news tells real ones."""
-        return not (self.reads or self.places) or job.tell in {"every-time", "never"}
+        return not (self.reads or self.places or self.works) or job.tell in {"every-time", "never"}
 
     @property
     def instructions(self) -> str:
         """What holds for every run, and for one that reads."""
+        if self.works is not None:
+            return f"{told(str(self.works.folder), rehearsal=self.works.rehearsal)} {PLAIN}{DU.strip()}"
         parts = [_RUN]
         if self.reads:
             parts.append(_READING.format(what=" and their ".join(WORDS[kind] for kind in sorted(self.reads))))
@@ -178,9 +205,14 @@ class JobTurn:
 
     def rights(self, *turn: Any) -> "JobRights | None":  # noqa: ANN401 - the turn as `TurnDataRights` takes it
         """What this run may read; None when it reads nothing and looks nowhere."""
+        from heinzel.modules.heinzel._calendar_tools import RunCalendarTools  # noqa: PLC0415 - only a run needs it
+
         if not self.reads and not self.places:
             return None
-        return JobRights(*turn, kinds=self.reads, unread=self.tools.unread)
+        rights = JobRights(*turn, kinds=self.reads, unread=self.tools.unread)
+        if isinstance(self.tools, RunCalendarTools):  # a night has no tools, and a message wakes with others
+            self.tools.calendar_rights = rights
+        return rights
 
     def toolbox(self, kernel: Kernel | None, session: str, owner: str, rights: TurnDataRights | None) -> Any:  # noqa: ANN401 - a TurnToolbox, whose file only a turn loads
         """The operations it may read with and the tools for its places, and no other tool of hz."""
@@ -224,11 +256,18 @@ class JobRights(TurnDataRights):
         self._kinds = kinds
         self._unread = unread
 
-    def note_read(self, what: DataRead) -> None:
+    @override
+    def _keeps(self, what: DataRead) -> None:
         """Remember what the run read, also for the cards it writes afterwards."""
-        super().note_read(what)
+        super()._keeps(what)
         if self._unread is not None:
             self._unread.knows.add(WORDS.get(cast("DataKind", what), "data"))
+
+    def note_place(self, place: str, *, now: bool = True) -> None:
+        """Remember that a connector answered, also for the cards the run writes afterwards."""
+        super().note_place(place, now=now)
+        if self._unread is not None:
+            self._unread.knows.add("data")
 
     def note_answer(
         self,
@@ -273,8 +312,8 @@ def places_of(access: Access) -> tuple[MayTools, ...]:
 
 
 def clock_words(moment: datetime) -> str:
-    """HH:MM on the clock of the workspace."""
-    return f"{moment.astimezone():%H:%M}"
+    """HH:MM on the clock of the person, who reads it in the chat and in the notice."""
+    return f"{theirs(moment):%H:%M}"
 
 
 def line_of(job: HeinzelJob, run: JobRun) -> str:
@@ -307,11 +346,12 @@ def said_to(  # noqa: PLR0913, PLR0917 - the run, and what hz knows about it
     person: str = "",
     sample: str = "",
     mails: str = "",
+    profile: str = "",
 ) -> str:
     """The run in hz's words; `before` is when the job's last report was made.
 
     `person`: their name as hz has it. `sample`: what hz writes above the report of a run that is one. `mails`: how
-    those stand it answers.
+    those stand it answers. `profile`: how the person wants things from every Heinzel.
     """
     last = f"Your report before this one is from {moment_words(before)}." if before is not None else ""
     return "\n".join(
@@ -319,9 +359,11 @@ def said_to(  # noqa: PLR0913, PLR0917 - the run, and what hz knows about it
             time_line(job, run, sample),
             *([f"{last} What has come since then is new to your person."] if last else []),
             *([f"Your person's name is “{person}”; hz knows no more about who they are."] if person else []),
+            *([profile] if profile else []),
             *([f"What you are there for: {role}"] if role else []),
             f"The job: {job.title}",
             f"What to do: {job.task}",
+            *in_a_run(job),
             *([mails] if mails else []),
             TELL[job.tell],
             *([_ON_TODAY] if job.today else []),

@@ -3,15 +3,20 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-__lazy_modules__ = ["heinzel.modules.heinzel._turn_activity"]
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._move_marks",
+    "heinzel.modules.heinzel._turn_activity",
+]
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from heinzel import SessionEvent
+from heinzel.modules.heinzel._folder_records import BY_MACOS
 from heinzel.modules.heinzel._message_run import MessageJobRun
+from heinzel.modules.heinzel._move_marks import MOVED, by_a_move
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 
 if TYPE_CHECKING:
@@ -28,6 +33,8 @@ STARTED: Final = "job.started"
 ENDED: Final = "job.ended"
 TOLD: Final = "job.told"
 """The notification of a run, by the run's key; `held` when the run before had said the same."""
+HANDED: Final = "job.run-handed"
+"""The process of its own that carries out a run in a folder has taken it, by the run's key; nobody takes it twice."""
 ASKED: Final = "heinzel.asked"
 JOB_ASKED: Final = "job.asked"
 """A question about a job, the role or another Heinzel. A kind of its own, which an hz from before it passes over: it
@@ -45,6 +52,8 @@ RESTORED: Final = "heinzel.restored"
 QUESTIONS: Final = frozenset({ASKED, JOB_ASKED})
 PRESSES: Final = frozenset({"web-session", "web-device"})
 """Where a yes can come from: the signed-in app, on this computer or on a paired device."""
+THEMSELF: Final = (BY_MACOS,)
+"""Every way hz knows to ask the person themself; nothing else beside a yes counts as one."""
 READERS: Final = PRESSES | {"cli", "api-bearer"}
 """The ways in of the person, not of an agent, who may list the cards of Today all the same."""
 
@@ -101,9 +110,10 @@ def apply(facts: Facts, event: SessionEvent) -> None:
     if event.kind == ROLE:
         facts.role = event
     elif event.kind == RETIRED:
-        facts.paused |= set(facts.jobs)  # after a restore the person starts them again
-        facts.until.clear()
-    elif event.kind == TAKEN:
+        if not by_a_move(event):
+            facts.paused |= set(facts.jobs)  # after a restore the person starts them again
+            facts.until.clear()
+    elif event.kind in {TAKEN, MOVED}:
         facts.access = None
     elif event.kind in QUESTIONS and event.key:
         _asked(facts, event.key, event)
@@ -150,6 +160,7 @@ def _answered(facts: Facts, ask: str, event: SessionEvent) -> None:
     if (
         asked is not None
         and asked.data.get("about") == "access"
+        and (asked.data.get("folder") is not True or data.get("person") in THEMSELF)
         and data.get("yes") is True
         and data.get("origin") in PRESSES
         and data.get("digest") == asked.data.get("digest")
@@ -218,19 +229,27 @@ def with_runs(
     """
     found = list(events)
     runs, changed = _message_runs(found, now), {e.turn for e in found if _by_the_heinzel(e)} - {None}
+    reached = {e.turn for e in found if e.kind == HAND_DID} - {None}
     return [
         message.model_copy(
             update={
                 "job_run": runs.get(message.id) or runs.get(message.turn_id or ""),
                 "changed": message.role == "assistant" and message.turn_id in changed,
+                "reached_out": (message.role == "assistant" and message.turn_id in reached) or None,
             }
         )
         for message in messages
     ]
 
 
+HAND_DID: Final = "hand.did"
+"""What it did in its person's calendar or files (`_hands_journal`, which this list need not load)."""
+
+
 def _by_the_heinzel(event: SessionEvent) -> bool:
-    return event.kind in {CREW, OFFERED} or event.data.get("by") == "heinzel"
+    """Also what its person had taken back with a word: that can be taken back below the answer, like any change."""
+    back = event.data.get("undoes") or event.data.get("undoes_part")
+    return event.kind in {CREW, OFFERED} or event.data.get("by") == "heinzel" or bool(back)
 
 
 def _message_runs(events: Iterable[SessionEvent], now: datetime) -> dict[str, MessageJobRun]:
@@ -252,3 +271,12 @@ def _message_runs(events: Iterable[SessionEvent], now: datetime) -> dict[str, Me
         )
         runs[event.key] = runs[interactive_turn_id(event.key)] = run
     return runs
+
+
+_AT_NIGHT: Final = frozenset(("own.began", "dream.ended", "dream.undone", "job.used", "ai.asked", "ai.billed"))
+"""What hz notes down for itself, above all at night; whatever a run or an answer does has records of its own."""
+
+
+def last_happened(events: Sequence[SessionEvent]) -> datetime:
+    """When something last happened to a Heinzel; a list in this order is in the morning as its person left it."""
+    return next((event.ts for event in reversed(events) if event.kind not in _AT_NIGHT), events[-1].ts)

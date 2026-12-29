@@ -25,6 +25,7 @@ import signal
 import subprocess
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from typing import IO, Any, Protocol, cast
 
@@ -44,6 +45,8 @@ PING_TIMEOUT = 5.0
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 MAX_QUEUED_BYTES = 2 * MAX_MESSAGE_BYTES
 """What a server may say while nobody asked it anything; past it, the server is stopped."""
+_PIECE, _LAST_PIECES = 4096, 4
+"""How much hz keeps of what a program writes about itself."""
 MAX_RESULT_CHARS = 100_000
 MAX_TOOLS = 2000
 MAX_PAGES = 40
@@ -85,6 +88,10 @@ class Client(Protocol):
 
     def stop(self) -> None:
         """End the connection; nothing is left running."""
+
+    def last_words(self) -> str:
+        """The last a program wrote about itself before it ended, untrusted; empty for any other."""
+        ...
 
 
 def handshake(client: Client) -> None:
@@ -196,6 +203,8 @@ class StdioClient:
         self._lock = threading.Lock()
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
+        self._errors: deque[bytes] = deque(maxlen=_LAST_PIECES)
+        self._complaints: threading.Thread | None = None
 
     def start(self) -> None:
         """Start the process and complete the handshake.
@@ -208,7 +217,7 @@ class StdioClient:
                 self._launch.command,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 cwd=self._launch.cwd,
                 env=self._launch.env,
                 start_new_session=True,  # its own process group: `stop` ends what it starts too (npx, then node)
@@ -224,14 +233,50 @@ class StdioClient:
             raise McpClientError(msg)
         os.set_blocking(stdin.fileno(), False)  # a server that reads nothing any more must not hold hz
         threading.Thread(target=self._read, args=(stdout,), name=f"mcp-{self.name}", daemon=True).start()
+        self._complaints = threading.Thread(target=self._overhear, args=(self._process.stderr,), daemon=True)
+        self._complaints.start()
         try:
-            handshake(self)
-            self._send({"jsonrpc": "2.0", "method": "notifications/initialized"}, time.monotonic() + STOP_TIMEOUT)
+            self._greet()
         except McpClientError:
             self.stop()
             raise
         if self._note is not None:  # once more: what the program started to do the work is there now
             self._forget = self._note(self._process.pid)
+
+    def _overhear(self, stderr: IO[bytes]) -> None:
+        """Take what the program writes about itself, and keep the end of it."""
+        with contextlib.suppress(OSError, ValueError), stderr:
+            while piece := os.read(stderr.fileno(), _PIECE):
+                self._errors.append(piece)
+
+    def last_words(self) -> str:
+        """The last lines it wrote about itself; for the person's own eyes, never for a log or an AI."""
+        if self._complaints is not None:
+            self._complaints.join(STOP_TIMEOUT)
+        return b"".join(self._errors)[-_PIECE:].decode("utf-8", errors="replace")
+
+    # What another protocol over the same pipes says its own way (`_account_session`) ----------------------------------
+
+    def _greet(self) -> None:
+        """The first words of a connection.
+
+        Raises:
+            McpClientError: If the program does not answer them.
+        """
+        handshake(self)
+        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"}, time.monotonic() + STOP_TIMEOUT)
+
+    def _asks(self, ident: int, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        """One request as this protocol writes it."""
+        return {"jsonrpc": "2.0", "id": ident, "method": method, "params": params}
+
+    def _said(self, line: bytes) -> dict[str, Any] | None:
+        """One line as a JSON-RPC message; None for a line that answers and asks nothing."""
+        return message_of(line)
+
+    def _refused(self, answer: dict[str, Any]) -> McpClientError:
+        """What an answer that is an error means."""
+        return McpClientError(refused_by(self.name, answer))
 
     def _read(self, stdout: IO[bytes]) -> None:
         """Hand each answer to the request that waits for it, and end the server when it says too much unasked."""
@@ -254,7 +299,7 @@ class StdioClient:
             self._unasked = 0 if self._waiting else self._unasked + len(line)
             if self._unasked > MAX_QUEUED_BYTES:
                 return False
-        message = message_of(line)
+        message = self._said(line)
         if message is None:
             return True
         if "method" not in message:
@@ -293,7 +338,7 @@ class StdioClient:
             ident = self._next
             self._waiting[ident] = answers
         try:
-            self._send({"jsonrpc": "2.0", "id": ident, "method": method, "params": params}, deadline)
+            self._send(self._asks(ident, method, params), deadline)
             answer = answers.get(timeout=max(0.0, deadline - time.monotonic()))
         except queue.Empty:
             raise NoAnswerError(self._too_late(ident, method, seconds)) from None
@@ -309,7 +354,7 @@ class StdioClient:
             )
             raise NoAnswerError(msg)
         if "error" in answer:
-            raise McpClientError(refused_by(self.name, answer))
+            raise self._refused(answer)
         result = answer.get("result")
         return cast("dict[str, Any]", result) if isinstance(result, dict) else {}
 

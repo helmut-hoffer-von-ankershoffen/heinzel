@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._code_send",
     "heinzel.modules.heinzel._given_folders",
+    "heinzel.modules.heinzel._instruction_place",
     "heinzel.modules.heinzel._made_files",
     "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._space_record",
@@ -19,7 +20,8 @@ __lazy_modules__ = [
 
 import contextlib
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from secrets import token_hex
 from typing import TYPE_CHECKING, Final
 
@@ -28,6 +30,7 @@ from pydantic import ConfigDict, Field, JsonValue
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._code_send import leave
 from heinzel.modules.heinzel._given_folders import folders_of
+from heinzel.modules.heinzel._instruction_place import Place
 from heinzel.modules.heinzel._made_files import MadeThings
 from heinzel.modules.heinzel._make_file import MOST_TEXT, Swap, replaced
 from heinzel.modules.heinzel._repository_copy import (
@@ -47,6 +50,7 @@ if TYPE_CHECKING:
     from heinzel import Kernel
     from heinzel.modules.heinzel._command_may import Turn
     from heinzel.modules.heinzel._commands import Commands
+    from heinzel.modules.heinzel._given_folders import GivenTo
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 COPY: Final = "code_copy"
@@ -147,17 +151,39 @@ class CodeTools:
         send = _Send.model_validate(arguments)
         return leave(self._kernel, self._copy(self._kernel, send), send.title, send.text, ask=send.pull_request)
 
+    def places_of(self, name: str, arguments: dict[str, JsonValue]) -> Iterator[Place]:
+        """Where in the person's folder a call begins work or changes a file: their files say how, never the copy's.
+
+        Yields:
+            The place, if there is one.
+
+        Raises:
+            HeinzelError: If the call names no copy or folder of this Heinzel.
+        """
+        if self._kernel is None or self._stands().watched is not True:
+            return
+        if name == COPY:
+            yield Place(self._to_copy(_Copy.model_validate(arguments)).path)
+        elif name == CHANGE:
+            asked = _Change.model_validate(arguments)
+            copy, way = self._copy(self._kernel, asked), asked.path.strip().strip("/")
+            if ".." not in way.split("/"):
+                yield Place(Path(copy.folder, way), copy.place / way)
+
     def _copy(self, kernel: "Kernel", asked: _Asked) -> CodeCopy:
         return copy_named(kernel.settings, self._crud, self._session, asked.copy_name)
 
-    def _make(self, kernel: "Kernel", asked: _Copy) -> str:
+    def _to_copy(self, asked: _Copy) -> "GivenTo":
         given = [each for each in folders_of(self._crud, self._session) if not each.why and can_be_copied(each.path)]
         found = [each for each in given if asked.folder in {each.name, str(each.path)}] if asked.folder else given
         if len(found) != 1:
             names = ", ".join(f"“{each.path}”" for each in given)
             msg = f"Say in `folder` which one: {names}" if names else "No folder your person gave you is under git"
             raise HeinzelError(msg)
-        copy = make_copy(kernel.settings, self._crud, self._session, found[0], asked.name)
+        return found[0]
+
+    def _make(self, kernel: "Kernel", asked: _Copy) -> str:
+        copy = make_copy(kernel.settings, self._crud, self._session, self._to_copy(asked), asked.name)
         return (
             f"Your copy “{copy.name}” is in {copy.path}, on its own branch {copy.branch}, begun at {copy.base[:10]}. "
             f"What your person has not committed is not in it. Work there with `run` and `folder` {copy.path!r}: read, "

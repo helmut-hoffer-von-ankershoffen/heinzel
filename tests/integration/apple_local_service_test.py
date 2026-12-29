@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.heads import _compose
 from heinzel.modules.system.lifecycle._web_support import BRIDGE_REFUSED
 from heinzel.testing import process_hang, scaled
 
@@ -30,7 +31,7 @@ sys.path.insert(0, os.environ["HEINZEL_PROBE_REPO"])
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 mode = os.environ["HEINZEL_PROBE_MODE"]
-update = mode.startswith("bridge-update")
+update = mode.startswith("bridge-update") or mode == "agents-kept"
 updated = os.path.exists("updated")  # before the call is written down: the probe goes on then
 with open("argv", "a") as calls:
     calls.write(" ".join(sys.argv[1:]) + "\\n")
@@ -44,6 +45,15 @@ if mode.startswith("bridge-") and sys.argv[1:] == ["attach", "--cookie-bridge-to
         sys.stderr.write(os.environ["HEINZEL_PROBE_REFUSED"] + "\\n")
     with open("offered", "w") as offered:
         offered.write(sys.stdin.readline() + ("HZ_CALLER set" if "HZ_CALLER" in os.environ else "no HZ_CALLER"))
+elif mode.startswith("agents-") and "--cookie-bridge-token-stdin" in sys.argv:
+    if "--tabs-bridge-token-stdin" in sys.argv:
+        if mode == "agents-old":  # an hz with the first option only
+            sys.stderr.write("Usage: hz ui attach [OPTIONS]\\nNo such option: --tabs-bridge-token-stdin\\n")
+            exit(2)
+        if mode == "agents-kept" and not os.path.exists("quit"):
+            sys.stderr.write(os.environ["HEINZEL_PROBE_KEPT"] + "\\n")
+    with open("offered", "w") as offered:
+        offered.write(sys.stdin.read())
 elif sys.argv[1:] != ["attach"]:
     exit(2)  # anything but `hz ui attach`, such as `serve --port 0`, is refused
 if mode == "eof":
@@ -152,6 +162,9 @@ PROBES = {
     "bridge-update-service",
     "bridge-update-hz",
     "bridge-update-failing",
+    "agents-new",
+    "agents-old",
+    "agents-kept",
 }
 
 
@@ -172,7 +185,14 @@ def local_service_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
             f"{platform.machine()}-apple-macosx15.0",
             *(
                 str(APP / f"{name}.swift")
-                for name in ("Endpoint", "BrowserNetwork", "WorkspaceStarter", "LocalService")
+                for name in (
+                    "Endpoint",
+                    "BrowserNetwork",
+                    "WorkspaceStarter",
+                    "WhereIAm",
+                    "NamedPlaces",
+                    "LocalService",
+                )
             ),
             str(ROOT / "tests" / "fixtures" / "apple-local-service.swift"),
             "-o",
@@ -208,6 +228,9 @@ def local_service_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "bridge-update-service",
         "bridge-update-hz",
         "bridge-update-failing",
+        "agents-new",
+        "agents-old",
+        "agents-kept",
     ],
 )
 def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
@@ -218,6 +241,7 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
     monkeypatch.setenv("HZ_SPIKE_CLI", sys.executable)
     monkeypatch.setenv("HEINZEL_PROBE_MODE", mode)
     monkeypatch.setenv("HEINZEL_PROBE_REFUSED", BRIDGE_REFUSED)
+    monkeypatch.setenv("HEINZEL_PROBE_KEPT", _compose._TABS_KEPT)
     monkeypatch.setenv("HEINZEL_PROBE_REPO", str(ROOT))
     if mode == "follow":
         monkeypatch.setenv("HZ_SPIKE_FOLLOW", "1")  # as in an app hz installed
@@ -231,6 +255,7 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
         # Loss and explicit reattachment after rotation need a second attach. Concurrent starts share one.
         expected_attaches = {"lost": 2, "backoff": 2, "renew": 4, "follow": 2}.get(mode, 1)
         offering = "attach --cookie-bridge-token-stdin\n"
+        both = "attach --cookie-bridge-token-stdin --tabs-bridge-token-stdin\n"
         expected = {
             # The bridge is offered with an option of its own; an hz that does not know it gets the plain attach.
             "bridge-old": offering + "attach\n",
@@ -240,6 +265,11 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
             "bridge-update-service": offering * 3,
             "bridge-update-hz": (offering + "attach\n") * 2 + offering,
             "bridge-update-failing": offering * 5,
+            # The second token has an option of its own; an hz with the first alone gets that one.
+            "agents-new": both,
+            "agents-old": both + offering,
+            # Another app has the tabs: once more, and later once after that app was quit.
+            "agents-kept": both * 3,
         }.get(mode, "attach\n" * expected_attaches)
         assert (tmp_path / "argv").read_text(encoding="utf-8") == expected
         if mode == "follow":
@@ -253,6 +283,9 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
         }:
             # The token on stdin, and no label in the environment that an install would refuse.
             assert (tmp_path / "offered").read_text(encoding="utf-8") == "t" * 43 + "\nno HZ_CALLER"
+        if mode.startswith("agents-"):
+            tokens = "t" * 43 + "\n" + ("" if mode == "agents-old" else "a" * 43 + "\n")
+            assert (tmp_path / "offered").read_text(encoding="utf-8") == tokens
         if mode.startswith("bridge-update"):
             attaches = expected.count(offering)
             assert (tmp_path / "offered").read_text(encoding="utf-8").startswith(str(attaches) * 43), "a new token each"

@@ -341,17 +341,20 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
     [
         (9, "macOS apps and CLI end-to-end", "Real launches leave no process behind (ADR 0043)"),
         (9, "Build", "Check the wheel ships Heinzel Notifier"),
-        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 3, 5, 6)],
+        *[(9, "macOS web end-to-end", f"Run make test-e2e SUITE=web-{n}") for n in (1, 3, 5, 6, 8)],
         *[
             (9, "macOS supervised and web end-to-end", f"Run make test-e2e SUITE={s}")
-            for s in ("supervised", "web-2", "web-4")
+            for s in ("supervised", "web-2", "web-4", "web-7", "web-9")
         ],
         (9, "macOS apps and CLI end-to-end", "Run make test-e2e SUITE=cli"),
-        (9, "macOS unit and integration tests", "Unit tests, first half (4 workers, stop at the first failure)"),
-        (9, "macOS unit tests", "Unit tests, second half (4 workers, stop at the first failure)"),
+        (9, "macOS unit and integration tests", "Unit tests, first quarter (4 workers, stop at the first failure)"),
+        *[
+            (9, "macOS unit tests", f"Unit tests, {part} quarter (4 workers, stop at the first failure)")
+            for part in ("second", "third", "fourth")
+        ],
         *[
             (9, job, f"Integration tests, sessions {pair} (4 workers, stop at the first failure)")
-            for job, pair in (("macOS tests", "1 and 3"), ("macOS unit and integration tests", "2 and 4"))
+            for job, pair in (("macOS tests", "1, 3, 5 and 7"), ("macOS unit and integration tests", "2, 4 and 6"))
         ],
         (7, "make setup (ubuntu-24.04)", "Run make setup"),
         (7, "make setup (ubuntu-24.04-arm)", "Run make doctor"),
@@ -384,8 +387,10 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
         (9, "macOS apps and CLI end-to-end", "Compile the unsigned Swift Mac Release target"),
         (9, "macOS apps and CLI end-to-end", "Compile the unsigned Swift iOS Release target"),
         (7, "Performance tests", "Run make test-perf"),
-        (7, "Coverage tests (unit)", "Run make test-cover"),
-        (7, "Coverage tests (unit)", "Upload this part's coverage data"),
+        (7, "Coverage tests (unit-1)", "Run make test-cover"),
+        (7, "Coverage tests (unit-1)", "Upload this part's coverage data"),
+        (7, "Coverage tests (unit-2)", "Run make test-cover"),
+        (7, "Coverage tests (unit-2)", "Upload this part's coverage data"),
         (7, "Coverage tests (integration-1)", "Run make test-cover"),
         (7, "Coverage tests (integration-1)", "Upload this part's coverage data"),
         (7, "Coverage tests (integration-2)", "Run make test-cover"),

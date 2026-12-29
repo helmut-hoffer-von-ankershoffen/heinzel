@@ -48,7 +48,7 @@ function openBoard(ready: boolean) {
   const { calls } = mockApi({
     ...base,
     "/api/system/ui/views": [board],
-    "/api/suggest/ready": { ready, reason: ready ? null : "No tracker takes new issues." },
+    "/api/suggest/ready": { ready, reason: ready ? null : "Switched off.", settings: null },
   });
   const { client } = renderAt("/plugins/acme");
   client.setQueryData(["view-factory", board.id, board.bundle], () => Board);
@@ -62,7 +62,7 @@ beforeEach(() => {
   document.elementsFromPoint = () => [];
 });
 
-it("is absent while no tracker takes suggestions or the preview is off, so the page hides its button", async () => {
+it("is absent once it is switched off, so the page hides its button", async () => {
   const calls = openBoard(false);
   await screen.findByText("What should be different?");
   await waitFor(() => expect(calls.some((call) => call.url.endsWith("/api/suggest/ready"))).toBe(true));
@@ -87,7 +87,7 @@ it("does nothing for a page that kept it from when it was offered", async () => 
   await screen.findByRole("button", { name: "Point at it" });
   const kept = viewSDK.startPointing;
   expect(kept).toBeDefined();
-  act(() => offerPointing(false)); // the tracker is gone, or the preview was switched off
+  act(() => offerPointing(false)); // it was switched off
   expect(viewSDK.startPointing).toBeUndefined();
   const asked = vi.fn();
   const stop = onMenuAction(["suggest"], asked);

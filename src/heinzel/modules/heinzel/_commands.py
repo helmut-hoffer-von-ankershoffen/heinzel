@@ -20,11 +20,12 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._command_ending",
     "heinzel.modules.heinzel._command_mark",
+    "heinzel.modules.heinzel._command_place",
     "heinzel.modules.heinzel._command_room",
     "heinzel.modules.heinzel._command_start",
     "heinzel.modules.heinzel._command_switch",
-    "heinzel.modules.heinzel._repository_copy",
     "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._shared_lists",
     "heinzel.modules.heinzel._shared_space",
     "heinzel.modules.heinzel._skill_closed",
 ]
@@ -38,9 +39,9 @@ import select
 import shutil
 import sys
 import time
-from collections.abc import Callable, Collection, Generator, Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -60,8 +61,10 @@ from heinzel.modules.heinzel._command_ending import (
     cut_off,
     end,
     end_in,
+    end_of_gone,
     keeper_of,
 )
+from heinzel.modules.heinzel._command_known import KEPT, Known
 from heinzel.modules.heinzel._command_mark import running
 from heinzel.modules.heinzel._command_may import (
     NeedsYesError,
@@ -73,12 +76,14 @@ from heinzel.modules.heinzel._command_may import (
     not_there,
 )
 from heinzel.modules.heinzel._command_models import WAIT, Asked, Command, Ended, How
+from heinzel.modules.heinzel._command_place import Places
 from heinzel.modules.heinzel._command_room import apart, meets, paths, room
-from heinzel.modules.heinzel._command_start import Reach, Running, keep, prove, service_of, with_programs
+from heinzel.modules.heinzel._command_running import Reach, Running
+from heinzel.modules.heinzel._command_start import keep, prove, service_of, with_programs
 from heinzel.modules.heinzel._command_switch import switched_off
 from heinzel.modules.heinzel._given_folders import GivenTo, folders_of
-from heinzel.modules.heinzel._repository_copy import copy_at
 from heinzel.modules.heinzel._session_crud import is_retired
+from heinzel.modules.heinzel._shared_lists import lies_in
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
 from heinzel.modules.heinzel._skill_closed import lay_for_a_command, skills_for_commands
 from heinzel.modules.heinzel._space_record import GIVEN, NOBODY, RECORDS, STRANGER, Change, Runs, SpaceRecord, Whose
@@ -98,31 +103,17 @@ PRINTED: Final = 200 * 1024 * 1024
 """The most bytes one command prints."""
 MEMORY: Final = min(8 << 30, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2)
 """The most bytes of memory one command holds with all it started; the keeper looks once a second."""
-KEPT: Final = 7 * 86_400.0
-"""Seconds the output of a command stays."""
 _ALPHABET: Final = "0123456789abcdefghjkmnpqrstvwxyz"
-
-
-@dataclass(frozen=True, slots=True)
-class Known:
-    """One command as it stands now."""
-
-    about: Command
-    ended: Ended | None
-    later: bool
-    """Whether it runs in the background."""
-
-    def is_old(self) -> bool:
-        """Whether it ended more than a week ago; its output is packed then, and no list names it."""
-        return self.ended is not None and datetime.now(UTC).timestamp() - self.ended.at > KEPT
 
 
 class Commands:
     """The commands of one Heinzel; the limits count those of all."""
 
-    def __init__(self, kernel: "Kernel", crud: "SessionCrud", session: str) -> None:
-        """`crud`: opened by the person whose Heinzel it is."""
-        self._kernel, self._crud, self._session = kernel, crud, session
+    def __init__(
+        self, kernel: "Kernel", crud: "SessionCrud", session: str, fixed: Mapping[str, str] | None = None
+    ) -> None:
+        """`crud`: opened by the person whose Heinzel it is; `fixed`: words its commands find beside hz's own."""
+        self._kernel, self._crud, self._session, self._fixed = kernel, crud, session, fixed or {}
         self._state = kernel.settings.state_dir.resolve()
         self._root = self._state / FOLDER
         self._mine = self._root / session
@@ -160,23 +151,47 @@ class Commands:
         place.mkdir(mode=0o700, parents=True, exist_ok=True)
         return place.resolve()
 
+    @property
+    def places(self) -> Places:
+        """Where a command of this Heinzel may begin."""
+        given = partial(folders_of, self._crud, self._session)
+        return Places(self._kernel.settings, self._crud, self._session, self.files(), given)
+
     def record(self, folder: Path | None = None, *, copies: bool = True) -> SpaceRecord:
         """What hz knows of the files in `Files`, or in a folder a person gave; `copies`: not where it only reads."""
-        name = "files" if folder is None else hashlib.sha256(os.fsencode(folder)).hexdigest()[:24]
         place = folder or self.files()
-        return SpaceRecord(place, self._state / RECORDS / name, lambda: self._write_in(place), copies=copies)
+        return SpaceRecord(place, self._kept_of(folder), lambda: self._write_in(place), copies=copies)
+
+    def _kept_of(self, folder: Path | None) -> Path:
+        name = "files" if folder is None else hashlib.sha256(os.fsencode(folder)).hexdigest()[:24]
+        return self._state / RECORDS / name
+
+    def records_around(self, file: Path) -> list[tuple[SpaceRecord, str]]:
+        """What hz knows of the folders around a file, each with the place of the file in it."""
+        found = [(self.record(above), above) for above in file.parents if self._has_a_list(above)]
+        files = shared_folder(self._kernel.settings) / FILES
+        if self._has_a_list(None) and (above := lies_in(file, files)) is not None:
+            found.append((self.record(), above))
+        return [(record, str(file.relative_to(above))) for record, above in found]
+
+    def _has_a_list(self, folder: Path | None) -> bool:
+        return (self._kept_of(folder) / "space.sqlite").is_file()
 
     def _write_in(self, folder: Path) -> list[Runs]:
         """The commands of all Heinzels that may have written in there since hz looked last."""
         return [
             Runs(whose(about), self._heard_beside(about, folder), about.started.timestamp())
             for about in beside.unnoted(self._root)
-            if about.lost or meets(folder, [self.files(), *paths(about.given)])
+            if about.lost or meets(folder, self._open_to(about, about.given))
         ]
 
     def _reaches(self, about: Command, folder: Path) -> bool:
         """Whether it may read what comes into there."""
-        return about.lost or meets(folder, [self.files(), *paths(about.given, about.looks)])
+        return about.lost or meets(folder, self._open_to(about, about.given, about.looks))
+
+    def _open_to(self, about: Command, *given: str) -> list[Path]:
+        """Where it reads and writes: the shared files too, but for one of a job in a folder."""
+        return [*([] if about.alone else [self.files()]), *paths(*given)]
 
     def _heard_beside(self, about: Command, folder: Path) -> int:
         """Its mark with what has come by now to where else it reads: what it wrote into this folder may repeat that."""
@@ -195,7 +210,8 @@ class Commands:
 
     def _records(self, about: Command) -> list[SpaceRecord]:
         """Those of every folder this command may change."""
-        return [self.record(), *map(self.record, self._gave(about, change=True) or paths(about.given))]
+        shared = [] if about.alone else [self.record()]
+        return [*shared, *map(self.record, self._gave(about, change=True) or paths(about.given))]
 
     def _all_records(self, about: Command) -> list[SpaceRecord]:
         """Also those of what it may only read."""
@@ -278,12 +294,15 @@ class Commands:
         raise HeinzelError(msg)
 
     def _going(self) -> list[Known]:
-        """Those of all Heinzels that run now; what the others changed is noted before anything else begins."""
+        """Those of all Heinzels that run now; what the others changed is noted before anything else begins.
+
+        One of a job in a folder is not among them: nothing it reads or writes is anybody else's.
+        """
         every = self.everybodys()
         for each in every:
             if each.ended is not None and not beside.is_noted(self._root / each.about.session / each.about.id):
                 self._note(each.about)
-        return [each for each in every if each.ended is None]
+        return [each for each in every if each.ended is None and not each.about.alone]
 
     def _meet(self, going: list[Known], mark: Mark) -> None:
         """Tell those that run what runs or is written beside them from now on."""
@@ -291,7 +310,7 @@ class Commands:
 
     def _begin(self, one: Running, turn: Turn, going: list[Known]) -> None:
         asked = one.asked
-        at, given, called = self._place(asked.folder)
+        at, given, called = self.places.leads(asked.folder)
         if given is not None:
             self._look(self.record(given.path) if given.change else self._only_read(given.path), going)
         openings, outside, read = self.reach(one, turn, given)
@@ -306,7 +325,7 @@ class Commands:
         folder.mkdir(mode=0o700)
         (home / "bin").mkdir(mode=0o700, parents=True)
         notes = shared_folder(self._kernel.settings) / NOTES
-        env = fence.environment(home, openings, notes.resolve())
+        env = {**self._fixed, **fence.environment(home, openings, notes.resolve())}
         try:
             lay_for_a_command(Path(env["SKILLS"]), skills)
         except (HeinzelError, OSError):
@@ -440,39 +459,6 @@ class Commands:
         one.hidden += len(closed)
         return closed
 
-    def _place(self, folder: str) -> tuple[Path, GivenTo | None, str]:
-        """Where a command begins, the folder of its person that is in, and what to call it.
-
-        Raises:
-            HeinzelError: If it may not begin there.
-        """
-        files = self.files()
-        if not folder or folder == FILES:
-            return files, None, FILES
-        named = Path(folder.removeprefix(f"{FILES}/"))
-        at = Path(os.path.realpath(named if named.is_absolute() else files / named))
-        if at.is_relative_to(files) and at.is_dir():
-            return at, None, f"{FILES}/{at.relative_to(files)}".removesuffix("/.")
-        notes = (shared_folder(self._kernel.settings) / NOTES).resolve()
-        if at.is_relative_to(notes) and at.is_dir():
-            return at, None, NOTES
-        if at.is_dir() and (copy := copy_at(self._kernel.settings, self._crud, self._session, at)) is not None:
-            return at, copy, copy.name
-        given = [
-            each for each in folders_of(self._crud, self._session) if not each.why and at.is_relative_to(each.path)
-        ]
-        if not at.is_dir() or not given:
-            msg = (
-                f"There is no folder “{folder}” you may use. A command begins in `Files`, in a folder in it that is "
-                "there, or in a folder your person gave you with the + in this chat"
-            )
-            raise HeinzelError(msg)
-        innermost = max(given, key=lambda each: len(each.path.parts))
-        if any(part.startswith(".") for part in at.parts):
-            msg = "hz opens no hidden folder to a command: keys and passwords are often there"
-            raise HeinzelError(msg)
-        return at, innermost, innermost.name
-
     def _in_a_copy(self, one: Running, turn: Turn, copy: GivenTo) -> Reach:
         """What a command may use that begins in the Heinzel's own copy of a code folder: that copy and nothing else.
 
@@ -542,7 +528,7 @@ class Commands:
 
     def _finished(self, one: Running) -> None:
         if one.about is not None:
-            one.ended = self._ended(one.about.id)
+            one.ended = end_of_gone(self._mine / one.about.id)
             self.tell(one.about.id)
             one.changes = self.note(one.about)
             one.about = beside.newest(self._root, one.about)
@@ -787,4 +773,4 @@ class Commands:
             return False
 
 
-__all__ = ["FLAG", "Commands", "Known", "NeedsYesError", "Reach", "Running", "Turn"]
+__all__ = ["FLAG", "KEPT", "Commands", "Known", "NeedsYesError", "Reach", "Running", "Turn"]

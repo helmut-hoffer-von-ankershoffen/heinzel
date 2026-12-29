@@ -3,7 +3,7 @@ status: proposed
 date: 2026-11-14
 implementation: partial
 decision-makers: maintainer (decision), architect (shape)
-amended-by: 0202
+amended-by: 0202, 0252
 related: 0026, 0028, 0029, 0045, 0050, 0055, 0057, 0062, 0141, 0146
 ---
 
@@ -300,3 +300,6 @@ every connector capability and `ai-models` with made-up parts and runs the confo
 Amended 2026-12-25: a plugin's models may say who pays, whose prices hold and how they are signed in, and take a
 typed key; limits in dollars hold a key, and a model without a price is not asked on one
 ([ADR 0202](0202-a-heinzel-works-through-any-ai-that-can-run-it.md)).
+
+Amended 2026-12-28: what a model says beside a call of a tool is kept and shown with the answer, on every AI
+([ADR 0252](0252-an-answer-shows-its-steps-and-each-of-them-opens.md)).

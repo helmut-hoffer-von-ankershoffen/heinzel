@@ -146,7 +146,7 @@ function holdText(hold: PluginHold): string {
 }
 
 /** The server's one line after an automatic update that worked: old news once anything newer is known. */
-const AUTO_UPDATED = /^hz is up to date: (.+), updated automatically\.$/;
+export const AUTO_UPDATED = /^hz is up to date: (.+), updated automatically\.$/;
 
 /** The server's reason while automatic updates are switched off, as opposed to impossible here. */
 const AUTO_OFF = /^Automatic updates are off\./;

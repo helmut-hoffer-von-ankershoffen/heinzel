@@ -57,12 +57,15 @@ LINES = "a journal of lines: a line that does not parse is skipped, a failed rea
 READ_PARSE = "content that was read completely and does not fit is not a record; a failed read refuses (`read_text`)"
 KEPT = "a copy of the file is kept first (`keep_damaged`), then the entries are judged one by one"
 
+NEWS = "only what windows should read anew; lost, the file says that it began afresh, and every window reads all of it"
 ONLY_READ = "reading only: nothing is written back, and what can't be read is not shown or not offered"
 TOLD_ANEW = "told anew from the journal each night, which keeps every record"
 IN_MEMORY = "kept in memory only and read again; what is missing is logged"
 
 ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_about_itself.py", "about_itself"): ONLY_READ,
+    ("modules/heinzel/_claude_tasks.py", "_json"): PARSE_ONLY,
+    ("modules/heinzel/_claude_tasks.py", "last_answer"): PARSE_ONLY,
     ("modules/heinzel/_command_beside.py", "noted"): "no list: unreadable means that hz looks once more",
     ("modules/heinzel/_command_kept.py", "old"): ONLY_READ,
     ("modules/heinzel/_crew_undo.py", "Lasts._read"): ONLY_READ,
@@ -73,13 +76,22 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_dream_life.py", "days_told"): TOLD_ANEW,
     ("modules/heinzel/_dream_life.py", "life_told"): ONLY_READ,
     ("modules/heinzel/_dream_life.py", "made_by"): ONLY_READ,
+    ("modules/heinzel/_hands_journal.py", "HandsJournal.of"): ONLY_READ,
     ("modules/heinzel/_made_files.py", "MadeThings.made"): "no list: the line says that no copy is kept",
+    ("modules/heinzel/_rules.py", "forget_gone"): "nothing is written back: the next look tries that Heinzel again",
+    ("modules/heinzel/_skill_states.py", "read_lines"): "a damaged list counts every skill as new: both texts stay",
+    ("modules/heinzel/_model_versions.py", "claude_watched.watched"): (
+        "what a program printed, not a file: a line that is no JSON says nothing about a model"
+    ),
     ("modules/heinzel/_model_names.py", "seen"): "the next answer of a family writes it again",
     ("modules/heinzel/_artifact_memory.py", "recall"): (
         "what a tool said, read again at the next look; lost with it: which numbers the person was told of already"
     ),
     ("modules/heinzel/_artifact_refresh.py", "Refresher._words_for"): (
         "no words of the person: the rule stays as it is, and nothing of the chat is written back"
+    ),
+    ("modules/heinzel/_artifact_refresh.py", "_had_a_sound"): (
+        "a right that can't be read says nothing of a sound: an alert set up again is never louder; nothing is written"
     ),
     ("modules/heinzel/_artifact_refresh.py", "_was_taken_back"): (
         "a page from before that can't be read counts as taken back, so no alert is set up again; nothing is written"
@@ -88,6 +100,7 @@ ALLOWED: dict[tuple[str, str], str] = {
         "whether something was so at the last look; the next one notes it anew, and as a first look it wakes nobody"
     ),
     ("modules/heinzel/_page_fetch.py", "_more_roots"): "macOS's own list, never written; empty: fewer are believed",
+    ("modules/heinzel/_runs_on.py", "last_answer"): ONLY_READ,
     ("modules/heinzel/_senses.py", "heard"): "reads lines it was handed, no file; one that does not parse is skipped",
     ("modules/heinzel/_senses.py", "look_around.read"): IN_MEMORY,
     ("modules/heinzel/_senses.py", "on_waking"): ONLY_READ,
@@ -95,13 +108,19 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_shared_list.py", "SharedList._read"): (
         "one file, no list: it is noted as unread, keeps what the list knew of it, and is read again at the next look"
     ),
+    ("modules/heinzel/_skill_learn.py", "switched_on"): (
+        "a setting, no list, and only read: unreadable counts as off, so nothing is written by itself"
+    ),
+    ("modules/heinzel/_skill_learn.py", "typed"): (
+        "a message that can't be read is no source for a skill; the talk itself is never written here"
+    ),
     ("modules/heinzel/_skill_shelf.py", "SkillShelf._look_again"): (
         "it stays as it was until it can be read again, and `problems` names it"
     ),
     ("modules/heinzel/_skill_shelf.py", "SkillShelf._version"): (
         "a version is written once and never over; None counts as unread, and as marked"
     ),
-    ("modules/heinzel/_skill_shelf.py", "SkillShelf.lay_out"): CACHE,
+    ("modules/heinzel/_skill_laid.py", "laid_out"): CACHE,
     ("modules/heinzel/_skill_text.py", "_fields"): (
         "no file: the text was read completely, and a head that makes no sense raises"
     ),
@@ -134,6 +153,13 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/org/_reminder_service.py", "_recorded_executable"): PARSE_ONLY,
     ("modules/system/_tagged_notes.py", "_kept"): CACHE,
     ("modules/system/bookmark/_service.py", "BookmarkService._favicon"): CACHE,
+    ("modules/system/place/_asked.py", "AskedFile._change"): "nothing is written; the next question finds its try",
+    ("modules/system/place/_asked.py", "AskedFile._read"): CACHE,
+    ("modules/system/place/_asked.py", "AskedFile.read"): "only read; what writes it back uses `_read`",
+    ("modules/system/place/_asked.py", "AskedFile.turn"): "None is no turn, so nothing is asked",
+    ("modules/system/place/_kept.py", "PlaceFiles.known"): CACHE,
+    ("modules/system/place/_kept.py", "PlaceFiles._read_switches"): "all off when damaged, after a copy is kept",
+    ("modules/system/claude/_account.py", "_told"): RUNTIME,
     ("modules/system/claude/_client.py", "message_of"): RUNTIME,
     ("modules/system/claude/_diary.py", "Diary._read"): CACHE,
     ("modules/system/claude/_known_lists.py", "KnownLists._stamp"): CACHE,
@@ -168,10 +194,16 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_cut_off.py", "_messages"): "what a program printed, no file: its last line may be half a line",
     ("modules/heinzel/_job_place_tools.py", "_checked"): "what a model wrote, told to it as wrong and never kept",
     ("modules/heinzel/_job_left.py", "left_runs"): "a note of a run that goes on; unreadable, it names nothing to end",
+    ("modules/heinzel/_job_left.py", "at_work"): "the same notes, only counted; each run writes and removes its own",
+    ("modules/heinzel/_job_left.py", "going"): "the same notes, only read; a run whose Heinzel is gone ends by itself",
+    ("modules/heinzel/_folder_space.py", "servers"): "git's settings, never written: unreadable, git signs in nowhere",
+    ("modules/heinzel/_note_book.py", "NoteBook._by_the_way"): "only the lock: whoever holds it does the same instead",
     ("modules/heinzel/_note_head.py", "_as_hz_writes_it"): "no head as hz writes it: it is then read as any YAML",
     ("modules/heinzel/_note_head.py", "_fields"): (
         "the file was read completely; a head that makes no sense is `broken`, and hz never writes over that file"
     ),
+    ("modules/heinzel/_thing_folder.py", "_content"): "a file of the person's folder that hz only reads: told as gone",
+    ("modules/heinzel/_thing_tools.py", "words_of_the_person"): "a message that is gone counts as no word of theirs",
     ("modules/heinzel/_turn_history.py", "kept_summary"): (
         "the summary before it is taken, the messages since then are read again; a new one is added, none is replaced"
     ),
@@ -255,6 +287,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/ai/_models.py", "_unanswered"): PURE_READ,
     ("services/core/_desktop_update_failure.py", "_write"): WHOLE,
     ("services/core/_done_notes.py", "DoneNotes.settle"): LINES,
+    ("services/core/_heinzel_news.py", "_read"): NEWS,
+    ("services/core/_heinzel_news.py", "tell"): NEWS,
     ("services/core/_desktop_update_failure.py", "desktop_update_failure"): WHOLE,
     ("services/core/_desktop_update_promise.py", "promise_update_on_quit"): WHOLE,
     ("services/core/_github_limit.py", "waits_until"): CACHE,

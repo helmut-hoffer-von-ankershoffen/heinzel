@@ -13,11 +13,19 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.heads.web import _share
 from heinzel.kernel import ChatToolError, untrusted
-from heinzel.modules.heinzel import _command_words, _job_place_tools, _job_uses, _message_told
+from heinzel.modules.heinzel import (
+    _command_words,
+    _job_place_tools,
+    _job_uses,
+    _message_told,
+    _outside_turn,
+    _rule_words,
+    _run_files,
+)
+from heinzel.modules.heinzel._draft_prompt import draft_prompt
 from heinzel.modules.heinzel._job_models import Access
 from heinzel.modules.heinzel._job_place_models import MayTools
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
-from heinzel.modules.heinzel._service import _prompt
 from heinzel.modules.heinzel._waiting_texts import WaitingTexts
 from heinzel.services.session._data_guard import read_data
 from heinzel.spec._chat_tool_contracts import RESULT_LIMIT
@@ -32,14 +40,18 @@ PLACES = {
     "modules/heinzel/_command_tools.py": 2,  # more lines of what a command printed, and what a helper says it is on
     "modules/heinzel/_command_words.py": 1,  # what a command printed, when it ended
     "modules/heinzel/_done_copies.py": 1,  # frames nothing: it knows hz's own line again in what a call brought
+    "modules/heinzel/_folder_tools.py": 1,  # what a command of a job in a folder printed
     "modules/heinzel/_message_told.py": 1,  # what Heinzels wrote to each other
+    "modules/heinzel/_own_pages.py": 1,  # the lines of a page hz watches for it that are new, or gone
     "modules/heinzel/_outside_turn.py": 1,  # the task of an outside agent, and what both said about it
     "heads/web/_share.py": 1,  # Send to Heinzel: a link or text a device shared
+    "modules/heinzel/_draft_prompt.py": 2,  # the inputs of a contract's run, and what of an input could not be read
     "modules/heinzel/_job_place_tools.py": 2,  # what a place answers a run, and how a tool there is called
     "modules/heinzel/_job_uses.py": 2,  # the tools of a place, for a card that names one it does not have
     "modules/heinzel/_lazy_mcp.py": 1,  # the schema of a found MCP server's tool
+    "modules/heinzel/_rule_words.py": 1,  # the values of a rule that somebody else may have written
+    "modules/heinzel/_run_files.py": 1,  # a text file that a task on a trigger keeps
     "modules/heinzel/_waiting_texts.py": 1,  # a text it wrote that waits, which may quote a stranger
-    "modules/heinzel/_service.py": 1,  # the inputs of a contract's run
     "services/session/_chat_policy.py": 1,  # what a found MCP server answers, in every chat and turn
     "services/session/_data_guard.py": 2,  # what a Heinzel reads of its owner's data, and what a failed read says
 }
@@ -59,11 +71,19 @@ def schema(text: str) -> str:
     return ExternalTools._schema_page(SimpleNamespace(schema=lambda: {"description": text}), 0)  # type: ignore[arg-type]
 
 
-def fetched(text: str) -> str:
+def drafted(data: str, missing: list[str]) -> str:
     contract = SimpleNamespace(qualified="me/weekly")
     frontmatter = SimpleNamespace(hz=SimpleNamespace(title="Weekly"))
-    inputs = {"mail": SimpleNamespace(data={"body": text}, read="mail.latest")}
-    return _prompt(contract, frontmatter, inputs, "note", "markdown", datetime(2026, 12, 22, tzinfo=UTC))  # type: ignore[arg-type]
+    inputs = {"mail": SimpleNamespace(data={"body": data}, read="mail.latest", missing=missing)}
+    return draft_prompt(contract, frontmatter, inputs, "note", "markdown", datetime(2026, 12, 22, tzinfo=UTC))  # type: ignore[arg-type]
+
+
+def fetched(text: str) -> str:
+    return drafted(text, [])
+
+
+def missing(text: str) -> str:
+    return drafted("hello", [text])
 
 
 def private(text: str) -> str:
@@ -119,6 +139,21 @@ def of_another_heinzel(text: str) -> str:
     return _message_told.told([{"from": "Nele", "text": text}])
 
 
+def of_an_outside_agent(text: str) -> str:
+    talk = [{"the_agent_said": text}, {"you_answered": text}]
+    at = datetime(2026, 12, 22, tzinfo=UTC)
+    said = _outside_turn.said_to(("Pip", ""), "Larch agent", {"task": text}, talk, at)
+    return said.rpartition("\nWrite your report in ")[0]  # hz's own last line
+
+
+def values(text: str) -> str:
+    return _rule_words.of_others([text])
+
+
+def file_of_a_run(text: str) -> str:
+    return _run_files.RunFiles._shown((text, "commute.md"), "commute.md")
+
+
 def printed(text: str) -> str:
     about, end = SimpleNamespace(name="count", id="c-1"), SimpleNamespace(words=lambda: "it ended well")
     with TemporaryDirectory() as folder:
@@ -129,10 +164,13 @@ def printed(text: str) -> str:
 
 FRAMES = {"shared": (shared, "untrusted-data"), "answered": (answered, "untrusted-data")}
 FRAMES |= {"schema": (schema, "untrusted-data"), "fetched": (fetched, "input")}
+FRAMES |= {"missing": (missing, "missing")}
 FRAMES |= {place: (frame, "untrusted-data") for place, frame in [("told", told), ("not that way", not_that_way)]}
 FRAMES |= {place: (frame, "untrusted-data") for place, frame in [("on the card", on_the_card), ("no card", no_card)]}
 FRAMES |= {"waits": (waits, "untrusted-data")}
 FRAMES |= {"printed": (printed, "command-output"), "of another": (of_another_heinzel, "messages-of-heinzels")}
+FRAMES |= {"of an agent": (of_an_outside_agent, "task-of-an-outside-agent")}
+FRAMES |= {"values": (values, "values"), "file": (file_of_a_run, "a-file")}
 FRAMES |= {"private": (private, "untrusted-data"), "failed": (failed, "untrusted-data")}
 
 

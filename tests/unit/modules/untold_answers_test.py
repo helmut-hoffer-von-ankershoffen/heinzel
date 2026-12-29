@@ -6,6 +6,7 @@ It has no Always here, so it can't read; the turns are paced like a person's own
 import pytest
 
 from heinzel.modules.heinzel._data_journal import ANSWERED, note_read, turns_that_read
+from heinzel.modules.heinzel._runs_on import BEGINS
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._turn_history import SUMMARY, newest_that_fit
 from tests.unit.modules.long_turn_test import desk, size  # noqa: F401 - fixtures
@@ -37,8 +38,11 @@ def test_no_summary_is_told_or_made_that_may_repeat_what_was_read(talk):  # noqa
         left_out = [at for at, entry in enumerate(told) if "Your answer here is left out" in entry["text"]]
         assert left_out or number > 6
         for at in left_out:  # the person's words stay where they stood
-            words, language = told[at - 2 : at]  # and behind them hz's own line about the answer's language
-            assert (words["role"], language["role"]) == ("user", "system")
+            words, _look, itself, language = told[
+                at - 4 : at
+            ]  # and behind them hz's own lines: its look, its AI, the language
+            assert (words["role"], itself["role"], language["role"]) == ("user", "system", "system")
+            assert BEGINS in itself["text"]
             assert words["text"].startswith("message 5 ")
             assert language["text"].startswith("Write your answer in the language of this message")
     assert summaries(talk) == made

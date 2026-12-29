@@ -14,17 +14,18 @@ import json
 import logging
 import os
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import ClassVar, Literal
+from typing import ClassVar, Final, Literal
 
 from pydantic import Field, ValidationError
 
 from heinzel import Config, ModuleSettings, Settings, UsageEntry, UsageLog
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import Bindings
-from heinzel.services.ai._usage_gone import FILE, ends_in_half_a_line, put_whole, usage_lock, without_the_gone
+from heinzel.services.ai._usage_gone import FILE, ITS_JOBS, ends_in_half_a_line, put_whole, usage_lock, without_the_gone
 from heinzel.services.core._durable_state import StateUnreadableError, read_text, refused_once
+from heinzel.services.core._heinzel_news import tell
 from heinzel.spec._model import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ KEEP = timedelta(days=60)
 LIMIT = 4 * 1024 * 1024
 Period = Literal["today", "week", "month"]
 Dimension = Literal["access", "model", "heinzel", "cause", "job"]
+_ON_A_TRIGGER: Final = "A task on a trigger"
 DIMENSIONS: tuple[Dimension, ...] = ("access", "model", "heinzel", "cause", "job")
 
 
@@ -165,6 +167,10 @@ class UsageLedger(UsageLog):
                     file.write(line)
                 if self.path.stat().st_size > LIMIT:
                     self._prune()
+            if (
+                entry.session
+            ):  # told when it can be read: the end of the answer or run is told on its own, before or after
+                tell(self.path.parent.parent, entry.session, "cost")
         except StateUnreadableError as refused:  # the cut waits for the next record; said once
             refused_once(refused, self.path)
         except Exception as exc:  # noqa: BLE001 - recording never fails the run it records
@@ -183,7 +189,7 @@ class UsageLedger(UsageLog):
     def entries(self, since: datetime | None = None) -> list[UsageEntry]:
         """The entries since `since` (all when none); unreadable lines are skipped."""
         try:
-            text = self.path.read_text(encoding="utf-8")
+            text = self.path.read_text(encoding="utf-8", errors="replace")  # a line may end inside a letter
         except OSError:
             return []
         return self._parsed(text, since)
@@ -192,7 +198,7 @@ class UsageLedger(UsageLog):
     def _foreign(text: str) -> list[str]:
         """The lines that are JSON but don't fit this version (a cost line of a newer hz): they stay, as they are."""
         found: list[str] = []
-        for line in text.splitlines():
+        for line in text.split("\n"):  # a text in it may hold other line breaks as they are
             try:
                 row = json.loads(line)
             except ValueError:
@@ -206,7 +212,7 @@ class UsageLedger(UsageLog):
     @staticmethod
     def _parsed(text: str, since: datetime | None = None) -> list[UsageEntry]:
         found: list[UsageEntry] = []
-        for line in text.splitlines():
+        for line in text.split("\n"):
             with contextlib.suppress(ValidationError, ValueError):
                 entry = UsageEntry.model_validate_json(line)
                 if since is None or entry.at >= since:
@@ -227,8 +233,27 @@ def _key(entry: UsageEntry, dimension: Dimension) -> str:
     return entry.session if dimension == "heinzel" else f"{entry.session}/{key}"
 
 
+def for_an_agent(entries: Iterable[UsageEntry]) -> list[UsageEntry]:
+    """The entries without those of tasks on a trigger, which have a job and no title (ADR 0264).
+
+    When and how often such a one ran says when something turned, such as that somebody came home.
+    """
+    return [entry for entry in entries if not entry.job or entry.job_title]
+
+
 def _name(entry: UsageEntry, dimension: Dimension) -> str:
+    if dimension == "job" and entry.job not in {"", ITS_JOBS} and not entry.job_title:
+        return _ON_A_TRIGGER
     return (entry.job_title if dimension == "job" else getattr(entry, dimension)) or _key(entry, dimension)
+
+
+def with_titles(said: UsageReport, titles: Mapping[str, str]) -> UsageReport:
+    """The report for the person, with what their tasks on a trigger are called now; the file doesn't hold that."""
+    jobs = [
+        row.model_copy(update={"name": titles[row.key]}) if row.name == _ON_A_TRIGGER and row.key in titles else row
+        for row in said.breakdowns["job"]
+    ]
+    return said.model_copy(update={"breakdowns": {**said.breakdowns, "job": jobs}})
 
 
 def _runs(entries: Iterable[UsageEntry]) -> int:
@@ -291,13 +316,23 @@ def first_of_month(now: datetime) -> datetime:
     return midnight(now.astimezone().replace(day=1))
 
 
-def report(
-    ledger: UsageLedger, settings: AiSettings, period: Period, by: Dimension, now: datetime | None = None
+def report(  # noqa: PLR0913 - what is asked, and who asks when
+    ledger: UsageLedger,
+    settings: AiSettings,
+    period: Period,
+    by: Dimension,
+    now: datetime | None = None,
+    *,
+    whole: bool = True,
 ) -> UsageReport:
-    """The totals of each period, the chosen one's breakdowns, and today's level against the daily budget."""
+    """The totals of each period, the chosen one's breakdowns, and today's level against the daily budget.
+
+    `whole`: with the tasks on a trigger, for the person.
+    """
     now = now or datetime.now(UTC)
     starts = {"today": midnight(now), "week": now - timedelta(days=7), "month": first_of_month(now)}
     entries = ledger.entries(since=min(starts.values()))
+    entries = entries if whole else for_an_agent(entries)
     today, week, month = (total(entries, start) for start in starts.values())
     chosen = [e for e in entries if e.at >= starts[period]]
     ratio = (today.cost_usd - today.covered_usd) / settings.daily_budget_usd
@@ -316,4 +351,4 @@ def report(
     )
 
 
-__all__ = ["AiSettings", "UsageLedger", "UsageReport", "UsageRow", "UsageTotal", "compact", "report"]
+__all__ = ["AiSettings", "UsageLedger", "UsageReport", "UsageRow", "UsageTotal", "compact", "report", "with_titles"]

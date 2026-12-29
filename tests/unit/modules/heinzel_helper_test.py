@@ -51,11 +51,15 @@ def desk(make_kernel):
 
 
 def helps(info: AgentInfo) -> bool:
-    return (info.instructions or "").startswith("You are a helper of a Heinzel")
+    return (info.instructions or "").startswith("You are a sub-Heinzel")
 
 
 def task_of(messages: list[ModelMessage]) -> str:
-    return str(messages[0].parts[-1].content).split("\n")[1]
+    said = str(messages[0].parts[-1].content)
+    first = said.split("\n", maxsplit=1)[0]
+    assert first.startswith("Right now. ")  # both clocks, and no town (ADR 0251)
+    assert "place" not in first
+    return said.partition("Your task:\n")[2].split("\n")[0]
 
 
 def ask_helpers(*tasks: str, **more) -> ModelResponse:
@@ -193,6 +197,33 @@ def test_stop_on_one_helper_leaves_the_others(desk: Desk):
     ]
 
 
+def test_the_list_tells_the_helper_an_answer_waits_for_from_one_beside_it(desk: Desk):
+    hold, listed = threading.Event(), []
+
+    def respond(messages, info):
+        if helps(info):
+            hold.wait(scaled(8))
+            return say(info, "found")
+        if answered(messages):
+            return say(info, "all found")
+        return ModelResponse([*ask_helpers("waited for").parts, *ask_helpers("beside", wait=False).parts])
+
+    def look() -> None:
+        with desk.current.local("web-session"):
+            until = time.monotonic() + scaled(8)
+            while time.monotonic() < until and len(listed) < 2:
+                listed[:] = _listed(desk.chat._tools_kernel, desk.crud, desk.session).running
+                time.sleep(scaled(0.05))
+        hold.set()
+
+    desk.respond = respond
+    other = threading.Thread(target=look)
+    other.start()
+    desk.ask("one")
+    other.join()
+    assert {each.name: each.background for each in listed} == {"waited for": False, "beside": True}
+
+
 def test_a_helper_lost_with_its_process_is_said_to_be_and_is_not_begun_again(desk: Desk):
     with desk.crud.repository.control_writer(desk.session) as writer:
         writer.append(record.STARTED, key="h-gone", data={"id": "h-gone", "name": "sweep", "task": "sweep"})
@@ -260,14 +291,14 @@ def test_one_that_goes_on_is_heard_of_with_the_next_turn(desk: Desk, monkeypatch
 
 
 def test_stopping_an_unknown_helper_says_so(desk: Desk):
-    with pytest.raises(HeinzelError, match="no such helper"):
+    with pytest.raises(HeinzelError, match="no such sub-Heinzel"):
         stop(desk.chat._tools_kernel, desk.session, "h-nothing")
 
 
 def test_a_helper_works_on_claude_code_too(desk: Desk, tmp_path):
     def answer(payload):
         said = str(payload["system"])
-        if said.startswith("You are a helper"):
+        if said.startswith("You are a sub-Heinzel"):
             return finish("the birch is tall")
         if "the birch is tall" in str(payload["messages"]):
             return finish("Heard: the birch is tall")

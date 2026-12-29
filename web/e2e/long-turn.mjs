@@ -7,8 +7,9 @@ import { createRequire } from "node:module";
 import { chromium, webkit } from "playwright-core";
 import {
   heinzelComposer,
+  lookInside,
   openAppWithSetupClosed,
-  openInside,
+  openCheckIn,
   openOrCreateHeinzel,
   reportJourneyFailure,
 } from "./chat-ready.mjs";
@@ -55,10 +56,10 @@ const watch = (page) =>
       const line = document.querySelector("[data-working-line]");
       if (line) {
         const [doing, elapsed] = [line.querySelector("[data-doing]"), line.querySelector("[data-elapsed]")];
-        const row = (line.querySelector("summary") ?? doing.parentElement.parentElement).getBoundingClientRect();
+        const row = doing.parentElement.parentElement.getBoundingClientRect();
         if (!seen.heights.includes(Math.round(row.height))) seen.heights.push(Math.round(row.height));
         const time = elapsed.getBoundingClientRect();
-        const text = `${doing.textContent}${elapsed.textContent}`;
+        const text = `${elapsed.textContent}${doing.textContent}`;
         if (time.width === 0 || time.right > row.right + 0.5 || time.right > innerWidth) seen.hidden.push(text);
         if (doing.scrollWidth > doing.clientWidth) seen.cut = true;
         if (document.querySelector('[data-message-state="sending"], [data-message-state="answering"]'))
@@ -128,6 +129,19 @@ async function journey(page, width) {
   assert.ok(Math.abs(y - place.y) < 1, `nothing jumps when Send becomes Stop: ${place.y} became ${y}`);
   await page.waitForTimeout(step * 8);
   await picture("running");
+  // The Heinzelmännchen at its work moves, and stands still for whoever wants no motion.
+  const moving = () =>
+    page.evaluate(() => document.querySelector("[data-picture]")?.getAnimations({ subtree: true }).length ?? -1);
+  assert.ok((await moving()) > 0, "the picture beside the words moves");
+  const beside = await page.evaluate(() => {
+    const figure = document.querySelector("[data-picture]").getBoundingClientRect();
+    const words = document.querySelector("[data-working-line] [data-doing]").getBoundingClientRect();
+    return words.top < figure.bottom && words.bottom > figure.top && words.left >= figure.right - 1;
+  });
+  assert.ok(beside, "the figure stands beside its words, not above them");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await moving(), 0, "without motion the picture is still, and there");
+  await page.emulateMedia({ reducedMotion: null });
   for (const colorScheme of ["dark", "light"]) {
     await page.emulateMedia({ colorScheme });
     await page.waitForFunction(
@@ -156,10 +170,10 @@ async function journey(page, width) {
   assert.equal(seen.offered, false, "no check-in is offered while it works");
   assert.equal(seen.cut, true, "a long title gives way, not the time");
   assert.ok(
-    seen.texts.some((text) => /^Read a letter · step \d+ · \d+:\d\d$/.test(text)),
+    seen.texts.some((text) => /^\d+:\d\d · thinks …$/.test(text)),
     seen.texts.join("\n"),
   );
-  // One quiet line stands below the answer: its steps are behind it. The rest is in the chat's side panel.
+  // One quiet line stands below the answer. The rest is in the chat's side panel.
   const last = chat.getByText("About this answer", { exact: true }).last();
   await last.waitFor();
   const end = chat.locator("[data-newest]");
@@ -170,36 +184,30 @@ async function journey(page, width) {
   await chat.getByRole("complementary", { name: /^Inside / }).waitFor();
   await picture("menu");
   await chat.getByRole("button", { name: "Look inside", exact: true }).click();
-  await openInside(page, "Everything it did here");
-  const log = chat.getByRole("region", { name: "What the tools did" });
-  await log.getByText(/^For “All thirty letters are read\. Two of them wait…” · 20 events$/).waitFor();
+  // Every call it ever made stands under "Done", with the search that finds it.
+  const inside = await lookInside(page, "Done");
+  await inside.getByRole("region", { name: "Tool calls", exact: true }).getByRole("listitem").first().waitFor();
   await picture("log");
   await page.keyboard.press("Escape");
-  await openInside(page, "Check in every five minutes");
+  await openCheckIn(page);
   const checkIn = chat.getByRole("region", { name: "Five-minute check-in" });
   assert.ok(await checkIn.getByRole("button", { name: "Propose check-in schedule" }).isVisible());
   await picture("check-in");
   await checkIn.getByRole("button", { name: "Close the check-in" }).click();
   await checkIn.waitFor({ state: "detached" });
-  // The steps stay with the answer, in plain words.
+  // The steps stay in the answer as one line, which opens where it stands.
   const taken = chat.getByText("About this answer", { exact: true }).last();
   await taken.click();
-  await chat
-    .getByText(/^30 steps · \d+:\d\d$/)
-    .last()
-    .waitFor();
-  const steps = chat.getByRole("region", { name: "Steps of this answer" }).getByRole("listitem");
+  await chat.getByText("30 steps", { exact: true }).last().waitFor();
+  await taken.click();
+  const group = chat.getByRole("button", { name: "30 tools used", exact: true }).last();
+  await group.click();
+  const steps = chat.locator('[data-steps="open"]').getByRole("listitem");
   await steps.nth(29).waitFor();
   assert.equal(await steps.count(), 30);
-  await page.waitForFunction(() => {
-    const [list, box] = [
-      document.querySelector('[aria-label="Steps of this answer"]'),
-      document.querySelector('[aria-label="Chat"] form'),
-    ];
-    return list.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 1;
-  });
+  assert.match(await steps.first().textContent(), /^Read a letter.*Worked · \d\d:\d\d/);
   await picture("steps");
-  await taken.click();
+  await group.click();
 
   // A Stop keeps the words that were written, and the next message is answered at once.
   const stops = chat.locator('[data-turn-ending="stopped"]');
@@ -232,8 +240,7 @@ async function closedPage(page) {
   await heinzelComposer(page).fill("Read my letters again while I am away.");
   await chat(page).getByRole("button", { name: "Send", exact: true }).click();
   await chat(page)
-    .locator("[data-elapsed]")
-    .getByText("step 5") // where the scripted turn waits
+    .getByRole("button", { name: /^5 tools used, 1 step still running$|^5 tools used$/ }) // where the scripted turn waits
     .waitFor({ timeout: scaled(20_000) + step * 10 });
   const context = page.context();
   const session = new URL(page.url());
@@ -241,8 +248,10 @@ async function closedPage(page) {
   const second = await context.newPage();
   await second.goto(session.href);
   const elapsed = chat(second).locator("[data-elapsed]");
-  await elapsed.getByText("step 5").waitFor({ timeout: scaled(20_000) });
-  assert.match(await elapsed.textContent(), /^ · step \d+ · \d+:\d\d$/);
+  await chat(second)
+    .getByRole("button", { name: /^5 tools used/ })
+    .waitFor({ timeout: scaled(20_000) });
+  assert.match(await elapsed.textContent(), /^\d+:\d\d · $/);
   assert.equal(await chat(second).getByRole("button", { name: "Stop", exact: true }).count(), 1);
   if (pictures) await second.screenshot({ path: `${pictures}/reopened-${engine}-1440.png` });
   await second.close();

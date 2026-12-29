@@ -1,29 +1,38 @@
 // What a Heinzel does by itself: a row for each thing, with its time large at the left. The time is pressed to pick
 // another one, the switch turns the row off until it is switched on again, and the row opens for everything else.
-import { Check, ChevronDown, Clock, Play, Plus, Trash2, X } from "lucide-react";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Check, ChevronDown, Clock, Play, Plus, Trash2, X, Zap } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { useSearchParams } from "react-router";
+import { toTop } from "@/chat/inside/holdPlace";
+import { useUnsaved } from "@/chat/inside/unsaved";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { StableInput } from "@/components/StableInput";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { EMPTY_JOB } from "@/heinzel/examples";
+import { ExampleList } from "@/heinzel/ExampleList";
+import { EMPTY_JOB, type Example, examplesFor } from "@/heinzel/examples";
 import { useHeinzelChanges } from "@/heinzel/jobs/changes";
-import { reasonOf } from "@/heinzel/jobs/JobAsks";
 import { JobRuns, runLine, runMoment } from "@/heinzel/jobs/JobRuns";
-import { useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
+import { beginWith, useChangeJob, useSaveJob, useTryJob } from "@/heinzel/jobs/queries";
+import { RunsOnLine } from "@/heinzel/jobs/RunsOnLine";
 import { Saved } from "@/heinzel/jobs/Saved";
+import { StopRun } from "@/heinzel/jobs/StopRun";
 import type { HeinzelJobs, JobView, JobWhen } from "@/heinzel/jobs/types";
 import { UndoChange } from "@/heinzel/jobs/UndoChange";
 import { useDraft } from "@/heinzel/jobs/useDraft";
-import { butWords, dayWords, momentWords, whenWords } from "@/heinzel/jobs/when";
+import { butWords, daysOf, jobWhen, latestWords, momentWords } from "@/heinzel/jobs/when";
 import { OwnRow } from "@/heinzel/own/OwnSchedule";
 import { useOwnSchedule } from "@/heinzel/own/queries";
 import { comings } from "@/heinzel/own/WhenItComes";
+import { reasonOf } from "@/heinzel/press";
+import { RunsOn } from "@/heinzel/rule/RunsOn";
+import { ShowRule } from "@/heinzel/rule/ShowRule";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
+import { WhoseClock } from "@/place/WhoseClock";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { JobWords } from "./JobWords";
 
@@ -41,7 +50,10 @@ function glance(
   const said = last && last.outcome !== "running" ? last : null;
   const wrong = said?.outcome === "failed" || said?.outcome === "skipped";
   return {
-    days: oneTime(job.when) ? `${dayWords(job.when.days)}${butWords(job.when.but)}` : whenWords(job.when),
+    sound: job.with_sound && job.tell !== "never" ? t("page.self.withSound") : null,
+    days: oneTime(job.when)
+      ? `${daysOf(job.when)}${butWords(job.when.but)}${latestWords(job.when.not_after)}`
+      : jobWhen(job),
     next:
       state === "paused"
         ? again
@@ -63,23 +75,28 @@ function TimePick({
 }: {
   sessionId: string;
   view: JobView;
-  onClose: (saved: boolean) => void;
+  /** With the time that was saved, or null when nothing was. */
+  onClose: (saved: string | null) => void;
 }) {
   const { job } = view;
   const id = useId();
-  const before = job.when.times[0] ?? "";
-  const [time, setTime] = useState(before);
+  const stands = job.when.times[0] ?? "";
+  /** Until somebody picks one it is the time that stands, which the chat may change while this is open. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const time = picked ?? stands;
+  useUnsaved(time !== stands);
   const seen = useRef<Pick<JobView, "job" | "saved">>(view);
   const input = useRef<HTMLInputElement>(null);
   const save = useSaveJob(sessionId);
   const pane = useRef<HTMLFormElement>(null);
   useEffect(() => input.current?.focus(), []);
-  usePaneFocus({ open: true, pane, onClose: () => onClose(false), into: "none" });
+  usePaneFocus({ open: true, pane, onClose: () => onClose(null), into: "none" });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending || !time) return;
-    if (time === before) return onClose(false);
-    save.mutate({ words: { when: { ...job.when, times: [time] } }, seen }, { onSuccess: () => onClose(true) });
+    if (time === stands) return onClose(null);
+    seen.current = view; // the time of now, and all else about it, stood here when Done was pressed
+    save.mutate({ words: { when: { ...job.when, times: [time] } }, seen }, { onSuccess: () => onClose(time) });
   };
   return (
     <form ref={pane} onSubmit={submit} className="flex flex-wrap items-center gap-2 px-3 pb-3">
@@ -90,7 +107,7 @@ function TimePick({
         type="time"
         value={time}
         required
-        onValue={setTime}
+        onValue={setPicked}
         className="min-h-11 w-32 rounded-lg border border-border bg-input px-3 text-base"
       />
       <Button type="submit" variant="solid" className="h-11" disabled={save.isPending}>
@@ -143,14 +160,18 @@ function Row({
   const id = useId();
   const { job } = view;
   const [open, setOpen] = useState(opened);
+  useEffect(() => {
+    if (opened) setOpen(true);
+  }, [opened]);
   const [removing, setRemoving] = useState(false);
   const back = useRef<HTMLElement>(null);
   const change = useChangeJob(sessionId);
   const attempt = useTryJob(sessionId);
   const [picking, setPicking] = useState(false);
-  const [picked, setPicked] = useState(false);
+  /** The time that was saved here: once it is another one, it is nothing to call saved. */
+  const [picked, setPicked] = useState<string | null>(null);
   const clock = useRef<HTMLButtonElement>(null);
-  const { days, next, last, wrong } = glance(view, jobs, name, waits);
+  const { days, next, sound, last, wrong } = glance(view, jobs, name, waits);
   const working = view.last_run?.outcome === "running" || attempt.isPending;
   const failure = attempt.error ?? change.error;
   const time = oneTime(job.when);
@@ -158,7 +179,7 @@ function Row({
   /** It is switched on, and something else keeps it from working: nowhere does it say "On" then. */
   const held = waits !== null && !off;
   return (
-    <li data-comes={job.job_id} className="text-sm sm:text-base">
+    <li data-comes={job.job_id} className="text-sm @lg:text-base">
       <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3 p-3">
         {retired ? (
           <span className="text-base font-semibold tabular-nums">{time}</span>
@@ -166,17 +187,20 @@ function Row({
           <Button
             ref={clock}
             type="button"
-            aria-label={t(time ? "page.self.time" : "page.self.times", { time: time ?? "", title: job.title })}
-            title={t("page.self.time.title")}
+            aria-label={t(job.when.rule ? "rule.open" : time ? "page.self.time" : "page.self.times", {
+              time: time ?? "",
+              title: job.title,
+            })}
+            title={t(job.when.rule ? "rule.trigger" : "page.self.time.title")}
             aria-expanded={time ? picking : undefined}
             className="h-11 px-0 text-base font-semibold tabular-nums"
             onClick={() => {
-              setPicked(false);
+              setPicked(null);
               if (time) setPicking(!picking);
               else setOpen(true);
             }}
           >
-            {time ?? <Clock aria-hidden />}
+            {time ?? (job.when.rule ? <Zap aria-hidden /> : <Clock aria-hidden />)}
           </Button>
         )}
         <Button
@@ -209,13 +233,14 @@ function Row({
           </span>
         )}
         <div className="col-start-2 col-end-4 flex flex-col gap-0.5 px-1">
-          <p className="text-foreground/80">
+          <p className={cn("text-foreground/80 [overflow-wrap:anywhere]", job.when.rule && !open && "line-clamp-4")}>
             {working
               ? t("page.self.working")
               : retired
                 ? days
-                : (off || held ? [next, days] : [days, next]).filter(Boolean).join(" · ")}
+                : [...(off || held ? [next, days] : [days, next]), sound].filter(Boolean).join(" · ")}
           </p>
+          {view.runs_on && <RunsOnLine on={view.runs_on} whole={open} />}
           {last && !open && <p className={cn("line-clamp-3 [overflow-wrap:anywhere]", wrong && "text-warn")}>{last}</p>}
         </div>
       </div>
@@ -239,7 +264,7 @@ function Row({
           }}
         />
       )}
-      {picked && (
+      {picked !== null && picked === time && (
         <p role="status" className="px-3 pb-3">
           <Saved />
         </p>
@@ -256,7 +281,7 @@ function Row({
             {retired ? (
               <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{job.task}</p>
             ) : (
-              <Editor sessionId={sessionId} name={name} view={view} />
+              <Editor sessionId={sessionId} name={name} view={view} zone={jobs.zone} />
             )}
             <section aria-label={t("page.self.said", { name })} className="flex flex-col gap-2">
               <h4 className="text-xs font-medium text-muted-foreground">{t("page.self.said", { name })}</h4>
@@ -264,6 +289,7 @@ function Row({
             </section>
             {!retired && (
               <div data-row-actions="" className="flex flex-wrap gap-2">
+                <StopRun sessionId={sessionId} jobs={jobs} view={view} />
                 {view.state === "on" && (
                   <Button
                     type="button"
@@ -325,11 +351,31 @@ function Row({
 }
 
 /** It saves itself, and says so in one quiet word. */
-function Editor({ sessionId, name, view }: { sessionId: string; name: string; view: JobView }) {
+function Editor({ sessionId, name, view, zone }: { sessionId: string; name: string; view: JobView; zone: string }) {
   const { job, change, leave, again, missing, state, error } = useDraft(sessionId, view);
+  const { rule, aside } = job.when;
   return (
     <div className="flex flex-col gap-1">
-      <JobWords job={job} name={name} missing={missing} onChange={change} onLeave={leave} />
+      <JobWords
+        sessionId={sessionId}
+        job={job}
+        name={name}
+        missing={missing}
+        runs={
+          <>
+            <RunsOn
+              sessionId={sessionId}
+              taskId={job.job_id}
+              title={job.title}
+              now={rule ? "trigger" : "schedule"}
+              other={!!(rule ? aside?.schedule : aside?.rule)}
+            />
+            {rule && <ShowRule sessionId={sessionId} taskId={job.job_id} title={job.title} zone={zone} />}
+          </>
+        }
+        onChange={change}
+        onLeave={leave}
+      />
       <p role="status" className="min-h-5">
         {!missing && state === "saving" && t("jobs.save.saving")}
         {!missing && state === "saved" && <Saved />}
@@ -359,6 +405,7 @@ function NewRow({
   onClose: (made: string | null) => void;
 }) {
   const [job, setJob] = useState(EMPTY_JOB);
+  useUnsaved(job !== EMPTY_JOB);
   const [missing, setMissing] = useState(false);
   const save = useSaveJob(sessionId);
   const form = useRef<HTMLFormElement>(null);
@@ -387,9 +434,11 @@ function NewRow({
       className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 text-sm"
     >
       <JobWords
+        sessionId={sessionId}
         job={job}
         name={name}
         missing={missing}
+        runs={<RunsOn sessionId={sessionId} taskId={null} title="" now="schedule" other={false} />}
         onChange={(change) => {
           setMissing(false);
           setJob({ ...job, ...change });
@@ -408,10 +457,44 @@ function NewRow({
   );
 }
 
-/** The name in the address of the job, or the entry of its own schedule, that a link leads to. */
-export const OPEN = "open";
+/** Three things to press while it does nothing by itself. */
+function ToBegin({
+  sessionId,
+  jobs,
+  labelledBy,
+  onBegun,
+}: {
+  sessionId: string;
+  jobs: HeinzelJobs;
+  labelledBy: string;
+  onBegun: (id: string) => void;
+}) {
+  const client = useQueryClient();
+  const begin = useMutation({
+    mutationFn: (example: Example) => beginWith(client, sessionId, example),
+    onSuccess: onBegun,
+  });
+  return (
+    <>
+      <ExampleList
+        examples={examplesFor(jobs)}
+        labelledBy={labelledBy}
+        busy={begin.isPending}
+        onPick={(one) => begin.mutate(one)}
+      />
+      {begin.isError && (
+        <p role="alert" className="text-sm">
+          {t("messageBox.notBegun")}
+        </p>
+      )}
+    </>
+  );
+}
 
-/** Without any of it yet the box above it is the way to begin, and here one can still fill it in. */
+/**
+ * With nothing yet but what every Heinzel does (ADR 0223), three examples are the way to begin; one can also say it in
+ * the chat, or fill it in here.
+ */
 export function Timetable({
   sessionId,
   name,
@@ -419,11 +502,17 @@ export function Timetable({
   retired = false,
   waits = null,
   begun,
+  wanted = null,
+  onExample,
 }: {
   sessionId: string;
   name: string;
   jobs: HeinzelJobs;
   retired?: boolean;
+  /** The job, or the entry of its own schedule, that a link leads to. */
+  wanted?: string | null;
+  /** An example was pressed and set up: the id of its job. */
+  onExample?: (id: string) => void;
   /** Why nothing here is done at its time now, in words: nobody is signed in, or the day's limit is reached. */
   waits?: string | null;
   /** The id of what a press on an example has just set up. */
@@ -433,13 +522,13 @@ export function Timetable({
   const heading = useRef<HTMLHeadingElement>(null);
   const [writing, setWriting] = useState(false);
   const [made, setMade] = useState<string | null>(null);
-  const wanted = useSearchParams()[0].get(OPEN);
   const list = useRef<HTMLUListElement>(null);
   const own = useOwnSchedule(sessionId);
   // A retired one wakes no more. Who asked for a reminder can't know which of the two it became: it is one list.
   const entries = retired ? [] : (own.data?.entries ?? []);
   const rows = comings(jobs.jobs, entries, jobs.zone);
   const none = rows.length === 0;
+  const unasked = jobs.jobs.length === 0 && entries.every(({ standing }) => standing);
   const missing = !retired && own.isError && !own.data;
   const fresh = jobs.jobs.some(({ job }) => job.job_id === begun);
   // The example that was pressed is gone, and after Undo so is its row: the keyboard goes on here.
@@ -452,7 +541,7 @@ export function Timetable({
   useEffect(() => {
     if (!there) return;
     const row = [...(list.current?.children ?? [])].find((one) => one.getAttribute("data-comes") === wanted);
-    row?.scrollIntoView?.({ block: "center" });
+    if (row instanceof HTMLElement) toTop(row);
   }, [there, wanted]);
   if (none && retired) return null;
   return (
@@ -460,9 +549,17 @@ export function Timetable({
       <h2 id={title} ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
         {t(retired ? "page.self.did" : "page.self", { name })}
       </h2>
-      {none && !writing && !missing && !own.isPending && (
-        <p className="text-sm text-foreground/80 sm:text-base">{t("page.self.nothing", { name })}</p>
+      {unasked && !writing && !missing && !own.isPending && (
+        <div className="flex flex-col items-start gap-2">
+          <p id={`${title}-nothing`} className="text-sm text-foreground/80 @lg:text-base">
+            {t(none ? "page.self.nothing" : "page.self.nothingAsked", { name })}
+          </p>
+          {onExample && (
+            <ToBegin sessionId={sessionId} jobs={jobs} labelledBy={`${title}-nothing`} onBegun={onExample} />
+          )}
+        </div>
       )}
+      {!none && <WhoseClock />}
       {!none && (
         <ul ref={list} className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
           {rows.map(({ kind, id }) => {
