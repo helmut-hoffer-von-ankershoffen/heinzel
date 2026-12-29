@@ -22,7 +22,7 @@ __lazy_modules__ = [
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast, override
 
 from heinzel import Kernel
 from heinzel.modules.heinzel._answer_words import DU, PLAIN
@@ -256,11 +256,18 @@ class JobRights(TurnDataRights):
         self._kinds = kinds
         self._unread = unread
 
-    def note_read(self, what: DataRead) -> None:
+    @override
+    def _keeps(self, what: DataRead) -> None:
         """Remember what the run read, also for the cards it writes afterwards."""
-        super().note_read(what)
+        super()._keeps(what)
         if self._unread is not None:
             self._unread.knows.add(WORDS.get(cast("DataKind", what), "data"))
+
+    def note_place(self, place: str, *, now: bool = True) -> None:
+        """Remember that a connector answered, also for the cards the run writes afterwards."""
+        super().note_place(place, now=now)
+        if self._unread is not None:
+            self._unread.knows.add("data")
 
     def note_answer(
         self,

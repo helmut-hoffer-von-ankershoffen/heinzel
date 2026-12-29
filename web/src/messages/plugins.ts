@@ -257,6 +257,7 @@ export const plugins = {
   "connectors.from.known": "It is on hz’s own list, with its address.",
   "connectors.from.claude": "It comes from your Claude settings on this Mac. hz only reads them.",
   "connectors.from.codex": "It comes from your Codex settings on this Mac. hz only reads them.",
+  "connectors.from.account": "It is connected in your Claude account. hz uses it through Claude Code on this Mac.",
   "connectors.from.added": "You added it by its address.",
   "connectors.who": "In a chat every Heinzel can use it. In their jobs, when you don’t watch, only these:",
   "connectors.already": "hz’s {plugin} plugin already brings your {what}.",

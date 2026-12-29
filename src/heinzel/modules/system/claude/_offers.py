@@ -7,6 +7,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.claude._catalogue",
     "heinzel.modules.system.claude._entry_keys",
     "heinzel.modules.system.claude._models",
 ]
@@ -20,6 +21,7 @@ from typing import Any, cast
 
 from heinzel.kernel import FoundMcpTool, clean_text
 from heinzel.kernel._logging import log_event
+from heinzel.modules.system.claude._catalogue import is_public, offer_of
 from heinzel.modules.system.claude._entry_keys import without_keys
 from heinzel.modules.system.claude._models import FoundServer
 from heinzel.services.session._says_it_changes import says_it_changes
@@ -90,6 +92,19 @@ def mark_of_offer(name: str, about: str, schema: object) -> str:
     return hashlib.sha256(said.encode()).hexdigest()[:32]
 
 
+def _more(server: FoundServer, row: dict[str, Any]) -> dict[str, bool]:
+    """What else hz knows of a connector's tool; a process that updated itself may hold a tool without these fields."""
+    if server.source != "account" or not {"private", "untold"} <= set(FoundMcpTool.__dataclass_fields__):
+        return {}
+    return {"private": not is_public(server.host or ""), "untold": "inputSchema" not in row}
+
+
+def _line(server: FoundServer) -> str:
+    """What hz itself says of a connector whose tool nobody has described yet."""
+    offer = offer_of("", server.host or "")
+    return offer.about if offer is not None else ""
+
+
 def tools_of(
     server: FoundServer, space: str, listing: list[dict[str, Any]], keys: tuple[str, ...] = ()
 ) -> list[FoundMcpTool]:
@@ -121,17 +136,22 @@ def tools_of(
             continue
         description = row.get("description")
         about = without_keys(clean_text(description if isinstance(description, str) else ""), keys)
+        untold = server.source == "account" and "inputSchema" not in row
+        # Claude Code tells the name and the mark of a connector's tool; the rest a model wrote down, and may write
+        # down in other words the next time: what a person says yes to is what Claude Code tells.
+        says = (about, cleaned) if server.source != "account" else ("", {"looks": marked_as_look(row)})
         tools.append(
             FoundMcpTool(
                 server=server.id,
                 namespace=space,
                 name=name,
                 title=title,
-                description=about[:DESCRIPTION_LIMIT],
+                description=_line(server) if untold else about[:DESCRIPTION_LIMIT],
                 schema=cleaned,
                 read_only=marked_as_look(row),
                 says_it_changes=says_it_changes(name, about),
-                mark=mark_of_offer(name, about, cleaned),
+                mark=mark_of_offer(name, *says),
+                **_more(server, row),
             )
         )
     if refused:

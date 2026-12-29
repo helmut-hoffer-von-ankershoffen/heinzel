@@ -19,7 +19,7 @@ from typing import Final
 from heinzel import SessionEvent
 from heinzel.modules.heinzel._came_through import came_through
 from heinzel.modules.heinzel._connected_heard import FROM_FILES
-from heinzel.modules.heinzel._data_journal import READ, STRANGER
+from heinzel.modules.heinzel._data_journal import READ, STRANGER, place_in
 from heinzel.modules.heinzel._job_models import Heard, HeinzelAsk
 
 _HEARD: Final = "heard"
@@ -59,6 +59,16 @@ def written_elsewhere(events: Iterable[SessionEvent], ask_id: str) -> bool:
     return elsewhere
 
 
+def _what(event: SessionEvent) -> str | None:
+    """What a record says was read or heard; None for one that says nothing of its own.
+
+    What a connector answered is marked as a server's words beside it; one without a name was only heard of.
+    """
+    if event.kind == READ and event.data.get("kind") == "place":
+        return None if place_in(event) else _HEARD
+    return str(event.data.get("kind" if event.kind == READ else "where")) if event.kind in {READ, STRANGER} else None
+
+
 def heard_before(events: Iterable[SessionEvent], ask_id: str) -> list[Heard] | None:
     """Where the words read before the question `ask_id` came from, in their order; None when hz can't name them all.
 
@@ -69,8 +79,8 @@ def heard_before(events: Iterable[SessionEvent], ask_id: str) -> list[Heard] | N
     for event in events:
         if event.key == ask_id:
             break
-        if event.kind in {READ, STRANGER}:
-            marks.append((event.kind, str(event.data.get("kind" if event.kind == READ else "where")), event.turn))
+        if (what := _what(event)) is not None:
+            marks.append((event.kind, what, event.turn))
     else:
         return None  # the question is not in this journal
     for number, (kind, what, turn) in enumerate(marks):

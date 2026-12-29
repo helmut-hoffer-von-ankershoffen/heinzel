@@ -32,7 +32,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from heinzel import HeinzelError, SessionEvent
 from heinzel.modules.heinzel._connected_heard import passed_on
-from heinzel.modules.heinzel._data_journal import READ, turns_that_heard_a_stranger
+from heinzel.modules.heinzel._data_journal import READ, place_in, turns_that_heard_a_stranger
 from heinzel.modules.heinzel._job_records import STARTED
 from heinzel.modules.heinzel._rewind import gone
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
@@ -72,6 +72,8 @@ class Line:
     """It is hz's line that a run began, and says nothing of its own."""
     private: "tuple[DataRead, ...]" = ()
     """What of the person's data its turn had read or heard: it may repeat that."""
+    places: tuple[str, ...] = ()
+    """The connectors among it, by their names; an empty one is a connector nobody can name any more."""
     stranger: bool = False
     """It may repeat what somebody outside wrote."""
     message: str = ""
@@ -106,19 +108,23 @@ def lines_of(events: Sequence[SessionEvent]) -> list[Line]:
     """Every message of a journal, the oldest first."""
     runs: dict[str | None, str] = {}
     private: dict[str | None, list[DataRead]] = {}
+    places: dict[str | None, list[str]] = {}
     for event in events:
         if event.kind == STARTED and event.key:
             runs[f"message-{event.key}"] = runs[interactive_turn_id(event.key)] = str(event.data.get("title") or "")
         elif event.kind == READ and event.turn:
-            private.setdefault(event.turn, []).append(cast("DataRead", event.data.get("kind")))
+            private.setdefault(event.turn, []).append(kind := cast("DataRead", event.data.get("kind")))
+            if kind == "place":
+                places.setdefault(event.turn, []).append(place_in(event))
     strangers = turns_that_heard_a_stranger(events)
-    return [_line(event, runs, private, strangers) for event in events if event.kind in SAID]
+    return [_line(event, runs, private, places, strangers) for event in events if event.kind in SAID]
 
 
 def _line(
     event: SessionEvent,
     runs: dict[str | None, str],
     private: "dict[str | None, list[DataRead]]",
+    places: dict[str | None, list[str]],
     strangers: frozenset[str],
 ) -> Line:
     if event.kind == "message.accepted":
@@ -129,8 +135,8 @@ def _line(
     if event.kind != "message.replied":
         return Line(event, "hz")
     turn = event.turn or event.key
-    kinds = tuple(dict.fromkeys(private.get(turn, ())))
-    return Line(event, "heinzel", runs.get(turn, ""), private=kinds, stranger=turn in strangers)
+    kinds, its = tuple(dict.fromkeys(private.get(turn, ()))), tuple(dict.fromkeys(places.get(turn, ())))
+    return Line(event, "heinzel", runs.get(turn, ""), private=kinds, places=its, stranger=turn in strangers)
 
 
 def folded(text: str) -> str:

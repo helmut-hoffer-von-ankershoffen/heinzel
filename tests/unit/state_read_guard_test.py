@@ -154,6 +154,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/system/place/_asked.py", "AskedFile.turn"): "None is no turn, so nothing is asked",
     ("modules/system/place/_kept.py", "PlaceFiles.known"): CACHE,
     ("modules/system/place/_kept.py", "PlaceFiles._read_switches"): "all off when damaged, after a copy is kept",
+    ("modules/system/claude/_account.py", "_told"): RUNTIME,
     ("modules/system/claude/_client.py", "message_of"): RUNTIME,
     ("modules/system/claude/_diary.py", "Diary._read"): CACHE,
     ("modules/system/claude/_known_lists.py", "KnownLists._stamp"): CACHE,

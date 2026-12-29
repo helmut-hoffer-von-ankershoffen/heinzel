@@ -58,7 +58,9 @@ class ToolPlace(BaseModel):
     tools: int | None = Field(description="How many tools it has; none while hz has not asked.")
     state: State = Field(
         description="`ready` needs no sign-in, `signed-in` has one, `sign-in` waits for a press on Connect, `expired` "
-        "for another one, `off` is not switched on, `not-possible` can't be used from hz. `unknown` never answered hz: "
+        "for another one, `in-claude` for the person to connect it in Claude at `link` (without one Claude could not "
+        "reach it: refresh it), `off` is not switched on, `not-possible` can't be used from hz, and `why` says what "
+        "the person can do. `unknown` never answered hz: "
         "it is asked right now, unless `last_fault` says why not; look again in a second."
     )
     why: str = Field(description="Why it can't be used, or needs another press; else empty.")
@@ -77,8 +79,23 @@ class ToolPlace(BaseModel):
     last_used: str | None = Field(description="When a Heinzel used it last, as an ISO time.")
     last_fault: PlaceFault | None = Field(description="What went wrong there the last time.")
     source: Source = Field(
-        description="Whether hz knows it by itself, Claude's or Codex's settings have it, or the person added it."
+        description="Whether hz knows it by itself, Claude's or Codex's settings have it, the person added it, or it "
+        "is connected in their Claude `account`."
     )
+    link: str = Field(default="", description="The page in Claude where the person connects it; else empty.")
+    needs_files: bool = Field(
+        default=False,
+        description="Whether macOS keeps it from what it reads until the person allows Full Disk Access "
+        "(`open-file-access`).",
+    )
+
+
+class ClaudeAccount(BaseModel):
+    """How the person's Claude account stands as a source of connectors."""
+
+    asking: bool = Field(description="Whether hz is asking it right now; look again in a second.")
+    could: int = Field(description="How many of its connectors work and are off here; `use-account` switches them on.")
+    says: str = Field(description="What keeps hz from using it, in one line; empty if nothing does.")
 
 
 class HiddenPlace(BaseModel):
@@ -95,6 +112,9 @@ class ToolPlaces(BaseModel):
     hidden: list[HiddenPlace] = Field(description="What the person removed and can bring back.")
     machine: str = Field(description="What people call the computer hz runs on; a sign-in is finished there.")
     here: bool = Field(description="Whether the page that asks runs on that computer.")
+    account: ClaudeAccount | None = Field(
+        default=None, description="The person's Claude account; none where hz does not use it."
+    )
 
 
 class PlaceRefreshed(ToolPlaces):
@@ -160,18 +180,23 @@ def _row(each: McpPlace, yes: dict[str, ByItself], signing: str | None, *, off: 
         last_used=each.last_used,
         last_fault=PlaceFault(text=each.last_fault[0], at=each.last_fault[1]) if each.last_fault else None,
         source=each.source,
+        link=each.link,
+        needs_files=each.needs_files,
     )
 
 
 def _list(kernel: Kernel, current: CurrentUser, session: str | None = None) -> dict[str, Any]:
     """The list as it stands now, with the yes of `session`."""
     here, yes, off = _here(kernel), _yes(kernel, session), _off(kernel, session)
+    rows = here.places()  # first: whoever looks has the account asked
+    claude = here.account()
     now = kernel.resolve(SignInsNow) if kernel.provides(SignInsNow) else SignInsNow()
     return {
-        "places": [_row(each, yes, now.running(each.place), off=each.place in off) for each in here.places()],
+        "places": [_row(each, yes, now.running(each.place), off=each.place in off) for each in rows],
         "hidden": [HiddenPlace(place=place, name=name) for place, name in here.hidden()],
         "machine": computer_name(),
         "here": current.context().authentication != "web-device",  # a phone or another computer that was paired
+        "account": ClaudeAccount(asking=claude.asking, could=claude.could, says=claude.says) if claude else None,
     }
 
 
@@ -195,6 +220,7 @@ def _count(count: int, what: str) -> str:
 
 def register_place_operations(module: Module) -> None:
     """Add the list and its presses to the Heinzels' module."""
+    _register_steps(module)
 
     @module.operation(private=True, heads=HEADS, audience="everyday", render=render_tool_places)
     def tool_places(
@@ -284,6 +310,28 @@ def register_place_operations(module: Module) -> None:
         """Bring back a place you removed."""
         _owner(current)
         _here(kernel).show(place)
+        return ToolPlaces(**_list(kernel, current))
+
+
+def _register_steps(module: Module) -> None:
+    """Add the presses that are about no single row: the Claude account, and what macOS has to allow."""
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=render_tool_places
+    )
+    def use_account(kernel: Kernel, current: CurrentUser) -> ToolPlaces:
+        """Switch on every connector that works in your Claude account; each can be switched off again."""
+        _owner(current)
+        _here(kernel).use_account()
+        return ToolPlaces(**_list(kernel, current))
+
+    @module.operation(
+        private=True, read_only=False, heads=HEADS, audience="everyday", agents="never", render=render_tool_places
+    )
+    def open_file_access(kernel: Kernel, current: CurrentUser) -> ToolPlaces:
+        """Open Full Disk Access in System Settings, where you allow hz to read what a connector needs."""
+        _owner(current)
+        _here(kernel).open_files()
         return ToolPlaces(**_list(kernel, current))
 
 

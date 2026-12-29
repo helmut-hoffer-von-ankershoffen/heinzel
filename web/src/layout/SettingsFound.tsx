@@ -54,7 +54,8 @@ function placeLine(place: ToolPlace): string {
   if (place.last_fault) return t("settings.found.attention");
   if (usable(place)) return t("settings.found.ready");
   if (place.state === "expired") return t("settings.found.signInAgain");
-  return t(place.state === "sign-in" ? "settings.found.signIn" : "places.later");
+  if (place.state === "in-claude") return t("places.inClaude");
+  return t(place.state === "sign-in" ? "settings.found.signIn" : "places.otherWay");
 }
 
 function Line({ mark, title, says, onOpen }: { mark: ReactNode; title: string; says: string; onOpen: () => void }) {

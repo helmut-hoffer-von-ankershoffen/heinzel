@@ -49,7 +49,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from heinzel import CurrentUser, HeinzelError, NothingDue, Notifications, clean_text
 from heinzel.modules.heinzel._about_itself import withheld
-from heinzel.modules.heinzel._data_journal import note_read, note_stranger
+from heinzel.modules.heinzel._data_journal import note_heard, note_stranger
 from heinzel.modules.heinzel._job_journal import JobJournal
 from heinzel.modules.heinzel._job_left import RunFile, folder_of
 from heinzel.modules.heinzel._job_limit import day_limit, limit_of, tell_if_held
@@ -443,7 +443,7 @@ class OutsideTasks(JobRuns):
         # The answer repeats the agent's words in the chat: whoever hears it there has heard a stranger.
         note_stranger(repository, session, interactive_turn_id(work.run_id), "agent")
         if work.task.kinds:  # it hears the answers before this one, and may say again what stands there
-            note_read(repository, session, interactive_turn_id(work.run_id), "heard")
+            note_heard(repository, session, interactive_turn_id(work.run_id))
         line = f"{job.title}, {run.started_at.astimezone():%H:%M}"
         self._crud.accept(session, MessageRequest(request_id=work.run_id, text=line))
 

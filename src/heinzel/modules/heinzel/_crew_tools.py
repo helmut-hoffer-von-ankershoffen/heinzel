@@ -191,7 +191,7 @@ class CrewTools(NoteTools):
 
     def _hears_the_page(self, mark: NoteMark) -> None:
         if mark.private:
-            self._heard_private()
+            self._heard_private(mark.private)
         if mark.strangers:
             self._notes_of.heard_in_a_note()
             self.hears_a_stranger()
@@ -313,6 +313,8 @@ class CrewTools(NoteTools):
         """What was found, for the model; before it is told, the turn is marked with whose words are in it."""
         if heard.private:
             self._heard_private()
+        if heard.connector:
+            self._heard_private(["place"])
         if heard.foreign:
             heard.said["whose_words"] = _NOT_AN_ORDER
             self._things.heard()

@@ -250,7 +250,7 @@ class Turn:
     """Who writes now, and after having read what; None when this turn writes nothing."""
     heard_a_stranger: Callable[[], None] = lambda: None
     """Told before the model hears a note that may hold a stranger's words."""
-    heard_private: Callable[[], None] = lambda: None
+    heard_private: Callable[[Sequence[str]], None] = lambda _: None
     refuses: Callable[[NoteMark], str] = lambda _: ""
     """Why this turn can't hear a note with such a mark; empty when it can."""
     language: Callable[[], str] = lambda: ""
@@ -363,7 +363,7 @@ class NoteKit:
             msg = f"“{title}” {why}"
             raise HeinzelError(msg)
         if mark.private:
-            self.turn.heard_private()
+            self.turn.heard_private(mark.private)
         if mark.strangers:
             self.turn.heard_a_stranger()
 

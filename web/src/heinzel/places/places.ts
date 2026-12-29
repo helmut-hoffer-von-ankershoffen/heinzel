@@ -23,9 +23,12 @@ export const usable = (place: ToolPlace): boolean => works(place) && !place.off_
 /** One press makes it work: it is off, here or everywhere. */
 export const isOff = (place: ToolPlace): boolean => place.state === "off" || (works(place) && place.off_here);
 
+/** The person's own press, here or in Claude, makes it work. */
+const ONE_STEP: ReadonlySet<PlaceState> = new Set(["sign-in", "expired", "in-claude"]);
+
 /** In three groups, each in the order hz gave: what works now, what one press makes work, and the rest. */
 export function grouped(places: readonly ToolPlace[]) {
-  const opens = (place: ToolPlace) => place.state === "sign-in" || place.state === "expired" || isOff(place);
+  const opens = (place: ToolPlace) => ONE_STEP.has(place.state) || isOff(place);
   return {
     usable: places.filter((place) => usable(place) || checking(place)),
     open: places.filter((place) => !usable(place) && !checking(place) && opens(place)),
@@ -57,7 +60,7 @@ export function useToolPlaces(sessionId?: string, on = true) {
     enabled: on,
     staleTime: 10_000,
     refetchInterval: ({ state }) => {
-      if (!state.data?.places.some(checking)) looks.current = 0;
+      if (!state.data?.account?.asking && !state.data?.places.some(checking)) looks.current = 0;
       else if (looks.current < LOOKS) {
         looks.current += 1;
         return 1000;
@@ -136,6 +139,8 @@ export function useSignIn(place: ToolPlace) {
 export type PlaceChange =
   | { does: "refresh-place" | "remove-place" | "show-place"; place: string }
   | { does: "disconnect"; place: string }
+  /** Every connector that works in the person's Claude account; or the page where macOS lets hz read files. */
+  | { does: "use-account" | "open-file-access" }
   /** With a session only in its chat, from the next question on; else for every Heinzel. */
   | { does: "switch-place"; place: string; on: boolean; session_id?: string }
   | { does: "add-place"; address: string; name?: string };
@@ -149,6 +154,9 @@ export function useChangePlaces() {
     mutationFn: async (change: PlaceChange): Promise<ToolPlaces | SchemaPlaceRefreshed | null> => {
       const { does, ...body } = change;
       switch (does) {
+        case "use-account":
+        case "open-file-access":
+          return unwrap(api.POST(`/heinzel/${does}`));
         case "disconnect":
           await unwrap(api.POST("/system/connector/disconnect", { body: { name: change.place } }));
           return null;

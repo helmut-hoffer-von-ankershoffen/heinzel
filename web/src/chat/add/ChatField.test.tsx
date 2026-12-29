@@ -168,8 +168,7 @@ it("opens the connectors, picks one for the next message, and connects none by t
   expect(within(pane).getByRole("button", { name: "Connect Strava" })).toBeInTheDocument();
   expect(pane).toHaveTextContent("hz on Mac mini uses them.");
   expect(pane).not.toHaveTextContent("GitHub"); // folded
-  await userEvent.click(within(pane).getByRole("button", { name: "Not possible yet (1)" }));
-  await userEvent.click(within(pane).getByRole("button", { name: "Not possible yet" }));
+  await userEvent.click(within(pane).getByRole("button", { name: "Need another way (1)" }));
   expect(pane).toHaveTextContent("It lets in only apps it knows.");
   await userEvent.click(within(pane).getByRole("button", { name: /^P PubMed|^PubMed/ }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

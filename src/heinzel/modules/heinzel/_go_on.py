@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Final, cast
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, SessionEvent
-from heinzel.modules.heinzel._data_journal import READ, STRANGER
+from heinzel.modules.heinzel._data_journal import READ, STRANGER, place_in
 from heinzel.modules.heinzel._engine import WITHOUT_PICTURE, EngineCheckpoint
 from heinzel.modules.heinzel._left_turns import tools_called
 from heinzel.modules.heinzel._turn_stop import stop_wanted
@@ -136,7 +136,10 @@ def know_again(rights: "TurnDataRights", events: Sequence[SessionEvent], turn: s
     """The turn is bound by what it had read before, for that stands in what it takes up."""
     for event in (event for event in events if event.turn == turn):
         if event.kind == READ:
-            rights.note_read(cast("DataRead", event.data["kind"]))
+            if event.data["kind"] == "place":
+                rights.note_place(place_in(event))
+            else:
+                rights.note_read(cast("DataRead", event.data["kind"]))
         elif event.kind == STRANGER:
             rights.note_stranger(str(event.data["where"]))
 

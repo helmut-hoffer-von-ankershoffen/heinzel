@@ -35,9 +35,19 @@ def keep_private(rights: DataRights | None, arguments: object, *, contained: boo
         ChatToolError: If it does, or could; the text is for the model.
     """
     keep_in(rights, contained=contained)
+    if not contained:
+        keep_profile(rights, arguments)
+
+
+def keep_profile(rights: DataRights | None, arguments: object) -> None:
+    """Refuse a call that goes out without a card and repeats the profile.
+
+    Raises:
+        ChatToolError: If it does; the text is for the model.
+    """
     repeats: Callable[[str], bool] | None = getattr(rights, "repeats", None)
-    if repeats is not None and not contained and repeats("\n".join(_texts(arguments))):
+    if repeats is not None and repeats("\n".join(_texts(arguments))):
         raise ChatToolError(NOT_SENT)
 
 
-__all__ = ["NOT_SENT", "keep_private"]
+__all__ = ["NOT_SENT", "keep_private", "keep_profile"]

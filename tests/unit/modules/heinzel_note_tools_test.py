@@ -10,7 +10,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from heinzel import CurrentUser
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger, turns_that_read
+from heinzel.modules.heinzel._data_journal import of_a_connector, turns_that_heard_a_stranger, turns_that_read
 from heinzel.modules.heinzel._job_models import HeinzelJob, JobWhen
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_folder import RESERVED
@@ -253,6 +253,13 @@ def test_a_note_after_private_data_makes_the_turn_that_reads_it_private(chats, b
     note = book.make(Whose(HELMI.by, NoteMark(private=["mail"])), "Clinic", "At eight.").note
     chats.say(helmi, "When is the clinic?", ("note_read", {"note": note}))
     assert turns_that_read(chats.events(helmi))
+
+
+def test_a_note_after_a_connector_s_answer_says_so_to_the_turn_that_reads_it(chats, book):
+    helmi = chats.new("Helmi")
+    note = book.make(Whose(HELMI.by, NoteMark(private=["place"])), "Clinic", "At eight.").note
+    chats.say(helmi, "When is the clinic?", ("note_read", {"note": note}))
+    assert of_a_connector(chats.events(helmi))
 
 
 def test_new_tags_come_with_those_there_are(chats, book):

@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._changes",
     "heinzel.modules.heinzel._crew_beside",
     "heinzel.modules.heinzel._crew_words",
+    "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._job_first",
     "heinzel.modules.heinzel._job_model",
     "heinzel.modules.heinzel._job_records",
@@ -49,6 +50,7 @@ from heinzel.modules.heinzel._change_models import Author, ChangedElsewhere, Hei
 from heinzel.modules.heinzel._changes import Changes
 from heinzel.modules.heinzel._crew_beside import lives_at, mood_of, tags_of, written
 from heinzel.modules.heinzel._crew_words import SEEN, Stand, change_line, look_words, never_seen, worn_already
+from heinzel.modules.heinzel._data_journal import of_a_connector
 from heinzel.modules.heinzel._job_first import FIRST
 from heinzel.modules.heinzel._job_journal import JobJournal, StandingJob
 from heinzel.modules.heinzel._job_model import in_words
@@ -114,6 +116,8 @@ class Heard:
     """Whether words are in it that a stranger may have written."""
     private: bool = False
     """Whether it repeats what was written after the person's data was read."""
+    connector: bool = False
+    """Whether that may be what a connector of the person's Claude account answered."""
 
 
 def _first_line(text: str) -> str:
@@ -332,7 +336,7 @@ class Crew:
         if (asks := open_asks(one.events)) > 0:
             heard.said["cards_that_wait_for_your_person"] = asks
         heard.said["lately"] = [self._lately(one, run, heard) for run in self._runs(one, _LATELY)] or "nothing"
-        return heard
+        return self._connected(one, heard)
 
     def _lately(self, one: Living, run: "JobRun", heard: Heard) -> dict[str, Any]:
         text, sample = _report(run)
@@ -378,6 +382,12 @@ class Crew:
         if len(rows) > _DONE:
             heard.said["older_left_out"] = len(rows) - _DONE
         heard.said["did"] = [row for _, row in rows[-_DONE:]] or "nothing that hz has written down"
+        return self._connected(one, heard)
+
+    @staticmethod
+    def _connected(one: Living, heard: Heard) -> Heard:
+        """The same, with whether what it wrote after a read may be what a connector of the account answered."""
+        heard.connector = (heard.foreign or heard.private) and of_a_connector(one.events)
         return heard
 
     def did_elsewhere(self, name: str, workspace: str, since: datetime, until: datetime) -> Heard:
@@ -399,6 +409,7 @@ class Crew:
             },
             foreign=any(each.strangers for each in rows),
             private=any(each.private for each in rows),
+            connector=any(each.connector for each in rows),
         )
 
     def _change_in_words(self, change: "HeinzelChange", heard: Heard, *, asked: bool = False) -> dict[str, Any]:

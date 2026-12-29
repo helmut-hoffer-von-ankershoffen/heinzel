@@ -277,6 +277,8 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | List the files a Heinzel made, changed and removed, the newest first: who, when and how often. | `hz heinzel done-files` | — | — | `GET /api/heinzel/done-files` |  |  |
 | List the commands and sub-Heinzels of a Heinzel: how each ended, how long it took and what it cost. | `hz heinzel done-work` | — | — | `GET /api/heinzel/done-work` |  |  |
 | List every call a Heinzel made of a tool, under the answer it was for, the newest first. | `hz heinzel done-calls` | — | — | `GET /api/heinzel/done-calls` |  |  |
+| Switch on every connector that works in your Claude account; each can be switched off again. | `hz heinzel use-account` | — | — | `POST /api/heinzel/use-account` | yes |  |
+| Open Full Disk Access in System Settings, where you allow hz to read what a connector needs. | `hz heinzel open-file-access` | — | — | `POST /api/heinzel/open-file-access` | yes |  |
 | List the places whose tools your Heinzels can use, and what each needs; none is asked. | `hz heinzel tool-places` | — | — | `GET /api/heinzel/tool-places` |  |  |
 | Ask a place anew which tools it has. | `hz heinzel refresh-place` | — | — | `POST /api/heinzel/refresh-place` | yes |  |
 | Switch a place on or off, for all your Heinzels or for one chat; jobs go by their own yes. | `hz heinzel switch-place` | — | — | `POST /api/heinzel/switch-place` | yes |  |

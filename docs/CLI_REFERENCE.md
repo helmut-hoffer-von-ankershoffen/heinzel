@@ -1028,6 +1028,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `notes`: List or search the notes your Heinzels...
 * `offer-scheduled-task`: Describe a scheduled task hz can&#x27;t see,...
 * `old-task-is-off`: Say that you switched the old task off,...
+* `open-file-access`: Open Full Disk Access in System Settings,...
 * `outside-agents`: List the outside agents that give your...
 * `own-schedule`: Show when a Heinzel wakes itself and with...
 * `pause-job`: Pause a job; it runs at none of its times...
@@ -1119,6 +1120,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `undo-dream`: Take back one thing a night did; the note...
 * `undo-offered`: Press the Undo button under an answer;...
 * `undo-rewind`: Let the part of a chat count again that...
+* `use-account`: Switch on every connector that works in...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
 * `web-search-standing`: Show who searches the web for your...
 * `web-searches`: Show what this Heinzel looked up in the...
@@ -2914,6 +2916,22 @@ $ hz heinzel old-task-is-off [OPTIONS] {key}
 **Arguments**:
 
 * `key <str>`: The task, as `claude-tasks` names it; no name of an account.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel open-file-access`
+
+Open Full Disk Access in System Settings, where you allow hz to read what a connector needs.
+
+**Usage**:
+
+```console
+$ hz heinzel open-file-access [OPTIONS]
+```
 
 **Options**:
 
@@ -4861,6 +4879,22 @@ $ hz heinzel undo-rewind [OPTIONS] {session_id} {rewind_id}
 
 * `session_id <str>`: [required]
 * `rewind_id <str>`: The time you went back, as its answer names it.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel use-account`
+
+Switch on every connector that works in your Claude account; each can be switched off again.
+
+**Usage**:
+
+```console
+$ hz heinzel use-account [OPTIONS]
+```
 
 **Options**:
 

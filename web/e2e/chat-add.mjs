@@ -152,6 +152,7 @@ const PLACES = [
   ["Strava", "Reads your own runs and rides.", "S", "expired", "Strava no longer takes the sign-in from 3 December."],
   ["Notion", "Reads and writes your Notion pages.", "N", "sign-in"],
   ["Canva", "Finds and makes designs in your Canva account.", "C", "sign-in"],
+  ["Slack", "Reads and writes in your channels.", "S", "in-claude", "Works through your Claude account."],
   ["Bakery", "Orders bread for the week.", "B", "off"],
   [
     "GitHub",
@@ -172,6 +173,7 @@ const PLACES = [
     tools: { P: 4, aX: 21 }[letter] ?? null,
     off_here: false,
   },
+  ...{ link: state === "in-claude" ? "https://claude.ai/customize/connectors" : "", needs_files: false },
   ...{ account: "", since: null, signing_in: null, by_itself: "no", yes_as: null, last_used: null, last_fault: null },
   source: "known",
 }));
@@ -262,7 +264,10 @@ function stand(here) {
       endings: [".pdf", ".txt", ".md", ".csv", ".docx", ".xlsx", ".jpg", ".jpeg", ".png", ".heic"],
       ...{ goes_to: "Claude", machine: "Pat's Mac mini" },
     }),
-    "/api/heinzel/tool-places": () => ({ places, hidden: [], machine: "Pat's Mac mini", here }),
+    "/api/heinzel/tool-places": () => ({
+      ...{ places, hidden: [], machine: "Pat's Mac mini", here },
+      account: { asking: false, could: 25, says: "" },
+    }),
     "/api/heinzel/switch-place": async ({ place: id, on, session_id }) => {
       await now.switched;
       const place = places.find((one) => one.place === id);
@@ -736,6 +741,8 @@ async function walk(options) {
   await press(plus);
   await press(menu.getByRole("menuitem", { name: "Connectors" }));
   await connectors.getByRole("button", { name: "Connect Zapier" }).waitFor();
+  await connectors.getByRole("button", { name: "Use the 25 connected in your Claude account" }).waitFor();
+  await connectors.getByRole("button", { name: "Connect in Claude: Slack" }).waitFor();
   await sound("connectors");
   await press(connectors.getByRole("button", { name: "Connect Zapier" }));
   await connectors
@@ -754,8 +761,7 @@ async function walk(options) {
   await press(plus);
   await press(menu.getByRole("menuitem", { name: "Connectors" }));
   await connectors.getByRole("switch", { name: "Zapier in this chat", checked: true }).waitFor();
-  await press(connectors.getByRole("button", { name: "Not possible yet (1)" }));
-  await press(connectors.getByRole("button", { name: "Not possible yet", exact: true }));
+  await press(connectors.getByRole("button", { name: "Need another way (1)" }));
   await connectors.getByText("GitHub lets in only apps it knows").scrollIntoViewIfNeeded();
   // With a whole row under the search field, which stays: of a row half behind it, axe would measure the other half.
   await connectors.evaluate((box) => {
@@ -766,7 +772,7 @@ async function walk(options) {
       .find(({ top, bottom }) => top < edge && bottom > edge);
     if (cut) box.scrollTop -= edge - cut.top;
   });
-  await sound("not-possible");
+  await sound("another-way");
   // One that is off is on with one press, by the keyboard too, and its row stays where it stands.
   const order = () => connectors.locator("[data-row]").evaluateAll((rows) => rows.map((one) => one.dataset.row));
   const before = await order();

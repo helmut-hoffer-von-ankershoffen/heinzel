@@ -458,11 +458,29 @@ const connectorList = () => [
   connector("Zapier", "Reaches thousands of other apps through your account there.", "sign-in"),
   connector("Notes", "Your notes, wherever you wrote them.", "expired", { why: "Your sign-in there has run out." }),
   connector("House", "Lights, heating and blinds at home.", "off", { source: "claude" }),
+  connector("Slack", "Reads and writes in your channels.", "off", { source: "account", tools: 14 }),
+  connector("Receipts", "Keeps what you bought and when.", "in-claude", {
+    why: "Receipts needs a new sign-in in Claude.",
+    link: "https://claude.ai/customize/connectors",
+  }),
+  connector("iMessage", "Reads your messages.", "ready", {
+    source: "claude",
+    needs_files: true,
+    last_fault: {
+      text: "macOS doesn't let it read your messages. Allow Heinzelmännchen Full Disk Access.",
+      at: at(200),
+    },
+  }),
   connector("Bank", "Shows your statements.", "not-possible", {
     why: "Its maker lets in only apps it knows, and hz isn't one of them yet.",
   }),
 ];
 const placeAnswer = (now) => ({
+  account: {
+    asking: false,
+    could: now.connectors.filter(({ name, state }) => name === "Slack" && state === "off").length,
+    says: "",
+  },
   places: now.connectors,
   hidden: [{ place: "known:maps", name: "Maps" }],
   machine: "Kitchen Mac",
@@ -592,6 +610,10 @@ function workspace(state) {
     "/api/heinzel/switch-place": ({ place, on, session_id }) => {
       const change = session_id ? { off_here: !on } : { state: on ? "ready" : "off" };
       now.connectors = now.connectors.map((one) => (one.place === place ? { ...one, ...change } : one));
+      return placeAnswer(now);
+    },
+    "/api/heinzel/use-account": () => {
+      now.connectors = now.connectors.map((one) => (one.name === "Slack" ? { ...one, state: "signed-in" } : one));
       return placeAnswer(now);
     },
     "/api/heinzel/add-place": ({ address }) => {
@@ -1331,6 +1353,10 @@ async function connectors(browser, options) {
   await page.getByText("hz’s Google plugin already brings your mail, calendar and documents.").waitFor();
   await picture("connectors-1");
   await sound("the page", PAGE);
+  await group("Needs attention").getByRole("button", { name: "Open System Settings" }).waitFor();
+  await group("You could connect").getByRole("button", { name: "Connect in Claude: Receipts" }).waitFor();
+  await page.getByRole("button", { name: "Use the one connected in your Claude account" }).click();
+  await group("Active").getByText("Slack", { exact: true }).first().waitFor();
   await group("You could connect").getByRole("button", { name: "Connect alphaXiv" }).click();
   await group("Active").getByText("alphaXiv", { exact: true }).first().waitFor();
   await picture("connectors-2-connected");

@@ -397,6 +397,10 @@ class HttpClient:
         # What answers "no" has done nothing; what broke while it worked may have done it.
         raise (NoAnswerError if code >= http.HTTPStatus.INTERNAL_SERVER_ERROR else McpClientError)(msg)
 
+    def last_words(self) -> str:
+        """Nothing: no program of this computer stands behind an address."""
+        return ""
+
     def stop(self) -> None:
         """Forget the session and close every line; the server is told, when it gave a session."""
         headers, told = self._headers(), self._session is None

@@ -32,6 +32,9 @@ FEATURES: dict[str, str] = {
     "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
     "cookie_handoff": "Hand one site's imported sign-in to a paired iPhone or iPad, signed by the Mac app and sealed "
     "for that device (bead qb6uo); the Mac app's end of it is not built yet.",
+    "claude_connectors": "Heinzels use the connectors of your Claude account (Gmail, Slack, GitHub and others) through "
+    "Claude Code on this Mac, without a second sign-in (ADR 0216). Off, hz never asks that account; a project's "
+    "hz.toml can't switch it.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 

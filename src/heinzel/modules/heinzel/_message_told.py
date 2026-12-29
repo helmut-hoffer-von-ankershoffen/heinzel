@@ -12,7 +12,7 @@ __lazy_modules__ = [
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, Final
 
-from heinzel.modules.heinzel._data_journal import READ, STRANGER
+from heinzel.modules.heinzel._data_journal import READ, STRANGER, of_a_connector
 from heinzel.modules.heinzel._message_models import HeinzelMessage, Mark
 from heinzel.modules.heinzel._message_names import Names
 from heinzel.modules.heinzel._said_language import named
@@ -72,10 +72,17 @@ def before_it(journal: "MessageJournal", facts: "MessageFacts", messages: Iterab
 
 def mark_of(events: "Iterable[SessionEvent]", turn: str | None, company: str | None, *, read: bool) -> Mark | None:
     """The private data a turn's words may repeat; None when it had none. `read`: its history says so."""
+    events = list(events)
     kinds = {str(event.data.get("kind")) for event in events if turn and event.kind == READ and event.turn == turn}
     if not kinds and not read:
         return None
-    return Mark(kinds=[kind for kind in DATA_KINDS if kind in kinds], company=company)
+    connector = of_a_connector(events, turn if kinds else None)
+    return Mark(kinds=[kind for kind in DATA_KINDS if kind in kinds], company=company, connector=connector)
+
+
+def from_a_connector(message: HeinzelMessage) -> bool:
+    """Whether its words may be a connector's; one that was read before this hz was there has no such word."""
+    return message.mark is not None and message.mark.connector
 
 
 def heard_outside(events: "Iterable[SessionEvent]", turn: str | None) -> bool:
@@ -83,4 +90,15 @@ def heard_outside(events: "Iterable[SessionEvent]", turn: str | None) -> bool:
     return turn is not None and any(event.turn == turn and event.kind in {READ, STRANGER} for event in events)
 
 
-__all__ = ["CLOSED", "LOST", "before_it", "heard_outside", "mark_of", "may_read", "row", "told", "when"]
+__all__ = [
+    "CLOSED",
+    "LOST",
+    "before_it",
+    "from_a_connector",
+    "heard_outside",
+    "mark_of",
+    "may_read",
+    "row",
+    "told",
+    "when",
+]
