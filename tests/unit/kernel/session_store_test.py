@@ -194,11 +194,12 @@ def test_session_store_can_opt_out_of_sqlite_syncs(tmp_path, monkeypatch, level)
 def test_unmarked_sqlite_keeps_its_lock_and_cursor_semantics(tmp_path):
     database = tmp_path / "contended.sqlite"
     lock_wait = scaled(0.01)
+    expected_ms = int(lock_wait * 1000)
     with contextlib.closing(sqlite3.connect(database)) as writer:
         writer.execute("CREATE TABLE test (value)")
         writer.execute("BEGIN EXCLUSIVE")
         with contextlib.closing(sqlite3.connect(database, timeout=lock_wait)) as contender:
-            assert contender.execute("PRAGMA main.busy_timeout").fetchone() == (int(lock_wait * 1000),)
+            assert contender.execute("PRAGMA main.busy_timeout").fetchone() == (expected_ms,)
             contender.execute("PRAGMA foreign_keys = ON")
             assert contender.execute("PRAGMA foreign_keys").fetchone() == (1,)
             contender.execute("BEGIN")
@@ -212,7 +213,7 @@ def test_unmarked_sqlite_keeps_its_lock_and_cursor_semantics(tmp_path):
             writer.commit()
             cursor.execute("INSERT INTO test VALUES (2)")
             assert sqlite3.Connection.execute(contender, "PRAGMA synchronous").fetchone() == (2,)
-            assert contender.execute("PRAGMA busy_timeout").fetchone() == (10,)
+            assert contender.execute("PRAGMA busy_timeout").fetchone() == (expected_ms,)
             contender.commit()
         assert writer.execute("SELECT value FROM test").fetchall() == [(2,)]
 
