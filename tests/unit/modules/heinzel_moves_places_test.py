@@ -18,6 +18,7 @@ from heinzel.modules.heinzel._own_models import OwnEntry, OwnWhen
 from heinzel.modules.heinzel._place_rules import needed, tell_needed
 from heinzel.modules.heinzel._rule_models import Rule
 from heinzel.modules.heinzel._rules import Rules, names_of
+from heinzel.modules.system.place._towns import Towns
 from heinzel.spec._moved_places import MovedPlaces
 from heinzel.spec._named_places import NamedPlaces
 from tests._log_said import all_said
@@ -26,6 +27,8 @@ from tests.unit.modules.heinzel_moves_home_test import PowerOffError, Removal, v
 from tests.unit.modules.made_up_devices import CASCAIS, LISBON, PORTO, App
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+TOWNS = Towns()
+"""Read once for all tests, for the list is long."""
 POINTS = ("38.72", "-9.14", "41.15", "-8.61", "38.7,", "-9.42")
 
 
@@ -60,6 +63,7 @@ class Traveller(Removal):
             side.removals = Removals(side.kernel, side.sessions, side.between, side.moves)
             for kind in (NamedPlaces, MovedPlaces):
                 side.kernel.resolve(kind).clock = lambda: self.now
+                side.kernel.resolve(kind).towns = TOWNS
         self.now = datetime.now(UTC)
 
     def task(self, when: dict, name: str = "home", side: Side | None = None) -> None:

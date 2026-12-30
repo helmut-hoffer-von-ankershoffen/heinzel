@@ -142,9 +142,9 @@ class Offers:
         link = self._links.connection(one.connection)
         if not open_still or link is None or not self._links.allows(link, "heinzels"):
             return "no"
-        if not there.moves or not takes(self._kernel):
+        if there.moves is not True or takes(self._kernel) is not True:  # whatever else is no yes
             return "no"
-        return "go" if there.takes in {POINTS, NAMES} else "too old"
+        return "go" if there.takes in (POINTS, NAMES) else "too old"
 
     def _one(self, one: "Leaves", there: There, hand: "Hand | None") -> bool:
         """Go on with one of them; whether the other side is there. What fails is tried again until its day is over."""

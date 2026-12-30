@@ -6,13 +6,15 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel.kernel import HeinzelError
-from heinzel.modules.heinzel import _between_messages
+from heinzel.modules.heinzel import _between_messages, _move_offers
 from heinzel.modules.heinzel._between import Between, _shown
 from heinzel.modules.heinzel._between_doors import Doors
 from heinzel.modules.heinzel._between_files import may_go
 from heinzel.modules.heinzel._between_keys import new_key, public, sign_request
 from heinzel.modules.heinzel._between_messages import MessageCargo
 from heinzel.modules.heinzel._between_store import Store
+from heinzel.modules.heinzel._move_offers import OFFERS_FOR, Offers, There
+from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._this_workspace import name_workspace
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
 
@@ -126,7 +128,62 @@ def request():
     return Case(**parts, before=False)
 
 
+def ask_offer(evidence, world):
+    """Whether the places of Helmi, who moved to that workspace, may go there now."""
+    links = Store(world.tmp)
+    connected(links, evidence["state"], None)
+    links.change(ONE, evidence["state"], shares=evidence["shares"])
+    links.allow(ONE, "heinzels", on=evidence["here"] is True)
+    world.patch.setattr(_move_offers, "leaves_by", lambda _: give(evidence["left by"]))
+    world.patch.setattr(_move_offers, "takes", lambda _: give(evidence["places"]))
+    crud = SimpleNamespace(repository=SimpleNamespace(control_read=lambda _: SimpleNamespace(events=[])))
+    kernel = SimpleNamespace(resolve=lambda kind: {SessionCrud: crud}[kind])
+    offers = Offers(kernel, None, None, links, clock=lambda: evidence["now"])
+    one = SimpleNamespace(move="move-1", heinzel="helmi", connection=evidence["link"], changed=NOW)
+    there = There(evidence["takes"], evidence["there"], frozenset(evidence["people"]), whole=True)
+    return offers._may(one, there, evidence["hand"])
+
+
 GATES = [
+    Gate(
+        function=Offers._may,
+        ask=ask_offer,
+        good=lambda: Case(
+            **{
+                "left by": "move-1",
+                "state": "joined",
+                "shares": "everything",
+                "link": ONE,
+                "here": True,
+                "there": True,
+                "places": True,
+                "takes": "points",
+                "people": ["helmi"],
+                "now": NOW,
+                "hand": print,
+            }
+        ),
+        parts=[("left by",), ("places",), ("there",), ("takes",)],
+        also={
+            "it is back": (("left by",), None),
+            "it went on by another move": (("left by",), "move-2"),
+            "its record can't be read": (("left by",), HeinzelError("no")),
+            "it doesn't live there": (("people",), ["nele"]),
+            "a press is missing": (("state",), "asks"),
+            "it was cut": (("state",), "ended"),
+            "there is no such connection": (("link",), "ws-" + "2" * 32),
+            "it gets only what is handed over": (("shares",), "handed-over"),
+            "switched off here": (("here",), False),
+            "switched off there": (("there",), False),
+            "places are off here": (("places",), False),
+            "an older hz": (("takes",), ""),
+            "the day is over": (("now",), NOW + OFFERS_FOR),
+            "the clock was set back": (("now",), NOW - OFFERS_FOR),
+            "nobody takes them now": (("hand",), None),
+        },
+        refused=lambda said: said != "go",
+        refusal=HeinzelError,
+    ),
     Gate(
         function=Between.accept,
         ask=ask_accept,
