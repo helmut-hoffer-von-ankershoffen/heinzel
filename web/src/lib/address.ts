@@ -6,9 +6,11 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import {
+  createSearchParams,
   type NavigateOptions,
   UNSAFE_DataRouterContext as RouterContext,
   type SetURLSearchParams,
+  type URLSearchParamsInit,
   useSearchParams as useDrawnParams,
   useLocation,
 } from "react-router";
@@ -36,11 +38,27 @@ export function useNewestParams(): () => URLSearchParams {
 }
 
 /** The parameters that are drawn, and a way to change them that keeps every other change. */
-export function useSearchParams(): [URLSearchParams, SetURLSearchParams] {
-  const [drawn, setDrawn] = useDrawnParams();
+export function useSearchParams(defaultInit?: URLSearchParamsInit): [URLSearchParams, SetURLSearchParams] {
+  const [drawn, setDrawn] = useDrawnParams(defaultInit);
   const newest = useNewestParams();
+  // Plugin views can supply defaults. The router merges them for reads until the first write. Do the same for
+  // callbacks, including when a newer address has changed or removed one of the defaulted keys.
+  const defaults = useRef(defaultInit === undefined ? null : createSearchParams(defaultInit));
   const change = useCallback<SetURLSearchParams>(
-    (next, options) => setDrawn(typeof next === "function" ? next(newest()) : next, options),
+    (next, options) => {
+      if (typeof next === "function") {
+        const now = newest();
+        const initial = defaults.current;
+        if (initial) {
+          for (const key of new Set(initial.keys())) {
+            if (!now.has(key)) for (const value of initial.getAll(key)) now.append(key, value);
+          }
+        }
+        next = next(now);
+      }
+      defaults.current = null;
+      setDrawn(next, options);
+    },
     [setDrawn, newest],
   );
   return [drawn, change];

@@ -1,7 +1,7 @@
 // `sdk.startPointing()`: a page of a plugin may let the person point at something, as the footer's button does.
-import { act, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useLocation } from "react-router";
+import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { onMenuAction } from "@/about/menu";
 import { offerPointing, resetPoint } from "@/features/point/store";
@@ -120,4 +120,37 @@ it("takes a trusted press in a view once, and nothing a page makes up", async ()
 it("gives a view the app's own way to change the address, and the rest of the router as it is", () => {
   expect(viewSDK.router.useSearchParams).toBe(useSearchParams);
   expect(viewSDK.router.useLocation).toBe(useLocation);
+});
+
+function DefaultView() {
+  const [params, setParams] = viewSDK.router.useSearchParams({ view: "today", tag: ["one", "two"] });
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        setParams((current) => {
+          current.set("read", current.get("view") ?? "unset");
+          current.delete("view");
+          return current;
+        })
+      }
+    >
+      {params.get("view") ?? "unset"}
+    </button>
+  );
+}
+
+it("gives a plugin its defaults until the first write while keeping newer parameters", async () => {
+  const router = createMemoryRouter([{ path: "/", element: <DefaultView /> }]);
+  render(<RouterProvider router={router} />);
+  const button = screen.getByRole("button", { name: "today" });
+  expect(router.state.location.search).toBe("");
+  await act(async () => {
+    void router.navigate("/?inside=done");
+    fireEvent.click(button);
+  });
+  expect(router.state.location.search).toBe("?inside=done&tag=one&tag=two&read=today");
+  expect(button).toHaveTextContent("unset");
+  await act(async () => fireEvent.click(button));
+  expect(router.state.location.search).toBe("?inside=done&tag=one&tag=two&read=unset");
 });
