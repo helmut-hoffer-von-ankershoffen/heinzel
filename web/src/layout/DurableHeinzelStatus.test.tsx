@@ -60,9 +60,9 @@ describe("The durable Heinzel footer control", () => {
     expect(within(panel).getByText("Active", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
     expect(within(panel).getByText("Paused", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
     expect(within(panel).getByText("Needs attention", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
-    expect(within(panel).getByText("Proposed", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
-    // A count of nothing is no news.
-    expect(within(panel).queryByText("Retired", { selector: "dt" })).not.toBeInTheDocument();
+    // A count of nothing is no news, and "proposed" is no word for a person.
+    expect(within(panel).queryByText("Asleep", { selector: "dt" })).not.toBeInTheDocument();
+    expect(within(panel).queryByText("Proposed")).not.toBeInTheDocument();
     // Each Heinzel is listed with its own look and its state in words.
     const rows = within(within(panel).getByRole("list", { name: "Your Heinzels" })).getAllByRole("listitem");
     expect(rows).toHaveLength(4);
@@ -82,6 +82,33 @@ describe("The durable Heinzel footer control", () => {
     // The only action leads with its words (design/README.md, "Actions").
     expect(chat).toHaveTextContent("Open chat");
     expect(chat.querySelector("svg")).not.toBeNull();
+  });
+
+  it("leaves out who is retired, and keeps one that has no check-in", async () => {
+    const helmi = { ...sessions[3], name: "Helmi", mood: { state: "happy", because: "", at: null } };
+    const retired = Array.from({ length: 29 }, (_, index) => ({
+      ...{ session_id: `hz-01ARZ3NDEKTSV4RRFFQ69G5G${String(index).padStart(2, "0")}`, name: `Pip ${index}` },
+      ...{ state: "retired", activity: "idle", last_seq: 9 },
+    }));
+    mockApi({ ...shell, "/api/heinzel/sessions": { sessions: [...retired, helmi] } });
+    renderAt("/doctor");
+    const button = await screen.findByRole("button", { name: "1 Heinzelmännchen, off" });
+    expect(button.querySelectorAll('svg[data-view="bust"]')).toHaveLength(1);
+    fireEvent.click(button);
+    const panel = await screen.findByRole("region", { name: "Heinzelmännchen" });
+    expect(within(panel).getByText("1 personal Heinzel")).toBeInTheDocument();
+    expect(within(panel).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(panel).getByRole("button", { name: /^Chat with Helmi, / })).toBeInTheDocument();
+    expect(panel).not.toHaveTextContent(/Pip|Retired|Proposed/);
+  });
+
+  it("offers a new one when all are retired", async () => {
+    mockApi({ ...shell, "/api/heinzel/sessions": { sessions: [{ ...sessions[0], state: "retired" }] } });
+    renderAt("/doctor");
+    fireEvent.click(await screen.findByRole("button", { name: "0 Heinzelmännchen, off" }));
+    const panel = await screen.findByRole("region", { name: "Heinzelmännchen" });
+    expect(within(panel).getByText("No active Heinzels. All of them are retired.")).toBeInTheDocument();
+    expectReadmeRow(panel, "Create a personal Heinzel", ["Open chat"]);
   });
 
   it("shows zero for an authoritative empty persisted list", async () => {
