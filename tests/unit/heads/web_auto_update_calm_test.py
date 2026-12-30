@@ -23,7 +23,8 @@ from tests._local_time import local
 from tests.unit.heads.web_auto_update_test import Result, updater
 from tests.unit.runtime.updater.oldest_enough_test import NAME, TIMES, UPLOADED, World
 
-pytestmark = pytest.mark.unit
+# Each check saves the plan, as an installed hz does: hundreds of writes that would each wait for the disk.
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 MORNING = datetime(2026, 12, 22, 9, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 HZ = {

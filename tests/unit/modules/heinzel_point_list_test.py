@@ -174,23 +174,33 @@ def test_the_name_that_begins_so_comes_first_and_accents_and_capitals_do_not_cou
     assert names("offer", *there) == ["Offer.pdf", "a/my offer.pdf", "roffer.txt", "offers/list.txt"]
     assert names("ubers", *there) == ["Büro/Übersicht.md"]
     assert names("offer my", *there) == ["a/my offer.pdf"]
+    assert names("offer", "a/Offer.draft.pdf", "a much longer folder/Offer.pdf") == [
+        "a much longer folder/Offer.pdf",
+        "a/Offer.draft.pdf",
+    ]
     assert names("mofr", *there) == ["a/my offer.pdf"]  # the letters stand apart, in this order
     assert names("nothing", *there) == []
 
 
 def test_twenty_thousand_files_are_filtered_in_less_than_a_tenth_of_a_second_and_never_opened(tmp_path, monkeypatch):
+    create = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     for number in range(200):
         folder = tmp_path / f"{number % 10}" / f"folder {number}"
         folder.mkdir(parents=True)
-        for each in range(100):
-            (folder / f"invoice {number}-{each}.pdf").touch()
+        # All files are new. Create them directly in each open folder.
+        parent = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            for each in range(100):
+                os.close(os.open(f"invoice {number}-{each}.pdf", create, 0o600, dir_fd=parent))
+        finally:
+            os.close(parent)
+    opened = list[str]()
+    real = os.open
+    monkeypatch.setattr(os, "open", lambda path, *a, **k: (opened.append(str(path)), real(path, *a, **k))[1])
     here = Names(tmp_path.resolve())
     here.begin()
     assert not here.wait(time.monotonic() + 20)
     assert len(here.entries) == 20_000 + 200 + 10
-    opened = list[str]()
-    real = os.open
-    monkeypatch.setattr(os, "open", lambda path, *a, **k: (opened.append(str(path)), real(path, *a, **k))[1])
     times = list[float]()
     for words in ("", "i", "invoice 19", "199-99", "folder 7", "xyzzy"):
         began = time.perf_counter()

@@ -234,7 +234,7 @@ class JobTools:
         """The cards for a new Heinzel that this turn made, by its name."""
         typed = lambda: bool(message) and self._may_ask()  # noqa: E731 - one line for both
         self._places = PlaceTool(
-            crud, session, kernel, turn=turn, run=run, theirs=typed, heard=self._heard_a_stranger, words=message
+            crud, session, kernel, turn=turn, run=run, theirs=self._leads, heard=self._heard_a_stranger, words=message
         )
         self._own = OwnTools(
             crud,
@@ -632,6 +632,10 @@ class JobTools:
         """Whether the person's own message can still open what waits: not once this turn itself has read something."""
         read = getattr(self._rights, "reads_now", lambda: self._rights is not None)  # an older hz can't tell
         return self._reads_now is False and read() is False
+
+    def _leads(self) -> bool:
+        """Whether the person's own message, typed here, still leads this turn: then it may name a place of theirs."""
+        return bool(self._message) and self._may_ask()
 
     def _heard_a_stranger(self) -> bool:
         """Whether what this turn changes waits for its person."""

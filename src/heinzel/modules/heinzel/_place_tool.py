@@ -1,7 +1,8 @@
 """The one tool with which a Heinzel keeps the places its person named: “I'm at home now” (ADR 0264).
 
 What the person writes themselves counts at once, with an Undo. Words of a page, a mail, a file, a helper or another
-program never set, move or forget a place: once such words are in the talk, the person's own message has to name it.
+program never set, move or forget a place: once such words are in the talk, or some from another computer of theirs, the
+person's own message, typed here, has to name it.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
