@@ -14,6 +14,7 @@ from heinzel.modules.heinzel._between_keys import new_key, public, sign_request
 from heinzel.modules.heinzel._between_messages import MessageCargo
 from heinzel.modules.heinzel._between_store import Store
 from heinzel.modules.heinzel._move_offers import OFFERS_FOR, Offers, There
+from heinzel.modules.heinzel._move_places import PlacesTold
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._this_workspace import name_workspace
 from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
@@ -138,7 +139,10 @@ def ask_offer(evidence, world):
     world.patch.setattr(_move_offers, "takes", lambda _: give(evidence["places"]))
     crud = SimpleNamespace(repository=SimpleNamespace(control_read=lambda _: SimpleNamespace(events=[])))
     kernel = SimpleNamespace(resolve=lambda kind: {SessionCrud: crud}[kind])
-    offers = Offers(kernel, None, None, links, clock=lambda: evidence["now"])
+    told = PlacesTold(world.tmp)
+    if evidence["expired"]:
+        told.expire("move-1")
+    offers = Offers(kernel, None, told, links, clock=lambda: evidence["now"])
     one = SimpleNamespace(move="move-1", heinzel="helmi", connection=evidence["link"], changed=NOW)
     there = There(evidence["takes"], evidence["there"], frozenset(evidence["people"]), whole=True)
     return offers._may(one, there, evidence["hand"])
@@ -160,6 +164,7 @@ GATES = [
                 "takes": "points",
                 "people": ["helmi"],
                 "now": NOW,
+                "expired": False,
                 "hand": print,
             }
         ),
@@ -178,6 +183,7 @@ GATES = [
             "places are off here": (("places",), False),
             "an older hz": (("takes",), ""),
             "the day is over": (("now",), NOW + OFFERS_FOR),
+            "the day ended before a clock correction": (("expired",), True),
             "the clock was set back": (("now",), NOW - OFFERS_FOR),
             "nobody takes them now": (("hand",), None),
         },

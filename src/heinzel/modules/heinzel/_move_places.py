@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._rules",
 ]
 
+import contextlib
 import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -55,6 +56,7 @@ _MOST: Final = 100
 """Places in one request."""
 _TOLD: Final = "told"
 _WAITS: Final = "waits"
+_EXPIRED: Final = "expired"
 _CAME: Final = "places"
 _SAID: Final = "What a move said of your places"
 UNKNOWN: Final = "The places its tasks need could not go along: set these tasks anew there"
@@ -343,6 +345,7 @@ class PlacesTold:
     def __init__(self, folder: Path) -> None:
         """`folder`: where the moves are kept."""
         self._folder = folder
+        self._marked = set[str]()
 
     def _file(self, move: str) -> Path:
         return self._folder / f"{move}.{_TOLD}"
@@ -350,6 +353,26 @@ class PlacesTold:
     def done(self, move: str) -> bool:
         """Whether its places were handed over, or it is settled that they don't go."""
         return self._file(move).exists()
+
+    def expired(self, move: str) -> bool:
+        """Only a missing mark leaves the offer open, even when the clock goes back."""
+        if move in self._marked:
+            return True
+        try:
+            (self._folder / f"{move}.{_EXPIRED}").lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        return True
+
+    def expire(self, move: str) -> None:
+        """Close the offer for good. Its answer to the person may still wait for a restoration."""
+        if move in self._marked:
+            return
+        with contextlib.suppress(FileExistsError):  # another visit saw the end of the day too
+            (self._folder / f"{move}.{_EXPIRED}").touch(mode=0o600, exist_ok=False)
+        self._marked.add(move)
 
     def keep(self, move: str, says: str) -> None:
         """They were; `says` is empty when all is well."""

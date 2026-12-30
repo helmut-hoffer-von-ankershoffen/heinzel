@@ -82,6 +82,8 @@ class Offers:
         self._now, self._steady = clock, steady
         self._settled = set[str]()
         """The moves whose places are answered for, also when that could not be written down."""
+        self._unwritten = set[str]()
+        """Offers that expired while the disk was unavailable. Retry the mark, never the transfer."""
         self._seen = dict[str, float]()
         """When this process first saw that the places of a move wait."""
         self._there = dict[str, There]()
@@ -95,19 +97,36 @@ class Offers:
             for each in self._store.all_leaving()
             if (each.connection, each.state) == (connection, "gone")
             and each.name
-            and self._now() - each.changed < TOLD_FOR
             and each.move not in self._settled
             and not self._told.done(each.move)
+            and self._age(each) < TOLD_FOR
         ]
+
+    def _age(self, one: "Leaves") -> float:
+        """Once the day ends, the offer stays at least a day old, even if only the notice still waits."""
+        age = self._now() - one.changed
+        if not -_AT_ONCE <= age < OFFERS_FOR or one.move in self._unwritten:
+            self._expire(one.move)
+            return max(OFFERS_FOR, age)
+        return OFFERS_FOR if self._told.expired(one.move) else age
+
+    def _expire(self, move: str) -> None:
+        self._unwritten.add(move)
+        try:
+            self._told.expire(move)
+        except OSError as exc:
+            log_event(_EVENTS, "move.places.untold", level=logging.WARNING, problem=type(exc).__name__)
+        else:
+            self._unwritten.discard(move)
 
     def soon(self, connection: str) -> bool:
         """Whether hz should look again in a few seconds."""
-        waits = [each for each in self.waiting(connection) if self._now() - each.changed < _AT_ONCE]
+        waits = [each for each in self.waiting(connection) if self._age(each) < _AT_ONCE]
         return any(self._steady() - self._seen.setdefault(each.move, self._steady()) < _AT_ONCE for each in waits)
 
     def _in_time(self, one: "Leaves") -> bool:
         """Within its day; a clock that was set far back would make that day a long one."""
-        return -_AT_ONCE <= self._now() - one.changed < OFFERS_FOR
+        return self._age(one) < OFFERS_FOR
 
     def offer(self, connection: str, there: There, hand: "Hand") -> None:
         """Offer them after it is written down that the Heinzel lives there: whatever comes of it, that stands."""

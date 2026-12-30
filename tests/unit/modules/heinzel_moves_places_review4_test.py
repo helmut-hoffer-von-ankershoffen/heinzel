@@ -2,6 +2,8 @@
 
 import pytest
 
+from heinzel.modules.heinzel._move_between import Moves
+from heinzel.modules.heinzel._move_operations import Removals
 from tests.unit.modules.heinzel_between_support import two  # noqa: F401
 from tests.unit.modules.heinzel_moves_places_later_test import HOME, STAYED, Waits, waits  # noqa: F401
 from tests.unit.modules.heinzel_moves_places_test import helmi, named  # noqa: F401
@@ -21,6 +23,39 @@ def nobody_there(waits: Waits) -> None:  # noqa: F811
         waits.helmi.moves["larch"].silent(waits.larch.connection)
 
 
+def restart_sender(waits: Waits) -> None:  # noqa: F811
+    side = waits.larch
+    side.moves = Moves(side.kernel, waits.two.clock)
+    waits.helmi.moves["larch"] = side.moves
+    side.start()
+    side.removals = Removals(side.kernel, side.sessions, side.between, side.moves)
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("away", [False, True])
+def test_after_expiry_clock_correction(waits: Waits, restart, away):  # noqa: F811
+    retire(waits)
+    waits.two.rounds()
+    [one] = waits.helmi.moves["larch"]._offers.waiting(waits.larch.connection.id)
+    waits.two.clock.now = one.changed + DAY
+    if away:
+        nobody_there(waits)
+    else:
+        waits.two.rounds()
+    assert not waits.helmi.handed
+    assert waits.helmi.says(waits.larch) == HOME
+    waits.two.clock.later(-300)
+    if restart:
+        restart_sender(waits)
+    retire(waits, on=False)
+    waits.larch.between.rounds.nudge()
+    waits.two.rounds()
+    assert waits.two.clock() < one.changed + DAY
+    assert not waits.helmi.handed
+    assert named(waits.birch) == {}
+    assert waits.helmi.says(waits.larch) == STAYED
+
+
 def test_retired_and_restored_within_the_day_it_gets_them(waits: Waits):  # noqa: F811
     retire(waits)
     waits.two.rounds()
@@ -28,6 +63,27 @@ def test_retired_and_restored_within_the_day_it_gets_them(waits: Waits):  # noqa
     retire(waits, on=False)
     waits.two.rounds()
     assert named(waits.birch) == {"home": LISBON}
+
+
+def test_a_failed_expiry_write_is_retried_after_clock_correction(waits: Waits, monkeypatch):  # noqa: F811
+    def full(_move):
+        raise OSError
+
+    retire(waits)
+    sender = waits.helmi.moves["larch"]
+    [one] = sender._offers.waiting(waits.larch.connection.id)
+    with monkeypatch.context() as patch:
+        patch.setattr(sender.places_told, "expire", full)
+        waits.two.clock.now = one.changed + DAY
+        waits.two.rounds()
+    waits.two.clock.later(-600)
+    waits.two.rounds()
+    restart_sender(waits)
+    retire(waits, on=False)
+    waits.two.rounds()
+    assert waits.two.clock() < one.changed + DAY
+    assert not waits.helmi.handed
+    assert waits.helmi.says(waits.larch) == STAYED
 
 
 def test_retired_for_longer_it_is_said_that_they_stayed_once_it_is_back(waits: Waits):  # noqa: F811
