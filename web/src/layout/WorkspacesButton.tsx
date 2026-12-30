@@ -2,6 +2,7 @@
 // than one; with one there is nothing to choose.
 import { Network } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useOpenFooterOverflow } from "@/components/FooterLayout";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { nativeMobileWorkspace, nativeWorkspaces } from "./titlebar";
@@ -30,6 +31,7 @@ function useSeveral(): boolean {
 
 export function WorkspacesButton() {
   const several = useSeveral();
+  const openMore = useOpenFooterOverflow();
   if (!several) return null;
   return (
     <Button
@@ -38,12 +40,13 @@ export function WorkspacesButton() {
       aria-haspopup="dialog"
       aria-label={t("top.workspaces")}
       title={t("top.workspaces")}
-      className="size-11 rounded-full"
-      onClick={() =>
+      className="size-8 text-muted-foreground hover:text-foreground"
+      onClick={() => {
+        openMore?.(false);
         void nativeWorkspaces()
           ?.open()
-          .catch(() => undefined)
-      }
+          .catch(() => undefined);
+      }}
     >
       <Network aria-hidden />
     </Button>

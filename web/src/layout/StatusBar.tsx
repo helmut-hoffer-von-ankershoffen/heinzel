@@ -30,6 +30,7 @@ import { openText } from "./calendarModel";
 import { DurableHeinzelStatus } from "./DurableHeinzelStatus";
 import { HealthStatus } from "./HealthStatus";
 import { PluginsPending } from "./PluginsPending";
+import { WorkspacesButton } from "./WorkspacesButton";
 
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -229,7 +230,7 @@ export function StatusBar({
   const suggest = usePointReady();
   return (
     <>
-      {/* Not in the bar's place: that is out of sight while a chat has the whole window, and hz restarts all the same. */}
+      {/* Keep update prompts visible even when the keyboard hides the bar. */}
       {createPortal(<AutoUpdate />, document.body)}
       {/* The navigation is beside the footer, not in it: it is always all there, while the footer's items make room for
           each other in what is left. One row, so crossing a phone's width never mounts the items anew. */}
@@ -289,9 +290,11 @@ export function StatusBar({
           <FooterPart id="@meeting" priority={725} pinned={navigation !== undefined}>
             <MeetingItem now={now} onOpen={onOpenCalendar} panelOpen={calendarOpen} />
           </FooterPart>
+          <FooterPart id="@workspaces" priority={650} label={t("top.workspaces")}>
+            <WorkspacesButton />
+          </FooterPart>
           {suggest && (
-            // The least of the items: where the bar is narrow it is the first to stand under More.
-            <FooterPart id="@suggest" priority={1} label={t("point.start")}>
+            <FooterPart id="@suggest" priority={navigation ? 600 : 1} label={t("point.start")}>
               <SuggestItem />
             </FooterPart>
           )}
