@@ -2,7 +2,7 @@
 // first window can, and no message is called unanswered once the record has its answer.
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setFirst } from "@/chat/add/things";
+import { forgetThings, setFirst } from "@/chat/add/things";
 import * as recorder from "@/chat/voice/record";
 import * as voice from "@/chat/voice/server";
 import { shell } from "@/test/fixtures";
@@ -15,6 +15,7 @@ const sessionId = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 beforeEach(ownComputer);
 afterEach(() => {
   cleanup();
+  forgetThings();
   sessionStorage.clear();
   localStorage.clear();
   vi.restoreAllMocks();
@@ -29,6 +30,12 @@ function tellOthers() {
 }
 
 type Row = { id: string; seq: number; role: string; text: string; at: string; turn_id?: string };
+
+const file = { ...{ kind: "text", bytes: 9, says: "", preview: "", sent: false, here: true, change: false } };
+const [plants, soil] = [
+  { ...file, id: "thing-1", name: "Plants.txt" },
+  { ...file, id: "thing-2", name: "Soil.txt" },
+];
 
 /** An hz in whose chat another window has just sent “from the phone”, and its answer runs until `ends`. */
 function phoneAsks({ stateIsSlow = false, stateLags = false, refuses = "" } = {}) {
@@ -52,6 +59,7 @@ function phoneAsks({ stateIsSlow = false, stateLags = false, refuses = "" } = {}
   const isOver = (id: string) => rows.some((row) => row.id === `reply-${id}`);
   mockApi({
     ...shell,
+    "/api/heinzel/files": { files: [plants, soil] },
     "/api/heinzel/session": () => ({
       session_id: sessionId,
       name: "Bruno",
@@ -151,6 +159,22 @@ it("takes such a message out of the field at once, and nothing typed or dictated
   await waitFor(() => expect(hz.sent.map((each) => each.message)).toEqual(["and a red one", "then a blue one"]));
   expect(new Set(hz.sent.map((each) => each.request_id)).size).toBe(2);
   expect(await field()).toHaveValue("half a");
+});
+
+it("shows a file of a waiting message in one place after a reload, and one of the next message above the field", async () => {
+  const waits = { request_id: "waits-1", message: "Read this list", at: new Date().toISOString(), things: [plants] };
+  const kept = { version: 1, session_id: sessionId, text: "", pending: null, agentPending: null, checkInRequest: null };
+  sessionStorage.setItem(`hz.durable.composer.${sessionId}`, JSON.stringify({ ...kept, outbox: [waits] }));
+  localStorage.setItem(`hz.chat.things.${sessionId}`, "1"); // `soil` was added after it; hz counts both as unsent
+  const hz = phoneAsks({ stateIsSlow: true });
+  renderAt(`/?chat=${sessionId}`);
+  const row = await screen.findByRole("list", { name: "Goes with your message" });
+  await waitFor(() => expect(row).not.toHaveTextContent("Plants.txt"));
+  expect(row).toHaveTextContent("Soil.txt");
+  expect(screen.getAllByText("Plants.txt")).toHaveLength(1);
+  hz.release();
+  await waitFor(() => expect(hz.sent).toEqual([expect.objectContaining({ things: ["thing-1"] })]));
+  expect(row).toHaveTextContent("Soil.txt");
 });
 
 it("sends a message with a connector beside another window's answer, and does not leave it in the field", async () => {

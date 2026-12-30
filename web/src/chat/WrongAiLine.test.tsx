@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
+import { DRAFT_PREFIX } from "@/lib/keptDrafts";
 import { renderPage } from "@/test/heinzelPage";
 import { pip } from "@/test/jobs";
 import { mockApi } from "@/test/render";
@@ -173,4 +174,17 @@ it("keeps words that another box of the app handed over in the field, and shows 
   await new Promise((done) => setTimeout(done, 50));
   expect(screen.queryByText("What is on today?", { selector: "p" })).toBeNull();
   expect(calls.filter(({ url, method }) => method === "POST" && url.includes("/heinzel/chat"))).toEqual([]);
+});
+
+it.each(["meanwhile", "outbox"])("loses nothing that was already sent and still waits (%s)", async (where) => {
+  const nothing = { text: "", pending: null, agentPending: null, checkInRequest: null };
+  const waiting = [{ request_id: "waits-1", message: "Sent a moment ago", at: new Date().toISOString() }];
+  const kept = { version: 1, session_id: pip, saved_at: Date.now(), ...nothing, [where]: waiting };
+  sessionStorage.setItem(DRAFT_PREFIX + pip, JSON.stringify(kept));
+  const { calls } = chat({ selected: "codex", problem: codex, ready: false });
+  expect(await screen.findByText(cannot)).toBeVisible();
+  expect(screen.getByText("Sent a moment ago")).toBeVisible();
+  expect(screen.getByText("Queued · after the one above")).toBeVisible();
+  expect(sessionStorage.getItem(DRAFT_PREFIX + pip)).toContain("Sent a moment ago");
+  expect(calls.filter(({ url }) => url.endsWith("/heinzel/chat"))).toHaveLength(0);
 });

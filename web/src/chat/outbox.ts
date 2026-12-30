@@ -37,9 +37,9 @@ export function wayOf(plain: boolean, now: Standing): Way {
   return now.held ? "releases" : "goes";
 }
 
-/** The messages that wait without this one, for a change of the composer; undefined when none is left. */
-export function without(now: DurableComposerState, id: string): DurableRequest[] | undefined {
-  const others = (now.outbox ?? []).filter((each) => each.request_id !== id);
+/** These messages without that one, for a change of the composer; undefined when none is left. */
+export function without(requests: DurableRequest[] | undefined, id: string): DurableRequest[] | undefined {
+  const others = (requests ?? []).filter((each) => each.request_id !== id);
   return others.length ? others : undefined;
 }
 

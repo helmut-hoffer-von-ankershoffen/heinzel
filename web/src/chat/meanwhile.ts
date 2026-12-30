@@ -92,11 +92,7 @@ export function useMeanwhile(
   const [heard, setHeard] = useState<ReadonlySet<string>>(new Set());
   /** What is on its way to hz right now, from this window. */
   const [flying, setFlying] = useState<ReadonlySet<string>>(new Set());
-  const forget = (id: string) =>
-    update((now) => {
-      const left = (now.meanwhile ?? []).filter((each) => each.request_id !== id);
-      return { meanwhile: left.length ? left : undefined };
-    });
+  const forget = (id: string) => update((now) => ({ meanwhile: without(now.meanwhile, id) }));
   const endedNow = (kept ?? []).find(ended)?.request_id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each message that the record says has its end
   useEffect(() => {
@@ -127,7 +123,7 @@ export function useMeanwhile(
     const request: DurableRequest = { ...given, steers: true };
     const taken = update((now) => ({
       ...(now.outbox?.some((each) => each.request_id === request_id)
-        ? { outbox: without(now, request_id) }
+        ? { outbox: without(now.outbox, request_id) }
         : { text: "" }),
       meanwhile: [...(now.meanwhile ?? []), request],
     }));

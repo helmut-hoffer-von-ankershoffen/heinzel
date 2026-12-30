@@ -51,6 +51,7 @@ it("puts one that hz refused back into its place, and another try is the same me
 });
 
 it("leaves nothing behind once the last one has gone", () => {
-  expect(without(state(request("one", 1), request("two", 2)), "one")).toEqual([request("two", 2)]);
-  expect(without(state(request("one", 1)), "one")).toBeUndefined();
+  expect(without([request("one", 1), request("two", 2)], "one")).toEqual([request("two", 2)]);
+  expect(without([request("one", 1)], "one")).toBeUndefined();
+  expect(without(undefined, "one")).toBeUndefined();
 });

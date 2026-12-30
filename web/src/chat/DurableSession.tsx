@@ -858,7 +858,8 @@ function useDurableChat({
     // The words go from the composer into the conversation, and the composer takes the next ones.
     const goes = (kept: DurableComposerState) => ({
       pending: request,
-      ...(kept.outbox ? { outbox: without(kept, request_id) } : {}),
+      outbox: without(kept.outbox, request_id),
+      meanwhile: without(kept.meanwhile, request_id),
       text: again ? besideMessage(kept) : withoutWords(besideMessage(kept), message),
     });
     if (!updateComposer(goes)) {
@@ -1243,7 +1244,7 @@ function useDurableChat({
     updateComposer((now) => ({
       ...givenBack(now, request),
       pending: now.pending,
-      outbox: without(now, request.request_id),
+      outbox: without(now.outbox, request.request_id),
     }));
   // hz counts the things of a message it has not been given as unsent, and a reload brings those back above the field.
   const goAlong = [pending, ...outbox].flatMap((each) => each?.things ?? []);
@@ -1271,12 +1272,11 @@ function useDurableChat({
       void send({ request_id: foreignHead.id, message: foreignHead.text, things: thingsOf(shown), accepted: true });
   }, [goesOn, cut?.dataUpdatedAt]);
   // What the answer had no further step for is the next message, now that the answer is there.
-  const next = pending || answering || busy || stopping || headAnswered || !query.data ? null : meanwhile.next;
+  const next =
+    pending || answering || busy || stopping || headAnswered || wrongAi || !query.data ? null : meanwhile.next;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each such message
   useEffect(() => {
-    if (!next) return;
-    meanwhile.forget(next.request_id);
-    void send(next);
+    if (next) void send(next); // which takes it out of what waits
   }, [next?.request_id]);
   // The record can have the answer before its own request says so (a phone that slept, a stream gone silent): that is
   // its end, and no line says beside it that the Heinzel is still at it.
