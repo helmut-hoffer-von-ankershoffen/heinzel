@@ -16,8 +16,8 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_times",
     "heinzel.modules.heinzel._own_tools",
     "heinzel.modules.heinzel._own_view",
-    "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._rule_ends",
+    "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._session_crud",
 ]
