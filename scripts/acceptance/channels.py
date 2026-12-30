@@ -25,6 +25,10 @@ hz never installs it. A verdict that cannot be read ends the proof and says so.
 A `stable` from before `ABLE` proves nothing and fails nothing: the verdict says START_TOO_OLD. Named by its number it
 runs, to show the fault.
 
+The list that names an older Dev version is GitHub's, and hz asks it without a login: 60 requests an hour for all who
+share the machine's address. When they are used up and nothing else is wrong (`only_the_limit`), nothing was tested: the
+verdict is REFUSED. It is red, except with `--fresh-machine`: then the workflow runs the proof once more elsewhere.
+
 A candidate may be accepted while the proof waits for the one before it. The servers then rightly take the newer one, so
 with `--to dev` the story starts over with that one; asked for by its number, the older one can no longer be proven.
 """
@@ -206,6 +210,27 @@ def not_overtaken(target):
     return look
 
 
+def only_the_limit(case, servers, statuses, releases):
+    """Whether GitHub's used-up limit for this address alone kept hz from the list that names the Dev version.
+
+    hz held a newer release back and so needed that list; it was refused for the limit, and the address has nothing left
+    now. Both servers still run, and in no answer had the updater found, tried or failed anything. Else it is a failure.
+    """
+    old, new = (release["version"] for release in releases)
+    held = {status.get("core_held") for status in statuses} - {None}
+    github = case.ctx.get("github")
+    return bool(
+        held
+        and all(is_version(v) and HARNESS.release_key(v) > HARNESS.release_key(new) for v in held)
+        and all((status.get("version"), status.get("phase")) == (old, "idle") for status in statuses)
+        and not any(status.get(name) for status in statuses for name in ("core", "message", "error", "last_failure"))
+        and all(server.process.status is None for server in servers)
+        and not (github and github.limited)
+        and HARNESS.limit_met(case)
+        and (HARNESS.address_left(old) or {}).get("left") == 0
+    )
+
+
 def nothing_unfinished(case):
     """D1: no marker of an installation that began and did not end; it would stop every later update."""
     left = [name for name in UNFINISHED if os.path.lexists(case.root / "state_dir" / name)]
@@ -227,9 +252,14 @@ def back_to_stable(case, new):
     return {**evidence, "core": (plan.get("plan") or {}).get("core"), "version": result["after"]}
 
 
-def story(case, result, releases, servers, at, deadline):
-    """Every step after the installation, in the order of the module's text."""
+def story(case, result, releases, servers, at, deadline, statuses):
+    """Every step after the installation, in the order of the module's text; `statuses` gets the updater's answers."""
     old, new = releases
+    overtaken = not_overtaken(new["version"])
+
+    def look(status):
+        statuses.append(status)
+        overtaken(status)
 
     def step(ident, text, action):
         at(ident)
@@ -249,7 +279,7 @@ def story(case, result, releases, servers, at, deadline):
     step(
         "B4",
         "the automatic update to Dev, no button",
-        lambda: SCENARIO.await_update(case, servers, new["version"], deadline, look=not_overtaken(new["version"])),
+        lambda: SCENARIO.await_update(case, servers, new["version"], deadline, look=look),
     )
     if not HARNESS.is_final_version(new["version"]):
         HARNESS.PRERELEASE = new["version"]
@@ -286,7 +316,7 @@ def run(args, parent, result, ctx_base):
     }
     case = HARNESS.Case(CASE, parent, ctx)
     result["root"] = str(case.root)
-    servers, progress = [], {"current": "B1"}
+    servers, statuses, progress = [], [], {"current": "B1"}
 
     def at(ident):
         progress["current"] = ident
@@ -296,11 +326,13 @@ def run(args, parent, result, ctx_base):
         case.step("the user's default state folder, in the private home", lambda: SCENARIO.default_state_folder(case))
         HARNESS.install_published(case, old, first_command(old))
         SCENARIO.record(result, "B1", "PASS", case)
-        story(case, result, (old, new), servers, at, args.deadline)
+        story(case, result, (old, new), servers, at, args.deadline, statuses)
         at(None)
     except (HARNESS.StepFailed, HARNESS.Refused, HARNESS.Unprovable) as error:
         result["overtaken"] = isinstance(error, Overtaken)
         status = {HARNESS.Refused: "REFUSED", HARNESS.Unprovable: "UNPROVABLE"}.get(type(error), "FAIL")
+        if progress["current"] == "B4" and only_the_limit(case, servers, statuses, (old, new)):
+            status, result["used_up"] = "REFUSED", True
         limit = HARNESS.limit_met(case)
         why = HARNESS.redact(str(error))[:700] + (f" ({limit})" if limit else "")
         SCENARIO.record(result, progress["current"], status, why=why)
@@ -330,7 +362,7 @@ def run_newest(args, parent, result, ctx_base):
     for attempt in range(1, TRIES + 1):
         folder = parent / f"try-{attempt}"
         folder.mkdir(mode=0o700)
-        result.update(steps={}, overtaken=False)
+        result.update(steps={}, overtaken=False, used_up=False)
         cases.append(run(args, folder, result, ctx_base))
         if not result["overtaken"] or args.target != "dev":
             break
@@ -345,6 +377,12 @@ def parse_args(argv=None):
     parser.add_argument("--to", dest="target", default="dev", help="X.Y.ZrcN or `dev`")
     parser.add_argument("--deadline", type=int, default=SCENARIO.UPDATE_DEADLINE, help="Seconds the update may take")
     parser.add_argument("--output", type=Path, default=RESULT)
+    parser.add_argument(
+        "--fresh-machine",
+        action="store_true",
+        help=f"When only this address's used-up GitHub limit refuses the proof, leave its result in "
+        f"{HARNESS.HANDED_ON.parent} and end well: the workflow runs it once more on a fresh machine",
+    )
     parser.add_argument("--diagnostics", type=Path, help="Copy logs, the updater's plan and receipts here")
     args = parser.parse_args(argv)
     if args.start not in NAMES[:2] and not is_version(args.start):
@@ -357,7 +395,7 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
-    """Run the story and write its result; 0 only when every step passed."""
+    """Run the story and write its result; 0 only when every step passed, or a fresh machine runs it once more."""
     token = HARNESS.take_token(os.environ, sys.argv)
     args = parse_args(argv)
     HARNESS.require_isolated_python()
@@ -399,10 +437,15 @@ def main(argv=None):
     untouched = live == HARNESS.live_snapshot()
     result["isolation"] = {"live_untouched": untouched, "logs_with_session_tokens": leaked, "token_files": token_files}
     states = [result["steps"].get(ident, {}).get("status") for ident in STEPS]
-    proven = all(state == "PASS" for state in states) and untouched and not leaked and not token_files
+    clean = untouched and not leaked and not token_files
+    proven = all(state == "PASS" for state in states) and clean
+    refused = bool(result.get("used_up")) and result["steps"]["T16"]["status"] == "PASS" and clean
+    on = refused and args.fresh_machine
     too_old = result["verdict"] == "START_TOO_OLD"
     if not too_old:
-        result["verdict"] = "CHANNELS_PROVEN" if proven else "CHANNELS_NOT_PROVEN"
+        result["verdict"] = "CHANNELS_PROVEN" if proven else "REFUSED" if refused else "CHANNELS_NOT_PROVEN"
+    if on:
+        result["fresh_machine"] = "Nothing was tested here; the proof runs once more on a fresh machine."
     result["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     if cases and args.diagnostics:
         result["diagnostics"] = SCENARIO.save_diagnostics(cases[-1], args.diagnostics, secrets)
@@ -410,8 +453,11 @@ def main(argv=None):
     HARNESS.write_result(path, result, secrets)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(path, args.output)
+    if on:
+        HARNESS.copy_result(path, HARNESS.HANDED_ON)
+        print(f"::warning title=Refused here, runs once more on a fresh machine::{result['steps']['B4']['why']}")
     print(summary(path))
-    return 0 if proven or too_old else 1
+    return 0 if proven or too_old or on else 1
 
 
 def summary(path):
@@ -425,6 +471,8 @@ def summary(path):
     lines = [f"## {way}: {result.get('verdict')}", ""]
     if result.get("verdict") == "START_TOO_OLD":
         return "\n".join([*lines, f"{result.get('why')}. Nothing was run."]) + "\n"
+    if result.get("fresh_machine"):
+        lines += [result["fresh_machine"], ""]
     lines += [f"Started over: {why}.\n" for why in result.get("started_over", [])]
     lines += ["| Step | Status | Why |", "|---|---|---|"]
     for ident in STEPS:

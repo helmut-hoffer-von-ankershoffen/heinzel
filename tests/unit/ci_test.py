@@ -172,6 +172,10 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     "channel-proof.yml": {
         "uv python install 3.15": "the interpreter the proof runs on",
         '"$(uv python find 3.15)" -I scripts/acceptance/channels.py ': "changes the channel of a published hz and back",
+        '"$(uv python find 3.15)" -I scripts/acceptance/run_acceptance.py --release-quota-host': (
+            "asks whether this machine's address has GitHub requests left for hz"
+        ),
+        'echo "start_$INDEX=': "names a start that only a fresh machine can test",
     },
     "acceptance.yml": {
         "uv python install 3.15": "the interpreter the harness runs on",
