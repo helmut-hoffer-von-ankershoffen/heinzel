@@ -58,6 +58,7 @@ import { useChatModel } from "@/chat/model/useChatModel";
 import {
   anyHeld,
   arrivedAtHz,
+  beforeSending,
   firstOf,
   heldBack,
   mayAsk,
@@ -1269,7 +1270,7 @@ function useDurableChat({
   }, [nowInRecord]);
   const steps = outbox.map((each) => ({
     ...{ id: each.request_id, held: each.held },
-    step: nextStep(each, stands, whatCame(each, query.data, left, openCards)),
+    step: nextStep(each, stands, whatCame(beforeSending(each), query.data, left, openCards)),
   }));
   const unseen = steps.flatMap(({ id, step }) => (step === "holds" ? [id] : [])).join(" ");
   const stoppedBefore = steps.some(({ step }) => step === "stopped");
@@ -1292,12 +1293,15 @@ function useDurableChat({
       void send(first);
     }
   }, [first?.request_id, firstStep]);
-  // Whoever goes to another chat has sent it all the same (`carry.ts`).
+  // Only what this visit would still send can follow the person out. A reopened chat may show a held message
+  // whose shared entry still says "queued" in the window that wrote it.
+  const leaving = useRef(outbox);
+  leaving.current = outbox;
   useEffect(() => {
     const leaves = onScreen(sessionId);
     return () => {
       leaves();
-      void carry(client, sessionId, authority);
+      void carry(client, sessionId, authority, leaving.current);
     };
   }, [authority, client, sessionId]);
   /** What becomes of one that hz refused: another try in its place, or its words in the composer again. */

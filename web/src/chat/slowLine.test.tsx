@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dropSessionToken } from "@/api/token";
 import { forgetThings, setFirst } from "@/chat/add/things";
+import { entryOf, keepMessage } from "@/chat/keptMessages";
 import { frame } from "@/test/chat";
 import { shell } from "@/test/fixtures";
 import { otherWindow } from "@/test/keptMessage";
@@ -346,6 +347,27 @@ async function behindThePhone(...words: string[]) {
 }
 
 describe("what goes by itself, and what waits for the person", () => {
+  it.each([
+    ["Yes", "completed"],
+    ["Ja, bitte!", "stopped"],
+  ])("holds %s across a new offer in a %s answer, even when the person sends more", async (words, ending) => {
+    const { hz, slow } = await behindThePhone(words);
+    const text = "Shall I set your theme to dark mode?";
+    hz.add({ id: "reply-phone", role: "assistant", text, ending, turn_id: "turn-phone" });
+    await reread();
+    slow.open();
+    await screen.findByText(text);
+    expect(texts(hz)).toEqual([]);
+    await write("What is on today?");
+    await waitFor(() => expect(texts(hz)).toEqual(["What is on today?"]));
+    expect(screen.getByText("Waiting for you")).toBeInTheDocument();
+    fireEvent.change(field(), { target: { value: "half a draft" } });
+    await press("Take back");
+    await waitFor(() => expect(field().value).toContain(words));
+    expect(field().value).toContain("half a draft");
+    expect(texts(hz)).toEqual(["What is on today?"]);
+  });
+
   it("goes though the answer it was sent behind has come meanwhile", async () => {
     const { hz, slow } = await behindThePhone("And the kitchen");
     hz.add({ id: "reply-phone", role: "assistant", text: "Tidied up", turn_id: "turn-phone" });
@@ -476,6 +498,48 @@ describe("a message that is taken back", () => {
     await settle();
     expect(texts(hz)).toEqual([]);
   });
+});
+
+it("after three departures during one slow read the held message goes exactly once by Send now", async () => {
+  const slow = gate();
+  const hz = server((_body, nth) => (nth > 1 ? { status: 503, body: { error: "busy" } } : undefined), [{ ...PHONE }]);
+  hz.now.stateSlow = slow.passed;
+  const { router } = renderAt(`/?chat=${sessionId}`);
+  await screen.findByText("Tidy up");
+  await write("Call Ada");
+  for (const to of [other, sessionId, other, sessionId, other]) await act(async () => router.navigate(`/?chat=${to}`));
+  slow.open();
+  await act(async () => router.navigate(`/?chat=${sessionId}`));
+  expect(await screen.findAllByText("Call Ada")).toHaveLength(1);
+  await screen.findByText("Waiting for you");
+  await screen.findByRole("button", { name: "Stop" });
+  expect(texts(hz)).toEqual([]);
+  await press("Send now");
+  await waitFor(() => expect(texts(hz)).toEqual(["Call Ada"]));
+  const id = hz.got[0]?.request_id ?? "";
+  await waitFor(() => expect(entryOf(sessionId, id)?.request).toMatchObject({ accepted: true }));
+  expect(screen.queryByText(/Waiting for you|Not sent/)).toBeNull();
+});
+
+it("a late error in a chat that was left cannot undo a known acceptance", async () => {
+  const slow = gate();
+  const hz = server(async () => {
+    await slow.passed;
+    return { status: 503, body: { error: "busy" } };
+  }, [{ ...PHONE }]);
+  const read = gate();
+  hz.now.stateSlow = read.passed;
+  const { router } = renderAt(`/?chat=${sessionId}`);
+  await screen.findByText("Tidy up");
+  await write("Call Ada");
+  await act(async () => router.navigate(`/?chat=${other}`));
+  read.open();
+  await waitFor(() => expect(texts(hz)).toEqual(["Call Ada"]));
+  const id = hz.got[0]?.request_id ?? "";
+  const accepted = { request_id: id, message: "Call Ada", steers: true, accepted: true };
+  keepMessage(sessionId, id, "meanwhile", accepted);
+  await act(async () => slow.open());
+  expect(entryOf(sessionId, id)).toMatchObject({ place: "meanwhile", request: accepted });
 });
 
 it("a message with a file or a connector goes too when the person has left the chat, as one of its own", async () => {

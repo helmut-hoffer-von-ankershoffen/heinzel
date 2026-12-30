@@ -56,6 +56,28 @@ const answers = (record: Record | undefined): SchemaSessionMessage[] =>
 /** The place of the newest one. */
 export const newestSeen = (record: Record | undefined): number => Math.max(0, ...answers(record).map(({ seq }) => seq));
 
+// A possible confirmation can only answer what stood there at the press. Even the answer already running can make a
+// new offer. Err on the side of waiting: these include the first words of the replies in _yes_order.py and replies
+// to cards. This never grants permission; it only removes an exception to waiting.
+const agreement = new Set(
+  (
+    "yes yeah yep yup ok okay sure of certainly absolutely definitely gladly please do go save exactly correct right " +
+    "ja jo jep klar na gern gerne bitte natürlich sicher unbedingt genau richtig passt einverstanden in mach tu leg " +
+    "speicher speichere speichers send open put approve confirm allow schick schicke sende senden öffne bestätige 👍 👌 ✅ ✔"
+  ).split(" "),
+);
+
+export function beforeSending(request: DurableRequest): Pick<DurableRequest, "seen"> {
+  const { seen, message } = request;
+  if (!seen?.behind?.length) return request;
+  const first =
+    message
+      .normalize("NFKC")
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+|[👍👌✅✔]/u)?.[0] ?? "";
+  return agreement.has(first) ? { seen: { ...seen, behind: [] } } : request;
+}
+
 /**
  * What has come since a message was sent that still waits: "news", the person had not seen it, so that the words would
  * answer something else than they were written to; "stopped", the answer it waited behind was stopped.

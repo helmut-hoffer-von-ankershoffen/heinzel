@@ -4,6 +4,7 @@ import type { DurableComposerState } from "@/chat/durableDraft";
 import type { DurableRequest } from "@/chat/keptMessages";
 import {
   arrivedAtHz,
+  beforeSending,
   followed,
   heldBack,
   lost,
@@ -171,6 +172,17 @@ describe("the line between what goes by itself and what waits for the person", (
   ])("%s: %s", (_what, expected, now) => {
     expect(now()).toBe(expected);
   });
+
+  it.each(["Yes", "Ja, mach das", "Send it", "Go ahead", "Okay!", "👍🏽", "✅"])(
+    "a queued %s expects no new offer or card, even from the answer already running",
+    (message) => {
+      const expected = beforeSending({ ...words, message });
+      expect(whatCame(expected, record("asked"), NONE, ["old-card"])).toBeNull();
+      expect(whatCame(expected, record("asked"), NONE, ["old-card", "new"])).toBe("news");
+      expect(whatCame(expected, record(null, answer("a", 4)), NONE)).toBe("news");
+      expect(whatCame(expected, record(null, answer("a", 4, { ending: "stopped" })), NONE)).toBe("news");
+    },
+  );
 
   it("an answer to a message that hz got only later is news to what was sent behind it", () => {
     const [waits] = notBehind({ outbox: [words] }, "asked") ?? [];

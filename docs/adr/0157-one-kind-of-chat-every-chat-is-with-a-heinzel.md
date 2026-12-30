@@ -177,7 +177,9 @@ waits while the page still reads how the answer before it stands, while that ans
 message that is on its way or has to be settled first.
 
 - **What goes by itself.** The person sent it knowingly behind the answer that was running, and nothing else has come
-  since. That answer may end meanwhile, with an offer or a card of its own: the message goes all the same.
+  since. An ordinary follow-up still goes when that answer ends. A possible confirmation, including a plain yes or
+  “send it”, waits for an explicit press if any new answer or card has come, even from that turn or during a Stop.
+  Another message never releases such a confirmation.
 - **What waits for the person.** Any other answer, a job's report, or a card that came while no such answer ran, since
   the message was sent; an answer to a message that reached hz only later; and every reload and every reopening of the
   chat. The message then says "Waiting for you", with "Send now" and "Take back", and holds up nothing that is sent
@@ -192,6 +194,7 @@ message that is on its way or has to be settled first.
   into the field, where they ran into what was being typed.
 - Whoever goes to another chat of the page has sent the message all the same: it goes into the answer that still runs
   there. Once that has ended there is an answer they have not seen, and the message waits for them in its chat.
+  Returning to the chat cancels a background delivery that has not started yet. Leaving again does not restart it.
 - Every message has an entry of its own in the browser's storage, so two windows of the Mac app never write over each
   other's, and one that is damaged takes no other with it. What hz never got is kept until the person decides or signs
   out, not only for a day. Nothing of it is sent or written under another sign-in. Without room to keep it, a message
