@@ -3,8 +3,8 @@
 // `useSearchParams` hands the older parameters to a change, which then takes back what was changed since. Somebody opened
 // the tab "Done", the new Heinzel was confirmed a moment later, and "Customize" stood there again. A change made with
 // these starts from the newest address, drawn or not.
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useContext, useEffect, useRef } from "react";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import {
   type NavigateOptions,
   UNSAFE_DataRouterContext as RouterContext,
@@ -14,8 +14,10 @@ import {
 } from "react-router";
 import type { SchemaSessionList } from "@/api/client";
 import { keys } from "@/api/keys";
+import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { defaultHeinzel, rememberedHeinzel } from "@/chat/defaultHeinzel";
 import { largeIn, tabIn } from "@/chat/inside/parts";
+import { onSignOut } from "./keptDrafts";
 
 type Address = { pathname: string; search: string };
 
@@ -50,22 +52,11 @@ type Change = Record<string, string | null>;
 type Where = "chat" | "done";
 
 const KEPT = "hz:address-kept";
-const slot = (sessionId: string, where: Where) => `hz.address.${where}.${sessionId}`;
-function keptFor(name: string): Change | null {
-  try {
-    return JSON.parse(sessionStorage.getItem(name) ?? "null");
-  } catch {
-    return null;
-  }
-}
-function keep(name: string, change: Change | null): void {
-  try {
-    if (change) sessionStorage.setItem(name, JSON.stringify(change));
-    else sessionStorage.removeItem(name);
-  } catch {
-    // Without storage it is only not brought back: hz has it all the same.
-  }
-}
+// Keep only in this app instance. No review link survives signing out, even when the tab stays open.
+let waiting = new WeakMap<QueryClient, Map<string, Change>>();
+onSignOut(() => {
+  waiting = new WeakMap();
+});
 
 /**
  * Writes what belongs to one Heinzel, such as the review that a late answer brings, into the address. When it comes the
@@ -110,25 +101,27 @@ export function useParamsOf(sessionId: string, where: Where): (change: Change, o
     [setParams],
   );
 
-  const name = slot(sessionId, where);
+  const authority = useSyncExternalStore(subscribeAuthority, authorityEpoch);
+  const name = `${authority}.${where}.${sessionId}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked at again with each address that is drawn
   useEffect(() => {
     const bring = () => {
-      const kept = keptFor(name);
-      if (!kept || !isOpen()) return;
+      const kept = waiting.get(client)?.get(name);
+      if (!kept || authorityEpoch() !== authority || !isOpen()) return;
       const params = new URLSearchParams(newest().search);
       const brought = Object.entries(kept).filter(([, value]) => value !== null);
       // It is there, or something newer is: only an address that has neither gets it.
-      if (brought.some(([key]) => params.has(key))) keep(name, null);
-      else put(kept);
+      waiting.get(client)?.delete(name);
+      if (!brought.some(([key]) => params.has(key))) put(kept);
     };
     bring();
     window.addEventListener(KEPT, bring);
     return () => window.removeEventListener(KEPT, bring);
-  }, [name, isOpen, newest, put, pathname, search]);
+  }, [authority, client, name, isOpen, newest, put, pathname, search]);
 
   return useCallback(
     (change, options) => {
+      if (authorityEpoch() !== authority) return;
       if (isOpen()) {
         // A second review can have opened in the very same chat or tab while the first was being prepared.
         const current = new URLSearchParams(newest().search);
@@ -138,10 +131,13 @@ export function useParamsOf(sessionId: string, where: Where): (change: Change, o
         if (!Object.keys(change).some(newer)) put(change, options);
         return;
       }
-      const kept = { ...keptFor(name), ...change };
-      keep(name, Object.values(kept).some((value) => value !== null) ? kept : null);
+      const pending = waiting.get(client) ?? new Map<string, Change>();
+      waiting.set(client, pending);
+      const kept = { ...pending.get(name), ...change };
+      if (Object.values(kept).some((value) => value !== null)) pending.set(name, kept);
+      else pending.delete(name);
       window.dispatchEvent(new Event(KEPT));
     },
-    [isOpen, name, newest, put, search],
+    [authority, client, isOpen, name, newest, put, search],
   );
 }

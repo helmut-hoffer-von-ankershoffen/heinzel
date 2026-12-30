@@ -6,6 +6,7 @@ import { createMemoryRouter, useLocation } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { beforeEach, expect, it } from "vitest";
 import { keys } from "@/api/keys";
+import { dropSessionToken } from "@/api/token";
 import { queryClient } from "@/app/providers";
 import { AgentContractAcceptance } from "@/chat/AgentContractAcceptance";
 import { AgentScheduleReview } from "@/chat/AgentScheduleReview";
@@ -240,6 +241,14 @@ it.each([
   const router = show(<Late />, "/doctor", client);
   fireEvent.click(screen.getByRole("button", { name: "Late" }));
   await waitFor(() => expect(at(router)).toBe(`/doctor${search}`));
+});
+
+it("forgets a waiting review when the person signs out", async () => {
+  const router = show(<Late />, `/?chat=${fritz}`);
+  fireEvent.click(screen.getByRole("button", { name: "Late" }));
+  await act(async () => dropSessionToken());
+  await go(router, `/?chat=${helmi}`);
+  expect(at(router)).toBe(`/?chat=${helmi}`);
 });
 
 it("leaves alone the chat somebody has just gone to, though it is not drawn yet", async () => {
