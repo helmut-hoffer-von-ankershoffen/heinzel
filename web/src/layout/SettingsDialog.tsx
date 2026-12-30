@@ -4,7 +4,16 @@
 import { FolderOpen, Monitor, Moon, RotateCw, Sun, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { SchemaConfigReport, SchemaSettingInfo } from "@/api/client";
-import { useConfig, useExpert, useInfo, useNavigation, usePlugins, useRevealConfig, useSetExpert } from "@/api/queries";
+import {
+  useConfig,
+  useExpert,
+  useInfo,
+  useNavigation,
+  usePlugins,
+  usePointAnswer,
+  useRevealConfig,
+  useSetExpert,
+} from "@/api/queries";
 import { VisualizationSettings } from "@/audio/VisualizationSettings";
 import { ContributionControls, ContributionToggles } from "@/components/Contributions";
 import { Loaded } from "@/components/common";
@@ -325,6 +334,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
         </div>
       </nav>
       <div
+        key={connector?.id}
         data-settings-content
         className="min-w-0 flex-1 overflow-y-auto [overflow-wrap:anywhere] border-l border-border px-6 pt-5 pb-10 max-sm:border-l-0 max-sm:px-4"
       >
@@ -347,7 +357,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
               </section>
             )}
             {(matching.length > 0 || (!found.looking && pageHits.length + found.count === 0)) && (
-              <Sections settings={matching} heading={t("settings.results")} empty={t("settings.none")} />
+              <Sections settings={matching} heading={t("settings.results")} empty={t("settings.none")} onOpen={go} />
             )}
           </>
         ) : current === PLUGINS ? (
@@ -419,6 +429,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
                 <div className={current === "daemon" ? "mt-8" : undefined}>
                   <Sections
                     settings={matching}
+                    onOpen={go}
                     heading={current === "daemon" ? t("daemon.configuration") : page.title}
                     header={
                       ["appearance", "ai", "notifications", "browser", "daemon"].includes(current) ? undefined : header
@@ -457,14 +468,32 @@ const OWN_HEADINGS: readonly { id: string; title: MessageKey; keys: readonly str
 /** The module whose contributions a page can show in the app (`hz system ui show|hide`). */
 const TOGGLES: Record<string, string> = { you: "org", daemon: "system" };
 
+function SuggestSetup({ onOpen }: { onOpen: (section: string) => void }) {
+  const { data } = usePointAnswer();
+  if (!data || data.ready || !data.settings || !data.tracker) return null;
+  const section = data.settings;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <p role="status" className="text-sm">
+        {data.reason}
+      </p>
+      <Button type="button" className="pointer-coarse:min-h-11" onClick={() => onOpen(section)}>
+        {t("point.setup", { tracker: data.tracker })}
+      </Button>
+    </div>
+  );
+}
+
 function Sections({
   settings,
   heading,
   summary,
   header,
+  onOpen,
   empty = t("settings.nothingHere"),
 }: {
   settings: SchemaSettingInfo[];
+  onOpen?: (section: string) => void;
   heading: string;
   summary?: string;
   /** The module's header line (name, kinds, provenance); without it, the heading alone. */
@@ -494,6 +523,9 @@ function Sections({
           <section key={section} aria-label={title} className="mt-4">
             {(sections.length > 1 || title !== heading) && (
               <h4 className="mb-1 text-ui-sm text-muted-foreground">{title}</h4>
+            )}
+            {section === "suggest" && onOpen && settings.some((s) => s.section === section && s.key === "tracker") && (
+              <SuggestSetup onOpen={onOpen} />
             )}
             <ul>
               {settings

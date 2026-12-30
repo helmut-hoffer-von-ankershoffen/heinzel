@@ -426,6 +426,31 @@ it("says in the app's own words when no tracker is chosen any more, and keeps th
   expect(screen.queryByText(/^It goes to /)).toBeNull();
 });
 
+it("keeps a refused draft through setup and never sends it by itself", async () => {
+  const reason = "Set up Board in Settings before sending suggestions.";
+  let goes: object = { ready: true, tracker: "Board", adapter: "board", project: "ACME" };
+  const { calls } = mockApi(
+    answers({
+      "/api/suggest/ready": () => goes,
+      "/api/suggest/send": { status: 400, body: { error: reason } },
+    }),
+  );
+  const { router, client } = renderAt("/");
+  await written("Keep the clock");
+  goes = { ready: false, reason, tracker: "Board", settings: "acme" };
+  await userEvent.click(within(await sheet()).getByRole("button", { name: "Send" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Set up Board" }));
+  expect(router.state.location.search).toBe("?settings=acme");
+  expect(point().draft?.text).toBe("Keep the clock");
+  await screen.findByRole("dialog", { name: "Settings" });
+  goes = { ready: true, tracker: "Board", adapter: "board", project: "ACME" };
+  await act(() => client.invalidateQueries({ queryKey: keys.suggest.ready }));
+  await userEvent.keyboard("{Escape}");
+  await userEvent.keyboard("{Control>}{Shift>}U{/Shift}{/Control}");
+  expect(within(await sheet()).getByRole("textbox")).toHaveValue("Keep the clock");
+  expect(calls.filter((call) => call.url.includes("/suggest/send"))).toHaveLength(1);
+});
+
 it("says when the picture is missing", async () => {
   mockApi(answers({ "/api/suggest/send": { ...sent, picture: "missing", problem: "No room for files" } }));
   renderAt("/");

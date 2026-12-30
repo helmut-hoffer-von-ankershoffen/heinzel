@@ -26,7 +26,7 @@ export function Ask({
   const choices = goes?.choices ?? []; // an older hz names none
   const page = goes?.settings;
   // Saved and still nobody takes it, as when the environment names another one: say why instead of nothing.
-  const still = save.isSuccess && !ready ? goes?.reason : null;
+  const still = save.isSuccess && !ready && choices.length > 0 ? goes?.reason : null;
   const problem = save.error?.message ?? still ?? goes?.unusable;
   return (
     <Pane own titleId={titleId} onClose={onClose} className="w-[min(30rem,100%)]">
@@ -82,7 +82,9 @@ export function Ask({
             to={page === "plugins" ? "?settings=plugins&plugins=discover" : `?settings=${page}`}
             onClick={onClose}
           >
-            {t(page === "plugins" ? "point.ask.plugins" : "point.list.settings")}
+            {goes.tracker
+              ? t("point.setup", { tracker: goes.tracker })
+              : t(page === "plugins" ? "point.ask.plugins" : "point.list.settings")}
           </PaneAction>
         </PaneActions>
       )}
