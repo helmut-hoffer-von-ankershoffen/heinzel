@@ -45,7 +45,8 @@ def test_doctor_notice_resolves_in_mounted_browser(make_kernel, tmp_path, monkey
     isolated_doctor = Module("doctor", "Run the real doctor over isolated fixture checks.")
     isolated_doctor.operation()(doctor)
     doctor_kernel = make_kernel(settings_=settings, system__doctor=isolated_doctor, fixture=provider)
-    kernel = make_kernel(builtins=True, settings_=settings)
+    # The page's own doctor knows the check too: Today drops a doctor notice as soon as the report no longer names it.
+    kernel = make_kernel(builtins=True, settings_=settings, fixture=provider)
     service = NotifyService(settings, NotifySettings(working_hours=False), {})
     service.problems = lambda: doctor_problems(doctor_kernel)
     kernel.bind(NotifyService, service)

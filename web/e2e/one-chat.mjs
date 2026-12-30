@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
 import { chooseFirst, findingsHaveStood, openAppWithSetupClosed, openSearch, toChat, toPage } from "./chat-ready.mjs";
+import { settleRoutes } from "./route-settlement.mjs";
 
 const require = createRequire(import.meta.url);
 const url = new URL(process.argv[2] ?? "");
@@ -267,5 +268,6 @@ try {
   process.stderr.write(`${String(error)}\n${visible}`.replaceAll(decodeURIComponent(token), "<redacted-session>"));
   process.exitCode = 1;
 } finally {
-  await browser.close();
+  // The app asks the doctor again by itself: its answer may still be on its way through the route.
+  await settleRoutes(page).finally(() => browser.close());
 }
