@@ -59,21 +59,58 @@ export const newestSeen = (record: Record | undefined): number => Math.max(0, ..
 // A possible confirmation can only answer what stood there at the press. Even the answer already running can make a
 // new offer. Err on the side of waiting: these include the first words of the replies in _yes_order.py and replies
 // to cards. This never grants permission; it only removes an exception to waiting.
-const agreement = new Set(
+const starters = new Set(
   (
-    "yes yeah yep yup ok okay sure of certainly absolutely definitely gladly please do go save exactly correct right " +
-    "ja jo jep klar na gern gerne bitte natürlich sicher unbedingt genau richtig passt einverstanden in mach tu leg " +
-    "speicher speichere speichers send open put approve confirm allow schick schicke sende senden öffne bestätige 👍 👌 ✅ ✔"
+    "of certainly gladly please do go save exactly correct right jo na gern bitte natürlich sicher unbedingt genau " +
+    "richtig in mach tu leg speicher speichere speichers send open put allow schick schicke sende senden öffne bestätige"
   ).split(" "),
 );
 
+// An agreement can follow a preamble, or use the person's own words.
+const assent = new Set(
+  (
+    "yes yeah yep yup ok okay sure agree agreed approve approved confirm confirmed proceed absolutely definitely " +
+    "ja jep klar gerne passt einverstanden zustimmung zugestimmt bestätigt genehmigt 👍 👌 ✅ ✔"
+  ).split(" "),
+);
+const phrases = [
+  "sounds good",
+  "sounds great",
+  "sounds fine",
+  "that works",
+  "works for me",
+  "looks good",
+  "go ahead",
+  "do it",
+  "send it",
+  "send that",
+  "go for it",
+  "you may",
+  "klingt gut",
+  "klingt super",
+  "stimme zu",
+  "bin dafür",
+  "in ordnung",
+  "mach das",
+  "mach es",
+  "schick es",
+  "schick das",
+  "sende es",
+  "sende das",
+];
+
 export function possibleConfirmation({ message }: DurableRequest): boolean {
-  const first =
+  // Match the German sharp S expansion in Python's casefold, including uppercase ẞ. Compatibility
+  // normalization handles long s and ligatures. Never change the actual words that are sent.
+  const words =
     message
       .normalize("NFKC")
       .toLowerCase()
-      .match(/[\p{L}\p{N}]+|[👍👌✅✔]/u)?.[0] ?? "";
-  return agreement.has(first);
+      .replaceAll("ß", "ss")
+      .match(/[\p{L}\p{N}]+|[👍👌✅✔]/gu) ?? [];
+  if (starters.has(words[0] ?? "") || words.some((word) => assent.has(word))) return true;
+  const text = ` ${words.join(" ")} `;
+  return phrases.some((phrase) => text.includes(` ${phrase} `));
 }
 
 export function beforeSending(request: DurableRequest): Pick<DurableRequest, "seen"> {
@@ -131,7 +168,7 @@ export const firstOf = (outbox: DurableRequest[] | undefined): DurableRequest | 
   outbox?.find((each) => !each.held);
 /** Whether words wait since a Stop, which the next message takes along. */
 export const anyHeld = (outbox: DurableRequest[] | undefined): boolean =>
-  !!outbox?.some((each) => each.held && !each.unseen);
+  !!outbox?.some((each) => each.held && !each.unseen && !possibleConfirmation(each));
 
 // What becomes of them -------------------------------------------------------------------------------------------------
 
@@ -166,8 +203,9 @@ export const onceMore = (now: Pick<Messages, "outbox">, id: string, seen: Seen):
   now.outbox?.map((each) => (each.request_id === id ? afresh(each, seen) : each));
 
 /**
- * What waits for the person goes out: `all` of it by "Send now"; the next message takes along only what waits since a
- * Stop. `said`: those hz has already, which are answered first. Each expects the answers to the ones before it.
+ * A confirmation has its own button and never goes with a group. Other messages go together with "Send now";
+ * the next message takes along only what waits since a Stop. `said`: those hz has already, which are answered first.
+ * Each expects the answers to the ones before it.
  */
 export function released(
   now: Pick<Messages, "outbox">,
@@ -177,7 +215,7 @@ export function released(
 ): DurableRequest[] | undefined {
   const before = [...(seen.behind ?? []), ...said];
   return now.outbox?.map((each) => {
-    const goes = each.held && (all || !each.unseen);
+    const goes = each.held && (all || !each.unseen) && !possibleConfirmation(each);
     if (!goes && (each.held || each.refused)) return each;
     const next = goes
       ? afresh(each, { ...seen, behind: [...before] })

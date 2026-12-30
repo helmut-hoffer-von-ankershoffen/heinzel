@@ -25,6 +25,7 @@ import { SummedLine, summedAt } from "@/chat/inside/SummedLine";
 import { LeftMessage } from "@/chat/LeftMessage";
 import { MessageState } from "@/chat/MessageState";
 import { DayHeading, MessageTime, TIME_ROOM } from "@/chat/MessageTime";
+import { possibleConfirmation } from "@/chat/outbox";
 import { PageButton, ReadingPlace } from "@/chat/ReadingPlace";
 import { inputComparison } from "@/chat/readComparisons";
 import { TurnSearched } from "@/chat/SearchQuestion";
@@ -263,20 +264,33 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
   const asked = pages.messages.findLast(
     (message) => speakerOf(message) === "you" && !message.job_run && !sharedItem(message),
   );
-  /** Under the last of the words that wait since a Stop: what becomes of all of them. */
+  // Ordinary messages held together have one pair of buttons. A confirmation always has its own.
   const outboxHeld = outbox.filter((each) => each.held);
-  const lastHeld = [...meanwhile.held, ...outboxHeld].at(-1)?.request_id;
-  const heldWords = (id: string) =>
-    lastHeld === id && !stopping && (!sending || outboxHeld.length > 0) ? (
+  const individual = outboxHeld.filter(possibleConfirmation);
+  const group = [...meanwhile.held, ...outboxHeld.filter((each) => !individual.includes(each))];
+  const heldWords = (id: string) => {
+    if (stopping || (sending && !outboxHeld.length)) return null;
+    const one = individual.find((each) => each.request_id === id);
+    if (!one && group.at(-1)?.request_id !== id) {
+      // A separate confirmation can sit between two drafts that still share a button.
+      const index = group.findIndex((each) => each.request_id === id);
+      return index < 0 ? null : (
+        <p className="text-right text-xs text-muted-foreground">
+          {t("oneChat.heldPart", { part: index + 1, count: group.length })}
+        </p>
+      );
+    }
+    return (
       <HeldWords
-        // While an answer comes they go into it.
-        disabled={heldBlocked || (composerDisabled && !answering) || wrongAi !== null}
+        count={one ? 1 : group.length}
+        disabled={(one && heldBlocked(one)) || (composerDisabled && !answering) || wrongAi !== null}
         taking={meanwhile.taking}
         failed={meanwhile.stuck}
-        onSend={sendHeld}
-        onTakeBack={() => void meanwhile.takeBack()}
+        onSend={() => sendHeld(one)}
+        onTakeBack={() => void meanwhile.takeBack(one?.request_id)}
       />
-    ) : null;
+    );
+  };
   const summed = summedAt(pages.messages, room?.summed_up_to, left);
   const summedLine = <SummedLine sessionId={sessionId} name={heinzelName} at={room?.summed_up_at ?? null} />;
   return (

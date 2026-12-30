@@ -17,6 +17,7 @@ import {
   stopped,
   whatCame,
 } from "@/chat/outbox";
+import orders from "@/chat/yesOrder.vectors.json";
 
 const at = "2026-12-30T09:00:00Z";
 const words: DurableRequest = {
@@ -117,7 +118,7 @@ const events: Record<string, [(now: DurableComposerState, state: State) => Durab
     (now, state) => ({ ...now, ...arrivedAtHz(now, record(null, row("mine", 4), answer("a", 5)), flies(state)) }),
     ...(["gone", "on its way", "gone", "accepted", "gone", "gone", "gone"] as State[]),
   ],
-  "the person says Send now": [
+  "the person presses Send now for the group": [
     (now) => ({ ...now, outbox: released(now, { seq: 5 }, [], true) }),
     ...(["waiting", "on its way", "reply lost", "accepted", "refused", "waiting", "waiting"] as State[]),
   ],
@@ -130,7 +131,9 @@ const events: Record<string, [(now: DurableComposerState, state: State) => Durab
 describe.each(Object.entries(events))("after %s", (_event, [happens, ...then]) => {
   it.each(states.map((state, index) => [state, then[index]] as const))("one that is %s is %s", (state, becomes) => {
     expect(stateOf(happens(put(state), state))).toBe(becomes);
-    expect(stateOf(happens(put(state, "Yes"), state))).toBe(becomes);
+    // Only its own button can release a held confirmation. No group action can do so.
+    const separate = (state === "held" || state === "unseen") && becomes === "waiting";
+    expect(stateOf(happens(put(state, "Yes"), state))).toBe(separate ? state : becomes);
   });
 });
 
@@ -183,21 +186,32 @@ describe("the line between what goes by itself and what waits for the person", (
     expect(now()).toBe(expected);
   });
 
-  it.each(["Yes", "Ja, mach das", "Send it", "Go ahead", "Okay!", "👍🏽", "✅"])(
-    "a queued %s expects no new offer or card, even from the answer already running",
-    (message) => {
-      const queued = { ...words, message };
-      const expected = beforeSending(queued);
-      expect(nextStep(queued, free, null)).toBe("holds");
-      expect(nextStep(queued, { ...free, answering: true }, null)).toBe("holds");
-      expect(nextStep({ ...queued, lost: true }, free, null)).toBe("holds");
-      expect(nextStep({ ...queued, held: true }, free, null)).toBe("holds");
-      expect(whatCame(expected, record("asked"), NONE, ["old-card"])).toBeNull();
-      expect(whatCame(expected, record("asked"), NONE, ["old-card", "new"])).toBe("news");
-      expect(whatCame(expected, record(null, answer("a", 4)), NONE)).toBe("news");
-      expect(whatCame(expected, record(null, answer("a", 4, { ending: "stopped" })), NONE)).toBe("news");
-    },
-  );
+  it.each([
+    ...orders,
+    "Ja, mach das",
+    "Send it",
+    "Okay!",
+    "👍🏽",
+    "I agree",
+    "Sounds good",
+    "Klingt gut",
+    "Ich stimme zu",
+    "I approve",
+    "That works",
+    "Danke, ja",
+    "Natürlich",
+  ])("a queued %s expects no new offer or card, even from the answer already running", (message) => {
+    const queued = { ...words, message };
+    const expected = beforeSending(queued);
+    expect(nextStep(queued, free, null)).toBe("holds");
+    expect(nextStep(queued, { ...free, answering: true }, null)).toBe("holds");
+    expect(nextStep({ ...queued, lost: true }, free, null)).toBe("holds");
+    expect(nextStep({ ...queued, held: true }, free, null)).toBe("holds");
+    expect(whatCame(expected, record("asked"), NONE, ["old-card"])).toBeNull();
+    expect(whatCame(expected, record("asked"), NONE, ["old-card", "new"])).toBe("news");
+    expect(whatCame(expected, record(null, answer("a", 4)), NONE)).toBe("news");
+    expect(whatCame(expected, record(null, answer("a", 4, { ending: "stopped" })), NONE)).toBe("news");
+  });
 
   it("an answer to a message that hz got only later is news to what was sent behind it", () => {
     const [waits] = notBehind({ outbox: [words] }, "asked") ?? [];

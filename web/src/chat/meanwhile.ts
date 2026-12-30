@@ -12,7 +12,7 @@ import { leaveTurn } from "@/chat/failedTurn";
 import { handOver, takenBack } from "@/chat/handOver";
 import { flyingNow, type Seen, subscribeFlying } from "@/chat/keptMessages";
 import type { MessageStateKind } from "@/chat/MessageState";
-import { heldBack, lost, refused, released, stopped as stoppedNow, without } from "@/chat/outbox";
+import { heldBack, lost, possibleConfirmation, refused, released, stopped as stoppedNow, without } from "@/chat/outbox";
 import { useTurnAction } from "@/chat/UncertainTurnRecovery";
 
 type Composer = {
@@ -194,7 +194,8 @@ export function useMeanwhile(
     // First of all nothing sends it while hz is asked.
     if (id) update((now) => ({ outbox: heldBack(now, new Set([id])) }));
     const outbox = keptNow().outbox ?? [];
-    const back = [...waiting, ...outbox].filter((each) => (id ? each.request_id === id : each.held));
+    const selected = id ? outbox : outbox.filter((each) => !possibleConfirmation(each));
+    const back = [...waiting, ...selected].filter((each) => (id ? each.request_id === id : each.held));
     let asked = false;
     try {
       for (const each of back.reverse()) {

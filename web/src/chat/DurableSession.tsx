@@ -1309,7 +1309,7 @@ function useDurableChat({
   // Only the press itself can send a queued confirmation. No permission to do it later is kept, even for
   // another message released by the same press. If its way is still blocked it stays visible for the person.
   const pressedWay = (next: DurableRequest) => wayOf(isPlain(next), { ...stands, held: false });
-  function sendPressed(id?: string) {
+  function sendPressed(id: string) {
     const next = firstOf(keptNow().outbox);
     if (!next || next.request_id !== id || !possibleConfirmation(next)) return;
     const way = pressedWay(next);
@@ -1319,10 +1319,12 @@ function useDurableChat({
   const tryAgain = (id: string) => {
     if (updateComposer((now) => ({ outbox: onceMore(now, id, seenNow()) }))) sendPressed(id);
   };
-  const held = outbox.find((each) => each.held);
-  const heldBlocked = held && possibleConfirmation(held) && (outbox[0] !== held || pressedWay(held) === "waits");
-  const sendHeld = () => {
-    if (meanwhile.release(seenNow(), true)) sendPressed(held?.request_id);
+  const heldBlocked = (each: DurableRequest) =>
+    !!firstOf(outbox.slice(0, outbox.indexOf(each))) || pressedWay(each) === "waits";
+  const sendHeld = (one?: DurableRequest) => {
+    if (!one) return meanwhile.release(seenNow(), true);
+    // The row may have changed in another window since the button was drawn.
+    if (one.held && keptNow().outbox?.includes(one) && !heldBlocked(one)) tryAgain(one.request_id);
   };
   // hz counts the things of a message it has not been given as unsent, and a reload brings those back above the field.
   const goAlong = [pending, ...outbox].flatMap((each) => each?.things ?? []);

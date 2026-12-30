@@ -8,7 +8,7 @@ import * as background from "@/chat/carry";
 import { entryOf, keepMessage } from "@/chat/keptMessages";
 import { frame } from "@/test/chat";
 import { shell } from "@/test/fixtures";
-import { otherWindow } from "@/test/keptMessage";
+import { keptMessages, otherWindow } from "@/test/keptMessage";
 import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -523,14 +523,24 @@ function departures() {
     );
 }
 
-it.each(["here", "away", "card away"])("a stale running response never sends a queued Yes (%s)", async (where) => {
+it.each([
+  ["here", "Yes"],
+  ["away", "Yes"],
+  ["card away", "Yes"],
+  ["here", "Paßt"],
+  ["here", "Passt"],
+  ["away", "PAẞT"],
+  ["card away", "Paßt"],
+  ["here", "I agree"],
+  ["here", "Sounds good"],
+])("a stale running response never sends a queued confirmation (%s, %s)", async (where, words) => {
   const done = departures();
   const slow = gate();
   const hz = server(undefined, [{ ...PHONE }]);
   hz.delayed.response = slow.passed;
   const { router } = renderAt(`/?chat=${sessionId}`);
   await screen.findByText("Tidy up");
-  await write("Yes");
+  await write(words);
   if (where !== "here") {
     hz.delayed.running = 0;
     await act(async () => router.navigate(`/?chat=${other}`));
@@ -554,11 +564,77 @@ it.each(["here", "away", "card away"])("a stale running response never sends a q
   if (where !== "here") await act(async () => router.navigate(`/?chat=${sessionId}`));
   const panel = await chat();
   await panel.findByText("Waiting for you");
-  expect(panel.getAllByText("Yes")).toHaveLength(1);
+  expect(panel.getAllByText(words)).toHaveLength(1);
   expect(panel.getByRole("button", { name: "Send now" })).toBeInTheDocument();
   await press("Take back");
-  await waitFor(() => expect(field()).toHaveValue("Yes"));
+  await waitFor(() => expect(field()).toHaveValue(words));
   expect(texts(hz)).toEqual([]);
+});
+
+const messageRow = (text: string) => {
+  const row = screen.getByText(text).closest<HTMLElement>('[data-message-speaker="you"]');
+  if (!row) throw new Error("Missing message row");
+  return within(row);
+};
+
+it.each([
+  ["Yes", "Send it"],
+  ["Send it", "Yes"],
+])("with %s then %s held, Send now sends only the words in its row", async (first, last) => {
+  const { hz, slow } = await behindThePhone(first, last);
+  slow.open();
+  await screen.findByRole("button", { name: "Stop" });
+  await waitFor(() => expect(screen.getAllByText("Waiting for you")).toHaveLength(2));
+  expect(texts(hz)).toEqual([]);
+  const selected = keptMessages(sessionId).find(({ request }) => request.message === last).request;
+  fireEvent.click(messageRow(last).getByRole("button", { name: "Send now" }));
+  await waitFor(() => expect(hz.got).toHaveLength(1));
+  expect(texts(hz)).toEqual([last]);
+  expect(hz.got[0]?.request_id).toBe(selected.request_id);
+  expect(messageRow(first).getByText("Waiting for you")).toBeInTheDocument();
+  fireEvent.click(messageRow(first).getByRole("button", { name: "Take back" }));
+  await waitFor(() => expect(field()).toHaveValue(first));
+  expect(texts(hz)).toEqual([last]);
+});
+
+it.each(["Take back", "Send now"])("%s on a confirmation leaves the ordinary draft beside it alone", async (action) => {
+  const hz = server();
+  for (const [id, message] of [
+    ["one", "Yes"],
+    ["two", "And the kitchen"],
+  ] as const)
+    keepMessage(sessionId, id, "outbox", { request_id: id, message, at: at() });
+  renderAt(`/?chat=${sessionId}`);
+  await waitFor(() => expect(screen.getAllByText("Waiting for you")).toHaveLength(2));
+  const button = messageRow("Yes").getByRole("button", { name: action });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  if (action === "Send now") await waitFor(() => expect(texts(hz)).toEqual(["Yes"]));
+  else await waitFor(() => expect(field()).toHaveValue("Yes"));
+  expect(messageRow("And the kitchen").getByText("Waiting for you")).toBeInTheDocument();
+  expect(entryOf(sessionId, "two")?.place).toBe("outbox");
+});
+
+it.each(["Take back", "Send now"])("%s on a group of ordinary drafts excludes confirmations", async (action) => {
+  const hz = server(undefined, [{ ...PHONE }]);
+  for (const [id, message] of [
+    ["one", "And the kitchen"],
+    ["two", "Paßt"],
+    ["three", "And the garden"],
+  ] as const)
+    keepMessage(sessionId, id, "outbox", { request_id: id, message, at: at() });
+  renderAt(`/?chat=${sessionId}`);
+  await screen.findByRole("button", { name: "Stop" });
+  const row = messageRow("And the garden");
+  expect(messageRow("And the kitchen").getByText("Together · 1 of 2")).toBeInTheDocument();
+  expect(messageRow("Paßt").queryByText(/together/i)).toBeNull();
+  const button = row.getByRole("button", { name: action });
+  expect(button).toHaveAccessibleDescription("2 messages together");
+  fireEvent.click(button);
+  if (action === "Send now") await waitFor(() => expect(texts(hz)).toEqual(["And the kitchen", "And the garden"]));
+  else await waitFor(() => expect(field()).toHaveValue("And the kitchen\n\nAnd the garden"));
+  expect(messageRow("Paßt").getByText("Waiting for you")).toBeInTheDocument();
+  expect(entryOf(sessionId, "two")?.place).toBe("outbox");
 });
 
 it("a confirmation does not keep an ordinary follow-up from the running answer after leaving", async () => {
