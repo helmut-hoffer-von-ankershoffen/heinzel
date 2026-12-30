@@ -225,6 +225,7 @@ def test_the_token_cache_counts_only_the_ais_that_tell_of_it(ledger):
     ledger.record(entry(1, model="a", input_tokens=10, cache_read_tokens=900, cache_write_tokens=90))
     ledger.record(entry(2, model="a", input_tokens=50))  # told figures once, so this one had nothing from it
     ledger.record(entry(3, model="silent", input_tokens=7000))
+    ledger.record(entry(4, input_tokens=0, cache_write_tokens=8000))  # stopped before a word: an estimate
     month = report(ledger, AiSettings(), "today", "model", now=NOW).month
     assert (month.cached_tokens, month.new_tokens) == (900, 150)
 

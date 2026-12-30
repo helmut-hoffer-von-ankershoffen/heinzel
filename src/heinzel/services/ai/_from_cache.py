@@ -1,7 +1,8 @@
 """How much of what was read came from an AI's token cache, over the answers or requests of several AIs.
 
 Some AIs never say what their cache gave. Their zeros are no figures: whoever sums up leaves such an AI out. One that
-named a figure once does report them, so its zeros count.
+named a figure once does report them, so its zeros count. A request that was stopped before its AI said a word names no
+model, and what it stored is an estimate (`_cut_off`), so it is left out as well.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -12,6 +13,11 @@ from typing import NamedTuple, Protocol
 
 class Counts(Protocol):
     """What one answer or request read."""
+
+    @property
+    def model(self) -> str | None:
+        """The model that answered; none when nobody said so."""
+        ...
 
     @property
     def input_tokens(self) -> int:
@@ -41,7 +47,9 @@ class FromCache(NamedTuple):
     stored: int = 0
 
     def plus(self, one: Counts) -> "FromCache":
-        """With one more answer."""
+        """With one more answer, if its figures are the AI's own."""
+        if one.model is None and not one.cache_read_tokens:
+            return self
         return FromCache(
             self.answers + 1,
             self.used + (one.cache_read_tokens > 0),

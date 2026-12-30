@@ -954,9 +954,12 @@ async function about(browser, options) {
     await rows.getByText("63.6K from the cache · 0.5K new").waitFor();
     const share = rows.getByText("99% from the cache", { exact: true });
     await share.scrollIntoViewIfNeeded();
-    const [bar, words] = [await rows.locator("[data-cache-bar]").boundingBox(), await share.boundingBox()];
+    // Both in one look: the chat may still scroll, and between two looks the one would seem to have left the other.
+    const [bar, words] = await share.evaluate((said) =>
+      [said.parentElement.querySelector("[data-cache-bar]"), said].map((each) => each.getBoundingClientRect().toJSON()),
+    );
     assert.ok(
-      words.y < bar.y + bar.height && bar.y < words.y + words.height,
+      bar.height > 0 && words.y < bar.y + bar.height && bar.y < words.y + words.height,
       `the bar and its share on one line, ${width}`,
     );
     await picture(`about-${width}`);
@@ -1127,7 +1130,7 @@ async function full(browser, options) {
   await costs.getByText("$3.40 of $20").waitFor();
   const cache = costs.getByRole("region", { name: "Token cache" });
   await cache.getByText("96% from the cache").waitFor();
-  await cache.getByText("8M from the cache · 312K new").waitFor();
+  await cache.getByText("7.9M from the cache · 312K new").waitFor();
   await cache.getByText("121 of 128 answers").waitFor();
   await cache.getByText(/^Holds until about \d\d:\d\d$/).waitFor();
   await costs.scrollIntoViewIfNeeded();

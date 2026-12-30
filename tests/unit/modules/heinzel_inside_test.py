@@ -88,6 +88,11 @@ def test_answers_that_say_nothing_of_a_cache_are_left_out_of_its_sum(talk, monke
     assert (so_far.cache.answers, so_far.cache.cached_tokens, so_far.cache.new_tokens) == (1, 90, 10)
 
 
+def test_an_answer_stopped_before_its_ai_said_a_word_is_no_figure_of_a_cache(talk, monkeypatch):  # noqa: F811
+    """hz takes the most it can have been, as if a cache had kept it all, and names no model."""
+    assert summed(talk, monkeypatch, used(None, 0, 0, 10_000)).cache is None
+
+
 def test_a_chat_without_figures_of_a_cache_has_none(talk, monkeypatch):  # noqa: F811
     assert summed(talk, monkeypatch, None, used("silent", 5000)).cache is None
 

@@ -138,7 +138,14 @@ it("says when, how long, by whom, what it did, changed and used, in that order",
 it("tells what came from the token cache, and nothing where its AI does not say", async () => {
   const read = (input_tokens: number, cache_read_tokens?: number, cache_write_tokens?: number) => ({
     ...answer,
-    used: { requests: 1, output_tokens: 123, input_tokens, cache_read_tokens, cache_write_tokens },
+    used: {
+      requests: 1,
+      model: "claude-sonnet-5-6",
+      output_tokens: 123,
+      input_tokens,
+      cache_read_tokens,
+      cache_write_tokens,
+    },
   });
   const opened = async (message: object) => {
     const { user, container } = show(message);
@@ -158,6 +165,9 @@ it("tells what came from the token cache, and nothing where its AI does not say"
     false,
   ]);
   expect(await opened(read(900, 0, 0))).toEqual([null, false]);
+  // Stopped before its AI said a word: hz took the most it can have been, and that is no figure of a cache.
+  const stopped = read(0, 0, 12_000);
+  expect(await opened({ ...stopped, used: { ...stopped.used, model: null } })).toEqual([null, false]);
   expect(await opened(read(900))).toEqual([null, false]);
 });
 

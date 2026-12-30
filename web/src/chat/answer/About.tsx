@@ -128,13 +128,16 @@ type Used = NonNullable<SchemaSessionMessage["used"]>;
 const readBy = (used: Used) =>
   (used.input_tokens ?? 0) + (used.cache_read_tokens ?? 0) + (used.cache_write_tokens ?? 0);
 
-/** What came from the token cache. Two zeros are what an AI leaves that never speaks of its cache: then no row. */
+/**
+ * What came from the token cache. Two zeros are what an AI leaves that never speaks of its cache: then no row. Nor where
+ * nothing came from it and no model is named: that was stopped before its AI said a word, and hz only estimated it.
+ */
 function Cache({ used }: { used: Used | null | undefined }) {
   const [cached, stored] = [used?.cache_read_tokens ?? 0, used?.cache_write_tokens ?? 0];
-  if (!used || cached + stored === 0) return null;
+  if (!used || cached + stored === 0 || (cached === 0 && !used.model)) return null;
   return (
     <Row title={t("cache")}>
-      <CacheBar cached={cached} fresh={readBy(used) - cached} />
+      <CacheBar below cached={cached} fresh={readBy(used) - cached} />
       {stored > 0 && <p>{t("cache.stored", { count: kilo(stored) })}</p>}
     </Row>
   );

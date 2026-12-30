@@ -245,7 +245,7 @@ it("tells what the token cache gave this chat, and says by itself when it has ru
     expect(block.getByText("Stored for next time").nextSibling).toHaveTextContent("38K");
     expect(block.getByText("Used by").nextSibling).toHaveTextContent("41 of 44 answers");
     expect(block.getByText("All Heinzels this month").nextSibling).toHaveTextContent("94%");
-    expect(block.getByText("The AI of 2 more answers says nothing about its cache.")).toBeInTheDocument();
+    expect(block.getByText("No cache figures for 2 more answers.")).toBeInTheDocument();
     expect(block.getByText(/^Holds until about \d\d:05$/)).toBeInTheDocument();
     await expectAccessible(screen.getByRole("region", { name: "Token cache" }));
     await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 1000));
@@ -266,11 +266,22 @@ it("says that the token cache was not used, and nothing at all where hz has no f
   const block = within(await screen.findByRole("region", { name: "Token cache" }));
   expect(block.getByText("Not used: everything was read anew.")).toBeInTheDocument();
   expect(block.getByText("0 of 1 answer")).toBeInTheDocument();
-  expect(block.queryByText(/%|Holds|Run out|this month|says nothing/)).not.toBeInTheDocument();
+  expect(block.queryByText(/%|Holds|Run out|this month|No cache figures/)).not.toBeInTheDocument();
   cleanup();
   const { user: other } = show(true, { "/api/ai/usage": usage({ cached_tokens: 940, new_tokens: 60 }) });
   expect((await cost(other)).getByText("Worked")).toBeInTheDocument();
   expect(screen.queryByText("Token cache")).not.toBeInTheDocument();
+});
+
+it("says only that there are no figures of older answers, and tells each amount as it is", async () => {
+  const some = { answers: 4, used: 4, cached_tokens: 7_940_000, new_tokens: 312_000, stored_tokens: 0 };
+  const { user } = show(true, {
+    "/api/heinzel/chat-inside": { ...facts, so_far: { ...facts.so_far, answers: 5, cache: some } },
+  });
+  await cost(user);
+  const block = within(await screen.findByRole("region", { name: "Token cache" }));
+  expect(block.getByText("No cache figures for 1 more answer.")).toBeInTheDocument();
+  expect(block.getByText("7.9M from the cache · 312K new")).toBeInTheDocument();
 });
 
 it("says what each line is once it is open, and guesses no size", async () => {
