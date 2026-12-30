@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_models",
     "heinzel.modules.heinzel._own_records",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._rule_known",
     "heinzel.modules.heinzel._rule_memory",
     "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._rule_places",
@@ -39,6 +40,7 @@ from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._own_models import A_DAY
 from heinzel.modules.heinzel._own_records import own_facts
 from heinzel.modules.heinzel._own_times import Kept
+from heinzel.modules.heinzel._rule_known import by_id
 from heinzel.modules.heinzel._rule_memory import Because, Change, Memory, PartSeen, SessionSeen, TaskSeen, of_day
 from heinzel.modules.heinzel._rule_models import Comparison, Part, Rule, comparisons, counts, holds, truth
 from heinzel.modules.heinzel._rule_places import places_of
@@ -111,8 +113,7 @@ def names_of(kernel: "Kernel") -> dict[str, str]:
 def _named_now(kernel: "Kernel") -> dict[str, str] | None:
     """The same, but None where nobody can tell now: then nothing is taken for forgotten."""
     with contextlib.suppress(HeinzelError, OSError, NotImplementedError):
-        places = places_of(kernel)
-        return {each.id: each.name for each in places.all()} if places is not None else None
+        return {at: each.name for at, each in by_id(kernel).items()} if places_of(kernel) is not None else None
     return None
 
 

@@ -140,21 +140,37 @@ class Removals:
                 "connection": last.connection if joined else "",
                 "can_stay": way in {"waits", "packs"} and not last.back,
                 "can_take_back": way == "asks" and not joined,
-                "says": _says(last, way, joined=joined, there=self._there(last.connection)),
+                "says": self._with_places(
+                    _says(last, way, joined=joined, there=self._there(last.connection)),
+                    last.move if way == "elsewhere" else "",
+                ),
                 "homes": [],
                 "moved_in": None,
             }
         )
 
+    def _with_places(self, says: str, move: str) -> str:
+        """The same with what this move said of the places its tasks ask for."""
+        told = self._moves.places_told.of(move) if move else ""
+        return ". ".join(filter(None, (says, told)))
+
     def _at_home(self, heinzel: str, events: "list[SessionEvent]", last: "Leaves | None") -> HeinzelMove:
         fresh = last is not None and last.state == "stays" and self._moves.now() - last.changed < _RECENT
+        came = max(
+            (each for each in self._moves.store.all_coming() if each.here == heinzel and each.begun),
+            key=lambda each: each.began,
+            default=None,
+        )
+        new = came.move if came is not None and self._moves.now() - came.changed < _RECENT else ""
         return HeinzelMove(
             way="here",
             to="",
             connection="",
             can_stay=False,
             can_take_back=False,
-            says=f"It did not move to {last.home}: {last.why}" if fresh and last is not None and last.why else "",
+            says=self._with_places(
+                f"It did not move to {last.home}: {last.why}" if fresh and last is not None and last.why else "", new
+            ),
             homes=[] if is_retired(events) else self.homes(),
             moved_in=moved_in(self._kernel, self._crud, heinzel, events),
         )

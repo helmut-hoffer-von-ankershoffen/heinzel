@@ -125,6 +125,8 @@ class Who(Wire):
     hz: Version = ""
     moves: bool = False
     """Whether a Heinzel can move there; an hz from before that does not say so."""
+    places: bool = False
+    """Whether the places its triggers use can go along (ADR 0267); an hz from before says nothing, so no."""
     nameless: Annotated[list[SessionId], Field(max_length=MOST_PEOPLE)] = Field(default_factory=list[str])
     """Who lives there, too, but its name was written after a read and is not told here: whoever heard it from that
     Heinzel itself can still answer it."""

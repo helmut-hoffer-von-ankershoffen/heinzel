@@ -10,29 +10,39 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._between_call",
     "heinzel.modules.heinzel._between_store",
     "heinzel.modules.heinzel._move_home",
+    "heinzel.modules.heinzel._move_places",
     "heinzel.modules.heinzel._moves",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._this_workspace",
 ]
 
+import logging
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Final, Protocol, override
 
 from heinzel import HeinzelError, Kernel
+from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel._between_call import NotThereError
 from heinzel.modules.heinzel._between_store import FOLDER as BETWEEN
 from heinzel.modules.heinzel._between_store import Store
 from heinzel.modules.heinzel._move_home import Arriving, Leaving
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
+from heinzel.modules.heinzel._move_places import PlacesTold, PlacesWord, hand_over, take, takes
 from heinzel.modules.heinzel._move_store import FOLDER, Comes, Leaves, MoveStore
 from heinzel.modules.heinzel._moves import ComingIn, Going
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._this_workspace import workspace_name
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from heinzel.modules.heinzel._between_store import Connection
+    from heinzel.modules.heinzel._move_places import Hand, PlacesAsk
 
 DOOR: Final = "move"
+_EVENTS: Final = get_logger("heinzel.moves")
 _NOT_WITH: Final = "Only workspaces that share everything let a Heinzel move"
 
 
@@ -43,8 +53,19 @@ class Moving(Protocol):
         """One question of the other side."""
         ...
 
-    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord]) -> bool:
-        """Go on with every move to or from there; whether the other side should hear of it now."""
+    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord], hand: "Hand | None" = None) -> bool:
+        """Go on with every move to or from there; whether the other side should hear of it now.
+
+        `hand`: gives the other side the places that the triggers of one use; without it they stay here.
+        """
+        ...
+
+    def takes_places(self) -> bool:
+        """Whether the places its triggers use can come with a Heinzel."""
+        ...
+
+    def take_places(self, connection: "Connection", asked: "PlacesAsk") -> PlacesWord:
+        """Take the places of one that has come from there."""
         ...
 
     def on_the_way(self, connection: str) -> bool:
@@ -71,8 +92,10 @@ class Moves(Moving):
         """Nothing is read before somebody moves."""
         folder: Path = kernel.settings.state_dir.expanduser().absolute() / BETWEEN.parent / FOLDER
         self.store, self.now = MoveStore(folder), clock
+        self._kernel, self.places_told = kernel, PlacesTold(folder)
         self.going = Going(self.store, Leaving(kernel, folder), clock)
-        self.coming = ComingIn(self.store, Arriving(kernel, folder, self.store), clock, self._stands)
+        self._arriving = Arriving(kernel, folder, self.store)
+        self.coming = ComingIn(self.store, self._arriving, clock, self._stands)
         self._connections = Store(kernel.settings.state_dir)
 
     def _stands(self, connection: str) -> bool:
@@ -87,7 +110,7 @@ class Moves(Moving):
         side = self.going.bring if asked.step == "bring" else self.coming.answer
         return side(connection.id, asked)
 
-    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord]) -> bool:
+    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord], hand: "Hand | None" = None) -> bool:
         """Go on with each move, the one after the other; the caller acts as the owner.
 
         Raises:
@@ -99,12 +122,53 @@ class Moves(Moving):
         changed = False
         for one in self.leaving(connection.id):
             try:
-                now = self.going.step(one.move, ask)
+                now = self.going.step(one.move, self._with_its_places(one, ask, hand))
             except NotThereError:
                 self.going.nobody_there(one.move)
                 raise
             changed |= now is not None and now.over
         return self.coming.fetch(connection.id, ask) or changed
+
+    def _with_its_places(
+        self, one: Leaves, ask: Callable[[MoveAsk], MoveWord], hand: "Hand | None"
+    ) -> Callable[[MoveAsk], MoveWord]:
+        """Ask, and hand its places over as soon as the answer is that it lives there, before that is written down here.
+
+        So a word that is lost right then is asked for again, and the places go once more with it.
+        """
+
+        def asks(asked: MoveAsk) -> MoveWord:
+            word = ask(asked)
+            if word.word == "here" and asked.step in {"settle", "end"}:
+                crud = self._kernel.resolve(SessionCrud)
+                try:
+                    said = hand_over(self._kernel, crud, one.move, one.heinzel, one.home, hand or (lambda _: None))
+                    self.places_told.keep(one.move, said)
+                except (HeinzelError, OSError) as exc:  # it lives there all the same; its tasks say what they miss
+                    log_event(_EVENTS, "move.places.failed", level=logging.WARNING, problem=type(exc).__name__)
+            return word
+
+        return asks
+
+    def takes_places(self) -> bool:
+        """Whether the person has “Places you name” on here."""
+        return takes(self._kernel)
+
+    def take_places(self, connection: "Connection", asked: "PlacesAsk") -> PlacesWord:
+        """Take the places its triggers use, if it came from there by this very move and lives here."""
+        with self.store.alone(asked.move):
+            one = self.store.coming(asked.move)
+            if (
+                connection.shares != "everything"
+                or one is None
+                or (one.connection, one.heinzel, one.begun) != (connection.id, asked.heinzel, True)
+                or not self._arriving.works(asked.heinzel, asked.move)
+            ):
+                return PlacesWord()
+            here = workspace_name(self._kernel.settings.state_dir)
+            word, said = take(self._kernel, self._kernel.resolve(SessionCrud), asked, here)
+            self.places_told.keep(asked.move, said)
+            return word
 
     def on_the_way(self, connection: str) -> bool:
         """Whether one is on its way to there or from there."""
@@ -176,9 +240,19 @@ class AsOwner(Moving):
             return self._moves.answer(connection, asked)
 
     @override
-    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord]) -> bool:
+    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord], hand: "Hand | None" = None) -> bool:
         with self._as_owner(connection.id):
-            return self._moves.visit(connection, ask)
+            return self._moves.visit(connection, ask, hand)
+
+    @override
+    def takes_places(self) -> bool:
+        with self._as_owner("places"):
+            return self._moves.takes_places()
+
+    @override
+    def take_places(self, connection: "Connection", asked: "PlacesAsk") -> PlacesWord:
+        with self._as_owner(connection.id):
+            return self._moves.take_places(connection, asked)
 
     @override
     def on_the_way(self, connection: str) -> bool:

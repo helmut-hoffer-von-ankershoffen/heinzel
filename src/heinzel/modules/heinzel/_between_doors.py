@@ -61,12 +61,15 @@ from heinzel.modules.heinzel._between_models import (
 from heinzel.modules.heinzel._between_skills import LinkedSkills, SkillPart, SkillStates, WantSkill
 from heinzel.modules.heinzel._between_store import Connection, Store
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
+from heinzel.modules.heinzel._move_places import DOOR as PLACES
+from heinzel.modules.heinzel._move_places import PlacesAsk, PlacesWord
 from heinzel.modules.heinzel._this_workspace import as_folder
 from heinzel.modules.heinzel._workspace_known import KnownFacts
 from heinzel.spec._between import DoorAnswer
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._between_models import Behind
+    from heinzel.modules.heinzel._move_between import Moving
 
 _EVENTS = get_logger("heinzel.between")
 WINDOW: Final = 300.0
@@ -138,6 +141,11 @@ class Inside(Protocol):
 
     def move(self, connection: Connection, asked: MoveAsk) -> MoveWord:
         """What this workspace says about a Heinzel that moves."""
+        ...
+
+    @property
+    def moves(self) -> "Moving | None":
+        """The Heinzels that move, for the places that go with them."""
         ...
 
     def visited(self, connection: Connection, hello: Hello) -> None:
@@ -232,7 +240,7 @@ class _Log:
 
 
 class Doors:
-    """The nine doors."""
+    """The ten doors."""
 
     def __init__(self, store: Store, keys: Keys, inside: Inside, clock: Callable[[], float] = time.time) -> None:
         """Keep what they check with."""
@@ -244,6 +252,7 @@ class Doors:
             "notes": self._notes,
             "note": self._note,
             "move": self._move,
+            PLACES: self._places,
             "skills": self._skills,
             "skill": self._skill,
             "cut": self._cut,
@@ -364,6 +373,7 @@ class Doors:
             facts=self._inside.known.told_to(now),
             chats=lets_chats(now, self._store.chats(now.id)),
             moves=self._inside.lets_move(now),
+            places=self._inside.moves is not None and self._inside.moves.takes_places(),
             skills=self._inside.skills.digest(now),
             behind=self._inside.behind(now),
         )
@@ -393,6 +403,11 @@ class Doors:
     def _move(self, connection: Connection, body: bytes) -> MoveWord:
         """A Heinzel moves to here or from here; only between two that share everything."""
         return self._inside.move(connection, MoveAsk.model_validate_json(body))
+
+    def _places(self, connection: Connection, body: bytes) -> PlacesWord:
+        """The places that the triggers of a Heinzel use that came from there; it is read only for one that did."""
+        asked = PlacesAsk.model_validate_json(body)
+        return self._inside.moves.take_places(connection, asked) if self._inside.moves is not None else PlacesWord()
 
     def _skills(self, connection: Connection, body: bytes) -> SkillStates:
         Nothing.model_validate_json(body)

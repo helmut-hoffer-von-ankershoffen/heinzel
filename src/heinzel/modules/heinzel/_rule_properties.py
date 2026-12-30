@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._rule_known",
     "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._rule_places",
     "heinzel.modules.heinzel._senses",
@@ -23,8 +24,9 @@ from datetime import datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any, ClassVar, Final, override
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._rule_known import by_id
 from heinzel.modules.heinzel._rule_models import HERE, WORKSPACE, Comparison, minutes_of_day
-from heinzel.modules.heinzel._rule_places import places_of, the_place
+from heinzel.modules.heinzel._rule_places import the_place
 from heinzel.modules.heinzel._rule_sources import Language, Look, Source, Value
 from heinzel.modules.heinzel._senses import KINDS, net_is_there, outside_of
 from heinzel.modules.heinzel._senses_so import is_so
@@ -76,8 +78,7 @@ def spot_of(kernel: "Kernel", at: str | None) -> Spot | None:
         HeinzelError: If the named place is gone.
     """
     if at not in {None, HERE, WORKSPACE}:
-        places = places_of(kernel)
-        found = next((each for each in places.all() if each.id == at), None) if places is not None else None
+        found = by_id(kernel).get(at or "")
         if found is None:
             msg = "this place is not named any more"
             raise HeinzelError(msg)

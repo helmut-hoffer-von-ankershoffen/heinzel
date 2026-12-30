@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._rule_known",
     "heinzel.modules.heinzel._rule_models",
 ]
 
@@ -17,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar, Final, override
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._rule_known import by_id
 from heinzel.modules.heinzel._rule_models import HERE, WORKSPACE, Comparison
 from heinzel.modules.heinzel._rule_sources import Language, Look, Source, Told, Value
 from heinzel.spec._named_places import NamedPlace, NamedPlaces, Standing
@@ -50,7 +52,7 @@ def the_place(kernel: "Kernel", said: str) -> NamedPlace:
         raise HeinzelError(msg)
     places = places_of(kernel)
     known = places.all() if places is not None else []
-    found = places.one(said) if places is not None else None
+    found = (places.one(said) or by_id(kernel).get(said)) if places is not None else None
     if found is not None:
         return found
     names = ", ".join(f"“{each.name}”" for each in known)
@@ -83,7 +85,7 @@ class _ByPlace(Source):
         places = places_of(look.kernel)
         if places is None:
             raise HeinzelError(NOBODY)
-        found = next((one for one in places.all() if one.id == each.at), None)
+        found = by_id(look.kernel).get(each.at or "")
         if found is None:
             msg = "this place is not named any more"
             raise HeinzelError(msg)

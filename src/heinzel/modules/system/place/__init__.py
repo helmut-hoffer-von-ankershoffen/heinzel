@@ -14,10 +14,12 @@ from rich.text import Text
 
 from heinzel import Kernel, Module
 from heinzel.modules.system.place._models import PlaceSettings, PlacesView, WorkspaceTown
+from heinzel.modules.system.place._moved_places import MovedPlaceService
 from heinzel.modules.system.place._named_models import NamedPlacesView
 from heinzel.modules.system.place._named_places import NamedPlaceService
 from heinzel.modules.system.place._service import PlaceService
 from heinzel.services.core import _jobs_changed
+from heinzel.spec._moved_places import MovedPlaces
 from heinzel.spec._named_places import NamedPlaces
 from heinzel.spec._place import Places  # not from heinzel: an older hz that updates itself lacks it there
 
@@ -27,6 +29,7 @@ module.service(PlaceService)
 module.service(Places, PlaceService)  # the Heinzels, the web head and a weather plugin ask it by this type
 module.service(NamedPlaceService)
 module.service(NamedPlaces, NamedPlaceService)  # the places the person named, for rules, Heinzels and the web head
+module.service(MovedPlaces, MovedPlaceService)  # those that come with a Heinzel from another workspace of the person
 
 _HEADS: Final = frozenset({"cli", "web"})
 Device = Annotated[str | None, Field(description="Which device, as `show` lists it; this one when left out.")]
