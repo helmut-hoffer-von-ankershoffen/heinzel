@@ -53,12 +53,12 @@ export function cardInView(
   let field: EventTarget | null = null;
   let touchedAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  /** Where the list stood when the card was brought into view; null once the person did something themselves. */
+  /** Where the list stood when the card was brought into view; null once the person touched the list. */
   let placed: number | null = null;
   /** The card before the person, and where its beginning stands in the list's view. */
   let front: Element | null = null;
   let stands = 0;
-  /** The card whose top went for its buttons; null once the person did something themselves. */
+  /** The card whose top went for its buttons; null once the person touched the list. */
   let cut: Element | null = null;
   /** Whether its buttons were in view. */
   let could = false;
@@ -140,6 +140,7 @@ export function cardInView(
   };
   const moved = () => {
     const now = list.clientHeight;
+    const grew = now > height;
     const [back, turned] = [height === 0 && now > 0, height !== now];
     height = now;
     if (now === 0) return;
@@ -152,6 +153,9 @@ export function cardInView(
     }
     if (reads()) return note();
     if (waiting) bring();
+    // A long draft can leave room only for the card's beginning. As it shrinks, the chat may also have
+    // moved to keep the newest line in view. Bring the buttons back unless the person moved the list.
+    else if (front && grew && placed !== null && !canPress(front)) place(front);
     else if (front && (wrapped || (turned && could && !canPress(front))))
       place(front); // turned, the lines wrap anew and the chat goes to its end: the card goes along
     else if (front && back && follows())
@@ -190,8 +194,12 @@ export function cardInView(
     cut = null;
   };
   const typed = (event: Event) => {
-    busy();
+    quietAt = Date.now() + PAUSE_MS;
     field = event.target;
+    if (field instanceof Node && list.contains(field)) {
+      placed = null;
+      cut = null;
+    }
   };
   const touched = () => {
     touchedAt = Date.now();
