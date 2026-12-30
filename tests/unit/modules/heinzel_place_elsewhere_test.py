@@ -20,6 +20,16 @@ def there(make_kernel, monkeypatch):
         yield There(kernel, monkeypatch)
 
 
+def test_i_am_at_home_typed_here_counts_after_a_message_from_another_mac(there, monkeypatch):
+    places = there.kernel.resolve(NamedPlaces)
+    monkeypatch.setattr(places, "set_here", lambda name, km: places.set_town(name, "Porto", km))  # no phone here
+    helmi = there.new("Helmi")
+    there.say(helmi, "Hello from there.")
+    there.away = False
+    there.say(helmi, "I'm at home", ("named_place", {"do": "here", "place": "home"}))
+    assert names(there) == [("home", "Porto, Portugal")], there.back
+
+
 def names(there) -> list[tuple[str, str]]:
     return [(each.name, each.where) for each in there.kernel.resolve(NamedPlaces).all()]
 
