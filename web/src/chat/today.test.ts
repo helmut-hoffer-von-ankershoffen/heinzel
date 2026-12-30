@@ -11,6 +11,7 @@ describe("The Today cards from the doctor's report", () => {
     const checks = { org: [{ name: "profile", status: "degraded" }] };
     expect(outdated(notice, report("degraded", checks))).toBe(false);
     expect(outdated(notice, report("up", {}))).toBe(false);
+    expect(outdated(notice, report("up", { org: [{ name: "profile", status: "up" }] }))).toBe(false);
     expect(outdated(notice, report("degraded", { ...checks, "system.daemon": [{ name: "disk", status: "up" }] }))).toBe(
       true,
     );

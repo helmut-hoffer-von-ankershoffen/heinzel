@@ -69,13 +69,14 @@ export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[]
 export function outdated(notice: Pick<SchemaNotice, "kind" | "key">, report: SchemaHealthReport | undefined): boolean {
   const [, named] = /^doctor:[a-z]+:(.+)$/.exec(notice.key) ?? [];
   if (!report || notice.kind !== "doctor" || !named) return false;
-  // A module that did not answer in time may be missing altogether. Only an explicit "up" settles a check.
-  const solved = new Set(
+  // A partial recovery replaces the old group only once all its checks have answered.
+  const answers = new Map<string, string>(
     Object.entries(report.checks).flatMap(([module, checks]) =>
-      checks.filter((check) => check.status === "up").map((check) => `${module}: ${check.name}`),
+      checks.map((check) => [`${module}: ${check.name}`, check.status] as const),
     ),
   );
-  return named.split("|").some((check) => solved.has(check));
+  const group = named.split("|");
+  return group.every((key) => answers.has(key)) && group.some((key) => answers.get(key) === "up");
 }
 
 const stoppedDetail = ({ since, reason }: NonNullable<SchemaJobInfo["quarantine"]>): string =>
