@@ -40,7 +40,9 @@ export default defineConfig({
           groups: [
             {
               name: "shared",
-              test: /(?:node_modules[\\/]lucide-react)|(?:src[\\/]lib[\\/]address\.ts$)/,
+              // Contributions reads the face when it builds the icon map. Keep it with the other icons,
+              // outside the controls which import that map themselves.
+              test: /node_modules[\\/]lucide-react|(?:src[\\/](?:lib[\\/]address\.ts|components[\\/]HeinzelFace\.tsx)$)/,
               minShareCount: 2,
             },
             // Tiny shared controls and helpers would each cost a file. Keep lazy pages separate.
