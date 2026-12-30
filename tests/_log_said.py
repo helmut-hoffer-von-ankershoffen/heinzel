@@ -5,9 +5,7 @@ from collections.abc import Iterable
 
 # A clock reading or a thread's or process's number says nothing, and by chance holds any short number:
 # relativeCreated 60938.794 holds "38.7".
-_SAY_NOTHING = frozenset(
-    {"asctime", "created", "msecs", "relativeCreated", "thread", "threadName", "process", "processName", "taskName"}
-)
+_SAY_NOTHING = frozenset({"asctime", "created", "msecs", "relativeCreated", "thread", "process"})
 
 
 def all_said(records: Iterable[logging.LogRecord]) -> str:
