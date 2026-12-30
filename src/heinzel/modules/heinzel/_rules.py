@@ -107,15 +107,16 @@ def ruled(crud: "SessionCrud", session: str, now: datetime, events: "list[Sessio
     return tasks
 
 
-def names_of(kernel: "Kernel") -> dict[str, str]:
-    """What the person calls each of their places, by its id; empty where this hz has none."""
-    return _named_now(kernel) or {}
+def names_of(kernel: "Kernel", heinzel: str) -> dict[str, str]:
+    """What the person calls each of their places, by the ids this Heinzel knows; empty where this hz has none."""
+    return _named_now(kernel, heinzel) or {}
 
 
-def _named_now(kernel: "Kernel") -> dict[str, str] | None:
+def _named_now(kernel: "Kernel", heinzel: str) -> dict[str, str] | None:
     """The same, but None where nobody can tell now: then nothing is taken for forgotten."""
     with contextlib.suppress(HeinzelError, OSError, NotImplementedError):
-        return {at: each.name for at, each in by_id(kernel).items()} if places_of(kernel) is not None else None
+        if places_of(kernel) is not None:
+            return {at: each.name for at, each in by_id(kernel, heinzel).items()}
     return None
 
 
@@ -123,7 +124,7 @@ def _places_in(rule: Rule, named: Collection[str]) -> list[str]:
     return sorted({str(each.at) for each in rule.comparisons if each.at in named})
 
 
-def seen_of(kernel: "Kernel", seen: SessionSeen, task: str, rule: Rule) -> TaskSeen | None:
+def seen_of(kernel: "Kernel", heinzel: str, seen: SessionSeen, task: str, rule: Rule) -> TaskSeen | None:
     """What was seen for this very rule with the places there are now; None when it has to begin anew.
 
     What came of a place that is forgotten says when the person came and went, so it goes with that place.
@@ -131,26 +132,26 @@ def seen_of(kernel: "Kernel", seen: SessionSeen, task: str, rule: Rule) -> TaskS
     its = seen.tasks.get(task)
     if its is None or its.of != rule.digest:
         return None
-    named = _named_now(kernel)
+    named = _named_now(kernel, heinzel)
     return its if named is None or its.places == _places_in(rule, named) else None
+
+
+def _stay(tasks: Mapping[str, TaskSeen], there: set[str], named: Mapping[str, str]) -> dict[str, TaskSeen]:
+    return {task: each for task, each in tasks.items() if task in there and named.keys() >= {*each.places}}
 
 
 def forget_gone(kernel: "Kernel", crud: "SessionCrud", now: datetime) -> None:
     """Take away what tasks have seen of a place that is forgotten by now, also those that rest or are gone."""
-    if (named := _named_now(kernel)) is None:
-        return
-
-    def stay(tasks: Mapping[str, TaskSeen]) -> dict[str, TaskSeen]:
-        return {task: each for task, each in tasks.items() if task in there and named.keys() >= {*each.places}}
-
     for session in Memory.sessions(kernel):
+        if (named := _named_now(kernel, session)) is None:
+            continue
         with contextlib.suppress(HeinzelError, OSError):  # that file is damaged or in use: the next time does it
             there, memory = {each.task for each in ruled(crud, session, now)}, Memory(kernel, session)
             if not there:
                 memory.forget()
-            elif len(stay(tasks := memory.read().tasks)) < len(tasks):
+            elif len(_stay(tasks := memory.read().tasks, there, named)) < len(tasks):
                 with memory.held() as seen:
-                    seen.tasks = stay(seen.tasks)
+                    seen.tasks = _stay(seen.tasks, there, named)
 
 
 class Rules:
@@ -178,7 +179,7 @@ class Rules:
             # whoever holds the one of the records never waits for this one, so nobody waits in a circle.
             events = self._crud.repository.control_read(self._session).events
             tasks = ruled(self._crud, self._session, now, events)
-            named, before = _named_now(self._kernel), seen.tasks
+            named, before = _named_now(self._kernel, self._session), seen.tasks
             seen.tasks = {
                 each.task: its
                 for each in tasks

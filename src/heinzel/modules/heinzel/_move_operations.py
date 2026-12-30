@@ -31,6 +31,8 @@ Identity = Annotated[SessionId, Field(description="The Heinzel.")]
 Which = Annotated[str, Field(pattern=r"^ws-[0-9a-f]{32}$", description="The connection to the other workspace.")]
 _RECENT: Final = 86_400.0
 """So many seconds the page says why a move came to nothing."""
+_TOLD_FOR: Final = 7 * _RECENT
+"""So many seconds the old home names the places that did not go along: it never hears when they are named there."""
 
 
 class Removals:
@@ -140,19 +142,16 @@ class Removals:
                 "connection": last.connection if joined else "",
                 "can_stay": way in {"waits", "packs"} and not last.back,
                 "can_take_back": way == "asks" and not joined,
-                "says": self._with_places(
+                "says": _together(
                     _says(last, way, joined=joined, there=self._there(last.connection)),
-                    last.move if way == "elsewhere" else "",
+                    self._moves.places_told.of(last.move)
+                    if way == "elsewhere" and self._moves.now() - last.changed < _TOLD_FOR
+                    else "",
                 ),
                 "homes": [],
                 "moved_in": None,
             }
         )
-
-    def _with_places(self, says: str, move: str) -> str:
-        """The same with what this move said of the places its tasks ask for."""
-        told = self._moves.places_told.of(move) if move else ""
-        return ". ".join(filter(None, (says, told)))
 
     def _at_home(self, heinzel: str, events: "list[SessionEvent]", last: "Leaves | None") -> HeinzelMove:
         fresh = last is not None and last.state == "stays" and self._moves.now() - last.changed < _RECENT
@@ -168,12 +167,17 @@ class Removals:
             connection="",
             can_stay=False,
             can_take_back=False,
-            says=self._with_places(
-                f"It did not move to {last.home}: {last.why}" if fresh and last is not None and last.why else "", new
+            says=_together(
+                f"It did not move to {last.home}: {last.why}" if fresh and last is not None and last.why else "",
+                self._moves.says_of_places(heinzel, new) if came is not None else "",
             ),
             homes=[] if is_retired(events) else self.homes(),
             moved_in=moved_in(self._kernel, self._crud, heinzel, events),
         )
+
+
+def _together(*says: str) -> str:
+    return ". ".join(filter(None, says))
 
 
 def _says(one: "Leaves", way: str, *, joined: bool, there: bool) -> str:

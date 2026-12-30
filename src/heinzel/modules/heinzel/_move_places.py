@@ -2,8 +2,10 @@
 
 They are no part of its things and lie in no file on the way. The old home hands them over at a door of their own, once
 the new home has said that the Heinzel lives there, and only to an hz that said it takes places. So a move that comes
-to nothing leaves no point behind, and an older hz never hears of them. What the person should know of it is kept
-beside the move, in names and without a point.
+to nothing leaves no point behind, and an older hz never hears of them.
+
+What the new home answers says nothing of the places it has: they are its person's, and the door could be asked by
+somebody who guesses. So the answer is given once for each move and kept, and what differs is told only over there.
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -30,9 +32,9 @@ from heinzel.modules.heinzel._rule_models import HERE, WORKSPACE
 from heinzel.modules.heinzel._rules import ruled
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.services.core import _jobs_changed
-from heinzel.services.core._durable_state import read_text
+from heinzel.services.core._durable_state import load, read_text
 from heinzel.services.core._private_control import private_directory
-from heinzel.spec._moved_places import Fate, MovedPlaces
+from heinzel.spec._moved_places import MovedPlaces
 from heinzel.spec._named_places import MOST_NAME, NamedPlace
 
 if TYPE_CHECKING:
@@ -40,9 +42,20 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 DOOR: Final = "places"
-MOST: Final = 100
-"""Places in one request; a person names 50 at most."""
-_ENDING: Final = "told"
+POINTS: Final = "points"
+"""What a workspace says that takes places with where they are."""
+NAMES: Final = "names"
+"""What one says whose person has “Places you name” off: it hears only what they are called."""
+MOST_MOVED: Final = 10
+"""So many places come along by one move. A person can name 50, and one Heinzel must not fill the list there."""
+_MOST: Final = 100
+"""Places in one request."""
+_TOLD: Final = "told"
+_CAME: Final = "places"
+UNKNOWN: Final = "The places its tasks need could not go along: set these tasks anew there"
+
+type PlaceId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
+type PlaceName = Annotated[str, Field(min_length=1, max_length=MOST_NAME)]
 
 
 class CarriedPlace(Wire):
@@ -50,8 +63,8 @@ class CarriedPlace(Wire):
 
     model_config = ConfigDict(hide_input_in_errors=True)
 
-    id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
-    name: Annotated[str, Field(min_length=1, max_length=MOST_NAME)]
+    id: PlaceId
+    name: PlaceName
     latitude: Annotated[float, Field(ge=-90, le=90, repr=False)]
     longitude: Annotated[float, Field(ge=-180, le=180, repr=False)]
     km: Annotated[float, Field(ge=0.1, le=100)]
@@ -68,13 +81,34 @@ class PlacesAsk(Wire):
 
     move: MoveId
     heinzel: SessionId
-    places: Annotated[list[CarriedPlace], Field(min_length=1, max_length=MOST)]
+    places: Annotated[list[CarriedPlace], Field(max_length=_MOST)] = Field(default_factory=list[CarriedPlace])
+    names: Annotated[dict[PlaceId, PlaceName], Field(max_length=_MOST)] = Field(default_factory=dict[str, str])
+    """What those are called that stay behind, by their ids."""
+
+    def without_points(self) -> "PlacesAsk":
+        """The same, but only with what the places are called."""
+        names = {each.id: each.name for each in self.places}
+        return self.model_copy(update={"places": [], "names": self.names | names})
 
 
 class PlacesWord(Wire):
-    """What became of each, by its id; one that is missing was not taken."""
+    """What becomes of them, once for a move. It is the same whatever places are there already."""
 
-    fates: Annotated[dict[str, Fate], Field(max_length=MOST)] = Field(default_factory=dict[str, Fate])
+    taken: Annotated[list[PlaceId], Field(max_length=_MOST)] = Field(default_factory=list[str])
+    """The triggers have a place for these there."""
+    by_name: bool = False
+    """For the others they go by the place of the same name, as soon as there is one."""
+
+
+class _Came(PlacesWord):
+    """The answer as it is kept, with what only the person here may know."""
+
+    elsewhere: list[str] = Field(default_factory=list[str])
+    """Those that were here before, at another point."""
+
+
+class NotNowError(HeinzelError):
+    """The other workspace can't take them at this moment, and may be asked again."""
 
 
 type Hand = Callable[[PlacesAsk], PlacesWord | None]
@@ -93,14 +127,12 @@ def used(crud: "SessionCrud", heinzel: str) -> set[str]:
 
 
 def _service(kernel: "Kernel") -> MovedPlaces | None:
-    """The places of this workspace, while its person has them on."""
-    its = kernel.resolve(MovedPlaces) if kernel.provides(MovedPlaces) else None
-    return its if its is not None and its.can() else None
+    return kernel.resolve(MovedPlaces) if kernel.provides(MovedPlaces) else None
 
 
 def takes(kernel: "Kernel") -> bool:
-    """Whether this workspace takes places."""
-    return _service(kernel) is not None
+    """Whether this workspace takes places, as its person has it set now."""
+    return (its := _service(kernel)) is not None and its.can()
 
 
 def hand_over(kernel: "Kernel", crud: "SessionCrud", move: str, heinzel: str, there: str, hand: Hand) -> str:  # noqa: PLR0913, PLR0917 - who, by which move, where to and how
@@ -110,17 +142,31 @@ def hand_over(kernel: "Kernel", crud: "SessionCrud", move: str, heinzel: str, th
 
     Raises:
         NotThereError: If it does not answer; it is asked again.
+        NotNowError: If it can't take them now; the same.
+        HeinzelError: If the places or the record can't be read now.
     """
-    if _service(kernel) is None:
-        return ""
     wanted = used(crud, heinzel)
-    its = {at: each for at, each in by_id(kernel).items() if at in wanted}
+    its = {at: each for at, each in sorted(by_id(kernel, heinzel).items()) if at in wanted}
     if not its:
         return ""
-    carried = [_carried(at, place) for at, place in its.items()][:MOST]
-    word = hand(PlacesAsk(move=move, heinzel=heinzel, places=carried))
-    fates = word.fates if word is not None else {}
-    return _says(its, fates, there)
+    word = None
+    if takes(kernel):
+        go, stay = [*its.items()][:MOST_MOVED], [*its.items()][MOST_MOVED:]
+        asked = PlacesAsk(
+            move=move,
+            heinzel=heinzel,
+            places=[_carried(at, each) for at, each in go],
+            names={at: each.name[:MOST_NAME] for at, each in stay[: _MOST - MOST_MOVED]},
+        )
+        word = hand(asked)
+    missing = _names(each.name for at, each in its.items() if word is None or at not in word.taken)
+    if not missing:
+        return ""
+    if word is not None and word.by_name:
+        return (
+            f"{missing} did not go along. Its tasks go by a place of that name on {there}: name there what is missing"
+        )
+    return f"{missing} did not go along. Set its tasks that need this anew on {there}"
 
 
 def _carried(at: str, place: NamedPlace) -> CarriedPlace:
@@ -137,41 +183,73 @@ def _carried(at: str, place: NamedPlace) -> CarriedPlace:
     )
 
 
-def take(kernel: "Kernel", crud: "SessionCrud", asked: PlacesAsk, here: str) -> tuple[PlacesWord, str]:
-    """Name those here that the triggers of this Heinzel use and that are missing, and what its person should know.
+def _names(names: Iterable[str]) -> str:
+    those = [f"“{name}”" for name in dict.fromkeys(names)]
+    return " and ".join(filter(None, (", ".join(those[:-1]), *those[-1:])))
 
-    The caller has checked that it came by this move and lives here. `here`: what this workspace is called.
 
-    Raises:
-        HeinzelError: If they can't be written now.
+class PlacesCame:
+    """The new home: takes the places of a move, once, and says what its person should know of them.
+
+    The answer is kept beside the move and repeated as it is. So nobody finds out by asking again what is here, and a
+    place that was forgotten since stays so.
     """
-    if (service := _service(kernel)) is None:
-        return PlacesWord(), ""
-    wanted = used(crud, asked.heinzel)
-    coming = {each.id: NamedPlace.model_validate(each.model_dump()) for each in asked.places if each.id in wanted}
-    fates = service.take(list(coming.values()))
-    _jobs_changed.tell(kernel.settings.state_dir)  # the service looks at its triggers, and devices hear their circles
-    return PlacesWord(fates=fates), _says(coming, fates, here)
 
+    def __init__(self, kernel: "Kernel", folder: Path) -> None:
+        """`folder`: where the moves are kept."""
+        self._kernel, self._folder = kernel, folder
 
-def _says(its: dict[str, NamedPlace], fates: dict[str, Fate], there: str) -> str:
-    missing = _names(each for at, each in its.items() if fates.get(at, "no") == "no")
-    own = _names(each for at, each in its.items() if fates.get(at) == "own")
-    said = list[str]()
-    if missing:
-        said.append(f"Its tasks ask for {missing}, which {there} doesn't know: name that there")
-    if own:
-        said.append(f"{there} had {own} already, at another point: its tasks go by what {there} has")
-    return ". ".join(said)
+    def _kept(self, move: str) -> _Came | None:
+        def parse(text: str) -> _Came | None:
+            return _Came.model_validate_json(text)
 
+        return load(self._folder / f"{move}.{_CAME}", "What a move brought of your places", parse, lambda: None)
 
-def _names(places: Iterable[NamedPlace]) -> str:
-    names = [f"“{name}”" for name in dict.fromkeys(each.name for each in places)]
-    return " and ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))
+    def take(self, crud: "SessionCrud", asked: PlacesAsk) -> PlacesWord:
+        """Name those here that the triggers of this Heinzel use and that are missing.
+
+        The caller has checked that it came by this move and lives here, and lets nobody else do this meanwhile.
+
+        Raises:
+            HeinzelError: If they can't be written now.
+        """
+        if (service := _service(self._kernel)) is None:
+            return PlacesWord()
+        if (kept := self._kept(asked.move)) is None:
+            wanted = used(crud, asked.heinzel)
+            those = [each for each in asked.places if each.id in wanted]
+            names = {at: name for at, name in asked.names.items() if at in wanted}
+            names |= {each.id: each.name for each in those[MOST_MOVED:]}
+            coming = [NamedPlace.model_validate(each.model_dump()) for each in those[:MOST_MOVED]]
+            came = service.take(asked.heinzel, coming, names, wanted)
+            kept = _Came(taken=sorted(came.taken), by_name=True, elsewhere=sorted(came.elsewhere))
+            _write(self._folder / f"{asked.move}.{_CAME}", kept.model_dump_json())
+            _jobs_changed.tell(self._kernel.settings.state_dir)  # its triggers are looked at, and devices hear of them
+        return PlacesWord(taken=kept.taken, by_name=kept.by_name)
+
+    def says(self, crud: "SessionCrud", heinzel: str, move: str, here: str) -> str:
+        """What the person should know now: it ends when it is no longer so.
+
+        `move`: the last one that brought it, when that is not long ago; `here`: what this workspace is called.
+        """
+        try:
+            if (service := _service(self._kernel)) is None or not (names := service.names(heinzel)):
+                return ""
+            wanted, known = used(crud, heinzel), by_id(self._kernel, heinzel)
+            kept = self._kept(move) if move else None
+        except (HeinzelError, OSError):
+            return ""  # its tasks say what they miss
+        said = list[str]()
+        if missing := _names(name for at, name in names.items() if at in wanted and at not in known):
+            said.append(f"Its tasks ask for {missing}, which {here} doesn't know: name it here, and they go by it")
+        there = kept.elsewhere if kept is not None else []
+        if own := _names(name for at, name in names.items() if at in wanted and at in known and at in there):
+            said.append(f"{here} had {own} already, at another point: its tasks go by what {here} has")
+        return ". ".join(said)
 
 
 class PlacesTold:
-    """What the person should know of the places that went along, for each move, until the Heinzel is deleted for good.
+    """The old home: what the person should know of the places of a move, and that these were handed over.
 
     It names places, so only the person hears it. `_move_forget` removes it with all that a move left.
     """
@@ -181,17 +259,15 @@ class PlacesTold:
         self._folder = folder
 
     def _file(self, move: str) -> Path:
-        return self._folder / f"{move}.{_ENDING}"
+        return self._folder / f"{move}.{_TOLD}"
+
+    def done(self, move: str) -> bool:
+        """Whether its places were handed over, or it is settled that they don't go."""
+        return self._file(move).exists()
 
     def keep(self, move: str, says: str) -> None:
-        """Keep it, or nothing when all is well."""
-        if not says:
-            self._file(move).unlink(missing_ok=True)
-            return
-        private_directory(self._folder)
-        opened = os.open(self._file(move), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(opened, "w", encoding="utf-8") as file:
-            file.write(says)
+        """They were; `says` is empty when all is well."""
+        _write(self._file(move), says)
 
     def of(self, move: str) -> str:
         """What was kept; empty when nothing was, or it can't be read now."""
@@ -201,15 +277,41 @@ class PlacesTold:
             return ""
 
 
+def _write(path: Path, text: str) -> None:
+    """Whole or not at all; the caller lets nobody else write it meanwhile."""
+    private_directory(path.parent)
+    new = path.with_name(f"{path.name}.new")
+    opened = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(opened, "w", encoding="utf-8") as file:
+        file.write(text)
+    new.replace(path)
+
+
+def forget(kernel: "Kernel", heinzel: str) -> None:
+    """Take away what this Heinzel called the places it brought along; the places stay.
+
+    Raises:
+        HeinzelError: If that can't be written now.
+    """
+    if (service := _service(kernel)) is not None:
+        service.left(heinzel)
+
+
 __all__ = [
     "DOOR",
+    "MOST_MOVED",
+    "NAMES",
+    "POINTS",
+    "UNKNOWN",
     "CarriedPlace",
     "Hand",
+    "NotNowError",
     "PlacesAsk",
+    "PlacesCame",
     "PlacesTold",
     "PlacesWord",
+    "forget",
     "hand_over",
-    "take",
     "takes",
     "used",
 ]

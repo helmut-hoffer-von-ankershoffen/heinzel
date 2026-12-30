@@ -46,8 +46,11 @@ class Needed:
 def needed(kernel: "Kernel", crud: "SessionCrud", sessions: Iterable[str], now: datetime) -> Needed:
     """What the rules of these Heinzels need."""
     found = Needed()
-    named = by_id(kernel)
-    for session in sessions if named else ():
+    if places_of(kernel) is None:
+        return found
+    for session in sessions:
+        if not (named := by_id(kernel, session)):
+            continue
         with contextlib.suppress(HeinzelError, OSError):
             for each in ruled(crud, session, now):
                 for part in comparisons(each.rule.tree) if not each.rests else ():

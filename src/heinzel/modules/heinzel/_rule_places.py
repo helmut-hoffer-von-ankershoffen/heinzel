@@ -41,7 +41,7 @@ def places_of(kernel: "Kernel") -> NamedPlaces | None:
     return kernel.resolve(NamedPlaces) if kernel.provides(NamedPlaces) else None
 
 
-def the_place(kernel: "Kernel", said: str) -> NamedPlace:
+def the_place(kernel: "Kernel", heinzel: str, said: str) -> NamedPlace:
     """The place somebody means, by its name or its id.
 
     Raises:
@@ -52,7 +52,7 @@ def the_place(kernel: "Kernel", said: str) -> NamedPlace:
         raise HeinzelError(msg)
     places = places_of(kernel)
     known = places.all() if places is not None else []
-    found = (places.one(said) or by_id(kernel).get(said)) if places is not None else None
+    found = (by_id(kernel, heinzel).get(said) or places.one(said)) if places is not None else None
     if found is not None:
         return found
     names = ", ".join(f"“{each.name}”" for each in known)
@@ -85,7 +85,7 @@ class _ByPlace(Source):
         places = places_of(look.kernel)
         if places is None:
             raise HeinzelError(NOBODY)
-        found = by_id(look.kernel).get(each.at or "")
+        found = by_id(look.kernel, look.session).get(each.at or "")
         if found is None:
             msg = "this place is not named any more"
             raise HeinzelError(msg)
@@ -234,7 +234,7 @@ def _named(look: Look, each: Comparison) -> NamedPlace:
     if each.at is None or each.at in {HERE, WORKSPACE}:
         msg = f'“{each.of}” needs a place the person named: "at": "home", or whatever they call it'
         raise HeinzelError(msg)
-    return the_place(look.kernel, each.at)
+    return the_place(look.kernel, look.session, each.at)
 
 
 __all__ = ["Distance", "Near", "lines", "places_of", "the_place", "touch"]

@@ -57,7 +57,7 @@ from heinzel.modules.heinzel._between_store import Connection, Store
 from heinzel.modules.heinzel._move_between import Moving
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._move_places import DOOR as PLACES
-from heinzel.modules.heinzel._move_places import PlacesAsk, PlacesWord
+from heinzel.modules.heinzel._move_places import NAMES, POINTS, NotNowError, PlacesAsk, PlacesWord
 from heinzel.modules.heinzel._skill_between import MOST, Facts
 from heinzel.modules.heinzel._skill_records import ChangedMeanwhileError
 from heinzel.services.core._private_control import private_directory
@@ -224,8 +224,8 @@ class Visits:
         self._facts, self._moves = facts, moves
         self.take_heinzels = set[str]()
         """The workspaces that said a Heinzel can move there."""
-        self._take_places = set[str]()
-        """Those that said the places its triggers use can go along; an older hz never does."""
+        self._take_places = dict[str, str]()
+        """What each takes of the places its triggers use; an older hz nothing."""
         self._store, self._asking, self._cargo, self._clock = store, asking, cargo, clock
         self._digest, self._copies, self._kept = notes, copies, kept
         self._announced = dict[str, str]()
@@ -326,7 +326,7 @@ class Visits:
         self._store.people(now.id, who.people, self._clock(), who.nameless)
         self._store.set_chats(now.id, there=who.chats)
         (self.take_heinzels.add if who.moves else self.take_heinzels.discard)(now.id)
-        (self._take_places.add if who.places else self._take_places.discard)(now.id)
+        self._take_places[now.id] = who.places
         self._facts(now.id, who.hz, who.facts)
         greeted = self._store.connection(now.id)
         if greeted is not None and who.notes is not None:
@@ -375,12 +375,16 @@ class Visits:
             return self._asking.ask(connection, "move", asked, MoveWord)
 
         def hand(asked: PlacesAsk) -> PlacesWord | None:
-            if connection.id not in self._take_places:
+            takes = self._take_places.get(connection.id)
+            if takes not in {POINTS, NAMES}:
                 return None
             try:
-                return self._asking.ask(connection, PLACES, asked, PlacesWord)
-            except SaidNoError:  # it lives there all the same, and its person hears which places are missing
-                return None
+                told = asked if takes == POINTS else asked.without_points()
+                return self._asking.ask(connection, PLACES, told, PlacesWord)
+            except SaidNoError as no:
+                if no.status == HTTPStatus.SERVICE_UNAVAILABLE:
+                    raise NotNowError(str(no)) from no
+                return None  # it lives there all the same, and its person hears which places are missing
 
         if self._moves.visit(connection, ask, hand):
             self._greet(connection)

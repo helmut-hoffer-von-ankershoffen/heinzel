@@ -110,8 +110,10 @@ def _usage(it: "HeinzelDeletion", chat: str) -> None:
 
 
 def _moves(it: "HeinzelDeletion", chat: str) -> None:
-    from heinzel.modules.heinzel import _move_forget  # noqa: PLC0415 - loads only when a chat goes
+    from heinzel.modules.heinzel import _move_forget, _move_places  # noqa: PLC0415 - loads only when a chat goes
 
+    if it.kernel is not None:
+        _move_places.forget(it.kernel, chat)
     _move_forget.forget(it.crud, chat)
 
 

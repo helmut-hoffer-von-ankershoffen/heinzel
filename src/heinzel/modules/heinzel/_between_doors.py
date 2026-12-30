@@ -373,7 +373,7 @@ class Doors:
             facts=self._inside.known.told_to(now),
             chats=lets_chats(now, self._store.chats(now.id)),
             moves=self._inside.lets_move(now),
-            places=self._inside.moves is not None and self._inside.moves.takes_places(),
+            places=self._inside.moves.takes_places() if self._inside.moves is not None else "",
             skills=self._inside.skills.digest(now),
             behind=self._inside.behind(now),
         )

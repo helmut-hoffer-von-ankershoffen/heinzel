@@ -6,29 +6,17 @@ its id beside the one the trigger knows, and nothing of the point that came.
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
-import contextlib
-import json
-import os
-import secrets
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, Final, override
-
-from pydantic import TypeAdapter
+from collections.abc import Collection, Mapping, Sequence
+from typing import override
 
 from heinzel import HeinzelError, Settings
+from heinzel.modules.system.place._moved_ids import MovedIds, Noted
 from heinzel.modules.system.place._named_kept import Everything, KeptPlace
 from heinzel.modules.system.place._named_places import LEAST_KM, MOST, MOST_KM, NamedPlaceService
-from heinzel.services.core._durable_state import load
-from heinzel.spec._moved_places import Fate, MovedPlaces
-from heinzel.spec._named_places import NamedPlace, plain_name
+from heinzel.spec._moved_places import Came, MovedPlaces, called, looks
+from heinzel.spec._named_places import NamedPlace
 from heinzel.spec._place import zone_of
 from heinzel.spec._text import clean_text
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-_WHAT: Final = "The list of places that go by another id here"
-_ALSO: Final = TypeAdapter(dict[str, str])
 
 
 class MovedPlaceService(NamedPlaceService, MovedPlaces):
@@ -37,7 +25,7 @@ class MovedPlaceService(NamedPlaceService, MovedPlaces):
     def __init__(self, hz: Settings) -> None:
         """Beside the file of the places."""
         super().__init__(hz)
-        self._also: Path = hz.state_dir / "place" / "moved.json"
+        self._ids = MovedIds(hz.state_dir)
 
     @override
     def can(self) -> bool:
@@ -45,43 +33,68 @@ class MovedPlaceService(NamedPlaceService, MovedPlaces):
         return not self._shut()
 
     @override
-    def also(self) -> dict[str, str]:
+    def also(self, heinzel: str) -> dict[str, str]:
         """The other ids; none of them says where anything is."""
-        return load(self._also, _WHAT, _ALSO.validate_json, dict[str, str])
+        if not (its := self._ids.read().get(heinzel)):
+            return {}
+        places = self.all()
+        return {at: here.id for at, each in its.items() if (here := each.means(places)) is not None}
 
     @override
-    def take(self, places: Sequence[NamedPlace]) -> dict[str, Fate]:
+    def names(self, heinzel: str) -> dict[str, str]:
+        """As they came."""
+        return {at: each.name for at, each in self._ids.read().get(heinzel, {}).items()}
+
+    @override
+    def left(self, heinzel: str) -> None:
+        """Forget the ids and names it brought along.
+
+        Raises:
+            HeinzelError: If the file can't be written now.
+        """
+        if heinzel not in self._ids.read():
+            return
+        with self._file.held(self.clock()):
+            notes = self._ids.read()
+            notes.pop(heinzel, None)
+            self._ids.write(notes)
+
+    @override
+    def take(self, heinzel: str, places: Sequence[NamedPlace], names: Mapping[str, str], used: Collection[str]) -> Came:
         """Name those that are missing here, all at one stroke.
 
         Raises:
-            HeinzelError: If “Places you name” is off here, or the file can't be written now.
+            HeinzelError: If the file can't be written now.
         """
-        self._refuse_shut()
-        fates, now = dict[str, Fate](), self.clock()
-        with self._file.held(now) as kept:
-            before, also = Everything(places=[*kept.places]), self.also()
-            for place in places:
-                # By the words for the same only what was here before: two that come are two.
-                there = kept.one(place.id)
-                here = there.place if there is not None else self._meant(before, place.name) or _called(kept, place)
-                if here is None:
-                    fates[place.id] = self._name(kept, place)
-                    continue
-                fates[place.id] = "same" if _point(here) == _point(place) else "own"
-                if here.id != place.id:
-                    also[place.id] = here.id
-            named = {each.place.id for each in kept.places}
-            # Before the places: a note without its place is of no use to anybody, a place without its note is.
-            self._note({was: own for was, own in also.items() if own in named and was not in named})
-        return fates
+        taken, elsewhere = set[str](), set[str]()
+        coming = {each.id: each for each in places} if self.can() else {}
+        with self._file.held(self.clock()) as kept:
+            # By the words for the same only what was here before: two that come are two.
+            before, notes = [each.place for each in kept.places], self._ids.read()
+            its = {at: each for at, each in notes.get(heinzel, {}).items() if at in used}
+            for at, name in (dict(names) | {each.id: each.name for each in places}).items():
+                here = _here(kept, before, its.get(at), at, name)
+                place = coming.get(at)
+                if place is not None and here is None:
+                    here = self._name(kept, place)
+                elif place is not None and here is not None and _point(here) != _point(place):
+                    elsewhere.add(at)
+                if place is not None and here is not None:
+                    taken.add(at)
+                its[at] = Noted(name, here.id if here is not None else "")
+            # Before the places: a note without its place finds one by its name; a place without its note is lost to it.
+            self._ids.write(notes | {heinzel: its})
+        return Came(frozenset(taken), frozenset(elsewhere))
 
-    def _name(self, kept: Everything, place: NamedPlace) -> Fate:
+    def _name(self, kept: Everything, place: NamedPlace) -> NamedPlace | None:
+        """Name it here; None when its name is no name for a place, or there are too many."""
         try:
+            self._new_name(kept, looks(place.name))  # a word that means something else is one in any spelling
             name = self._new_name(kept, place.name)
         except HeinzelError:
-            return "no"
+            return None
         if len(kept.places) >= MOST:
-            return "no"
+            return None
         latitude, longitude = _point(place)
         new = place.model_copy(
             update={
@@ -95,29 +108,19 @@ class MovedPlaceService(NamedPlaceService, MovedPlaces):
         )
         kept.places = [*kept.places, KeptPlace(place=new)]
         kept.revision += 1
-        return "new"
+        return new
 
-    def _note(self, also: dict[str, str]) -> None:
-        """Keep the other ids; the caller holds the lock of the places."""
-        if also == self.also():
-            return
-        new = self._also.with_name(f".{self._also.name}-{secrets.token_hex(4)}.tmp")
-        opened = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-        with contextlib.ExitStack() as after:
-            after.callback(new.unlink, missing_ok=True)
-            with os.fdopen(opened, "w", encoding="utf-8") as file:
-                file.write(json.dumps(also))
-            new.replace(self._also)
+
+def _here(kept: Everything, before: Sequence[NamedPlace], noted: Noted | None, at: str, name: str) -> NamedPlace | None:
+    """The place it is here already: the one its trigger went by when it lived here before, else by id, else by name."""
+    for known in (noted.own if noted is not None else "", at):
+        if (there := kept.one(known)) is not None:
+            return there.place
+    return called(before, name) or called((each.place for each in kept.places), name, words=False)
 
 
 def _point(place: NamedPlace) -> tuple[float, float]:
     return round(place.latitude, 2), round(place.longitude, 2)
-
-
-def _called(kept: Everything, place: NamedPlace) -> NamedPlace | None:
-    """One of exactly this name that came just now by another id."""
-    wanted = plain_name(place.name)
-    return next((each.place for each in kept.places if plain_name(each.place.name) == wanted), None)
 
 
 __all__ = ["MovedPlaceService"]

@@ -173,24 +173,11 @@ def test_an_older_hz_takes_the_heinzel_and_never_hears_of_the_places(helmi: Trav
     helmi.go()
     assert helmi.places() == ["birch"]
     assert helmi.says(helmi.larch) == (
-        "It lives on birch now. Its tasks ask for “home” and “work”, which birch doesn't know: name that there"
+        "It lives on birch now. “home” and “work” did not go along. Set its tasks that need this anew on birch"
     )
     assert helmi.handed == []
     assert named(helmi.birch) == {}
     assert lacks_the_points("".join(f"{each.body!r}" for each in helmi.two.cable.sent))
-
-
-def test_a_no_to_the_places_holds_up_no_move(helmi: Traveller, monkeypatch):
-    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
-
-    def no(*_):
-        msg = "The list of your places can't be read"
-        raise HeinzelError(msg)
-
-    monkeypatch.setattr(helmi.moves["birch"], "take_places", no)
-    helmi.go()
-    assert helmi.places() == ["birch"]
-    assert "“home”, which birch doesn't know" in helmi.says(helmi.larch)
 
 
 @pytest.mark.parametrize("called", ["home", "Zuhause"])
@@ -200,10 +187,10 @@ def test_a_place_of_that_name_there_stays_and_its_trigger_goes_by_it(helmi: Trav
     helmi.go()
     assert named(helmi.birch) == {called: PORTO}
     says = "birch had “home” already, at another point: its tasks go by what birch has"
-    assert helmi.says(helmi.larch) == f"It lives on birch now. {says}"
+    assert helmi.says(helmi.larch) == "It lives on birch now", "what birch has is told on birch alone"
     assert helmi.says(helmi.birch) == says
     with helmi.birch.user.local("cli"):
-        assert set(names_of(helmi.birch.kernel).values()) == {called}
+        assert set(names_of(helmi.birch.kernel, helmi.helmi).values()) == {called}
         assert places(helmi.birch).one(own).name == called
     assert not helmi.comes_home(helmi.birch, CASCAIS, LISBON)
     assert helmi.comes_home(helmi.birch, LISBON, PORTO)
@@ -216,15 +203,6 @@ def test_the_same_place_there_needs_no_word(helmi: Traveller):
     assert named(helmi.birch) == {"home": LISBON}
     assert "home" not in helmi.says(helmi.larch) + helmi.says(helmi.birch)
     assert helmi.comes_home(helmi.birch, PORTO, LISBON)
-
-
-def test_with_places_switched_off_there_none_is_sent(helmi: Traveller, monkeypatch):
-    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
-    monkeypatch.setattr(helmi.moves["birch"], "takes_places", lambda: False)
-    helmi.go()
-    assert helmi.places() == ["birch"]
-    assert helmi.handed == []
-    assert "doesn't know: name that there" in helmi.says(helmi.larch)
 
 
 # What comes to nothing ------------------------------------------------------------------------------------------------
@@ -342,7 +320,7 @@ def test_a_place_with_another_id_there_is_the_right_one_again_after_the_way_back
     helmi.go(helmi.birch)
     assert named(helmi.larch) == {"home": LISBON}
     with helmi.larch.user.local("cli"):
-        assert names_of(helmi.larch.kernel) == {old: "home", own: "home"}
+        assert names_of(helmi.larch.kernel, helmi.helmi) == {old: "home", own: "home"}
         assert set(needed(helmi.larch.kernel, helmi.larch.sessions, [helmi.helmi], datetime.now(UTC)).lines) == {old}
 
 
@@ -363,24 +341,24 @@ def test_a_place_no_trigger_uses_is_not_taken(helmi: Traveller):
     helmi.go()
     [came] = helmi.moves["birch"].store.all_coming()
     word = helmi.birch.between.moves.take_places(helmi.birch.connection, Asks.of(came.move, helmi.helmi))
-    assert word.fates == {}
+    assert word.taken == []
     assert named(helmi.birch) == {}
 
 
 def test_only_for_one_that_came_by_that_move_and_lives_here(helmi: Traveller):
     helmi.task(near(Asks.HOME.id))
     door = helmi.larch.between.moves
-    assert door.take_places(helmi.larch.connection, Asks.of("move-" + "0" * 32, helmi.helmi)).fates == {}
+    assert door.take_places(helmi.larch.connection, Asks.of("move-" + "0" * 32, helmi.helmi)).taken == []
     helmi.go(rounds=0)
     helmi.larch.round()
     [one] = helmi.moves["larch"].store.all_leaving()
     there = helmi.birch.between.moves
-    assert there.take_places(helmi.birch.connection, Asks.of(one.move, helmi.helmi)).fates == {}
+    assert there.take_places(helmi.birch.connection, Asks.of(one.move, helmi.helmi)).taken == []
     assert named(helmi.birch) == {}
     helmi.two.rounds(4)
     assert helmi.places() == ["birch"]
     helmi.go(helmi.birch)
-    assert there.take_places(helmi.birch.connection, Asks.of(one.move, helmi.helmi)).fates == {}, "it left again"
+    assert there.take_places(helmi.birch.connection, Asks.of(one.move, helmi.helmi)).taken == [], "it left again"
     assert named(helmi.birch) == {}
 
 
@@ -409,10 +387,11 @@ def _has_ids(side: Side) -> bool:
 
 def test_an_agent_hears_nothing_of_the_places(helmi: Traveller):
     helmi.task(near(name_it(helmi.larch, "home", LISBON)))
-    name_it(helmi.birch, "home", PORTO)
     helmi.go()
-    assert "home" in invoke(helmi.larch, "heinzel-move", heinzel=helmi.helmi).says
+    with helmi.birch.user.local("cli"):
+        places(helmi.birch).forget(places(helmi.birch).one("home").id)
+    assert "home" in invoke(helmi.birch, "heinzel-move", heinzel=helmi.helmi).says
     with pytest.raises(HeinzelError, match="no agent"):
-        invoke(helmi.larch, "heinzel-move", caller="claude", heinzel=helmi.helmi)
+        invoke(helmi.birch, "heinzel-move", caller="claude", heinzel=helmi.helmi)
     said = [each.why for each in helmi.moves["larch"].store.all_leaving()]
     assert "home" not in "".join(said), "no place is named in the list of moves"
