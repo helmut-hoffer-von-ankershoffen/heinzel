@@ -2,7 +2,6 @@
 // behind one closed fold, and only those that hold something. A review link (`?notification-chat=` and the like) lands on
 // this page with the fold open; a review that is decided in the chat (`?agent-chat=`) opens the chat beside it.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useSearchParams } from "react-router";
 import type { SchemaChatSession } from "@/api/client";
 import { useSetting } from "@/api/queries";
 import type { components } from "@/api/schema";
@@ -17,6 +16,7 @@ import { NotificationPanel } from "@/chat/NotificationPanel";
 import { ReleaseDraftActivity } from "@/chat/ReleaseDraftActivity";
 import { SkillDraftPanel } from "@/chat/SkillDraftPanel";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import { OPEN_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { PersonalArtifactLinks } from "@/pages/PersonalArtifacts";
 

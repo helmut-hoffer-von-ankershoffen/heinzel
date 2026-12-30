@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bot, ChevronRight, MessageSquare, Plus, RefreshCw } from "lucide-react";
 import { Fragment, useContext } from "react";
-import { useSearchParams } from "react-router";
 import type { SchemaSessionSummary } from "@/api/client";
 import { sessionsOptions } from "@/api/queries";
 import { FooterItem, type State } from "@/components/FooterItem";
@@ -12,6 +11,7 @@ import { ActivityFace } from "@/heinzel/ActivityFace";
 import { sessionWord } from "@/heinzel/activity";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import { createDraftPath, useOpenChat } from "@/lib/chatIntent";
 
 /** The clock of the list, on every page: what another device, the CLI or another Heinzel changed comes with it. */

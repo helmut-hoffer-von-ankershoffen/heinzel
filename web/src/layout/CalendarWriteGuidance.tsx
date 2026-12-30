@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { useSearchParams } from "react-router";
 import { useCapabilities } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import type { SettingsNav } from "./settingsSections";
 
 /** Guidance only; consent remains on the connector's own page. */

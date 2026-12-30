@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
 import { api, problem, type SchemaChatSession, type SchemaNotificationProposal } from "@/api/client";
 import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { RefreshGlyph } from "@/components/RefreshGlyph";
 import { Button } from "@/components/ui/button";
+import { useSearchParams } from "@/lib/address";
 import { refreshName } from "@/lib/refreshFeedback";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {

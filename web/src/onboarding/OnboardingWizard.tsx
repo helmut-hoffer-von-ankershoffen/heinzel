@@ -2,7 +2,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, ChevronsRight, Play, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
 import { api, type SchemaProfile, unwrap } from "@/api/client";
 import { useConfig, useHeinzelSessions, useProfile, useSetSetting, useSetting } from "@/api/queries";
 import { MeetHeinzel } from "@/chat/MeetHeinzel";
@@ -17,6 +16,7 @@ import { OnThisMacOffer } from "@/layout/OnThisMac";
 import { toToml } from "@/layout/settingSchema";
 import { ThemePreviews } from "@/layout/ThemePreviews";
 import { TimeZonePicker } from "@/layout/TimeZonePicker";
+import { useSearchParams } from "@/lib/address";
 import { isLocalServer } from "@/lib/browser";
 import { DAEMON_INSTALL } from "@/lib/operationCalls";
 import { requestOperation } from "@/lib/operationRun";

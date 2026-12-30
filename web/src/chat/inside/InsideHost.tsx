@@ -4,13 +4,8 @@
 // unless somebody left unsaved words in it: then it waits here with them, nowhere on the screen.
 import { type ComponentProps, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  type NavigateFunction,
-  type SetURLSearchParams,
-  useLocation,
-  useNavigate,
-  useSearchParams,
-} from "react-router";
+import { type NavigateFunction, type SetURLSearchParams, useLocation, useNavigate } from "react-router";
+import { useNewestParams, useSearchParams } from "@/lib/address";
 import { OPEN_CHAT, useOpenChat } from "@/lib/chatIntent";
 import { focusInPane } from "@/lib/paneFocus";
 import { holdPlace } from "./holdPlace";
@@ -49,11 +44,13 @@ const menuOpen = () => document.activeElement?.closest('[role="dialog"], [aria-h
  * The large view and the chat are always about the same Heinzel. Whoever opens another one large takes the chat along;
  * whoever goes to another one's chat takes the view along, with the same tab.
  */
-function useOneHeinzel(navigate: NavigateFunction): void {
+function useOneHeinzel(navigate: NavigateFunction, newest: () => URLSearchParams): void {
   const { pathname, search, state } = useLocation();
   const was = useRef({ pathname: "", chat: "" as string | null });
   useLayoutEffect(() => {
     const params = new URLSearchParams(search);
+    // Changed again meanwhile: what is drawn next decides, and nothing of it is taken back here.
+    if (newest().toString() !== params.toString()) return;
     const chat = params.get("chat");
     const { current: last } = was;
     was.current = { pathname, chat };
@@ -71,7 +68,7 @@ function useOneHeinzel(navigate: NavigateFunction): void {
     }
     for (const key of OF_CHAT) params.delete(key);
     navigate({ pathname, search: params.toString() }, { replace: true, state });
-  }, [pathname, search, state, navigate]);
+  }, [pathname, search, state, navigate, newest]);
 }
 
 /**
@@ -190,8 +187,9 @@ type Props = {
 export function InsideHost({ beside, pageSeen, chatSeen, sheet = false }: Readonly<Props>) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [params, setParams] = useSearchParams();
-  useOneHeinzel(navigate);
+  const [, setParams] = useSearchParams();
+  const newest = useNewestParams();
+  useOneHeinzel(navigate, newest);
   const known = useKnown();
   const shown = useInsideShown();
   const held = useHeld();
@@ -239,7 +237,7 @@ export function InsideHost({ beside, pageSeen, chatSeen, sheet = false }: Readon
   usePartLinks(route !== null && route === sessionId ? route : null, pageSeen, setParams);
   const openChat = useOpenChat();
   const makeLarge = (tab: InsideTab) => {
-    const search = atPart(params, [[PARAM, tab]]).toString();
+    const search = atPart(newest(), [[PARAM, tab]]).toString();
     navigate({ pathname: `/heinzel/${sessionId}`, search }, { state: QUIETLY });
   };
   const here = {
