@@ -591,6 +591,7 @@ def test_a_second_hz_does_not_pack_meanwhile(folder, receipts, monkeypatch):
     assert packed(folder) | singles(folder) == before
 
 
+@pytest.mark.real_disk_syncs
 def test_a_pack_is_flushed_and_read_back_before_it_counts_and_before_a_file_goes(folder, receipts, monkeypatch):
     steps = list[tuple[str, int, int]]()
     to_disk, read_back, remove = packing._to_disk, packing._read_back, RunReceipts.remove
@@ -615,6 +616,7 @@ def test_a_pack_is_flushed_and_read_back_before_it_counts_and_before_a_file_goes
     assert steps[:3] == [("flushed", 0, 2 * COUNT), ("read back", 0, 2 * COUNT), ("removing", 1, 2 * COUNT)]
 
 
+@pytest.mark.real_disk_syncs
 @pytest.mark.parametrize("at", [40, 700, -300, -20])
 def test_what_does_not_read_back_as_written_replaces_nothing(at, folder, receipts, monkeypatch):
     pack_all(receipts, NOW - timedelta(days=10))
@@ -637,6 +639,7 @@ def test_what_does_not_read_back_as_written_replaces_nothing(at, folder, receipt
     assert packed(folder) | singles(folder) == before
 
 
+@pytest.mark.real_disk_syncs
 def test_a_full_disk_is_said_and_costs_nothing(folder, receipts, monkeypatch):
     before = singles(folder)
 
@@ -650,6 +653,7 @@ def test_a_full_disk_is_said_and_costs_nothing(folder, receipts, monkeypatch):
     assert not [path for path in (folder / "packed").rglob("*") if path.is_file() and path.name != packing.LOCK]
 
 
+@pytest.mark.real_disk_syncs
 @pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac has F_FULLFSYNC")
 @pytest.mark.parametrize("why", [errno.EIO, errno.ENOSPC, errno.ENOTSUP, errno.EINVAL, errno.ENOTTY])
 def test_only_a_disk_that_knows_no_full_flush_may_refuse_it(why, folder, receipts, monkeypatch):
@@ -669,6 +673,7 @@ def test_only_a_disk_that_knows_no_full_flush_may_refuse_it(why, folder, receipt
         assert packing.pack_some(receipts, NOW)
 
 
+@pytest.mark.real_disk_syncs
 def test_the_disk_and_the_folders_are_flushed_before_a_file_goes(folder, receipts, monkeypatch):
     steps = list[str]()
     real, sync, remove = fcntl.fcntl, packing.fsync_dir, RunReceipts.remove
@@ -909,6 +914,7 @@ def test_a_note_that_cannot_be_written_stops_no_packing(folder, receipts, monkey
     assert Ledger(folder).broken() == {}
 
 
+@pytest.mark.real_disk_syncs
 def test_a_note_cut_off_while_written_leaves_the_old_one_whole(folder, tmp_path, monkeypatch):
     note = tmp_path / "daemon" / packing.SINCE
     ahead = json.dumps({"since": (NOW + timedelta(days=1)).isoformat()}) + "\n"

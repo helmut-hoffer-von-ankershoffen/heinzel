@@ -100,6 +100,7 @@ def test_a_dead_owners_receipt_remains_unknown_and_cannot_become_a_fresh_claim(t
     assert receipts.get(preview.operation_id).status == "unknown"
 
 
+@pytest.mark.real_disk_syncs
 def test_terminal_sync_failure_can_reconcile_verified_completion_without_another_claim(
     tmp_path, candidate, monkeypatch
 ):

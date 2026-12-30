@@ -4,6 +4,8 @@
 examples and takes the same time; `dev` explores new examples on every local run. `HYPOTHESIS_PROFILE` overrides.
 """
 
+import contextlib
+import fcntl
 import functools
 import os
 import shutil
@@ -99,6 +101,16 @@ def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
 class _UnsyncedConnection(sqlite3.Connection):
     """A connection that hands commits to the operating system and never waits until the disk has them."""
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # SQLite syncs unless it is told not to, in C, where no patch of `os` reaches. The pragma reads the file, so it
+        # may neither wait for a lock of the test nor refuse a damaged database at a place where hz would not meet it.
+        [(patience,)] = super().execute("PRAGMA busy_timeout").fetchall()
+        super().execute("PRAGMA busy_timeout = 0")
+        with contextlib.suppress(sqlite3.DatabaseError):
+            super().execute("PRAGMA synchronous = OFF")
+        super().execute(f"PRAGMA busy_timeout = {patience}")
+
     def execute(self, sql: str, *parameters: Any) -> sqlite3.Cursor:
         return super().execute("PRAGMA synchronous = OFF" if sql == "PRAGMA synchronous = FULL" else sql, *parameters)
 
@@ -122,15 +134,24 @@ def without_claude_code(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     monkeypatch.setenv("HZ_SYSTEM_RUNNER__CLAUDE_EXECUTABLE", str(tmp_path / "no-claude"))
 
 
-@pytest.fixture
-def no_disk_waits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """For tests of what the session store says, not of what survives a power cut: no write waits for the disk.
+@pytest.fixture(autouse=True)
+def no_disk_waits(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No unit test waits for the disk; `real_disk_syncs` marks one about durability, a crash or the order of syncs.
 
     A sync takes as long as the disk's queue. On a hosted runner one took over 5 s and failed whichever test was in it.
+    A process that a test starts is a real run of its program and syncs as it always does.
     """
+    if request.node.get_closest_marker("real_disk_syncs"):
+        return
+    control = fcntl.fcntl
+    full_sync = getattr(fcntl, "F_FULLFSYNC", None)  # only a Mac has it
 
     def written(descriptor: int) -> None:
         del descriptor
 
+    def controlled(descriptor: int, command: int, *argument: Any) -> Any:
+        return 0 if command == full_sync else control(descriptor, command, *argument)
+
     monkeypatch.setattr(os, "fsync", written)
+    monkeypatch.setattr(fcntl, "fcntl", controlled)
     monkeypatch.setattr(sqlite3, "connect", functools.partial(sqlite3.connect, factory=_UnsyncedConnection))
