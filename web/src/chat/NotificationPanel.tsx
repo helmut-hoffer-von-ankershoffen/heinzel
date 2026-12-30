@@ -5,7 +5,7 @@ import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { RefreshGlyph } from "@/components/RefreshGlyph";
 import { Button } from "@/components/ui/button";
-import { useParamsOf, useSearchParams } from "@/lib/address";
+import { useReviewLink, useSearchParams } from "@/lib/address";
 import { refreshName } from "@/lib/refreshFeedback";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -80,7 +80,7 @@ export function NotificationPanel({ sessionId }: { sessionId: string }) {
 function NotificationDraft({ sessionId, requestId }: { sessionId: string; requestId: string }) {
   const client = useQueryClient();
   const [params] = useSearchParams();
-  const setOwn = useParamsOf(sessionId, "done");
+  const beginReview = useReviewLink(sessionId, "notification-chat");
   const chatId = params.get("notification-chat");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -126,6 +126,7 @@ function NotificationDraft({ sessionId, requestId }: { sessionId: string; reques
   };
   const stage = async () => {
     if (!draft.data || busy) return;
+    const setOwn = beginReview();
     setBusy(true);
     setError(false);
     try {

@@ -16,7 +16,7 @@ import type { SchemaSessionList } from "@/api/client";
 import { keys } from "@/api/keys";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { defaultHeinzel, rememberedHeinzel } from "@/chat/defaultHeinzel";
-import { largeIn, tabIn } from "@/chat/inside/parts";
+import { largeIn, type REVIEWS, tabIn } from "@/chat/inside/parts";
 import { onSignOut } from "./keptDrafts";
 
 type Address = { pathname: string; search: string };
@@ -48,22 +48,23 @@ export function useSearchParams(): [URLSearchParams, SetURLSearchParams] {
 
 /** What a write sets, and with null what it takes away. */
 type Change = Record<string, string | null>;
-/** Where what is written shows: in the Heinzel's chat, or among the older records at the end of its tab "Done". */
-type Where = "chat" | "done";
+type Review = (typeof REVIEWS)[number] | "agent-chat" | "approval-chat";
+type Write = (change: Change, options?: NavigateOptions) => void;
+type ReviewRequest = { ready?: Change };
 
 const KEPT = "hz:address-kept";
 // Keep only in this app instance. No review link survives signing out, even when the tab stays open.
-let waiting = new WeakMap<QueryClient, Map<string, Change>>();
+let waiting = new WeakMap<QueryClient, Map<string, ReviewRequest>>();
 onSignOut(() => {
   waiting = new WeakMap();
 });
 
 /**
- * Writes what belongs to one Heinzel, such as the review that a late answer brings, into the address. When it comes the
- * person may have gone to another one's chat, or to another tab: their address stays as it is, and what came is kept in
- * this window until this Heinzel's chat, or its "Done", is open again. Then it is there.
+ * Call the returned function at the press, before awaiting the answer. Only the most recent press for this kind of
+ * review on this Heinzel can still update its link. A late answer waits for the right chat or Done tab to reopen.
  */
-export function useParamsOf(sessionId: string, where: Where): (change: Change, options?: NavigateOptions) => void {
+export function useReviewLink(sessionId: string, review: Review): () => Write {
+  const inChat = review === "agent-chat" || review === "approval-chat";
   const client = useQueryClient();
   const { pathname, search } = useLocation();
   const newest = useNewestAddress();
@@ -87,10 +88,10 @@ export function useParamsOf(sessionId: string, where: Where): (change: Change, o
       const usual = sessions ? defaultHeinzel(sessions, rememberedHeinzel()) : rememberedHeinzel();
       if (usual ? usual !== sessionId : !shown.current) return false;
     } else if (named.some((id) => id !== sessionId)) return false;
-    if (where === "chat") return true;
+    if (inChat) return true;
     // Large, a review in the address opens "Done": nobody is taken there from another tab. Small, it has no address.
     return large ? tabIn(params) === "done" : shown.current;
-  }, [client, newest, sessionId, where]);
+  }, [client, inChat, newest, sessionId]);
 
   const put = useCallback(
     (change: Change, options: NavigateOptions = { replace: true }) =>
@@ -102,42 +103,46 @@ export function useParamsOf(sessionId: string, where: Where): (change: Change, o
   );
 
   const authority = useSyncExternalStore(subscribeAuthority, authorityEpoch);
-  const name = `${authority}.${where}.${sessionId}`;
+  const name = `${authority}.${review}.${sessionId}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked at again with each address that is drawn
   useEffect(() => {
     const bring = () => {
-      const kept = waiting.get(client)?.get(name);
-      if (!kept || authorityEpoch() !== authority || !isOpen()) return;
-      const params = new URLSearchParams(newest().search);
-      const brought = Object.entries(kept).filter(([, value]) => value !== null);
-      // It is there, or something newer is: only an address that has neither gets it.
-      waiting.get(client)?.delete(name);
-      if (!brought.some(([key]) => params.has(key))) put(kept);
+      const pending = waiting.get(client);
+      const request = pending?.get(name);
+      if (!request?.ready || authorityEpoch() !== authority || !isOpen()) return;
+      const { ready } = request;
+      if (review in ready) pending?.delete(name);
+      else delete request.ready;
+      // A link opened explicitly takes precedence over one that waited for this view.
+      if (!new URLSearchParams(newest().search).has(review)) put(ready);
     };
     bring();
     window.addEventListener(KEPT, bring);
     return () => window.removeEventListener(KEPT, bring);
-  }, [authority, client, name, isOpen, newest, put, pathname, search]);
+  }, [authority, client, name, isOpen, newest, put, pathname, review, search]);
 
-  return useCallback(
-    (change, options) => {
-      if (authorityEpoch() !== authority) return;
+  return useCallback((): Write => {
+    const pending = waiting.get(client) ?? new Map<string, ReviewRequest>();
+    waiting.set(client, pending);
+    // Two rows can open the same kind of review. The second press supersedes the first, in either reply order.
+    const request: ReviewRequest = {};
+    pending.set(name, request);
+    const original = new URLSearchParams(search).get(review);
+    return (change, options) => {
+      if (authorityEpoch() !== authority || pending.get(name) !== request) return;
       if (isOpen()) {
-        // A second review can have opened in the very same chat or tab while the first was being prepared.
-        const current = new URLSearchParams(newest().search);
-        const original = new URLSearchParams(search);
-        const newer = (key: string) =>
-          key.endsWith("-chat") && current.has(key) && current.get(key) !== original.get(key);
-        if (!Object.keys(change).some(newer)) put(change, options);
+        const current = new URLSearchParams(newest().search).get(review);
+        if (current === null || current === original) put(change, options);
+        // The first write may be only the request id. Its answer still needs this slot.
+        if (review in change) pending.delete(name);
         return;
       }
-      const pending = waiting.get(client) ?? new Map<string, Change>();
-      waiting.set(client, pending);
-      const kept = { ...pending.get(name), ...change };
-      if (Object.values(kept).some((value) => value !== null)) pending.set(name, kept);
-      else pending.delete(name);
+      if (!Object.values(change).some((value) => value !== null)) {
+        pending.delete(name);
+        return;
+      }
+      request.ready = change;
       window.dispatchEvent(new Event(KEPT));
-    },
-    [authority, client, isOpen, name, newest, put, search],
-  );
+    };
+  }, [authority, client, isOpen, name, newest, put, review, search]);
 }

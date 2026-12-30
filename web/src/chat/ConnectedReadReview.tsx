@@ -11,7 +11,7 @@ import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
 import { TimeZonePicker } from "@/layout/TimeZonePicker";
-import { useParamsOf, useSearchParams } from "@/lib/address";
+import { useReviewLink, useSearchParams } from "@/lib/address";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
@@ -39,7 +39,7 @@ export function ConnectedReadReview({
 }) {
   const client = useQueryClient();
   const [params] = useSearchParams();
-  const setOwn = useParamsOf(sessionId, "done");
+  const beginReview = useReviewLink(sessionId, "connected-chat");
   // The form's fields are uncontrolled: each keeps what the person typed, and the state below only mirrors it. A
   // controlled field lets any commit (a chat turn ending flips conversationBusy) write its older state back over a
   // keystroke the browser already applied but React has not read yet; React then sees no change and drops it.
@@ -228,6 +228,7 @@ export function ConnectedReadReview({
       }
     }
     setError(false);
+    const setOwn = beginReview();
     try {
       if ("suggestion_request" in request) {
         await result(api.POST("/heinzel/prepare-suggested-source", { body: { ...request, session_id: sessionId } }));
@@ -253,6 +254,7 @@ export function ConnectedReadReview({
   };
   const stage = async () => {
     if (!proposal || busy) return;
+    const setOwn = beginReview();
     setBusy(true);
     setError(false);
     try {

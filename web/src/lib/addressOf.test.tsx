@@ -16,7 +16,7 @@ import { shell } from "@/test/fixtures";
 import { ownComputer } from "@/test/ownComputer";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
-import { useParamsOf } from "./address";
+import { useReviewLink } from "./address";
 
 const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const fritz = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW";
@@ -192,6 +192,57 @@ for (const [what, [part, button, brings, routes]] of Object.entries(reviews))
     await waitFor(() => expect(at(router)).toBe(`${done}&${new URLSearchParams(brings)}`));
   });
 
+it.each([
+  ["away", "newer"],
+  ["away", "earlier"],
+  ["still here", "newer"],
+  ["still here", "earlier"],
+  ["signed out", "newer"],
+])("keeps the most recently requested schedule review while %s, %s answer first", async (mode, first) => {
+  const earlier = { ...terms, request_id: "earlier" };
+  const newer = { ...terms, request_id: "newer", title: "Evening digest" };
+  const pending = new Map<string, () => void>();
+  const requestId = (request: Request) => new URL(request.url).searchParams.get("request_id") ?? "";
+  mockApi({
+    "/api/heinzel/agent-schedule": (request: Request) => ({
+      binding: requestId(request) === earlier.request_id ? earlier : newer,
+      status: "proposed",
+    }),
+    "/api/system/runner/chat/propose-agent-schedule-review": (request: Request) =>
+      new Promise((resolve) => {
+        const id = requestId(request);
+        pending.set(id, () => resolve({ ...chat, id }));
+      }),
+    "/api/system/runner/chat/show": (request: Request) => ({
+      ...chat,
+      id: new URL(request.url).searchParams.get("session"),
+    }),
+  });
+  const part = [earlier, newer].map((proposal) => (
+    <AgentScheduleReview key={proposal.request_id} sessionId={helmi} proposal={proposal as never} />
+  ));
+  const done = `/heinzel/${helmi}?inside=done`;
+  const router = show(<Page part={part} />, done);
+  const buttons = await waitFor(() => {
+    const rows = screen.getAllByRole("button", { name: "Review this schedule" });
+    expect(rows).toHaveLength(2);
+    return rows;
+  });
+  for (const [i, button] of buttons.entries()) {
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(pending.size).toBe(i + 1));
+  }
+  if (mode === "away") await go(router, `/heinzel/${helmi}?inside=now`);
+  if (mode === "signed out") await act(async () => dropSessionToken());
+  for (const id of [first, first === "newer" ? "earlier" : "newer"]) {
+    expect(pending.has(id)).toBe(true);
+    await act(async () => pending.get(id)?.());
+  }
+  if (mode === "away") await go(router, done);
+  expect(at(router)).toBe(mode === "signed out" ? done : `${done}&schedule-chat=newer&schedule-request=newer`);
+});
+
 it("keeps a newer review that was opened in the same Heinzel's Done tab", async () => {
   const [part, button, , routes] = reviews.terms;
   const newer = { ...chat, id: "fedcba9876543210" };
@@ -224,9 +275,9 @@ it("leaves the source review of another Heinzel open when a proposal is recorded
 });
 
 function Late() {
-  const set = useParamsOf(helmi, "chat");
+  const begin = useReviewLink(helmi, "agent-chat");
   return (
-    <button type="button" onClick={() => set({ "agent-chat": "late" })}>
+    <button type="button" onClick={() => begin()({ "agent-chat": "late" })}>
       Late
     </button>
   );
