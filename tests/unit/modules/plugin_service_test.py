@@ -1181,6 +1181,7 @@ def test_receipt_marked_unknown_after_owner_process_exits(make_kernel, tool_env,
     assert json.loads(path.read_text(encoding="utf-8"))["status"] == "unknown"
 
 
+@pytest.mark.real_disk_syncs
 def test_receipt_claim_fails_closed_when_parent_directory_fsync_fails(make_kernel, tool_env, monkeypatch):
     service, runs = installing(make_kernel, tool_env, monkeypatch)
     service.pypi = lambda url: pypi_project("heinzel-crm", "1.1.0")
@@ -1208,6 +1209,7 @@ def test_receipt_claim_fails_closed_when_parent_directory_fsync_fails(make_kerne
     assert runs == []
 
 
+@pytest.mark.real_disk_syncs
 def test_receipt_directory_creation_syncs_parent(make_kernel, tool_env, monkeypatch, tmp_path):
     service, _ = installing(make_kernel, tool_env, monkeypatch)
     service.pypi = lambda url: pypi_project("heinzel-crm", "1.1.0")

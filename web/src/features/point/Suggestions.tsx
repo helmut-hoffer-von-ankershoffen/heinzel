@@ -88,7 +88,7 @@ export default function Suggestions({ onClose, onStart }: Readonly<{ onClose: ()
         {missing ? (
           missing.settings && (
             <PaneAction key="settings" icon={Settings} to={`?settings=${missing.settings}`}>
-              {t("point.list.settings")}
+              {missing.tracker ? t("point.setup", { tracker: missing.tracker }) : t("point.list.settings")}
             </PaneAction>
           )
         ) : (

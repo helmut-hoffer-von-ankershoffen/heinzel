@@ -37,6 +37,8 @@ from typing import Any
 from tests._source_files import part_of, text_of, tree_of
 
 REPO = Path(__file__).resolve().parents[1]
+PRINTED_PARTS = range(12)
+"""Each case parses source and checks commands against Click. Give both steps room under coverage."""
 HOLE = "{}"
 COMING = "coming in the next release"
 _NOUN = """
@@ -268,6 +270,7 @@ def _dotted(node: ast.AST) -> str:
     return node.id if isinstance(node, ast.Name) else ""
 
 
+@cache
 def _file_of(module: str) -> str:
     """The file of a module of hz, by its path in the repository; empty when there is none."""
     path = f"src/{module.replace('.', '/')}"
@@ -418,7 +421,8 @@ NAMES = frozenset({"web/src/lib/readOnlyCommands.ts"})
 MADE_UP = ("tests/", "desktop/e2e/", "web/e2e/", "web/src/test/", "apple/tests/", "src/heinzel/heads/web/static/")
 
 
-def _files() -> list[str]:
+@cache
+def _files() -> tuple[str, ...]:
     names = subprocess.run(
         ["git", "ls-files", "-co", "--exclude-standard"],
         cwd=REPO,
@@ -427,7 +431,7 @@ def _files() -> list[str]:
         check=True,
         timeout=60,
     ).stdout.splitlines()
-    return [name for name in names if not name.startswith((*PAST, *MADE_UP)) and (REPO / name).is_file()]
+    return tuple(name for name in names if not name.startswith((*PAST, *MADE_UP)) and (REPO / name).is_file())
 
 
 def _tables(source: str, file: str) -> Iterator[Printed]:
@@ -490,6 +494,6 @@ def read(name: str) -> Iterator[Printed]:
 
 @cache
 def printed(part: int | None = None) -> tuple[Printed, ...]:
-    """Every command hz shows somewhere, or those of a part of its files (`PARTS`)."""
-    files = [name for name in _files() if part is None or part_of(name) == part]
+    """Every command hz shows somewhere, or those of a part of its files (`PRINTED_PARTS`)."""
+    files = [name for name in _files() if part is None or part_of(name, len(PRINTED_PARTS)) == part]
     return tuple(sorted({one for name in files for one in read(name)}))

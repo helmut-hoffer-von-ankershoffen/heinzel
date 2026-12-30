@@ -85,20 +85,23 @@ class _NoShapeError(Exception):
 
 def _result(item: Exposed) -> str:
     """The shape of a result: its type and, for a model, the fields."""
-    shape: Callable[[str, str, Any], str] = _shape
+    shape: Callable[[int, Any], str] = _shape
     try:
         hash(item.returns)
     except TypeError:  # an annotation that can't be a key
         shape = _shape.__wrapped__
     try:
-        return shape(item.record.qualname, item.operation.name, item.returns)
+        return shape(id(item.returns), item.returns)
     except _NoShapeError:
         return "any"
 
 
 @lru_cache(maxsize=2048)
-def _shape(_module: str, _operation: str, returns: Any) -> str:  # noqa: ANN401 - any annotation
-    """Kept, for most of a catalog's time goes into it; by the operation too, for `a | b` equals `b | a`.
+def _shape(_identity: int, returns: Any) -> str:  # noqa: ANN401 - any annotation
+    """Share shapes across operations with the same annotation object.
+
+    The identity keeps equal annotations with different renderings apart (`a | b` equals `b | a`). The cache keeps
+    the annotation alive as an argument, so its identity cannot be reused while it is cached.
 
     Raises:
         _NoShapeError: If it is a result without a shape; that is not kept.
