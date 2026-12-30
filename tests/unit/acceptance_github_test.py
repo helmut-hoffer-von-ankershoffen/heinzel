@@ -300,7 +300,7 @@ def test_the_receipt_says_what_the_run_cost_the_address_at_most(monkeypatch):
 
 def test_only_the_macos_shards_are_lent_the_read_only_token_and_only_the_harness_gets_it():
     text = (ROOT / ".github/workflows/acceptance.yml").read_text(encoding="utf-8")
-    assert text.count("github.token") == 1  # none for the whole workflow either: every shard would get that one
+    assert text.count("github.token") == 2  # none for the whole workflow either: every shard would get that one
     jobs = yaml.safe_load(text)["jobs"]
     holders = [
         (name, step["name"])
@@ -308,7 +308,12 @@ def test_only_the_macos_shards_are_lent_the_read_only_token_and_only_the_harness
         for step in job.get("steps", [])
         if "github.token" in json.dumps(step)
     ]
-    assert holders == [("shard", "Run the acceptance harness")]
+    assert holders == [
+        ("pins", "Pin the release bytes once for every shard"),
+        ("shard", "Run the acceptance harness"),
+    ]
+    lent = {harness.LENT_TOKEN: "${{ github.event_name == 'pull_request' && github.token || '' }}"}
+    assert next(step for step in jobs["pins"]["steps"] if step.get("id") == "pins")["env"] == lent  # it runs no hz
     step = next(step for step in jobs["shard"]["steps"] if step.get("name") == "Run the acceptance harness")
     # Linux: without a login
     assert step["env"][harness.LENT_TOKEN] == "${{ runner.os == 'macOS' && github.token || '' }}"

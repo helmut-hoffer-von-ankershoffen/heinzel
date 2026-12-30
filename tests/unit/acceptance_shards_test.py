@@ -6,6 +6,8 @@ import json
 import os
 import subprocess
 import sys
+import urllib.error
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -523,6 +525,133 @@ def fake_fetch(responses):
 PROFILE_URL = f"{harness.COLLECTION}/releases/download/app-v1.2.3/standard.json"
 
 
+NO_CANDIDATE = dict.fromkeys(("candidate_wheel_url", "candidate_wheel_sha256", "candidate_profile_url"), "")
+PULL_REQUEST = {
+    "GITHUB_EVENT_NAME": "pull_request",
+    "EXPECTED_VERSION": "published",
+    "EXPECTED_APP_VERSION": "published",
+    **dict.fromkeys(harness.INPUTS[2:], ""),
+}
+
+
+def listed(version, *, digest="c" * 64, draft=False, verdict=False):
+    """One entry of GitHub's list of releases."""
+    assets = [{"name": f"heinzel-{version}-py3-none-any.whl", "digest": f"sha256:{digest}"}] if digest else []
+    assets += [{"name": "acceptance.json", "digest": f"sha256:{'9' * 64}"}] if verdict else []
+    return {"tag_name": f"v{version}", "draft": draft, "assets": assets}
+
+
+def dry_run(monkeypatch, apps, *releases, environ=PULL_REQUEST):
+    """The pins of a run while PyPI's latest is 1.2.3; `apps` maps each published app to its Core's digest."""
+    responses = {
+        "https://pypi.org/pypi/heinzel/json": json.dumps({"info": {"version": "1.2.3"}}).encode(),
+        "https://pypi.org/pypi/heinzel/1.2.3/json": json.dumps(
+            {"urls": [{"packagetype": "bdist_wheel", "digests": {"sha256": "d" * 64}}]}
+        ).encode(),
+        PROFILE_URL: b"profile",
+    } | {
+        PROFILE_URL.replace("1.2.3", version): json.dumps({"artifacts": [{"name": "heinzel", "sha256": core}]}).encode()
+        for version, core in apps.items()
+    }
+
+    def fetch(url, *_args):
+        if url not in responses:
+            raise urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
+        return responses[url]
+
+    monkeypatch.setattr(harness, "fetch", fetch)
+    monkeypatch.setattr(harness, "latest_app_version", lambda: "1.2.3")
+    pages = {f"{harness.RELEASES}?per_page=50&page={place}": page for place, page in enumerate(releases, 1)}
+    return harness.resolve_pins(environ, lambda path: json.dumps(pages.get(path, [])).encode())
+
+
+def test_a_pull_request_proves_the_harness_on_the_newest_candidate_even_a_rejected_one(monkeypatch):
+    """Pull request 1605 mended the harness and stayed red: the published version no longer installed at all."""
+    releases = [listed("1.2.4rc9"), listed("1.2.4rc10", digest="a" * 64, verdict=True), listed("1.2.3")]
+    pins = dry_run(monkeypatch, {"1.2.4rc9": "c" * 64, "1.2.4rc10": "a" * 64}, releases)
+    profile = json.dumps({"artifacts": [{"name": "heinzel", "sha256": "a" * 64}]}).encode()
+    assert pins == {
+        "expected_version": "1.2.4rc10",
+        "expected_app_version": "1.2.4rc10",
+        "accept_wheel_sha256": "",
+        "accept_profile_sha256": harness.sha256(profile),
+        "reduce_wheel_sha256": "a" * 64,
+        "candidate_wheel_url": (
+            f"{harness.CORE_REPOSITORY}/releases/download/v1.2.4rc10/heinzel-1.2.4rc10-py3-none-any.whl"
+        ),
+        "candidate_wheel_sha256": "a" * 64,
+        "candidate_profile_url": PROFILE_URL.replace("1.2.3", "1.2.4rc10"),
+        "supplied": "false",  # so no release counts its receipt
+    }
+    assert harness.RELEASE_WHEEL_URL.fullmatch(pins["candidate_wheel_url"])
+
+
+def test_a_candidate_that_is_a_draft_or_lacks_its_wheel_or_its_app_is_passed_over(monkeypatch):
+    releases = [
+        listed("1.2.4rc5", draft=True),
+        listed("1.2.4rc4", digest=""),
+        listed("1.2.4rc3"),
+        listed("1.2.4.dev7"),
+        listed("1.2.4rc2"),
+    ]
+    apps = dict.fromkeys(("1.2.4rc5", "1.2.4rc4", "1.2.4.dev7", "1.2.4rc2"), "c" * 64)
+    assert dry_run(monkeypatch, apps, releases)["expected_version"] == "1.2.4rc2"
+    # A login that may write sees every draft first: they filled the first page, and rc94 was not found.
+    drafts, rest = releases[:1], releases[1:]
+    assert dry_run(monkeypatch, apps, drafts, rest)["expected_version"] == "1.2.4rc2"
+
+
+def test_without_a_newer_candidate_a_pull_request_takes_the_public_path(monkeypatch):
+    for releases in ([], [listed("1.2.3rc9"), listed("1.2.3")]):
+        pins = dry_run(monkeypatch, {"1.2.3rc9": "c" * 64}, releases)
+        assert (pins["expected_version"], pins["accept_wheel_sha256"]) == ("1.2.3", "d" * 64)
+        assert pins.items() >= NO_CANDIDATE.items()
+
+
+def test_a_candidate_whose_app_selects_another_wheel_or_an_outage_ends_the_dry_run(monkeypatch):
+    with pytest.raises(harness.StepFailed, match="differs from the wheel"):
+        dry_run(monkeypatch, {"1.2.4rc1": "b" * 64}, [listed("1.2.4rc1")])
+
+    def outage(url, *_args):
+        raise urllib.error.HTTPError(url, 503, "Unavailable", Message(), None)
+
+    monkeypatch.setattr(harness, "fetch", outage)
+    with pytest.raises(urllib.error.HTTPError, match="503"):
+        harness.newest_candidate([listed("1.2.4rc1")], "1.2.3")
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"GITHUB_EVENT_NAME": "workflow_dispatch"},  # the public run after publishing, also asked for as `published`
+        {"EXPECTED_VERSION": "1.2.3", "EXPECTED_APP_VERSION": "1.2.3"},
+        {"EXPECTED_WHEEL_SHA256": "a" * 64},
+    ],
+)
+def test_a_run_with_inputs_or_of_a_release_never_looks_for_a_candidate(monkeypatch, given):
+    monkeypatch.setattr(harness, "newest_candidate", lambda *_: pytest.fail("must not look"))
+    pins = dry_run(monkeypatch, {"1.2.4rc1": "c" * 64}, [listed("1.2.4rc1")], environ=PULL_REQUEST | given)
+    assert pins["expected_version"] == "1.2.3"
+    assert pins.items() >= NO_CANDIDATE.items()
+
+
+def test_every_job_reads_the_candidate_from_the_pins():
+    """One job with the inputs of its own would test the public path beside shards that test a candidate."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/acceptance.yml").read_text(encoding="utf-8"))["jobs"]
+    pins = jobs.pop("pins")
+    for name in NO_CANDIDATE:
+        assert pins["env"][name.upper()] == f"${{{{ inputs.{name} || '' }}}}"
+        for job in ("shard", "second-host", "fresh-machine"):
+            assert jobs[job]["env"][name.upper()] == f"${{{{ needs.pins.outputs.{name} }}}}"
+    assert "inputs." not in json.dumps(jobs)
+    printed = harness.resolve_pins(
+        dict.fromkeys(harness.INPUTS[:2], "1.2.3") | dict.fromkeys(harness.INPUTS[2:4], "a" * 64)
+    )
+    assert pins["outputs"] == {name: f"${{{{ steps.pins.outputs.{name} }}}}" for name in printed}
+    host = next(step for step in jobs["shard"]["steps"] if step.get("id") == "host")
+    assert "env.CANDIDATE_WHEEL_URL == ''" in host["if"]
+
+
 def test_pins_for_a_dry_run_bind_what_is_published_now(monkeypatch):
     responses = {
         "https://pypi.org/pypi/heinzel/json": json.dumps({"info": {"version": "1.2.3"}}).encode(),
@@ -540,6 +669,7 @@ def test_pins_for_a_dry_run_bind_what_is_published_now(monkeypatch):
         "accept_wheel_sha256": "d" * 64,
         "accept_profile_sha256": harness.sha256(b"profile"),
         "reduce_wheel_sha256": "d" * 64,
+        **NO_CANDIDATE,
         "supplied": "false",
     }
 
@@ -563,10 +693,12 @@ def test_candidate_pins_keep_the_candidate_wheel_and_pin_its_profile(monkeypatch
     environ = {
         "EXPECTED_VERSION": "1.2.3",
         "EXPECTED_APP_VERSION": "1.2.3",
+        "CANDIDATE_WHEEL_URL": "the given URL",
         "CANDIDATE_WHEEL_SHA256": "c" * 64,
         "CANDIDATE_PROFILE_URL": PROFILE_URL,
     }
     pins = harness.resolve_pins(environ)
+    assert {name: pins[name] for name in NO_CANDIDATE} == {name: environ[name.upper()] for name in NO_CANDIDATE}
     assert pins["accept_wheel_sha256"] == ""
     assert pins["reduce_wheel_sha256"] == "c" * 64
     assert pins["accept_profile_sha256"] == harness.sha256(b"candidate profile")

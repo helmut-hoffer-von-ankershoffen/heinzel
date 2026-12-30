@@ -1,5 +1,6 @@
 """The proof that a change of channel works by itself: its decisions and its workflow, without network or installs."""
 
+import http.client
 import importlib.util
 import json
 from pathlib import Path
@@ -26,6 +27,24 @@ def load():
 channels = load()
 
 
+REJECTED = {"0.9.99rc68"}
+
+
+@pytest.fixture(autouse=True)
+def verdicts(monkeypatch):
+    """Each candidate's `acceptance.json`, served instead of GitHub's; the versions whose verdict was read, in order."""
+    read = []
+
+    def fetch(url, _limit):
+        version = url.split("/")[-2].removeprefix("v")
+        assert url == f"{channels.HARNESS.CORE_REPOSITORY}/releases/download/v{version}/acceptance.json"
+        read.append(version)
+        return json.dumps({"project": "heinzel", "version": version, "accepted": version not in REJECTED}).encode()
+
+    monkeypatch.setattr(channels.HARNESS, "fetch", fetch)
+    return read
+
+
 def release(version, *, accepted=True, prerelease=None, draft=False):
     return {
         "tag_name": f"v{version}",
@@ -40,6 +59,7 @@ LIST = [
     release("0.9.99rc71"),
     release("0.9.99rc70", accepted=False),
     release("0.9.99rc69"),
+    release("0.9.99rc68"),
     release("0.9.99rc9"),
     release("0.9.98"),
     release("0.9.97"),
@@ -51,6 +71,44 @@ def test_names_mean_the_newest_accepted_candidate_the_one_before_it_and_todays_s
     assert channels.resolve("stable", "dev", LIST) == ("0.9.98", "0.9.99rc71")
     assert channels.resolve("previous", "0.9.99rc69", LIST) == ("0.9.99rc9", "0.9.99rc69")
     assert channels.resolve("0.9.99rc70", "0.9.99rc72", LIST) == ("0.9.99rc70", "0.9.99rc72")
+
+
+def test_a_rejected_candidate_is_not_dev_and_no_verdict_is_read_in_vain(verdicts):
+    """rc94 had an acceptance.json that said no. hz rightly left it alone, and the proof waited for it in vain."""
+    rejected = [release("0.9.99rc68"), release("0.9.99rc9"), release("0.9.98")]
+    assert channels.resolve("stable", "dev", rejected) == ("0.9.98", "0.9.99rc9")
+    assert verdicts == ["0.9.99rc68", "0.9.99rc9"]
+    verdicts.clear()
+    assert channels.resolve("previous", "0.9.99rc69", LIST)[0] == "0.9.99rc9"
+    assert verdicts == ["0.9.99rc68", "0.9.99rc9"]
+    verdicts.clear()
+    assert channels.resolve("previous", "dev", LIST) == ("0.9.99rc69", "0.9.99rc71")
+    assert verdicts == ["0.9.99rc71", "0.9.99rc69"]
+    with pytest.raises(channels.HARNESS.StepFailed, match="No accepted candidate"):
+        channels.resolve("stable", "dev", [release("0.9.99rc68"), release("0.9.98")])
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        OSError("no network"),
+        http.client.IncompleteRead(b""),
+        b"<html>",
+        b"[]",
+        b"{}",
+        b'{"project": "heinzel", "version": "0.9.99rc70", "accepted": true}',
+        b'{"project": "heinzel", "version": "0.9.99rc71", "accepted": "true"}',
+    ],
+)
+def test_a_verdict_that_cannot_be_read_is_neither_a_yes_nor_skipped(monkeypatch, answer):
+    def fetch(*_):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(channels.HARNESS, "fetch", fetch)
+    with pytest.raises(channels.HARNESS.StepFailed, match=r"verdict on 0\.9\.99rc71 cannot be read"):
+        channels.resolve("stable", "dev", LIST)
 
 
 def test_a_draft_and_a_final_that_is_still_a_candidate_are_no_stable():

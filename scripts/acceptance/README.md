@@ -204,7 +204,8 @@ on Stable is not offered the Dev version; after the choice the real automatic up
 on one state folder, no button and no update command; the installed files are the release's, settings and plugins are
 kept, no unfinished installation is left; and back on Stable nothing is downgraded. It uses the private homes and byte
 checks of `scenario.py`. It runs after every release tail against the candidate just accepted, once from the candidate
-before it and once from today's Stable, and its red run is a real one. When a newer candidate is accepted during the
+before it and once from today's Stable, and its red run is a real one. Accepted is what a candidate's `acceptance.json`
+says, not that the file exists; a verdict that cannot be read is a red run too. When a newer candidate is accepted during the
 wait, hz rightly takes that one, and the proof starts over with it once. A Stable from before 0.9.99rc40 has a fault
 that no later version can repair; then the result is `START_TOO_OLD` and nothing is run. Named by its number, such a
 version runs and shows the fault.
@@ -212,8 +213,11 @@ version runs and shows the fault.
 ## Sharded release acceptance
 
 `acceptance.yml` runs the 13 cases in the four fixed shards above, each shard on its own hosted VM per OS, against
-release bytes pinned once by the `Acceptance pins` job (`run_acceptance.py --resolve-pins`; a pull request's dry run
-pins what is published now and its receipt says `expectation_supplied: false`). The job `Acceptance (<os>)` then runs
+release bytes pinned once by the `Acceptance pins` job (`run_acceptance.py --resolve-pins`). A pull request's dry run
+supplies none: it pins the newest published candidate that has its wheel and its app, accepted or not, when that is
+newer than PyPI's latest, and else what is published now. So a mended harness can prove itself while the published version no
+longer installs. Its receipt says `expectation_supplied: false`, and no release counts it; the public path is proved by
+the run after publishing. The job `Acceptance (<os>)` then runs
 `reduce.py --release` over that OS's four receipts of the same run attempt: it writes the schema-2
 `acceptance-result-<OS>` receipt with every case's original record, the harness's own verdict over all 13 cases, and
 prints the one verdict line the release driver reads, as the serial job did. A missing, mixed or unfinished shard is

@@ -121,7 +121,9 @@ browser, the native Mac app, release acceptance) and its limits.
 - `acceptance.yml`: `contents: read`, no secrets, publishes nothing; uploads `result.json`, which promotion reads. Its
   macOS shards lend the harness (never hz) the job's read-only token, because our Macs share one address and its 60
   anonymous GitHub requests an hour; the Linux shards must stay without one, the reducer checks it. A
-  candidate run (release wheel URL + sha256 + profile URL) is labelled `CANDIDATE_*`, never a public-path pass.
+  candidate run (release wheel URL + sha256 + profile URL) is labelled `CANDIDATE_*`, never a public-path pass. A pull
+  request's dry run takes the newest published candidate, accepted or not, when it is newer than PyPI's latest, else the
+  public path; no release counts its receipt.
 - A final is cut and merged by the local driver, `sm release drive X.Y.Z`; `release-tag.yml`, `publish.yml` and
   `release-tail.yml` then run in Actions.
 - `prepare-release.yml` (`make release`): the way without `sm`. It opens the release PR `chore(release): vX.Y.Z` and
@@ -172,7 +174,7 @@ browser, the native Mac app, release acceptance) and its limits.
   candidate's release, are proofs of `promote.yml`. A dry run unless `apply` is set; no secret, and it refuses any Mac that is not thrown away.
 - `channel-proof.yml` (core only): on a clean Linux machine a published hz on Stable, a person who chooses Dev, and from
   there only hz's own automatic updater, then the way back (`scripts/acceptance/channels.py`). After every release tail,
-  from the candidate before and from today's Stable. Red means that people who choose Dev get no update.
+  from the accepted candidate before and from today's Stable. Red means that people who choose Dev get no update.
 - `accept-build.yml` (core only): the small acceptance of one build `X.Y.Z.devN`: Stable updates in place to its
   published wheel on Linux and macOS (`make test-upgrade`), then the build gets an `acceptance.json` with scope `build`,
   so hz and the channel file take it for Dev. `dev-build.yml` dispatches it.
