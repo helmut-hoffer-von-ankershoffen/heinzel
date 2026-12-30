@@ -539,3 +539,29 @@ def test_a_job_on_a_trigger_that_works_in_a_folder_gets_a_process_of_its_own(wor
     assert handed == [world.last_job().run_id]
     assert world.prompts == []
     assert world.look(10) == 0
+
+
+def test_undo_says_when_the_end_of_a_restored_trigger_has_passed(world):
+    world.trigger(FILE, until="2026-12-27T18:00")
+    world.wait(minutes=1)
+    world.says({"do": "change", "once": "2026-12-31T12:00"})
+    world.wait(days=3)
+    assert world.lines()
+    changes = Changes(world.crud, world.session)
+    result = changes.undo(changes.seen().changes[0].change_id, [])
+    assert not world.lines()
+    assert "This task is over because its end has passed." in result.changes[0].line
+    again = changes.undo(result.changes[0].change_id, [])
+    assert world.lines()
+    assert "This task is over" not in again.changes[0].line
+
+
+@pytest.mark.parametrize(("days", "over"), [(3, False), (10, True)])
+def test_undo_allows_the_week_in_which_a_late_one_time_task_can_still_run(world, days, over):
+    world.says({"do": "add", "what": "does it", "prompt": "Do it.", "once": "2026-12-27T18:00"})
+    world.wait(minutes=1)
+    world.says({"do": "change", "once": "2027-01-08T12:00"})
+    world.wait(days=days)
+    changes = Changes(world.crud, world.session)
+    result = changes.undo(changes.seen().changes[0].change_id, [])
+    assert ("This task is over" in result.changes[0].line) is over

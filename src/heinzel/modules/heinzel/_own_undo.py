@@ -16,13 +16,14 @@ from typing import TYPE_CHECKING, Any, Final
 
 from heinzel.modules.heinzel._job_model import in_words
 from heinzel.modules.heinzel._own_journal import OwnJournal
-from heinzel.modules.heinzel._own_models import OwnEntry
+from heinzel.modules.heinzel._own_models import OwnEntry, OwnWhen
 from heinzel.modules.heinzel._own_records import OWN_DROPPED, OWN_SAVED
 from heinzel.modules.heinzel._own_runs_on import with_its_model
-from heinzel.modules.heinzel._own_times import in_plain_words, pause_of, sound_of, when_of, where_of
+from heinzel.modules.heinzel._own_times import CAUGHT_UP, GRACE, in_plain_words, pause_of, sound_of, when_of, where_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from datetime import datetime
 
     from pydantic import JsonValue
 
@@ -32,6 +33,15 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 OWN_KINDS: Final = frozenset({OWN_SAVED, OWN_DROPPED})
+
+
+def already_over(when: object, at: "datetime") -> bool:
+    """Whether the end had passed at the press of Undo, including the time allowed for a late run."""
+    if not isinstance(when, OwnWhen):
+        return False
+    if when.once is not None:
+        return at > when.once + CAUGHT_UP
+    return when.until is not None and at > when.until + GRACE
 
 
 def words_of_entry(
@@ -101,4 +111,4 @@ def write_back(  # noqa: PLR0913, PLR0917 - where, which entry, and what it is a
     journal.write_entry(writer, session, entry, marks)
 
 
-__all__ = ["OWN_KINDS", "words_of_entry", "write_back"]
+__all__ = ["OWN_KINDS", "already_over", "words_of_entry", "write_back"]
