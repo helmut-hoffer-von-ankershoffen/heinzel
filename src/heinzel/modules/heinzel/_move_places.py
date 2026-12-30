@@ -146,7 +146,7 @@ def hand_over(kernel: "Kernel", crud: "SessionCrud", move: str, heinzel: str, th
         HeinzelError: If the places or the record can't be read now.
     """
     wanted = used(crud, heinzel)
-    its = {at: each for at, each in sorted(by_id(kernel, heinzel).items()) if at in wanted}
+    its = {at: each for at, each in by_id(kernel, heinzel).items() if at in wanted}
     if not its:
         return ""
     word = None
