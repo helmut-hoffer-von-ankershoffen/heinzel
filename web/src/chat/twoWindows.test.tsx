@@ -2,6 +2,9 @@
 // first window can, and no message is called unanswered once the record has its answer.
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setFirst } from "@/chat/add/things";
+import * as recorder from "@/chat/voice/record";
+import * as voice from "@/chat/voice/server";
 import { shell } from "@/test/fixtures";
 import { ownComputer } from "@/test/ownComputer";
 import { mockApi } from "@/test/render";
@@ -14,6 +17,7 @@ afterEach(() => {
   cleanup();
   sessionStorage.clear();
   localStorage.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -127,6 +131,64 @@ it("remembers an Enter that comes before it is known how the other answer stands
   hz.release();
   await waitFor(() => expect(hz.sent.map((each) => each.message)).toEqual(["and a red one"]));
   expect(hz.sent).toHaveLength(1);
+});
+
+it("takes such a message out of the field at once, and nothing typed or dictated joins it", async () => {
+  const hz = phoneAsks({ stateIsSlow: true });
+  const { unmount } = renderAt(`/?chat=${sessionId}`);
+  await screen.findByText("from the phone");
+  await enters("and a red one");
+  expect(await field()).toHaveValue("");
+  expect(screen.getByText("and a red one")).toBeInTheDocument();
+  expect(screen.getByText("Queued · after the one above")).toBeInTheDocument();
+  await enters("then a blue one");
+  fireEvent.change(await field(), { target: { value: "half a" } });
+  unmount(); // and loaded anew
+  renderAt(`/?chat=${sessionId}`);
+  expect(await field()).toHaveValue("half a");
+  expect(await screen.findAllByText("Queued · after the one above")).toHaveLength(2);
+  hz.release();
+  await waitFor(() => expect(hz.sent.map((each) => each.message)).toEqual(["and a red one", "then a blue one"]));
+  expect(new Set(hz.sent.map((each) => each.request_id)).size).toBe(2);
+  expect(await field()).toHaveValue("half a");
+});
+
+it("sends a message with a connector beside another window's answer, and does not leave it in the field", async () => {
+  const hz = phoneAsks();
+  renderAt(`/?chat=${sessionId}`);
+  await screen.findByRole("button", { name: "Stop" });
+  act(() => setFirst(sessionId, { place: "mcp-0a", name: "Tickets", isNew: false }));
+  await enters("What is open?");
+  await waitFor(() => expect(hz.sent.map((each) => each.when_busy)).toEqual(["follow_up"]));
+  expect(await field()).toHaveValue("");
+});
+
+it("lands a dictated text in the field, never in the message that waits", async () => {
+  let heard: (words: { text: string }) => void = () => {};
+  vi.spyOn(voice, "hearing").mockResolvedValue({ ready: true, most_seconds: 120, languages: ["en"], missing: [] });
+  vi.spyOn(voice, "hear").mockReturnValue(
+    new Promise((done) => {
+      heard = done;
+    }),
+  );
+  vi.spyOn(recorder, "canRecord").mockReturnValue(true);
+  vi.spyOn(recorder, "forHz").mockResolvedValue("A".repeat(50_000));
+  const recording = { level: () => 0.5, finish: async () => new Blob(["sound"]), discard: () => {} };
+  vi.spyOn(recorder, "record").mockResolvedValue(recording);
+  vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-GB"]);
+  const hz = phoneAsks({ stateIsSlow: true });
+  renderAt(`/?chat=${sessionId}`);
+  await screen.findByText("from the phone");
+  fireEvent.click(await screen.findByRole("button", { name: "Speak" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Done speaking" }));
+  await waitFor(() => expect(voice.hear).toHaveBeenCalled());
+  await enters("and a red one"); // while the Mac still turns the sound into words
+  await act(async () => heard({ text: "at five" }));
+  await waitFor(async () => expect(await field()).toHaveValue("at five"));
+  fireEvent.keyDown(await field(), { key: "Enter" });
+  expect(await field()).toHaveValue("");
+  hz.release();
+  await waitFor(() => expect(hz.sent.map((each) => each.message)).toEqual(["and a red one", "at five"]));
 });
 
 it("drops the line of a message as soon as the record has its answer", async () => {

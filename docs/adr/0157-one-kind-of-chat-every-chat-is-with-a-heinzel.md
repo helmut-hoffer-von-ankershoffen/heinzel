@@ -170,6 +170,18 @@ order of the record: the request for a later message waits for the earlier one, 
 seconds, and tries again for ten while the conversation is being let go. A message that was sent and that no answer
 ever began for still holds the field, with "Try again" and "Leave it".
 
+**Amendment: what is sent leaves the field at once.** A message that could not go yet stayed in the field without a word
+and went by itself, for seconds on a slow line; what was typed meanwhile took its place, and it was never sent. Now it
+leaves the field with the press, stands in the conversation as "Queued · after the one above" and goes in its order. It
+waits while the page still reads how the answer before it stands, while that answer is being stopped, and behind a
+message that is on its way or has to be settled first.
+
+- It keeps its id, its files and what it points at, also over a reload, so another try is the same message.
+- Words sent in a row reach hz one after the other. When one never got there, those behind it wait.
+- When hz refuses words sent for a running answer, they stay where they stand with "Not sent", "Try again" and "Leave
+  it". Before, they came back into the field, where they ran into what was being typed.
+- In the window whose answer runs, words with a file beside them stay in the field, which offers no Send for them then.
+
 **Amendment: an answer that had only looked goes on by itself.** "A turn that began is never run again" was too careful
 for a turn whose tools had all only read: nothing of it can happen twice, and still a restart of hz left "Not answered"
 under a question about the calendar. Such a turn now goes on from its last kept step, at most five times and within a

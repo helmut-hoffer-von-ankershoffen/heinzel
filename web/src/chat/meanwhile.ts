@@ -2,14 +2,15 @@
 // its next step: the message says so, and then that it was read. When the answer needs no further step, the message
 // gets an answer of its own as soon as that one is there, also after a reload. After a Stop it waits for the person.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { SchemaSessionMessage, SchemaSessionSnapshot } from "@/api/schema";
 import { type DurableComposerState, type DurableRequest, withWords } from "@/chat/durableDraft";
 import { type Asked, withAsked } from "@/chat/endedTurn";
-import { leaveTurn } from "@/chat/failedTurn";
+import { leaveTurn, reasonOf } from "@/chat/failedTurn";
 import type { MessageStateKind } from "@/chat/MessageState";
+import { refused, without } from "@/chat/outbox";
 import { result } from "@/chat/sessionQuery";
 import { isKept } from "@/chat/there/readThere";
 import { useTurnAction } from "@/chat/UncertainTurnRecovery";
@@ -91,7 +92,6 @@ export function useMeanwhile(
   const [heard, setHeard] = useState<ReadonlySet<string>>(new Set());
   /** What is on its way to hz right now, from this window. */
   const [flying, setFlying] = useState<ReadonlySet<string>>(new Set());
-  const [failed, setFailed] = useState(false);
   const forget = (id: string) =>
     update((now) => {
       const left = (now.meanwhile ?? []).filter((each) => each.request_id !== id);
@@ -102,23 +102,47 @@ export function useMeanwhile(
   useEffect(() => {
     if (endedNow) forget(endedNow);
   }, [endedNow]);
+  /** The words that are on their way to hz: the next ones go behind them, however slow the line is. */
+  const line = useRef<Promise<void>>(Promise.resolve());
+  /** Whether hz has, or refused, each of the words this window sent before these. */
+  const isNext = (id: string): boolean => {
+    let next = true;
+    update((now) => {
+      const before = (now.meanwhile ?? []).slice(
+        0,
+        now.meanwhile?.findIndex((each) => each.request_id === id),
+      );
+      next = before.every((each) => each.accepted);
+      return {};
+    });
+    return next;
+  };
   /**
-   * Hands the words to hz. `before`: the message that is being answered, once hz has it, for they come after it.
-   * When hz refuses them they are in the composer again, and the page says so.
+   * Hands the words to hz, out of the composer or of what waited. `before`: the message that is being answered, once hz
+   * has it, for they come after it; false when it never got there. When hz refuses them they stay in the conversation
+   * and say so: in the composer again they would run into what is being typed.
    */
-  const say = async (message: string, before: Promise<Asked | null>): Promise<void> => {
-    const request: DurableRequest = {
-      request_id: crypto.randomUUID(),
-      message,
-      at: new Date().toISOString(),
-      steers: true,
-    };
-    const { request_id, at = "" } = request;
-    setFailed(false);
-    if (!update((now) => ({ text: "", meanwhile: [...(now.meanwhile ?? []), request] }))) return;
+  const say = async (given: DurableRequest, before: Promise<Asked | null | false>): Promise<void> => {
+    const { request_id, message, at = "" } = given;
+    const request: DurableRequest = { ...given, steers: true };
+    const taken = update((now) => ({
+      ...(now.outbox?.some((each) => each.request_id === request_id)
+        ? { outbox: without(now, request_id) }
+        : { text: "" }),
+      meanwhile: [...(now.meanwhile ?? []), request],
+    }));
+    if (!taken) return;
     setFlying((now) => new Set([...now, request_id]));
+    const ahead = line.current;
+    let over = () => {};
+    line.current = new Promise((done) => {
+      over = done;
+    });
     try {
       const asked = await before;
+      await ahead;
+      // One before these is not there: they stay, and go out behind it, each as the very same message.
+      if (asked === false || !isNext(request_id)) return;
       const taken = await result(
         api.POST("/heinzel/chat", { body: { request_id, message, session_id: sessionId, when_busy: "steer" } }),
       );
@@ -134,9 +158,9 @@ export function useMeanwhile(
       if (!(reason instanceof ApiError)) return;
       forget(request_id);
       if (isKept(reason)) return void client.invalidateQueries({ queryKey: keys.heinzel.allKept });
-      update((now) => ({ text: now.text.trim() ? `${message}\n\n${now.text}` : message }));
-      setFailed(true);
+      update((now) => ({ outbox: refused(now, given, reasonOf(reason) ?? "") }));
     } finally {
+      over();
       setFlying((now) => new Set([...now].filter((id) => id !== request_id)));
     }
   };
@@ -174,7 +198,7 @@ export function useMeanwhile(
     forget(id);
   };
   /** What stands under one of the person's messages because of when it was sent, or null. */
-  const line = (
+  const stateOf = (
     message: Pick<SchemaSessionMessage, "id">,
     messages: SchemaSessionMessage[],
   ): MessageStateKind | null => {
@@ -192,10 +216,10 @@ export function useMeanwhile(
     taking,
     stuck,
     say,
-    failed,
     hear,
     forget,
-    line,
+    stateOf,
+    flying,
     waiting,
     next: next && !flying.has(next.request_id) ? next : null,
   };

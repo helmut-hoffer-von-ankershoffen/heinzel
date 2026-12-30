@@ -41,6 +41,8 @@ export type DurableRequest = {
   steers?: boolean;
   /** Nobody had read it when the person pressed Stop; false once they said that it goes out. */
   held?: boolean;
+  /** hz did not take it, and the person has not said yet what becomes of it. */
+  refused?: boolean;
   outcome?: "subscription_usage_limit";
   /** Why it got no answer, in one sentence, so that the line under it still says so after a reload. */
   reason?: string;
@@ -60,6 +62,8 @@ export type DurableComposerState = {
   checkInRequest: string | null;
   /** Words sent while an answer was on its way, until hz said that they were heard or answered; mostly absent. */
   meanwhile?: DurableRequest[];
+  /** Sent, and hz has not been given it yet (`outbox.ts`); mostly absent. */
+  outbox?: DurableRequest[];
 };
 
 type SavedComposer = { version: 1; session_id: string; saved_at?: number } & DurableComposerState;
@@ -85,11 +89,40 @@ function isRequest(value: unknown): value is DurableRequest {
   );
 }
 
+const areRequests = (value: unknown): boolean =>
+  value === undefined || (Array.isArray(value) && value.every(isRequest));
+
+/** What only the window that sent it takes to hz. */
+type Sent = Pick<DurableComposerState, "pending" | "meanwhile" | "outbox">;
+/**
+ * Two windows on one chat share the kept text, and each writes over what the other kept. So a window also keeps what
+ * itself has sent in its own tab, where a reload finds it.
+ */
+const ownKey = (key: string) => `${key}.sent`;
+function readOwn(key: string): Sent | null {
+  if (store() === sessionStorage) return null;
+  try {
+    const { saved_at, pending, meanwhile, outbox } = JSON.parse(sessionStorage.getItem(ownKey(key)) ?? "null") ?? {};
+    if (typeof saved_at !== "number" || Date.now() - saved_at > DRAFT_KEPT_MS) return null;
+    if ((pending !== null && !isRequest(pending)) || !areRequests(meanwhile) || !areRequests(outbox)) return null;
+    return { pending, meanwhile, outbox };
+  } catch {
+    return null; // the shared one is all there is
+  }
+}
+function writeOwn(key: string, { pending, meanwhile, outbox }: DurableComposerState): void {
+  if (store() === sessionStorage) return;
+  const any = pending || meanwhile?.length || outbox?.length;
+  if (any) sessionStorage.setItem(ownKey(key), JSON.stringify({ saved_at: Date.now(), pending, meanwhile, outbox }));
+  else sessionStorage.removeItem(ownKey(key));
+}
+
 function read(key: string, sessionId: string): { state: DurableComposerState; error: boolean } {
   try {
     takeOverTab(key);
     const raw = store().getItem(key);
-    if (raw === null) return { state: empty(), error: false };
+    const own = readOwn(key);
+    if (raw === null) return { state: { ...empty(), ...own }, error: false };
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== "object") return { state: empty(), error: true };
     const saved = value as Partial<SavedComposer>;
@@ -106,7 +139,8 @@ function read(key: string, sessionId: string): { state: DurableComposerState; er
       (saved.agentPending !== null && !isRequest(saved.agentPending)) ||
       (saved.checkInRequest !== null &&
         (typeof saved.checkInRequest !== "string" || !REQUEST_ID.test(saved.checkInRequest))) ||
-      (saved.meanwhile !== undefined && !(Array.isArray(saved.meanwhile) && saved.meanwhile.every(isRequest)))
+      !areRequests(saved.meanwhile) ||
+      !areRequests(saved.outbox)
     )
       return { state: empty(), error: true };
     return {
@@ -117,6 +151,8 @@ function read(key: string, sessionId: string): { state: DurableComposerState; er
         agentPending: saved.agentPending ?? null,
         checkInRequest: saved.checkInRequest ?? null,
         ...(saved.meanwhile?.length ? { meanwhile: saved.meanwhile } : {}),
+        ...(saved.outbox?.length ? { outbox: saved.outbox } : {}),
+        ...own,
       },
       error: false,
     };
@@ -126,11 +162,19 @@ function read(key: string, sessionId: string): { state: DurableComposerState; er
 }
 
 function hasWork(state: DurableComposerState): boolean {
-  return Boolean(state.text || state.pending || state.agentPending || state.checkInRequest || state.meanwhile?.length);
+  return Boolean(
+    state.text ||
+      state.pending ||
+      state.agentPending ||
+      state.checkInRequest ||
+      state.meanwhile?.length ||
+      state.outbox?.length,
+  );
 }
 
 function write(key: string, sessionId: string, state: DurableComposerState): void {
   if (!hasWork(state)) {
+    writeOwn(key, state);
     store().removeItem(key);
     if (store().getItem(key) !== null) throw new Error("The saved message could not be cleared.");
     return;
@@ -139,6 +183,7 @@ function write(key: string, sessionId: string, state: DurableComposerState): voi
   if (store() === localStorage && writingStopped() && token() === null) return;
   const value: SavedComposer = { version: 1, session_id: sessionId, saved_at: Date.now(), ...state };
   const encoded = JSON.stringify(value);
+  writeOwn(key, state);
   store().setItem(key, encoded);
   if (store().getItem(key) !== encoded) throw new Error("The message could not be preserved in this tab.");
 }
@@ -292,6 +337,7 @@ export function useDurableDraft(sessionId: string) {
   const resolveRecovery = useCallback((): boolean => {
     try {
       store().removeItem(key);
+      sessionStorage.removeItem(ownKey(key));
       if (store().getItem(key) !== null) return false;
       const next = empty();
       stateRef.current = next;
@@ -350,7 +396,12 @@ export function useDurableDraft(sessionId: string) {
       registerReloadHold(() => {
         const current = stateRef.current;
         if (!locked.current && current.text.trim() !== "") return "words";
-        return current.pending !== null || current.agentPending !== null || !!current.meanwhile?.length;
+        return (
+          current.pending !== null ||
+          current.agentPending !== null ||
+          !!current.meanwhile?.length ||
+          !!current.outbox?.length
+        );
       }),
     [],
   );

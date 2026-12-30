@@ -224,7 +224,9 @@ describe("stopping an answer", () => {
     await panel.findByText("Stopping, once this is done: Save the note");
     await user.type(panel.getByLabelText("Message Helmi"), "Only Monday");
     await user.click(panel.getByRole("button", { name: "Send" }));
-    expect(panel.getByLabelText("Message Helmi")).toHaveValue("Only Monday");
+    expect(panel.getByLabelText("Message Helmi")).toHaveValue("");
+    expect(panel.getByText("Only Monday")).toBeInTheDocument();
+    expect(panel.getByText("Queued · after the one above")).toBeInTheDocument();
     expect(messages.filter((row) => row.role === "user")).toHaveLength(1);
     release();
     await waitFor(() => expect(messages.at(-1)).toMatchObject({ role: "user", text: "Only Monday" }));
@@ -233,7 +235,7 @@ describe("stopping an answer", () => {
     expect(stops).toHaveLength(1);
   });
 
-  it("keeps the next message when it is changed again before the change has ended", async () => {
+  it("sends the next message as it was, and keeps what is typed on before the change has ended", async () => {
     const { messages, release } = server({ held: true, finishing: "Save the note" });
     renderAt(`/doctor?chat=${helmi}`);
     const { user, panel } = await send("Sort my week");
@@ -241,9 +243,9 @@ describe("stopping an answer", () => {
     await user.type(panel.getByLabelText("Message Helmi"), "Only Monday{Enter} and Tue");
     release();
     await ending("Stopped by you");
-    await waitFor(() => expect(panel.getByRole("button", { name: "Send" })).toBeEnabled());
-    expect(panel.getByLabelText("Message Helmi")).toHaveValue("Only Monday and Tue");
-    expect(messages.filter((row) => row.role === "user")).toHaveLength(1);
+    await waitFor(() => expect(messages.at(-1)).toMatchObject({ role: "user", text: "Only Monday" }));
+    expect(panel.getByLabelText("Message Helmi")).toHaveValue(" and Tue");
+    expect(messages.filter((row) => row.role === "user")).toHaveLength(2);
   });
 
   it("says to a screen reader that it stops, and then that it was stopped", async () => {

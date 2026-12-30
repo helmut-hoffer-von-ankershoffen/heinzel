@@ -17,6 +17,7 @@ import { CardsBelow } from "@/chat/CardsBelow";
 import { TurnClosedQuestions } from "@/chat/DataQuestions";
 import type { DurableChat } from "@/chat/DurableSession";
 import { EmptyChat } from "@/chat/EmptyChat";
+import { FailureLine } from "@/chat/FailureLine";
 import { GrowingAnswer } from "@/chat/growingAnswer";
 import { HeldWords } from "@/chat/HeldWords";
 import { FACE_BESIDE, FACE_RING, FacePress } from "@/chat/inside/FacePress";
@@ -209,6 +210,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     openAt,
     lastMessage,
     lastReply,
+    leaveUnsent,
     left,
     list,
     live,
@@ -219,6 +221,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     newestTimed,
     onWay,
     onWayBegins,
+    outbox,
     pages,
     grew,
     growing,
@@ -235,6 +238,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     sessionId,
     stopping,
     finishing,
+    tryAgain,
     waitingLine,
     working,
     wrongAi,
@@ -345,7 +349,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             const follows = pages.messages.slice(index + 1).find((next) => next.role === "user");
             // hz's own short answer to words sent while it worked: the line under those words says it.
             if (message.took_in && !found) return null;
-            const joined = own ? meanwhile.line(message, pages.messages) : null;
+            const joined = own ? meanwhile.stateOf(message, pages.messages) : null;
             if (isLeft && own && !found && follows?.text === message.text && sameThings(follows, message)) return null;
             // A run of a job is one quiet line; its report is the answer below it.
             const run = message.role === "user" ? message.job_run : null;
@@ -693,7 +697,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             </>
           )}
           {crew.end}
-          {meanwhile.waiting
+          {[...meanwhile.waiting, ...outbox]
             .filter((each) => !pages.messages.some((message) => message.id === each.request_id))
             .map((each) => (
               <div key={each.request_id} data-message-speaker="you" className="flex min-w-0 gap-2 text-sm">
@@ -704,8 +708,31 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                     at={each.at}
                     zone={zone}
                     sessionId={sessionId}
+                    things={each.things}
+                    pointed={each.pointed}
                   />
-                  <MessageState kind={each.held ? "held" : each.accepted ? "meanwhile" : "sending"} />
+                  {each.refused ? (
+                    <FailureLine
+                      sent={false}
+                      announce
+                      reason={each.reason}
+                      blocked={wrongAi !== null}
+                      onRetry={() => tryAgain(each.request_id)}
+                      onLeave={() => leaveUnsent(each)}
+                    />
+                  ) : (
+                    <MessageState
+                      kind={
+                        each.held
+                          ? "held"
+                          : each.accepted
+                            ? "meanwhile"
+                            : meanwhile.flying.has(each.request_id)
+                              ? "sending"
+                              : "queued"
+                      }
+                    />
+                  )}
                   {heldWords(each.request_id)}
                 </div>
               </div>

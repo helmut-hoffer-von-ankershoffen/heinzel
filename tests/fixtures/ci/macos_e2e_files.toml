@@ -93,6 +93,7 @@ unmeasured = 90
 # Skipped on the hosted Mac: its lanes are at their share, and Linux runs both engines.
 "tests/e2e/web_reads_along_test.py" = 0
 "tests/e2e/web_slow_hz_test.py" = 0
+"tests/e2e/web_slow_line_test.py" = 0
 # 548 s, and 46 for test_after_typing_the_page_stands_where_it_stood_before, which no run here has had yet: 26 s on a Mac
 # of 18 cores, times 85 / 49, what the paired browser below takes here and there.
 "tests/e2e/web_ui_test.py" = 594

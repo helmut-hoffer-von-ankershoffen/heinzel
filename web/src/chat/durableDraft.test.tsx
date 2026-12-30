@@ -183,3 +183,32 @@ it("keeps a message that is only a photo, and none that is nothing at all", () =
   localStorage.setItem(key, (localStorage.getItem(key) ?? "").replace(JSON.stringify(things), "[]"));
   expect(renderHook(() => useDurableDraft("session-photo")).result.current.recoveryBlocked).toBe(true);
 });
+
+it("finds what this window has sent after a reload, though another window wrote over the kept text", () => {
+  const first = renderHook(() => useDurableDraft("session-keep"));
+  const outbox = [{ request_id: "waits-1", message: "Sent, and waits" }];
+  act(() => {
+    first.result.current.update({ outbox });
+  });
+  expect(reloadHeld()).toBe(true);
+  localStorage.setItem(KEPT, keptText("session-keep", "Typed in the other window"));
+  first.unmount();
+  const again = renderHook(() => useDurableDraft("session-keep"));
+  expect(again.result.current.state).toMatchObject({ outbox, text: "Typed in the other window" });
+  act(() => {
+    again.result.current.update({ outbox: undefined, text: "" });
+  });
+  again.unmount();
+  expect(sessionStorage).toHaveLength(0);
+  expect(renderHook(() => useDurableDraft("session-keep")).result.current.state.outbox).toBeUndefined();
+});
+
+it("forgets what this window has sent when the person signs out", () => {
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  act(() => {
+    hook.result.current.update({ outbox: [{ request_id: "waits-1", message: "Sent, and waits" }] });
+  });
+  expect(Object.values(sessionStorage).join()).toContain("Sent, and waits");
+  act(() => dropSessionToken());
+  expect(Object.values(sessionStorage).join()).not.toContain("Sent, and waits");
+});
