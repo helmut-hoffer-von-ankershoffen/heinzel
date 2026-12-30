@@ -83,7 +83,9 @@ Chosen option: **hand them over at a door of their own, once it lives there**.
    as they do, and what comes first: to switch on “Places you name”, or to forget another place when the list is full. For
    a day it says which ones stand at another point there. At the old home it says for a week which ones did not go along,
    and what helps: to name the place there, once the switch is on, or, for an older hz and with the switch off at the old
-   home, to set the task anew. The old home never says which places the other one has or lacks, for it isn't told.
+   home, to set the task anew. One that is retired there before its places have gone gets them when it is restored within
+   the day; when it is restored later in that week, the old home says then that they did not go along. The old home never
+   says which places the other one has or lacks, for it isn't told.
 9. **After the move** a place that came is one of the person's places there, like any other. They change or forget it in
    Settings, Places. It stays when the Heinzel moves on, for other tasks may use it by then. The names that were noted go
    when the Heinzel is deleted for good.

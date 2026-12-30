@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
 ]
 
+import contextlib
 import logging
 import time
 from collections.abc import Callable
@@ -117,14 +118,27 @@ class Offers:
 
     def late(self, connection: str) -> None:
         """That workspace is not there: say what did not go along where the day is over."""
+        there = self._there.get(connection, There())
         for one in self.waiting(connection):
-            if not self._in_time(one):
-                self._one(one, self._there.get(connection, There()), None)
+            if there.lacks(one.heinzel):
+                self._hush(one)
+            elif not self._in_time(one):
+                self._one(one, there, None)
 
     def cut(self, connection: str) -> None:
         """Nothing goes there any more."""
         for one in self.waiting(connection):
             self._one(one, self._there.get(connection, There()), None)
+
+    def _hush(self, one: "Leaves") -> None:
+        """Ask nobody to hurry any more for one that isn't named there, once the day is over.
+
+        It is retired there, deleted or gone on. Only of the first something is missing, and of that hz hears when it is
+        restored: then it is named again, and its places are answered for.
+        """
+        if not self._in_time(one):
+            with contextlib.suppress(HeinzelError, OSError):  # the next visit tries again
+                self._told.wait(one.move, "")
 
     def _may(self, one: "Leaves", there: There, hand: "Hand | None") -> _May:
         """The one gate: whatever let this Heinzel move and its places go along has to hold now.
@@ -138,7 +152,7 @@ class Offers:
             return "gone"
         open_still = hand is not None and self._in_time(one)
         if there.lacks(one.heinzel):
-            return "later" if open_still else "gone"
+            return "later" if hand is not None else "gone"  # it may be retired, and be restored
         link = self._links.connection(one.connection)
         if not open_still or link is None or not self._links.allows(link, "heinzels"):
             return "no"
@@ -169,6 +183,8 @@ class Offers:
         crud, may = self._kernel.resolve(SessionCrud), self._may(one, there, hand)
         if may == "gone":
             return ""
+        if may == "later":
+            self._hush(one)
         if may == "no":
             return stayed(self._kernel, crud, one)
         if may == "too old":
