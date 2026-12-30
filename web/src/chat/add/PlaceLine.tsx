@@ -53,14 +53,8 @@ function Line({ line, open, onOpen, view, looking }: Props & { view: SchemaPlace
         aria-busy={waits}
         aria-haspopup={known ? "dialog" : undefined}
         aria-expanded={known ? open : undefined}
-        aside={
-          known && (
-            <>
-              <span className="min-w-0 truncate text-muted-foreground text-xs">{shared}</span>
-              <ChevronRight aria-hidden="true" />
-            </>
-          )
-        }
+        below={known ? shared : undefined}
+        aside={known && <ChevronRight aria-hidden="true" />}
         onClick={() => {
           if (known) return onOpen();
           setPressed(true);

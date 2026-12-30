@@ -311,34 +311,29 @@ async function plusWalk({ browser, engine, width, mode, app }) {
   await page.keyboard.press("Enter");
   await menu.getByRole("menuitem", { name: /^Where I am/ }).waitFor();
   assert.match(await focused(), /Where I am.*shared · Lisbon/);
-  // Beside a town's long name the words stay on one line, and the name gives way inside the row.
-  const row = await menu.getByRole("menuitem", { name: /^Where I am/ }).evaluate((line) => {
+  // However long a town's name is, it stands below the words, whole and inside the row, and the words stay on one line.
+  const rows = await menu.getByRole("menuitem", { name: /^Where I am/ }).evaluate((line) => {
     const [words, state] = line.querySelectorAll("span");
-    const lines = (node) => {
-      const range = document.createRange();
-      range.selectNodeContents(node.firstChild);
-      return range.getClientRects().length;
-    };
-    const read = () => ({
-      lines: lines(words),
-      whole: words.scrollWidth <= words.clientWidth,
-      inside: line.scrollWidth <= line.clientWidth,
-      cut: state.scrollWidth > state.clientWidth,
-    });
     const said = state.textContent;
-    const seen = {};
-    for (const town of ["near Matosinhos", "near Vila Nova de Famalicão e Calendário"]) {
-      state.textContent = `shared · ${town}`;
-      seen[town] = read();
-    }
+    const seen = [
+      "Lisbon",
+      "near Vila Nova de Famalicão e Calendário",
+      "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch",
+    ].map((town) => {
+      state.textContent = ` shared · ${town}`;
+      const range = document.createRange();
+      range.selectNodeContents(words.firstChild);
+      const [row, below] = [line.getBoundingClientRect(), state.getBoundingClientRect()];
+      return {
+        lines: range.getClientRects().length,
+        whole: state.scrollWidth <= state.clientWidth && line.scrollWidth <= line.clientWidth,
+        under: below.top >= range.getBoundingClientRect().bottom - 1 && below.bottom <= row.bottom,
+      };
+    });
     state.textContent = said;
-    return Object.values(seen);
+    return seen;
   });
-  const fits = { lines: 1, whole: true, inside: true };
-  assert.deepEqual(row, [
-    { ...fits, cut: false },
-    { ...fits, cut: true },
-  ]);
+  assert.deepEqual(rows, Array(3).fill({ lines: 1, whole: true, under: true }));
   await page.getByText("Lisbon, Portugal, measured just now on this device.").first().waitFor(); // Settings behind it
   await sound("shared");
   await page.keyboard.press("ArrowRight");
