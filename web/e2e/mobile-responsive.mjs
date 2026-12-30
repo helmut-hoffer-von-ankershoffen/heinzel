@@ -293,13 +293,6 @@ async function closeVisualKeyboard(page) {
 /** The keyboard must not cover the newest message, nor move someone who is reading further up. */
 async function assertChatKeepsPlace(page, name) {
   const list = page.locator('[aria-label="Chat"] .overflow-y-auto:has(> [data-newest])');
-  // The fixture's conversation is short: stand-in height above the newest message makes the real list scroll.
-  await list.evaluate((element) => {
-    const earlier = document.createElement("div");
-    earlier.id = "mobile-earlier-messages";
-    earlier.style.height = "2000px";
-    element.prepend(earlier);
-  });
   const place = async () => {
     await page.waitForTimeout(150); // several frames: a scroll event and the list's resize observer
     return list.evaluate((element) => ({
@@ -309,6 +302,24 @@ async function assertChatKeepsPlace(page, name) {
         element.querySelector("[data-newest]").getBoundingClientRect().bottom - element.getBoundingClientRect().bottom,
     }));
   };
+  // One frame can bring both the keyboard's going and a scroll to the newest message: the list stays where that put it.
+  await place(); // the keyboard before this one has gone: the list is at its end, and knows it
+  await openVisualKeyboard(page);
+  await place();
+  await list.evaluate((element) => {
+    Object.defineProperty(window, "visualViewport", window.originalVisualViewport);
+    visualViewport.dispatchEvent(new Event("resize"));
+    // The fixture's conversation is short: stand-in height above the newest message makes the real list scroll.
+    const earlier = document.createElement("div");
+    earlier.id = "mobile-earlier-messages";
+    earlier.style.height = "2000px";
+    element.prepend(earlier);
+    const newest = element.querySelector("[data-newest]").getBoundingClientRect().bottom;
+    element.scrollTop += newest - element.getBoundingClientRect().bottom;
+  });
+  const { top, height, hidden } = await place();
+  const atOnce = JSON.stringify({ top, height, hidden });
+  assert.ok(top > 0 && hidden <= 1, `${name}: the keyboard's going takes back a scroll ${atOnce}`);
   for (const where of ["newest", "further up"]) {
     await list.evaluate((element, up) => {
       const newest = element.querySelector("[data-newest]").getBoundingClientRect().bottom;
