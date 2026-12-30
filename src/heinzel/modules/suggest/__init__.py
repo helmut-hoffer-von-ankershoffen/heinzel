@@ -196,7 +196,7 @@ def ready(kernel: Kernel, view: CapabilityView, settings: SuggestSettings) -> Re
             unusable=adapter.unusable,
         )
     if setup := _needs_setup(kernel, adapter):
-        return Readiness(ready=False, reason=setup.app, settings=setup.settings)
+        return Readiness(ready=False, reason=setup.app, settings=setup.settings, tracker=_shown_name(kernel, adapter))
     return Readiness(ready=True, tracker=_shown_name(kernel, adapter), adapter=adapter, project=settings.project)
 
 

@@ -2,6 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { SchemaConfigReport, SchemaNavEntry, SchemaPluginInfo } from "@/api/client";
+import { keys } from "@/api/keys";
+import type { ViewProps } from "@/plugins/Views";
 import { config, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -708,6 +710,95 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
     expect(calls.filter((request) => request.method === "POST")).toHaveLength(0);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+  });
+
+  it("leads from the chosen tracker straight to setup, with diagnostics still closed", async () => {
+    let tracker: string | null = null;
+    let connected = false;
+    const call = {
+      method: "POST",
+      path: "/acme/connect",
+      query: {},
+      body: {},
+      command: "hz acme connect",
+      summary: "Connect this board.",
+      read_only: false,
+    };
+    const setup = {
+      id: "acme:setup",
+      module: "acme",
+      section: "acme",
+      slot: "settings",
+      bundle: "/setup.js",
+      actions: { connect: { kind: "operation", operation: "connect", inputs: [], call } },
+    };
+    const other = { ...setup, id: "acme:check", bundle: "/check.js" };
+    const { calls } = mockApi({
+      ...answers,
+      "/api/system/plugin/list": [plugin({ name: "acme", kinds: ["connector"], capabilities: ["board:tracker"] })],
+      "/api/system/ui/views": [setup, other],
+      "/api/system/config/show": () => ({
+        ...report,
+        settings: [
+          {
+            section: "suggest",
+            key: "tracker",
+            value: tracker,
+            source: tracker ? "user" : "default",
+            description: "Who gets your suggestions.",
+            json_schema: {
+              title: "Tracker",
+              type: "string",
+              "x-live": true,
+              "x-options": { source: "values", values: ["board"], labels: { board: "Board" }, free: false },
+            },
+          },
+        ],
+      }),
+      "/api/acme/connect": () => {
+        connected = true;
+        return { connected };
+      },
+      "/api/suggest/ready": () => {
+        if (connected) return { ready: true, tracker: "Board", adapter: "board", project: "mine" };
+        return tracker
+          ? { ready: false, settings: "acme", tracker: "Board", reason: "Set up Board in Settings." }
+          : { ready: false, settings: "suggest" };
+      },
+      "/api/system/config/set": () => {
+        tracker = "board";
+        return "config.toml";
+      },
+    });
+    const { client, router } = renderAt("/?settings=suggest");
+    client.setQueryData(["view-factory", setup.id, setup.bundle], () => ({ submit }: ViewProps) => (
+      <button type="button" onClick={() => void submit("connect", {})}>
+        Connect the board
+      </button>
+    ));
+    client.setQueryData(["view-factory", other.id, other.bundle], () => () => <p>Check the board</p>);
+    const settings = within(await screen.findByRole("dialog", { name: "Settings" }));
+    await userEvent.selectOptions(await settings.findByRole("combobox", { name: "Tracker" }), "Board");
+    const content = () => document.querySelector<HTMLElement>("[data-settings-content]") as HTMLElement;
+    content().scrollTop = 850; // the choice was near the end of System
+    await userEvent.click(await settings.findByRole("button", { name: "Set up Board" }));
+    expect(router.state.location.search).toBe("?settings=acme");
+    expect(await settings.findByText("Connect the board")).toBeVisible();
+    expect(content().scrollTop).toBe(0);
+    expect(settings.queryByText("Check the board")).toBeNull();
+    await userEvent.click(settings.getByText("Diagnostics"));
+    expect(await settings.findByText("Check the board")).toBeVisible();
+    expect(settings.getAllByText("Connect the board")).toHaveLength(1);
+    expect(calls.filter((call) => call.method === "POST").map((call) => new URL(call.url).pathname)).toEqual([
+      "/api/system/config/set",
+    ]);
+    await userEvent.click(settings.getByRole("button", { name: "Connect the board" }));
+    const confirm = await screen.findByRole("dialog", { name: "Connect this board." });
+    expect(connected).toBe(false);
+    await userEvent.click(within(confirm).getByRole("button", { name: "Run it" }));
+    await waitFor(() => expect(client.getQueryData(keys.suggest.ready)).toMatchObject({ ready: true }));
+    await userEvent.click(await screen.findByRole("button", { name: "Done" }));
+    expect(calls.some((call) => call.url.includes("/suggest/send"))).toBe(false);
   });
 
   it("shows a connector in use that only one module's own setting names", async () => {

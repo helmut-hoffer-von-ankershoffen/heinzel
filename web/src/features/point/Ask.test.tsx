@@ -126,12 +126,12 @@ it("goes back to words that were written before", async () => {
 
 it("leads to the chosen connector's setup before pointing or sending", async () => {
   const reason = "Set up ACME Tracker in Settings before sending suggestions.";
-  const { calls } = hz(open, { ready: false, choices: [], reason, settings: "acme" });
+  const { calls } = hz(open, { ready: false, choices: [], reason, settings: "acme", tracker: "ACME Tracker" });
   const { router } = renderAt("/");
   await press();
   const asked = await question();
   await userEvent.click(within(asked).getByRole("button", { name: "ACME Tracker" }));
-  const link = await within(asked).findByRole("link", { name: "Open Settings" });
+  const link = await within(asked).findByRole("link", { name: "Set up ACME Tracker" });
   expect(within(asked).getByText(reason)).toBeVisible();
   await userEvent.click(link);
   expect(router.state.location.search).toBe("?settings=acme");

@@ -1,6 +1,6 @@
 // What the person writes about the element they chose: its picture to draw on, one field, Wish or Bug, and everything
 // that goes along, to read before it is sent. Closing it keeps the draft; an error keeps it too.
-import { Bug, ImagePlus, Lightbulb, ListChecks, Loader2, MousePointerClick, Send, X } from "lucide-react";
+import { Bug, ImagePlus, Lightbulb, ListChecks, Loader2, MousePointerClick, Send, Settings, X } from "lucide-react";
 import { useId, useRef } from "react";
 import { useInfo, usePointAnswer } from "@/api/queries";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
@@ -56,7 +56,7 @@ export function Sheet({
         : "",
     ],
   ] as const;
-  const ready = draft.text.trim() !== "" && picture !== "taking" && !sending;
+  const ready = goes?.ready === true && draft.text.trim() !== "" && picture !== "taking" && !sending;
   const short = [
     place.page,
     aside(place),
@@ -167,15 +167,21 @@ export function Sheet({
       <PaneActions
         align="end"
         words="all"
-        note={goes?.tracker && t("point.goes", { tracker: goes.tracker })}
+        note={goes?.ready && goes.tracker ? t("point.goes", { tracker: goes.tracker }) : !error && goes?.reason}
         className="mt-0 shrink-0 p-3"
       >
         <PaneAction key="again" icon={MousePointerClick} disabled={sending} onClick={onAgain}>
           {t("point.again")}
         </PaneAction>
-        <PaneAction key="send" icon={Send} primary disabled={!ready} spinning={sending} onClick={() => onSend(goes)}>
-          {t(sending ? "point.sending" : "point.send")}
-        </PaneAction>
+        {!sending && goes?.ready === false && goes.settings ? (
+          <PaneAction key="setup" icon={Settings} primary to={`?settings=${goes.settings}`} onClick={onClose}>
+            {goes.tracker ? t("point.setup", { tracker: goes.tracker }) : t("point.list.settings")}
+          </PaneAction>
+        ) : (
+          <PaneAction key="send" icon={Send} primary disabled={!ready} spinning={sending} onClick={() => onSend(goes)}>
+            {t(sending ? "point.sending" : "point.send")}
+          </PaneAction>
+        )}
       </PaneActions>
     </Pane>
   );

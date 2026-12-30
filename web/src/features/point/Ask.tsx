@@ -82,7 +82,9 @@ export function Ask({
             to={page === "plugins" ? "?settings=plugins&plugins=discover" : `?settings=${page}`}
             onClick={onClose}
           >
-            {t(page === "plugins" ? "point.ask.plugins" : "point.list.settings")}
+            {goes.tracker
+              ? t("point.setup", { tracker: goes.tracker })
+              : t(page === "plugins" ? "point.ask.plugins" : "point.list.settings")}
           </PaneAction>
         </PaneActions>
       )}

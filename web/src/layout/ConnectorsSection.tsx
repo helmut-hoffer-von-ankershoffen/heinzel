@@ -166,6 +166,9 @@ export function ConnectorsSection({
           {bound.length ? t("connectors.usedFor", { what: bound.join(", ") }) : t("connectors.unused")}
         </p>
         {searches && <WebSearchKey />}
+        {[...new Set(open.plugin.modules)].map((module) => (
+          <ViewSlot key={module} slot="settings" section={module} setup />
+        ))}
         {!searches && (providers.length === 0 || signIns.length > 0) && (
           <section className="mb-4 space-y-2 rounded-xl border border-border bg-card p-3 text-sm">
             <h3 className="font-medium">{t("connectors.signIn")}</h3>
@@ -237,7 +240,7 @@ export function ConnectorsSection({
           )}
           {diagnosticsOpen &&
             [...new Set(open.plugin.modules)].map((module) => (
-              <ViewSlot key={module} slot="settings" section={module} />
+              <ViewSlot key={module} slot="settings" section={module} setup={false} />
             ))}
         </details>
         {own.length ? (

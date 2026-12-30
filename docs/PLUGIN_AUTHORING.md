@@ -542,6 +542,10 @@ If your tracker needs setup after it is chosen, its module's settings class can 
 contacting a service. Suggest a change checks before opening the form and again before filing. If the check fails,
 the app offers a link to your module's Settings. Keep checking in the tracker for other callers and older versions.
 
+To show your connector's setup form above Diagnostics, declare a view with `slot="settings"`, `name="setup"` and
+`section` equal to your module's qualified name. After a successful form submission Heinzel refreshes the settings
+and checks again whether suggestions can be sent.
+
 #### A chat that can message its owner
 
 A `chat` connector may also reach the person in their own direct messages

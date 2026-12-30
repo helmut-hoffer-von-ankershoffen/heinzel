@@ -344,7 +344,9 @@ def test_what_one_tracker_got_is_never_looked_up_in_another(booted):
     assert job(back) == {"told": 1}
 
 
-def test_paired_page_needs_the_chosen_tracker_set_up_before_sending(booted, tmp_path: Path):
+def test_paired_page_needs_the_chosen_tracker_set_up_before_sending(booted, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+
     class BoardSettings(ModuleSettings):
         tracker: str = "none"
 
@@ -376,9 +378,11 @@ def test_paired_page_needs_the_chosen_tracker_set_up_before_sending(booted, tmp_
 
     missing = ready()
     assert (missing["ready"], missing["settings"], missing["choices"]) == (False, "acme", [])
+    assert missing["tracker"] == "Board"
     assert "Board" in missing["reason"]
     assert "Settings" in missing["reason"]
-    choose("local")
+    chosen = {"key": "acme.tracker", "value": "local", "scope": "user"}
+    assert web.post("/api/system/config/set", headers=device, params=chosen).status_code == 200
     assert ready()["ready"] is True
     choose("broken")
     assert ready() == missing
