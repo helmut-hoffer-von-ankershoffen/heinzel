@@ -679,6 +679,13 @@ class WebService(WebRegistration):
                 loaded_once = True
                 self._load()
             if self._clock() >= deadline:
+                # The Mac waits through an installation but restarts an unresponsive service. A recovery
+                # worker can still be checking the tool here, before the service opens its control socket.
+                if status.problem == support.UNANSWERED and installation_mutation_pending(
+                    self.prefix, self.directory.parent
+                ):
+                    msg = "Waiting for an update or its recovery"
+                    raise HeinzelError(msg)
                 msg = status.problem or "The web service did not become ready. Inspect `hz ui status`."
                 raise HeinzelError(msg)
             self._sleep(READY_POLL_SECONDS)
