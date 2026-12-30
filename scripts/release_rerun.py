@@ -307,7 +307,7 @@ def decide(
     log_of: Callable[[int], str],
     notes_of: Callable[[int], Sequence[str]] = lambda _job: (),
 ) -> Decision:
-    """The rerun decision for one completed CI run and the jobs of its latest attempt."""
+    """The rerun decision for the latest attempt, with complete job logs from log_of."""
     if (why := _not_rerunnable(run, jobs)) is not None:
         return refuse(why)
     failed = [job for job in jobs if job.get("conclusion") in FAILED and job.get("name") not in AGGREGATES]
@@ -325,7 +325,8 @@ def decide(
         name = str(job.get("name"))
         candidates = [entry for entry in entries if fnmatch.fnmatchcase(name, entry.match)]
         log = log_of(int(job["id"])) if candidates else ""
-        covering = [entry for entry in candidates if entry.covers(name, log)]
+        tail = log[-LOG_BYTES:]
+        covering = [entry for entry in candidates if entry.covers(name, tail)]
         nodes = set(FAILED_NODE.findall(log))
         listed = set().union(*(entry.tests for entry in covering)) if covering else set()
         if not covering or not nodes <= listed:
@@ -387,7 +388,7 @@ def run_decision(run_id: int, *, apply: bool, today: dt.date, get: Callable[...,
     """Read the run, decide and, with apply, rerun its failed jobs.
 
     Raises:
-        RuntimeError: An automatic rerun would leave no attempt for a person.
+        RuntimeError: An automatic rerun would leave no attempt for a person, or the job log cannot be read safely.
     """
     if _candidate_attempts() <= INFRA_ATTEMPTS:
         msg = "an automatic rerun would use the publisher's last attempt"
@@ -402,8 +403,7 @@ def run_decision(run_id: int, *, apply: bool, today: dt.date, get: Callable[...,
         return [str(row.get("message", "")) for row in rows] if isinstance(rows, list) else []
 
     def log_of(job: int) -> str:
-        tail = str(get(f"actions/jobs/{job}/logs", raw=True))[-LOG_BYTES:]
-        log = LOG_COLOR.sub("", tail)
+        log = LOG_COLOR.sub("", str(get(f"actions/jobs/{job}/logs", raw=True)))
         if LOG_CONTROL.search(log):
             msg = f"job {job} log contains unsupported control characters"
             raise RuntimeError(msg)

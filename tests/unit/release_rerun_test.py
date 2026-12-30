@@ -321,33 +321,49 @@ NODE_REGISTRY = REGISTRY.replace(
 )
 
 
-@pytest.mark.parametrize(
-    ("node", "known"),
-    [("tests/e2e/docs_test.py::test_readme_instructions", True), ("tests/unit/kernel_test.py::test_new_bug", False)],
-)
-def test_colored_failed_nodes_still_require_a_registry_entry(rerun, monkeypatch, tmp_path, node, known):
+@pytest.mark.parametrize("known", [True, False], ids=["listed", "unlisted"])
+@pytest.mark.parametrize("before_signature_tail", [False, True])
+def test_colored_failed_nodes_require_a_registry_entry(rerun, monkeypatch, tmp_path, known, before_signature_tail):
     registry = tmp_path / "known-flakes.toml"
     registry.write_text(NODE_REGISTRY)
     monkeypatch.setattr(rerun, "REGISTRY", registry)
     monkeypatch.setattr(rerun, "_candidate_attempts", lambda: 3)
-    monkeypatch.setitem(LOGS, 1, f"{LOGS[1]}\n2026-11-28T10:00:00Z \x1b[31mFAILED\x1b[0m \x1b[1m{node}\x1b[0m - error")
+    monkeypatch.setattr(rerun, "LOG_BYTES", 256)
+    node = "tests/e2e/docs_test.py::test_readme_instructions" if known else "tests/unit/kernel_test.py::test_new_bug"
+    failure = f"2026-11-28T10:00:00Z \x1b[31mFAILED\x1b[0m \x1b[1m{node}\x1b[0m - error"
+    pad = "progress\n" * 32
+    log = f"{failure}\n{pad}{LOGS[1]}" if before_signature_tail else f"{LOGS[1]}\n{failure}"
+    monkeypatch.setitem(LOGS, 1, log)
     fake = FakeGitHub(_run(), [_job(1, "Unit tests (macos-latest, 3.15)", "failure")])
 
     assert rerun.run_decision(RUN, apply=True, today=TODAY, get=fake).rerun is known
     assert fake.posts == ([f"actions/runs/{RUN}/rerun-failed-jobs"] if known else [])
 
 
-def test_unrecognized_log_control_characters_prevent_reruns(rerun, monkeypatch, tmp_path):
+@pytest.mark.parametrize("before_signature_tail", [False, True])
+def test_unrecognized_log_control_characters_prevent_reruns(rerun, monkeypatch, tmp_path, before_signature_tail):
     registry = tmp_path / "known-flakes.toml"
     registry.write_text(NODE_REGISTRY)
     monkeypatch.setattr(rerun, "REGISTRY", registry)
     monkeypatch.setattr(rerun, "_candidate_attempts", lambda: 3)
-    monkeypatch.setitem(LOGS, 1, f"{LOGS[1]}\n\x1b[K")
+    monkeypatch.setattr(rerun, "LOG_BYTES", 256)
+    pad = "progress\n" * 32
+    log = f"\x1b[K\n{pad}{LOGS[1]}" if before_signature_tail else f"{LOGS[1]}\n\x1b[K"
+    monkeypatch.setitem(LOGS, 1, log)
     fake = FakeGitHub(_run(), [_job(1, "Unit tests (macos-latest, 3.15)", "failure")])
 
     with pytest.raises(RuntimeError, match="unsupported control characters"):
         rerun.run_decision(RUN, apply=True, today=TODAY, get=fake)
     assert fake.posts == []
+
+
+def test_known_flake_signatures_only_match_the_log_tail(rerun, monkeypatch):
+    monkeypatch.setattr(rerun, "LOG_BYTES", 256)
+    jobs = [_job(1, "Unit tests (macos-latest, 3.15)", "failure")]
+    entries = rerun.load_registry(NODE_REGISTRY, TODAY)
+    log = f"{LOGS[1]}\n" + "progress\n" * 32
+
+    assert not rerun.decide(_run(), jobs, entries, lambda _job: log).rerun
 
 
 @pytest.mark.parametrize(
@@ -527,6 +543,20 @@ def test_a_session_out_of_time_without_a_failing_test_is_rerun_once(rerun, branc
     assert serial.rerun, serial.reason
     second = _slow(rerun, OVER_TIME, UNITS, head_branch=branch, run_attempt=2)
     assert not second.rerun
+
+
+@pytest.mark.parametrize("has_earlier_failure", [True, False])
+def test_timeout_at_end_of_large_log_does_not_hide_an_earlier_colored_failure(rerun, monkeypatch, has_earlier_failure):
+    failure = "2026-12-25T10:20:00Z \x1b[31mFAILED\x1b[0m tests/unit/a_test.py::test_a - AssertionError\n"
+    progress = "2026-12-25T10:21:00Z working\n"
+    log = (failure if has_earlier_failure else "") + progress * (rerun.LOG_BYTES // len(progress) + 1) + OVER_TIME
+    monkeypatch.setattr(rerun, "_candidate_attempts", lambda: 3)
+    monkeypatch.setitem(LOGS, 1, log)
+    job = _stepped(1, "Linux tests", UNITS) | {"conclusion": "failure"}
+    fake = FakeGitHub(_run(head_branch="fix/anything"), [job])
+
+    assert rerun.run_decision(RUN, apply=True, today=TODAY, get=fake).rerun is not has_earlier_failure
+    assert fake.posts == ([] if has_earlier_failure else [f"actions/runs/{RUN}/rerun-failed-jobs"])
 
 
 def test_the_reason_of_the_rerun_names_the_slow_job(rerun):
