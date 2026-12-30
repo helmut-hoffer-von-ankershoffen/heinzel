@@ -15,9 +15,9 @@ PARTS = range(6)
 """For `parametrize`: together they hold every file, also one that is gone and only named in a table."""
 
 
-def part_of(name: str) -> int:
+def part_of(name: str, parts: int = len(PARTS)) -> int:
     """The part a file belongs to, by its name alone."""
-    return crc32(name.encode()) % len(PARTS)
+    return crc32(name.encode()) % parts
 
 
 @cache
