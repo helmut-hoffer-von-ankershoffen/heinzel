@@ -69,12 +69,13 @@ export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[]
 export function outdated(notice: Pick<SchemaNotice, "kind" | "key">, report: SchemaHealthReport | undefined): boolean {
   const [, named] = /^doctor:[a-z]+:(.+)$/.exec(notice.key) ?? [];
   if (!report || notice.kind !== "doctor" || !named) return false;
-  const failing = new Set(
+  // A module that did not answer in time may be missing altogether. Only an explicit "up" settles a check.
+  const solved = new Set(
     Object.entries(report.checks).flatMap(([module, checks]) =>
-      checks.filter((check) => check.status !== "up").map((check) => `${module}: ${check.name}`),
+      checks.filter((check) => check.status === "up").map((check) => `${module}: ${check.name}`),
     ),
   );
-  return named.split("|").some((check) => !failing.has(check));
+  return named.split("|").some((check) => solved.has(check));
 }
 
 const stoppedDetail = ({ since, reason }: NonNullable<SchemaJobInfo["quarantine"]>): string =>
