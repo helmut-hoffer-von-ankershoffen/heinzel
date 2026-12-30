@@ -96,7 +96,12 @@ def test_a_shape_is_kept_as_it_was_written_and_a_failure_is_not():
         record, operation = SimpleNamespace(qualname="x"), SimpleNamespace(name=name)
         return SimpleNamespace(record=record, operation=operation, returns=returns)
 
-    assert [_result(item("a", int | str)), _result(item("b", str | int))] == ["integer | string", "string | integer"]
+    returns = int | str
+    assert _result(item("a", returns)) == "integer | string"
+    hits = _shape.cache_info().hits
+    assert _result(item("b", returns)) == "integer | string"
+    assert _shape.cache_info().hits == hits + 1
+    assert _result(item("b", str | int)) == "string | integer"
     assert _result(item("c", Annotated[int, []])) == "integer"  # its note can't be a key
     before = _shape.cache_info().currsize
     assert _result(item("d", object())) == "any"

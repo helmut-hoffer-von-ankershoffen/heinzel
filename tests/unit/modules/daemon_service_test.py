@@ -2005,6 +2005,7 @@ def test_lifecycle_writers_refuse_concurrent_commit(make, jobs, bin_dir):
     assert (service.state_dir / "install.json").read_bytes() == marker
 
 
+@pytest.mark.real_disk_syncs
 def test_marker_fsync_failure_leaves_pending_even_after_heartbeat(make, jobs, bin_dir, monkeypatch):
     from heinzel.modules.system.daemon import _runtime
 

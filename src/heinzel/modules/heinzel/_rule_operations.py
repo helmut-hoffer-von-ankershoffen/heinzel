@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._rule_runs",
     "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._rule_trial",
+    "heinzel.modules.heinzel._rule_turn",
     "heinzel.modules.heinzel._rule_view",
     "heinzel.modules.heinzel._user_chat",
 ]
@@ -37,8 +38,9 @@ from heinzel.modules.heinzel._job_reader import is_the_owner
 from heinzel.modules.heinzel._own_journal import OwnJournal
 from heinzel.modules.heinzel._rule_models import Rule
 from heinzel.modules.heinzel._rule_runs import RuleRuns, watch
-from heinzel.modules.heinzel._rule_sides import on_schedule, on_trigger, rule_of
+from heinzel.modules.heinzel._rule_sides import rule_of
 from heinzel.modules.heinzel._rule_trial import try_rule
+from heinzel.modules.heinzel._rule_turn import to_schedule, to_trigger
 from heinzel.modules.heinzel._rule_view import TaskRule, task_rule
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId
@@ -59,7 +61,7 @@ class RunsOn(BaseModel):
     session_id: str = Field(description="The Heinzel.")
     task_id: str = Field(description="The task.")
     runs_on: Literal["schedule", "trigger"] = Field(description="What it runs on now.")
-    says: str = Field(default="", description="With a new rule: what each part says now, and what is odd about it.")
+    says: str = Field(default="", description="What became of its end; with a new rule, also what each part says now.")
 
 
 def _render(result: TaskRule) -> RenderableType:
@@ -114,24 +116,24 @@ def register_rule_operations(module: Module) -> None:
         """Let a task run on its schedule or on its trigger; the other side is kept for when you switch back.
 
         Raises:
-            HeinzelError: If it never had that side, or the rule can't be watched.
+            HeinzelError: If it never had that side, its times would never come, or the rule can't be watched.
         """
         owner_only(current)
-        when, tried = _when(service, session_id, task_id), None
+        when, tried, now = _when(service, session_id, task_id), None, datetime.now(UTC)
+        new, ends = when, ""  # it stays as it is when that side counts already
         if side == "schedule":
-            new = on_schedule(when)
-        else:
-            tried = try_rule(kernel, service, session_id, _said(rule), datetime.now(UTC)) if rule else None
+            new, ends = to_schedule(when, now) if when.rule is not None else (when, "")
+        elif rule or when.rule is None:
+            tried = try_rule(kernel, service, session_id, _said(rule), now) if rule else None
             if (its := tried.rule if tried is not None else rule_of(when)) is None:
                 msg = "It never ran on a trigger; tell its Heinzel in the chat when it shall run"
                 raise HeinzelError(msg)
-            new = on_trigger(type(when), when, Rule.model_validate(its.model_dump()))
+            new, ends = to_trigger(when, Rule.model_validate(its.model_dump()), now)
         if new != when:
             _save(service, session_id, task_id, new)
             _jobs_changed.tell(kernel.settings.state_dir)
-        return RunsOn(
-            session_id=session_id, task_id=task_id, runs_on=side, says=tried.text if tried is not None else ""
-        )
+        says = [ends, tried.text if tried is not None else ""]
+        return RunsOn(session_id=session_id, task_id=task_id, runs_on=side, says="\n".join(filter(None, says)))
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
     def run_own_entry_now(  # noqa: PLR0913, PLR0917 - which entry

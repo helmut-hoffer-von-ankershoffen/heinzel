@@ -52,6 +52,8 @@ from heinzel.spec._errors import HeinzelError
 CORE = "heinzel"
 _MAX_METADATA_BYTES = 8 * 1024 * 1024
 """One `RECORD`, `METADATA` or `direct_url.json`; the files they list count against the continuity limits."""
+_MAX_RECORD_FIELD = 128 * 1024
+"""The original CSV field limit in characters, even when rule files raise the shared parser limit."""
 _SCAFFOLD = frozenset(
     {
         ".gitignore",
@@ -217,7 +219,13 @@ def record_rows(raw: bytes, owner: str) -> list[tuple[str, str, str]]:
         rows = [tuple(row) for row in csv.reader(raw.decode("utf-8").splitlines())]
     except csv.Error as exc:
         _refuse(f"the RECORD of {owner} has a line hz can't read", exc)
-    if any(len(row) != 3 or not row[0] or PurePosixPath(row[0]).is_absolute() for row in rows):  # noqa: PLR2004
+    if any(
+        len(row) != 3  # noqa: PLR2004
+        or any(len(field) > _MAX_RECORD_FIELD for field in row)
+        or not row[0]
+        or PurePosixPath(row[0]).is_absolute()
+        for row in rows
+    ):
         _refuse(f"the RECORD of {owner} has a line hz can't read")
     return cast("list[tuple[str, str, str]]", rows)
 

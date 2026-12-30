@@ -56,6 +56,8 @@ A_RULE_A_DAY: Final = 12
 """How often one rule wakes its Heinzel in a day at most."""
 AGAIN: Final = timedelta(minutes=15)
 """How long after a run that failed its changes are told once more."""
+_BEGINS: Final = timedelta(minutes=5)
+"""So long after it heard of its changes a run may still not stand in the records; one that never came has failed."""
 _AT_ONCE: Final = 12
 """How many changes one run hears."""
 
@@ -170,12 +172,11 @@ class Rules:
 
     def look(self, now: datetime) -> bool:
         """Look at every rule that is due for it; whether a change now waits for a run that may begin."""
-        events = self._crud.repository.control_read(self._session).events
-        tasks = ruled(self._crud, self._session, now, events)
-        if not tasks:
-            self.memory.forget()
-            return False
         with self.memory.held() as seen, answering(self._kernel, {}, now):
+            # Read only now: a run that began while this look waited would seem to have failed. It takes no lock, and
+            # whoever holds the one of the records never waits for this one, so nobody waits in a circle.
+            events = self._crud.repository.control_read(self._session).events
+            tasks = ruled(self._crud, self._session, now, events)
             named, before = _named_now(self._kernel), seen.tasks
             seen.tasks = {
                 each.task: its
@@ -197,7 +198,10 @@ class Rules:
             if not goes_on:
                 seen.ran = ran
             seen.looked = now
-            return bool(self._ready(seen, tasks, events, now))
+            waits = bool(self._ready(seen, tasks, events, now))
+        if not tasks:
+            self.memory.forget()
+        return waits
 
     def _at(self, now: datetime, used: dict[str, Any]) -> Look:
         known = self._known
@@ -211,6 +215,8 @@ class Rules:
         for task in seen.tasks.values():
             if not task.run or (task.run in started and task.run not in outcomes):
                 continue
+            if task.run not in started and task.woken and abs(now - task.woken[-1]) < _BEGINS:
+                continue  # it has heard of its changes and is about to be recorded (`begun`)
             if outcomes.get(task.run) in {"done", "partly"}:
                 task.say(task.given, woken=True, why="")
                 task.tried, task.again = 0, None
@@ -259,7 +265,7 @@ class Rules:
         """Another run hears what the one before it heard, which did nothing; whether there is something to hear."""
         with self.memory.held() as seen:
             if (its := seen.tasks.get(task)) is not None and its.run == was and its.given:
-                its.run = run
+                its.run, its.woken = run, [*its.woken[:-1], now]
                 return True
         return bool(self.begun(task, run, now))  # a look in between has given it back
 
@@ -273,7 +279,9 @@ class Rules:
         """Tell the sources that a run hears of it: what was new is not new any more."""
         with self.memory.held() as seen:
             task = seen.tasks.get(each.task)
-            for part, comparison in zip(task.parts if task is not None else [], each.rule.comparisons, strict=False):
+            if task is None or task.of != each.rule.digest:
+                return  # the task got another rule while the run went on
+            for part, comparison in zip(task.parts, each.rule.comparisons, strict=False):
                 with contextlib.suppress(HeinzelError):
                     source_of(comparison)[1].taken(comparison, part.keep)
 
