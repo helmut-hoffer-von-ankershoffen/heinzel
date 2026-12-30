@@ -38,7 +38,7 @@ _LOOK: Final = "look."
 _NAMED, _BROUGHT, _ABOUT = 5, 4, 1
 """What one word counts: the name of a part, something the change brought, and whom or which job it is about."""
 _TIME: Final = "time times hour hours clock zeit zeiten uhrzeit uhrzeiten uhr"
-_DAYS: Final = "day days weekday weekdays tag t\x61ge wochentag wochentage"
+_DAYS: Final = "day days weekday weekdays tag tage wochentag wochentage"
 _OF_TIMES: Final = frozenset(f"{_TIME} {_DAYS}".split())
 _NAMES: Final[Mapping[str, frozenset[str]]] = {
     part: frozenset(names.split())
@@ -46,19 +46,19 @@ _NAMES: Final[Mapping[str, frozenset[str]]] = {
         "role": "role purpose tone rolle tonfall aufgabe",
         "name": "name names called namen heißt heißen",
         "tags": "tag tags stichwort stichworte schlagwort schlagworte",
-        "title": "name title called namen t\x69tel heißt heißen",
+        "title": "name title called namen titel heißt heißen",
         "task": "task words wording text aufgabe auftrag wortlaut",
         "tell": "notification notifications notify notice alert alerts tell mitteilung mitteilungen benachrichtigung "
         "benachrichtigungen meldung meldungen",
         "thinking": "thinking think thinks deep effort denken nachdenken gründlichkeit",
         "effort": "thinking think thinks effort denken nachdenken gründlichkeit",
-        "model": "model ai mod\x65ll ki",
-        "runs_on": "model ai mod\x65ll ki",
+        "model": "model ai modell ki",
+        "runs_on": "model ai modell ki",
         "with_sound": "sound sounds",
         "skill": "skill skills fähigkeit",
         "today": "today heute",
         "state": "pause paused break pausiert pausieren",
-        "called": "name title called namen t\x69tel",
+        "called": "name title called namen titel",
         "place": "place widget platz ort",
         "size": "size größe",
         "reach": "distance radius",
@@ -92,7 +92,7 @@ _SAYS_NOTHING: Final = frozenset(
         "asked",
         "neither",
         "nor",
-        "e\x69n",
+        "ein",
         "eine",
         "mit",
         "ohne",
@@ -253,7 +253,7 @@ def _phrase(words: frozenset[str]) -> Phrase:
         named = {word: (parts & side) or parts for word, parts in named.items()}
     if colour and not any(parts & COLOURED for parts in named.values()):
         named["colour"] = COLOURED
-    if words & {"style", "st\x69l"} and not any(parts & STYLED for parts in named.values()):
+    if words & {"style", "stil"} and not any(parts & STYLED for parts in named.values()):
         named["style"] = frozenset([HAIR_STYLE])
     # “The shirt pattern”: of two words for one thing the closer one counts.
     named = {word: min((each for each in named.values() if each <= parts), key=len) for word, parts in named.items()}

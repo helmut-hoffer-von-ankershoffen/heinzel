@@ -42,7 +42,7 @@ OUTFIT: Final = frozenset(
 )
 COLOUR: Final = frozenset(["colour", "colours", "color", "colors", "farbe", "farben"])
 COLOURED: Final = frozenset(f"{LOOK}{part}" for part in ("hat", "hair", "shirt", "trousers", "boots"))
-STYLE: Final = frozenset(["style", "st\x69l", "kind", "shape", "form", "type"])
+STYLE: Final = frozenset(["style", "stil", "kind", "shape", "form", "type"])
 STYLED: Final = frozenset(f"{LOOK}{part}" for part in ("hat_kind", "hair_style", "pattern"))
 HAIR_STYLE: Final = f"{LOOK}hair_style"
 _HEADS: Final = {
@@ -105,7 +105,7 @@ _COLOURS: Final = {
 }
 """The same for a colour, whatever has it."""
 _OF_HZ: Final = (
-    "a an and at coloured dark e\x69n eine hat hell in kein light medium mit neither no noch nor of ohne on the und up "
+    "a an and at coloured dark ein eine hat hell in kein light medium mit neither no noch nor of ohne on the und up "
     "weder with without dunkel"
 )
 _SAYS_NOTHING: Final = frozenset(_OF_HZ.split())

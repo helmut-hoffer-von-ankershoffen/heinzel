@@ -255,7 +255,7 @@ HAT, NAME = ("look", "a blue hat", "a red hat"), ("name", "Pia", "Pi")
             [
                 "Geändert um 15:22: Pia trägt eine Mütze in Blau",
                 "Undo bringt die Mütze in Rot zurück.",
-                "Rückgängig gemacht. Die Mütze in Rot i\x73t wieder da.",
+                "Rückgängig gemacht. Die Mütze in Rot ist wieder da.",
             ],
         ),
         (
@@ -313,7 +313,7 @@ def test_there_is_a_sentence_for_every_part_that_hz_can_draw(language):
 
 
 def test_a_german_chat_has_german_sentences_as_long_as_it_stands(crew):  # noqa: F811
-    crew.tools("Setz bitte einen blauen Hut auf, das i\x73t schön.")("heinzel_change", look={"hat": "blue"})
+    crew.tools("Setz bitte einen blauen Hut auf, das ist schön.")("heinzel_change", look={"hat": "blue"})
     heard = says(crew, "Mach das bitte rückgängig, ich will das nicht.")
     [one] = buttons(crew)
     assert "Helga trägt eine Mütze in Blau" in one.label
