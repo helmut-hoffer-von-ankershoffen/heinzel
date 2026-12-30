@@ -78,6 +78,43 @@ it("leaves someone a little above the end there, though a taller list shows the 
   expect(list.scrollTop).toBe(680);
 });
 
+it.each([
+  [733, false],
+  [726, true],
+])("keeps the reading position through a browser clamp to %i (scroll event first: %s)", (clamped, first) => {
+  const { list, end, view } = conversation(174, 826);
+  const at = stayAtEnd(list, end);
+  scroll(list, 766); // 60 px above the bottom
+  view.height = 267; // The bars disappear before the keyboard shrinks the viewport.
+  list.scrollTop = clamped;
+  if (first) list.dispatchEvent(new Event("scroll"));
+  resized();
+  if (!first) list.dispatchEvent(new Event("scroll"));
+  expect(at.follows()).toBe(false);
+  for (const height of [59, 24, 167, 174]) {
+    view.height = height;
+    resized();
+    expect(list.scrollTop).toBe(766);
+  }
+});
+
+it("keeps the position reached by scrolling while the reading position is clamped", () => {
+  const { list, end, view } = conversation(174, 826);
+  const at = stayAtEnd(list, end);
+  scroll(list, 766);
+  view.height = 267;
+  list.scrollTop = 733;
+  resized();
+  list.dispatchEvent(new Event("touchmove"));
+  scroll(list, 670);
+  for (const height of [59, 174]) {
+    view.height = height;
+    resized();
+    expect(list.scrollTop).toBe(670);
+  }
+  expect(at.follows()).toBe(false);
+});
+
 it("takes back nothing of a finger's way up once the taller list was seen at its end", () => {
   const { list, end, view } = conversation(300, 600);
   stayAtEnd(list, end);
