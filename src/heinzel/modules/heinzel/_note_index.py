@@ -205,7 +205,8 @@ class NoteIndex:
         Raises:
             HeinzelError: If the index can't be read or made anew.
         """
-        db = self._fresh()
+        # Two lists written in one tick may have the same size. No cached preview may keep an erased name.
+        db = self._fresh(refresh_lists=True)
         try:
             busy = bool(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0])  # it says so and raises nothing
         except sqlite3.DatabaseError:
@@ -216,7 +217,7 @@ class NoteIndex:
             msg = "The index of the notes is in use; try again"
             raise HeinzelError(msg)
 
-    def _fresh(self) -> sqlite3.Connection:
+    def _fresh(self, *, refresh_lists: bool = False) -> sqlite3.Connection:
         """The index as the files are now; a damaged one is made anew, for it holds nothing that is not in a file.
 
         Raises:
@@ -235,7 +236,7 @@ class NoteIndex:
                     db = sqlite3.connect(self._file, timeout=_WAIT, isolation_level=None)
                     damaged = self._which()
                     _set_up(db)
-                self._catch_up(db)
+                self._catch_up(db, refresh_lists=refresh_lists)
             except FolderGoneError:
                 if db is not None:
                     db.close()
@@ -273,7 +274,7 @@ class NoteIndex:
         finally:
             os.close(descriptor)
 
-    def _catch_up(self, db: sqlite3.Connection) -> None:
+    def _catch_up(self, db: sqlite3.Connection, *, refresh_lists: bool) -> None:
         """Read what is different in the folder since the last look.
 
         Raises:
@@ -288,7 +289,11 @@ class NoteIndex:
         asked = "SELECT path, changed, size FROM notes"
         known = {row["path"]: (row["changed"], row["size"]) for row in db.execute(asked)}
         gone = known.keys() - there.keys()
-        news = [each for path, each in there.items() if known.get(path) != (each.changed, each.size)]
+        news = [
+            each
+            for path, each in there.items()
+            if known.get(path) != (each.changed, each.size) or (refresh_lists and is_a_list(path))
+        ]
         if not gone and not news:
             return
         with _writing(db):

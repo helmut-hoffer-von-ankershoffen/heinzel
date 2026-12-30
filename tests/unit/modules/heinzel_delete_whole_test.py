@@ -1,5 +1,6 @@
 """A Heinzel deleted for good in a whole hz: its notes, alerts, widgets, commands and sub-Heinzels go (ADR 0148)."""
 
+import os
 import threading
 from datetime import UTC, datetime, timedelta
 
@@ -312,3 +313,18 @@ def test_one_that_had_no_page_names_no_other_mac(whole, monkeypatch):
     assert whole.deletion.delete(bare).stays_on == []
     assert whole.deletion.delete(whole.ada).stays_on == ["an old one"]
     assert _chat_parts.ELSEWHERE[0](whole.deletion, datetime.now(UTC) + timedelta(hours=1)).stays == []
+
+
+def test_wiping_rereads_a_log_even_when_two_versions_have_the_same_size_and_time(whole):
+    folder = whole.book.folder
+    log = folder.root / folder.own / "log.md"
+    log.write_text("# Log\n\nQuillfeather\n")
+    whole.book.index.wipe()
+    index = whole.book.own / "index.sqlite"
+    assert b"Quillfeather" in index.read_bytes()
+    stamp = log.stat().st_mtime_ns
+    log.write_text("# Log\n\nTwelve stars\n")
+    os.utime(log, ns=(stamp, stamp))
+    whole.book.index.wipe()
+    assert b"Quillfeather" not in index.read_bytes()
+    assert b"Twelve stars" in index.read_bytes()
