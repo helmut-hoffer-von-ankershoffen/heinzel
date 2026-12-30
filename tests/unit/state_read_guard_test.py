@@ -210,6 +210,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/heinzel/_turn_history.py", "lines_added"): (
         "only read: the line is missing in this one answer and stays in the chat's journal, which only grows"
     ),
+    ("modules/heinzel/_yes_order.py", "said_right_before"): (
+        "only read: without the answer before it hz presses for nothing, and the yes is answered as any message"
+    ),
     ("modules/ai/_usage.py", "UsageLedger.record"): "recording never fails the run; the entry is then not written",
     ("modules/ai/access/_chatgpt.py", "host_id"): WHOLE,
     ("modules/ai/access/_discovery.py", "ModelCache.keep"): CACHE,

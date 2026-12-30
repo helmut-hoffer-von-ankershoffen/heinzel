@@ -73,7 +73,7 @@ def _book(current: CurrentUser, kernel: Kernel) -> NoteBook:
     return NoteBook(kernel)
 
 
-def _seen(raw: bytes, name: str, path: str, page: int, edge: int) -> FileView:
+def _seen(raw: bytes, name: str, path: str, page: int, longest: int) -> FileView:
     """One page of a file, drawn anew or as text.
 
     Raises:
@@ -89,9 +89,9 @@ def _seen(raw: bytes, name: str, path: str, page: int, edge: int) -> FileView:
             msg = "It has no such page"
             raise HeinzelError(msg)
         if kind == "pdf":
-            count, drawn = fence.pdf_text(raw)[0], fence.pdf_page(raw, page, edge)
+            count, drawn = fence.pdf_text(raw)[0], fence.pdf_page(raw, page, longest)
         else:
-            count, drawn = 1, fence.picture(raw, cast("fence.Opens", kind), edge)
+            count, drawn = 1, fence.picture(raw, cast("fence.Opens", kind), longest)
     except fence.UnreadableError as exc:
         msg = f"hz can't show this file: {exc}"
         raise HeinzelError(msg) from None
