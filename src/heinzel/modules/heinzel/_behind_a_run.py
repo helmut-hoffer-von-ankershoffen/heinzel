@@ -189,7 +189,10 @@ class ItsTurn:
         last = next((event for event in reversed(events) if event.kind == "interactive.started"), None)
         if last is not None and last.key is not None and not any(e.kind in _ENDS and e.key == last.key for e in events):
             # An answer: to a message of another window, or to this very one, which another request asked for before.
-            return record_and_running(self._repository, self._session, last.key)[1]
+            now, running = record_and_running(self._repository, self._session, last.key)
+            if running or not any(e.kind in _ENDS and e.key == last.key for e in now):
+                return running
+            return self._in_the_way()  # it ended while this looked: another message may come before this one now
         return self._behind_another(events)
 
     def _behind_another(self, events: Sequence[SessionEvent]) -> bool:

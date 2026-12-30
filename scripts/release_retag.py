@@ -25,6 +25,7 @@ JSON record (original tag object, its commit, the failed run) that the run uploa
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -158,20 +159,35 @@ def message(tag: str, decision: Decision) -> str:
 
 
 # ----------------------------------------------------------------------------- reading the facts
+def sibling(name: str) -> Any:  # noqa: ANN401 - a reviewed script of this checkout, loaded by path once
+    """`scripts/NAME.py`, for its reads that are asked again after an outage."""
+    key = f"_release_retag_{name}"
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, Path(__file__).with_name(f"{name}.py"))
+        assert spec  # noqa: S101 - the file is part of this checkout
+        assert spec.loader  # noqa: S101
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[key] = module
+        spec.loader.exec_module(module)
+    return sys.modules[key]
+
+
 def gh_api(path: str) -> Any:  # noqa: ANN401 - JSON
-    """One GET with the job's token; None for a 404.
+    """One GET with the job's token, asked again when GitHub did not answer; None for a 404.
 
     Raises:
         RetagError: Any other failure.
     """
-    argv = ["gh", "api", path]
-    done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=120)  # noqa: S603 - fixed tool
-    if done.returncode:
-        if "HTTP 404" in done.stderr:
+    candidate = sibling("release_candidate")
+    try:
+        answer = candidate.command(["gh", "api", path], 120)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        said = candidate.said(exc)
+        if "HTTP 404" in said:
             return None
-        msg = f"gh api {path} exited {done.returncode}: {done.stderr.strip()[-300:]}"
-        raise RetagError(msg)
-    return json.loads(done.stdout) if done.stdout.strip() else {}
+        msg = f"gh api {path} failed. {said}"
+        raise RetagError(msg) from exc
+    return json.loads(answer) if answer.strip() else {}
 
 
 def pypi_has(version: str) -> bool:
@@ -180,9 +196,13 @@ def pypi_has(version: str) -> bool:
     Raises:
         RetagError: PyPI did not answer.
     """
+
+    def get(url: str) -> bytes:
+        with urllib.request.urlopen(url, timeout=30):  # noqa: S310 - the fixed https address below
+            return b""
+
     try:
-        with urllib.request.urlopen(f"https://pypi.org/pypi/heinzel/{version}/json", timeout=30):
-            return True
+        sibling("plugin_tooling").retried(get, f"https://pypi.org/pypi/heinzel/{version}/json")
     except urllib.error.HTTPError as exc:
         if exc.code == 404:  # noqa: PLR2004 - HTTP status
             return False
@@ -191,6 +211,7 @@ def pypi_has(version: str) -> bool:
     except OSError as exc:
         msg = f"PyPI did not answer: {exc}"
         raise RetagError(msg) from exc
+    return True
 
 
 def gather(

@@ -3,14 +3,12 @@
 Each test has a throwaway hz with a home of its own and a real fence, as in heinzel_command_test.py.
 """
 
-import os
-import signal
 import threading
 import time
 
 import pytest
 
-from heinzel.modules.heinzel._command_ending import cut_off, keeper_of
+from heinzel.modules.heinzel._command_ending import cut_off
 from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._done_work import Works
 from heinzel.modules.heinzel._step_ends import commands_as
@@ -21,6 +19,7 @@ from tests.unit.modules.heinzel_command_test import (
     SOON,
     hands_on,  # noqa: F401 - a fixture
     ids,
+    kill_keeper,
     one,
     pip,  # noqa: F401 - a fixture
 )
@@ -126,7 +125,7 @@ def test_a_command_that_is_stopped_as_it_begins_is_not_said_to_go_on(pip, at_wor
     def as_it_begins() -> None:
         with pip.user.local("web-session"):
             place = pip.commands._mine / at_work()
-            os.kill(keeper_of(place), signal.SIGKILL)
+            kill_keeper(place)
             time.sleep(scaled(0.3))
             cut_off(place, "stopped")
 

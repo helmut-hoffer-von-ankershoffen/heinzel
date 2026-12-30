@@ -705,7 +705,8 @@ def signed_files(tag: str, release: dict[str, Any], commit: str) -> tuple[dict[s
             for target, names in ((files, core), (rest, others)):
                 wanted = [part for name in names for part in ("--pattern", name)]
                 if names:
-                    chain.run(["gh", "release", "download", tag, "-R", chain.REPOSITORY, "--dir", str(target), *wanted])
+                    into = ("--dir", str(target), "--clobber")
+                    chain.run(["gh", "release", "download", tag, "-R", chain.REPOSITORY, *into, *wanted])
             manifest = dict(rule.verify_signed(files, tag, release, commit))
             verified = {name: chain.hashlib.sha256((files / name).read_bytes()).hexdigest() for name in core}
             verified |= {name: rule.verify_file(rest / name, manifest, commit, tag) for name in others}

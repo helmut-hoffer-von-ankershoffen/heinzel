@@ -81,7 +81,7 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$ ]] || { echo "error: $VERSION is no X.Y.Z or X.Y.ZrcN" >&2; exit 1; }
           test "$REF" = refs/heads/main || { echo "error: the tail runs only from main (this run is on $REF)" >&2; exit 1; }
-          gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name' | grep -qx artifact-manifest.json \
+          python3 -I scripts/release_candidate.py ask gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name' | grep -qx artifact-manifest.json \
             || { echo "error: v$VERSION has no published release with its producer manifest" >&2; exit 1; }
       - name: Hold gate (pypi)
         if: steps.commit.outputs.pypi == 'true'
@@ -102,16 +102,16 @@ jobs:
           RC: ${{ steps.commit.outputs.candidate }}
         run: |
           # The run first, then PyPI: an upload that ends between the two reads is on PyPI by the second.
-          read -r before status < <(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml -b "v$VERSION" -L 1 --json databaseId,status \
+          read -r before status < <(python3 -I scripts/release_candidate.py ask gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml -b "v$VERSION" -L 1 --json databaseId,status \
             --jq '.[0] // {databaseId: 0, status: "completed"} | "\(.databaseId) \(.status)"')
-          if curl -fsS -o /dev/null "https://pypi.org/pypi/heinzel/$VERSION/json"; then echo "ok   PyPI has $VERSION"; exit 0; fi
+          if curl -fsS --retry 3 --retry-delay 5 -o /dev/null "https://pypi.org/pypi/heinzel/$VERSION/json"; then echo "ok   PyPI has $VERSION"; exit 0; fi
           run=""
           if [ "$status" != completed ]; then
             run="$before" # the tail before this one failed while its upload went on: never a second upload beside it
           else
             gh workflow run pypi.yml -R "$GITHUB_REPOSITORY" --ref "v$VERSION"
             for _ in $(seq 1 18); do
-              id="$(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml -b "v$VERSION" -L 1 --json databaseId --jq '.[0].databaseId // 0')"
+              id="$(python3 -I scripts/release_candidate.py ask gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml -b "v$VERSION" -L 1 --json databaseId --jq '.[0].databaseId // 0')"
               if [ "$id" -gt "$before" ]; then run="$id"; break; fi
               sleep 10
             done

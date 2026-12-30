@@ -333,6 +333,7 @@ WHOLE_PROCESS = {
     "modules/heinzel/_undo_vocabulary.py:_names": "words made of hz's own lists; asks nobody",
     "modules/heinzel/_undo_vocabulary.py:_values": "words made of hz's own lists; asks nobody",
     "modules/heinzel/_undo_vocabulary.py:of_value": "words made of hz's own lists; asks nobody",
+    "modules/system/_tools.py:_shape": "words made of an operation's own types; a type without a shape is not kept",
     "modules/ai/access/_discovery.py:_opener": "builds what sends a request; asks nobody",
     "modules/system/daemon/_ledger.py:_parsed": "a file, kept until it changes; a failed read raises and is not kept",
     "modules/system/daemon/_receipt_packs.py:_looked_at": "a file, kept until it changes; a failed read is not kept",

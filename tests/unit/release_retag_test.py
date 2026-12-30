@@ -1,6 +1,8 @@
 """Release tag replaces a failed, unpublished tag itself, under the documented checks (ADR 0172)."""
 
+import io
 import json
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -210,3 +212,43 @@ def test_a_draft_left_on_this_commit_is_deleted_and_published_again(retag):
 def test_a_draft_beside_pypi_is_still_a_partial_publication(retag):
     decision = retag.decide(TAG, OLD, _facts(retag, release={"draft": True, "assets": []}, pypi=True))
     assert decision.action == "refuse"
+
+
+@pytest.mark.parametrize(
+    ("status", "tries", "there"), [((503, 200), 2, True), ((503, 404), 2, False), ((404,), 1, False), ((403,), 1, None)]
+)
+def test_pypi_is_asked_again_only_after_a_server_error(retag, monkeypatch, status, tries, there):
+    answers, asked = iter(status), []
+
+    def urlopen(url, timeout):
+        asked.append((url, timeout))
+        code = next(answers)
+        if code != 200:
+            raise urllib.error.HTTPError(url, code, "x", None, io.BytesIO())
+        return io.BytesIO(b"{}")
+
+    monkeypatch.setattr(retag.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(retag.sibling("plugin_tooling").retried, "__defaults__", (lambda _seconds: None,))
+    if there is None:
+        with pytest.raises(retag.RetagError, match="HTTP 403"):
+            retag.pypi_has("1.2.3")
+    else:
+        assert retag.pypi_has("1.2.3") is there
+    assert len(asked) == tries
+
+
+@pytest.mark.parametrize(
+    ("said", "found"), [(b"gh: Not Found (HTTP 404)", None), (b"gh: Forbidden (HTTP 403)", "HTTP 403")]
+)
+def test_a_clear_answer_of_github_is_read_as_before(retag, monkeypatch, said, found):
+    candidate = retag.sibling("release_candidate")
+
+    def command(argv, _timeout):
+        raise candidate.CommandFailedError(1, argv, b"", said)
+
+    monkeypatch.setattr(candidate, "command", command)
+    if found is None:
+        assert retag.gh_api("repos/o/r/releases/1") is None
+    else:
+        with pytest.raises(retag.RetagError, match=found):
+            retag.gh_api("repos/o/r/releases/1")

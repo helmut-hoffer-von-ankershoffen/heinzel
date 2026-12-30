@@ -1,7 +1,8 @@
 // "This chat so far": how many messages, what they cost and how long it worked, then what all Heinzels used today and
-// this month beside the limit a person set.
+// this month beside the limit a person set; and what came from the token cache.
 import type { SchemaChatInside, SchemaSessionSnapshot } from "@/api/schema";
 import { t } from "@/i18n";
+import { CacheSoFar } from "./CacheSoFar";
 import { useSpent } from "./facts";
 import { cents, dollars, howLong, type Pays } from "./money";
 
@@ -17,11 +18,13 @@ export function SoFar({
   soFar,
   costs,
   pays,
+  cachedUntil,
 }: Readonly<{
   name: string;
   soFar: SchemaChatInside["so_far"];
   costs: SchemaSessionSnapshot["costs"] | undefined;
   pays: Pays;
+  cachedUntil: string | null;
 }>) {
   const spent = useSpent("month").data;
   if (soFar.messages === 0) return <p className="text-sm text-muted-foreground">{t("inside.far.none")}</p>;
@@ -55,6 +58,7 @@ export function SoFar({
           {t("inside.ai.month", { spent: cents(costs.spent_usd ?? 0), most: dollars(costs.session_max_usd), name })}
         </p>
       )}
+      <CacheSoFar soFar={soFar} month={spent?.month} until={cachedUntil} />
     </>
   );
 }

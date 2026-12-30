@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
 import { findingsHaveStood, openAppWithSetupClosed } from "./chat-ready.mjs";
+import { settleRoutes } from "./route-settlement.mjs";
 import { scaled } from "./timing.mjs";
 
 const [address, shots, phase, engine, size, scheme] = process.argv.slice(2);
@@ -65,6 +66,7 @@ try {
     await openAppWithSetupClosed(page, url);
     await send({ page, shot, accessible, pressed });
   }
+  await settleRoutes(page); // the app asks the doctor again by itself, also at the end
   assert.deepEqual(problems, []);
   console.log(JSON.stringify({ phase, engine, size, scheme, ok: true }));
 } finally {

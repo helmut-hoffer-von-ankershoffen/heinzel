@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import json
 import os
 import re
@@ -158,6 +159,16 @@ def verify(root: Path, tests: set[str], changed: list[str], *, mac: bool) -> Non
         raise LookupError(msg)
 
 
+@functools.cache
+def parse_all(root: Path, files: tuple[str, ...]) -> None:
+    """Refuse a tree with a file the import graph cannot parse: it reads one as importing nothing.
+
+    Once per process, as the graph itself: this is half the cost of a selection, and CI selects twice.
+    """
+    for file in files:
+        ast.parse((root / file).read_bytes(), file)
+
+
 def selection(root: Path, base: str, *, mac: bool = False) -> tuple[list[str], list[str], str]:
     """(pytest files, E2E lanes, reason); with `mac`, the tests of only the Mac-relevant changed paths.
 
@@ -172,8 +183,7 @@ def selection(root: Path, base: str, *, mac: bool = False) -> tuple[list[str], l
 
     repo = affected.Repo(root)
     graph = repo.related.graph()
-    for file in graph.files:  # the graph reads a file it cannot parse as importing nothing
-        ast.parse((root / file).read_bytes(), file)
+    parse_all(root, tuple(graph.files))
     # The Apple sources reach no Linux job; the Mac selectors (contexts.toml) still see them.
     relevant = [p for p in changed if not p.startswith("apple/")] or changed
     result = affected.classify(repo, relevant)

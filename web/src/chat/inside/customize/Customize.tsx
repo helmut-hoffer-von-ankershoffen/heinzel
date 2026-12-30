@@ -24,11 +24,15 @@ import { useWhyStopped, waitsWords } from "../Stopped";
 import type { TabProps } from "../Tabs";
 import { Tools } from "../Tools";
 import { useLed } from "../useLed";
+import { useRoom } from "../useRoom";
 
 /** What this chat cost and how far the limits go; read once somebody opens the line. */
-function ChatCost({ snapshot, newest }: Pick<TabProps, "snapshot" | "newest">) {
+function ChatCost({ snapshot, newest, known }: Pick<TabProps, "snapshot" | "newest" | "known">) {
   const { session_id: sessionId, messages = [] } = snapshot;
   const read = useChatInside(sessionId, newest);
+  // As in "Now": what the open chat has read already, else the same read under the same key.
+  const own = useRoom(sessionId, messages, true);
+  const { room } = known?.room ?? own;
   const heading = useId();
   if (!read.data) return <NotYet read={read} failed={t("inside.failed")} />;
   return (
@@ -36,7 +40,13 @@ function ChatCost({ snapshot, newest }: Pick<TabProps, "snapshot" | "newest">) {
       <h4 id={heading} className="text-sm font-medium">
         {t("inside.far")}
       </h4>
-      <SoFar name={snapshot.name} soFar={read.data.so_far} costs={snapshot.costs} pays={whoPays(messages)} />
+      <SoFar
+        name={snapshot.name}
+        soFar={read.data.so_far}
+        costs={snapshot.costs}
+        pays={whoPays(messages)}
+        cachedUntil={room?.cached_until ?? null}
+      />
     </section>
   );
 }
@@ -100,7 +110,7 @@ export default function Customize({ snapshot, summary, known, chatSeen, row, ope
           leave={leave}
           ai={<OnlyHere snapshot={snapshot} />}
           tools={<Tools sessionId={sessionId} name={name} onLeave={leave(() => {})} />}
-          costs={<ChatCost snapshot={snapshot} newest={newest} />}
+          costs={<ChatCost snapshot={snapshot} newest={newest} known={known} />}
         />
       </WorksWith>
       <MoveSection heinzel={sessionId} name={name} />

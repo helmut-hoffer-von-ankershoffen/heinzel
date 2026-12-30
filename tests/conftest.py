@@ -762,6 +762,17 @@ def pytest_configure_quarantine(config: pytest.Config) -> None:
     _quarantine.configure(config, _ROOT)
 
 
+@pytest.hookimpl(specname="pytest_configure")
+def pytest_configure_running(config: pytest.Config) -> None:
+    """scripts/steps.py names a file: which tests run now stands there, so a killed run can be explained."""
+    if path := os.environ.pop("STEPS_RUNNING", ""):  # taken out: not for the workers, nor a pytest that a test starts
+        try:
+            from tests import _running
+        except ImportError:  # as for the quarantine above
+            return
+        config.pluginmanager.register(_running.Running(path), "heinzel-running-tests")
+
+
 class _SessionTiming:
     """Separate collection, test phases and CPU use when the integration session exhausts its budget."""
 

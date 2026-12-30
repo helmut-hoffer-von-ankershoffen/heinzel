@@ -537,9 +537,13 @@ def ready(read: Callable[[str], Any], tag: str, channels: str, root: Path = ROOT
 
 
 def pypi_index() -> dict[str, Any]:
-    """PyPI's public record of the project: every release with its files."""
-    with urllib.request.urlopen(PYPI, timeout=30) as answer:
-        found: dict[str, Any] = json.load(answer)
+    """PyPI's public record of the project: every release with its files; asked again after a server error."""
+
+    def get(url: str) -> bytes:
+        with urllib.request.urlopen(url, timeout=30) as answer:  # noqa: S310 - the fixed https address above
+            return bytes(answer.read())
+
+    found: dict[str, Any] = json.loads(script("plugin_tooling").retried(get, PYPI))
     return found
 
 

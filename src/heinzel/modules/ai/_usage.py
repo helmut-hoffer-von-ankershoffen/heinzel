@@ -23,6 +23,7 @@ from pydantic import Field, ValidationError
 from heinzel import Config, ModuleSettings, Settings, UsageEntry, UsageLog
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import Bindings
+from heinzel.services.ai._from_cache import FromCache, told
 from heinzel.services.ai._usage_gone import FILE, ITS_JOBS, ends_in_half_a_line, put_whole, usage_lock, without_the_gone
 from heinzel.services.core._durable_state import StateUnreadableError, read_text, refused_once
 from heinzel.services.core._heinzel_news import tell
@@ -105,6 +106,10 @@ class UsageTotal(BaseModel):
         description="The part of `cost_usd` that a subscription covers: nobody is billed for it."
     )
     unpriced: int = Field(description="Requests that reported no cost.")
+    cached_tokens: int = Field(default=0, ge=0, description="Tokens read from the token cache of an AI.")
+    new_tokens: int = Field(
+        default=0, ge=0, description="Tokens read anew by the AIs that say what came from their cache; the others' not."
+    )
 
 
 class UsageReport(BaseModel):
@@ -271,6 +276,10 @@ def _covered(entries: Iterable[UsageEntry]) -> float:
 def total(entries: Iterable[UsageEntry], since: datetime) -> UsageTotal:
     """The sum of `entries` from `since`."""
     chosen = [e for e in entries if e.at >= since]
+    by_ai: dict[tuple[str | None, str | None], FromCache] = defaultdict(FromCache)
+    for entry in chosen:
+        by_ai[entry.access or entry.runner, entry.model] = by_ai[entry.access or entry.runner, entry.model].plus(entry)
+    cache = told(by_ai.values())
     return UsageTotal(
         since=since,
         runs=_runs(chosen),
@@ -278,6 +287,8 @@ def total(entries: Iterable[UsageEntry], since: datetime) -> UsageTotal:
         cost_usd=_dollars(chosen),
         covered_usd=_covered(chosen),
         unpriced=sum(1 for e in chosen if e.cost_usd is None),
+        cached_tokens=cache.cached,
+        new_tokens=cache.new,
     )
 
 

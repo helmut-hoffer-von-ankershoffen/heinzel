@@ -150,7 +150,9 @@ def verify_wheel(chain: Any, version: str, digest: str) -> None:  # noqa: ANN401
     builder = BUILDER if chain.BUILD.fullmatch(version) else PUBLISHER
     name = f"heinzel-{version}-py3-none-any.whl"
     with tempfile.TemporaryDirectory() as folder:
-        chain.run(["gh", "release", "download", f"v{version}", "-R", chain.REPOSITORY, "-p", name, "-D", folder])
+        chain.run(
+            ["gh", "release", "download", f"v{version}", "-R", chain.REPOSITORY, "--clobber", "-p", name, "-D", folder]
+        )
         wheel = Path(folder) / name
         if hashlib.sha256(wheel.read_bytes()).hexdigest() != digest:
             msg = f"the wheel of {version} is not the uploaded one"

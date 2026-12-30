@@ -3,6 +3,8 @@
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Annotated
 
 import pytest
 import yaml
@@ -10,7 +12,7 @@ import yaml
 from heinzel import Config, HeinzelError, Kernel, Settings
 from heinzel.heads._served_tools import bind_served_tools
 from heinzel.kernel import discover
-from heinzel.modules.system._tools import mcp_reference, render, served_mcp_tools, tools
+from heinzel.modules.system._tools import _result, _shape, mcp_reference, render, served_mcp_tools, tools
 from heinzel.testing import ISOLATED
 
 pytestmark = pytest.mark.unit
@@ -87,6 +89,18 @@ def test_head_filter_keeps_only_that_heads_operations(built_ins, all_entries, he
     assert entries
     assert all(getattr(e.heads, head) for e in entries)
     assert entries == [e for e in all_entries if getattr(e.heads, head)]
+
+
+def test_a_shape_is_kept_as_it_was_written_and_a_failure_is_not():
+    def item(name, returns):
+        record, operation = SimpleNamespace(qualname="x"), SimpleNamespace(name=name)
+        return SimpleNamespace(record=record, operation=operation, returns=returns)
+
+    assert [_result(item("a", int | str)), _result(item("b", str | int))] == ["integer | string", "string | integer"]
+    assert _result(item("c", Annotated[int, []])) == "integer"  # its note can't be a key
+    before = _shape.cache_info().currsize
+    assert _result(item("d", object())) == "any"
+    assert _shape.cache_info().currsize == before
 
 
 def test_mcp_filter_includes_only_its_head_and_each_input_schema(mcp_entries):

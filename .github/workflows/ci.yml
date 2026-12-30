@@ -2218,11 +2218,11 @@ jobs:
 
   # The SonarQube Cloud analysis of the exact head (ADR 0167): every pull request of this repository and every push to
   # main that runs CI, never the macOS lane, a schedule or a dispatch. The one job that holds SONAR_TOKEN, so it runs
-  # one file of the checkout only, whose bytes this workflow pins: no other `run` step, no local action, no install, no
-  # credentials left in .git. The scanner only uploads: waiting itself, it fails at the first error SonarCloud answers.
-  # That file, scripts/sonar_gate.py, asks again, and passes only with the gate of this run's own analysis. Forks and
-  # Dependabot get no secrets: the scan is skipped there, and `Sonar ratings` stays red without an analysis of the head
-  # (.github/AGENTS.md names the way through).
+  # two files of the checkout only, whose bytes this workflow pins: no other `run` step, no local action, no install, no
+  # credentials left in .git. scripts/sonar_scan.py starts the scanner again after an outage of SonarCloud. The scanner
+  # only uploads: waiting itself, it fails at the first error SonarCloud answers. scripts/sonar_gate.py asks again,
+  # and passes only with the gate of this run's own analysis. Forks and Dependabot get no secrets: the scan is skipped
+  # there, and `Sonar ratings` stays red without an analysis of the head (.github/AGENTS.md names the way through).
   #
   # The arguments below are the whole configuration (tests/unit/ci_test.py pins them). A settings file of the checkout
   # could name another server, another Java or a smaller scope, so none is read: the settings paths point to /dev/null,
@@ -2258,12 +2258,18 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0 # Sonar tells new code from old by the history
           persist-credentials: false
-      - name: Analyse this head and upload the report
+      - name: Install the scanner
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        with:
-          args: >-
+        with: # prints the version and ends; the next step scans, for the action has no way to start again
+          args: --version -Dproject.settings=/dev/null -Dscanner.settings=/dev/null
+      - name: Analyse this head and upload the report, again when SonarCloud did not answer
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SCAN_SHA256: b19e39c2d6644b1180a5220ae60260ceaa90524ffafede67abd8c545a7044245
+          SCAN_ARGS: >-
+            -Dsonar.projectBaseDir=.
             -Dproject.settings=/dev/null
             -Dscanner.settings=/dev/null
             -Dsonar.host.url=https://sonarcloud.io
@@ -2286,6 +2292,9 @@ jobs:
             -Dsonar.scm.exclusions.disabled=true
             -Dsonar.working.directory=${{ runner.temp }}/scannerwork
             -Dsonar.scm.revision=${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          echo "$SCAN_SHA256  sonar_scan.py" | (cd scripts && sha256sum --check --strict -)
+          python3 -I scripts/sonar_scan.py
       - name: Wait for this analysis and its quality gate
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

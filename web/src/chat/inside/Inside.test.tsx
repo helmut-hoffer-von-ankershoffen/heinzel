@@ -1,7 +1,7 @@
 // "Inside NAME" small at the right of its chat: closed it isn't there and reads nothing; open, each block answers its
 // question, also with nothing in it and with a request that fails. The picture and the gauge lead to their part of it.
 
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -215,6 +215,73 @@ it("changes the price at the moment its AI forgets the talk, and says why it is 
   } finally {
     vi.useRealTimers();
   }
+});
+
+const cache = { answers: 44, used: 41, cached_tokens: 1_160_000, new_tokens: 40_000, stored_tokens: 38_000 };
+const cost = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(await screen.findByRole("tab", { name: "Customize" }));
+  await user.click(await screen.findByRole("button", { name: /cost/ }));
+  return within(await screen.findByRole("region", { name: "This chat so far" }));
+};
+const total = { since: "2026-12-01T00:00:00Z", runs: 9, tokens: 100, cost_usd: 3.4, covered_usd: 0, unpriced: 0 };
+const usage = (month: object) => ({
+  ...{ period: "month", by: "heinzel", budget_usd: 5, level: 0, tone: "ok", label: "", breakdowns: {} },
+  ...{ today: total, week: total, month: { ...total, ...month } },
+});
+
+it("tells what the token cache gave this chat, and says by itself when it has run out", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-28T09:00:00Z") });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    show(true, {
+      "/api/heinzel/chat-inside": { ...facts, so_far: { ...facts.so_far, answers: 46, cache } },
+      "/api/heinzel/chat-context": { ...room, cached_until: "2026-12-28T09:05:00Z" },
+      "/api/ai/usage": usage({ cached_tokens: 940, new_tokens: 60 }),
+    });
+    await cost(user);
+    const block = within(await screen.findByRole("region", { name: "Token cache" }));
+    expect(block.getByText("97% from the cache")).toBeInTheDocument();
+    expect(block.getByText("1.2M from the cache · 40K new")).toBeInTheDocument();
+    expect(block.getByText("Stored for next time").nextSibling).toHaveTextContent("38K");
+    expect(block.getByText("Used by").nextSibling).toHaveTextContent("41 of 44 answers");
+    expect(block.getByText("All Heinzels this month").nextSibling).toHaveTextContent("94%");
+    expect(block.getByText("No cache figures for 2 more answers.")).toBeInTheDocument();
+    expect(block.getByText(/^Holds until about \d\d:05$/)).toBeInTheDocument();
+    await expectAccessible(screen.getByRole("region", { name: "Token cache" }));
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 1000));
+    expect(block.getByText("Run out: the next question reads everything anew.")).toBeInTheDocument();
+    expect(block.queryByText(/^Holds until/)).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("says that the token cache was not used, and nothing at all where hz has no figures of it", async () => {
+  const none = { answers: 1, used: 0, cached_tokens: 0, new_tokens: 9000, stored_tokens: 9000 };
+  const { user } = show(true, {
+    "/api/heinzel/chat-inside": { ...facts, so_far: { ...facts.so_far, cache: none } },
+    "/api/ai/usage": usage({}), // of an hz before this one
+  });
+  await cost(user);
+  const block = within(await screen.findByRole("region", { name: "Token cache" }));
+  expect(block.getByText("Not used: everything was read anew.")).toBeInTheDocument();
+  expect(block.getByText("0 of 1 answer")).toBeInTheDocument();
+  expect(block.queryByText(/%|Holds|Run out|this month|No cache figures/)).not.toBeInTheDocument();
+  cleanup();
+  const { user: other } = show(true, { "/api/ai/usage": usage({ cached_tokens: 940, new_tokens: 60 }) });
+  expect((await cost(other)).getByText("Worked")).toBeInTheDocument();
+  expect(screen.queryByText("Token cache")).not.toBeInTheDocument();
+});
+
+it("says only that there are no figures of older answers, and tells each amount as it is", async () => {
+  const some = { answers: 4, used: 4, cached_tokens: 7_940_000, new_tokens: 312_000, stored_tokens: 0 };
+  const { user } = show(true, {
+    "/api/heinzel/chat-inside": { ...facts, so_far: { ...facts.so_far, answers: 5, cache: some } },
+  });
+  await cost(user);
+  const block = within(await screen.findByRole("region", { name: "Token cache" }));
+  expect(block.getByText("No cache figures for 1 more answer.")).toBeInTheDocument();
+  expect(block.getByText("7.9M from the cache · 312K new")).toBeInTheDocument();
 });
 
 it("says what each line is once it is open, and guesses no size", async () => {

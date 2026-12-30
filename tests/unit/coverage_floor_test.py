@@ -202,10 +202,12 @@ def test_gate_review_covers_what_could_weaken_the_floor():
         "scripts/coverage_floor.py",
         "scripts/sonar_ratings.py",
         "scripts/sonar_gate.py",
+        "scripts/sonar_scan.py",
         ".sonarcloud.properties",
         "tests/unit/coverage_floor_test.py",
         "tests/unit/sonar_ratings_test.py",
         "tests/unit/sonar_gate_test.py",
+        "tests/unit/sonar_scan_test.py",
     ):
         assert gate.search(path), path
     assert "for section in importlinter coverage pytest; do" in review

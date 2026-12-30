@@ -5,6 +5,8 @@ Rules for every change here. What each workflow, lane and runner does, what runs
 
 - `make lint` (actionlint, zizmor) refuses unpinned actions, missing permissions, persisted credentials and untrusted
   `${{ }}` in `run:`. Get a pin with `gh api repos/<o>/<r>/commits/<tag> --jq .sha` and name the tag in a comment.
+- A step that reads from GitHub goes through `python3 -I scripts/release_candidate.py ask gh ...`, which asks again after
+  an outage. Never repeat a write or a test.
 - Run scripts through an interpreter (`bash scripts/x.sh`, `uv run --script scripts/x.py`), never by path: plugins get
   them without the executable bit.
 - Workflows shared with plugins are symlinked into `template/`; the template's `ci.yml` is generated from ours
@@ -20,9 +22,9 @@ Rules for every change here. What each workflow, lane and runner does, what runs
 ## Traps
 
 - A release's acceptance counts only from a run's first attempt: repeat it by a new dispatch, never by a rerun.
-- `ci.yml` pins the SHA-256 of `scripts/sonar_gate.py`: put the new digest there after a change. Never give `SONAR_TOKEN`
-  to fork or Dependabot runs and never use `pull_request_target` for them. Such a pull request stays red until a
-  maintainer reviews it and carries its commits on a branch of this repository.
+- `ci.yml` pins the SHA-256 of `scripts/sonar_scan.py` and `scripts/sonar_gate.py`: put the new digest there after a
+  change. Never give `SONAR_TOKEN` to fork or Dependabot runs and never use `pull_request_target` for them. Such a pull
+  request stays red until a maintainer reviews it and carries its commits on a branch of this repository.
 - A pull request opened with the workflow's own token starts no run: close and reopen it as a person.
 - Whether a version is a build, a candidate or a release is answered by `scripts/release_stage.py` alone, never by "rc"
   in its name.

@@ -5,7 +5,8 @@ __lazy_modules__ = [
 ]
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from functools import lru_cache
 from typing import Any, Literal, cast
 
 import yaml
@@ -78,12 +79,34 @@ def type_name(schema: dict[str, Any], defs: dict[str, Any] | None = None) -> str
     return ", ".join(cast("list[str]", kind)) if isinstance(kind, list) else str(kind)
 
 
+class _NoShapeError(Exception):
+    """Pydantic can't describe an annotation."""
+
+
 def _result(item: Exposed) -> str:
     """The shape of a result: its type and, for a model, the fields."""
+    shape: Callable[[str, str, Any], str] = _shape
     try:
-        schema = TypeAdapter(item.returns).json_schema(mode="serialization")
-    except Exception:  # noqa: BLE001 - an annotation pydantic cannot describe is a result without a shape
+        hash(item.returns)
+    except TypeError:  # an annotation that can't be a key
+        shape = _shape.__wrapped__
+    try:
+        return shape(item.record.qualname, item.operation.name, item.returns)
+    except _NoShapeError:
         return "any"
+
+
+@lru_cache(maxsize=2048)
+def _shape(_module: str, _operation: str, returns: Any) -> str:  # noqa: ANN401 - any annotation
+    """Kept, for most of a catalog's time goes into it; by the operation too, for `a | b` equals `b | a`.
+
+    Raises:
+        _NoShapeError: If it is a result without a shape; that is not kept.
+    """
+    try:
+        schema = TypeAdapter(returns).json_schema(mode="serialization")
+    except Exception as exc:
+        raise _NoShapeError from exc
     defs = schema.get("$defs", {})
     inner = schema.get("items", {}) if schema.get("type") == "array" else schema
     model = _resolve(inner, defs)

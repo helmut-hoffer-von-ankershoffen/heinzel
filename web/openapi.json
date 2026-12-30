@@ -6940,6 +6940,50 @@
         "title": "ChatAction",
         "type": "object"
       },
+      "ChatCache": {
+        "description": "What the answers of a chat read from the token cache of their AI, as far as the AI says it.",
+        "properties": {
+          "answers": {
+            "description": "The answers whose AI says what its cache gave; only these count here.",
+            "minimum": 0.0,
+            "title": "Answers",
+            "type": "integer"
+          },
+          "cached_tokens": {
+            "description": "Tokens they read from the cache.",
+            "minimum": 0.0,
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "new_tokens": {
+            "description": "Tokens they read anew, also those that were stored.",
+            "minimum": 0.0,
+            "title": "New Tokens",
+            "type": "integer"
+          },
+          "stored_tokens": {
+            "description": "Of the new ones, tokens stored in the cache for the next question.",
+            "minimum": 0.0,
+            "title": "Stored Tokens",
+            "type": "integer"
+          },
+          "used": {
+            "description": "How many of them read something from the cache.",
+            "minimum": 0.0,
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answers",
+          "used",
+          "cached_tokens",
+          "new_tokens",
+          "stored_tokens"
+        ],
+        "title": "ChatCache",
+        "type": "object"
+      },
       "ChatCosts": {
         "description": "What a session has cost and may still cost: shown before every message.",
         "properties": {
@@ -7839,6 +7883,17 @@
             "minimum": 0.0,
             "title": "Answers",
             "type": "integer"
+          },
+          "cache": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatCache"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What came from the token cache; null when no answer says anything of it."
           },
           "cost_usd": {
             "description": "What the answers cost at list prices, in US dollars.",
@@ -46796,6 +46851,13 @@
       "UsageTotal": {
         "description": "What a period spent in all.",
         "properties": {
+          "cached_tokens": {
+            "default": 0,
+            "description": "Tokens read from the token cache of an AI.",
+            "minimum": 0.0,
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
           "cost_usd": {
             "description": "What the priced runs cost, or are worth on a plan, in US dollars.",
             "title": "Cost Usd",
@@ -46805,6 +46867,13 @@
             "description": "The part of `cost_usd` that a subscription covers: nobody is billed for it.",
             "title": "Covered Usd",
             "type": "number"
+          },
+          "new_tokens": {
+            "default": 0,
+            "description": "Tokens read anew by the AIs that say what came from their cache; the others' not.",
+            "minimum": 0.0,
+            "title": "New Tokens",
+            "type": "integer"
           },
           "runs": {
             "description": "Runs counted; all requests for one answer are one run.",

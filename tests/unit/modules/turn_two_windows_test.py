@@ -64,6 +64,30 @@ def test_many_at_once_each_get_one_answer(slow):
     assert len(slow.asked) == 5
 
 
+def test_an_answer_that_ends_while_a_later_one_looks_lets_the_one_between_go_first(slow, monkeypatch):
+    """The third window saw the first answer at work, which ends before it asks whether it still runs."""
+    looks, ended = _behind_a_run.record_and_running, threading.Event()
+    slow.write("first")
+    first = slow.page("first")
+    begun(slow, first)
+
+    def ends_first(*asked):
+        if not ended.is_set():
+            slow.goes_on.set()
+            first.join(process_hang())
+            ended.set()
+        return looks(*asked)
+
+    monkeypatch.setattr(_behind_a_run, "record_and_running", ends_first)
+    slow.write("second", "third")
+    third = slow.page("third")
+    assert ended.wait(process_hang()), third.failed
+    time.sleep(scaled(0.3))
+    assert third.is_alive(), third.failed
+    second = slow.page("second")
+    assert (first.end(), second.end(), third.end()) == ("Answer 1", "Answer 2", "Answer 3")
+
+
 def test_the_same_message_asked_for_twice_is_answered_once_and_both_read_it(slow):
     slow.write("first")
     first = slow.page("first")

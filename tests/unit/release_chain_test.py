@@ -3368,3 +3368,36 @@ def test_builds_never_push_a_release_off_the_list():
     assert chain.newest_final(pages.get) == "0.9.99"
     with pytest.raises(chain.ChainError, match="cannot read the Core releases"):
         chain.releases({"releases?per_page=100": listed[:100]}.get)
+
+
+@pytest.mark.parametrize(
+    ("argv", "said", "tries"),
+    [
+        (["gh", "release", "download", "v1", "--clobber"], "stream error: stream ID 1; CANCEL", 2),
+        (["gh", "release", "view", "v1"], "HTTP 502: Bad Gateway", 2),
+        (["gh", "release", "view", "v1"], "release not found", 1),
+        (["gh", "release", "upload", "v1", "a"], "HTTP 502: Bad Gateway", 1),
+        (["gh", "api", "--method", "POST", "x"], "HTTP 502: Bad Gateway", 1),
+    ],
+)
+def test_a_command_is_asked_again_only_when_it_reads_and_met_a_server_error(monkeypatch, argv, said, tries):
+    answers = iter([subprocess.CompletedProcess(argv, 1, "", said), subprocess.CompletedProcess(argv, 0, "fine", "")])
+    calls, pauses = [], []
+    monkeypatch.setattr(chain.subprocess, "run", lambda given, **_: calls.append(given) or next(answers))
+    monkeypatch.setattr(chain.time, "sleep", pauses.append)
+    if tries == 1:
+        with pytest.raises(chain.ChainError, match="failed"):
+            chain.run(argv)
+    else:
+        assert chain.run(argv) == "fine"
+    assert len(calls) == tries
+    assert pauses == [5][: tries - 1]
+
+
+def test_an_artifact_is_downloaded_again_after_a_server_error(monkeypatch):
+    answers = iter(
+        [subprocess.CompletedProcess([], 1, b"", b"HTTP 502"), subprocess.CompletedProcess([], 0, b"zip", b"")]
+    )
+    monkeypatch.setattr(chain.subprocess, "run", lambda *_, **__: next(answers))
+    monkeypatch.setattr(chain.time, "sleep", lambda _seconds: None)
+    assert chain.download_artifact(7) == b"zip"

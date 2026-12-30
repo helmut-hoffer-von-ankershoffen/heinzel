@@ -78,6 +78,11 @@ const talk = [
     "Yes, yesterday evening. They need two things by Wednesday:\n\n- the signed slip\n- 12 euros in an envelope\n\nThe bus leaves on Thursday at 8:15 from the back gate.",
   ],
 ];
+/** What an answer read and wrote: nearly all of it from the token cache. */
+const USED = {
+  ...{ requests: 2, model: SONNET.model, input_tokens: 80, cache_read_tokens: 63_620 },
+  ...{ cache_write_tokens: 400, output_tokens: 123 },
+};
 const message = ([role, text], index, all) => ({
   id: `m${index + 1}`,
   seq: index + 1,
@@ -89,7 +94,7 @@ const message = ([role, text], index, all) => ({
   changed: false,
   problem: "",
   ...(role === "assistant"
-    ? { cost_usd: 0.009, billing: "api", seconds: 5, steps: 2, turn_id: `t${index}`, ran_on: SONNET }
+    ? { cost_usd: 0.009, billing: "api", seconds: 5, steps: 2, turn_id: `t${index}`, ran_on: SONNET, used: USED }
     : {}),
 });
 
@@ -603,6 +608,7 @@ function workspace(state) {
             cost_usd: 1.17,
             covered_usd: 0,
             unpriced: 0,
+            cache: { answers: 128, used: 121, cached_tokens: 7_940_000, new_tokens: 312_000, stored_tokens: 288_000 },
           },
       levels,
     }),
@@ -827,7 +833,7 @@ function workspace(state) {
       tone: "ok",
       today: total(0.12, 9),
       week: total(1.02, 60),
-      month: total(3.4, 260),
+      month: { ...total(3.4, 260), cached_tokens: 21_400_000, new_tokens: 1_900_000 },
     }),
   };
   const kept = doneAnswers(helmi, at, { empty });
@@ -935,6 +941,33 @@ const HEAD = ".chat-panel-header:not(.inside-panel *)";
 const PANEL = ".inside-panel";
 const button = (page) => page.getByRole("button", { name: "Look inside" });
 const panel = (page) => page.getByRole("complementary", { name: "Inside Helmi" });
+
+/** "About this answer" says what came from the token cache, also on the narrowest phone, with nothing cut off. */
+async function about(browser, options) {
+  const { page, context, errors, picture, sound } = await opened(browser, options, "full");
+  const opener = page.getByText("About this answer", { exact: true }).last();
+  const rows = page.locator("[data-steps-taken] dl").last();
+  for (const width of options.width === 390 ? [320, 390] : [options.width]) {
+    await page.setViewportSize({ width, height: SIZES[options.width][1] });
+    if (!(await rows.isVisible())) await opener.click();
+    await rows.getByText("64.1K tokens read, 123 written").waitFor();
+    await rows.getByText("63.6K from the cache · 0.5K new").waitFor();
+    const share = rows.getByText("99% from the cache", { exact: true });
+    await share.scrollIntoViewIfNeeded();
+    // Both in one look: the chat may still scroll, and between two looks the one would seem to have left the other.
+    const [bar, words] = await share.evaluate((said) =>
+      [said.parentElement.querySelector("[data-cache-bar]"), said].map((each) => each.getBoundingClientRect().toJSON()),
+    );
+    assert.ok(
+      bar.height > 0 && words.y < bar.y + bar.height && bar.y < words.y + words.height,
+      `the bar and its share on one line, ${width}`,
+    );
+    await picture(`about-${width}`);
+    await sound(`about this answer at ${width}`, "[data-steps-taken]:has(dl)");
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+}
 
 /** The bars, then every block with a lot in it, and each press on them. */
 async function full(browser, options) {
@@ -1095,6 +1128,11 @@ async function full(browser, options) {
   const costs = page.getByRole("region", { name: "This chat so far" });
   await costs.getByText("$1.17").waitFor();
   await costs.getByText("$3.40 of $20").waitFor();
+  const cache = costs.getByRole("region", { name: "Token cache" });
+  await cache.getByText("96% from the cache").waitFor();
+  await cache.getByText("7.9M from the cache · 312K new").waitFor();
+  await cache.getByText("121 of 128 answers").waitFor();
+  await cache.getByText(/^Holds until about \d\d:\d\d$/).waitFor();
   await costs.scrollIntoViewIfNeeded();
   await picture("4-cost");
   await sound("what it costs", PANEL);
@@ -1692,9 +1730,20 @@ try {
       for (const width of widths)
         for (const mode of ["light", "dark"]) {
           const options = { width, mode, engine };
-          for (const walk of [full, model, filled, large, connectors, done, crew, goes, empty, failing, running].filter(
-            (walk) => !onlyWalk || onlyWalk === walk.name,
-          )) {
+          for (const walk of [
+            full,
+            about,
+            model,
+            filled,
+            large,
+            connectors,
+            done,
+            crew,
+            goes,
+            empty,
+            failing,
+            running,
+          ].filter((walk) => !onlyWalk || onlyWalk === walk.name)) {
             try {
               await walk(browser, options);
             } catch (error) {

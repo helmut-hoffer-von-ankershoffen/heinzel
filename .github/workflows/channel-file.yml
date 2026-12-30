@@ -42,9 +42,11 @@ jobs:
         run: |
           mkdir work
           # No release or no file in it: the first one, or an upload that stopped halfway. Any other error stops here.
-          online="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+          online="$(python3 -I scripts/release_candidate.py ask gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
             --jq '.[] | select(.tag_name == "channels") | .assets[] | select(.name == "channels.json") | .name')"
-          if [ -n "$online" ]; then gh release download channels -R "$GITHUB_REPOSITORY" -p channels.json -O work/previous.json; fi
+          if [ -n "$online" ]; then
+            python3 -I scripts/release_candidate.py ask gh release download channels -R "$GITHUB_REPOSITORY" -p channels.json -O work/previous.json --clobber
+          fi
           uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_feed.py build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

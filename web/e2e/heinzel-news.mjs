@@ -72,8 +72,21 @@ async function wears(hat) {
 const browser = await { chromium, webkit }[engine].launch({ headless: true });
 const errors = [];
 const reads = new Map();
+/** The whole look, as a figure says it: a surprise can have the hat and the shirt of the one before. */
+const PARTS = "age beard hat hatKind hair hairStyle shirt pattern trousers boots build accessories".split(" ");
+/** In each window, from its first moment: which looks its figures wear, and when that became another one. */
+function record(parts) {
+  window.hzLooks = [];
+  const look = () => {
+    const figures = document.querySelectorAll("main header svg[data-view], .chat-panel-header svg[data-view]");
+    const worn = [...new Set([...figures].map(({ dataset }) => parts.map((part) => dataset[part]).join()))].join(" ");
+    if (worn !== window.hzLooks.at(-1)?.worn) window.hzLooks.push({ at: Date.now(), worn });
+  };
+  new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true });
+}
 async function open(context, path) {
   const page = await context.newPage();
+  await page.addInitScript(record, PARTS);
   page.on("pageerror", (error) => errors.push(String(error)));
   reads.set(page, []);
   page.on("request", (one) => {
@@ -104,6 +117,15 @@ async function everywhere(pages, look, step, most, began = performance.now()) {
     }
   }
   return Math.round(performance.now() - began);
+}
+/** How long after `began` the last window wore its look for good, and all the same one, by the windows' own records: an
+ * old look that came back counts, and that this walk came late to see it doesn't. */
+async function wornAfter(pages, began) {
+  const last = await Promise.all(pages.map((page) => page.evaluate(() => window.hzLooks.at(-1))));
+  assert.equal(new Set(last.map(({ worn }) => worn)).size, 1, `the windows wear one look: ${JSON.stringify(last)}`);
+  const after = last.map(({ at }) => Math.round(at - began));
+  assert.ok(Math.min(...after) >= -5, `each window drew this press: ${after} ms`);
+  return after;
 }
 const until = async (true_, why) => {
   const end = Date.now() + scaled(20_000);
@@ -212,12 +234,11 @@ try {
     const last = await main
       .locator("header svg[data-view]")
       .first()
-      .evaluate(async (figure) => {
+      .evaluate(async (figure, parts) => {
         // The click is over before the page has drawn it.
         for (let frame = 0; frame < 2; frame += 1) await new Promise((done) => requestAnimationFrame(done));
-        const { hat, shirt } = figure.dataset;
-        return { hat, shirt };
-      });
+        return Object.fromEntries(parts.map((part) => [part, figure.dataset[part]]));
+      }, PARTS);
     let has = null;
     await until(async () => {
       has = (await now()).appearance;
@@ -227,27 +248,33 @@ try {
     );
     return last;
   };
-  // Counted from the moment the window got the click (`timeStamp`: also what it then waits for the page to be free), as
-  // look-times.mjs counts. What the browser driver does before it clicks is no wait of a person: it is told beside it.
+  // Counted from the moment the window got the click (`timeStamp`: also what it then waits for the page to be free) until
+  // the last window drew it, both by the windows' own clocks. What the browser driver does before it clicks, and until it
+  // looks again, is no wait of a person: it is told beside it.
   await mine.evaluate(() =>
     document.addEventListener("click", (event) => (window.hzClicked = performance.timeOrigin + event.timeStamp), true),
   );
   const pressed = [];
-  const before = [];
+  const [before, noticed, windowsTook] = [[], [], []];
   for (let each = 0; each < 3; each += 1) {
     const [ms, [paths]] = await asked(all(), async () => {
-      const [asking, called] = [performance.now(), Date.now()];
+      const called = Date.now();
       const last = await presses(1);
       const clicked = await mine.evaluate(() => window.hzClicked);
       assert.ok(clicked >= called - 5 && clicked <= Date.now(), `the click of this press: ${clicked - called} ms`);
       before.push(Math.round(clicked - called));
-      return everywhere(all(), last, "a press", 5_000, asking + clicked - called);
+      await everywhere(all(), last, "a press", 5_000);
+      noticed.push(Math.round(Date.now() - clicked));
+      const after = await wornAfter(all(), clicked);
+      windowsTook.push(after);
+      return Math.max(...after);
     });
     pressed.push(ms);
     reading.pressed.push(paths);
   }
   took.press = middle(pressed);
   took["before the click"] = before;
+  took["seen by the walk"] = noticed;
   took["reads after a press"] = common(reading.pressed);
   none(took["reads after a press"], "read for a press on the look");
   assert.ok(took["reads after a press"].length <= 6, `reads after a press: ${JSON.stringify(reading.pressed)}`);
@@ -312,7 +339,7 @@ try {
   if (pictures) writeFileSync(`${pictures}/took-${engine}.json`, JSON.stringify({ ...took, elsewhere, pressed }));
   console.log(JSON.stringify(took));
   assert.ok(took.elsewhere <= scaled(600), `elsewhere: ${elsewhere} ms`);
-  assert.ok(took.press <= scaled(600), `a press: ${pressed} ms`);
+  assert.ok(took.press <= scaled(600), `a press: ${pressed} ms; each window: ${JSON.stringify(windowsTook)}`);
 } catch (error) {
   process.stderr.write(
     `${String(error?.stack ?? error).replaceAll(token, "<redacted-session>")}\n${errors.join("\n")}\n`,

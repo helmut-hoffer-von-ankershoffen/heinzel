@@ -64,6 +64,8 @@ over the message field goes; and that a tab "Customize" takes the place of the H
    sub-Heinzels that have ended, tool calls, its nights, its life and what was changed. **Crew**: whom it talks with,
    and its topics. **Customize**: who it is, what it does by itself, what it works with, may use and costs, and
    retiring it. A retired Heinzel shows Done.
+   What a chat cost says too what came from the token cache of its AI, and until when that holds. An AI that never
+   names a figure of its cache is left out of the share, and no money saved is told.
 6. **What keeps it from working is said once**, above the tabs, with the one press that helps, and not at all where the
    chat beside it says it already. One writes in the chat: the view has no message field.
 

@@ -65,7 +65,7 @@ jobs:
           COMMIT: ${{ inputs.commit }}
           CHANNELS: ${{ vars.RELEASE_CHANNELS }}
         run: |
-          git fetch --quiet --force --tags origin
+          python3 -I scripts/release_candidate.py ask git fetch --quiet --force --tags origin
           uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py plan --channels "$CHANNELS" --wait 1200 ${COMMIT:+--contains "$COMMIT"} > "$RUNNER_TEMP/plan.json"
           cat "$RUNNER_TEMP/plan.json"
           jq -r '"base=\(.base)", "tag=\(.tag // "")", "version=\(.version // "")", "intro=\(.intro // "")"' "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
