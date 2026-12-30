@@ -986,7 +986,7 @@ async function full(browser, options) {
   if (touch) {
     assert.equal(await page.locator(".workspace-topbar").isVisible(), false, "no bar of the page above the chat");
     assert.equal(await page.getByRole("tab").count(), 0, "no tabs above the chat");
-    assert.equal(await page.locator(".workspace-footer").isVisible(), false, "no footer below the field");
+    assert.equal(await page.locator(".workspace-footer").isVisible(), true, "the footer stays below the field");
   }
   // At once: it stands in the very next picture after the press, so nothing was waited for, no answer and no part of the
   // app. On a Mac it also takes under 100 ms: 19 to 36 ms measured there. GitHub's Linux runners take 116 to 186 ms for

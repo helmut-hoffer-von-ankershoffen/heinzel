@@ -40,7 +40,7 @@ export function WorkspacesButton() {
       aria-haspopup="dialog"
       aria-label={t("top.workspaces")}
       title={t("top.workspaces")}
-      className="size-8 text-muted-foreground hover:text-foreground"
+      className="size-11 text-muted-foreground hover:text-foreground"
       onClick={() => {
         openMore?.(false);
         void nativeWorkspaces()

@@ -467,6 +467,14 @@ describe("Desktop menu actions", () => {
         expect(screen.getByRole("contentinfo")).toBe(footer);
         expect(point).toBeVisible();
         expect(picker).toBeVisible();
+        if (panel === "chat") {
+          picker.focus();
+          act(() => {
+            vi.stubGlobal("innerWidth", 360);
+            window.dispatchEvent(new Event("resize"));
+          });
+          expect(document.querySelector(".workspace-panel")).toHaveAttribute("data-active", "chat");
+        }
       }
       await userEvent.click(screen.getByRole("button", { name: "Full screen" }));
       expect(point).toBeVisible();
