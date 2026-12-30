@@ -7,6 +7,7 @@ every tool it cannot prove. Nothing reaches an index, a release server or the re
 """
 
 import base64
+import csv
 import fcntl
 import hashlib
 import json
@@ -25,6 +26,7 @@ from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation, MaintenanceLocks, host_maintenance_lock
 from heinzel.kernel.install import _installation_continuity
 from heinzel.kernel.install._installation import _run
+from heinzel.modules.heinzel._rule_formats import as_table
 from heinzel.modules.system import _startup_adoption
 from heinzel.modules.system._repair import CONTINUITY, Continuity
 from heinzel.modules.system.updater import _recovery_staging
@@ -474,8 +476,15 @@ def test_a_file_that_differs_from_its_record_is_refused(stale):
 
 def test_a_record_line_too_long_to_read_is_a_refusal_not_a_crash(stale):
     record = next(stale.site.glob("heinzel_extra-*.dist-info/RECORD"))
-    record.write_text(record.read_text() + '"' + "x" * 200_000 + '",,\n')
-    refused(stale, "the RECORD of heinzel_extra-1.0.0.dist-info has a line hz can't read")
+    field = "x" * 200_000
+    record.write_text(record.read_text() + f'"{field}",,\n')
+
+    previous_limit = csv.field_size_limit()
+    try:
+        assert as_table(f'value\n"{field}"\n').rows == [{"value": field}]
+        refused(stale, "the RECORD of heinzel_extra-1.0.0.dist-info has a line hz can't read")
+    finally:
+        csv.field_size_limit(previous_limit)
 
 
 def test_a_source_record_nested_too_deep_to_read_is_a_refusal_not_a_crash(stale):
