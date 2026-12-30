@@ -80,6 +80,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   let untouched = false;
   let reads = false;
   let hand = false; // a wheel, a finger or a key moves the list, and it has not come back to its end since
+  let scrollInput = false; // a wheel, touch or key event that has not been considered with the next scroll or resize
   let moved = false; // by the person's own hand, since they opened what they read
   // When the header and footer go before the keyboard takes its room, the list can briefly grow past where they read.
   let clippedTop: number | null = null;
@@ -128,14 +129,30 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
       list.scrollTop >= limit - SLACK
     );
   };
+  const atClippedPlace = (top: number) => atTop(Math.min(top, maxTop())) || atTop(bottom - judged);
+  const takeScrollInput = () => {
+    const byHand = scrollInput;
+    scrollInput = false;
+    return byHand;
+  };
+  const rememberClip = (byHand: boolean) => {
+    const manual = byHand && !atTop(maxTop());
+    clippedTop = manual ? list.scrollTop : bottom - judged;
+    remember(list.clientHeight);
+    if (manual) note();
+    atEnd = false;
+    follows = false;
+  };
   // A scroll can be reported after the list shrank and before the observer saw it: judge it by the taller list.
   const scrolled = () => {
     if (list.clientWidth !== width) return; // turned: the observer is about to see it, and to scroll
+    const byHand = takeScrollInput();
     if (clippedTop === null) {
-      if (!atEnd && clippedByGrowth()) return;
+      if (!atEnd && clippedByGrowth()) return rememberClip(byHand);
     } else {
-      // The browser may keep the clipped position or bring the old one back before reporting the new height.
-      if (list.scrollHeight === long && (atTop(Math.min(clippedTop, maxTop())) || atTop(bottom - judged))) return;
+      // The browser may keep the clipped position while a reply grows, or restore it before reporting the new height.
+      if (atClippedPlace(clippedTop)) return;
+      if (byHand && !atTop(maxTop())) return rememberClip(true);
       clippedTop = null;
     }
     const visible = Math.max(height, list.clientHeight);
@@ -194,13 +211,18 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     }
     if (now === 0) return;
     if (now === height && list.clientWidth === width) return loaded();
+    const byHand = takeScrollInput();
     if (!atEnd) {
       const turned = list.clientWidth !== width;
-      if (!turned && clippedByGrowth()) clippedTop ??= bottom - judged;
-      if (!turned && clippedTop !== null && list.scrollHeight === long) {
+      if (!turned && clippedTop === null && clippedByGrowth()) rememberClip(byHand);
+      if (!turned && clippedTop !== null && byHand && !atClippedPlace(clippedTop)) {
+        if (atTop(maxTop())) clippedTop = null;
+        else rememberClip(true);
+      }
+      if (!turned && clippedTop !== null) {
         if (maxTop() >= clippedTop) {
           list.scrollTop = clippedTop;
-          clippedTop = null;
+          if (now < height) clippedTop = null;
         }
         shown();
         atEnd = false;
@@ -247,8 +269,10 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   const rows = new MutationObserver(watch);
   const touched = (event: Event) => {
     untouched = false;
-    if (event.type === "wheel" || event.type === "touchmove" || (event.type === "keydown" && !presses(event, list)))
+    if (event.type === "wheel" || event.type === "touchmove" || (event.type === "keydown" && !presses(event, list))) {
       hand = true;
+      scrollInput = true;
+    }
     if (presses(event, list)) moved = false;
     else if (MOVES.has(event.type)) moved = true;
   };
@@ -275,6 +299,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   return {
     shown: () => {
       clippedTop = null;
+      scrollInput = false;
       shown();
       untouched = true;
       reads = false;
