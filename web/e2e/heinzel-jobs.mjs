@@ -1113,7 +1113,10 @@ async function held(options) {
     "A run that has begun is",
   ]);
   assert.doesNotMatch(await costs.textContent(), /price hz doesn't know|Price not known/);
+  // The select changes before the server sees the new limit.
+  const savedLimit = page.waitForResponse((response) => response.url().endsWith("/api/heinzel/limit-jobs"));
   await costs.getByRole("combobox", { name: "What its jobs may use in a day" }).selectOption("Up to $5.00");
+  assert.ok((await savedLimit).ok());
   await page.waitForFunction(() => document.querySelector('select[id] option[value="5"]:checked'));
   assert.equal(hz.now.limit.usd, 5);
   await costs.getByText("You let them go on today: about $1.02 used so far.").waitFor();
