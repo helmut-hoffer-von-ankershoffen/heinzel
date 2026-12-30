@@ -191,7 +191,7 @@ def test_twenty_thousand_files_are_filtered_in_less_than_a_tenth_of_a_second_and
         parent = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
         try:
             for each in range(100):
-                os.close(os.open(f"invoice {number}-{each}.pdf", create, 0o666, dir_fd=parent))
+                os.close(os.open(f"invoice {number}-{each}.pdf", create, 0o600, dir_fd=parent))
         finally:
             os.close(parent)
     opened = list[str]()
