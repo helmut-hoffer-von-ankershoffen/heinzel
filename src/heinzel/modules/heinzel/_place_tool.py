@@ -56,6 +56,10 @@ _NOT_THEIRS: Final = (
     "Nothing was done: somebody else's words are in this chat, so your person's own message has to name the place"
     "{more}. Say in one sentence “Please write that yourself”, with the words they could use"
 )
+_FORGET: Final = re.compile(
+    r"(?:(?:yes|ja),? )?(?:(?:please|bitte) )?(?:forget|delete|remove|vergiss|lösche|entferne) (.{1,80})",
+    re.IGNORECASE,
+)
 _UNDO: Final = "An Undo stands below your answer."
 
 What = Literal["here", "town", "change", "forget", "list"]
@@ -219,6 +223,11 @@ class PlaceTool:
 
     def _forget(self, places: NamedPlaces, wish: PlaceWish) -> str:
         before = self._meant(places, wish)
+        if self._heard():
+            # A question about home names it too. Ask again unless the entire request is about forgetting this place.
+            request = _FORGET.fullmatch(" ".join(self._words.split()).rstrip(".!"))
+            if not request or places.one(request[1]) != before:
+                raise HeinzelError(_NOT_THEIRS.format(more=" and ask to forget it"))
         tasks = ", ".join(f"“{each}”" for each in self._tasks(places, before))
         if tasks and not wish.sure:
             return (
