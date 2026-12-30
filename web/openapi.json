@@ -16020,6 +16020,45 @@
         ],
         "type": "string"
       },
+      "FileToLink": {
+        "description": "A file that can go into a note.",
+        "properties": {
+          "folder": {
+            "description": "The folder it is in, from `Files` on; empty for `Files` itself.",
+            "title": "Folder",
+            "type": "string"
+          },
+          "link": {
+            "description": "What to write into the note.",
+            "title": "Link",
+            "type": "string"
+          },
+          "name": {
+            "description": "What it is called.",
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where it is, from `Files` on.",
+            "title": "Path",
+            "type": "string"
+          },
+          "picture": {
+            "description": "Whether a note shows it as a picture.",
+            "title": "Picture",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "folder",
+          "picture",
+          "link"
+        ],
+        "title": "FileToLink",
+        "type": "object"
+      },
       "FileView": {
         "description": "One page of a file, for its person.",
         "properties": {
@@ -16075,6 +16114,30 @@
           "pages"
         ],
         "title": "FileView",
+        "type": "object"
+      },
+      "FilesToLink": {
+        "description": "Files that can go into a note.",
+        "properties": {
+          "files": {
+            "description": "The best match first; without words the newest.",
+            "items": {
+              "$ref": "#/components/schemas/FileToLink"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "more": {
+            "description": "Whether hz still looks through the folders; ask again then.",
+            "title": "More",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "files",
+          "more"
+        ],
+        "title": "FilesToLink",
         "type": "object"
       },
       "Filters": {
@@ -27204,6 +27267,14 @@
             "title": "Can Undo",
             "type": "boolean"
           },
+          "files": {
+            "description": "The files it links, each once, as they are now; nothing of what is in them.",
+            "items": {
+              "$ref": "#/components/schemas/NoteFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "head": {
             "additionalProperties": {
               "type": "string"
@@ -27382,6 +27453,94 @@
           "target"
         ],
         "title": "NoteEdge",
+        "type": "object"
+      },
+      "NoteFile": {
+        "description": "A file that a note links, as it is now; nothing of what is in it.",
+        "properties": {
+          "back": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `deleted`: what `space-restore` takes.",
+            "title": "Back"
+          },
+          "changed": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was changed last.",
+            "title": "Changed"
+          },
+          "how": {
+            "description": "`here`; `cloud`: its content is only in iCloud; `several` have this name; `deleted`: it can be brought back; `gone`: no longer there, and hz can't bring it back; `missing`: hz knows of no such file; `elsewhere`: on the Mac the note is from.",
+            "enum": [
+              "here",
+              "cloud",
+              "several",
+              "deleted",
+              "gone",
+              "missing",
+              "elsewhere"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "named": {
+            "description": "What names it in the text, letter for letter.",
+            "title": "Named",
+            "type": "string"
+          },
+          "others": {
+            "description": "With `several`: some of them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "path": {
+            "description": "Where it is, from `Files` on; as the note has it when it is not there.",
+            "title": "Path",
+            "type": "string"
+          },
+          "picture": {
+            "default": false,
+            "description": "Whether hz can show it as a picture.",
+            "title": "Picture",
+            "type": "boolean"
+          },
+          "renamed": {
+            "default": false,
+            "description": "Whether it had the name in the note before; `path` is the new one.",
+            "title": "Renamed",
+            "type": "boolean"
+          },
+          "size": {
+            "default": 0,
+            "description": "How many bytes it has.",
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "named",
+          "path",
+          "how"
+        ],
+        "title": "NoteFile",
         "type": "object"
       },
       "NoteGraph": {
@@ -56440,6 +56599,23 @@
         "title": "system_place_look_up_Input",
         "type": "object"
       },
+      "system_place_name_here_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "What you call it: home, work or any other.",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "system_place_name_here_Input",
+        "type": "object"
+      },
       "system_place_restore_named_Input": {
         "additionalProperties": false,
         "properties": {
@@ -64475,6 +64651,190 @@
           }
         },
         "summary": "Delete a note in the trash for good, with all its versions; this can't be taken back.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/note-file": {
+      "get": {
+        "description": "Show one page of a file that a note links, as a picture hz drew anew, or as text.",
+        "operationId": "heinzel_note_file",
+        "parameters": [
+          {
+            "description": "The file, from `Files` on.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The file, from `Files` on.",
+              "title": "Path",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which page.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Which page.",
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Large, to look at it alone; else as it stands in a note.",
+            "in": "query",
+            "name": "large",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Large, to look at it alone; else as it stands in a note.",
+              "title": "Large",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show one page of a file that a note links, as a picture hz drew anew, or as text.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/note-file-whole": {
+      "get": {
+        "description": "Give a file that a note links whole, to save it on this device.",
+        "operationId": "heinzel_note_file_whole",
+        "parameters": [
+          {
+            "description": "The file, from `Files` on.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The file, from `Files` on.",
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give a file that a note links whole, to save it on this device.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/note-files": {
+      "get": {
+        "description": "List shared files by name, each with the link that puts it into a note.",
+        "operationId": "heinzel_note_files",
+        "parameters": [
+          {
+            "description": "Words of the name; none for the newest.",
+            "in": "query",
+            "name": "words",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Words of the name; none for the newest.",
+              "title": "Words",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The note it is for; empty for a new one.",
+            "in": "query",
+            "name": "note",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "The note it is for; empty for a new one.",
+              "title": "Note",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many at most.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "How many at most.",
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesToLink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List shared files by name, each with the link that puts it into a note.",
         "tags": [
           "heinzel"
         ]
@@ -75296,6 +75656,48 @@
           }
         },
         "summary": "Find the town set by hand, online when hz's own list doesn't have it; takes 5 seconds at most.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/place/name-here": {
+      "post": {
+        "description": "Name the place where you are now; one that has this name already moves here.",
+        "operationId": "system_place_name_here",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/system_place_name_here_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamedPlacesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Name the place where you are now; one that has this name already moves here.",
         "tags": [
           "system"
         ]

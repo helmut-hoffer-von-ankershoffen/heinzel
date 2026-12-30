@@ -5,6 +5,7 @@ of every other file a Heinzel makes (`Places`). A file of its own, which no publ
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._note_file_links",
     "heinzel.modules.heinzel._note_head",
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._okf_links",
@@ -20,6 +21,7 @@ from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError, clean_text
 from heinzel.modules.heinzel._make_place import SHARED, Places, Source, name_for
+from heinzel.modules.heinzel._note_file_links import without_files
 from heinzel.modules.heinzel._note_head import by_hand, facts_in, moment_said
 from heinzel.modules.heinzel._note_text import key_of, plain, with_ways
 from heinzel.modules.heinzel._okf_head import (
@@ -234,7 +236,7 @@ class Writing:
             page = self._bundle.find(link.title)
             return page.path if page is not None else None
 
-        return with_ways(taken_apart(str(without_unseen(said))).body, folder, lead)
+        return with_ways(without_files(taken_apart(str(without_unseen(said))).body, folder), folder, lead)
 
     # Notes ------------------------------------------------------------------------------------------------------------
 
@@ -245,7 +247,12 @@ class Writing:
         found = list[New]()
         for each in notes:
             path = paths[each.note.path]
-            text = with_ways(each.text, each.note.folder, lambda link: titles.get(key_of(link.title)), "")
+            text = with_ways(
+                without_files(each.text, each.note.folder),
+                each.note.folder,
+                lambda link: titles.get(key_of(link.title)),
+                "",
+            )
             facts = facts_in(each.head, each.note.at if by_hand(each.head, each.text) else None)
             fields = _in_order(_of_a_note(each, facts, titles))
             page, source, raw = self._before(path)

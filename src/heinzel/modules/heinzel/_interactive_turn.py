@@ -55,6 +55,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._two_places",
     "heinzel.modules.heinzel._web_tools",
     "heinzel.modules.heinzel._who_it_is",
+    "heinzel.modules.heinzel._yes_order",
 ]
 
 import contextlib
@@ -150,6 +151,7 @@ from heinzel.modules.heinzel._turns_compared import TURNS_SAY
 from heinzel.modules.heinzel._two_places import answering, places_line, said_at, with_line, without_line
 from heinzel.modules.heinzel._web_tools import WebTools
 from heinzel.modules.heinzel._who_it_is import WHO
+from heinzel.modules.heinzel._yes_order import or_a_yes, said_right_before
 from heinzel.spec._place import from_outside
 
 require_own_files()  # this file is loaded for the first turn of a process, before anything of it is recorded
@@ -360,6 +362,7 @@ class InteractiveTurn(TurnRecords):
             again = begins(events, turn)
             earlier = said_before(self._crud, session_id, events, accepted) if job is None else []
             read = turns_that_read(events)
+            before = earlier[-2:]
             untold = answered(earlier) & read
             if rights is None:
                 earlier = without(earlier, read)
@@ -565,7 +568,8 @@ class InteractiveTurn(TurnRecords):
             order = None
             if job is None and isinstance(job_tools, CrewTools):
                 once_more = partial(self._direct_event, session_id, turn, 0, ASKED_AGAIN, "completed", looks=True)
-                order = job_tools.plain_order(once_more)
+                said = said_right_before(self._crud, session_id, events, accepted, without(before, untold))
+                order = or_a_yes(job_tools.plain_order(once_more), said, {tool.name for tool in direct})
             named = [NamedAtWork(runs, meter)] if runs is not None and meter is not None else []
             around = [SensesAtWork(self._crud, session_id), *named, *reads(job_tools)]
             capabilities = [*around, *capabilities, *checks_of(toolbox, job, order)]

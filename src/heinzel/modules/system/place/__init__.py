@@ -137,6 +137,26 @@ def named(service: NamedPlaceService) -> NamedPlacesView:
 
 
 @module.operation(
+    name="name-here",
+    read_only=False,
+    render=render_named,
+    private=True,
+    heads=_HEADS,
+    audience="everyday",
+    agents="never",
+)
+def name_here(
+    service: NamedPlaceService,
+    kernel: Kernel,
+    name: Annotated[str, Field(min_length=1, max_length=40, description="What you call it: home, work or any other.")],
+) -> NamedPlacesView:
+    """Name the place where you are now; one that has this name already moves here."""
+    service.name_here(name)
+    _jobs_changed.tell(kernel.settings.state_dir)
+    return service.view()
+
+
+@module.operation(
     name="change-named",
     read_only=False,
     render=render_named,

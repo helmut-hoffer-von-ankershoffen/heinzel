@@ -69,19 +69,19 @@ def installed_copy(tmp_path, receipt, answers=("True", "True")):
 
 def test_a_limit_is_taken_back_from_receipt_and_checkpoint(tmp_path):
     case, receipt, asked = installed_copy(tmp_path, RECEIPT)
-    assert scenario.hold_back(case, "0.9.98") == {"held_back": "typer<0.31"}
+    assert scenario.HARNESS.hold_back(case, "0.9.98") == {"held_back": "typer<0.31"}
     assert Path(case.env["UV_CONSTRAINT"]).read_text() == "typer<0.31\n"
     kept = RECEIPT.replace(LIMIT, "")
-    assert scenario.let_go(case, "0.9.98") == {"receipt_names_the_limit": False, "startup_checkpoint": True}
+    assert scenario.HARNESS.let_go(case, "0.9.98") == {"receipt_names_the_limit": False, "startup_checkpoint": True}
     assert receipt.read_text() == kept
     # The release confirms its checkpoint with the limit, then records it again without: else it refuses a plugin.
-    assert asked == [(scenario.HARNESS.CHECKPOINT, RECEIPT), (scenario.RECORD_AGAIN, kept)]
+    assert asked == [(scenario.HARNESS.CHECKPOINT, RECEIPT), (scenario.HARNESS.RECORD_AGAIN, kept)]
 
 
 def test_a_copy_that_does_not_match_its_checkpoint_is_not_recorded_again(tmp_path):
     case, receipt, asked = installed_copy(tmp_path, RECEIPT, ["False"])
     with pytest.raises(scenario.HARNESS.StepFailed, match="checkpoint-with-the-limit"):
-        scenario.let_go(case, "0.9.98")
+        scenario.HARNESS.let_go(case, "0.9.98")
     assert receipt.read_text() == RECEIPT
     assert len(asked) == 1
 
@@ -89,7 +89,7 @@ def test_a_copy_that_does_not_match_its_checkpoint_is_not_recorded_again(tmp_pat
 def test_a_checkpoint_that_does_not_hold_afterwards_fails(tmp_path):
     case, _, _ = installed_copy(tmp_path, RECEIPT, ["True", "False"])
     with pytest.raises(scenario.HARNESS.StepFailed, match="checkpoint-without-the-limit"):
-        scenario.let_go(case, "0.9.98")
+        scenario.HARNESS.let_go(case, "0.9.98")
 
 
 @pytest.mark.parametrize(
@@ -105,7 +105,7 @@ def test_a_checkpoint_that_does_not_hold_afterwards_fails(tmp_path):
 def test_a_receipt_that_names_anything_but_the_limit_is_left_alone(tmp_path, receipt):
     case, path, asked = installed_copy(tmp_path, receipt)
     with pytest.raises(scenario.HARNESS.StepFailed, match="exactly the first install's limit"):
-        scenario.let_go(case, "0.9.98")
+        scenario.HARNESS.let_go(case, "0.9.98")
     assert path.read_text() == receipt
     assert len(asked) == 1
 
@@ -131,7 +131,7 @@ def test_the_limit_covers_the_first_install_alone(tmp_path, monkeypatch, version
         scenario.HARNESS.fail("the story ends here")
 
     monkeypatch.setattr(scenario.HARNESS, "app_cycle", app_cycle)
-    monkeypatch.setattr(scenario, "let_go", lambda _case, limited: let_go.append(limited))
+    monkeypatch.setattr(scenario.HARNESS, "let_go", lambda _case, limited: let_go.append(limited))
     monkeypatch.setattr(scenario, "prepare_state", prepare)
     result = {"steps": {}}
     args = SimpleNamespace(candidate_wheel=tmp_path / "x.whl", plugin_age_hours=0)

@@ -7374,6 +7374,7 @@ $ hz system place [OPTIONS] COMMAND [ARGS]...
 * `forget`: Forget the place of a device, or of the...
 * `forget-named`: Forget a place you named.
 * `look-up`: Find the town set by hand, online when...
+* `name-here`: Name the place where you are now; one that...
 * `named`: List the places you named, whether you are...
 * `restore-named`: Undo: bring a place back that you forgot,...
 * `show`: Show where you are and where this...
@@ -7450,6 +7451,26 @@ Find the town set by hand, online when hz&#x27;s own list doesn&#x27;t have it; 
 ```console
 $ hz system place look-up [OPTIONS]
 ```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system place name-here`
+
+Name the place where you are now; one that has this name already moves here.
+
+**Usage**:
+
+```console
+$ hz system place name-here [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name <str>`: What you call it: home, work or any other.  [required]
 
 **Options**:
 

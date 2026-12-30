@@ -38,7 +38,7 @@ MOST_BYTES: Final = 1024 * 1024
 """A larger file is no note."""
 _DEEPEST: Final = 8
 _PUT_ASIDE: Final = re.compile(
-    r"(?:^| )(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d) (?:[01]\d|2[0-3])(?:[0-5]\d){2}) [0-9a-f]{4}(?:\.md)?$"
+    r"(?:^| )(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3])(?:[0-5]\d){2}) [0-9a-f]{4}(?:\.md)?$"
 )
 """How a copy, or a whole folder of them, is called in the trash (`_between_notes.Copies`)."""
 

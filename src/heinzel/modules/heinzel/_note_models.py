@@ -11,6 +11,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field
 
+from heinzel.modules.heinzel._note_file_links import NoteFile
 from heinzel.modules.heinzel._note_standing import NoteStanding
 from heinzel.spec._model import BaseModel
 
@@ -173,6 +174,10 @@ class Note(BaseModel):
     head: dict[str, str] = Field(description="What else stands in the head of its file, each as text.")
     standing: NoteStanding = Field(description="How far it holds, and what it is made from.")
     links_to: list[NoteLink] = Field(description="The notes it links to, in the order of the text.")
+    files: list[NoteFile] = Field(
+        default_factory=list[NoteFile],
+        description="The files it links, each once, as they are now; nothing of what is in them.",
+    )
     linked_from: list[NoteLink] = Field(description="The notes that link to it, the newest first.")
     versions: list[NoteVersion] = Field(description="Its versions, the newest first; none for a copy.")
     sections: list[NoteSection] = Field(description="The page of a Heinzel in its parts; empty for any other note.")

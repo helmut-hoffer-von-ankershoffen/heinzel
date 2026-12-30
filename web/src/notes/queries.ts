@@ -1,6 +1,6 @@
 // The notes the Heinzels and the person share (ADR 0218), and the files of their folder (ADR 0224).
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, type UseQueryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
@@ -12,6 +12,8 @@ export type NoteRow = Schemas["NoteRow"];
 export type NoteList = Schemas["NoteList"];
 export type NoteLink = Schemas["NoteLink"];
 export type NoteGraph = Schemas["NoteGraph"];
+export type NoteFile = Schemas["NoteFile"];
+export type FileToLink = Schemas["FileToLink"];
 export type FileChange = Schemas["SpaceChange"];
 
 export type Question = { words: string; tag: string; away: boolean; limit: number };
@@ -91,6 +93,35 @@ export function useBringBackFile() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (number: number) => unwrap(api.POST("/heinzel/space-restore", { body: { number } })),
-    onSuccess: (now) => client.setQueryData(keys.heinzel.noteFiles, now),
+    onSuccess: (now) => {
+      client.setQueryData(keys.heinzel.noteFiles, now);
+      return client.invalidateQueries({ queryKey: keys.heinzel.notes.all }); // a note may link it
+    },
   });
 }
+
+/** One of the shared files, as a note links it; as it was at `changed`. `large`, or as it stands in the note. */
+export const sharedFile = (
+  path: string,
+  changed: string,
+  page: number,
+  size: "small" | "large",
+): UseQueryOptions<Schemas["FileView"]> => ({
+  queryKey: keys.heinzel.noteFile.view(path, changed, page, size),
+  queryFn: () => unwrap(api.GET("/heinzel/note-file", { params: { query: { path, page, large: size === "large" } } })),
+  staleTime: Number.POSITIVE_INFINITY,
+  gcTime: 60_000,
+  retry: false,
+});
+export const wholeNoteFile = (path: string) =>
+  unwrap(api.GET("/heinzel/note-file-whole", { params: { query: { path } } }));
+
+/** What can go into a note: by the words of its name, or the newest; asked again while hz still looks. */
+export const useFilesToLink = (words: string, note: string) =>
+  useQuery({
+    queryKey: keys.heinzel.noteFile.toLink(words, note),
+    queryFn: () => unwrap(api.GET("/heinzel/note-files", { params: { query: { words, note } } })),
+    placeholderData: keepPreviousData,
+    refetchInterval: ({ state }) => (state.data?.more ? 700 : false),
+    retry: false,
+  });

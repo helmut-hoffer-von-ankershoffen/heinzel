@@ -77,6 +77,7 @@ def test_a_ledger_that_fails_costs_no_answer(caplog):
 
 
 def test_a_process_from_before_an_update_writes_what_its_entry_knows(monkeypatch):
+    UsageEntry.model_rebuild()  # that process had it long before; else it is built below, without the field
     monkeypatch.delitem(UsageEntry.model_fields, "job_title")
     meter = _meter(job="clock", job_title="The time")
     meter.claude(ClaudeUse("small", output_tokens=1))

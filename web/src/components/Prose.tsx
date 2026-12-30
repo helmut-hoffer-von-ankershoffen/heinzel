@@ -384,7 +384,7 @@ const fenced =
   };
 
 /** A link as every text of the app has it: into the app, outside it, or only its words. */
-function PlainLink({ href = "", children }: { href?: string; children?: ReactNode }) {
+export function PlainLink({ href = "", children }: { href?: string; children?: ReactNode }) {
   if (speaks(href)) return <span>{children}</span>;
   if (href.startsWith("#user-content-fnref-")) return null; // the arrow from a footnote back up: it leads nowhere here
   if (OUTSIDE.test(href)) return <Outside href={href}>{children}</Outside>;
@@ -392,14 +392,16 @@ function PlainLink({ href = "", children }: { href?: string; children?: ReactNod
   return <Inside href={href}>{children}</Inside>;
 }
 
+/** A picture is never loaded from where a text says: it is a link with its words. */
+export function PlainPicture({ src, alt }: Pick<ComponentProps<"img">, "src" | "alt">) {
+  if (typeof src === "string" && alt?.trim() && CHANGELOG_MEDIA.test(src)) return <ChangelogShot src={src} alt={alt} />;
+  const label = t("prose.image", { alt: alt || t("prose.untitled") });
+  return typeof src === "string" && OUTSIDE.test(src) ? <Outside href={src}>{label}</Outside> : <span>{label}</span>;
+}
+
 const components: Components = {
   a: PlainLink,
-  img: ({ src, alt }) => {
-    if (typeof src === "string" && alt?.trim() && CHANGELOG_MEDIA.test(src))
-      return <ChangelogShot src={src} alt={alt} />;
-    const label = t("prose.image", { alt: alt || t("prose.untitled") });
-    return typeof src === "string" && OUTSIDE.test(src) ? <Outside href={src}>{label}</Outside> : <span>{label}</span>;
-  },
+  img: PlainPicture,
   pre: fenced("whole"),
   table: Table,
   input: ({ checked }: ComponentProps<"input">) => (
@@ -439,7 +441,7 @@ const Subheading = ({ children }: { children?: ReactNode }) => <p className="mt-
  * A link in a report that was written after a stranger's mail was read: it says where it leads, and it leads nowhere in
  * hz itself, only its words stay.
  */
-function PlacedLink({ href = "", children }: { href?: string; children?: ReactNode }) {
+export function PlacedLink({ href = "", children }: { href?: string; children?: ReactNode }) {
   const url = target(href);
   if (!OUTSIDE.test(href) || !url || speaks(href) || url.origin === origin() || THIS_COMPUTER.test(url.hostname))
     return <span>{children}</span>;
@@ -585,14 +587,18 @@ const REPORT_PLUGINS = [remarkGfm, keepLines];
 const address = (url: string, name: string) =>
   name === "src" && url.startsWith("picture:f-") ? url : defaultUrlTransform(url);
 
-type PieceProps = { children: string; onCard: boolean; grows: boolean; drawn: Components };
+/** How a text draws its links and pictures itself, on a card as well: a note, whose files hz has (@/notes/NoteFiles). */
+export type OwnParts = Readonly<Required<Pick<Components, "a" | "img">>>;
+const SMALL_WITH_PICTURES = [...SMALL, "img"];
+
+type PieceProps = { children: string; onCard: boolean; grows: boolean; drawn: Components; own?: OwnParts };
 /** One stretch of the text, read once: what was written before the newest words is not read again with them. */
-const Piece = memo(({ children, onCard, grows, drawn }: PieceProps) => (
+const Piece = memo(({ children, onCard, grows, drawn, own }: PieceProps) => (
   <Markdown
     remarkPlugins={[...(onCard ? REPORT_PLUGINS : PLUGINS), ...(grows ? [openBlocks] : [])]}
-    components={drawn}
+    components={own ? { ...drawn, ...own } : drawn}
     urlTransform={address}
-    allowedElements={onCard ? SMALL : undefined}
+    allowedElements={onCard ? (own ? SMALL_WITH_PICTURES : SMALL) : undefined}
     unwrapDisallowed={onCard}
     skipHtml
   >
@@ -605,7 +611,7 @@ const Piece = memo(({ children, onCard, grows, drawn }: PieceProps) => (
  * command of one that was cut off can be run. The same text is not read again when what stands around it changes.
  * `small` is for a Heinzel's report, on a card or in its chat: no pictures, not even their links, no code block with
  * buttons, no link into hz, beside every other link the place it leads to, and its lines stay lines.
- * `drawn`: how an answer in the chat is drawn (`answerComponents`).
+ * `drawn`: how an answer in the chat is drawn (`answerComponents`). `own`: links and pictures the text draws itself.
  */
 export const Prose = memo(function Prose({
   children,
@@ -613,19 +619,21 @@ export const Prose = memo(function Prose({
   small: onCard = false,
   state = "whole",
   drawn = IN_STATE,
+  own,
 }: {
   children: string;
   className?: string;
   small?: boolean;
   state?: ProseState;
   drawn?: Record<ProseState, Components>;
+  own?: OwnParts;
 }) {
   const texts = state === "writing" ? pieces(growingText(children)) : [children];
   return (
     <div className={cn(STYLE, onCard && "[&>:first-child]:mt-0 [&>:last-child]:mb-0", className)}>
       {texts.map((text, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: a stretch is its place in the text, and only the last one grows
-        <Piece key={at} onCard={onCard} grows={state !== "whole"} drawn={onCard ? small : drawn[state]}>
+        <Piece key={at} onCard={onCard} grows={state !== "whole"} drawn={onCard ? small : drawn[state]} own={own}>
           {text}
         </Piece>
       ))}

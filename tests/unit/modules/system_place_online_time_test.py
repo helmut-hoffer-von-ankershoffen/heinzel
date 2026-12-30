@@ -68,6 +68,7 @@ class Service:
                         return
                     if scheme == "https":
                         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                        context.minimum_version = ssl.TLSVersion.TLSv1_2
                         context.load_cert_chain(self.certificate)
                         visitor = context.wrap_socket(visitor, server_side=True)
                     with visitor:

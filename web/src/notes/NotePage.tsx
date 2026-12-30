@@ -10,8 +10,10 @@ import { NavRow } from "@/components/ui/nav-row";
 import { when } from "@/heinzel/page/when";
 import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
+import { withFiles } from "./fileLinks";
 import { linked, noteAt } from "./links";
 import { NoteEditor } from "./NoteEditor";
+import { FILE_PARTS, NoteFiles } from "./NoteFiles";
 import { origin, writer } from "./Notes";
 import { type Note, type NoteLink, useBringBack, useDeleteNote, useNote, useSaveNote, useUndoNote } from "./queries";
 import { Sources, Standing } from "./Standing";
@@ -72,7 +74,8 @@ function TheNote({ note }: Readonly<{ note: Note }>) {
   const failed = [remove, bringBack, undo, save].find((one) => one.isError);
   const busy = [remove, bringBack, undo, save].some((one) => one.isPending);
   if (editing) return <NoteEditor note={note} onDone={() => setEditing(false)} />;
-  const text = linked(note.text, [...note.links_to]);
+  const own = withFiles(note.text, note.files ?? []);
+  const text = linked(own, [...note.links_to]);
   return (
     <article className="flex flex-col gap-5">
       <header className="flex flex-col gap-1">
@@ -123,9 +126,12 @@ function TheNote({ note }: Readonly<{ note: Note }>) {
       <Standing note={note} />
       {note.text.trim() ? (
         // What a stranger may have written leads nowhere in hz, and no command of a note can be run from here.
-        <Prose small={row.mark.strangers} state="cut">
-          {row.mark.strangers ? note.text : text}
-        </Prose>
+        // Its files are the person's own, so they are shown all the same.
+        <NoteFiles files={note.files ?? []} place={row.workspace} marked={row.mark.strangers}>
+          <Prose small={row.mark.strangers} state="cut" own={FILE_PARTS}>
+            {row.mark.strangers ? own : text}
+          </Prose>
+        </NoteFiles>
       ) : (
         <p className="text-sm text-muted-foreground">{t("note.empty")}</p>
       )}

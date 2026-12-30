@@ -72,6 +72,7 @@ def website(pages: Pages, folder: Path) -> Iterator[tuple[int, list[str]]]:
             pass
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(_certificate(folder))
 
     class Proxy(BaseHTTPRequestHandler):

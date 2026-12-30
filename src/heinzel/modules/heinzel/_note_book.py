@@ -253,7 +253,7 @@ class NoteBook:
         """
         title = free_name(title_of(title))
         with self.writing(), self.looking() as look:
-            text = fit(text, look, self.folder.own)
+            text = fit(text, look, self.folder.own, self.folder.root)
             there = look.titled(title)
             if there is not None and there.workspace == self.folder.own and key_of(there.title) == key_of(title):
                 raise ThereAlreadyError(there)
@@ -300,7 +300,7 @@ class NoteBook:
             said = with_more(with_changes(before.text if text is None else text, changes), add)
             as_hz_wrote_it, now = not by_hand(before.head, before.text), before.text
             if not as_hz_wrote_it or said.strip("\n") != now:
-                now = fit(said, look, before.note.folder)
+                now = fit(said, look, before.note.folder, self.folder.root)
             stands = checked or before.text not in {said.strip("\n"), now}
             new_title = title_of(title) if title.strip() else before.note.title
             if new_title != before.note.title:
@@ -527,7 +527,7 @@ class NoteBook:
             old = before.head if before is not None else Head(note=new_id(), kind=PAGE_OF, facts={"profile": session})
             head, text = make(old, before.text if before is not None else "")
             path = found.path if found is not None else f"{self.folder.own}/{PAGES}/{title}{ENDING}"
-            text = fit(text, look, path.rpartition("/")[0])
+            text = fit(text, look, path.rpartition("/")[0], self.folder.root)
             head = replace(head, mark=head.mark.with_(whose.mark))
             if before is not None and (title, text, head) == (before.note.title, before.text, before.head):
                 self._same = True

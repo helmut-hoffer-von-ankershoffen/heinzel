@@ -20,6 +20,8 @@ One story in one private home, with the harness and the helpers of `scenario.py`
 - T16: no forbidden error in any log.
 
 `stable` is the newest release, `dev` the newest accepted candidate, `previous` the accepted candidate before `--to`.
+Accepted is what the candidate's `acceptance.json` says, as for hz itself: a rejected candidate has that file too, and
+hz never installs it. A verdict that cannot be read ends the proof and says so.
 A `stable` from before `ABLE` proves nothing and fails nothing: the verdict says START_TOO_OLD. Named by its number it
 runs, to show the fault.
 
@@ -28,6 +30,7 @@ with `--to dev` the story starts over with that one; asked for by its number, th
 """
 
 import argparse
+import http.client
 import importlib.util
 import json
 import os
@@ -45,6 +48,7 @@ SPEC = importlib.util.spec_from_file_location("acceptance_scenario", DIRECTORY /
 SCENARIO = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SCENARIO)
 HARNESS = SCENARIO.HARNESS
+reader = HARNESS.reader
 
 STEPS = ("P0", "B1", "B2", "S1", "C1", "B3", "B4", "T1", "B5", "D1", "C2", "T16")
 CASE = "C"
@@ -54,7 +58,7 @@ RESULT = Path("reports/acceptance/channels.json")
 ABLE = "0.9.99rc40"
 """The first version that can take this path by the channel's name of today. An earlier Stable refuses every Dev version
 it has just installed, and no later release can change that: its people get the repaired updater with the next one."""
-RELEASES = "repos/helmut-hoffer-von-ankershoffen/heinzel/releases"
+VERDICT = "acceptance.json"
 NAMES = ("stable", "previous", "dev")
 UNFINISHED = ("daemon/mutation-pending.json", "daemon/standard-install-pending.json")
 
@@ -76,29 +80,50 @@ def is_version(version):
     return HARNESS.is_final_version(version) or bool(HARNESS.RC_VERSION.fullmatch(version))
 
 
+def was_accepted(version):
+    """The verdict in the candidate's `acceptance.json`. One that cannot be read is neither a yes nor a no."""
+    url = f"{HARNESS.CORE_REPOSITORY}/releases/download/v{version}/{VERDICT}"
+    try:
+        verdict = json.loads(HARNESS.fetch(url, 4096))
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        message = f"The verdict on {version} cannot be read: {type(error).__name__}: {error}"
+        raise HARNESS.StepFailed(message) from error
+    HARNESS.check(
+        isinstance(verdict, dict)
+        and (verdict.get("project"), verdict.get("version")) == ("heinzel", version)
+        and type(verdict.get("accepted")) is bool,
+        f"The verdict on {version} cannot be read: it does not say whether this version was accepted",
+    )
+    return verdict["accepted"]
+
+
 def resolve(start, target, releases):
-    """The two versions to use, from GitHub's list of releases; a name stands for what it means now."""
+    """The two versions to use, from GitHub's list of releases; a name stands for what it means now.
+
+    Verdicts are read from the newest candidate down, only until one accepts.
+    """
     versions = {item["tag_name"].removeprefix("v"): item for item in releases if not item.get("draft")}
-    accepted = sorted(
+    judged = sorted(
         (
             version
             for version, item in versions.items()
             if HARNESS.RC_VERSION.fullmatch(version)
-            and any(asset["name"] == "acceptance.json" for asset in item.get("assets", []))
+            and any(asset["name"] == VERDICT for asset in item.get("assets", []))
         ),
         key=HARNESS.release_key,
+        reverse=True,
     )
     if target == "dev":
-        HARNESS.check(accepted, "No accepted candidate is published")
-        target = accepted[-1]
+        target = next(filter(was_accepted, judged), None)
+        HARNESS.check(target, "No accepted candidate is published")
     if start == "stable":
         finals = [v for v, item in versions.items() if HARNESS.is_final_version(v) and not item.get("prerelease")]
         HARNESS.check(finals, "No stable release is published")
         start = max(finals, key=HARNESS.release_key)
     elif start == "previous":
-        earlier = [v for v in accepted if HARNESS.release_key(v) < HARNESS.release_key(target)]
-        HARNESS.check(earlier, f"No accepted candidate precedes {target}")
-        start = earlier[-1]
+        earlier = (v for v in judged if HARNESS.release_key(v) < HARNESS.release_key(target))
+        start = next(filter(was_accepted, earlier), None)
+        HARNESS.check(start, f"No accepted candidate precedes {target}")
     HARNESS.check(
         HARNESS.release_key(start) < HARNESS.release_key(target),
         f"{start} is not older than {target}: nothing to prove",
@@ -238,7 +263,7 @@ def story(case, result, releases, servers, at, deadline):
 
 def run(args, parent, result, ctx_base):
     """Every step in order; the first failure ends the story, and every later step says it did not run."""
-    releases = json.loads(ctx_base["read"](f"{RELEASES}?per_page=100"))
+    releases = json.loads(ctx_base["read"](f"{HARNESS.RELEASES}?per_page=100"))
     start, target = resolve(args.start, args.target, releases)
     if args.start == "stable" and HARNESS.release_key(start) < HARNESS.release_key(ABLE):
         result["release"] = {"from_version": start, "target_version": target}
@@ -269,11 +294,7 @@ def run(args, parent, result, ctx_base):
     try:
         case.provide_uv()
         case.step("the user's default state folder, in the private home", lambda: SCENARIO.default_state_folder(case))
-        case.env["HZ_APP_PROFILE"] = old["url"]
-        try:
-            HARNESS.app_cycle(case, f"published {old['version']} install", first_command(old))
-        finally:
-            case.env.pop("HZ_APP_PROFILE", None)
+        HARNESS.install_published(case, old, first_command(old))
         SCENARIO.record(result, "B1", "PASS", case)
         story(case, result, (old, new), servers, at, args.deadline)
         at(None)
@@ -333,19 +354,6 @@ def parse_args(argv=None):
     if not 60 <= args.deadline <= 3600:
         parser.error("--deadline must be between 60 and 3600 seconds")
     return args
-
-
-def reader(github):
-    """Asks GitHub for a path of its API: with the job's token when there is one, else without a login."""
-
-    def read(path):
-        if github is None:
-            return HARNESS.fetch(f"https://api.github.com/{path}", 16 * 1024 * 1024)
-        status, answer = github.read(path, "application/vnd.github+json")
-        HARNESS.check(status == 200, f"GitHub answered {status} to {path}: {answer[:200]}")
-        return answer
-
-    return read
 
 
 def main(argv=None):

@@ -2700,6 +2700,9 @@ def test_an_rc_is_proved_only_by_the_candidate_proof_of_its_own_release_assets()
     assert chain.receipt_ok(rc_receipt("Linux"), RC_SNAP, "5", "1", "Linux") is None
     # A public-path ACCEPTED receipt is no proof of an rc: the public path selects only finals.
     assert "verdict" in chain.receipt_ok(rc_receipt("Linux", mode="public"), RC_SNAP, "5", "1", "Linux")
+    # A pull request's dry run tests the newest candidate's very bytes, and still proves no release.
+    dry = {**rc_receipt("Linux"), "expectation_supplied": False}
+    assert "pinned" in chain.receipt_ok(dry, RC_SNAP, "5", "1", "Linux")
     # A candidate proof is never a final's proof.
     assert "public path" in chain.receipt_ok(rc_receipt("Linux", version="0.9.54"), SNAP, "5", "1", "Linux")
     other = rc_receipt("Linux")

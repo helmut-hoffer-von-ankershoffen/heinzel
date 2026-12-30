@@ -74,7 +74,10 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
 createRoot(root).render(
   <Providers client={queryClient()}>
+    {/* The app opens and closes a chat at once (useOpenChat, Shell). This router can't be told to for one step: it would
+        close the chat when React has time, which may be after a press that opens it again, and shut it in one's face. */}
     <MemoryRouter
+      useTransitions={false}
       initialEntries={[VIEWS[params.get("view") ?? ""] ?? `/heinzel/${params.get("heinzel") ?? "missing"}`]}
     >
       <ThemeTokens />

@@ -49,6 +49,7 @@ INSTALL_URL = "https://heinzel.team/install.sh"
 LITERAL_CURL = f"curl -LsSf {INSTALL_URL} | sh"
 LITERAL_UVX = ["uvx", "heinzel@latest"]
 COLLECTION = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins"
+RELEASES = "repos/helmut-hoffer-von-ankershoffen/heinzel/releases"  # of GitHub's API
 CORE_REPOSITORY = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel"
 CORE_RAW = "https://raw.githubusercontent.com/helmut-hoffer-von-ankershoffen/heinzel"
 LIVE_PORT = 8737
@@ -1440,6 +1441,83 @@ def _start(case, name, command):
     return {"session": session, "port_verified": True}
 
 
+# What an old release needs held back to install the way its users have it. Its metadata can't be changed any more:
+# Typer 0.31.0 (2026-12-29) stops the first start of a fresh copy, and a story that begins with an old release is about
+# the update of a copy that works. The limit covers that first install alone; the update resolves without it. Never for
+# the release under test: what stops a fresh copy of that one is a finding.
+STARTS_WITH_NEW_TYPER = "0.9.99rc94"
+TYPER_BEFORE = "typer<0.31"
+
+
+def held_back(version):
+    """The limit a fresh install of the old release `version` needs, None when it starts without one."""
+    return TYPER_BEFORE if release_key(version) < release_key(STARTS_WITH_NEW_TYPER) else None
+
+
+def hold_back(case, version):
+    """Limit what uv resolves for the first install of `version`; nothing for a release that needs no limit."""
+    limit = held_back(version)
+    if limit is None:
+        return None
+    path = case.root / "installed-before.txt"
+    path.write_text(limit + "\n")
+    case.env["UV_CONSTRAINT"] = str(path)
+    return {"held_back": limit}
+
+
+RECORD_AGAIN = """
+from heinzel import Progress
+from heinzel.kernel import Installation
+installation = Installation(Progress())
+installation.record_startup_state(expected=installation.startup_fingerprint())
+print(installation.startup_state_matches() and not installation.tool_constraints())
+"""
+"""The installed release records its tool folder, with its own code, as its installer did a moment before."""
+
+
+def let_go(case, version):
+    """Take the limit out of uv's receipt too: a user's copy has none, so no later change may meet one.
+
+    The release's startup checkpoint covers the receipt's bytes, and only a checkpoint that matches lets a plugin
+    change keep the app profile's wheels. A receipt changed behind it isn't a user's copy any more: the next
+    `hz system plugin add` refuses. So the checkpoint has to match before, and is recorded again after.
+    """
+    python = str(case.prefix / "bin/python")
+
+    def says_true(code, label):
+        _, out, _ = case.run([python, "-I", "-c", code], label, SHORT_DEADLINE)
+        check(out.strip().splitlines()[-1:] == ["True"], f"{label}: the installed release does not confirm it")
+
+    says_true(CHECKPOINT, "checkpoint-with-the-limit")
+    receipt = case.prefix / UV_RECEIPT
+    name, bound = re.fullmatch(r"([a-z0-9-]+)(<.+)", held_back(version)).groups()
+    text = receipt.read_text()
+    line = f'constraints = [{{ name = "{name}", specifier = "{bound}" }}]\n'
+    check(text.count(line) == 1, "uv's receipt does not name exactly the first install's limit")
+    kept = text.replace(line, "")
+    want = tomllib.loads(text)
+    del want["tool"]["constraints"]
+    check(tomllib.loads(kept) == want, "More than the limit would leave uv's receipt")
+    receipt.write_text(kept)
+    says_true(RECORD_AGAIN, "checkpoint-without-the-limit")
+    return {"receipt_names_the_limit": False, "startup_checkpoint": True}
+
+
+def install_published(case, old, command):
+    """Install the published release `old`, where a story begins, with its own app profile, as its users have it."""
+    version = old["version"]
+    case.env["HZ_APP_PROFILE"] = old["url"]
+    try:
+        if held_back(version):
+            case.step("what the published release needs held back", lambda: hold_back(case, version))
+        app_cycle(case, f"published {version} install", command)
+    finally:
+        case.env.pop("HZ_APP_PROFILE", None)
+        case.env.pop("UV_CONSTRAINT", None)
+    if held_back(version):
+        case.step("the limit taken back, as if it never was", lambda: let_go(case, version))
+
+
 def shell_literal(command):
     return ["/bin/sh", "-c", command]
 
@@ -2207,11 +2285,7 @@ def case_update(case):
         raise Skipped("No release newer than the starting app is published and no --candidate-wheel was given")
     case.ctx.update(profile=old["profile"], accepted=old["accepted"])
     case.expect_version, case.core_wheel_override = old["version"], None
-    case.env["HZ_APP_PROFILE"] = old["url"]
-    try:
-        app_cycle(case, f"published {old['version']} install", ["uvx", f"heinzel@{old['version']}"])
-    finally:
-        case.env.pop("HZ_APP_PROFILE", None)
+    install_published(case, old, ["uvx", f"heinzel@{old['version']}"])
 
     def prepare():
         hz(case, "system", "plugin", "add", UPDATE_FIXTURE_PLUGIN, "--confirm", label="user-plugin-add")
@@ -3611,9 +3685,7 @@ def resolve_published(args):
     """`published` expectations become what is published now; returns whether the caller supplied them."""
     supplied = "published" not in (args.expect_version, args.expect_app_version)
     if args.expect_version == "published":
-        args.expect_version = json.loads(fetch("https://pypi.org/pypi/heinzel/json", 8 * 1024 * 1024))["info"][
-            "version"
-        ]
+        args.expect_version = published_version()
     if args.expect_app_version == "published":
         args.expect_app_version = latest_app_version()
     return supplied
@@ -3637,20 +3709,109 @@ def check_release_ui(arguments):
 SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
-def resolve_pins(environ):
+def reader(github):
+    """Asks GitHub for a path of its API: with the job's token when there is one, else without a login."""
+
+    def read(path):
+        if github is None:
+            return fetch(f"https://api.github.com/{path}", 16 * 1024 * 1024)
+        status, answer = github.read(path, "application/vnd.github+json")
+        check(status == 200, f"GitHub answered {status} to {path}: {answer[:200]}")
+        return answer
+
+    return read
+
+
+INPUTS = (
+    "EXPECTED_VERSION",
+    "EXPECTED_APP_VERSION",
+    "EXPECTED_WHEEL_SHA256",
+    "EXPECTED_PROFILE_SHA256",
+    "CANDIDATE_WHEEL_URL",
+    "CANDIDATE_WHEEL_SHA256",
+    "CANDIDATE_PROFILE_URL",
+)
+"""The workflow's inputs as `resolve_pins` finds them in the environment."""
+
+
+def releases_since(read, version):
+    """GitHub's list of releases, newest first, down to `version`: a login that sees drafts may get a page of them."""
+    releases = []
+    for page in range(1, 11):
+        more = json.loads(read(f"{RELEASES}?per_page=50&page={page}"))
+        releases += more
+        if not more or any(item["tag_name"] == f"v{version}" for item in more):
+            return releases
+    fail(f"GitHub's list of releases does not come to v{version}")
+    return None
+
+
+def newest_candidate(releases, published):
+    """The newest published candidate above `published` that has its wheel and its app, as inputs; None without one.
+
+    Its own verdict does not matter: after a wrong rejection, the mended harness must run against exactly that
+    candidate. The wheel's digest is GitHub's own for the release asset, and the app's profile must name the same.
+    """
+    wheels = {}
+    for item in releases:
+        version = item["tag_name"].removeprefix("v")
+        if item["draft"] or item["tag_name"] != f"v{version}" or not RC_VERSION.fullmatch(version):
+            continue
+        for asset in item["assets"]:
+            digest = (asset.get("digest") or "").removeprefix("sha256:")
+            if asset["name"] == f"heinzel-{version}-py3-none-any.whl" and SHA256.fullmatch(digest):
+                wheels[version] = digest
+    for version in sorted(wheels, key=release_key, reverse=True):
+        if release_key(version) <= release_key(published):
+            break
+        url = f"{COLLECTION}/releases/download/app-v{version}/standard.json"
+        try:
+            raw = fetch(url, 1024 * 1024)
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code != 404:
+                raise
+            continue  # its app is not published (yet)
+        core = [a["sha256"] for a in json.loads(raw)["artifacts"] if a["name"] == "heinzel"]
+        check(core == [wheels[version]], f"app-v{version}'s Core differs from the wheel of v{version}")
+        return {
+            "EXPECTED_VERSION": version,
+            "EXPECTED_APP_VERSION": version,
+            "EXPECTED_PROFILE_SHA256": sha256(raw),
+            "CANDIDATE_WHEEL_URL": f"{CORE_REPOSITORY}/releases/download/v{version}/heinzel-{version}-py3-none-any.whl",
+            "CANDIDATE_WHEEL_SHA256": wheels[version],
+            "CANDIDATE_PROFILE_URL": url,
+        }
+    return None
+
+
+def published_version():
+    """The version PyPI calls the latest."""
+    return json.loads(fetch("https://pypi.org/pypi/heinzel/json", 8 * 1024 * 1024))["info"]["version"]
+
+
+def resolve_pins(environ, read=None):
     """Pin one run's release bytes once, so every shard of it tests the same ones. Executes nothing.
 
-    Supplied inputs are kept as given (after validation). A run without them (a pull request's dry run) takes what is
-    published now, and `supplied=false` says so. A candidate run keeps its wheel hash and pins its profile's bytes.
+    Supplied inputs are kept as given (after validation). A candidate run keeps its wheel hash and pins its profile's
+    bytes. A pull request's dry run supplies nothing. It takes the newest candidate when one is newer than PyPI's
+    latest: a change of the harness cannot mend a published version that no longer installs. Otherwise it takes what
+    is published now. Either way `supplied=false` says so, and no release counts such a receipt.
     """
+    supplied = all(environ.get(name, "") not in ("", "published") for name in INPUTS[:2])
+    nothing = all(environ.get(name, "") in ("", "published") for name in INPUTS)
+    if nothing and environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        published = published_version()
+        if chosen := newest_candidate(releases_since(read or reader(None), published), published):
+            environ = chosen
+            print(f"::notice title=Dry run::against the candidate {chosen['EXPECTED_VERSION']}", file=sys.stderr)
     version, app = environ.get("EXPECTED_VERSION", ""), environ.get("EXPECTED_APP_VERSION", "")
     wheel, profile = environ.get("EXPECTED_WHEEL_SHA256", ""), environ.get("EXPECTED_PROFILE_SHA256", "")
     candidate_url, candidate_sha = environ.get("CANDIDATE_PROFILE_URL", ""), environ.get("CANDIDATE_WHEEL_SHA256", "")
-    supplied = "published" not in (version, app) and "" not in (version, app)
     for value in (wheel, profile, candidate_sha):
         check(not value or SHA256.fullmatch(value), "A supplied digest is not a lowercase SHA-256")
     if version in ("", "published"):
-        version = json.loads(fetch("https://pypi.org/pypi/heinzel/json", 8 * 1024 * 1024))["info"]["version"]
+        version = published_version()
     if app in ("", "published"):
         app = latest_app_version()
     check(CANDIDATE_VERSION.fullmatch(version) and CANDIDATE_VERSION.fullmatch(app), "Unrecognized release versions")
@@ -3671,6 +3832,9 @@ def resolve_pins(environ):
         "accept_wheel_sha256": wheel,
         "accept_profile_sha256": profile,
         "reduce_wheel_sha256": candidate_sha if candidate_url else wheel,
+        "candidate_wheel_url": environ.get("CANDIDATE_WHEEL_URL", ""),
+        "candidate_wheel_sha256": candidate_sha,
+        "candidate_profile_url": candidate_url,
         "supplied": "true" if supplied else "false",
     }
     check(all("\n" not in value and "=" not in value for value in pins.values()), "Unsafe pin")
@@ -3679,8 +3843,11 @@ def resolve_pins(environ):
 
 def print_pins():
     """`--resolve-pins`: GITHUB_OUTPUT lines from the workflow's inputs in the environment."""
+    token = take_token(os.environ, sys.argv)
     require_isolated_python()
-    for key, value in resolve_pins(os.environ).items():
+    with tempfile.TemporaryDirectory() as folder:
+        pins = resolve_pins(os.environ, reader(GitHubLogin(token, Path(folder)) if token else None))
+    for key, value in pins.items():
         print(f"{key}={value}")
     return 0
 

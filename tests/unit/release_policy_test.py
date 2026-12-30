@@ -59,7 +59,7 @@ def test_ci_checks_the_manifest_through_make_lint(release_policy):
 
 
 def test_a_later_edit_makes_the_manifest_stale_but_a_new_plain_product_test_does_not(release_policy, tmp_path):
-    from scripts.ci_paths import GLOBS
+    from scripts.ci_paths import MATCHED
 
     tracked = _tracked()
     # The policy reads workflow files and only glob-matched Python contents. Keep the complete tracked path list,
@@ -67,8 +67,7 @@ def test_a_later_edit_makes_the_manifest_stale_but_a_new_plain_product_test_does
     inputs = [
         path
         for path in tracked
-        if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path)
-        or (path.endswith(".py") and any(fnmatch.fnmatchcase(path, glob) for glob in GLOBS))
+        if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path) or (path.endswith(".py") and MATCHED.match(path))
     ]
     for path in inputs:
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
@@ -351,6 +350,19 @@ def test_the_generated_globs_match_every_other_name_of_their_type(release_policy
     for name in ("appconfig.ts", "x.d.ts", "presetup.tsx"):
         assert not ci_paths.is_not_ci(f"web/src/lib/{name}", rule), name
     assert ci_paths.ending(".py", ("setup.py", ".py")) == []  # an excluded bare extension leaves nothing
+
+
+def test_the_quick_ways_find_exactly_what_the_rule_says():
+    """All globs in one pattern match what one of them matches, and no text is left out that the pattern finds."""
+    from scripts import ci_paths
+
+    for path in ("", *_tracked(), "docs/a.md\n", "src/heinzel/kernel/x.pyx", "src/heinzel/kernel/myconftest.py"):
+        one = any(fnmatch.fnmatchcase(path, glob) for glob in ci_paths.GLOBS)
+        assert (ci_paths.MATCHED.match(path) is not None) == one, path
+    for text in ("", "pytest", "import pytest\n", "def pytest_generate_tests(m):\n", "# pytest_plugins\n"):
+        assert not ci_paths.configures_pytest(text), text
+    for text in ("pytest_plugins = ()\n", "import pytest_plugins\n", " async def pytest_configure(c):\n"):
+        assert ci_paths.configures_pytest(text), text
 
 
 def test_every_matched_file_that_configures_pytest_is_an_exception(manifest, tmp_path):

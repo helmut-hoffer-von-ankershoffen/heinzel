@@ -79,7 +79,14 @@ GLOBS = (
     WEB_SOURCES + "*.css",
     *(tests + "*_test.py" for tests in PRODUCT_TESTS),
 )
+# Every glob as one pattern: the answer of `fnmatch.fnmatchcase` for any of them, in one call for each path.
+MATCHED = re.compile("|".join(fnmatch.translate(glob) for glob in GLOBS))
 LITERAL = re.compile(r"[^\[*?]+")
+
+
+def configures_pytest(text: str) -> bool:
+    """Whether a file's text configures pytest. Everything the pattern finds has `pytest_` in it: most files do not."""
+    return "pytest_" in text and CONFIGURES_PYTEST.search(text) is not None
 
 
 def exceptions(root: Path, tracked: list[str]) -> list[str]:
@@ -91,9 +98,7 @@ def exceptions(root: Path, tracked: list[str]) -> list[str]:
     found = sorted(
         path
         for path in tracked
-        if path.endswith(".py")
-        and any(fnmatch.fnmatchcase(path, glob) for glob in GLOBS)
-        and CONFIGURES_PYTEST.search((root / path).read_text(encoding="utf-8"))
+        if path.endswith(".py") and MATCHED.match(path) and configures_pytest((root / path).read_text(encoding="utf-8"))
     )
     unnamed = [path for path in found if not LITERAL.fullmatch(path)]
     if unnamed:

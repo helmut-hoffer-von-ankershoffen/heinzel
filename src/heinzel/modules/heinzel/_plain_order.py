@@ -32,7 +32,8 @@ _AGAIN: Final = (
     "it. If one of your tools can do it, do it now, then say in a sentence what you did. Only if something is missing "
     "that you can't find out, such as whom they mean, ask for that one thing; whoever you tell something finds out the "
     "rest without you. If no tool can do it, say so. Leave your "
-    "earlier answers alone, and never mention this note."
+    "earlier answers alone. Keep to the language of the talk, never write the name of a tool, and never mention this "
+    "note."
 )
 _NOBODY_ASKED: Final = (
     "Your person has not seen this answer. They told you to ask the others, and nobody was asked yet: the list is hz's "

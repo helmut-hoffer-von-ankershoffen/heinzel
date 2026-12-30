@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
+import { endsMoving } from "./at-rest.mjs";
 import { asksNothing, heinzelComposer, openAppWithSetupClosed } from "./chat-ready.mjs";
 
 const [url, shots, engine = "chromium"] = process.argv.slice(2);
@@ -145,6 +146,7 @@ try {
       const { page, field } = await chatOn(width, height);
       const keyboard = (open) => keyboardOf(page, kind, [width, height], open);
       await field.tap();
+      await endsMoving(page);
       const before = await seen(page);
       const whole = { field: true, send: true, last: true, bars: 0 };
       assert.deepEqual(
@@ -164,6 +166,7 @@ try {
       );
 
       await keyboard(false);
+      await endsMoving(page);
       const after = await seen(page);
       assert.deepEqual({ ...after, typed: "" }, { ...before, focused: after.focused }, `${name}: all is where it was`);
       assert.equal(after.typed, "On my way", name);

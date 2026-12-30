@@ -37,6 +37,11 @@ IN_FRONT: Final = "`at` is your person's clock when they wrote; with a * it is t
 """In front of every talk. It never changes, so the AI finds the talk again."""
 AT_MINE: Final = "*"
 """Behind the time of a message whose clock hz doesn't know. One letter: it stands at every message of a long talk."""
+HOW_TO_SHARE: Final = (
+    " Asked where they are, say in one sentence how they share it: the plus button beside the message field, then "
+    "“Share where I am”."
+)
+"""Behind the line while the place of a person who writes on a device isn't known now."""
 NOW: Final = "Right now. "
 """How the line begins; whoever keeps what a turn heard leaves it out (`_context_had`)."""
 _known: list[Places] = []
@@ -242,8 +247,11 @@ def places_line(kernel: "Kernel | None", *, towns: bool = True, job: bool = Fals
         both = places.both()
         from heinzel.modules.heinzel._place_line import named_line  # noqa: PLC0415 - it needs this file itself
 
-        # Sunrise times give away where somebody is: an agent that is no Heinzel hears none.
-        return line_of(both, yours, mine) + ("" if _for_outside() else named_line(kernel) + _suns(both, yours, mine))
+        said = line_of(both, yours, mine)
+        if _for_outside():  # sunrise times give away where somebody is: an agent that is no Heinzel hears none
+            return said
+        how = "" if job or both.person is not None or not _on_a_device() else HOW_TO_SHARE
+        return said + how + named_line(kernel) + _suns(both, yours, mine)
     except Exception as exc:  # noqa: BLE001 - as above
         log_event(logger, "heinzel.places.unsaid", level=logging.WARNING, error=broke(exc))
         return ""
@@ -275,6 +283,12 @@ def without_line(kept: "JsonValue", where: str) -> "JsonValue":
         return value
 
     return left(kept)
+
+
+def _on_a_device() -> bool:
+    """Whether the person wrote this on a page or in an app, where the plus is; not in a terminal, and no run."""
+    asker = who_asks()
+    return asker is not None and bool(asker.device)
 
 
 def _for_outside() -> bool:

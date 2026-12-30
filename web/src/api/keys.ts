@@ -181,6 +181,12 @@ export const keys = {
     },
     /** Who changed which file of the shared folder. */
     noteFiles: ["heinzel", "note-files"],
+    /** A file that a note links: one page of it as it was at `changed`, and what can go into a note. */
+    noteFile: {
+      view: (path: string, changed: string, page: number, size: "small" | "large") =>
+        ["heinzel", "note-file", path, changed, page, size] as const,
+      toLink: (words: string, note: string) => ["heinzel", "files-to-link", words, note] as const,
+    },
     /** Who talks with whom, and what two of them said. */
     crewNet: (days: number | null, session: string | null, newest: string) =>
       ["heinzel", "crew-net", days, session, newest] as const,
