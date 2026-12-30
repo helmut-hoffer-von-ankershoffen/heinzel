@@ -60,7 +60,7 @@ def test_recovery_inventory_uses_authenticated_attempt_two_api(fg, defect):
 
     def github(path):
         calls.append(path)
-        assert path == f"actions/runs/123/attempts/2/jobs?per_page=30&page={len(calls)}"
+        assert path == f"actions/runs/123/attempts/2/jobs?per_page=100&page={len(calls)}"
         return {"total_count": 3 if defect == "truncated" else 2, "jobs": rows if len(calls) == 1 else []}
 
     source = SimpleNamespace(run={"id": 123}, source=SimpleNamespace(head=head))

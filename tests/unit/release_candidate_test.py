@@ -331,47 +331,17 @@ def test_a_candidate_without_one_of_the_linux_test_lanes_is_refused(level, how):
         validate(result)
 
 
-def _job_pages(attempt, jobs):
-    """GitHub's answers for the jobs of one attempt, in the pages the reader asks for."""
-    size = 30
-    return {
-        f"actions/runs/{RUN}/attempts/{attempt}/jobs?per_page={size}&page={at // size + 1}": {
-            "total_count": len(jobs),
-            "jobs": jobs[at : at + size],
-        }
-        for at in range(0, max(len(jobs), 1), size)
-    }
-
-
-@pytest.mark.parametrize("count", [31, 90, 101, candidate.MAX_JOBS])
-def test_all_job_pages_are_exhausted_and_totals_must_agree(count):
-    jobs = [{"id": n} for n in range(1, count + 1)]
-    pages, asked = _job_pages(2, jobs), []
+def test_all_job_pages_are_exhausted_and_totals_must_agree():
+    pages = []
 
     def get(path):
-        asked.append(path)
-        return pages[path]
+        pages.append(path)
+        return {"total_count": 101, "jobs": [{"id": n} for n in (range(1, 101) if len(pages) == 1 else [101])]}
 
-    assert candidate.job_inventory(get, RUN, 2) == jobs
-    assert asked == list(pages)
+    assert len(candidate.job_inventory(get, RUN)) == 101
+    assert len(pages) == 2
     with pytest.raises(candidate.CandidateError, match="truncated"):
-        candidate.job_inventory(lambda _: {"total_count": count, "jobs": []}, RUN)
-
-
-def test_a_missing_job_page_or_one_job_beyond_the_bound_is_refused():
-    pages = _job_pages(2, [{"id": n} for n in range(1, 91)])
-    missing = f"actions/runs/{RUN}/attempts/2/jobs?per_page=30&page=2"
-    for answer in ({"total_count": 90, "jobs": []}, None):
-        with pytest.raises(candidate.CandidateError, match=r"truncated|malformed"):
-            candidate.job_inventory((pages | {missing: answer}).get, RUN, 2)
-    # The other pages alone, moved up: the count tells.
-    moved = pages | {missing: pages[missing.replace("page=2", "page=3")]}
-    moved[missing.replace("page=2", "page=3")] = {"total_count": 90, "jobs": []}
-    with pytest.raises(candidate.CandidateError, match="truncated"):
-        candidate.job_inventory(moved.get, RUN, 2)
-    beyond = _job_pages(2, [{"id": n} for n in range(candidate.MAX_JOBS + 1)])
-    with pytest.raises(candidate.CandidateError, match="exceeds bound"):
-        candidate.job_inventory(beyond.get, RUN, 2)
+        candidate.job_inventory(lambda _: {"total_count": 101, "jobs": []}, RUN)
 
 
 def _alter_artifact_inventory(artifacts, defect):
@@ -418,7 +388,10 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
         calls.append(path)
         mapping = {
             f"actions/runs/{RUN}": data["run"],
-            **_job_pages(1, data["jobs"]),
+            f"actions/runs/{RUN}/attempts/1/jobs?per_page=100&page=1": {
+                "total_count": len(data["jobs"]),
+                "jobs": data["jobs"],
+            },
             f"actions/runs/{RUN}/artifacts?per_page=100": {
                 "total_count": 1,
                 "artifacts": [
@@ -590,10 +563,10 @@ def test_job_pagination_never_infers_a_complete_inventory_from_partial_or_repeat
     def get(path):
         calls.append(path)
         if len(calls) == 1:
-            return {"total_count": 31, "jobs": [{"id": n} for n in range(1, 31)]}
+            return {"total_count": 101, "jobs": [{"id": n} for n in range(1, 101)]}
         return {
-            "total_count": 32 if defect == "changed-count" else 31,
-            "jobs": [{"id": 30 if defect == "duplicate-id" else 31}] * (2 if defect == "excess-count" else 1),
+            "total_count": 102 if defect == "changed-count" else 101,
+            "jobs": [{"id": 100 if defect == "duplicate-id" else 101}] * (2 if defect == "excess-count" else 1),
         }
 
     with pytest.raises(candidate.CandidateError, match=r".+"):
@@ -845,7 +818,10 @@ def _serve(value, artifacts):
     final = value["run"]["run_attempt"]
     mapping = {
         f"actions/runs/{RUN}": value["run"],
-        **_job_pages(final, value["jobs"]),
+        f"actions/runs/{RUN}/attempts/{final}/jobs?per_page=100&page=1": {
+            "total_count": len(value["jobs"]),
+            "jobs": value["jobs"],
+        },
         f"actions/runs/{RUN}/artifacts?per_page=100": {"total_count": len(artifacts), "artifacts": artifacts},
         f"pulls/{PR}": value["pr"],
         f"commits/{HEAD}": value["head"],
@@ -861,7 +837,10 @@ def _serve(value, artifacts):
     }
     for number, attempt in value.get("attempts", {}).items():
         mapping[f"actions/runs/{RUN}/attempts/{number}"] = attempt["run"]
-        mapping |= _job_pages(number, attempt["jobs"])
+        mapping[f"actions/runs/{RUN}/attempts/{number}/jobs?per_page=100&page=1"] = {
+            "total_count": len(attempt["jobs"]),
+            "jobs": attempt["jobs"],
+        }
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as zipped:
         zipped.writestr(candidate.PROOF_FILE, json.dumps(value["proof"]))

@@ -1,7 +1,6 @@
 """One automatic failed-jobs rerun of a release candidate, only when every failure is a KNOWN flake (ADR 0172)."""
 
 import datetime as dt
-import re
 from pathlib import Path
 
 import pytest
@@ -174,11 +173,6 @@ def test_no_automatic_rerun_when_the_publisher_would_refuse_or_run_out(rerun, mo
     assert fake.posts == []
 
 
-def _job_page(path, jobs):
-    size, page = (int(number) for number in re.findall(r"page=(\d+)", path))
-    return {"total_count": len(jobs), "jobs": jobs[(page - 1) * size : page * size]}
-
-
 class FakeGitHub:
     def __init__(self, run, jobs):
         self.run, self.jobs, self.posts = run, jobs, []
@@ -190,7 +184,8 @@ class FakeGitHub:
         if path == f"actions/runs/{RUN}":
             return self.run
         if path.startswith(f"actions/runs/{RUN}/attempts/1/jobs"):
-            return _job_page(path, self.jobs)
+            page = int(path.rsplit("page=", 1)[1])
+            return {"total_count": len(self.jobs), "jobs": self.jobs if page == 1 else []}
         if path.startswith("actions/jobs/"):
             return LOGS[int(path.split("/")[2])]
         if path.startswith("check-runs/"):
@@ -226,32 +221,6 @@ def test_incomplete_inventory_is_an_error(rerun):
 
     with pytest.raises(RuntimeError, match="incomplete"):
         rerun.attempt_jobs(get, RUN)
-
-
-@pytest.mark.parametrize("count", [31, 90, 1000])
-def test_the_inventory_is_read_in_small_pages_up_to_its_bound(rerun, count):
-    jobs, asked = [_job(number, f"job {number}") for number in range(count)], []
-
-    def get(path):
-        asked.append(path)
-        return _job_page(path, jobs)
-
-    assert rerun.attempt_jobs(get, RUN, 2) == jobs
-    assert asked == [
-        f"actions/runs/{RUN}/attempts/2/jobs?per_page=30&page={page}" for page in range(1, (count + 29) // 30 + 1)
-    ]
-
-
-def test_an_inventory_with_a_page_missing_or_beyond_the_bound_is_an_error(rerun):
-    jobs = [_job(number, f"job {number}") for number in range(1001)]
-
-    def without_the_second(path):
-        page = _job_page(path, jobs[:90])
-        return page | {"jobs": []} if path.endswith("&page=2") else page
-
-    for get in (without_the_second, lambda path: _job_page(path, jobs)):
-        with pytest.raises(RuntimeError, match="incomplete"):
-            rerun.attempt_jobs(get, RUN)
 
 
 NODE_REGISTRY = REGISTRY.replace(

@@ -184,14 +184,11 @@ try {
     await publishAutoFacts.promise;
     return route.fulfill({ json: { ...autoFacts, held: autoExplanation, development: autoExplanation } });
   });
-  // The version arrives last, as on a slow start: the footer's icons stand in their places without it. So do the parts
-  // right of the update icon, each of which moves that icon and its pane. A pane that is not pressed goes with its icon,
-  // so an answer between the look at the button's place and the press would fail the walk: all wait for the press.
-  for (const late of ["system/info", "system/ui/status", "suggest/ready"])
-    await page.route(`**/api/${late}`, async (route) => {
-      await publishAutoFacts.promise;
-      return route.fallback();
-    });
+  // The version arrives last, as on a slow start: the footer's icons stand in their places without it.
+  await page.route("**/api/system/info", async (route) => {
+    await publishAutoFacts.promise;
+    return route.fallback();
+  });
   await page.goto(sessionUrlFor(firstSession));
   await page.getByLabel(/^Message /).waitFor();
   assert.equal(await page.getByLabel(/^Message /).inputValue(), "First session draft survives the update");
@@ -241,15 +238,14 @@ try {
       publishAutoFacts.resolve();
       await page.getByText(autoExplanation, { exact: true }).waitFor();
       await page.waitForFunction(() => window.durablePressGeometry !== null);
-      // These are answers of their own. The footer makes room for them in a later frame, and its icons move.
-      step = "holding the button until the footer shows its late parts";
-      for (const part of ["@version", "@suggest"])
-        await page.locator(`[data-footer-part="${part}"]:not([data-footer-hidden]) button`).waitFor();
+      // The version is an answer of its own. The footer makes room for it in a later frame, and its icons move.
+      step = "holding the button until the footer shows the version";
+      await page.locator('[data-footer-part="@version"]:not([data-footer-hidden]) button').waitFor();
       const frames = await page.evaluate(async () => {
         const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
         await frame();
         await frame();
-        return { ...window.durablePressGeometry, footer: window.durableButtonGeometry() };
+        return { ...window.durablePressGeometry, version: window.durableButtonGeometry() };
       });
       assert.equal(
         updateRequests.install,

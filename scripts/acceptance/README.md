@@ -210,12 +210,6 @@ wait, hz rightly takes that one, and the proof starts over with it once. A Stabl
 that no later version can repair; then the result is `START_TOO_OLD` and nothing is run. Named by its number, such a
 version runs and shows the fault.
 
-While the newest candidate is a rejected one, hz needs GitHub's list to find the accepted one before it, and asks
-without a login. As in the sharded acceptance the workflow checks the machine's address first (`run_acceptance.py
---release-quota-host`); a drained one hands the start to the job `fresh-machine`. When the update fails and the used-up
-limit is proven to be the only cause (`only_the_limit`), the result is `REFUSED`, stays as an artifact, and the start
-runs once more on a fresh machine. Any other failure is red at once, and there a refusal is red too.
-
 ## Sharded release acceptance
 
 `acceptance.yml` runs the 13 cases in the four fixed shards above, each shard on its own hosted VM per OS, against

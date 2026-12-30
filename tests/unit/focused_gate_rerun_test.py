@@ -7,7 +7,6 @@ every job in every attempt, so attempt 2 shows the kept jobs under new IDs with 
 
 import base64
 import json
-import re
 from copy import deepcopy
 from pathlib import Path
 
@@ -107,10 +106,6 @@ class Recorded:
             return kept | {"app": {"id": self.fg.ACTIONS_APP_ID}, "check_suite": suite}
         if "/runs?head_sha=" in path:
             return {"workflow_runs": [self.github[f"actions/runs/{RUN}"]]}
-        if "/jobs?per_page=" in path:  # recorded whole, served in the pages the judge asks for
-            size, page = (int(number) for number in re.findall(r"page=(\d+)", path))
-            whole = self.github[path.split("?")[0] + "?per_page=100&page=1"]
-            return whole | {"jobs": whole["jobs"][(page - 1) * size : page * size]}
         return self.github[path]
 
     def read(self, path):
