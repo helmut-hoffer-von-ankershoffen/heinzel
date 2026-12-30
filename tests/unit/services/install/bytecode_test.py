@@ -122,6 +122,7 @@ def test_syncing_a_tool_others_run_from_does_not_stumble_over_their_bytecode(tmp
     sync_tree(prefix)
 
 
+@pytest.mark.real_disk_syncs
 @pytest.mark.parametrize("moment", ["before it is read", "before it is synced"])
 @pytest.mark.parametrize("folder", [CACHE, "data"])
 def test_only_a_folder_of_bytecode_may_go_while_a_tool_is_synced(tmp_path, monkeypatch, folder, moment):

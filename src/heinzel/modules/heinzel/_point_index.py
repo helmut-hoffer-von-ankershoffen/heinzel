@@ -22,6 +22,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
+from itertools import chain, islice
 from pathlib import Path
 from typing import Final, NamedTuple
 
@@ -179,10 +180,8 @@ class Names(Kept):
                     folders.append(name)
                     if self._ending:
                         continue
-                elif (
-                    not each.is_file(follow_symlinks=False)
-                    or not name.lower().endswith(self._ending)
-                    or (self._ending and name in RESERVED)  # a list beside the notes, and no note
+                elif not each.is_file(follow_symlinks=False) or (
+                    self._ending and (not name.lower().endswith(self._ending) or name in RESERVED)
                 ):
                     continue
                 try:
@@ -195,7 +194,7 @@ class Names(Kept):
 
 
 def _all(folders: dict[str, _Folder]) -> list[Entry]:
-    return [each for folder in folders.values() for each in folder.entries][:MOST_NAMES]
+    return list(islice(chain.from_iterable(folder.entries for folder in folders.values()), MOST_NAMES))
 
 
 # Finding --------------------------------------------------------------------------------------------------------------
@@ -204,13 +203,13 @@ def _all(folders: dict[str, _Folder]) -> list[Entry]:
 def fit(each: Entry, words: str, parts: Sequence[str]) -> int:
     """How well a name fits, 0 the best; `NO_FIT` when it doesn't. `words` and `parts` are flat."""
     name = each.flat
-    if name == words or name.rpartition(".")[0] == words:
-        return 0
-    if name.startswith(words):
-        return 1
     at = name.find(words)
+    if at == 0:
+        return 0 if name == words or name.rpartition(".")[0] == words else 1
     if at > 0:
         return 2 if not name[at - 1].isalnum() else 3
+    if len(parts) == 1 and parts[0] == words:
+        return 5 if words in each.flat_path else NO_FIT
     if all(part in name for part in parts):
         return 4
     return 5 if all(part in each.flat_path for part in parts) else NO_FIT

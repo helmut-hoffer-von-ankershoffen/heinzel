@@ -36,7 +36,7 @@ from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.real_disk_syncs]
 SITE = Path("lib", "python3.13", "site-packages")
 REPO = "https://github.com/org/heinzel"
 TAG_COMMIT = "c" * 40

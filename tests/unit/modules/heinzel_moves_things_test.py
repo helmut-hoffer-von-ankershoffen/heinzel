@@ -2,8 +2,10 @@
 
 import ast
 import re
+from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatch
+from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -85,32 +87,56 @@ CHOSEN = {
 }
 """Where the kind is chosen as hz runs: what it can be."""
 
-WRITES = re.compile(r"\.(append|_write)\(.*?\b(key|data|turn)=", re.DOTALL)
-"""Only a file that has this can write an entry; the others need no look."""
-A_KIND = re.compile(r"""= ["'][a-z-]+\.[a-z-]+["']""")
-"""Only a file that has this can give such a kind a name; a name nobody gave is a KeyError below."""
+WRITES = re.compile(r"\.(append|_write)\((?:[^\n]*+\n(?!\n))*?[^\n]*?\b(key|data|turn)=")
+"""Only a file that has this can write an entry; the others need no look. A formatted call has no empty line."""
+A_WRITE = re.compile(r"\.(append|_write)\b")
 
 
-def names_in(trees: dict[str, ast.Module]) -> dict[str, dict[str, str]]:
-    """What each constant of the package says, by the name it has in each file."""
-    names: dict[str, dict[str, str]] = {file: {} for file in trees}
-    imports = []
-    for file, tree in trees.items():
-        classes = [each for each in tree.body if isinstance(each, ast.ClassDef)]
-        for each in [*tree.body, *(inner for one in classes for inner in one.body)]:
+class Package:
+    """The files of the package; each is parsed only once somebody asks what a name in it says."""
+
+    def __init__(self) -> None:
+        self.texts = {path.stem: path.read_text(encoding="utf-8") for path in PACKAGE.glob("*.py")}
+        self.tree, self.names = cache(self._tree), cache(self._names)  # kept as long as this object, no longer
+
+    def _tree(self, file: str) -> ast.Module:
+        return ast.parse(self.texts[file])
+
+    def _names(self, file: str) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
+        """The constants of a file, and what it has from other files: which file, and the name there."""
+        constants, imports = {}, {}
+        body = self.tree(file).body
+        for each in [*body, *(inner for one in body if isinstance(one, ast.ClassDef) for inner in one.body)]:
             if isinstance(each, ast.Assign | ast.AnnAssign) and isinstance(each.value, ast.Constant):
                 targets = [each.target] if isinstance(each, ast.AnnAssign) else each.targets
-                names[file] |= {ast.unparse(name): each.value.value for name in targets}
+                constants |= {ast.unparse(name): each.value.value for name in targets}
             elif isinstance(each, ast.ImportFrom) and (each.module or "").startswith(heinzel.__name__):
-                imports += [
-                    (file, each.module.rpartition(".")[2], name.name, name.asname or name.name) for name in each.names
-                ]
-    for file, source, name, here in imports * 3:  # a name may come from a file that has it from another one
-        if name in names:  # the file as a whole
-            names[file] |= {f"{here}.{key}": value for key, value in names[name].items()}
-        elif name in names.get(source, {}):
-            names[file][here] = names[source][name]
-    return names
+                source = each.module.rpartition(".")[2]
+                imports |= {name.asname or name.name: (source, name.name) for name in each.names}
+        return constants, imports
+
+    def says(self, file: str, name: str) -> str | None:
+        """What a constant says, by the name it has in this file; a name may come through several files."""
+        constants, imports = self.names(file)
+        here, _, inner = name.partition(".")
+        source, there = imports.get(here, ("", ""))
+        if inner and there in self.texts:  # the file as a whole
+            return self.says(there, inner)
+        if not inner and source in self.texts and (said := self.says(source, there)) is not None:
+            return said
+        return constants.get(name)
+
+    def kinds(self, file: str) -> list[ast.expr]:
+        """Every kind this file writes. Only what holds a line with a write is looked into: most of a file has none."""
+        lines = [at for at, line in enumerate(self.texts[file].split("\n"), 1) if A_WRITE.search(line)]
+        kinds, inside = [], list[ast.AST](self.tree(file).body)
+        while inside:
+            node = inside.pop()
+            first = getattr(node, "lineno", None)
+            if first is None or bisect_left(lines, first) < bisect_right(lines, node.end_lineno):
+                kinds += kinds_of(node)
+                inside += ast.iter_child_nodes(node)
+        return kinds
 
 
 def kinds_of(call: ast.AST) -> list[ast.expr]:
@@ -126,14 +152,12 @@ def kinds_of(call: ast.AST) -> list[ast.expr]:
 
 def written() -> dict[str, set[str]]:
     """Every kind of entry hz writes into the record of a Heinzel, with the files that do."""
-    texts = {path.stem: path.read_text(encoding="utf-8") for path in PACKAGE.glob("*.py")}
-    writers = {file for file, text in texts.items() if WRITES.search(text)}
-    trees = {file: ast.parse(text) for file, text in texts.items() if file in writers or A_KIND.search(text)}
-    names, found = names_in(trees), dict[str, set[str]]()
+    package, found = Package(), dict[str, set[str]]()
+    writers = {file for file, text in package.texts.items() if WRITES.search(text)}
     for file in writers - OTHER_STORES:
-        for each in [kind for call in ast.walk(trees[file]) for kind in kinds_of(call)]:
+        for each in package.kinds(file):
             said = ast.unparse(each)
-            known = each.value if isinstance(each, ast.Constant) else names[file].get(said)
+            known = each.value if isinstance(each, ast.Constant) else package.says(file, said)
             for kind in CHOSEN[file, said] if known is None else [known]:
                 found.setdefault(kind, set()).add(file)
     return found

@@ -13,7 +13,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
-    "heinzel.modules.heinzel._job_runs",
+    "heinzel.modules.heinzel._rule_folder",
 ]
 
 import logging
@@ -33,7 +33,7 @@ from heinzel import CurrentUser
 from heinzel.kernel import Progress, boot
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._rule_folder import runs_for
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.services.core._error_kind import broke
 
@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
         kernel = boot(cwd=Path.home())  # the background service's own folder
         kernel.bind(Progress, _Ending(leaving))
         with kernel.resolve(CurrentUser).local("daemon"), calling(Caller("daemon", "tick")):
-            kernel.resolve(JobRuns).work(session, run_id, leaving, until)
+            runs_for(kernel, session, run_id).work(session, run_id, leaving, until)
     except Exception as exc:  # noqa: BLE001 - reported in the log; the background service tells the person
         log_event(_EVENTS, "heinzel.folder.broke", level=logging.ERROR, error=broke(exc))
         code = 1

@@ -107,9 +107,14 @@ def schema(runs: "dict[str, JsonValue]") -> "dict[str, JsonValue]":
         **page_schema(),
         "rule": rule_schema(),
         "until": text(
-            "When all of it ends, like 2027-01-04T18:00, or a last day, like 2027-01-04. “Until six” is today at six."
+            "When all of it ends, like 2027-01-04T18:00, or a last day, like 2027-01-04. “Until six” is today at six. "
+            "With change, empty: it has no end any more."
         ),
-        "times": {"type": "integer", "minimum": 1, "description": "Or it ends after so many times."},
+        "times": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Or it ends after so many times. With change, 0: any number.",
+        },
         "ends_when": text(
             "Only if your person named an end that is no time, like “until the parcel is there”: exactly these words "
             "of theirs. When you wake and it is so, you may drop it then; without this only they end it. Empty: none.",

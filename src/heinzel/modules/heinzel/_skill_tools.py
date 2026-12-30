@@ -309,6 +309,11 @@ class SkillTools(CrewTools):
         return not self._steered() and not self._maybe_from_there
 
     @override
+    def _leads(self) -> bool:
+        """Also with words from another computer in the talk: a place has no card, so the message must name it."""
+        return bool(self._message) and not self._elsewhere and not self._steered()
+
+    @override
     def _steered(self) -> bool:
         return not super()._may_ask() or bool(getattr(self, "_from_elsewhere", None))
 

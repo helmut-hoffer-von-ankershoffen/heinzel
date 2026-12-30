@@ -22,7 +22,7 @@ from tests.unit.heads.desktop_installation_test import local_installation
 from tests.unit.heads.desktop_location_test import _rename
 from tests.unit.heads.desktop_previous_test import OLD, downloaded, mac
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.real_disk_syncs]
 __all__ = ["local_installation", "mac"]
 CHANGES = ("mkdir", "remove", "rename", "replace", "rmdir", "unlink", "fsync")
 

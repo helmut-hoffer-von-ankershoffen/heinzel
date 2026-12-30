@@ -496,6 +496,7 @@ def test_nested_tool_transaction_refuses_changed_owned_entrypoint(guarded, tmp_p
     assert events == []
 
 
+@pytest.mark.real_disk_syncs
 def test_receipt_sync_failure_after_verified_replace_does_not_replay(guarded, monkeypatch):
     from heinzel.modules.system.plugin import _receipts
 

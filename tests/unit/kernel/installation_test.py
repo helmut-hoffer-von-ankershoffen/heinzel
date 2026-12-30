@@ -950,6 +950,7 @@ def test_remove_overrides_interleaved_content_change_remains_pending(tmp_path, m
     assert not installation.startup_state_matches()
 
 
+@pytest.mark.real_disk_syncs
 def test_remove_overrides_sync_failure_after_replace_retains_pending(tmp_path, monkeypatch):
     prefix, _ = _target_fixture(tmp_path)
     receipt = prefix / "uv-receipt.toml"
@@ -1075,6 +1076,7 @@ def test_remove_transient_constraint_refuses_inconsistent_snapshot(tmp_path):
     assert not (prefix / ".heinzel-startup-pending").exists()
 
 
+@pytest.mark.real_disk_syncs
 def test_remove_transient_constraint_sync_failure_retains_pending(tmp_path, monkeypatch):
     prefix, _ = _target_fixture(tmp_path)
     receipt = prefix / "uv-receipt.toml"
