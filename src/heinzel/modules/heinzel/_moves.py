@@ -126,7 +126,9 @@ class Going:
 
     def begin(self, heinzel: str, connection: str, name: str, home: str) -> Leaves:
         """Let it go as soon as it is free; one that is on its way already stays on that way."""
-        return self._store.leave(f"move-{secrets.token_hex(16)}", heinzel, connection, name, home, self._clock())
+        return self._store.leave(
+            f"move-{secrets.token_hex(16)}", heinzel, connection, name or "A Heinzel", home, self._clock()
+        )
 
     def stay(self, move: str) -> None:
         """It should stay after all; whether it still can is known after the next step.

@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._between_operations",
     "heinzel.modules.heinzel._move_between",
     "heinzel.modules.heinzel._move_marks",
+    "heinzel.modules.heinzel._move_offers",
     "heinzel.modules.heinzel._move_views",
 ]
 
@@ -17,8 +18,9 @@ from pydantic import Field
 from heinzel import CurrentUser, HeinzelError, Kernel, Module
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_operations import only_yours, pressed
-from heinzel.modules.heinzel._move_between import TOLD_FOR, Moves
+from heinzel.modules.heinzel._move_between import Moves
 from heinzel.modules.heinzel._move_marks import leaves_by
+from heinzel.modules.heinzel._move_offers import TOLD_FOR
 from heinzel.modules.heinzel._move_views import HeinzelMove, Home, give_again, moved_in
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import SessionId

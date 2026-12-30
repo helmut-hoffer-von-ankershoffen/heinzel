@@ -132,7 +132,7 @@ def test_only_the_last_move_that_brought_it_opens_the_door(helmi: Traveller, mon
 
     with monkeypatch.context() as patch:
         patch.setattr(kind, "control_read", came_again)
-        assert ask(helmi, carried()) == PlacesWord()
+        assert ask(helmi, carried()) == PlacesWord(lives=False)
     assert named(helmi.birch) == {}
     assert ask(helmi, carried()).taken == [FAR]
 
@@ -297,7 +297,7 @@ def test_what_the_old_home_says_of_it_ends_after_a_week(helmi: Traveller, monkey
     helmi.task(near(name_it(helmi.larch, "home", LISBON)))
     monkeypatch.setattr(helmi.birch.between, "moves", None)
     helmi.go()
-    assert "Set its tasks that need this anew on birch" in helmi.says(helmi.larch)
+    assert "“home” did not go along yet" in helmi.says(helmi.larch)
     now = helmi.moves["larch"].now()
     monkeypatch.setattr(helmi.moves["larch"], "now", lambda: now + 7 * 86_400 + 1)
     assert helmi.says(helmi.larch) == "It lives on birch now"

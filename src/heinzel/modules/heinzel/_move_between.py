@@ -11,34 +11,32 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._between_store",
     "heinzel.modules.heinzel._move_home",
     "heinzel.modules.heinzel._move_marks",
+    "heinzel.modules.heinzel._move_offers",
     "heinzel.modules.heinzel._move_places",
     "heinzel.modules.heinzel._moves",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._this_workspace",
 ]
 
-import logging
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Final, Protocol, override
 
 from heinzel import HeinzelError, Kernel
-from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel._between_call import NotThereError
 from heinzel.modules.heinzel._between_store import FOLDER as BETWEEN
 from heinzel.modules.heinzel._between_store import Store
 from heinzel.modules.heinzel._move_home import Arriving, Leaving
-from heinzel.modules.heinzel._move_marks import MOVED, leaves_by
+from heinzel.modules.heinzel._move_marks import MOVED
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
+from heinzel.modules.heinzel._move_offers import Offers
 from heinzel.modules.heinzel._move_places import (
     NAMES,
     POINTS,
-    UNKNOWN,
     PlacesCame,
     PlacesTold,
     PlacesWord,
-    hand_over,
     takes,
 )
 from heinzel.modules.heinzel._move_store import FOLDER, Comes, Leaves, MoveStore
@@ -50,16 +48,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from heinzel.modules.heinzel._between_store import Connection
+    from heinzel.modules.heinzel._move_offers import There
     from heinzel.modules.heinzel._move_places import Hand, PlacesAsk
 
 DOOR: Final = "move"
-_EVENTS: Final = get_logger("heinzel.moves")
-_OFFERS_FOR: Final = 86_400.0
-"""So many seconds after a Heinzel has gone its places are offered to its new home. Nothing waits for that."""
-_AT_ONCE: Final = 60.0
-"""So many seconds of these hz looks every few seconds whether they can go."""
-TOLD_FOR: Final = 7 * _OFFERS_FOR
-"""So many seconds the old home names what did not go along: it never hears when that is named there."""
 _NOT_WITH: Final = "Only workspaces that share everything let a Heinzel move"
 
 
@@ -74,8 +66,15 @@ class Moving(Protocol):
         """Go on with every move to or from there; whether the other side should hear of it now."""
         ...
 
-    def offer_places(self, connection: "Connection", hand: "Hand") -> None:
-        """Give that side the places which the Heinzels need that went there. It fails without a word and no move."""
+    def places_wait(self, connection: str) -> bool:
+        """Whether a Heinzel went there whose places nobody answered for yet."""
+        ...
+
+    def offer_places(self, connection: "Connection", there: "There", hand: "Hand") -> None:
+        """Give that side the places which the Heinzels need that went there. It fails without a word and no move.
+
+        `there`: what it said of itself just now.
+        """
         ...
 
     def takes_places(self) -> str:
@@ -111,12 +110,11 @@ class Moves(Moving):
         folder: Path = kernel.settings.state_dir.expanduser().absolute() / BETWEEN.parent / FOLDER
         self.store, self.now = MoveStore(folder), clock
         self._kernel, self.places_told, self.places_came = kernel, PlacesTold(folder), PlacesCame(kernel, folder)
-        self._settled = set[str]()
-        """The moves whose places are answered for, also when that could not be written down."""
         self.going = Going(self.store, Leaving(kernel, folder), clock)
         self._arriving = Arriving(kernel, folder, self.store)
         self.coming = ComingIn(self.store, self._arriving, clock, self._stands)
         self._connections = Store(kernel.settings.state_dir)
+        self._offers = Offers(kernel, self.store, self.places_told, self._connections, clock=clock)
 
     def _stands(self, connection: str) -> bool:
         """Whether nobody has cut this connection, as far as this side has heard."""
@@ -149,50 +147,13 @@ class Moves(Moving):
             changed |= now is not None and now.over
         return self.coming.fetch(connection.id, ask) or changed
 
-    def offer_places(self, connection: "Connection", hand: "Hand") -> None:
-        """Offer them after it is written down that the Heinzel lives there: whatever comes of it, that stands."""
-        for one in self._waiting(connection.id):
-            self._offer(one, hand if connection.shares == "everything" and self._age(one) < _OFFERS_FOR else None)
+    def places_wait(self, connection: str) -> bool:
+        """Whether a Heinzel went there whose places nobody answered for yet."""
+        return bool(self._offers.waiting(connection))
 
-    def _age(self, one: Leaves) -> float:
-        return self.now() - one.changed
-
-    def _waiting(self, connection: str) -> list[Leaves]:
-        """Who went there not long ago and has places nobody answered for; one without a name was deleted for good."""
-        return [
-            each
-            for each in self.store.all_leaving()
-            if (each.connection, each.state) == (connection, "gone")
-            and each.name
-            and self._age(each) < TOLD_FOR
-            and each.move not in self._settled
-            and not self.places_told.done(each.move)
-        ]
-
-    def _offer(self, one: Leaves, hand: "Hand | None") -> None:
-        """Hand its places over, or without `hand` only say what did not go along. What fails is tried again."""
-        try:
-            with self.store.alone(one.move):
-                try:
-                    said = self._handed(one, hand)
-                except (NotThereError, HeinzelError, OSError) as exc:
-                    log_event(_EVENTS, "move.places.failed", level=logging.WARNING, problem=type(exc).__name__)
-                    if hand is not None:
-                        return
-                    said = UNKNOWN
-                self._settled.add(one.move)
-                self.places_told.keep(one.move, said)
-        except (HeinzelError, OSError) as exc:
-            log_event(_EVENTS, "move.places.untold", level=logging.WARNING, problem=type(exc).__name__)
-
-    def _handed(self, one: Leaves, hand: "Hand | None") -> str:
-        crud = self._kernel.resolve(SessionCrud)
-        if leaves_by(crud.repository.control_read(one.heinzel).events) != one.move:
-            return ""  # it is back, or went on from here by another move
-        came_from_there = any(
-            (each.connection, each.here) == (one.connection, one.heinzel) for each in self.store.all_coming()
-        )
-        return hand_over(self._kernel, crud, one, hand or (lambda _: None), back=came_from_there)
+    def offer_places(self, connection: "Connection", there: "There", hand: "Hand") -> None:
+        """Offer them after it is written down that the Heinzel lives there."""
+        self._offers.offer(connection.id, there, hand)
 
     def takes_places(self) -> str:
         """Points while the person has “Places you name” on here, else what the places are called."""
@@ -212,15 +173,13 @@ class Moves(Moving):
 
     def _take(self, connection: "Connection", asked: "PlacesAsk") -> PlacesWord:
         with self.store.alone(asked.move):
-            one = self.store.coming(asked.move)
-            if (
-                connection.shares != "everything"
-                or one is None
-                or (one.connection, one.heinzel, one.begun) != (connection.id, asked.heinzel, True)
-                or not self._arriving.works(asked.heinzel, asked.move)
-                or self._came_by(asked.heinzel) != asked.move
-            ):
+            one, link = self.store.coming(asked.move), self._connections.connection(connection.id)
+            if link is None or not self._connections.allows(link, "heinzels"):
                 return PlacesWord()
+            if one is None or (one.connection, one.heinzel, one.begun) != (link.id, asked.heinzel, True):
+                return PlacesWord()
+            if not self._arriving.works(asked.heinzel, asked.move) or self._came_by(asked.heinzel) != asked.move:
+                return PlacesWord(lives=False)
             return self.places_came.take(self._kernel.resolve(SessionCrud), asked)
 
     def _came_by(self, heinzel: str) -> str | None:
@@ -239,7 +198,7 @@ class Moves(Moving):
         return self.store.begun and bool(
             self.leaving(connection)
             or any(each.connection == connection for each in self.arriving())
-            or any(self._age(each) < _AT_ONCE for each in self._waiting(connection))
+            or self._offers.soon(connection)
         )
 
     def silent(self, connection: "Connection") -> None:
@@ -247,9 +206,7 @@ class Moves(Moving):
         self.coming.go_on()
         for one in self.leaving(connection.id):
             self.going.nobody_there(one.move)
-        for one in self._waiting(connection.id):
-            if self._age(one) >= _OFFERS_FOR:
-                self._offer(one, None)
+        self._offers.late(connection.id)
 
     def knows(self, move: str) -> bool:
         """Whether a Heinzel comes or came by this move, or was refused."""
@@ -259,8 +216,7 @@ class Moves(Moving):
         """Who can still stay stays; who has not come yet never will."""
         self.going.cut(connection)
         self.coming.cut(connection)
-        for one in self._waiting(connection):
-            self._offer(one, None)
+        self._offers.cut(connection)
 
     # What the person sees ---------------------------------------------------------------------------------------------
 
@@ -316,9 +272,13 @@ class AsOwner(Moving):
             return self._moves.visit(connection, ask)
 
     @override
-    def offer_places(self, connection: "Connection", hand: "Hand") -> None:
+    def places_wait(self, connection: str) -> bool:
+        return self._moves.places_wait(connection)
+
+    @override
+    def offer_places(self, connection: "Connection", there: "There", hand: "Hand") -> None:
         with self._as_owner(connection.id):
-            self._moves.offer_places(connection, hand)
+            self._moves.offer_places(connection, there, hand)
 
     @override
     def takes_places(self) -> str:
@@ -349,4 +309,4 @@ class AsOwner(Moving):
             self._moves.cut(connection)
 
 
-__all__ = ["DOOR", "TOLD_FOR", "AsOwner", "Moves", "Moving"]
+__all__ = ["DOOR", "AsOwner", "Moves", "Moving"]

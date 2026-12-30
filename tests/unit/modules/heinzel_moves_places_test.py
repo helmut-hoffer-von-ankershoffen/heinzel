@@ -173,6 +173,12 @@ def test_an_older_hz_takes_the_heinzel_and_never_hears_of_the_places(helmi: Trav
     helmi.go()
     assert helmi.places() == ["birch"]
     assert helmi.says(helmi.larch) == (
+        "It lives on birch now. “home” and “work” did not go along yet, for birch needs a newer hz for that. "
+        "Get it there within a day, or set its tasks that need this anew"
+    )
+    helmi.two.clock.later(86_400)
+    helmi.two.rounds()
+    assert helmi.says(helmi.larch) == (
         "It lives on birch now. “home” and “work” did not go along. Set its tasks that need this anew on birch"
     )
     assert helmi.handed == []

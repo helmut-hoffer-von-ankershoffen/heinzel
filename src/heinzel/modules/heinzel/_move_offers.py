@@ -1,0 +1,182 @@
+"""The old home offers the places its triggers use to the new home of a Heinzel, after the move is over (ADR 0267).
+
+That can last a day, and meanwhile its person may change their mind. So there is one gate, `_may`, right before the
+point of a place is read: all that let the Heinzel move has to hold at that very moment.
+
+A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._between_call",
+    "heinzel.modules.heinzel._between_store",
+    "heinzel.modules.heinzel._move_marks",
+    "heinzel.modules.heinzel._move_places",
+    "heinzel.modules.heinzel._session_crud",
+]
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final, Literal
+
+from heinzel import HeinzelError, Kernel
+from heinzel.kernel._logging import get_logger, log_event
+from heinzel.modules.heinzel._between_call import NotThereError
+from heinzel.modules.heinzel._between_store import Store
+from heinzel.modules.heinzel._move_marks import leaves_by
+from heinzel.modules.heinzel._move_places import NAMES, POINTS, UNKNOWN, hand_over, stayed, takes, too_old
+from heinzel.modules.heinzel._session_crud import SessionCrud
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._move_places import Hand, PlacesTold
+    from heinzel.modules.heinzel._move_store import Leaves, MoveStore
+
+_EVENTS: Final = get_logger("heinzel.moves")
+OFFERS_FOR: Final = 86_400.0
+"""So many seconds after a Heinzel has gone its places are offered to its new home. Nothing waits for that."""
+_AT_ONCE: Final = 60.0
+"""So many seconds of these hz looks every few seconds whether they can go."""
+TOLD_FOR: Final = 7 * OFFERS_FOR
+"""So many seconds the old home names what did not go along: it never hears when that is named there."""
+
+type _May = Literal["go", "later", "too old", "no", "gone"]
+"""`later`: nothing is sent or said now. `too old`: once its hz is updated. `no`: they stay here, and the person hears
+it. `gone`: it doesn't live there any more, or is here again, so there is nothing to say."""
+
+
+@dataclass(frozen=True, slots=True)
+class There:
+    """What the other workspace said of itself in its last greeting."""
+
+    takes: str = ""
+    """What it takes of places: `POINTS`, `NAMES`, or nothing for an older hz."""
+    moves: bool = True
+    """Whether Heinzels may move there, by its own switch."""
+    people: frozenset[str] = frozenset()
+    """Who lives there, also those whose names it does not tell."""
+    whole: bool = False
+    """Whether that is all of them: a long list ends somewhere, and says nothing of who is missing."""
+
+    def lacks(self, heinzel: str) -> bool:
+        """Whether this one surely doesn't live there."""
+        return self.whole and heinzel not in self.people
+
+
+class Offers:
+    """The places of those who went from here."""
+
+    def __init__(  # noqa: PLR0913 - the lists, the links and two clocks
+        self,
+        kernel: Kernel,
+        store: "MoveStore",
+        told: "PlacesTold",
+        links: Store,
+        *,
+        clock: Callable[[], float],
+        steady: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """`steady`: a clock nobody sets, for how long hz looks every few seconds."""
+        self._kernel, self._store, self._told, self._links = kernel, store, told, links
+        self._now, self._steady = clock, steady
+        self._settled = set[str]()
+        """The moves whose places are answered for, also when that could not be written down."""
+        self._seen = dict[str, float]()
+        """When this process first saw that the places of a move wait."""
+        self._there = dict[str, There]()
+
+    def waiting(self, connection: str) -> "list[Leaves]":
+        """Who went there not long ago and has places nobody answered for; one without a name was deleted for good."""
+        if not self._store.begun:
+            return []
+        return [
+            each
+            for each in self._store.all_leaving()
+            if (each.connection, each.state) == (connection, "gone")
+            and each.name
+            and self._now() - each.changed < TOLD_FOR
+            and each.move not in self._settled
+            and not self._told.done(each.move)
+        ]
+
+    def soon(self, connection: str) -> bool:
+        """Whether hz should look again in a few seconds."""
+        waits = [each for each in self.waiting(connection) if self._now() - each.changed < _AT_ONCE]
+        return any(self._steady() - self._seen.setdefault(each.move, self._steady()) < _AT_ONCE for each in waits)
+
+    def _in_time(self, one: "Leaves") -> bool:
+        """Within its day; a clock that was set far back would make that day a long one."""
+        return -_AT_ONCE <= self._now() - one.changed < OFFERS_FOR
+
+    def offer(self, connection: str, there: There, hand: "Hand") -> None:
+        """Offer them after it is written down that the Heinzel lives there: whatever comes of it, that stands."""
+        self._there[connection] = there
+        for one in self.waiting(connection):
+            if not self._one(one, there, hand):
+                return  # nobody answers: the others would wait for nothing, too
+
+    def late(self, connection: str) -> None:
+        """That workspace is not there: say what did not go along where the day is over."""
+        for one in self.waiting(connection):
+            if not self._in_time(one):
+                self._one(one, self._there.get(connection, There()), None)
+
+    def cut(self, connection: str) -> None:
+        """Nothing goes there any more."""
+        for one in self.waiting(connection):
+            self._one(one, self._there.get(connection, There()), None)
+
+    def _may(self, one: "Leaves", there: There, hand: "Hand | None") -> _May:
+        """The one gate: whatever let this Heinzel move and its places go along has to hold now.
+
+        That is: it left by this move and is not back, it lives there, the link shares everything, both sides let
+        Heinzels move, “Places you name” is on here, and the day is not over. Which places its triggers use, and where
+        these are, is read after this, and once more at the other side's door.
+        """
+        events = self._kernel.resolve(SessionCrud).repository.control_read(one.heinzel).events
+        if leaves_by(events) != one.move:
+            return "gone"
+        open_still = hand is not None and self._in_time(one)
+        if there.lacks(one.heinzel):
+            return "later" if open_still else "gone"
+        link = self._links.connection(one.connection)
+        if not open_still or link is None or not self._links.allows(link, "heinzels"):
+            return "no"
+        if not there.moves or not takes(self._kernel):
+            return "no"
+        return "go" if there.takes in {POINTS, NAMES} else "too old"
+
+    def _one(self, one: "Leaves", there: There, hand: "Hand | None") -> bool:
+        """Go on with one of them; whether the other side is there. What fails is tried again until its day is over."""
+        try:
+            with self._store.alone(one.move):
+                try:
+                    said = self._said(one, there, hand)
+                except (HeinzelError, OSError) as exc:
+                    log_event(_EVENTS, "move.places.failed", level=logging.WARNING, problem=type(exc).__name__)
+                    said = None if hand is not None and self._in_time(one) else UNKNOWN
+                if said is not None:
+                    self._settled.add(one.move)
+                    self._told.keep(one.move, said)
+        except NotThereError:
+            return False
+        except (HeinzelError, OSError) as exc:
+            log_event(_EVENTS, "move.places.untold", level=logging.WARNING, problem=type(exc).__name__)
+        return True
+
+    def _said(self, one: "Leaves", there: There, hand: "Hand | None") -> str | None:
+        """What its person should know once this is settled; None while it is not."""
+        crud, may = self._kernel.resolve(SessionCrud), self._may(one, there, hand)
+        if may == "gone":
+            return ""
+        if may == "no":
+            return stayed(self._kernel, crud, one)
+        if may == "too old":
+            self._told.wait(one.move, too_old(self._kernel, crud, one))
+        if may != "go" or hand is None:
+            return None
+        back = any((each.connection, each.here) == (one.connection, one.heinzel) for each in self._store.all_coming())
+        return hand_over(self._kernel, crud, one, hand, points=there.takes == POINTS, back=back)
+
+
+__all__ = ["OFFERS_FOR", "TOLD_FOR", "Offers", "There"]

@@ -18,6 +18,7 @@ __lazy_modules__ = [
 
 import os
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Final
@@ -53,7 +54,9 @@ SWITCH: Final = "“Places you name”"
 _MOST: Final = 100
 """Places in one request."""
 _TOLD: Final = "told"
+_WAITS: Final = "waits"
 _CAME: Final = "places"
+_SAID: Final = "What a move said of your places"
 UNKNOWN: Final = "The places its tasks need could not go along: set these tasks anew there"
 
 type PlaceId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
@@ -100,6 +103,10 @@ class PlacesWord(Wire):
     """These have come. Whether each could be named there, as the list may be full, only its person hears."""
     points: bool = True
     """Whether “Places you name” was on there, as every greeting says, too."""
+    unused: Annotated[list[PlaceId], Field(max_length=_MOST)] = Field(default_factory=list[str])
+    """Its triggers there don't ask for these any more, so nothing of them is missing."""
+    lives: bool = True
+    """Whether the Heinzel still lives there by that move."""
     by_name: bool = False
     """For the others they go by the place of the same name, as soon as there is one."""
 
@@ -139,36 +146,84 @@ def takes(kernel: "Kernel") -> bool:
     return (its := _service(kernel)) is not None and its.can()
 
 
-def hand_over(kernel: "Kernel", crud: "SessionCrud", one: "Leaves", hand: Hand, *, back: bool) -> str:
+@dataclass(frozen=True, slots=True)
+class _Needs:
+    """What the triggers of one that left ask for, by the ids they know."""
+
+    go: dict[str, NamedPlace]
+    """The places that can go with their points."""
+    names: dict[str, str]
+    """What all of them are called.
+
+    Of an id that came along and means another place here only the name is in this: where that one is, is no business of
+    the workspace it goes to.
+    """
+
+
+def _needs(kernel: "Kernel", crud: "SessionCrud", heinzel: str) -> _Needs:
+    wanted, service = used(crud, heinzel), _service(kernel)
+    noted = service.names(heinzel) if service is not None else {}
+    go = {at: each for at, each in by_id(kernel, heinzel).items() if at in wanted and each.id == at}
+    names = {at: name for at, name in noted.items() if at in wanted and at not in go}
+    return _Needs(go, {at: each.name for at, each in go.items()} | names)
+
+
+def stayed(kernel: "Kernel", crud: "SessionCrud", one: "Leaves") -> str:
+    """What its person should know when none of them goes; empty when it needs none.
+
+    Raises:
+        HeinzelError: If the places or the record can't be read now.
+    """
+    if not (missing := _names(_needs(kernel, crud, one.heinzel).names.values())):
+        return ""
+    if not takes(kernel):
+        return f"{SWITCH} was off here, so {missing} did not go along. {_anew(one.home)}"
+    return f"{missing} did not go along. {_anew(one.home)}"
+
+
+def too_old(kernel: "Kernel", crud: "SessionCrud", one: "Leaves") -> str:
+    """The same while its hz can't take them and may still learn it.
+
+    Raises:
+        HeinzelError: If the places or the record can't be read now.
+    """
+    if not (missing := _names(_needs(kernel, crud, one.heinzel).names.values())):
+        return ""
+    return (
+        f"{missing} did not go along yet, for {one.home} needs a newer hz for that. Get it there within a day, "
+        "or set its tasks that need this anew"
+    )
+
+
+def hand_over(kernel: "Kernel", crud: "SessionCrud", one: "Leaves", hand: Hand, *, points: bool, back: bool) -> str:  # noqa: PLR0913 - who, how, and what the other side may hear
     """Give its new home the places its triggers use; what its person should know of that, empty when all is well.
 
-    `back`: it goes back to where it came from, so the ids it brought from there need no word.
+    The caller has just made sure that they may go. `points`: it takes them with where they are; `back`: the Heinzel
+    goes back to where it came from, so the ids it brought from there need no word.
 
     Raises:
         NotThereError: If it does not answer; it is asked again.
         NotNowError: If it can't take them now; the same.
         HeinzelError: If the places or the record can't be read now.
     """
-    wanted, known, service = used(crud, one.heinzel), by_id(kernel, one.heinzel), _service(kernel)
-    noted = {at: name for at, name in (service.names(one.heinzel) if service else {}).items() if at in wanted}
-    # An id that came along and means another place here: where that one is, is no business of the place it goes to.
-    go = {at: each for at, each in known.items() if at in wanted and each.id == at}
-    names = {at: each.name for at, each in go.items()} | {at: name for at, name in noted.items() if at not in go}
-    if not names:
+    needs = _needs(kernel, crud, one.heinzel)
+    if not needs.names:
         return ""
-    if service is None or not service.can():
-        return f"{SWITCH} was off here, so {_names(names.values())} did not go along. {_anew(one.home)}"
-    first = [*go][:MOST_MOVED]
-    word = hand(
-        PlacesAsk(
-            move=one.move,
-            heinzel=one.heinzel,
-            places=[_carried(at, go[at]) for at in first],
-            names=dict([(at, name[:MOST_NAME]) for at, name in names.items() if at not in first][: _MOST - MOST_MOVED]),
-        )
+    first = [*needs.go][:MOST_MOVED]
+    others = [(at, name[:MOST_NAME]) for at, name in needs.names.items() if at not in first]
+    asked = PlacesAsk(
+        move=one.move,
+        heinzel=one.heinzel,
+        places=[_carried(at, needs.go[at]) for at in first],
+        names=dict(others[: _MOST - MOST_MOVED]),
     )
-    quiet = {at for at in names if word is not None and (at in word.taken or (back and word.by_name and at not in go))}
-    if not (missing := _names(name for at, name in names.items() if at not in quiet)):
+    word = hand(asked if points else asked.without_points())
+    if word is not None and not word.lives:
+        return ""  # it went on from there
+    quiet = {*word.taken, *word.unused} if word is not None else set[str]()
+    if back and word is not None and word.by_name:
+        quiet |= needs.names.keys() - needs.go.keys()
+    if not (missing := _names(name for at, name in needs.names.items() if at not in quiet)):
         return ""
     if word is None or not word.by_name:
         return f"{missing} did not go along. {_anew(one.home)}"
@@ -237,10 +292,17 @@ class PlacesCame:
             names |= {each.id: each.name for each in those[MOST_MOVED:]}
             coming = [NamedPlace.model_validate(each.model_dump()) for each in those[:MOST_MOVED]]
             came = service.take(asked.heinzel, coming, names, wanted)
-            kept = _Came(taken=sorted(came.taken), points=came.points, by_name=True, elsewhere=sorted(came.elsewhere))
+            unused = {*asked.names, *(each.id for each in asked.places)} - wanted
+            kept = _Came(
+                taken=sorted(came.taken),
+                points=came.points,
+                unused=sorted(unused)[:_MOST],
+                by_name=True,
+                elsewhere=sorted(came.elsewhere),
+            )
             _write(self._folder / f"{asked.move}.{_CAME}", kept.model_dump_json())
             _jobs_changed.tell(self._kernel.settings.state_dir)  # its triggers are looked at, and devices hear of them
-        return PlacesWord(taken=kept.taken, points=kept.points, by_name=kept.by_name)
+        return PlacesWord(taken=kept.taken, points=kept.points, unused=kept.unused, by_name=kept.by_name)
 
     def says(self, crud: "SessionCrud", heinzel: str, move: str, here: str) -> str:
         """What the person should know now: it ends when it is no longer so.
@@ -292,11 +354,21 @@ class PlacesTold:
     def keep(self, move: str, says: str) -> None:
         """They were; `says` is empty when all is well."""
         _write(self._file(move), says)
+        self._waits(move).unlink(missing_ok=True)
+
+    def _waits(self, move: str) -> Path:
+        return self._folder / f"{move}.{_WAITS}"
+
+    def wait(self, move: str, says: str) -> None:
+        """They were not, and may still be: `says` is what the person can do until then."""
+        if says != (read_text(self._waits(move), _SAID) or ""):
+            _write(self._waits(move), says)
 
     def of(self, move: str) -> str:
         """What was kept; empty when nothing was, or it can't be read now."""
         try:
-            return read_text(self._file(move), "What a move said of your places") or ""
+            file = self._file(move) if self.done(move) else self._waits(move)
+            return read_text(file, _SAID) or ""
         except HeinzelError:
             return ""
 
@@ -336,6 +408,8 @@ __all__ = [
     "PlacesWord",
     "forget",
     "hand_over",
+    "stayed",
     "takes",
+    "too_old",
     "used",
 ]

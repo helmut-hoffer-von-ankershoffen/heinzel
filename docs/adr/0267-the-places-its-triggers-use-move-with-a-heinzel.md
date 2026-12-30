@@ -39,24 +39,32 @@ Chosen option: **hand them over at a door of their own, once it lives there**.
 
 1. **Who can take them.** With every greeting a workspace says what it takes: places with their points while “Places you
    name” is on there, only their names while it is off, and an older hz nothing. Nobody is sent a point who has not said
-   so. To an older hz the Heinzel moves as before. While the switch is off at the old home, nothing goes at all.
+   so. To an older hz the Heinzel moves as before; if it is updated within the day, the places go then. While the switch
+   is off at the old home, nothing goes at all.
 2. **When.** After the move is over. The new home has said `here`, its last word, and the old home has written it down as
    before this decision; then the places are offered as a step of their own, in one request. That step can be refused, cut
    or lost without a word, and neither the move nor anything else of the visit hears of it: nothing may hold that word back,
    or the Heinzel could be taken back and work on both Macs. It is tried again with each visit for one day, in the first
-   minute every few seconds, and after a cut no more. Once the places are answered for they go no more. A move that is
-   stopped, refused, damaged, cut or taken back before its last word never sends anything.
+   minute every few seconds, and after a cut no more. When nobody answers, the others wait for the next visit. Once the
+   places are answered for they go no more. A move that is stopped, refused, damaged, cut or taken back before its last
+   word never sends anything.
+   **Every permission and fact that let the move happen must still hold at that moment.** One function, which each offer
+   passes right before a point is read, checks it: the Heinzel left by this move and is not back, the other side has just
+   named it among those who live there, the link shares everything, both sides let Heinzels move, “Places you name” is on
+   here, and the day is not over. Then the places and the triggers are read as they are now. The new home checks its own
+   side at its door again. What no longer holds settles it: the places stay, and the person is told; of a Heinzel that no
+   longer lives there nothing is said.
 3. **What.** For each place that a task on a trigger asks for, also a paused one: its id, name, distance, town, time zone,
    the id of its point, and the point as hz has it, with two decimals. The exact middle stays on the person's device; hz
    never had it. A side of a task that is only remembered, and a task that is over, take nothing along. **Ten places** come
-   along by one move at most, so that one Heinzel can't fill the fifty there are; of the others only the names go. Only a name goes, too,
-   for an id that came along from another workspace and means a place the person had here already, or none: where that
-   place is, the next home never hears, not even when it is the one the id came from.
+   along by one move at most, so that one Heinzel can't fill the fifty there are; of the others only the names go. Only a
+   name goes, too, for an id that came along from another workspace and means a place the person had here already, or none:
+   where that place is, the next home never hears, not even when it is the one the id came from.
 4. **Who may send them.** The door is open to a connected workspace that shares everything, for a Heinzel that lives here
-   and whose last move was this one, from that workspace. The new home reads the triggers itself and leaves out what none
+   and whose last move was this one, from that workspace, as long as Heinzels may move between the two. The new home reads the triggers itself and leaves out what none
    of them uses.
-5. **What the answer says.** Which places have come, whether “Places you name” is on, and that the triggers go by name for
-   the others. It is the same whether a place is new or was there before, wherever that one is, and also when the list is
+5. **What the answer says.** Which places have come, whether “Places you name” is on, that the triggers go by name for the
+   others, which ids no trigger there asks for any more, and whether the Heinzel still lives there. It is the same whether a place is new or was there before, wherever that one is, and also when the list is
    full and the place could not be named: a paired Mac could otherwise guess points until one fits, or fill the list and
    try names. The first answer to a move is kept beside it and repeated word for word; then the door is closed, nothing is
    compared or written any more, and a place that was forgotten since stays forgotten. What can't be written there now, also
@@ -68,9 +76,9 @@ Chosen option: **hand them over at a door of their own, once it lives there**.
 7. **What is there stays.** A place with the same id, the same name or a word for the same is never changed. Names are
    compared as they look: full width and signs that can't be seen make no other name. The trigger then goes by that one.
    For each Heinzel apart, hz notes beside the places the id its trigger knows, the name, and which place here it is, and
-   no point; so a later Heinzel changes nothing for the tasks of the first. A name is noted without signs that can't be seen. While there is none, the trigger goes by the
-   place of that name as soon as the person names it. The task itself is not written anew, for its record has to fit when
-   the Heinzel moves back.
+   no point; so a later Heinzel changes nothing for the tasks of the first. A name is noted without signs that can't be
+   seen. While there is none, the trigger goes by the place of that name as soon as the person names it. The task itself is
+   not written anew, for its record has to fit when the Heinzel moves back.
 8. **What the person hears.** At the new home the page of the Heinzel says which places its tasks miss there, for as long
    as they do, and what comes first: to switch on “Places you name”, or to forget another place when the list is full. For
    a day it says which ones stand at another point there. At the old home it says for a week which ones did not go along,
@@ -101,5 +109,6 @@ Chosen option: **hand them over at a door of their own, once it lives there**.
 `heinzel_moves_places_test.py` moves a Heinzel between two workspaces: a made-up phone comes home and wakes it at the new
 home and after the way back, each move that comes to nothing sends no place, and the point is searched for in every log,
 record, file and other request. `heinzel_moves_places_door_test.py` knocks at the door as a paired Mac that guesses,
-repeats and claims. They fail when a point is found anywhere, when an answer depends on a place that is there, or when
+repeats and claims, and `heinzel_moves_places_later_test.py` changes each permission and fact while the places wait. They
+fail when a point is found anywhere, when an answer depends on a place that is there, or when
 such a place changes.
