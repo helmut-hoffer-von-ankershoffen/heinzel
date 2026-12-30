@@ -17,6 +17,7 @@ from heinzel.modules.heinzel._rule_runs import watch
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.services.core._person_here import PersonHere
 from heinzel.spec._named_places import NamedPlaces
+from tests._log_said import all_said
 from tests.unit.modules.folder_tools import person_here
 from tests.unit.modules.heinzel_job_runs_test import ALL
 from tests.unit.modules.heinzel_own_schedule_test import berlin
@@ -324,9 +325,9 @@ def test_the_places_are_kept_out_of_every_log(world, caplog):
     world.trigger(near("Garden"), wake="both")
     world.begins()
     world.moves(PORTO)
-    said = "".join(str(vars(each)) for each in caplog.records)
-    assert "38.7" not in said
-    assert "Garden" not in said
+    logged = all_said(caplog.records)
+    assert "38.7" not in logged
+    assert "Garden" not in logged
 
 
 def test_a_night_over_midnight_without_a_word_is_still_at_home(world):

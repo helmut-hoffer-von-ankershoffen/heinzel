@@ -20,6 +20,7 @@ from heinzel.heads.web._place import (
     proof_of,
 )
 from heinzel.spec._place import Places, device_key, who_asks, with_the_message
+from tests._log_said import all_said
 
 pytestmark = pytest.mark.unit
 
@@ -215,4 +216,4 @@ def test_an_ended_pairing_is_forgotten_and_the_log_names_no_place(caplog) -> Non
         forget_unpaired(Desk(Kept(fails=True)), "d1")
         client(Kept(fails=True)).post("/say", headers=PHONE)
     assert "web.place.unforgotten" in caplog.text
-    assert "38.7" not in caplog.text + "".join(str(vars(each)) for each in caplog.records)
+    assert "38.7" not in all_said(caplog.records)

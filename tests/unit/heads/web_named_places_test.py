@@ -15,6 +15,7 @@ from heinzel.kernel import Notifications
 from heinzel.modules.system.place._towns import Towns
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._named_places import NamedPlaces
+from tests._log_said import all_said
 
 pytestmark = pytest.mark.unit
 SECRET, HERE = "made-by-the-app", {"host": "127.0.0.1:8737"}
@@ -123,7 +124,7 @@ def test_switched_off_both_doors_are_not_there(desk, monkeypatch) -> None:
 def test_nothing_of_it_is_logged_and_the_end_of_a_pairing_is_passed_on(desk, caplog) -> None:
     caplog.set_level(logging.DEBUG)
     post(desk)
-    assert "38.72" not in "".join(str(vars(each)) for each in caplog.records)
+    assert "38.72" not in all_said(caplog.records)
     forget_unpaired(desk, "d1")
     assert desk.has[NamedPlaces].said[-1] == ("unpaired", "device:d1")
 
