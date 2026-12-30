@@ -734,9 +734,7 @@ def test_main_runs_read_ci_ok_only_for_the_deciding_run():
     assert [run.id for run in push] == [7, 6, 4]
     assert [run.gate for run in push] == [True, None, None]
     assert macos == []
-    assert [path for path in fake.seen if "/attempts/" in path] == [
-        "actions/runs/7/attempts/1/jobs?per_page=100&page=1"
-    ]
+    assert [path for path in fake.seen if "/attempts/" in path] == ["actions/runs/7/attempts/1/jobs?per_page=30&page=1"]
     with pytest.raises(base.ToolError, match="malformed run"):
         base.main_runs(Main({sha: [main_row(5, sha, run_attempt=0)]}).read, sha)
     with pytest.raises(base.ToolError, match="incomplete"):

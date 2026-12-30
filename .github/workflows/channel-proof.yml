@@ -5,8 +5,12 @@ run-name: "Channel proof ${{ inputs.from || 'both ways' }} to ${{ inputs.to || '
 # a published hz on Stable, a person who chooses Dev, and from there only hz's own automatic updater; then the way back,
 # where nothing is downgraded. After every release tail, against the candidate it accepted, once from the candidate
 # before it and once from today's Stable. A red run means that people who choose Dev get no update.
-# It installs only public bytes in a private home and publishes nothing. The job's read-only token only lists the
-# releases, so the runners' shared limit for calls without a login does not fail the proof.
+# It installs only public bytes in a private home and publishes nothing. With the job's read-only token the harness lists
+# the releases; hz's own release check never has a login. It gets 60 requests an hour, shared with strangers behind the
+# runner's address (run 52689069717: used up, so hz never saw the list that names its update). As in acceptance.yml the
+# address is checked first, and a drained one hands the start to `fresh-machine`. So does a run whose update failed when
+# the used-up limit is proven to be the only cause (channels.py `only_the_limit`): nothing was tested. Any other failure
+# is red at once, and on the fresh machine a refusal is final and red.
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] runs main's own script against published releases; no code of the run
@@ -45,10 +49,78 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs: # the starts that a fresh machine has to run, as JSON strings; kept when only that job is run again
+      start_0: ${{ steps.hand.outputs.start_0 }}
+      start_1: ${{ steps.hand.outputs.start_1 }}
     strategy:
       fail-fast: false
       matrix:
         start: ${{ inputs.from && fromJSON(format('["{0}"]', inputs.from)) || fromJSON('["previous", "stable"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false
+      - run: uv python install 3.15
+      - id: host
+        name: Check this address's GitHub limit for requests without a login
+        run: >-
+          "$(uv python find 3.15)" -I scripts/acceptance/run_acceptance.py --release-quota-host >> "$GITHUB_OUTPUT"
+      - name: Choose Dev and let hz update itself
+        if: steps.host.outputs.second_host != 'true'
+        timeout-minutes: 25
+        env:
+          TMPDIR: /tmp
+          START: ${{ matrix.start }}
+          TARGET: ${{ inputs.to || 'dev' }}
+          HZ_ACCEPTANCE_GH_TOKEN: ${{ github.token }}
+        run: >-
+          "$(uv python find 3.15)" -I scripts/acceptance/channels.py --from "$START" --to "$TARGET"
+          --output reports/acceptance/channels.json --diagnostics reports/acceptance/channels-diagnostics
+          --fresh-machine
+      - name: Summarize the proof
+        if: always() && steps.host.outputs.second_host != 'true'
+        run: >-
+          "$(uv python find 3.15)" -I scripts/acceptance/channels.py --summary
+          >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the result
+        if: always() && steps.host.outputs.second_host != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: channel-proof-${{ strategy.job-index }}
+          path: reports/acceptance/channels.json
+          if-no-files-found: error
+      - name: Upload the logs, the updater's plan and the receipts
+        if: always() && steps.host.outputs.second_host != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: channel-proof-diagnostics-${{ strategy.job-index }}
+          path: reports/acceptance/channels-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
+      - id: hand
+        name: Hand this start to a fresh machine
+        if: steps.host.outputs.second_host == 'true' || hashFiles('reports/fresh-machine/result.json') != ''
+        env:
+          INDEX: ${{ strategy.job-index }}
+          START: ${{ matrix.start }}
+        run: echo "start_$INDEX=\"$START\"" >> "$GITHUB_OUTPUT"
+
+  fresh-machine:
+    # Runs once more, on another address, each start that its first machine could not test; else it is skipped.
+    name: Choose Dev, starting from ${{ matrix.start }} (fresh machine)
+    needs: change
+    if: ${{ !cancelled() && (needs.change.outputs.start_0 || needs.change.outputs.start_1) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        start: ${{ fromJSON(format('[{0}{1}{2}]', needs.change.outputs.start_0, needs.change.outputs.start_0 && needs.change.outputs.start_1 && ',' || '', needs.change.outputs.start_1)) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,14 +148,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: channel-proof-${{ strategy.job-index }}
+          name: channel-proof-fresh-${{ strategy.job-index }}
           path: reports/acceptance/channels.json
           if-no-files-found: error
       - name: Upload the logs, the updater's plan and the receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: channel-proof-diagnostics-${{ strategy.job-index }}
+          name: channel-proof-fresh-diagnostics-${{ strategy.job-index }}
           path: reports/acceptance/channels-diagnostics/
           if-no-files-found: ignore
           retention-days: 7

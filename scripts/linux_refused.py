@@ -22,7 +22,8 @@ from typing import Any
 JOBS = ("Test (", "Coverage tests (", "End-to-end ")
 STEPS = ("Unit and integration tests", "Run make test-cover", "Run make test-e2e")
 REFUSED = 3
-PAGES = 5
+PAGE = 30  # as JOBS_PAGE in scripts/release_candidate.py, where the reason is
+PAGES = 17  # at least 500 jobs
 TIMEOUT = 15
 
 
@@ -43,7 +44,7 @@ def read(attempt: int) -> list[dict[str, Any]]:
     run = f"{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     jobs: list[dict[str, Any]] = []
     for page in range(1, PAGES + 1):
-        url = f"{os.environ['GITHUB_API_URL']}/repos/{run}/attempts/{attempt}/jobs?per_page=100&page={page}"
+        url = f"{os.environ['GITHUB_API_URL']}/repos/{run}/attempts/{attempt}/jobs?per_page={PAGE}&page={page}"
         request = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}"})  # noqa: S310 - GitHub's own address for this run
         with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310 - as above
             found = json.load(answer)
