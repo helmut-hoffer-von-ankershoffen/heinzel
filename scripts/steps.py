@@ -16,11 +16,14 @@ Every finished step prints its duration, and warns when it took over 85 percent 
 
 Of a failing pytest the errors and failures come first with their tracebacks, of bounded length; the list of its skipped
 tests is left out.
+The last line of a failed test run says why it ended, how far it came and which tests were running then, also when it
+was killed: tests/_running.py keeps that in the file named by `STEPS_RUNNING`.
 
 Usage: uv run --script scripts/steps.py "name=command" ["&name=command" ...]
 """
 
 import contextlib
+import json
 import os
 import re
 import shlex
@@ -107,6 +110,7 @@ class Step:
     name: str
     command: str
     output: IO[str] = field(default_factory=lambda: tempfile.TemporaryFile("w+", errors="replace"))  # noqa: SIM115 - lives as long as the step
+    running: IO[bytes] | None = None
     process: subprocess.Popen[str] | None = None
     started: float = 0.0
     seconds: float = 0.0
@@ -116,10 +120,11 @@ class Step:
     def start(self, *, verbose: bool = False) -> None:
         """Start the command in its own process group, so cancelling it also stops what it spawned."""
         self.started = time.monotonic()
+        self.running = tempfile.NamedTemporaryFile()  # noqa: SIM115 - lives as long as the step
         self.process = subprocess.Popen(  # noqa: S602 - commands come from the Makefile
             self.command,
             shell=True,
-            env=ENV,
+            env=ENV | {"STEPS_RUNNING": self.running.name},
             stdout=None if verbose else self.output,
             stderr=None if verbose else subprocess.STDOUT,
             start_new_session=True,
@@ -150,6 +155,21 @@ class Step:
         prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else "WARNING: "
         print(f"{prefix}{self.name} took {self.seconds:.0f}s, over {WARN_SHARE:.0%} of its {cap:.0f}s cap", flush=True)
 
+    def why(self) -> str:
+        """Why a test run ended, how far it came and which tests ran at that moment; empty for any other command."""
+        try:
+            said = json.loads(self.running.read() if self.running else b"")
+        except ValueError:
+            return ""
+        code = self.code or 0
+        killed = -code if code < 0 else code - 128  # uv passes the end of its child on as 128 and the signal
+        reason = self.note or said["stopped"] or f"exit code {code}"
+        if not self.note and killed in set(signal.Signals):
+            reason = f"killed by {signal.Signals(killed).name}"
+        went = f"; went wrong: {', '.join(said['wrong'])}" if said["wrong"] else ""
+        now = f"running: {', '.join(said['running'])}" if said["running"] else f"the last one: {said['last'] or 'none'}"
+        return f"  {self.name} ended: {reason}; {said['done']} of {said['total']} tests had run{went}; {now}"
+
     def report(self) -> None:
         """One line; for a failure also what failed in pytest, and the tail of the output."""
         if self.process is None:
@@ -166,6 +186,8 @@ class Step:
                 print(f"  … {hidden} other lines; rerun with VERBOSE=1 or run: {self.command}")
             if shown:
                 print("\n".join(f"  {line}" for line in shown), flush=True)
+            if why := self.why():
+                print(why, flush=True)
 
 
 def groups(argv: list[str]) -> list[list[Step]]:

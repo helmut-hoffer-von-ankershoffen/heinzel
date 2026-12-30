@@ -18,6 +18,7 @@ import pytest
 from heinzel import CurrentUser, HeinzelError
 from heinzel.modules.heinzel import _command_ended, _command_room, _command_start, _command_words, _commands
 from heinzel.modules.heinzel import _command_kept as kept
+from heinzel.modules.heinzel._command_ending import keeper_of
 from heinzel.modules.heinzel._command_mark import inside
 from heinzel.modules.heinzel._command_models import Asked
 from heinzel.modules.heinzel._command_operations import command_jobs
@@ -103,6 +104,16 @@ def one(command: str, name: str = "Try", **more) -> dict:
 
 def ids(said: str) -> list[str]:
     return list(dict.fromkeys(re.findall(r"c-[0-9a-z]{10}", said)))
+
+
+def kill_keeper(place: Path) -> None:
+    """Kill the keeper of this command once it has said its number: 0 before that, and `kill(0)` is the whole run."""
+    until = time.monotonic() + SOON
+    while not (pid := keeper_of(place)):
+        if time.monotonic() > until:
+            pytest.fail("no keeper came")
+        time.sleep(scaled(0.01))
+    os.kill(pid, signal.SIGKILL)
 
 
 # Several at once ------------------------------------------------------------------------------------------------------

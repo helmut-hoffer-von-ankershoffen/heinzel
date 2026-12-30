@@ -1,7 +1,5 @@
 """A chat that is deleted takes its commands along, and nobody else's (ADR 0224)."""
 
-import os
-import signal
 import sqlite3
 import time
 
@@ -18,6 +16,7 @@ from heinzel.testing import scaled
 from tests.unit.modules.heinzel_command_test import (
     hands_on,  # noqa: F401 - a fixture
     ids,
+    kill_keeper,
     one,
     pip,  # noqa: F401 - a fixture
 )
@@ -95,10 +94,8 @@ def test_what_cannot_be_ended_keeps_all_and_can_be_asked_again(pip, monkeypatch)
 
 
 def test_a_keeper_that_was_killed_leaves_nothing_to_a_deleted_chat(pip):  # noqa: F811
-    from heinzel.modules.heinzel._command_ending import keeper_of
-
     [command] = ids(pip.run(one("sleep 300", background=True)))
-    os.kill(keeper_of(pip.commands._mine / command), signal.SIGKILL)
+    kill_keeper(pip.commands._mine / command)
     time.sleep(scaled(0.2))
     with pip.user.local("web-session"):
         forget(pip.crud, pip.session)
