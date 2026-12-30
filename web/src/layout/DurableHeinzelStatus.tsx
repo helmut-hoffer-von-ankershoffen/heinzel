@@ -114,7 +114,7 @@ export function DurableHeinzelStatus() {
         </>
       }
     >
-      <div className="space-y-2 px-1.5 pb-1.5">
+      <div className="flex flex-col gap-2 px-1.5 pb-1.5">
         {query.isPending ? (
           <p role="status">{t("state.loading")}</p>
         ) : query.isError ? (
