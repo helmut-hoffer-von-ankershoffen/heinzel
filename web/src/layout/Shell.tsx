@@ -1096,11 +1096,7 @@ function Layout() {
             </div>
           )}
         </div>
-        <div
-          ref={belowFooter}
-          hidden={footerInPage || (!touchPane && (full || chatAlone))}
-          className="shrink-0"
-        />
+        <div ref={belowFooter} hidden={footerInPage || (!touchPane && (full || chatAlone))} className="shrink-0" />
         {audioInBar && <VizStageSlot narrow />}
         {createPortal(
           <TopBar
