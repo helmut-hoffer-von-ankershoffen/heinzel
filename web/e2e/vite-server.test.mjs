@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
-import { journeyOptions } from "./vite-server.mjs";
+import { journeyOptions, warmJourney } from "./vite-server.mjs";
 
 const here = join(process.cwd(), "e2e"); // vitest runs from web/
 
@@ -24,4 +24,19 @@ test("no browser journey starts Vite on the shared dependency cache", () => {
     return /import \{[^}]*\bcreateServer\b[^}]*\} from "vite"/.test(text) && !/\bcacheDir:/.test(text);
   });
   assert.deepEqual(shared, []);
+});
+
+test("the browser starts only after the first page and its imports are ready", async () => {
+  const order = [];
+  const server = { environments: { client: { waitForRequestsIdle: async () => order.push("imports") } } };
+  const path = "/e2e/cards-follow.html";
+  await warmJourney(server, path, async (url) => {
+    order.push(url);
+    return { ok: true, text: async () => order.push("page") };
+  });
+  assert.deepEqual(order, [path, "page", "imports"]);
+  await assert.rejects(
+    warmJourney(server, path, async () => ({ ok: false, status: 503 })),
+    /HTTP 503/,
+  );
 });

@@ -8,14 +8,14 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, webkit } from "playwright-core";
 import { scaled } from "./timing.mjs";
-import { journeyServer } from "./vite-server.mjs";
+import { journeyServer, warmJourney } from "./vite-server.mjs";
 
 const pictures = process.argv[2];
 const only = process.env.HZ_FOLLOW_ONLY;
 if (pictures) mkdirSync(pictures, { recursive: true });
 const server = await journeyServer("cards-follow");
 await server.listen();
-const root = server.resolvedUrls.local[0].replace(/\/$/, "");
+const url = new URL("/e2e/cards-follow.html", server.resolvedUrls.local[0]).href;
 const result = { walked: [], errors: [] };
 
 /** A hand: `down`, `to` and `up`, with the mouse or a finger. */
@@ -88,7 +88,7 @@ async function walk(browser, engine, width, touch, still = false) {
         globalThis.held = this;
       };
     });
-  await page.goto(`${root}/e2e/cards-follow.html`);
+  await page.goto(url);
   const { down, to, up } = await hand(page, engine, touch);
   const shot = async (state) => {
     if (pictures) await page.screenshot({ path: `${pictures}/${name}-${state}.png` });
@@ -460,8 +460,12 @@ async function walks([engine, type]) {
 // the crowd there is a guess. One that fails does not keep the other from its walk.
 const engines = Object.entries({ chromium, webkit }).filter(([engine]) => !only || only.startsWith(engine));
 const ends = [];
-for (const each of engines) ends.push(...(await Promise.allSettled([walks(each)])));
-await server.close();
+try {
+  await warmJourney(server, url);
+  for (const each of engines) ends.push(...(await Promise.allSettled([walks(each)])));
+} finally {
+  await server.close();
+}
 const failed = ends.flatMap((end) => (end.status === "rejected" ? [end.reason] : []));
 if (failed.length) throw new AggregateError(failed);
 console.log(JSON.stringify(result));
