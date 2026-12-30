@@ -55,10 +55,11 @@ Chosen option: **hand them over at a door of their own, once it lives there**.
    The new home checks its own
    side at its door again. What no longer holds settles it: the places stay, and the person is told; of a Heinzel that no
    longer lives there nothing is said.
-   The sender marks each offer before its first attempt. After a restart it cannot know whether the day ended or
-   permission was withdrawn while the disk was full. It can still tell the person what stayed. In the first minute
-   a signed “Not now” allows one immediate retry after a crash if both clocks agree it is recent. A move whose places
-   were never offered can start its first attempt within the day.
+   When the sender writes down that the Heinzel has gone, it records a single first attempt for its places. It
+   consumes that record before trying to mark the offer. After a restart a missing record gives no permission to
+   start, even if the clock has gone back. The sender can still say what stayed. In the first minute a signed
+   “Not now” allows one immediate retry after a crash if both clocks agree it is recent. When the day ends the
+   sender revokes any remaining attempt and marks the offer expired independently of that revocation.
 3. **What.** For each place that a task on a trigger asks for, also a paused one: its id, name, distance, town, time zone,
    the id of its point, and the point as hz has it, with two decimals. The exact middle stays on the person's device; hz
    never had it. A side of a task that is only remembered, and a task that is over, take nothing along. **Ten places** come

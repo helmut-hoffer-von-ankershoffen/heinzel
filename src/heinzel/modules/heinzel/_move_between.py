@@ -110,7 +110,7 @@ class Moves(Moving):
         folder: Path = kernel.settings.state_dir.expanduser().absolute() / BETWEEN.parent / FOLDER
         self.store, self.now = MoveStore(folder), clock
         self._kernel, self.places_told, self.places_came = kernel, PlacesTold(folder), PlacesCame(kernel, folder)
-        self.going = Going(self.store, Leaving(kernel, folder), clock)
+        self.going = Going(self.store, Leaving(kernel, folder), clock, departed=self.places_told.departed)
         self._arriving = Arriving(kernel, folder, self.store)
         self.coming = ComingIn(self.store, self._arriving, clock, self._stands)
         self._connections = Store(kernel.settings.state_dir)

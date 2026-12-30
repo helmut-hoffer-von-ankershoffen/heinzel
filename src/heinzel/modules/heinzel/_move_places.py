@@ -349,6 +349,13 @@ def _present(path: Path) -> bool:
     return True
 
 
+def _recent(saved: str, window: tuple[float, float] | None) -> bool:
+    try:
+        return window is not None and window[0] <= float(saved) <= window[1]
+    except ValueError:
+        return False
+
+
 class PlacesTold:
     """The old home: what the person should know of the places of a move, and that these were handed over.
 
@@ -360,6 +367,7 @@ class PlacesTold:
         self._folder = folder
         self._marked = set[str]()
         self._active = set[str]()
+        self._first = set[str]()
 
     def _file(self, move: str) -> Path:
         return self._folder / f"{move}.{_TOLD}"
@@ -367,6 +375,13 @@ class PlacesTold:
     def done(self, move: str) -> bool:
         """Whether its places were handed over, or it is settled that they don't go."""
         return _present(self._file(move))
+
+    def departed(self, move: str) -> None:
+        """Only the transition to gone gives a move its first attempt, while its lock is still held."""
+        try:
+            _write(self._folder / f"{move}.{_RETRY}", "first")
+        except (HeinzelError, OSError):
+            self._first.add(move)  # only this sender knows it just moved
 
     def retry(self, move: str, steady: float) -> None:
         """A signed 'not now' in the first minute allows one immediate retry even after a crash."""
@@ -378,16 +393,21 @@ class PlacesTold:
         if move in self._active:
             retry.unlink(missing_ok=True)
             return True
-        try:
-            (self._folder / f"{move}.{_OFFERED}").touch(mode=0o600, exist_ok=False)
-        except FileExistsError:
-            try:
-                since = float(read_text(retry, _SAID) or "")
-            except ValueError:
+        if move not in self._first:
+            saved = read_text(retry, _SAID)
+            if saved is None:
                 return False
             retry.unlink()
-            if window is None or not window[0] <= since <= window[1]:
+            if saved == "first":
+                self._first.add(move)
+            elif not _recent(saved, window):
                 return False
+        if move in self._first:
+            try:
+                (self._folder / f"{move}.{_OFFERED}").touch(mode=0o600, exist_ok=False)
+            except FileExistsError:
+                return False
+            self._first.remove(move)
         self._active.add(move)
         return True
 
@@ -399,9 +419,16 @@ class PlacesTold:
         """Close the offer for good. Its answer to the person may still wait for a restoration."""
         if move in self._marked:
             return
-        (self._folder / f"{move}.{_RETRY}").unlink(missing_ok=True)
+        retry = self._folder / f"{move}.{_RETRY}"
+        expired = self._folder / f"{move}.{_EXPIRED}"
+        try:
+            retry.unlink(missing_ok=True)
+        except OSError:
+            # Even a full disk may let us rename the existing file without allocating another.
+            with contextlib.suppress(OSError):
+                retry.replace(expired)
         with contextlib.suppress(FileExistsError):  # another visit saw the end of the day too
-            (self._folder / f"{move}.{_EXPIRED}").touch(mode=0o600, exist_ok=False)
+            expired.touch(mode=0o600, exist_ok=False)
         self._marked.add(move)
 
     def keep(self, move: str, says: str) -> None:

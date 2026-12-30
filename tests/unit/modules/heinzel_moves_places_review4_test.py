@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.modules.heinzel import _move_places
 from heinzel.modules.heinzel._move_between import Moves
 from heinzel.modules.heinzel._move_operations import Removals
 from tests.unit.modules.heinzel_between_support import two  # noqa: F401
@@ -131,18 +132,25 @@ def test_settled_read_error(waits: Waits, monkeypatch, fail):  # noqa: F811
     assert waits.helmi.says(waits.larch) == STAYED
     waits.larch.between.store.allow(link, "heinzels", on=True)
     restart_sender(waits.helmi)
-    original = os.stat
+    errors = []
 
-    def check(path, *args, **kwargs):
-        if fail and str(path).endswith(one.move + ".told"):
-            raise OSError(errno.EIO, "I/O error")
-        return original(path, *args, **kwargs)
+    def inject(original):
+        def check(path, *args, **kwargs):
+            if fail and str(path).endswith(one.move + ".told"):
+                errors.append(original)
+                raise OSError(errno.EIO, "I/O error")
+            return original(path, *args, **kwargs)
 
+        return check
+
+    original = os.lstat
     with monkeypatch.context() as patch:
-        patch.setattr(os, "stat", check)
+        patch.setattr(os, "lstat", inject(os.lstat))
+        patch.setattr(os, "stat", inject(os.stat))
         waits.larch.between.rounds.nudge()
         waits.two.rounds()
         assert not waits.helmi.handed
+        assert fail == (original in errors)
         assert waits.helmi.moves["larch"].places_told.done(one.move)
     assert named(waits.birch) == {}
     assert waits.helmi.says(waits.larch) == STAYED
@@ -211,3 +219,120 @@ def test_after_a_week_nothing_waits_for_it(waits: Waits):  # noqa: F811
     waits.two.rounds()
     assert not waits.helmi.moves["larch"].places_wait(waits.larch.connection.id)
     assert waits.helmi.handed == []
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_full_before_first_attempt(helmi: Traveller, monkeypatch, full):  # noqa: F811
+    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
+    original = Path.touch
+    tried = set()
+
+    def no_room(self, *args, **kwargs):
+        if self.suffix == ".offered" or (full and self.suffix == ".expired"):
+            tried.add(self.suffix)
+            raise OSError(errno.ENOSPC, "no space")
+        return original(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "touch", no_room)
+        helmi.go()
+        assert helmi.places() == ["birch"]
+        assert not helmi.handed
+        assert ".offered" in tried
+        [one] = helmi.moves["larch"]._offers.waiting(helmi.larch.connection.id)
+        with helmi.birch.user.local("web-session"):
+            helmi.birch.sessions.retire(helmi.helmi, "a" * 32, retired=True)
+        helmi.two.clock.now = one.changed + DAY
+        helmi.two.rounds()
+        assert (".expired" in tried) == full
+        assert not helmi.handed
+    helmi.two.clock.later(-300)
+    restart_sender(helmi)
+    with helmi.birch.user.local("web-session"):
+        helmi.birch.sessions.retire(helmi.helmi, "b" * 32, retired=False)
+    helmi.larch.between.rounds.nudge()
+    helmi.two.rounds()
+    assert helmi.two.clock() < one.changed + DAY
+    assert named(helmi.birch) == {}
+    assert not helmi.handed
+    assert helmi.says(helmi.larch) == STAYED
+
+
+@pytest.mark.parametrize(("bad", "also"), [(False, ""), (True, ""), (True, "touch"), (True, "replace")])
+def test_error_on_retry_unlink_soon(helmi: Traveller, monkeypatch, bad, also):  # noqa: F811
+    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
+    monkeypatch.setattr(helmi.moves["larch"]._offers, "_steady", lambda: 100.0)
+    with monkeypatch.context() as patch:
+        patch.setattr(helmi.moves["birch"], "take_places", busy(1_000, None))
+        until_handed(helmi)
+    helmi.two.cable.sent.clear()
+    [one] = helmi.moves["larch"]._offers.waiting(helmi.larch.connection.id)
+    with helmi.birch.user.local("web-session"):
+        helmi.birch.sessions.retire(helmi.helmi, "a" * 32, retired=True)
+    errors = set()
+
+    def fail(method, suffix):
+        original = getattr(Path, method)
+
+        def io(self, *args, **kwargs):
+            if self.name == one.move + suffix:
+                errors.add(method)
+                raise OSError(errno.EIO, "I/O error")
+            return original(self, *args, **kwargs)
+
+        return io
+
+    now = helmi.two.clock()
+    assert now - one.changed < 59
+    with monkeypatch.context() as patch:
+        if bad:
+            patch.setattr(Path, "unlink", fail("unlink", ".retry"))
+        if also:
+            patch.setattr(Path, also, fail(also, ".expired" if also == "touch" else ".retry"))
+        helmi.two.clock.now = one.changed + DAY
+        helmi.two.rounds()
+        assert bad == ("unlink" in errors)
+        assert not also or also in errors
+    helmi.two.clock.now = now + 1
+    restart_sender(helmi)
+    monkeypatch.setattr(helmi.moves["larch"]._offers, "_steady", lambda: 105.0)
+    with helmi.birch.user.local("web-session"):
+        helmi.birch.sessions.retire(helmi.helmi, "b" * 32, retired=False)
+    helmi.larch.between.rounds.nudge()
+    helmi.two.rounds()
+    assert named(helmi.birch) == {}
+    assert not helmi.handed
+    assert helmi.says(helmi.larch) == STAYED
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_cannot_save_the_first_attempt(helmi: Traveller, monkeypatch, restart):  # noqa: F811
+    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
+    original = _move_places._write
+    failed = []
+
+    def full(path, text):
+        if path.suffix == ".retry":
+            failed.append(1)
+            raise OSError(errno.ENOSPC, "no space")
+        return original(path, text)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_move_places, "_write", full)
+        patch.setattr(Moves, "offer_places", lambda *_: None)
+        helmi.go()
+        assert failed
+        assert helmi.places() == ["birch"]
+        assert not helmi.handed
+    if restart:
+        restart_sender(helmi)
+    helmi.larch.between.rounds.nudge()
+    helmi.two.rounds()
+    assert named(helmi.birch) == ({} if restart else {"home": LISBON})
+    assert helmi.says(helmi.larch) == (STAYED if restart else HOME)
+
+
+def test_damaged_retry_cannot_open_an_offer(tmp_path):
+    told = _move_places.PlacesTold(tmp_path)
+    (tmp_path / "move.retry").write_text("damaged")
+    assert not told.begin("move", (10.0, 70.0))

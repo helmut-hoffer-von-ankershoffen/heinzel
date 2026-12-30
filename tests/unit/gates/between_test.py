@@ -140,6 +140,8 @@ def ask_offer(evidence, world):
     crud = SimpleNamespace(repository=SimpleNamespace(control_read=lambda _: SimpleNamespace(events=[])))
     kernel = SimpleNamespace(resolve=lambda kind: {SessionCrud: crud}[kind])
     told = PlacesTold(world.tmp)
+    if evidence["departed"]:
+        told.departed("move-1")
     if evidence["expired"]:
         told.expire("move-1")
     offers = Offers(kernel, None, told, links, clock=lambda: evidence["now"])
@@ -165,6 +167,7 @@ GATES = [
                 "people": ["helmi"],
                 "now": NOW,
                 "expired": False,
+                "departed": True,
                 "hand": print,
             }
         ),
@@ -182,6 +185,7 @@ GATES = [
             "switched off there": (("there",), False),
             "places are off here": (("places",), False),
             "an older hz": (("takes",), ""),
+            "no record of a first attempt": (("departed",), False),
             "the day is over": (("now",), NOW + OFFERS_FOR),
             "the day ended before a clock correction": (("expired",), True),
             "the clock was set back": (("now",), NOW - OFFERS_FOR),
