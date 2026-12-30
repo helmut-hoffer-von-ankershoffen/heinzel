@@ -136,22 +136,17 @@ class CurrentUser:
         """
         try:
             self.directory.mkdir(mode=PRIVATE_DIRECTORY, parents=True, exist_ok=True)
-            parent = os.open(self.directory.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                os.fsync(parent)  # also persist the new identity-directory entry before publishing its owner
-            finally:
-                os.close(parent)
-            folder = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            with contextlib.ExitStack() as opened:
+                parent = os.open(self.directory.parent, flags)
+                opened.callback(os.close, parent)
+                folder = os.open(self.directory.name, flags, dir_fd=parent)
+                opened.callback(os.close, folder)
                 self.verify_private(os.fstat(folder), directory=True)
                 lock = self.open_private(folder, "owner.lock", os.O_RDWR | os.O_CREAT)
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX)
-                    return self._owner(folder)
-                finally:
-                    os.close(lock)
-            finally:
-                os.close(folder)
+                opened.callback(os.close, lock)
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                return self._owner(folder, parent)
         except OSError as exc:
             msg = (
                 f"The installation identity cannot be opened safely: {exc.strerror}. hz's state folder (HZ_STATE_DIR) "
@@ -201,10 +196,11 @@ class CurrentUser:
         return descriptor
 
     @classmethod
-    def _owner(cls, folder: int) -> Principal:
+    def _owner(cls, folder: int, parent: int) -> Principal:
         try:
             descriptor = cls.open_private(folder, "owner-v1", os.O_RDONLY)
         except FileNotFoundError:
+            os.fsync(parent)  # persist the identity directory before publishing its first owner
             # Publish only complete durable bytes. A crash before rename leaves no partial owner identity.
             temporary = f".owner-{secrets.token_hex(12)}"
             descriptor = cls.open_private(folder, temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
