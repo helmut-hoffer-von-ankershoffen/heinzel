@@ -35,7 +35,6 @@ export async function carry(
 ): Promise<void> {
   const ids = new Set(leaving.filter((each) => !each.held).map((each) => each.request_id));
   if (!ids.size) return;
-  const firstInLine = (outbox?: DurableRequest[]) => firstOf(outbox?.filter((each) => ids.has(each.request_id)));
   const until = Date.now() + CARRY_MS;
   const visit = Symbol();
   carrying.set(sessionId, visit);
@@ -45,7 +44,7 @@ export async function carry(
     await Promise.resolve(); // React takes a chat away and puts it back in one go
     while (goesOn()) {
       try {
-        const again = await step(client, sessionId, authority, goesOn, firstInLine);
+        const again = await step(client, sessionId, authority, goesOn, ids);
         if (!again) return;
       } catch {
         // The line is bad: once more in a moment.
@@ -63,8 +62,9 @@ async function step(
   sessionId: string,
   authority: number,
   goesOn: () => boolean,
-  firstInLine: typeof firstOf,
+  ids: Set<string>,
 ): Promise<boolean> {
+  const firstInLine = (outbox?: DurableRequest[]) => firstOf(outbox?.filter((each) => ids.has(each.request_id)));
   const kept = messagesOf(sessionId);
   const first = firstInLine(kept?.outbox);
   if (!kept || !first || first.refused || first.lost || first.seen?.stop) return false;
@@ -87,7 +87,13 @@ async function step(
     },
     came,
   );
-  if ((way !== "joins" && way !== "goes") || !goesOn()) return false;
+  if (!goesOn()) return false;
+  if (way === "holds") {
+    // Skip only for this visit. The message stays on disk for Send now or Take back.
+    ids.delete(first.request_id);
+    return ids.size > 0;
+  }
+  if (way !== "joins" && way !== "goes") return false;
   if (firstInLine(messagesOf(sessionId)?.outbox)?.request_id !== first.request_id) return false;
   return deliver(sessionId, way === "joins" ? { ...first, steers: true } : first, authority);
 }

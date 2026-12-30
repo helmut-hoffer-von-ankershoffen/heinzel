@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dropSessionToken } from "@/api/token";
 import { forgetThings, setFirst } from "@/chat/add/things";
+import * as background from "@/chat/carry";
 import { entryOf, keepMessage } from "@/chat/keptMessages";
 import { frame } from "@/test/chat";
 import { shell } from "@/test/fixtures";
@@ -37,12 +38,20 @@ function server(take: (body: Sent, nth: number) => Promise<Taken> | Taken = () =
   const answered: string[] = [];
   const leaves: string[] = [];
   const stops: string[] = [];
+  const delayed = { response: null as Promise<void> | null, running: 0, card: false };
   const now = { foreign: rows.length ? rows[0]?.id : undefined, stateSlow: null as Promise<void> | null };
   let end: (more?: object) => void = () => {};
   const add = (row: Omit<Row, "seq">) => rows.push({ ...row, seq: rows.length + 1 });
   const over = (id: string) => rows.some((row) => row.id === `reply-${id}`);
   mockApi({
     ...shell,
+    "/api/heinzel/web-searches": () => ({
+      session_id: sessionId,
+      question: delayed.card
+        ? { kind: "search", id: "search-1", words: "test", goes_to: "Anthropic", asked_at: at() }
+        : null,
+      turns: [],
+    }),
     "/api/heinzel/session": () => ({
       session_id: sessionId,
       name: "Bruno",
@@ -90,6 +99,11 @@ function server(take: (body: Sent, nth: number) => Promise<Taken> | Taken = () =
           : running
             ? "unresolved"
             : "pending";
+      // The server already answered. Only delivery of this snapshot is delayed.
+      if (running && delayed.response) {
+        delayed.running++;
+        await delayed.response;
+      }
       return { session_id: sessionId, request_id, turn_id: `turn-${request_id}`, status, running, tools: 0 };
     },
     "/api/heinzel/abandon-chat-turn": async (request: Request) => {
@@ -119,7 +133,7 @@ function server(take: (body: Sent, nth: number) => Promise<Taken> | Taken = () =
       );
     },
   });
-  return { got, rows, answered, leaves, stops, now, add, end: (more?: object) => act(async () => end(more)) };
+  return { got, rows, answered, leaves, stops, now, delayed, add, end: (more?: object) => act(async () => end(more)) };
 }
 
 const gate = () => {
@@ -500,6 +514,99 @@ describe("a message that is taken back", () => {
   });
 });
 
+/** Await the actual background callbacks before returning to the chat, which would cancel them. */
+function departures() {
+  const calls = vi.spyOn(background, "carry");
+  return () =>
+    Promise.all(
+      calls.mock.calls.flatMap(([, id], index) => (id === sessionId ? [calls.mock.results[index]?.value] : [])),
+    );
+}
+
+it.each(["here", "away", "card away"])("a stale running response never sends a queued Yes (%s)", async (where) => {
+  const done = departures();
+  const slow = gate();
+  const hz = server(undefined, [{ ...PHONE }]);
+  hz.delayed.response = slow.passed;
+  const { router } = renderAt(`/?chat=${sessionId}`);
+  await screen.findByText("Tidy up");
+  await write("Yes");
+  if (where !== "here") {
+    hz.delayed.running = 0;
+    await act(async () => router.navigate(`/?chat=${other}`));
+  }
+  await waitFor(() => expect(hz.delayed.running).toBeGreaterThan(0));
+  expect(texts(hz)).toEqual([]);
+  if (where === "card away") hz.delayed.card = true;
+  else
+    hz.add({
+      id: "reply-phone",
+      role: "assistant",
+      text: "Done. Shall I set your theme to dark mode?",
+      turn_id: "turn-phone",
+    });
+  await act(async () => {
+    slow.open();
+    await done();
+  });
+  if (where === "here") await screen.findByRole("button", { name: "Stop" });
+  expect(texts(hz)).toEqual([]);
+  if (where !== "here") await act(async () => router.navigate(`/?chat=${sessionId}`));
+  const panel = await chat();
+  await panel.findByText("Waiting for you");
+  expect(panel.getAllByText("Yes")).toHaveLength(1);
+  expect(panel.getByRole("button", { name: "Send now" })).toBeInTheDocument();
+  await press("Take back");
+  await waitFor(() => expect(field()).toHaveValue("Yes"));
+  expect(texts(hz)).toEqual([]);
+});
+
+it("a confirmation does not keep an ordinary follow-up from the running answer after leaving", async () => {
+  const done = departures();
+  const { hz, slow, router } = await behindThePhone("Send it", "And the kitchen");
+  await act(async () => router.navigate(`/?chat=${other}`));
+  await act(async () => {
+    slow.open();
+    await done();
+  });
+  expect(texts(hz)).toEqual(["And the kitchen"]);
+  await act(async () => router.navigate(`/?chat=${sessionId}`));
+  await screen.findByText("Waiting for you");
+  await press("Take back");
+  await waitFor(() => expect(field()).toHaveValue("Send it"));
+  expect(texts(hz)).toEqual(["And the kitchen"]);
+});
+
+it("a confirmation held in another window needs a fresh press once this window can send", async () => {
+  const { hz, slow } = await behindThePhone("Yes");
+  const [key] = Object.keys(localStorage).filter((each) => each.startsWith(`${store}/`));
+  const id = key?.split("/")[1] ?? "";
+  act(() => otherWindow(sessionId, id, "outbox", { message: "Yes", held: true, unseen: true }));
+  await screen.findByText("Waiting for you");
+  expect(screen.getByRole("button", { name: "Send now" })).toBeDisabled();
+  slow.open();
+  await screen.findByRole("button", { name: "Stop" });
+  expect(texts(hz)).toEqual([]);
+  await press("Send now");
+  await waitFor(() => expect(texts(hz)).toEqual(["Yes"]));
+  expect(hz.got[0]?.request_id).toBe(id);
+});
+
+it("a lost confirmation is still available and does not go again when the running answer ends", async () => {
+  const hz = server((_body, nth) => (nth === 2 ? "network" : undefined));
+  renderAt(`/?chat=${sessionId}`);
+  await write("Tidy up");
+  await waitFor(() => expect(hz.answered).toHaveLength(1));
+  await write("Yes");
+  await screen.findByText("Waiting for you");
+  expect(texts(hz)).toEqual(["Tidy up", "Yes"]);
+  await hz.end({ text: "Shall I set your theme to dark mode?" });
+  await screen.findByText("Shall I set your theme to dark mode?");
+  await press("Send now");
+  await waitFor(() => expect(texts(hz)).toEqual(["Tidy up", "Yes", "Yes"]));
+  expect(hz.got[2]).toEqual(hz.got[1]);
+});
+
 it("after three departures during one slow read the held message goes exactly once by Send now", async () => {
   const slow = gate();
   const hz = server((_body, nth) => (nth > 1 ? { status: 503, body: { error: "busy" } } : undefined), [{ ...PHONE }]);
@@ -507,8 +614,13 @@ it("after three departures during one slow read the held message goes exactly on
   const { router } = renderAt(`/?chat=${sessionId}`);
   await screen.findByText("Tidy up");
   await write("Call Ada");
+  const done = departures();
   for (const to of [other, sessionId, other, sessionId, other]) await act(async () => router.navigate(`/?chat=${to}`));
-  slow.open();
+  await act(async () => {
+    slow.open();
+    expect(await done()).toHaveLength(3);
+  });
+  expect(texts(hz)).toEqual([]);
   await act(async () => router.navigate(`/?chat=${sessionId}`));
   expect(await screen.findAllByText("Call Ada")).toHaveLength(1);
   await screen.findByText("Waiting for you");

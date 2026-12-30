@@ -239,6 +239,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     finishing,
     tryAgain,
     sendHeld,
+    heldBlocked,
     waitingLine,
     working,
     wrongAi,
@@ -269,7 +270,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     lastHeld === id && !stopping && (!sending || outboxHeld.length > 0) ? (
       <HeldWords
         // While an answer comes they go into it.
-        disabled={(composerDisabled && !answering) || wrongAi !== null}
+        disabled={heldBlocked || (composerDisabled && !answering) || wrongAi !== null}
         taking={meanwhile.taking}
         failed={meanwhile.stuck}
         onSend={sendHeld}

@@ -67,15 +67,18 @@ const agreement = new Set(
   ).split(" "),
 );
 
-export function beforeSending(request: DurableRequest): Pick<DurableRequest, "seen"> {
-  const { seen, message } = request;
-  if (!seen?.behind?.length) return request;
+export function possibleConfirmation({ message }: DurableRequest): boolean {
   const first =
     message
       .normalize("NFKC")
       .toLowerCase()
       .match(/[\p{L}\p{N}]+|[👍👌✅✔]/u)?.[0] ?? "";
-  return agreement.has(first) ? { seen: { ...seen, behind: [] } } : request;
+  return agreement.has(first);
+}
+
+export function beforeSending(request: DurableRequest): Pick<DurableRequest, "seen"> {
+  const { seen } = request;
+  return seen?.behind?.length && possibleConfirmation(request) ? { seen: { ...seen, behind: [] } } : request;
 }
 
 /**
@@ -112,8 +115,10 @@ export function nextStep(
   now: Standing,
   came: ReturnType<typeof whatCame>,
 ): Way | "holds" | "stopped" {
-  if (request.refused) return "waits";
-  if (came === "news" && !request.unseen) return "holds";
+  if (request.refused || (request.unseen && request.held)) return "waits";
+  // A read that says "running" can already be stale when it arrives. Neither this window nor a background
+  // delivery may infer consent from it. Once the wait for that read ends, offer a fresh press instead.
+  if (came === "news" || ((now.read || request.held || request.lost) && possibleConfirmation(request))) return "holds";
   if (request.held) return "waits";
   if (came === "stopped") return "stopped";
   const way = wayOf(isPlain(request), now);

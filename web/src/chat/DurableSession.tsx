@@ -61,11 +61,13 @@ import {
   beforeSending,
   firstOf,
   heldBack,
+  isPlain,
   mayAsk,
   newestSeen,
   nextStep,
   notBehind,
   onceMore,
+  possibleConfirmation,
   type Standing,
   wayOf,
   whatCame,
@@ -1304,10 +1306,24 @@ function useDurableChat({
       void carry(client, sessionId, authority, leaving.current);
     };
   }, [authority, client, sessionId]);
-  /** What becomes of one that hz refused: another try in its place, or its words in the composer again. */
-  const tryAgain = (id: string) => updateComposer((now) => ({ outbox: onceMore(now, id, seenNow()) }));
-  /** Everything that waits for the person goes now: they see what has come, and send it all the same. */
-  const sendHeld = () => meanwhile.release(seenNow(), true);
+  // Only the press itself can send a queued confirmation. No permission to do it later is kept, even for
+  // another message released by the same press. If its way is still blocked it stays visible for the person.
+  const pressedWay = (next: DurableRequest) => wayOf(isPlain(next), { ...stands, held: false });
+  function sendPressed(id?: string) {
+    const next = firstOf(keptNow().outbox);
+    if (!next || next.request_id !== id || !possibleConfirmation(next)) return;
+    const way = pressedWay(next);
+    if (way === "joins") void meanwhile.say(next, askedNow());
+    if (way === "goes") void send(next);
+  }
+  const tryAgain = (id: string) => {
+    if (updateComposer((now) => ({ outbox: onceMore(now, id, seenNow()) }))) sendPressed(id);
+  };
+  const held = outbox.find((each) => each.held);
+  const heldBlocked = held && possibleConfirmation(held) && (outbox[0] !== held || pressedWay(held) === "waits");
+  const sendHeld = () => {
+    if (meanwhile.release(seenNow(), true)) sendPressed(held?.request_id);
+  };
   // hz counts the things of a message it has not been given as unsent, and a reload brings those back above the field.
   const goAlong = [pending, ...outbox].flatMap((each) => each?.things ?? []);
   const doubled = things.tiles.some((tile) => goAlong.some((thing) => thing.id === tile.key));
@@ -1699,6 +1715,7 @@ function useDurableChat({
     handedOver,
     headShown,
     headWaits,
+    heldBlocked,
     heinzelName,
     inputSnapshots,
     inside,

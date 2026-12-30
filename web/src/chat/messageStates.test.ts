@@ -20,7 +20,7 @@ import {
 
 const at = "2026-12-30T09:00:00Z";
 const words: DurableRequest = {
-  ...{ request_id: "mine", message: "Yes", at, seen: { seq: 2, behind: ["asked"], cards: ["old-card"] } },
+  ...{ request_id: "mine", message: "And the kitchen", at, seen: { seq: 2, behind: ["asked"], cards: ["old-card"] } },
 };
 const free: Standing = {
   ...{ read: true, answering: false, stopping: false, flying: false, own: false },
@@ -46,11 +46,11 @@ const NONE: ReadonlySet<string> = new Set();
 
 type State = "waiting" | "on its way" | "reply lost" | "accepted" | "refused" | "held" | "unseen" | "gone";
 const nothing = { text: "", pending: null, agentPending: null, checkInRequest: null };
-const put = (state: State): DurableComposerState => {
-  const outbox = (more: Partial<DurableRequest>) => ({ ...nothing, outbox: [{ ...words, ...more }] });
+const put = (state: State, message = words.message): DurableComposerState => {
+  const outbox = (more: Partial<DurableRequest>) => ({ ...nothing, outbox: [{ ...words, message, ...more }] });
   const meanwhile = (more: Partial<DurableRequest>) => ({
     ...nothing,
-    meanwhile: [{ ...words, steers: true, ...more }],
+    meanwhile: [{ ...words, message, steers: true, ...more }],
   });
   if (state === "waiting") return outbox({});
   if (state === "on its way") return meanwhile({});
@@ -130,6 +130,7 @@ const events: Record<string, [(now: DurableComposerState, state: State) => Durab
 describe.each(Object.entries(events))("after %s", (_event, [happens, ...then]) => {
   it.each(states.map((state, index) => [state, then[index]] as const))("one that is %s is %s", (state, becomes) => {
     expect(stateOf(happens(put(state), state))).toBe(becomes);
+    expect(stateOf(happens(put(state, "Yes"), state))).toBe(becomes);
   });
 });
 
@@ -142,6 +143,15 @@ it.each<[string, Partial<Standing>, (string | null)[]]>([
   ["words held since a Stop", { held: true }, ["releases", null, "releases", null, "waits", "waits", "waits"]],
 ])("lets go by itself only what waits for its turn, behind %s", (_what, stands, then) => {
   expect(states.map((state) => drawn(put(state), record("asked"), stands))).toEqual(then);
+  expect(states.map((state) => drawn(put(state, "Yes"), record("asked"), stands))).toEqual([
+    "holds",
+    null,
+    "holds",
+    null,
+    "waits",
+    "holds",
+    "waits",
+  ]);
 });
 
 describe("the line between what goes by itself and what waits for the person", () => {
@@ -176,7 +186,12 @@ describe("the line between what goes by itself and what waits for the person", (
   it.each(["Yes", "Ja, mach das", "Send it", "Go ahead", "Okay!", "👍🏽", "✅"])(
     "a queued %s expects no new offer or card, even from the answer already running",
     (message) => {
-      const expected = beforeSending({ ...words, message });
+      const queued = { ...words, message };
+      const expected = beforeSending(queued);
+      expect(nextStep(queued, free, null)).toBe("holds");
+      expect(nextStep(queued, { ...free, answering: true }, null)).toBe("holds");
+      expect(nextStep({ ...queued, lost: true }, free, null)).toBe("holds");
+      expect(nextStep({ ...queued, held: true }, free, null)).toBe("holds");
       expect(whatCame(expected, record("asked"), NONE, ["old-card"])).toBeNull();
       expect(whatCame(expected, record("asked"), NONE, ["old-card", "new"])).toBe("news");
       expect(whatCame(expected, record(null, answer("a", 4)), NONE)).toBe("news");
