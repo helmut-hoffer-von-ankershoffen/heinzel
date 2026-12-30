@@ -1,6 +1,8 @@
 """Tasks on a trigger from the rule to the run, in a made-up world (ADR 0264)."""
 
+from contextvars import copy_context
 from datetime import UTC, datetime, timedelta
+from threading import Thread
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -14,6 +16,7 @@ from heinzel.modules.heinzel._rule_memory import Change
 from heinzel.modules.heinzel._rule_models import Comparison, holds
 from heinzel.modules.heinzel._rule_runs import RuleRuns
 from heinzel.modules.heinzel._rule_sources import Look
+from heinzel.modules.heinzel._rules import Rules
 from heinzel.modules.heinzel._two_places import answering
 from heinzel.spec._named_places import NamedPlace, NamedPlaces
 from heinzel.spec._weather_at import WeatherAt
@@ -330,6 +333,55 @@ def test_a_run_that_fails_hears_of_the_change_once_more(world, monkeypatch):
     assert world.look(15) == 1
     world.look()
     assert world.shows().changes[0].woken
+
+
+def test_a_look_between_what_a_run_hears_and_its_record_starts_no_second_one(world, monkeypatch):
+    """The other process looks when the run has heard of the change and does not stand in the records yet."""
+    Dial.values_now["todo.md"] = 0
+    world.trigger(FILE)
+    world.look()
+    start, runs = RuleRuns._start, []
+
+    def looked_at(self, session, each, run, now):
+        runs.append(run.run_id)
+        Rules(world.kernel, world.crud, session).look(world.now - timedelta(seconds=2))
+        return start(self, session, each, run, now)
+
+    monkeypatch.setattr(RuleRuns, "_start", looked_at)
+    Dial.values_now["todo.md"] = 12
+    assert world.look() == 1
+    assert sum(world.look(5) for _ in range(12)) == 0
+    assert len(runs) == 1
+
+
+def test_a_run_that_heard_of_a_change_and_never_began_loses_it_not(world, monkeypatch):
+    Dial.values_now["todo.md"] = 0
+    world.trigger(FILE)
+    world.look()
+
+    def ends(*_):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(RuleRuns, "_start", ends)
+        Dial.values_now["todo.md"] = 12
+        with pytest.raises(KeyboardInterrupt):
+            world.look()
+    world.restart()
+    assert sum(world.look(5) for _ in range(12)) == 1
+
+
+def test_a_look_never_waits_for_whoever_writes_the_records(world):
+    """So nobody waits in a circle: under the memory of the rules only records are read, and that takes no lock."""
+    Dial.values_now["todo.md"] = 0
+    world.trigger(FILE)
+    world.look()
+    rules, done = Rules(world.kernel, world.crud, world.session), []
+    with world.crud.repository.control_writer(world.session):
+        looks = Thread(target=copy_context().run, args=(lambda: done.append(rules.look(world.now)),), daemon=True)
+        looks.start()
+        looks.join(20)
+        assert done == [False]
 
 
 def test_a_run_cut_off_by_the_end_of_hz_loses_no_change(world, monkeypatch):

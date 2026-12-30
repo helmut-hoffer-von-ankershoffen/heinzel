@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_fields import as_read, beside, on_a_trigger
 from heinzel.modules.heinzel._job_models import HeinzelJob, HeinzelJobs, JobView, JobWhen
-from heinzel.modules.heinzel._rule_ends import ends_beside, ends_of, ends_on_trigger
+from heinzel.modules.heinzel._rule_ends import ends_of, ends_on_trigger, with_ends_beside
 from heinzel.modules.heinzel._rule_models import Aside, Rule, rule_in
 from heinzel.modules.heinzel._session_bodies import immutable_body
 
@@ -78,7 +78,7 @@ def with_rule_beside[W: JobWhen | None](before: JobWhen | None, now: W) -> W:
     """New times, with the rule the task had until now kept beside them, and its end if they can have none."""
     if now is None or now.rule is not None or (rule := rule_of(before)) is None:
         return now
-    return now.model_copy(update={"aside": Aside(rule=rule, schedule=ends_beside(before, now))})
+    return with_ends_beside(before, now.model_copy(update={"aside": Aside(rule=rule)}))
 
 
 _ON_A_TRIGGER: Final = "on a trigger"
