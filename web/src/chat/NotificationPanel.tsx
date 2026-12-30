@@ -5,7 +5,7 @@ import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { RefreshGlyph } from "@/components/RefreshGlyph";
 import { Button } from "@/components/ui/button";
-import { useSearchParams } from "@/lib/address";
+import { useParamsOf, useSearchParams } from "@/lib/address";
 import { refreshName } from "@/lib/refreshFeedback";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -79,7 +79,8 @@ export function NotificationPanel({ sessionId }: { sessionId: string }) {
 
 function NotificationDraft({ sessionId, requestId }: { sessionId: string; requestId: string }) {
   const client = useQueryClient();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const setOwn = useParamsOf(sessionId, "done");
   const chatId = params.get("notification-chat");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -134,14 +135,7 @@ function NotificationDraft({ sessionId, requestId }: { sessionId: string; reques
         }),
       );
       remember(value);
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          next.set("notification-chat", value.id);
-          return next;
-        },
-        { replace: true },
-      );
+      setOwn({ "notification-chat": value.id });
     } catch {
       setError(true);
     } finally {

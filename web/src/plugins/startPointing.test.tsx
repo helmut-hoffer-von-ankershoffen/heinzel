@@ -114,3 +114,8 @@ it("takes a trusted press in a view once, and nothing a page makes up", async ()
   expect(real()).toBe(false);
   vi.unstubAllGlobals();
 });
+
+it("gives a view the app's own way to change the address, and the rest of the router as it is", () => {
+  expect(viewSDK.router.useSearchParams).toBe(useSearchParams);
+  expect(viewSDK.router.useLocation).toBe(useLocation);
+});

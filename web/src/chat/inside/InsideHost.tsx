@@ -5,7 +5,7 @@
 import { type ComponentProps, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type NavigateFunction, type SetURLSearchParams, useLocation, useNavigate } from "react-router";
-import { useNewestParams, useSearchParams } from "@/lib/address";
+import { useNewestAddress, useNewestParams, useSearchParams } from "@/lib/address";
 import { OPEN_CHAT, useOpenChat } from "@/lib/chatIntent";
 import { focusInPane } from "@/lib/paneFocus";
 import { holdPlace } from "./holdPlace";
@@ -44,13 +44,15 @@ const menuOpen = () => document.activeElement?.closest('[role="dialog"], [aria-h
  * The large view and the chat are always about the same Heinzel. Whoever opens another one large takes the chat along;
  * whoever goes to another one's chat takes the view along, with the same tab.
  */
-function useOneHeinzel(navigate: NavigateFunction, newest: () => URLSearchParams): void {
+function useOneHeinzel(navigate: NavigateFunction): void {
+  const newest = useNewestAddress();
   const { pathname, search, state } = useLocation();
   const was = useRef({ pathname: "", chat: "" as string | null });
   useLayoutEffect(() => {
     const params = new URLSearchParams(search);
     // Changed again meanwhile: what is drawn next decides, and nothing of it is taken back here.
-    if (newest().toString() !== params.toString()) return;
+    const now = newest();
+    if (now.pathname !== pathname || now.search !== search) return;
     const chat = params.get("chat");
     const { current: last } = was;
     was.current = { pathname, chat };
@@ -189,7 +191,7 @@ export function InsideHost({ beside, pageSeen, chatSeen, sheet = false }: Readon
   const { pathname } = useLocation();
   const [, setParams] = useSearchParams();
   const newest = useNewestParams();
-  useOneHeinzel(navigate, newest);
+  useOneHeinzel(navigate);
   const known = useKnown();
   const shown = useInsideShown();
   const held = useHeld();

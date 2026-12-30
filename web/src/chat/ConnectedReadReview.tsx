@@ -11,7 +11,7 @@ import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
 import { TimeZonePicker } from "@/layout/TimeZonePicker";
-import { useSearchParams } from "@/lib/address";
+import { useParamsOf, useSearchParams } from "@/lib/address";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
@@ -38,7 +38,8 @@ export function ConnectedReadReview({
   conversationBusy?: boolean;
 }) {
   const client = useQueryClient();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const setOwn = useParamsOf(sessionId, "done");
   // The form's fields are uncontrolled: each keeps what the person typed, and the state below only mirrors it. A
   // controlled field lets any commit (a chat turn ending flips conversationBusy) write its older state back over a
   // keystroke the browser already applied but React has not read yet; React then sees no change and drops it.
@@ -242,14 +243,7 @@ export function ConnectedReadReview({
       await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
       sessionStorage.removeItem(`hz.connected-proposal:${sessionId}`);
       setPendingProposal(null);
-      setParams(
-        (old) => {
-          const next = new URLSearchParams(old);
-          next.delete("connected-chat");
-          return next;
-        },
-        { replace: true },
-      );
+      setOwn({ "connected-chat": null });
     } catch {
       setError(true);
       await client.invalidateQueries({ queryKey: keys.heinzel.connectedReadState(sessionId) });
@@ -268,14 +262,7 @@ export function ConnectedReadReview({
         }),
       );
       remember(value);
-      setParams(
-        (old) => {
-          const next = new URLSearchParams(old);
-          next.set("connected-chat", value.id);
-          return next;
-        },
-        { replace: true },
-      );
+      setOwn({ "connected-chat": value.id });
     } catch {
       setError(true);
     } finally {

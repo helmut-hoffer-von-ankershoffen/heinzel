@@ -72,7 +72,7 @@ import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { appearanceLook } from "@/heinzel/look";
 import { useWrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
-import { useSearchParams } from "@/lib/address";
+import { useParamsOf, useSearchParams } from "@/lib/address";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
 import { cursorToEnd } from "@/lib/growingField";
@@ -243,6 +243,7 @@ function useDurableChat({
   const shareDecision = useRef<AbortController | null>(null);
   useEffect(() => () => shareDecision.current?.abort(), []);
   const [params, setParams] = useSearchParams();
+  const setOwn = useParamsOf(sessionId, "chat");
   const { state: routeState } = useLocation();
   // 0 while the search is closed; another number each time it is asked for.
   const [searchOpen, setSearchOpen] = useState(0);
@@ -681,12 +682,8 @@ function useDurableChat({
       !approvalActions.every((action) => ["done", "failed", "declined"].includes(action.status))
     )
       return;
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      next.delete("approval-chat");
-      return next;
-    });
-  }, [approvalActions, approvalChatId, approvalQuery.isError, approvalQuery.isPending, setParams]);
+    setOwn({ "approval-chat": null }, {});
+  }, [approvalActions, approvalChatId, approvalQuery.isError, approvalQuery.isPending, setOwn]);
   /** `answer`: what has just ended. The news say what a talk changed of any Heinzel; its other cards are read anew. */
   const refreshConversation = async (answer?: SchemaSessionMessage) => {
     const changed = answer ? heinzelAnswered(client, sessionId, answer.seq) : heinzelChanged(client);
@@ -728,14 +725,7 @@ function useDurableChat({
         if (!updateComposer({ agentPending: { request_id: stableRequestId, message: requestedMessage } })) {
           throw new Error("The message could not be preserved in this tab.");
         }
-        setParams(
-          (current) => {
-            const next = new URLSearchParams(current);
-            next.set("agent-open-request", stableRequestId);
-            return next;
-          },
-          { replace: true },
-        );
+        setOwn({ "agent-open-request": stableRequestId });
         const opened = await result(
           api.POST("/system/runner/chat/open-check-in", {
             params: {
@@ -749,15 +739,7 @@ function useDurableChat({
         );
         openedChatId = opened.id;
         rememberChat(opened);
-        setParams(
-          (current) => {
-            const next = new URLSearchParams(current);
-            next.delete("agent-open-request");
-            next.set("agent-chat", opened.id);
-            return next;
-          },
-          { replace: true },
-        );
+        setOwn({ "agent-open-request": null, "agent-chat": opened.id });
         const answered = await sendChat(opened.id, requestedMessage, () => {}, stableRequestId);
         rememberChat(answered, opened.id);
         const last = answered.messages?.at(-1);
@@ -1302,14 +1284,7 @@ function useDurableChat({
       return;
     controlRequest.current ??= params.get("approval-request") ?? crypto.randomUUID();
     const requestId = controlRequest.current;
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.set("approval-request", requestId);
-        return next;
-      },
-      { replace: true },
-    );
+    setOwn({ "approval-request": requestId });
     setScheduleBusy(true);
     clearScheduleError();
     try {
@@ -1329,15 +1304,7 @@ function useDurableChat({
       );
       controlRequest.current = null;
       rememberChat(chat);
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          next.delete("approval-request");
-          next.set("approval-chat", chat.id);
-          return next;
-        },
-        { replace: true },
-      );
+      setOwn({ "approval-request": null, "approval-chat": chat.id });
     } catch (reason) {
       setScheduleError(true);
       setScheduleErrorMessage(visibleScheduleError(reason));
@@ -1416,11 +1383,7 @@ function useDurableChat({
   };
 
   const forgetApprovalChat = () => {
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      next.delete("approval-chat");
-      return next;
-    });
+    setOwn({ "approval-chat": null }, {});
   };
 
   const recoverSchedule = async (action: string) => {

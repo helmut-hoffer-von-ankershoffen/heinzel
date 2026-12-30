@@ -1,0 +1,256 @@
+// What a late answer brings for one Heinzel never touches the address of another one, and waits where it belongs.
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { createMemoryRouter, useLocation } from "react-router";
+import { RouterProvider } from "react-router/dom";
+import { beforeEach, expect, it } from "vitest";
+import { keys } from "@/api/keys";
+import { queryClient } from "@/app/providers";
+import { AgentContractAcceptance } from "@/chat/AgentContractAcceptance";
+import { AgentScheduleReview } from "@/chat/AgentScheduleReview";
+import { ConnectedReadReview } from "@/chat/ConnectedReadReview";
+import { NotificationPanel } from "@/chat/NotificationPanel";
+import { shell } from "@/test/fixtures";
+import { ownComputer } from "@/test/ownComputer";
+import { mockApi } from "@/test/render";
+import { renderAt } from "@/test/renderApp";
+import { useParamsOf } from "./address";
+
+const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const fritz = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW";
+const chat = {
+  id: "0123456789abcdef",
+  personal_session_id: helmi,
+  title: "Check-in approval",
+  messages: [],
+  actions: [],
+  costs: { spent_usd: 0, session_max_usd: 2, message_max_usd: 0.2 },
+};
+
+let answer = async () => {};
+/** The answer hz gives when `answer` is called. */
+const late = (value: object) => () =>
+  new Promise((resolve) => {
+    answer = () =>
+      act(async () => {
+        resolve(value);
+        await new Promise((done) => setTimeout(done, 50));
+      });
+  });
+
+type Router = ReturnType<typeof createMemoryRouter>;
+const at = ({ state: { location } }: Router) => location.pathname + location.search;
+const go = (router: Router, to: string) => act(async () => router.navigate(to));
+
+beforeEach(() => {
+  ownComputer();
+  localStorage.clear();
+  sessionStorage.clear();
+  sessionStorage.setItem("hz.token", "test-token");
+});
+
+it("keeps a late review of one Heinzel for its chat, and leaves the chat of another one alone", async () => {
+  const schedule = {
+    summary: "Five-minute check-in",
+    cron: "*/5 * * * *",
+    timezone: "Europe/Berlin",
+    status: "proposed",
+    contract_version: 1,
+    revision: 1,
+    preview_hash: "a".repeat(64),
+  };
+  mockApi({
+    ...shell,
+    "/api/heinzel/session": (request: Request) =>
+      new URL(request.url).searchParams.get("session_id") === fritz
+        ? { session_id: fritz, name: "Fritz", messages: [] }
+        : { session_id: helmi, name: "Helmi", messages: [], schedule },
+    "/api/system/runner/chat/propose-schedule-control": late(chat),
+    "/api/system/runner/chat/show": chat,
+  });
+  const { router } = renderAt(`/heinzel?chat=${helmi}`);
+  const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
+  fireEvent.click(await panel.findByRole("button", { name: "Review activation in chat" }));
+  await go(router, `/doctor?chat=${fritz}`);
+  await screen.findByLabelText("Message Fritz");
+  await answer();
+  expect(at(router)).toBe(`/doctor?chat=${fritz}`);
+  await go(router, `/doctor?chat=${helmi}`);
+  await waitFor(() => expect(at(router)).toBe(`/doctor?chat=${helmi}&approval-chat=${chat.id}`));
+});
+
+it("does not lock the chat of another Heinzel with a late check-in, which waits in its own chat", async () => {
+  const agentPending = { request_id: "stable-runner-request", message: "Notify me" };
+  const draft = { version: 1, session_id: helmi, text: "Notify me", pending: null, agentPending, checkInRequest: null };
+  localStorage.setItem(`hz.durable.composer.${helmi}`, JSON.stringify(draft));
+  mockApi({
+    ...shell,
+    "/api/heinzel/session": (request: Request) => {
+      const id = new URL(request.url).searchParams.get("session_id");
+      return { session_id: id, name: id === fritz ? "Fritz" : "Helmi", messages: [] };
+    },
+    "/api/system/runner/chat/open-check-in": late(chat),
+    "/api/system/runner/chat/show": chat,
+  });
+  const { router } = renderAt(`/heinzel?chat=${helmi}`);
+  const retry = await screen.findByRole("button", { name: "Retry the same message" });
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
+  await go(router, `/heinzel?chat=${fritz}`);
+  const field = await screen.findByLabelText("Message Fritz");
+  await answer();
+  fireEvent.change(field, { target: { value: "Hello" } });
+  expect(at(router)).toBe(`/heinzel?chat=${fritz}`);
+  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  await go(router, `/heinzel?chat=${helmi}`);
+  await waitFor(() => expect(at(router)).toBe(`/heinzel?chat=${helmi}&agent-chat=${chat.id}`));
+});
+
+const terms = { session_id: helmi, request_id: "r1", title: "Morning digest" };
+const notice = { ...terms, topic: "example", body: "A draft", status: "proposed", delivery: "local-notification" };
+const review = { session: helmi, provider_scopes: [], fixed_arguments: {} };
+const read = { request_id: "r1", revision: 1, capability: "example", method: "read", review };
+const reviews: Record<string, [ReactNode, string, Record<string, string>, object]> = {
+  terms: [
+    <AgentContractAcceptance key="" sessionId={helmi} proposal={terms as never} />,
+    "Review these terms",
+    { "contract-chat": chat.id },
+    {
+      "/api/heinzel/agent-contract-review": { proposal: terms, accepted: false },
+      "/api/system/runner/chat/propose-agent-contract": late(chat),
+    },
+  ],
+  "a notice": [
+    <NotificationPanel key="" sessionId={helmi} />,
+    "Review notification",
+    { "notification-chat": chat.id },
+    {
+      "/api/heinzel/notification-proposals": {
+        session_id: helmi,
+        items: [{ request_id: "r1", seq: 1 }],
+        next_cursor: null,
+      },
+      "/api/heinzel/notification-proposal": () => ({ body: notice }),
+      "/api/system/runner/chat/propose-agent-notification": late(chat),
+    },
+  ],
+  "a schedule": [
+    <AgentScheduleReview key="" sessionId={helmi} proposal={terms as never} />,
+    "Review this schedule",
+    { "schedule-chat": chat.id, "schedule-request": "r1" },
+    {
+      "/api/heinzel/agent-schedule": { binding: terms, status: "proposed" },
+      "/api/system/runner/chat/propose-agent-schedule-review": late(chat),
+    },
+  ],
+  "a source": [
+    <ConnectedReadReview key="" sessionId={helmi} />,
+    "Review access",
+    { "connected-chat": chat.id },
+    {
+      "/api/heinzel/connected-read-options": [],
+      "/api/heinzel/connected-read-state": { session_id: helmi, status: "proposed", proposal: read, descriptor: null },
+      "/api/heinzel/connected-read-review": read,
+      "/api/system/runner/chat/propose-connected-read-review": late(chat),
+    },
+  ],
+};
+
+/** The page of a Heinzel, whose tab "Done" shows `part` of Helmi. */
+function Page({ part }: { part: ReactNode }) {
+  const { pathname, search } = useLocation();
+  return pathname === `/heinzel/${helmi}` && !search.includes("inside=now") ? part : "Elsewhere";
+}
+function show(element: ReactNode, path: string, client = queryClient()) {
+  const router = createMemoryRouter([{ path: "*", element }], { initialEntries: [path] });
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+for (const [what, [part, button, brings, routes]] of Object.entries(reviews))
+  it.each([
+    ["the page of another Heinzel", `/heinzel/${fritz}?inside=done`],
+    ["another tab", `/heinzel/${helmi}?inside=now`],
+  ])(`leaves %s alone when the review of ${what} comes late, and has it in "Done"`, async (_, elsewhere) => {
+    mockApi({ "/api/system/runner/chat/show": chat, ...routes });
+    const done = `/heinzel/${helmi}?inside=done`;
+    const router = show(<Page part={part} />, done);
+    await waitFor(() => expect(screen.getByRole("button", { name: button })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await go(router, elsewhere);
+    await answer();
+    expect(at(router)).toBe(elsewhere);
+    await go(router, done);
+    await waitFor(() => expect(at(router)).toBe(`${done}&${new URLSearchParams(brings)}`));
+  });
+
+it("leaves the source review of another Heinzel open when a proposal is recorded late", async () => {
+  const option = { capability: "calendar", method: "events", provider: "example", window_parameter: null };
+  mockApi({
+    "/api/heinzel/connected-read-options": [option],
+    "/api/heinzel/connected-read-state": { session_id: helmi, status: "none", proposal: null, descriptor: null },
+    "/api/heinzel/latest-source-suggestion-view": () => null,
+    "/api/heinzel/propose-connected-read": late(read),
+  });
+  const router = show(<Page part={<ConnectedReadReview sessionId={helmi} />} />, `/heinzel/${helmi}?inside=done`);
+  fireEvent.change(await screen.findByLabelText("Read operation"), { target: { value: "calendar.events" } });
+  fireEvent.click(screen.getByRole("button", { name: "Prepare review" }));
+  const other = `/heinzel/${fritz}?connected-chat=of-fritz`;
+  await go(router, other);
+  await answer();
+  expect(at(router)).toBe(other);
+});
+
+function Late() {
+  const set = useParamsOf(helmi, "chat");
+  return (
+    <button type="button" onClick={() => set({ "agent-chat": "late" })}>
+      Late
+    </button>
+  );
+}
+it.each([
+  ["it is the usual one", [helmi], "?agent-chat=late"],
+  ["another one is the usual one", [fritz, helmi], ""],
+])("without a chat in the address, writes only when %s", async (_, [usual, ...others], search) => {
+  const client = queryClient();
+  const sessions = [...others, usual].map((session_id) => ({ session_id, state: "awake" }));
+  client.setQueryData(keys.heinzel.sessions, { sessions });
+  const router = show(<Late />, "/doctor", client);
+  fireEvent.click(screen.getByRole("button", { name: "Late" }));
+  await waitFor(() => expect(at(router)).toBe(`/doctor${search}`));
+});
+
+it("leaves alone the chat somebody has just gone to, though it is not drawn yet", async () => {
+  const router = show(<Late />, `/?chat=${helmi}`);
+  await act(async () => {
+    void router.navigate(`/?chat=${fritz}`);
+    fireEvent.click(screen.getByRole("button", { name: "Late" }));
+  });
+  expect(at(router)).toBe(`/?chat=${fritz}`);
+});
+
+it("makes a new Heinzel beside the chat somebody has just gone to, though it is not drawn yet", async () => {
+  mockApi({
+    ...shell,
+    "/api/heinzel/session": (request: Request) => ({
+      session_id: new URL(request.url).searchParams.get("session_id"),
+      name: "Helmi",
+      messages: [],
+    }),
+    "/api/heinzel/sessions": { sessions: [{ session_id: helmi, name: "Helmi", state: "awake" }] },
+  });
+  const { router } = renderAt(`/doctor?chat=${helmi}`);
+  fireEvent.click(await screen.findByRole("button", { name: /^Helmi.*\. Switch Heinzel$/ }));
+  const make = await screen.findByRole("button", { name: "New Heinzel" });
+  await act(async () => {
+    void router.navigate(`/doctor?chat=${fritz}`);
+    fireEvent.click(make);
+  });
+  expect(at(router)).toBe(`/heinzel?chat=${fritz}&create=1`);
+});

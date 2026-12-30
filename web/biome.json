@@ -22,7 +22,7 @@
           "options": {
             "paths": {
               "react-router": {
-                "importNames": ["useSearchParams"],
+                "importNames": ["useSearchParams", "*"],
                 "message": "Use the one of @/lib/address: the router's own starts a change from an address that may be outdated."
               }
             }

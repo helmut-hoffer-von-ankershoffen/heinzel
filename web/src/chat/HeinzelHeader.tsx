@@ -179,7 +179,7 @@ export function HeinzelHeader({
     if (switchOpen) void refetch();
   }, [switchOpen, refetch]);
   const lives = useThereNow(sessionId);
-  const [params, setParams] = useSearchParams();
+  const [, setParams] = useSearchParams();
   const newest = useNewestParams();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -345,7 +345,7 @@ export function HeinzelHeader({
           icon={Plus}
           onClick={() => {
             setSwitchOpen(false);
-            navigate(createDraftPath(params));
+            navigate(createDraftPath(newest()));
           }}
         >
           {t("oneChat.new")}

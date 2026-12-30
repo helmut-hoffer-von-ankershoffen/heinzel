@@ -5,7 +5,7 @@ import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { ActionCard } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
-import { useSearchParams } from "@/lib/address";
+import { useParamsOf, useSearchParams } from "@/lib/address";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
@@ -80,7 +80,8 @@ export function AgentScheduleReview({
   proposal: components["schemas"]["ScheduleBinding"];
 }) {
   const client = useQueryClient();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const setOwn = useParamsOf(sessionId, "done");
   const chatId = params.get("schedule-request") === proposal.request_id ? params.get("schedule-chat") : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -134,15 +135,7 @@ export function AgentScheduleReview({
         }),
       );
       remember(value);
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          next.set("schedule-chat", value.id);
-          next.set("schedule-request", proposal.request_id);
-          return next;
-        },
-        { replace: true },
-      );
+      setOwn({ "schedule-chat": value.id, "schedule-request": proposal.request_id });
     } catch {
       setError(true);
     } finally {
