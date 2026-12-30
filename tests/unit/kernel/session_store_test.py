@@ -1,5 +1,6 @@
 """The storage contract is independent of a module's event vocabulary or model provider."""
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -151,13 +152,32 @@ def test_interrupted_index_setup_closes_its_connection(tmp_path, monkeypatch):
     assert sessions.heads() == []
 
 
-@pytest.mark.parametrize(("fixture", "level"), [(None, 2), ("no_disk_waits", 0)])
-def test_only_a_test_that_asks_for_it_skips_the_disk_sync(tmp_path, monkeypatch, request, fixture, level):
+@pytest.mark.parametrize(
+    ("fixture", "real_syncs"),
+    [(None, True), ("no_disk_waits", False), pytest.param("no_disk_waits", True, marks=pytest.mark.real_disk_syncs)],
+    ids=["default", "opt-in", "durability-in-opted-in-module"],
+)
+def test_only_opted_in_tests_skip_direct_file_flushes(request, fixture, real_syncs):
+    if fixture is not None:
+        request.getfixturevalue(fixture)
+    reading, writing = os.pipe()  # a pipe has no disk behind it: a real sync refuses it
+    try:
+        with pytest.raises(OSError, match="Errno") if real_syncs else contextlib.nullcontext():
+            os.fsync(writing)
+        if sys.platform == "darwin":
+            with pytest.raises(OSError, match="Errno"):
+                fcntl.fcntl(writing, fcntl.F_FULLFSYNC)
+    finally:
+        os.close(reading)
+        os.close(writing)
+
+
+@pytest.mark.usefixtures("no_disk_waits")
+@pytest.mark.parametrize("level", [pytest.param(2, marks=pytest.mark.real_disk_syncs), 0])
+def test_session_store_can_opt_out_of_sqlite_syncs(tmp_path, monkeypatch, level):
     synced, levels = [], []
     real = os.fsync
     monkeypatch.setattr(os, "fsync", lambda descriptor: synced.append(descriptor) or real(descriptor))
-    if fixture:
-        request.getfixturevalue(fixture)
     sessions = store(tmp_path)
     sync = sessions._sync
 
@@ -168,9 +188,35 @@ def test_only_a_test_that_asks_for_it_skips_the_disk_sync(tmp_path, monkeypatch,
     monkeypatch.setattr(sessions, "_sync", observed)
     append(sessions, data={"state": "ready"})
     assert set(levels) == {level}
-    assert bool(synced) is (fixture is None)
+    assert synced  # hz asks for its syncs in both cases
 
 
+def test_unmarked_sqlite_keeps_its_lock_and_cursor_semantics(tmp_path):
+    database = tmp_path / "contended.sqlite"
+    with contextlib.closing(sqlite3.connect(database)) as writer:
+        writer.execute("CREATE TABLE test (value)")
+        writer.execute("BEGIN EXCLUSIVE")
+        with contextlib.closing(sqlite3.connect(database, timeout=0.01)) as contender:
+            assert contender.execute("PRAGMA main.busy_timeout").fetchone() == (10,)
+            contender.execute("PRAGMA foreign_keys = ON")
+            assert contender.execute("PRAGMA foreign_keys").fetchone() == (1,)
+            contender.execute("BEGIN")
+            contender.execute("SAVEPOINT nested")
+            contender.execute("ROLLBACK")
+            cursor = contender.cursor(sqlite3.Cursor)
+            assert type(cursor) is sqlite3.Cursor
+            with pytest.raises(sqlite3.OperationalError, match="database is locked") as refused:
+                cursor.execute("INSERT INTO test VALUES (1)")
+            assert refused.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+            writer.commit()
+            cursor.execute("INSERT INTO test VALUES (2)")
+            assert sqlite3.Connection.execute(contender, "PRAGMA synchronous").fetchone() == (2,)
+            assert contender.execute("PRAGMA busy_timeout").fetchone() == (10,)
+            contender.commit()
+        assert writer.execute("SELECT value FROM test").fetchall() == [(2,)]
+
+
+@pytest.mark.real_disk_syncs
 def test_the_envelope_chains_exact_bytes_and_fsyncs_before_indexing(tmp_path, monkeypatch):
     sessions = store(tmp_path)
     calls = []
@@ -211,6 +257,7 @@ def test_a_checkpoint_key_is_idempotent_and_conflicting_data_is_refused(tmp_path
     assert len(sessions.read("one").events) == 2
 
 
+@pytest.mark.real_disk_syncs
 def test_atomic_checkpoint_replacement_is_bounded_private_and_durable(tmp_path, recorded_flushes):
     # A hundred real flushes ran past the 5 s budget on a loaded runner; each replacement must still flush.
     sessions = store(tmp_path)
@@ -260,6 +307,7 @@ def test_non_json_data_is_refused_even_when_a_key_already_exists(tmp_path):
         append(sessions, key="request-1", data={"values": (1,)})
 
 
+@pytest.mark.real_disk_syncs
 def test_index_failure_after_durable_append_recovers_without_a_second_event(tmp_path, monkeypatch):
     sessions = store(tmp_path)
     insert = SessionStore._insert
@@ -350,6 +398,7 @@ def test_a_line_that_an_interrupted_write_left_unfinished_locks_nothing(tmp_path
     assert aside.stat().st_mode & 0o777 == 0o600
 
 
+@pytest.mark.real_disk_syncs
 def test_a_write_that_a_full_disk_cuts_off_can_be_done_again(tmp_path, monkeypatch):
     sessions = store(tmp_path)
     first = append(sessions)

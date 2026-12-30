@@ -405,8 +405,11 @@ def test_gate_publication_refuses_a_redirected_parent_before_writing(journal):
     assert unit.exists()
 
 
+@pytest.mark.real_disk_syncs
 @pytest.mark.parametrize("change", ["replace", "remove"])
-def test_gate_change_at_durable_removing_boundary_has_no_native_or_cleanup_effect(journal, monkeypatch, change):
+def test_gate_change_at_durable_removing_boundary_has_no_native_or_cleanup_effect(
+    journal, monkeypatch, change, flushed_inodes
+):
     from heinzel.modules.system._uninstall import _apply_removal
 
     record, installation, unit = journal
@@ -416,8 +419,15 @@ def test_gate_change_at_durable_removing_boundary_has_no_native_or_cleanup_effec
     effects = []
 
     def phase(value):
+        before = len(flushed_inodes)
         original(value)
         if value == "removing":
+            journal_file = record.path.stat()
+            journal_dir = record.path.parent.stat()
+            assert flushed_inodes[before:] == [
+                (journal_file.st_dev, journal_file.st_ino),
+                (journal_dir.st_dev, journal_dir.st_ino),
+            ]
             if change == "replace":
                 private_write(record.gate, foreign)
             else:

@@ -98,6 +98,7 @@ def test_initial_prompt_is_first_private_and_exactly_once_across_restart(service
         restarted.new_chat("frontdoor-one", "Turing")
 
 
+@pytest.mark.real_disk_syncs
 def test_interrupted_initial_prompt_blocks_other_messages_until_exact_recovery(services, monkeypatch):
     service, repository, current = services
     original = service.accept_within
@@ -459,6 +460,7 @@ def test_reply_checkpoint_cannot_replace_or_bypass_the_immutable_message_identit
         service.snapshot(first.session_id)
 
 
+@pytest.mark.real_disk_syncs
 def test_unreferenced_body_after_crash_cannot_change_committed_profile_hash(services):
     service, repository, _current = services
     first = service.new_chat("create-1")
@@ -468,8 +470,11 @@ def test_unreferenced_body_after_crash_cannot_change_committed_profile_hash(serv
     assert orphan.body_id not in json.dumps(repository.control_read(first.session_id).model_dump(mode="json"))
 
 
+@pytest.mark.real_disk_syncs
 @pytest.mark.parametrize("boundary", ["reservation", "profile-body"])
-def test_original_creation_request_repairs_crash_before_initial_profile_commit(services, monkeypatch, boundary):
+def test_original_creation_request_repairs_crash_before_initial_profile_commit(
+    services, monkeypatch, boundary, flushed_inodes
+):
     service, repository, _current = services
     if boundary == "reservation":
         digest = hashlib.sha256(
@@ -484,8 +489,12 @@ def test_original_creation_request_repairs_crash_before_initial_profile_commit(s
     else:
         save = _session_crud.immutable_body
 
-        def interrupted(*args, **kwargs):
-            save(*args, **kwargs)
+        def interrupted(writer, *args, **kwargs):
+            before = len(flushed_inodes)
+            saved = save(writer, *args, **kwargs)
+            body = os.stat(f"turns/{saved.body_id}.jsonl", dir_fd=writer.folder)
+            turns = os.stat("turns", dir_fd=writer.folder)
+            assert flushed_inodes[before:][-2:] == [(body.st_dev, body.st_ino), (turns.st_dev, turns.st_ino)]
             msg = "crash after snapshot fsync"
             raise InterruptedError(msg)
 
