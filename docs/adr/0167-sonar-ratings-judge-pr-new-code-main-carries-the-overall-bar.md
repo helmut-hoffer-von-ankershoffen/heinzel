@@ -98,3 +98,10 @@ Consequences: a quality gate that fails on main, or a scanner that cannot reach 
 There is no bypass: wait and rerun the failed jobs. A final is cut only from a main commit whose first attempt was
 green, so after an outage it is cut from the next main commit. The unit tests pin when the scan runs, what the ratings
 need and that no other job holds the token.
+
+**Amendment, 30 December 2026: the scan rides out a short outage.**
+
+A server error of SonarCloud eleven seconds after the start turned a whole run red. The pinned action now only installs
+the scanner. `scripts/sonar_scan.py` starts it with the same arguments, and again at most twice when the last cause the
+scanner names is a server error or a lost connection to SonarCloud; every other failure stays red at once. It is the
+second file of the checkout that runs with the token, pinned by its SHA-256 like `scripts/sonar_gate.py`.

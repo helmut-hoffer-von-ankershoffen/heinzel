@@ -55,16 +55,24 @@ jobs:
           ENABLED: ${{ vars.CLAUDE_REVIEW }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
-          gate_paths='^(\.github/(workflows/|actions/|AGENTS\.md$|WORKFLOWS\.md$|CODEOWNERS$|dependabot\.yml$|zizmor\.yml$|browser-image/)|\.claude/|(CLAUDE|AGENTS)\.md$|\.pre-commit-config\.yaml$|\.sonarcloud\.properties$|contexts\.toml$|Makefile$|scripts/(release_|release\.sh|merge_gate|coverage_floor|sonar_ratings|sonar_gate|focused_|ci_|pypi_release|prepare_release|check_|review_|acceptance/|browser_image)|tools/release_|src/heinzel/bootstrap_|tests/.*(acceptance|merge_gate|coverage_floor|sonar_ratings|sonar_gate|focused_gate|release_policy|ci|browser_image)_test\.py$)'
+          gate_paths='^(\.github/(workflows/|actions/|AGENTS\.md$|WORKFLOWS\.md$|CODEOWNERS$|dependabot\.yml$|zizmor\.yml$|browser-image/)|\.claude/|(CLAUDE|AGENTS)\.md$|\.pre-commit-config\.yaml$|\.sonarcloud\.properties$|contexts\.toml$|Makefile$|scripts/(release_|release\.sh|merge_gate|coverage_floor|sonar_ratings|sonar_gate|sonar_scan|focused_|ci_|pypi_release|prepare_release|check_|review_|acceptance/|browser_image)|tools/release_|src/heinzel/bootstrap_|tests/.*(acceptance|merge_gate|coverage_floor|sonar_ratings|sonar_gate|sonar_scan|focused_gate|release_policy|ci|browser_image)_test\.py$)'
           if [[ "$ENABLED" == false ]]; then
             echo "mode=paused" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          again() { # one read of GitHub, at most three times more when it got no answer
+            local pause answer
+            for pause in 5 20 60 ''; do
+              if answer="$("$@")"; then printf '%s\n' "$answer"; return 0; fi
+              if [ -n "$pause" ]; then sleep "$pause"; fi
+            done
+            return 1
+          }
           # GitHub compares the event commits even if the PR moves. A comparison returns at most 300 files.
           if (( CHANGED_FILES > 300 )); then
             hits="large change requires gate review"
           else
-            comparison="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA")"
+            comparison="$(again gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA")"
             jq -e --arg base "$BASE_SHA" --argjson count "$CHANGED_FILES" '
               .base_commit.sha == $base and (.files | type == "array" and length == $count)
               and all(.files[]; (.filename | type == "string" and length > 0) and
@@ -76,7 +84,7 @@ jobs:
           fi
           # the import contracts and the coverage and test policy live in pyproject.toml: compare those sections of
           # base and head, so a PR that weakens [tool.coverage*] or [tool.pytest*] gets the review too
-          raw() { gh api -H "Accept: application/vnd.github.raw" "repos/$1/contents/pyproject.toml?ref=$2"; }
+          raw() { again gh api -H "Accept: application/vnd.github.raw" "repos/$1/contents/pyproject.toml?ref=$2"; }
           raw "$GITHUB_REPOSITORY" "$BASE_SHA" > "$RUNNER_TEMP/base.toml"
           raw "$HEAD_REPO" "$HEAD_SHA" > "$RUNNER_TEMP/head.toml"
           for section in importlinter coverage pytest; do

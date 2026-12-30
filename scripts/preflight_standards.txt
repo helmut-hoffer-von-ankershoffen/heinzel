@@ -116,6 +116,7 @@ tests/unit/ship_test.py
 tests/unit/site_check_test.py
 tests/unit/site_privacy_test.py
 tests/unit/sonar_ratings_test.py
+tests/unit/sonar_scan_test.py
 tests/unit/stable_update_test.py
 tests/unit/state_read_guard_test.py
 tests/unit/stop_hook_test.py

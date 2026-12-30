@@ -96,18 +96,20 @@ browser, the native Mac app, release acceptance) and its limits.
   (`scripts/coverage_floor.py`) judges the total this run measured at its own merge commit; `TOOL ERROR` means the
   judge broke. There is no `merge-gate` workflow and no separate `merge-gate` or `coverage-floor` check. Forks are
   read-only.
-- `ci.yml` `Sonar scan` (core only, ADR 0167): analyses the exact head on SonarQube Cloud, then `scripts/sonar_gate.py`
+- `ci.yml` `Sonar scan` (core only, ADR 0167): analyses the exact head on SonarQube Cloud, up to twice more when
+  SonarCloud answered with a server error or not at all (`scripts/sonar_scan.py`), then `scripts/sonar_gate.py`
   waits for that analysis and its quality gate; `Sonar ratings` judges it. On every pull request of this repository and
   every push to main; not in the macOS lane, a schedule or a dispatch.
   - It is the only job with `SONAR_TOKEN` (environment `sonar`, a full account token, rotated at least every 90 days)
-    and must run no code of the checkout except `scripts/sonar_gate.py`, whose SHA-256 `ci.yml` pins and checks first:
-    after a change put the new digest there. No other `run` step, no local action, no install, no cache.
+    and must run no code of the checkout except `scripts/sonar_scan.py` and `scripts/sonar_gate.py`, whose SHA-256
+    `ci.yml` pins and checks first: after a change put the new digest there. No other `run` step, no local
+    action, no install, no cache.
   - Its `args` are the whole configuration: change the scope in `ci.yml`, never through a `sonar-project.properties`.
     SonarCloud's automatic analysis stays off; with both on, the scanner refuses to run.
   - A fork or Dependabot pull request gets no secret, so `CI OK` is red and the Sonar check never appears. The way
     through: a maintainer reviews the change, then carries its commits on a branch of this repository with its own pull
     request. Never use `pull_request_target` for it and never give the token to fork or Dependabot runs.
-  - SonarCloud down or slow: red, and nothing goes around it. Wait, then rerun the failed jobs. A final is cut only
+  - SonarCloud down for minutes: red, and nothing goes around it. Wait, then rerun the failed jobs. A final is cut only
     from a main commit whose first attempt was green: cut from the next main commit.
   - A pull request opened with the workflow's own token starts no run and has no scan: close and reopen it as a person.
 - `moved-clock.yml` (`scripts/moved_clock.py`): once a day runs the unit and integration level 2, 40 and 400 days

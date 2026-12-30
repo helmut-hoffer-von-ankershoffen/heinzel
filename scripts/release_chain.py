@@ -142,7 +142,12 @@ COMMAND_TIMEOUT = 300  # seconds for one gh, git or curl call
 RELEASE_ROWS = 300  # public releases to look at; a token with write rights gets every draft before the first of them
 RELEASE_PAGES = 50
 READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read answered with a server error
-SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
+SERVER_ERROR = re.compile(
+    r"HTTP 50[0234]\b|Server Error|stream error|connection reset|unexpected EOF|TLS handshake timeout|i/o timeout",
+    re.IGNORECASE,
+)
+READS = (["gh", "release", "view"], ["gh", "release", "download"])
+"""What `run` may ask again: these only read. A download names `--clobber`, for part of it may lie there already."""
 RUN_OUTPUT = "GITHUB_OUTPUT"
 NO_RELEASE_IDENTITY = (
     "the repository secret RELEASE_TOKEN is missing: the release PR is opened and merged as the owner identity. Create "
@@ -166,13 +171,17 @@ def say(text: str) -> None:
 
 
 def run(argv: list[str], *, env: dict[str, str] | None = None) -> str:
-    """Run a command and return its stdout.
+    """Run a command and return its stdout; one of `READS` is asked again after a server error.
 
     Raises:
         ChainError: The command failed; its stderr tail is in the message.
     """
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, check=False, env=env, timeout=COMMAND_TIMEOUT)  # noqa: S603
+        for pause in (*READ_RETRY_PAUSES, None) if argv[:3] in READS else (None,):
+            done = subprocess.run(argv, capture_output=True, text=True, check=False, env=env, timeout=COMMAND_TIMEOUT)  # noqa: S603
+            if not done.returncode or pause is None or not SERVER_ERROR.search(done.stderr):
+                break
+            time.sleep(pause)
     except subprocess.TimeoutExpired as exc:
         msg = f"{argv[0]} {argv[1] if len(argv) > 1 else ''} timed out after {COMMAND_TIMEOUT} s"
         raise ChainError(msg) from exc
@@ -2036,12 +2045,16 @@ def download_artifact(artifact: int) -> bytes:
         ChainError: It cannot be downloaded.
     """
     try:
-        done = subprocess.run(  # noqa: S603
-            ["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{artifact}/zip"],  # noqa: S607
-            capture_output=True,
-            check=False,
-            timeout=COMMAND_TIMEOUT,
-        )
+        for pause in (*READ_RETRY_PAUSES, None):
+            done = subprocess.run(  # noqa: S603
+                ["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{artifact}/zip"],  # noqa: S607
+                capture_output=True,
+                check=False,
+                timeout=COMMAND_TIMEOUT,
+            )
+            if not done.returncode or pause is None or not SERVER_ERROR.search(done.stderr.decode(errors="replace")):
+                break
+            time.sleep(pause)
     except subprocess.TimeoutExpired as exc:
         msg = f"downloading the candidate source artifact {artifact} timed out"
         raise ChainError(msg) from exc
@@ -2060,7 +2073,8 @@ def fetch(url: str) -> bytes:
     if not url.startswith("https://github.com/"):
         msg = f"refusing to fetch {url}"
         raise ChainError(msg)
-    return run(["curl", "-fsSL", "--max-time", "60", "--max-filesize", str(1024 * 1024), url]).encode()
+    again = ("--retry", "3", "--retry-delay", "5")
+    return run(["curl", "-fsSL", *again, "--max-time", "60", "--max-filesize", str(1024 * 1024), url]).encode()
 
 
 def sharded(result: dict[str, Any]) -> bool:

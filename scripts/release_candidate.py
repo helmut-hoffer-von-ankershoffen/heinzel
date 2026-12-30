@@ -57,12 +57,17 @@ REPEAT_LIMIT = 240
 
 A GitHub that hangs costs 30 s a try. Three such reads in a row would outlast the 10 minutes of the job that pushes a
 candidate, and the job would end without a word of why. One read alone (205 s) keeps its three repeats."""
+ASK_TIMEOUT = 120  # seconds for one try of a workflow step's read, which may be a download
 STATUS_POST = re.compile(r"repos/[\w.-]+/[\w.-]+/statuses/[0-9a-f]{40}")
-CLEAR_NO = re.compile(r"(?:\bHTTP|returned error:) 4(?!08|29)\d\d\b", re.IGNORECASE)
+CLEAR_NO = re.compile(
+    r"(?:\bHTTP|returned error:) 4(?!08|29)\d\d\b|\brelease not found\b|\bno assets match\b", re.IGNORECASE
+)
 """How `gh` and `git` report an answer that stays the same when asked again: every 4xx but a timeout and a rate limit.
 
 GitHub sends some rate limits as 403; `RATE_LIMIT` tells those by their words. Everything else (a 5xx, a broken
 connection, words nobody has seen yet) is asked again: on 23 December one such failure ended a release candidate."""
+GH_READS = {("release", "view"), ("release", "download"), ("run", "list"), ("run", "view")}
+"""The `gh` commands besides `gh api` that only read. A repeated download needs `--clobber`: a part may lie there."""
 RATE_LIMIT = re.compile(r"rate limit|abuse detection", re.IGNORECASE)
 GH_NOT_SIGNED_IN = 4  # gh's own exit code: it asked nobody
 WORDS = 500  # characters of a failed command's own words in its error
@@ -241,9 +246,11 @@ def said(error: subprocess.CalledProcessError | subprocess.TimeoutExpired) -> st
 
 
 def asks_github(argv: list[str]) -> bool:
-    """Whether the command only reads from GitHub, so asking twice changes nothing: `gh api PATH` or a `git fetch`."""
+    """Whether the command only reads from GitHub: `gh api PATH`, `GH_READS`, `git fetch`. Twice changes nothing."""
     if argv[0] == "git":
         return (argv[3:4] if argv[1:2] == ["-C"] else argv[1:2]) == ["fetch"]
+    if tuple(argv[1:3]) in GH_READS:
+        return True
     writes = ("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input")
     return argv[1:2] == ["api"] and not any(argument.startswith(writes) for argument in argv[2:])
 
@@ -306,6 +313,21 @@ def command(argv: list[str], timeout: float = 30) -> bytes:
             print(f"GitHub gave no usable answer, asked again in {pause} s. {said(error)}", file=sys.stderr, flush=True)
             time.sleep(pause)
     return run()
+
+
+def ask(argv: list[str]) -> int:
+    """Run one read of GitHub for a workflow step, with the repeats of `command`; its output is the step's.
+
+    Raises:
+        CandidateError: The command could write: no step repeats that.
+    """
+    require(argv and argv[0] in {"git", "gh"} and asks_github(argv), "only a read of GitHub is asked again")
+    try:
+        sys.stdout.buffer.write(command(argv, ASK_TIMEOUT))
+    except (CommandFailedError, subprocess.TimeoutExpired) as error:
+        print(f"::error::{' '.join(argv[:3])} failed. {said(error)}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def valid_sha(value: object) -> bool:
@@ -1410,6 +1432,8 @@ def main() -> int:
     recording.add_argument("--output", type=Path, required=True)
     merging = commands.add_parser("merged")
     merging.add_argument("--output", type=Path, required=True)
+    asking = commands.add_parser("ask", help="run one read of GitHub, asked again when it got no usable answer")
+    asking.add_argument("argv", nargs=argparse.REMAINDER)
     checking = commands.add_parser("verify")
     checking.add_argument("--run-id", type=int, required=True)
     checking.add_argument("--pr", type=int, required=True)
@@ -1418,6 +1442,8 @@ def main() -> int:
     checking.add_argument("--workflow-sha256", required=True)
     checking.add_argument("--recorder-sha256", required=True)
     args = parser.parse_args()
+    if args.command == "ask":
+        return ask(args.argv)
     if args.command == "select":
         selected = select_release()
         event, repository, ref, payload = context()

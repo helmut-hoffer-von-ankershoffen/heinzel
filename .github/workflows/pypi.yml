@@ -49,7 +49,7 @@ jobs:
           RELEASE_OPERATORS: ${{ vars.RELEASE_OPERATORS }} # a promoted candidate needs the run of one of them
         run: |
           version="${TAG#v}"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-artifacts \
+          python3 -I scripts/release_candidate.py ask gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-artifacts --clobber \
             --pattern "heinzel-$version-py3-none-any.whl" --pattern "heinzel-$version.tar.gz" --pattern artifact-manifest.json
           uv run --no-project --frozen --no-build --python 3.15 python scripts/pypi_release.py promote "$TAG" release-artifacts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

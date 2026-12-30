@@ -1777,3 +1777,47 @@ def test_git_repeats_a_fetch_but_no_local_command(monkeypatch, tmp_path):
     with pytest.raises(subprocess.CalledProcessError, match="It said: fatal"):
         candidate.command(["git", "-C", str(tmp_path), "fetch", str(tmp_path / "nowhere")])
     assert pauses == [5, 20, 60]
+
+
+ASSETS = ["gh", "release", "view", "v1.2.3", "--json", "assets"]
+
+
+@pytest.mark.parametrize(
+    "read",
+    [ASSETS, ["gh", "release", "download", "v1.2.3", "--clobber"], ["gh", "run", "list", "-w", "pypi.yml"], PULLS],
+    ids=["release", "download", "runs", "api"],
+)
+def test_a_workflow_step_asks_github_again_and_gets_the_answer_alone(github_says, capfdbinary, read):
+    github_says.answers((1, "stream error: stream ID 1; CANCEL; received from peer"), (1, "gh: Bad Gateway (HTTP 502)"))
+    assert candidate.ask(read) == 0
+    out, err = capfdbinary.readouterr()
+    assert out == b"[]"
+    assert err.count(b"asked again in") == 2
+    assert github_says.pauses == [5, 20]
+
+
+@pytest.mark.parametrize(
+    "answer", ["release not found", "no assets match the file pattern", "gh: Not Found (HTTP 404)"]
+)
+def test_a_workflow_step_is_red_at_once_after_a_clear_no(github_says, capsys, answer):
+    github_says.answers((1, answer))
+    assert candidate.ask(ASSETS) == 1
+    assert answer in capsys.readouterr().err
+    assert github_says.pauses == []
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "gh release upload v1 a",
+        "gh release create v1",
+        "gh workflow run ci.yml",
+        "gh api --method POST x",
+        "git push",
+        "",
+    ],
+)
+def test_a_workflow_step_cannot_ask_for_a_write_again(github_says, write):
+    github_says.answers()
+    with pytest.raises(candidate.CandidateError, match="only a read of GitHub"):
+        candidate.ask(write.split())

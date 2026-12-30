@@ -455,8 +455,12 @@ jobs:
           # The commit point (ADR 0172): the draft holds every asset with its exact size, then it becomes public. A
           # failed upload leaves only a draft, which Release tag deletes before it publishes the same tag again.
           for file in dist/*; do printf '%s %s\n' "${file##*/}" "$(wc -c < "$file" | tr -d ' ')"; done | sort > "$RUNNER_TEMP/expected-assets"
-          gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.size)"' \
-            | sort > "$RUNNER_TEMP/uploaded-assets"
+          for pause in 5 20 60 ''; do # only this read is asked again: an outage here would cost the whole signed release
+            if uploaded="$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.size)"')"; then break; fi
+            if [ -z "$pause" ]; then echo "error: GitHub did not list the draft's assets; not published" >&2; exit 1; fi
+            sleep "$pause"
+          done
+          sort <<< "$uploaded" > "$RUNNER_TEMP/uploaded-assets"
           cmp "$RUNNER_TEMP/expected-assets" "$RUNNER_TEMP/uploaded-assets" \
             || { echo "error: the draft release of $TAG lacks or differs in an asset; not published" >&2; exit 1; }
           gh release edit "$TAG" --draft=false "${latest[@]}"

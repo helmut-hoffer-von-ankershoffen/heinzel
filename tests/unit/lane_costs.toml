@@ -1157,6 +1157,7 @@
 "unit/site_vendor_test.py" = 1.2
 "unit/sonar_gate_test.py" = 9.5
 "unit/sonar_ratings_test.py" = 0.1
+"unit/sonar_scan_test.py" = 0.3
 "unit/source_loading_cost_test.py" = 0.4
 "unit/source_review_test.py" = 14.9
 "unit/spec/calendar_all_day_test.py" = 0.1

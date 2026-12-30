@@ -108,6 +108,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "python3 -I scripts/release_base.py record": "records the tested tree of a pull request run (ADR 0114)",
         'test "$PARTS" = success': "fails Coverage when a measuring job of its own run did not pass",
         "python3 -I scripts/coverage_floor.py": "judges this run's coverage floor, standard library only",
+        'echo "$SCAN_SHA256  sonar_scan.py"': "scans, again after an outage, standard library only, bytes pinned",
         'echo "$GATE_SHA256  sonar_gate.py"': "waits for Sonar's quality gate, standard library only, bytes pinned",
         "python3 -I scripts/linux_refused.py": "ends a Mac job before anything is installed, standard library only",
         "python3 -I scripts/fetch_history.py": "brings a runner's checkout the history its job reads",
@@ -224,7 +225,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
         'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
-        'read -r before status < <(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml': (
+        "read -r before status < <(python3 -I scripts/release_candidate.py ask gh run list": (
             "dispatches PyPI on the tag unless the version is there or its upload still runs"
         ),
         'if gh release view "app-v': "dispatches the standard app composition unless it exists",
@@ -247,7 +248,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         "python3 -I scripts/release_signing_policy.py": "admits the App Store Connect environment by policy",
         "python3 -I scripts/release_control.py": "the release hold gate and the release/ios status",
-        'gh release view "v$VERSION"': "reads the release notes for What to Test",
+        "python3 -I scripts/release_candidate.py ask gh release view": "reads the release notes for What to Test",
         "bash apple/scripts/testflight-release": "archives, uploads and confirms the build with the protected keys",
     },
     "release-control.yml": {
@@ -327,7 +328,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/check_confidentiality.py --require": (
             "requires the configured release term list"
         ),
-        'version="${TAG#v}"\ngh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-artifacts': (
+        'version="${TAG#v}"\npython3 -I scripts/release_candidate.py ask gh release download "$TAG"': (
             "verifies the original GitHub distributions and their producer, provenance, hashes and complete payloads"
         ),
         "python3 - <<'PY'": "rechecks hashes without checking out or running project code in the OIDC job",
@@ -395,7 +396,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     },
     "candidate.yml": {
         "python3 -I scripts/release_control.py gate tag": "the release hold gate before a cut or its push",
-        "git fetch --quiet --force --tags origin": "chooses the tested base and numbers the candidate by the tags",
+        "python3 -I scripts/release_candidate.py ask git fetch": (
+            "chooses the tested base and numbers the candidate by the tags"
+        ),
         'work="$RUNNER_TEMP/stamp"': "stamps the base and runs Publish's release source check on the stamp",
         (
             "uv run --no-project --frozen --no-build --python 3.15 "
@@ -3616,21 +3619,35 @@ def test_the_sonar_ratings_need_the_scan_and_judge_a_pull_request_without_one():
     assert "sonar-scan" in _ci_jobs()["ci-ok"]["needs"]
 
 
-def test_only_the_sonar_scan_holds_the_token_and_it_runs_one_pinned_file_of_the_checkout():
+def test_only_the_sonar_scan_holds_the_token_and_it_runs_two_pinned_files_of_the_checkout():
     holders = [name for name, job in _ci_jobs().items() if "SONAR_TOKEN" in json.dumps(job)]
     assert holders == ["sonar-scan"]
     job = _ci_jobs()["sonar-scan"]
     assert job["permissions"] == {"contents": "read"}
     assert job["environment"] == "sonar"
     assert "env" not in job
-    checkout, scan, gate = job["steps"]  # nothing else: no other `run` step, no local action, no cache
+    checkout, install, scan, gate = job["steps"]  # nothing else: no other `run` step, no local action, no cache
     head = "${{ github.event.pull_request.head.sha || github.sha }}"
     assert checkout["uses"].startswith("actions/checkout@")
     assert checkout["with"] == {"ref": head, "fetch-depth": 0, "persist-credentials": False}
-    assert re.fullmatch(r"SonarSource/sonarqube-scan-action@[0-9a-f]{40}", scan["uses"])
-    assert scan["env"] == {"SONAR_TOKEN": "${{ secrets.SONAR_TOKEN }}"}
-    assert set(scan["with"]) == {"args"}  # no other scanner version, download address or base directory
-    assert scan["with"]["args"].split() == [
+    assert re.fullmatch(r"SonarSource/sonarqube-scan-action@[0-9a-f]{40}", install["uses"])
+    assert install["env"] == {"SONAR_TOKEN": "${{ secrets.SONAR_TOKEN }}"}
+    # No other scanner version, download address or base directory; it only installs, and reads no settings file.
+    assert install["with"] == {"args": "--version -Dproject.settings=/dev/null -Dscanner.settings=/dev/null"}
+    assert set(scan) == {"name", "env", "run"}
+    # The token reaches only the bytes ci.yml names, so changing them means changing the workflow.
+    digests = {
+        name: hashlib.sha256((REPO / f"scripts/{name}.py").read_bytes()).hexdigest()
+        for name in ("sonar_scan", "sonar_gate")
+    }
+    arguments = scan["env"].pop("SCAN_ARGS")
+    assert scan["env"] == {"SONAR_TOKEN": "${{ secrets.SONAR_TOKEN }}", "SCAN_SHA256": digests["sonar_scan"]}
+    assert scan["run"].splitlines() == [
+        'echo "$SCAN_SHA256  sonar_scan.py" | (cd scripts && sha256sum --check --strict -)',
+        "python3 -I scripts/sonar_scan.py",
+    ]
+    assert arguments.split() == [
+        "-Dsonar.projectBaseDir=.",
         "-Dproject.settings=/dev/null",  # no settings file of the checkout is read
         "-Dscanner.settings=/dev/null",
         "-Dsonar.host.url=https://sonarcloud.io",
@@ -3655,9 +3672,7 @@ def test_only_the_sonar_scan_holds_the_token_and_it_runs_one_pinned_file_of_the_
         *f"-Dsonar.scm.revision={head}".split(),
     ]  # no sonar.qualitygate.wait: the scanner fails at the first error answer, the next step asks again
     assert set(gate) == {"name", "env", "run"}
-    # The token reaches only the bytes ci.yml names, so changing them means changing the workflow.
-    digest = hashlib.sha256((REPO / "scripts/sonar_gate.py").read_bytes()).hexdigest()
-    assert gate["env"] == {"SONAR_TOKEN": "${{ secrets.SONAR_TOKEN }}", "GATE_SHA256": digest}
+    assert gate["env"] == {"SONAR_TOKEN": "${{ secrets.SONAR_TOKEN }}", "GATE_SHA256": digests["sonar_gate"]}
     assert gate["run"].splitlines() == [
         'echo "$GATE_SHA256  sonar_gate.py" | (cd scripts && sha256sum --check --strict -)',
         "python3 -I scripts/sonar_gate.py",
@@ -3757,7 +3772,7 @@ def test_the_local_duplication_estimate_skips_what_the_scan_skips():
     """steuermaschine reads .sonarcloud.properties; the scan reads no file at all."""
     lines = (REPO / ".sonarcloud.properties").read_text(encoding="utf-8").splitlines()
     (exclusions,) = [line for line in lines if line and not line.startswith("#")]
-    assert f"-D{exclusions}" in _ci_jobs()["sonar-scan"]["steps"][1]["with"]["args"].split()
+    assert f"-D{exclusions}" in _ci_jobs()["sonar-scan"]["steps"][2]["env"]["SCAN_ARGS"].split()
     assert not (REPO / "sonar-project.properties").exists()
 
 
