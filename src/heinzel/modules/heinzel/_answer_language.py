@@ -67,7 +67,8 @@ _OTHERS: Final = re.compile(
 )
 """Small words and letters of languages hz does not name."""
 _QUOTED: Final = re.compile(
-    r"```.*?(?:```|\Z)|`[^`\n]*`|“[^”]*”|„[^“”\"]*[“”\"]|«[^»]*»|\"[^\"]*\"|^\s*>.*?$", re.DOTALL | re.MULTILINE
+    r"```.*?(?:```|\Z)|`[^`\n]*`|“[^“”]*”|„[^„“”\"]*[“”\"]|«[^«»]*»|\"[^\"]*\"|^[^\S\n]*>[^\n]*",
+    re.DOTALL | re.MULTILINE,
 )
 _PIECE: Final = re.compile(r"[.!?:]\s+|\n+")
 _LETTERS: Final = re.compile(r"[äöüß]")
