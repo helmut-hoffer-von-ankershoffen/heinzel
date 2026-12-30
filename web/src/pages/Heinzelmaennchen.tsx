@@ -3,7 +3,7 @@
 // (`?create=1`, also from the chat's switcher and the footer) puts the box for another one in its place.
 import { CalendarClock, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useNavigate } from "react-router";
 import { useHeinzelmaennchen, useHeinzelSessions } from "@/api/queries";
 import { defaultHeinzel, rememberedHeinzel } from "@/chat/defaultHeinzel";
 import { Talks } from "@/chat/inside/crew/Talks";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { HeinzelList } from "@/heinzel/HeinzelList";
 import { freshColours, type Look, newcomer } from "@/heinzel/surprise";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 
 /** Nobody is made before the first message, so leaving it leaves nothing behind. */
 function Another({ names, looks, onClose }: { names: string[]; looks: Partial<Look>[]; onClose: () => void }) {

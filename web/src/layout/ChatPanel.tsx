@@ -4,7 +4,7 @@
 // retired; with none yet, the first message makes one. Its conversation lives in hz, so it survives a reload. There is no general chat any more: earlier
 // general-chat sessions stay on disk untouched and unused (no migration, owner 2026-11-14).
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { useLocation } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
 import { standing } from "@/api/standing";
 import { defaultHeinzel, rememberedHeinzel } from "@/chat/defaultHeinzel";
@@ -16,15 +16,13 @@ import { OneChat } from "@/chat/there/OneChat";
 import { Button } from "@/components/ui/button";
 import { useLeaving } from "@/heinzel/news";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import { clearChatLink, isDurableSession } from "@/lib/chatIntent";
 import { splash } from "@/splash/store";
 
 export function ChatPanel({ onCollapse, beside = false }: { onCollapse: () => void; beside?: boolean }) {
   const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
-  /** The address as it is now: the first start is confirmed late, and what was opened since then stays open. */
-  const address = useRef(params);
-  address.current = params;
   const linked = params.get("chat");
   // Where a Heinzel's large view is on the page, the chat is that Heinzel's: words meant for it never go to another one.
   const itsPage = largeIn(pathname);
@@ -82,8 +80,9 @@ export function ChatPanel({ onCollapse, beside = false }: { onCollapse: () => vo
       boxBeside={beside && pathname === "/heinzel"}
       onCreated={(sessionId) =>
         setParams(
-          () => {
-            const next = new URLSearchParams(address.current);
+          // The first start is confirmed late, and what was opened since then stays open.
+          (current) => {
+            const next = new URLSearchParams(current);
             clearChatLink(next);
             next.set("chat", sessionId);
             return next;

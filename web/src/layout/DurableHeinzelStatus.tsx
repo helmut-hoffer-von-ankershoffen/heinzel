@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bot, ChevronRight, MessageSquare, Plus, RefreshCw } from "lucide-react";
+import { Bot, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
 import { Fragment, useContext } from "react";
-import { useSearchParams } from "react-router";
 import type { SchemaSessionSummary } from "@/api/client";
 import { sessionsOptions } from "@/api/queries";
 import { FooterItem, type State } from "@/components/FooterItem";
@@ -12,7 +11,9 @@ import { ActivityFace } from "@/heinzel/ActivityFace";
 import { sessionWord } from "@/heinzel/activity";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
-import { createDraftPath, useOpenChat } from "@/lib/chatIntent";
+import { useSearchParams } from "@/lib/address";
+import { useOpenChat } from "@/lib/chatIntent";
+import { DraftAction } from "./DraftAction";
 
 /** The clock of the list, on every page: what another device, the CLI or another Heinzel changed comes with it. */
 const useDurableHeinzels = () =>
@@ -104,9 +105,7 @@ export function DurableHeinzelStatus() {
             </PaneAction>
           ) : !query.isPending && !sessions?.length ? (
             // The page's draft asks for a name and a look first; nothing exists until it is saved.
-            <PaneAction icon={Plus} to={createDraftPath(params)}>
-              {t("durable.create")}
-            </PaneAction>
+            <DraftAction drawn={params}>{t("durable.create")}</DraftAction>
           ) : null}
           <PaneAction icon={MessageSquare} to="/">
             {t("durable.openChat")}

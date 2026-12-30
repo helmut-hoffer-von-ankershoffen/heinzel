@@ -3,6 +3,7 @@
 import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import * as ReactDOM from "react-dom";
+// biome-ignore lint/style/noRestrictedImports: for plugins, with the app's own `useSearchParams` in it
 import * as router from "react-router";
 import { useLocation } from "react-router";
 import { requestMenuAction } from "@/about/menu";
@@ -22,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { pointOffered, usePointOffered } from "@/features/point/entry";
 import { t } from "@/i18n";
 import { clock } from "@/layout/agendaModel";
+import { useSearchParams } from "@/lib/address";
 import { openLink } from "@/lib/openLink";
 import { confirmOperation, LONG_FORM_VALUE, plainCall, saveOnClickChosen, writeRunning } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
@@ -202,7 +204,8 @@ export const viewSDK = {
   ] as readonly string[],
   React,
   ReactDOM,
-  router,
+  // A plugin changes the address as hz does, from the newest one.
+  router: { ...router, useSearchParams },
   Button,
   SettingsShortcut,
   PaneActions,
