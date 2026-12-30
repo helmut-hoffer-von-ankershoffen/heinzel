@@ -22,6 +22,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING, Annotated, Final
 
 from pydantic import ConfigDict, Field
@@ -44,6 +45,12 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._move_store import Leaves
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
+OFFERS_FOR: Final = 86_400.0
+"""How long the sender may offer the places of a move, in seconds."""
+TOLD_FOR: Final = 7 * OFFERS_FOR
+"""So many seconds the old home names what did not go along: it never hears when that is named there."""
+_OPENED: Final[dict[tuple[Path, int], float]] = {}
+"""Monotonic start times in the process that saw the move finish. A fork cannot inherit permission."""
 DOOR: Final = "places"
 POINTS: Final = "points"
 """What a workspace says that takes places with where they are."""
@@ -378,17 +385,23 @@ class PlacesTold:
 
     def departed(self, move: str) -> None:
         """Only the transition to gone gives a move its first attempt, while its lock is still held."""
+        _OPENED[self._file(move), os.getpid()] = monotonic()
         try:
             _write(self._folder / f"{move}.{_RETRY}", "first")
         except (HeinzelError, OSError):
             self._first.add(move)  # only this sender knows it just moved
 
     def retry(self, move: str, steady: float) -> None:
-        """A signed 'not now' in the first minute allows one immediate retry even after a crash."""
+        """A signed 'not now' in the first minute allows one immediate retry in the same process."""
         _write(self._folder / f"{move}.{_RETRY}", str(steady))
 
     def begin(self, move: str, window: tuple[float, float] | None) -> bool:
-        """A restart loses unwritten refusals and expiry. Require a fresh, single-use retry after one."""
+        """A file alone cannot prove the offer survived a read-only disk and a clock correction."""
+        key = self._file(move), os.getpid()
+        started = _OPENED.get(key)
+        if started is None or not 0 <= monotonic() - started < OFFERS_FOR:
+            _OPENED.pop(key, None)
+            return False
         retry = self._folder / f"{move}.{_RETRY}"
         if move in self._active:
             retry.unlink(missing_ok=True)
@@ -417,6 +430,7 @@ class PlacesTold:
 
     def expire(self, move: str) -> None:
         """Close the offer for good. Its answer to the person may still wait for a restoration."""
+        _OPENED.pop((self._file(move), os.getpid()), None)
         if move in self._marked:
             return
         retry = self._folder / f"{move}.{_RETRY}"
@@ -433,6 +447,7 @@ class PlacesTold:
 
     def keep(self, move: str, says: str) -> None:
         """They were; `says` is empty when all is well."""
+        _OPENED.pop((self._file(move), os.getpid()), None)
         _write(self._file(move), says)
         self._waits(move).unlink(missing_ok=True)
 
@@ -477,7 +492,9 @@ __all__ = [
     "DOOR",
     "MOST_MOVED",
     "NAMES",
+    "OFFERS_FOR",
     "POINTS",
+    "TOLD_FOR",
     "UNKNOWN",
     "CarriedPlace",
     "Hand",

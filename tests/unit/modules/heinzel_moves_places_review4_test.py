@@ -334,5 +334,97 @@ def test_cannot_save_the_first_attempt(helmi: Traveller, monkeypatch, restart): 
 
 def test_damaged_retry_cannot_open_an_offer(tmp_path):
     told = _move_places.PlacesTold(tmp_path)
+    told.departed("move")
     (tmp_path / "move.retry").write_text("damaged")
     assert not told.begin("move", (10.0, 70.0))
+
+
+@pytest.mark.parametrize("kind", ["first", "retry"])
+@pytest.mark.parametrize("outage", [False, True])
+def test_read_only_at_expiry(helmi: Traveller, monkeypatch, kind, outage):  # noqa: F811
+    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
+    monkeypatch.setattr(helmi.moves["larch"]._offers, "_steady", lambda: 100.0)
+    with monkeypatch.context() as patch:
+        if kind == "first":
+            real = Path.unlink
+
+            def unavailable(self, *args, **kwargs):
+                if self.suffix == ".retry":
+                    raise OSError(errno.EROFS, "read-only")
+                return real(self, *args, **kwargs)
+
+            patch.setattr(Path, "unlink", unavailable)
+            helmi.go()
+            assert not helmi.handed
+        else:
+            patch.setattr(helmi.moves["birch"], "take_places", busy(1_000, None))
+            until_handed(helmi)
+    helmi.two.cable.sent.clear()
+    [one] = helmi.moves["larch"]._offers.waiting(helmi.larch.connection.id)
+    with helmi.birch.user.local("web-session"):
+        helmi.birch.sessions.retire(helmi.helmi, "a" * 32, retired=True)
+    failed = set()
+
+    def deny(method, suffix):
+        real = getattr(Path, method)
+
+        def io(self, *args, **kwargs):
+            if self.name == one.move + suffix:
+                failed.add(method)
+                raise OSError(errno.EROFS, "read-only")
+            return real(self, *args, **kwargs)
+
+        return io
+
+    with monkeypatch.context() as patch:
+        if outage:
+            for op, suffix in (("unlink", ".retry"), ("replace", ".retry"), ("touch", ".expired")):
+                patch.setattr(Path, op, deny(op, suffix))
+        helmi.two.clock.now = one.changed + DAY
+        helmi.two.rounds()
+        assert failed == ({"unlink", "replace", "touch"} if outage else set())
+        assert not helmi.handed
+    helmi.two.clock.now = one.changed + (DAY - 300 if kind == "first" else 10)
+    restart_sender(helmi)
+    monkeypatch.setattr(helmi.moves["larch"]._offers, "_steady", lambda: 5.0 if kind == "first" else 105.0)
+    with helmi.birch.user.local("web-session"):
+        helmi.birch.sessions.retire(helmi.helmi, "b" * 32, retired=False)
+    helmi.larch.between.rounds.nudge()
+    helmi.two.rounds()
+    assert (len(helmi.handed), len(named(helmi.birch))) == (0, 0)
+    assert helmi.says(helmi.larch) == STAYED
+
+
+@pytest.mark.parametrize("kind", ["first", "retry"])
+def test_a_new_process_cannot_use_an_old_record(helmi: Traveller, monkeypatch, kind):  # noqa: F811
+    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
+    with monkeypatch.context() as patch:
+        if kind == "first":
+            patch.setattr(Moves, "offer_places", lambda *_: None)
+            helmi.go()
+            assert not helmi.handed
+        else:
+            patch.setattr(helmi.moves["birch"], "take_places", busy(1_000, None))
+            until_handed(helmi)
+    helmi.two.cable.sent.clear()
+    [one] = helmi.moves["larch"]._offers.waiting(helmi.larch.connection.id)
+    assert (helmi.moves["larch"].store.folder / f"{one.move}.retry").is_file()
+    other = os.getpid() + 1
+    monkeypatch.setattr(os, "getpid", lambda: other)
+    restart_sender(helmi)
+    helmi.larch.between.rounds.nudge()
+    helmi.two.rounds()
+    assert not helmi.handed
+    assert named(helmi.birch) == {}
+    assert helmi.says(helmi.larch) == STAYED
+
+
+@pytest.mark.parametrize("elapsed", [-1, DAY])
+def test_an_invalid_monotonic_age_closes_the_first_attempt(tmp_path, monkeypatch, elapsed):
+    told = _move_places.PlacesTold(tmp_path)
+    monkeypatch.setattr(_move_places, "monotonic", lambda: 100.0)
+    told.departed("move")
+    monkeypatch.setattr(_move_places, "monotonic", lambda: 100.0 + elapsed)
+    assert not told.begin("move", None)
+    monkeypatch.setattr(_move_places, "monotonic", lambda: 105.0)
+    assert not told.begin("move", None)

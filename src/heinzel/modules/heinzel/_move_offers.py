@@ -26,7 +26,18 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel._between_call import NotThereError
 from heinzel.modules.heinzel._between_store import Store
 from heinzel.modules.heinzel._move_marks import leaves_by
-from heinzel.modules.heinzel._move_places import NAMES, POINTS, UNKNOWN, NotNowError, hand_over, stayed, takes, too_old
+from heinzel.modules.heinzel._move_places import (
+    NAMES,
+    OFFERS_FOR,
+    POINTS,
+    TOLD_FOR,
+    UNKNOWN,
+    NotNowError,
+    hand_over,
+    stayed,
+    takes,
+    too_old,
+)
 from heinzel.modules.heinzel._session_crud import SessionCrud
 
 if TYPE_CHECKING:
@@ -34,12 +45,8 @@ if TYPE_CHECKING:
     from heinzel.modules.heinzel._move_store import Leaves, MoveStore
 
 _EVENTS: Final = get_logger("heinzel.moves")
-OFFERS_FOR: Final = 86_400.0
-"""So many seconds after a Heinzel has gone its places are offered to its new home. Nothing waits for that."""
 _AT_ONCE: Final = 60.0
 """So many seconds of these hz looks every few seconds whether they can go."""
-TOLD_FOR: Final = 7 * OFFERS_FOR
-"""So many seconds the old home names what did not go along: it never hears when that is named there."""
 
 type _May = Literal["go", "later", "too old", "no", "gone"]
 """`later`: nothing is sent or said now. `too old`: once its hz is updated. `no`: they stay here, and the person hears
@@ -170,7 +177,7 @@ class Offers:
         events = self._kernel.resolve(SessionCrud).repository.control_read(one.heinzel).events
         if leaves_by(events) != one.move:
             return "gone"
-        # A first-minute restart may have to wait one more minute for its next visit.
+        # A sender service rebuilt in the first minute may have to wait one more minute for its next visit.
         recent = (
             0 <= self._started - one.changed <= _AT_ONCE and self._started <= self._now() <= one.changed + 2 * _AT_ONCE
         )
