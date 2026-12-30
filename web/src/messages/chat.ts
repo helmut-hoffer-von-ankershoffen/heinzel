@@ -11,6 +11,7 @@ export const chat = {
   "oneChat.queued": "Queued · after the one above",
   "oneChat.meanwhile": "Will be read at the next step",
   "oneChat.held": "Not read yet",
+  "oneChat.waitsForYou": "Waiting for you",
   "oneChat.sendNow": "Send now",
   "oneChat.takeBack": "Take back",
   "oneChat.takenIn": "Read while it worked",

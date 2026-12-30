@@ -210,7 +210,6 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     openAt,
     lastMessage,
     lastReply,
-    leaveUnsent,
     left,
     list,
     live,
@@ -239,6 +238,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     stopping,
     finishing,
     tryAgain,
+    sendHeld,
     waitingLine,
     working,
     wrongAi,
@@ -247,6 +247,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     draft,
     updateComposer,
     cardsBelow,
+    answering,
   } = chat;
   // One that lives on another computer is changed there, and only what stands in this chat is read from here (ADR 0243).
   const elsewhere = useThere(sessionId) !== undefined;
@@ -262,12 +263,16 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     (message) => speakerOf(message) === "you" && !message.job_run && !sharedItem(message),
   );
   /** Under the last of the words that wait since a Stop: what becomes of all of them. */
+  const outboxHeld = outbox.filter((each) => each.held);
+  const lastHeld = [...meanwhile.held, ...outboxHeld].at(-1)?.request_id;
   const heldWords = (id: string) =>
-    meanwhile.held.at(-1)?.request_id === id && !sending && !stopping ? (
+    lastHeld === id && !stopping && (!sending || outboxHeld.length > 0) ? (
       <HeldWords
-        disabled={composerDisabled || wrongAi !== null || meanwhile.taking}
+        // While an answer comes they go into it.
+        disabled={(composerDisabled && !answering) || wrongAi !== null}
+        taking={meanwhile.taking}
         failed={meanwhile.stuck}
-        onSend={meanwhile.release}
+        onSend={sendHeld}
         onTakeBack={() => void meanwhile.takeBack()}
       />
     ) : null;
@@ -717,20 +722,30 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                       announce
                       reason={each.reason}
                       blocked={wrongAi !== null}
+                      disabled={meanwhile.taking}
                       onRetry={() => tryAgain(each.request_id)}
-                      onLeave={() => leaveUnsent(each)}
+                      onLeave={() => void meanwhile.takeBack(each.request_id)}
                     />
                   ) : (
                     <MessageState
                       kind={
-                        each.held
-                          ? "held"
-                          : each.accepted
-                            ? "meanwhile"
-                            : meanwhile.flying.has(each.request_id)
-                              ? "sending"
-                              : "queued"
+                        each.unseen
+                          ? "unseen"
+                          : each.held
+                            ? "held"
+                            : each.accepted
+                              ? "meanwhile"
+                              : meanwhile.flying.has(each.request_id)
+                                ? "sending"
+                                : "queued"
                       }
+                    />
+                  )}
+                  {!each.held && !each.refused && outbox.includes(each) && (
+                    <HeldWords
+                      taking={meanwhile.taking}
+                      failed={false}
+                      onTakeBack={() => void meanwhile.takeBack(each.request_id)}
                     />
                   )}
                   {heldWords(each.request_id)}

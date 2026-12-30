@@ -12,7 +12,7 @@ from heinzel.testing import scaled
 
 pytestmark = pytest.mark.e2e
 REPO = Path(__file__).resolve().parents[2]
-WALKS = ("twoWindows", "oneWindow", "stopped", "fileAndReload", "refused")
+WALKS = ("twoWindows", "oneWindow", "stopped", "fileAndReload", "somethingNew", "refused")
 
 
 # Both engines run on Linux; the hosted Mac's browser lanes are at their share, and nothing here is a Mac's.

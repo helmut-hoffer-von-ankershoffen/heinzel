@@ -154,8 +154,11 @@ it("takes such a message out of the field at once, and nothing typed or dictated
   unmount(); // and loaded anew
   renderAt(`/?chat=${sessionId}`);
   expect(await field()).toHaveValue("half a");
-  expect(await screen.findAllByText("Queued · after the one above")).toHaveLength(2);
+  expect(await screen.findAllByText("Waiting for you")).toHaveLength(2);
   hz.release();
+  await screen.findByRole("button", { name: "Stop" });
+  expect(hz.sent).toEqual([]); // loaded anew, they go when the person says so
+  fireEvent.click(screen.getByRole("button", { name: "Send now" }));
   await waitFor(() => expect(hz.sent.map((each) => each.message)).toEqual(["and a red one", "then a blue one"]));
   expect(new Set(hz.sent.map((each) => each.request_id)).size).toBe(2);
   expect(await field()).toHaveValue("half a");
@@ -173,6 +176,8 @@ it("shows a file of a waiting message in one place after a reload, and one of th
   expect(row).toHaveTextContent("Soil.txt");
   expect(screen.getAllByText("Plants.txt")).toHaveLength(1);
   hz.release();
+  await screen.findByRole("button", { name: "Stop" });
+  fireEvent.click(screen.getByRole("button", { name: "Send now" }));
   await waitFor(() => expect(hz.sent).toEqual([expect.objectContaining({ things: ["thing-1"] })]));
   expect(row).toHaveTextContent("Soil.txt");
 });

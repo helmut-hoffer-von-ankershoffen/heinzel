@@ -1,6 +1,6 @@
 // Words sent over a slow line (bead dyj2h): each leaves the field with the press, stands in the talk and says that it
 // waits; what is typed on stays in the field; hz gets every message once and in its order. One window and two, with a
-// file, over a reload, after a Stop and when hz refuses. The real chat with a stand-in for hz that answers every call
+// file, over a reload, after a Stop, when something new has come and when hz refuses. The real chat with a stand-in for hz that answers every call
 // 0, 300 or 1000 ms late. The moments that matter are held by gates the walk opens, so none depends on who is faster.
 // argv: which, such as `webkit-390` or `chromium-1280`, with commas between; both when nothing is said.
 // HZ_SLOW_LINE_PICTURES: a folder for pictures; HZ_SLOW_LINE_WALK: one walk by its name.
@@ -63,6 +63,8 @@ function stand(late) {
     now.wake = gate();
     return row;
   };
+  /** Something the Heinzel says of its own while an answer runs, as the report of a job. */
+  const tells = (text) => add({ id: `job-${now.messages.length}`, role: "assistant", text, job_run: "run-1" });
   const session = () => ({
     ...{ session_id: pip, name: "Pip", role: "Helps with house and garden.", state: "awake", profile_revision: 1 },
     appearance: { age: "grown", build: "regular", accessories: ["scarf"], hat: "teal" },
@@ -140,7 +142,7 @@ function stand(late) {
   };
   /** What hz holds of the person's words, in the order of its record. */
   const words = () => now.messages.filter((each) => each.role === "user").map((each) => each.text);
-  return { now, answers, late, end, words };
+  return { now, answers, late, end, tells, words };
 }
 
 /** Runs in the page. Playwright reads no request made of pieces in WebKit: hz gets the same as one text. */
@@ -319,13 +321,44 @@ const walks = {
     await bubble(second, "Read this list").getByText("Plants.txt").first().waitFor(waits);
     assert.equal(await field(second).inputValue(), TYPED, `the draft after a reload: ${where}`);
     assert.equal(await row.count(), 0, `the file stands in one place: ${where}`);
-    await picture(second, "reloaded");
     hz.now.state.open();
+    // Nobody knows what the person has seen since: loaded anew it goes when they say so.
+    await until(() => button(second, "Send now").isEnabled(), { ...waits, message: `it can be sent: ${where}` });
+    assert.equal(await lineOf(second, "Read this list").getAttribute("data-message-state"), "unseen", where);
+    assert.deepEqual(hz.words(), ["Plan my week"], `it does not go by itself: ${where}`);
+    await picture(second, "reloaded");
+    await press(second, button(second, "Send now"));
     await hears(hz, 2, "the message with its file");
     await answered(hz, second);
     arrived(hz, ["Plan my week", "Read this list"], where);
     assert.deepEqual(hz.now.got.at(-1).things, ["thing-1"], where);
     assert.equal(await field(second).inputValue(), TYPED, where);
+  },
+
+  /** An answer comes that the person had not seen when they sent: theirs stays, and they take it back. */
+  async somethingNew({ hz, context, where, picture }) {
+    const first = await opened(context, hz);
+    await says(first, "Plan my week");
+    await runs(hz, "Plan my week");
+    hz.now.state = gate();
+    const second = await opened(context, hz);
+    await says(second, "Yes");
+    await left(second, "Yes", where);
+    await button(second, "Take back").waitFor(waits);
+    hz.tells("I moved the dentist. Shall I tell them?");
+    await bubble(second, "Yes").locator('[data-message-state="unseen"]').waitFor(waits);
+    hz.now.state.open();
+    await until(() => button(second, "Send now").isEnabled(), { ...waits, message: `the two buttons: ${where}` });
+    await picture(second, "something-new");
+    assert.deepEqual(hz.words(), ["Plan my week"], `it answers nothing it was not written to: ${where}`);
+    await press(second, button(second, "Take back"));
+    await until(async () => (await field(second).inputValue()) === "Yes", {
+      ...waits,
+      message: `in the field: ${where}`,
+    });
+    assert.equal(await bubble(second, "Yes").count(), 0, where);
+    await answered(hz, first);
+    arrived(hz, ["Plan my week"], where);
   },
 
   /** hz refuses it while the person types on: it says so in its place, and goes with one press. */

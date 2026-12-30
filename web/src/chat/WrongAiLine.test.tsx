@@ -184,7 +184,9 @@ it.each(["meanwhile", "outbox"])("loses nothing that was already sent and still 
   const { calls } = chat({ selected: "codex", problem: codex, ready: false });
   expect(await screen.findByText(cannot)).toBeVisible();
   expect(screen.getByText("Sent a moment ago")).toBeVisible();
-  expect(screen.getByText("Queued · after the one above")).toBeVisible();
-  expect(sessionStorage.getItem(DRAFT_PREFIX + pip)).toContain("Sent a moment ago");
+  expect(screen.getByText("Waiting for you")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Send now" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Take back" })).toBeEnabled();
+  expect(JSON.stringify({ ...sessionStorage })).toContain("Sent a moment ago");
   expect(calls.filter(({ url }) => url.endsWith("/heinzel/chat"))).toHaveLength(0);
 });

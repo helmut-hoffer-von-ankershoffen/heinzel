@@ -3,7 +3,7 @@ import type { DurableComposerState, DurableRequest } from "./durableDraft";
 import { isPlain, onceMore, refused, type Standing, type Way, wayOf, without } from "./outbox";
 
 const free: Standing = {
-  ...{ read: true, answering: false, stopping: false, own: false },
+  ...{ read: true, answering: false, stopping: false, flying: false, own: false },
   ...{ failed: false, before: false, held: false, blocked: false },
 };
 
@@ -21,6 +21,7 @@ it.each<[string, Partial<Standing>, Way, Way]>([
   ["such words, into an answer that runs", { before: true, answering: true }, "joins", "waits"],
   ["words held since a Stop", { held: true }, "releases", "releases"],
   ["held words that have been let go", { before: true, held: true }, "waits", "waits"],
+  ["words that are just on their way to hz", { flying: true, answering: true }, "waits", "waits"],
   ["an AI that nobody is signed in to", { blocked: true }, "waits", "waits"],
 ])("knows where a message goes behind %s", (_what, now, words, withFile) => {
   expect(wayOf(true, { ...free, ...now })).toBe(words);
@@ -47,7 +48,8 @@ it("puts one that hz refused back into its place, and another try is the same me
   const again = refused(now, request("first", 1), "hz is about to restart");
   expect(again.map((each) => each.request_id)).toEqual(["first", "second", "third"]);
   expect(again[0]).toMatchObject({ refused: true, reason: "hz is about to restart" });
-  expect(onceMore(state(...again), "first")).toEqual([request("first", 1), ...(now.outbox ?? [])]);
+  const seen = { seq: 4 };
+  expect(onceMore(state(...again), "first", seen)).toEqual([{ ...request("first", 1), seen }, ...(now.outbox ?? [])]);
 });
 
 it("leaves nothing behind once the last one has gone", () => {

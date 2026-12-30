@@ -7,6 +7,7 @@ import type { SchemaRewound } from "@/api/schema";
 import type { DurableChat } from "@/chat/DurableSession";
 import { givenBack, withoutWords } from "@/chat/durableDraft";
 import { reasonOf } from "@/chat/failedTurn";
+import { firstOf } from "@/chat/outbox";
 import { sharedItem } from "@/chat/SharedMessage";
 import { result } from "@/chat/sessionQuery";
 import { t } from "@/i18n";
@@ -93,7 +94,7 @@ export function useRewind(chat: Chat) {
       const { id } = message;
       setAsks(null);
       if (pending && ownWaits === "failed") return setSaid({ id, text: t("rewind.failedFirst") });
-      if (answering || works || handedOver || pending || meanwhile.waiting.length || outbox.length)
+      if (answering || works || handedOver || pending || meanwhile.waiting.length || firstOf(outbox))
         return setSaid({ id, text: t("rewind.stopFirst") });
       void alone(id, t("rewind.failed"), async () => {
         const goes = await look(sessionId, id, { dry_run: true });

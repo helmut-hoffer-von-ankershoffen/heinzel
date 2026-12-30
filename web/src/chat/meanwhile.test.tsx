@@ -245,14 +245,14 @@ describe("words sent while an answer is on its way", () => {
     expect(hz.answered).toHaveLength(1);
   });
 
-  it("go out as the same message when nobody knows whether hz has them", async () => {
+  it("are answered once when hz has them and its word about that got lost", async () => {
     const hz = server({ drops: true });
     const panel = await sayMore(hz);
     await waitFor(() => expect(hz.sent).toHaveLength(2));
     expect(screen.getByLabelText(/^Message /)).toHaveValue("");
     await hz.end();
     await waitFor(() => expect(hz.answered).toHaveLength(2));
-    expect(hz.sent[2]).toEqual(hz.sent[1]);
+    expect(hz.sent).toHaveLength(2); // the record shows that hz has them
     expect(hz.answered[1]).toBe(hz.sent[1]?.request_id);
     expect(panel.getAllByText("Leave Friday free")).toHaveLength(1);
   });
@@ -308,7 +308,7 @@ describe("words sent while an answer is on its way", () => {
     expect(hz.sent).toEqual([]);
   });
 
-  it("go out after a reload that came before hz had them", async () => {
+  it("wait for the person after a reload that came before hz had them, and are the same message", async () => {
     const hz = server();
     hz.add({ id: "one", role: "user", text: "Sort my week" });
     hz.add({ id: "reply-one", role: "assistant", text: "Sorted" });
@@ -318,6 +318,10 @@ describe("words sent while an answer is on its way", () => {
     sessionStorage.setItem(DRAFT_PREFIX + sessionId, kept);
     localStorage.setItem(DRAFT_PREFIX + sessionId, kept);
     renderAt(`/?chat=${sessionId}`);
+    expect(await screen.findByText("Waiting for you")).toBeInTheDocument();
+    expect(hz.sent).toEqual([]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send now" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     await waitFor(() => expect(hz.answered).toEqual(["two"]));
     expect(hz.sent[0]).toMatchObject({ request_id: "two", when_busy: "steer" });
   });
