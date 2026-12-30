@@ -49,12 +49,14 @@ Chosen option: **hand them over at a door of their own, once it lives there**.
    places are answered for they go no more. A move that is stopped, refused, damaged, cut or taken back before its last
    word never sends anything.
    **Every permission and fact that let the move happen must still hold at that moment.** One function, which each offer
-   passes right before a point is read, checks it: the Heinzel left by this move and is not back, the other side named it
-   among those who live there in this greeting, the link shares everything, both sides let Heinzels move,
-   “Places you name” is on here, and the day is not over. Then the places and the triggers are read as they are now.
-   The new home checks its own
-   side at its door again. What no longer holds settles it: the places stay, and the person is told; of a Heinzel that no
-   longer lives there nothing is said.
+   passes right before a point is read, checks that the Heinzel left by this move and is not back, the other side
+   confirmed it is active, the link shares everything, both sides let Heinzels move, “Places you name” is on here and
+   the day is not over. A greeting may end before it lists that Heinzel. In that case the sender asks about that move
+   and Heinzel alone, without any place names or points. Only a signed answer confirming it is active allows the
+   sender to check again and send the places. The new home checks its own side at its door again and holds the
+   same lock as retirement while taking the places. A retirement defers delivery until restoration within the day.
+   What no longer holds settles it. The places stay and the person is told. Of a Heinzel that no longer lives there
+   nothing is said.
    When the sender writes down that the Heinzel has gone, it records a single first attempt for its places. It
    consumes that record before trying to mark the offer. Only the process that saw the move finish may send places.
    It keeps the start time on a monotonic clock in memory and closes the offer there before writing any refusal or

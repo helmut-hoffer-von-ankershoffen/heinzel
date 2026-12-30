@@ -28,7 +28,7 @@ from heinzel.modules.heinzel._between_call import NotThereError
 from heinzel.modules.heinzel._between_store import FOLDER as BETWEEN
 from heinzel.modules.heinzel._between_store import Store
 from heinzel.modules.heinzel._move_home import Arriving, Leaving
-from heinzel.modules.heinzel._move_marks import MOVED
+from heinzel.modules.heinzel._move_marks import MOVED, leaves_by
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._move_offers import Offers
 from heinzel.modules.heinzel._move_places import (
@@ -41,7 +41,7 @@ from heinzel.modules.heinzel._move_places import (
 )
 from heinzel.modules.heinzel._move_store import FOLDER, Comes, Leaves, MoveStore
 from heinzel.modules.heinzel._moves import ComingIn, Going
-from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._this_workspace import workspace_name
 
 if TYPE_CHECKING:
@@ -178,15 +178,23 @@ class Moves(Moving):
                 return PlacesWord()
             if one is None or (one.connection, one.heinzel, one.begun) != (link.id, asked.heinzel, True):
                 return PlacesWord()
-            if not self._arriving.works(asked.heinzel, asked.move) or self._came_by(asked.heinzel) != asked.move:
+            if not self._arriving.works(asked.heinzel, asked.move):
                 return PlacesWord(lives=False)
-            return self.places_came.take(self._kernel.resolve(SessionCrud), asked)
+            return self._while_active(asked)
 
-    def _came_by(self, heinzel: str) -> str | None:
-        """The last move that brought it: an earlier one says nothing any more about who may ask."""
-        events = self._kernel.resolve(SessionCrud).repository.control_read(heinzel).events
-        last = next((each.data.get("move") for each in reversed(events) if each.kind == MOVED), None)
-        return last if isinstance(last, str) else None
+    def _while_active(self, asked: "PlacesAsk") -> PlacesWord:
+        """Hold the same writer as retire and restore until the places have been taken."""
+        crud = self._kernel.resolve(SessionCrud)
+        with crud.repository.control_writer(asked.heinzel):
+            events = crud.repository.control_read(asked.heinzel).events
+            last = next((each.data.get("move") for each in reversed(events) if each.kind == MOVED), None)
+            if last != asked.move or leaves_by(events) is not None:
+                return PlacesWord(lives=False)
+            if is_retired(events):
+                return PlacesWord(active=False)
+            if not asked.places and not asked.names:
+                return PlacesWord(active=True, points=takes(self._kernel))
+            return self.places_came.take(crud, asked)
 
     def says_of_places(self, heinzel: str, move: str) -> str:
         """What its person should know now of the places its tasks ask for here; `move`: the one that brought it."""

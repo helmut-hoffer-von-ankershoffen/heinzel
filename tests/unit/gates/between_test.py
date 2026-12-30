@@ -146,7 +146,8 @@ def ask_offer(evidence, world):
         told.expire("move-1")
     offers = Offers(kernel, None, told, links, clock=lambda: evidence["now"])
     one = SimpleNamespace(move="move-1", heinzel="helmi", connection=evidence["link"], changed=NOW)
-    there = There(evidence["takes"], evidence["there"], frozenset(evidence["people"]), whole=True)
+    people = evidence["people"]
+    there = There(evidence["takes"], evidence["there"], frozenset(people or []), whole=people is not None)
     return offers._may(one, there, evidence["hand"])
 
 
@@ -177,6 +178,7 @@ GATES = [
             "it went on by another move": (("left by",), "move-2"),
             "its record can't be read": (("left by",), HeinzelError("no")),
             "it doesn't live there": (("people",), ["nele"]),
+            "its presence is unknown": (("people",), None),
             "a press is missing": (("state",), "asks"),
             "it was cut": (("state",), "ended"),
             "there is no such connection": (("link",), "ws-" + "2" * 32),

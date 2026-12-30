@@ -7,10 +7,11 @@ from pathlib import Path
 import pytest
 
 from heinzel.modules.heinzel import _move_places
+from heinzel.modules.heinzel._between_models import MOST_PEOPLE
 from heinzel.modules.heinzel._move_between import Moves
 from heinzel.modules.heinzel._move_operations import Removals
 from tests.unit.modules.heinzel_between_support import two  # noqa: F401
-from tests.unit.modules.heinzel_moves_places_door_test import busy, until_handed
+from tests.unit.modules.heinzel_moves_places_door_test import ask, busy, carried, until_handed
 from tests.unit.modules.heinzel_moves_places_later_test import HOME, STAYED, Waits, waits  # noqa: F401
 from tests.unit.modules.heinzel_moves_places_test import Traveller, helmi, name_it, named, near  # noqa: F401
 from tests.unit.modules.made_up_devices import LISBON
@@ -428,3 +429,76 @@ def test_an_invalid_monotonic_age_closes_the_first_attempt(tmp_path, monkeypatch
     assert not told.begin("move", None)
     monkeypatch.setattr(_move_places, "monotonic", lambda: 105.0)
     assert not told.begin("move", None)
+
+
+@pytest.mark.parametrize("count", [MOST_PEOPLE - 1, MOST_PEOPLE])
+def test_retired_absent_from_greeting(waits: Waits, monkeypatch, count):  # noqa: F811
+    retire(waits)
+    others = [f"hz-{n:026d}" for n in range(count)]
+    with monkeypatch.context() as patch:
+        patch.setattr(waits.birch.between, "people", lambda _: [])
+        patch.setattr(waits.birch.between, "nameless", lambda _: others)
+        waits.two.rounds()
+    sent = len(waits.points())
+    assert named(waits.birch) == {}
+    retire(waits, on=False)
+    waits.larch.between.rounds.nudge()
+    waits.two.rounds()
+    assert (sent, len(named(waits.birch))) == (0, 1)
+
+
+@pytest.mark.parametrize("retired", [False, True])
+def test_receiver_checks_retirement(waits: Waits, retired):  # noqa: F811
+    if retired:
+        retire(waits)
+    ask(waits.helmi, carried(waits.home))
+    assert len(named(waits.birch)) == (0 if retired else 1)
+
+
+@pytest.mark.parametrize("retired", [False, True])
+def test_retired_before_delivery(waits: Waits, monkeypatch, retired):  # noqa: F811
+    cable = waits.two.cable
+    real = cable.ask
+    seen = []
+
+    def deliver(address, door, headers, body):
+        if door == "places" and not seen:
+            seen.append(1)
+            if retired:
+                retire(waits)
+        return real(address, door, headers, body)
+
+    monkeypatch.setattr(cable, "ask", deliver)
+    waits.two.rounds()
+    assert seen
+    assert len(named(waits.birch)) == (0 if retired else 1)
+    if retired:
+        retire(waits, on=False)
+        waits.larch.between.rounds.nudge()
+        waits.two.rounds()
+        assert len(named(waits.birch)) == 1
+
+
+@pytest.mark.parametrize("answer", ["silent", "gone", "switched off", "names"])
+def test_a_short_greeting_needs_a_fresh_yes(waits: Waits, monkeypatch, answer):  # noqa: F811
+    others = [f"hz-{n:026d}" for n in range(MOST_PEOPLE)]
+    monkeypatch.setattr(waits.birch.between, "people", lambda _: [])
+    monkeypatch.setattr(waits.birch.between, "nameless", lambda _: others)
+    seen = []
+
+    def reply(_link, asked):
+        seen.append(asked)
+        if answer == "silent":
+            return _move_places.PlacesWord()
+        if answer == "switched off":
+            waits.larch.between.store.allow(waits.larch.connection.id, "heinzels", on=False)
+        return _move_places.PlacesWord(active=True, lives=answer != "gone", points=answer != "names")
+
+    monkeypatch.setattr(waits.helmi.moves["birch"], "take_places", reply)
+    waits.two.rounds()
+    assert seen
+    assert not seen[0].names
+    assert all(not request.places for request in seen)
+    assert [request.names for request in seen if request.names] == ([{waits.home: "home"}] if answer == "names" else [])
+    if answer == "switched off":
+        assert waits.helmi.says(waits.larch) == STAYED

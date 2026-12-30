@@ -91,7 +91,7 @@ class CarriedPlace(Wire):
 
 
 class PlacesAsk(Wire):
-    """Take these places: the triggers of the Heinzel that has come to live with you by this move use them."""
+    """Take the places its triggers use. With neither places nor names, only confirm that it is active."""
 
     model_config = ConfigDict(hide_input_in_errors=True)
 
@@ -116,6 +116,8 @@ class PlacesWord(Wire):
     """Whether “Places you name” was on there, as every greeting says, too."""
     unused: Annotated[list[PlaceId], Field(max_length=_MOST)] = Field(default_factory=list[str])
     """Its triggers there don't ask for these any more, so nothing of them is missing."""
+    active: bool | None = None
+    """True only on confirmation of an active Heinzel, False while retired. Silence confirms nothing."""
     lives: bool = True
     """Whether the Heinzel still lives there by that move."""
     by_name: bool = False
@@ -229,6 +231,9 @@ def hand_over(kernel: "Kernel", crud: "SessionCrud", one: "Leaves", hand: Hand, 
         names=dict(others[: _MOST - MOST_MOVED]),
     )
     word = hand(asked if points else asked.without_points())
+    if word is not None and word.active is False:
+        msg = "The Heinzel is retired"
+        raise NotNowError(msg)
     if word is not None and not word.lives:
         return ""  # it went on from there
     quiet = {*word.taken, *word.unused} if word is not None else set[str]()

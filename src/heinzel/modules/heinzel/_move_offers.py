@@ -18,7 +18,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal
 
 from heinzel import HeinzelError, Kernel
@@ -33,6 +33,7 @@ from heinzel.modules.heinzel._move_places import (
     TOLD_FOR,
     UNKNOWN,
     NotNowError,
+    PlacesAsk,
     hand_over,
     stayed,
     takes,
@@ -48,9 +49,9 @@ _EVENTS: Final = get_logger("heinzel.moves")
 _AT_ONCE: Final = 60.0
 """So many seconds of these hz looks every few seconds whether they can go."""
 
-type _May = Literal["go", "later", "too old", "no", "gone"]
-"""`later`: nothing is sent or said now. `too old`: once its hz is updated. `no`: they stay here, and the person hears
-it. `gone`: it doesn't live there any more, or is here again, so there is nothing to say."""
+type _May = Literal["go", "confirm", "later", "too old", "no", "gone"]
+"""With `confirm`, ask about this one without any places. With `later`, say nothing for now. With `too old`, wait
+for an update. With `no`, tell the person what stayed. With `gone`, it no longer lives there or is here again."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,7 +192,9 @@ class Offers:
             return "no"
         if there.moves is not True or takes(self._kernel) is not True:  # whatever else is no yes
             return "no"
-        return "go" if there.takes in (POINTS, NAMES) else "too old"
+        if there.takes not in (POINTS, NAMES):
+            return "too old"
+        return "go" if one.heinzel in there.people else "confirm"
 
     def _one(self, one: "Leaves", there: There, hand: "Hand | None") -> bool:
         """Go on with one of them; whether the other side is there. What fails is tried again until its day is over."""
@@ -218,6 +221,13 @@ class Offers:
     def _said(self, one: "Leaves", there: There, hand: "Hand | None") -> str | None:
         """What its person should know once this is settled; None while it is not."""
         crud, may = self._kernel.resolve(SessionCrud), self._may(one, there, hand)
+        if may == "confirm" and hand is not None:
+            word = hand(PlacesAsk(move=one.move, heinzel=one.heinzel))
+            if word is None or word.active is not True or not word.lives:
+                return None
+            # A switch may have changed, or the day ended, while that signed answer came back.
+            there = replace(there, people=frozenset({one.heinzel}), takes=there.takes if word.points else NAMES)
+            may = self._may(one, there, hand)
         if may == "gone":
             return ""
         if may == "later":
