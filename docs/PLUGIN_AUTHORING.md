@@ -536,6 +536,12 @@ goes: your adapter's name as people write it, and the project. Your adapter need
   planned", in the list and in the notice. `released_in` adds the version, and `outcome` says in a sentence what was
   done, or why not: without it a person reads "Done" and has to find out for themselves
 
+If your tracker needs setup after it is chosen, its module's settings class can define
+`adapter_configured(self, capability: str, adapter: str) -> bool`. For `"tracker"` and your adapter name, return
+`False` while setup is missing. Return `True` for other adapters. Check only the settings on that instance, without
+contacting a service. Suggest a change checks before opening the form and again before filing. If the check fails,
+the app offers a link to your module's Settings. Keep checking in the tracker for other callers and older versions.
+
 #### A chat that can message its owner
 
 A `chat` connector may also reach the person in their own direct messages

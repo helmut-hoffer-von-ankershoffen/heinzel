@@ -26,7 +26,7 @@ export function Ask({
   const choices = goes?.choices ?? []; // an older hz names none
   const page = goes?.settings;
   // Saved and still nobody takes it, as when the environment names another one: say why instead of nothing.
-  const still = save.isSuccess && !ready ? goes?.reason : null;
+  const still = save.isSuccess && !ready && choices.length > 0 ? goes?.reason : null;
   const problem = save.error?.message ?? still ?? goes?.unusable;
   return (
     <Pane own titleId={titleId} onClose={onClose} className="w-[min(30rem,100%)]">

@@ -11,14 +11,14 @@ __lazy_modules__ = ["heinzel.modules.suggest._service"]
 
 from datetime import UTC, datetime
 from inspect import signature
-from typing import Annotated, NamedTuple, TypedDict
+from typing import Annotated, NamedTuple, Protocol, TypedDict, runtime_checkable
 
 from pydantic import Field, JsonValue
 from rich.console import RenderableType
 
 import heinzel  # NothingDue: an older hz that updates itself finds this module in the new files and lacks the name
 from heinzel import CurrentUser, HeinzelError, JobInactive, Kernel, Module, Notifications, Settings, Tracker
-from heinzel.kernel import NO_ADAPTER, CapabilityView, ProviderLet, Requirement
+from heinzel.kernel import NO_ADAPTER, CapabilityView, ProviderLet, Requirement, SettingsLet
 from heinzel.kernel._text import display_name
 from heinzel.modules.suggest._followed import (
     Look,
@@ -127,6 +127,34 @@ def _shown_name(kernel: Kernel, adapter: str) -> str:
     return one_line(next(names, display_name(adapter)))
 
 
+@runtime_checkable
+class _AdapterSettings(Protocol):
+    """A connector may still need setup even after it was chosen (ADR 0141)."""
+
+    def adapter_configured(self, capability: str, adapter: str) -> bool:
+        """Check the settings alone, without contacting the tracker."""
+        ...
+
+
+def _needs_setup(kernel: Kernel, adapter: str) -> _Missing | None:
+    """Ask only the chosen provider's own settings. Checking must never build a tracker or ask the work tracker."""
+    for record, provider in kernel.lets(ProviderLet):
+        if provider.capability != TRACKER_WRITE.capability or provider.adapter != adapter:
+            continue
+        for let in record.module.lets:
+            if not isinstance(let, SettingsLet) or not issubclass(let.model, _AdapterSettings):
+                continue
+            try:
+                configured = kernel.resolve(let.model).adapter_configured(provider.capability, adapter)
+            except Exception:  # noqa: BLE001 - a plugin's error may include private settings
+                configured = False
+            if configured is not True:
+                name = _shown_name(kernel, adapter)
+                why = f"Set up {name} in Settings before sending suggestions."
+                return _Missing(why, why, record.qualname)
+    return None
+
+
 @module.options("suggest.tracker")
 def _trackers(kernel: Kernel, view: CapabilityView) -> dict[str, str]:
     """The installed trackers that take new issues, for Settings to offer; it says which one the person's work is in."""
@@ -167,6 +195,8 @@ def ready(kernel: Kernel, view: CapabilityView, settings: SuggestSettings) -> Re
             choices=[TrackerChoice(name=name, label=label) for name, label in offered.items()],
             unusable=adapter.unusable,
         )
+    if setup := _needs_setup(kernel, adapter):
+        return Readiness(ready=False, reason=setup.app, settings=setup.settings)
     return Readiness(ready=True, tracker=_shown_name(kernel, adapter), adapter=adapter, project=settings.project)
 
 
@@ -236,6 +266,8 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
         again = "" if terminal else " Press Send again and it goes there."
         msg = f"It would go to {where}, project {goes[1]}, now.{again}"
         raise HeinzelError(msg)
+    if setup := _needs_setup(kernel, adapter):
+        raise HeinzelError(setup.app)
     data = None
     if picture:
         # Only the person's own terminal names a file: a path from the network could be any file of this computer.

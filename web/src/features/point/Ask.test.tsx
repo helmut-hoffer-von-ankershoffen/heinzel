@@ -124,6 +124,21 @@ it("goes back to words that were written before", async () => {
   expect(point().draft?.text).toBe("Larger letters");
 });
 
+it("leads to the chosen connector's setup before pointing or sending", async () => {
+  const reason = "Set up ACME Tracker in Settings before sending suggestions.";
+  const { calls } = hz(open, { ready: false, choices: [], reason, settings: "acme" });
+  const { router } = renderAt("/");
+  await press();
+  const asked = await question();
+  await userEvent.click(within(asked).getByRole("button", { name: "ACME Tracker" }));
+  const link = await within(asked).findByRole("link", { name: "Open Settings" });
+  expect(within(asked).getByText(reason)).toBeVisible();
+  await userEvent.click(link);
+  expect(router.state.location.search).toBe("?settings=acme");
+  expect(point().stage).toBe("off");
+  expect(calls.some((call) => call.url.includes("/suggest/send"))).toBe(false);
+});
+
 it("says where to add one when none is installed", async () => {
   hz({ ...open, choices: [], settings: "plugins" });
   const { router } = renderAt("/");

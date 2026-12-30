@@ -12,7 +12,7 @@ from typing import ClassVar
 import pytest
 from fastapi.testclient import TestClient
 
-from heinzel import Config, HeinzelError, Issue, JobInactive, Kernel, Module, NothingDue
+from heinzel import Config, HeinzelError, Issue, JobInactive, Kernel, Module, ModuleSettings, NothingDue
 from heinzel.heads._exposure import exposed
 from heinzel.kernel import CAPABILITIES, CapabilityView, ConfigFile, CurrentUser
 from heinzel.modules import suggest
@@ -342,6 +342,50 @@ def test_what_one_tracker_got_is_never_looked_up_in_another(booted):
     back = booted(acme())
     assert states(client(back)) == [("heinzel-1", "closed", True)]
     assert job(back) == {"told": 1}
+
+
+def test_paired_page_needs_the_chosen_tracker_set_up_before_sending(booted, tmp_path: Path):
+    class BoardSettings(ModuleSettings):
+        tracker: str = "none"
+
+        def adapter_configured(self, capability: str, adapter: str) -> bool:
+            if self.tracker == "broken":
+                msg = "private setup detail"
+                raise ValueError(msg)
+            return (capability, adapter) != ("tracker", "board") or self.tracker != "none"
+
+    installed = Module("acme", "A board with a choice of trackers.")
+    installed.settings(BoardSettings)
+    installed.provides("tracker", name="board", modes={"read", "write"}, automatic=False)(AcmeTracker)
+    file = tmp_path / "config.toml"
+
+    def choose(tracker: str) -> None:
+        file.write_text(
+            f'[capabilities]\ntracker = "office"\n[suggest]\ntracker = "board"\n[acme]\ntracker = "{tracker}"\n',
+            encoding="utf-8",
+        )
+
+    choose("none")
+    config = Config(files=(ConfigFile("user", file),), data={}).reread()
+    web = client(booted(installed, config))
+    paired = web.post("/api/_web/device", headers=AUTH, json={"name": "Tablet"}).json()
+    device = {"Authorization": f"Bearer {paired['token']}"}
+
+    def ready():
+        return web.get("/api/suggest/ready", headers=device).json()
+
+    missing = ready()
+    assert (missing["ready"], missing["settings"], missing["choices"]) == (False, "acme", [])
+    assert "Board" in missing["reason"]
+    assert "Settings" in missing["reason"]
+    choose("local")
+    assert ready()["ready"] is True
+    choose("broken")
+    assert ready() == missing
+    choose("none")
+    refused = web.post("/api/suggest/send", headers=device, json={**WISH, "to_tracker": "board"})
+    assert (refused.status_code, refused.json()["error"]) == (400, missing["reason"])
+    assert AcmeTracker.issues == {}
 
 
 def test_another_choice_counts_at_once_without_a_restart(booted, tmp_path: Path):
