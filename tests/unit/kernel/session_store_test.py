@@ -183,6 +183,31 @@ def test_only_a_marked_test_waits_for_the_disk(tmp_path, monkeypatch, level):
     assert synced  # hz asks for its syncs either way; only a marked test waits for them
 
 
+@pytest.mark.parametrize("entry_point", ["execute", "executemany", "executescript", "cursor"])
+def test_disk_waits_stay_off_after_an_exclusive_lock_at_connect(tmp_path, entry_point):
+    database = tmp_path / "contended.sqlite"
+    with contextlib.closing(sqlite3.connect(database)) as writer:
+        writer.execute("CREATE TABLE test (value)")
+        writer.execute("BEGIN EXCLUSIVE")
+        with contextlib.closing(sqlite3.connect(database, timeout=0.01)) as contender:
+            assert contender.execute("PRAGMA busy_timeout").fetchone() == (10,)
+            with pytest.raises(sqlite3.OperationalError, match="database is locked") as refused:
+                contender.execute("INSERT INTO test VALUES (1)")
+            assert refused.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+            writer.commit()
+            if entry_point == "executemany":
+                contender.executemany("INSERT INTO test VALUES (?)", [(2,)])
+            elif entry_point == "executescript":
+                contender.executescript("BEGIN; INSERT INTO test VALUES (2);")
+            else:
+                db = contender.cursor() if entry_point == "cursor" else contender
+                db.execute("INSERT INTO test VALUES (2)")
+            assert contender.execute("PRAGMA synchronous").fetchone() == (0,)
+            assert contender.execute("PRAGMA busy_timeout").fetchone() == (10,)
+            contender.commit()
+        assert writer.execute("SELECT value FROM test").fetchall() == [(2,)]
+
+
 @pytest.mark.real_disk_syncs
 def test_the_envelope_chains_exact_bytes_and_fsyncs_before_indexing(tmp_path, monkeypatch):
     sessions = store(tmp_path)

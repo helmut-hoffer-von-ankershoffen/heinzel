@@ -78,6 +78,7 @@ def successful_uv(tool, calls):
     return run
 
 
+@pytest.mark.real_disk_syncs
 @pytest.mark.parametrize("phase", ["prepared", "stopped", "removing", "removed"])
 def test_copied_recovery_handles_interruption_without_importing_the_sdk(journal, monkeypatch, phase):
     record, tool, unit = journal
@@ -96,6 +97,7 @@ def test_copied_recovery_handles_interruption_without_importing_the_sdk(journal,
     assert len(calls) == 1
 
 
+@pytest.mark.real_disk_syncs
 def test_partial_uv_refusal_keeps_definitions_and_gate_then_retries_only_remaining_owned_sdk(journal, monkeypatch):
     record, tool, unit = journal
     module = copy_module(record)
@@ -150,8 +152,11 @@ def test_recovery_refuses_changed_target_or_authority_before_execution(journal, 
     assert record.gate.exists()
 
 
+@pytest.mark.real_disk_syncs
 @pytest.mark.parametrize("failure", ["unlink", "reload", "gate-sync"])
-def test_cleanup_failure_keeps_precise_recoverable_phase_and_does_not_repeat_uv(journal, monkeypatch, failure):
+def test_cleanup_failure_keeps_precise_recoverable_phase_and_does_not_repeat_uv(
+    journal, monkeypatch, failure, flushed_inodes
+):
     record, tool, _unit = journal
     module = copy_module(record)
     calls = []
@@ -169,6 +174,10 @@ def test_cleanup_failure_keeps_precise_recoverable_phase_and_does_not_repeat_uv(
 
         def refuse_gate(path):
             if path == record.gate.parent:
+                assert not record.gate.exists()
+                cleaned = record.path.stat()
+                directory = record.path.parent.stat()
+                assert flushed_inodes[-2:] == [(cleaned.st_dev, cleaned.st_ino), (directory.st_dev, directory.st_ino)]
                 msg = "directory fsync refused"
                 raise OSError(msg)
             return original_sync(path)

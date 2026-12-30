@@ -4,7 +4,6 @@
 examples and takes the same time; `dev` explores new examples on every local run. `HYPOTHESIS_PROFILE` overrides.
 """
 
-import contextlib
 import fcntl
 import functools
 import os
@@ -12,11 +11,12 @@ import shutil
 import sqlite3
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from importlib import import_module
+from inspect import isbuiltin
 from pathlib import Path
-from typing import Any
+from typing import Any, Self, TypeVar, cast, overload
 
 import pytest
 from hypothesis import settings
@@ -98,6 +98,28 @@ def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
             guard.__exit__(None, None, None)
 
 
+_Cursor = TypeVar("_Cursor", bound=sqlite3.Cursor)
+
+
+class _UnsyncedCursor(sqlite3.Cursor):
+    def _disable_sync(self) -> None:
+        cast("_UnsyncedConnection", self.connection).disable_sync()
+
+    def execute(self, sql: str, *parameters: Any) -> Self:
+        # This connection-local pragma can still be read or changed while another connection has an exclusive lock.
+        if not sql.strip().casefold().startswith("pragma busy_timeout"):
+            self._disable_sync()
+        return super().execute("PRAGMA synchronous = OFF" if sql == "PRAGMA synchronous = FULL" else sql, *parameters)
+
+    def executemany(self, sql: str, parameters: Any, /) -> Self:
+        self._disable_sync()
+        return super().executemany(sql, parameters)
+
+    def executescript(self, sql_script: str, /) -> sqlite3.Cursor:
+        self._disable_sync()
+        return super().executescript(sql_script)
+
+
 class _UnsyncedConnection(sqlite3.Connection):
     """A connection that hands commits to the operating system and never waits until the disk has them."""
 
@@ -107,12 +129,43 @@ class _UnsyncedConnection(sqlite3.Connection):
         # may neither wait for a lock of the test nor refuse a damaged database at a place where hz would not meet it.
         [(patience,)] = super().execute("PRAGMA busy_timeout").fetchall()
         super().execute("PRAGMA busy_timeout = 0")
-        with contextlib.suppress(sqlite3.DatabaseError):
+        try:
+            self._sync_pending = True
+            self.disable_sync(at_connect=True)
+        finally:
+            super().execute(f"PRAGMA busy_timeout = {patience}")
+
+    def disable_sync(self, *, at_connect: bool = False) -> None:
+        if not self._sync_pending:
+            return
+        try:
             super().execute("PRAGMA synchronous = OFF")
-        super().execute(f"PRAGMA busy_timeout = {patience}")
+        except sqlite3.DatabaseError as exc:
+            if getattr(exc, "sqlite_errorcode", 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                # Defer a locked database until use. SQLite can then wait using the caller's own timeout.
+                if not at_connect:
+                    raise
+                return
+            # Let the caller's SQL surface database damage at its usual point.
+        self._sync_pending = False
+
+    @overload
+    def cursor(self, factory: None = None) -> _UnsyncedCursor: ...
+
+    @overload
+    def cursor(self, factory: Callable[[sqlite3.Connection], _Cursor]) -> _Cursor: ...
+
+    def cursor(self, factory: Callable[[sqlite3.Connection], _Cursor] | None = None) -> _UnsyncedCursor | _Cursor:
+        return super().cursor(_UnsyncedCursor) if factory is None else super().cursor(factory)
 
     def execute(self, sql: str, *parameters: Any) -> sqlite3.Cursor:
-        return super().execute("PRAGMA synchronous = OFF" if sql == "PRAGMA synchronous = FULL" else sql, *parameters)
+        return self.cursor().execute(sql, *parameters)
+
+    def executemany(self, sql: str, parameters: Any, /) -> sqlite3.Cursor:
+        return self.cursor().executemany(sql, parameters)
+
+    def executescript(self, sql_script: str, /) -> sqlite3.Cursor:
+        return self.cursor().executescript(sql_script)
 
 
 @pytest.fixture
@@ -155,3 +208,19 @@ def no_disk_waits(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(os, "fsync", written)
     monkeypatch.setattr(fcntl, "fcntl", controlled)
     monkeypatch.setattr(sqlite3, "connect", functools.partial(sqlite3.connect, factory=_UnsyncedConnection))
+
+
+@pytest.fixture
+def flushed_inodes(no_disk_waits: None, monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
+    """Record the device and inode of each file or directory successfully flushed to the OS."""
+    real_fsync = os.fsync
+    assert isbuiltin(real_fsync), "flushed_inodes requires pytest.mark.real_disk_syncs"
+    flushed: list[tuple[int, int]] = []
+
+    def sync(descriptor: int) -> None:
+        info = os.fstat(descriptor)
+        real_fsync(descriptor)
+        flushed.append((info.st_dev, info.st_ino))
+
+    monkeypatch.setattr(os, "fsync", sync)
+    return flushed
