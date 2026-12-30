@@ -226,7 +226,9 @@ export default function AddMenu({
           into="first"
           role={second && !beside ? "dialog" : "menu"}
           aria-label={second && !beside ? title : t("add.menu")}
-          className={second && !beside ? "w-[min(26rem,calc(100vw-1rem))] scroll-pt-28" : "w-72"}
+          className={
+            second && !beside ? "w-[min(26rem,calc(100vw-1rem))] scroll-pt-28" : "w-[min(22rem,calc(100vw-1rem))] sm:w-80"
+          }
           onClose={() => (second ? setSecond(null) : onClose())}
           onKeyDown={(event) => {
             if (event.key === "Tab" && !second) return onClose();

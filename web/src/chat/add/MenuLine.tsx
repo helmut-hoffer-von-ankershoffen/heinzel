@@ -19,7 +19,8 @@ export function MenuLine({
       {...props}
     >
       <Sign aria-hidden="true" />
-      <span className="flex-1 text-left">{children}</span>
+      {/* Beside something at the right the words stay whole on one line, and that gives way. */}
+      <span className={aside ? "shrink-0 grow text-left" : "flex-1 text-left"}>{children}</span>
       {aside}
     </Button>
   );

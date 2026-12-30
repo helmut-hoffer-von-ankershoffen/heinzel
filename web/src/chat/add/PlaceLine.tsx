@@ -56,7 +56,7 @@ function Line({ line, open, onOpen, view, looking }: Props & { view: SchemaPlace
         aside={
           known && (
             <>
-              <span className="max-w-36 truncate text-muted-foreground text-xs">{shared}</span>
+              <span className="min-w-0 truncate text-muted-foreground text-xs">{shared}</span>
               <ChevronRight aria-hidden="true" />
             </>
           )
