@@ -1,6 +1,3 @@
-import { useOverlayTarget } from "@/lib/overlayTarget";
-import { usePaneFocus } from "@/lib/paneFocus";
-import { viewportBounds, watchViewport } from "@/lib/viewport";
 // The left sidebar: home and search on top, the navigation tree in the middle, profile and settings at the bottom.
 // Collapsed, it becomes a rail of icons with the same screens in the same order.
 
@@ -30,19 +27,20 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, NavLink } from "react-router";
 import { requestMenuAction } from "@/about/menu";
 import { useConfig, useContracts, useExpert, usePlayful, useProfile, useSetExpert, useTeam } from "@/api/queries";
 import { setVizStage } from "@/audio/viz/stage";
 import { BookmarkNavigation } from "@/bookmarks/BookmarkNavigation";
+import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { StatusItems } from "@/components/Contributions";
 import { CountBadge } from "@/components/CountBadge";
 import { Button } from "@/components/ui/button";
 import { POINT_KEY, POINT_KEYSHORTCUTS, POINT_WARM, SUGGESTIONS, usePointReady } from "@/features/point/entry";
 import { t } from "@/i18n";
-import { placePopover, popoverHeight } from "@/lib/placement";
+import { useOverlayTarget } from "@/lib/overlayTarget";
 import { cn } from "@/lib/utils";
 import { ViewSlot } from "@/plugins/Views";
 import { InstallApp } from "@/pwa/InstallApp";
@@ -509,42 +507,6 @@ function Footer({
   const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
-  useLayoutEffect(() => {
-    if (!open) {
-      setAt(null);
-      return;
-    }
-    const anchor = trigger.current,
-      pane = menu.current;
-    if (!anchor || !pane) return;
-    const place = () => {
-      const box = pane.getBoundingClientRect();
-      const target = anchor.getBoundingClientRect();
-      // Above the account row it gets only the room above the row, and scrolls within it: never over its own trigger.
-      const maxHeight = compact ? Math.max(1, viewportBounds().height - 16) : popoverHeight(target);
-      setAt({
-        ...placePopover(
-          target,
-          { width: box.width, height: Math.min(box.height, maxHeight) },
-          compact ? "right" : "above",
-        ),
-        maxHeight,
-      });
-    };
-    place();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
-    observer?.observe(pane);
-    observer?.observe(anchor);
-    if (ref.current?.parentElement) observer?.observe(ref.current.parentElement);
-    const unwatchViewport = watchViewport(place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      observer?.disconnect();
-      unwatchViewport();
-      window.removeEventListener("scroll", place, true);
-    };
-  }, [open, compact]);
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent) => {
@@ -554,7 +516,6 @@ function Footer({
     return () => window.removeEventListener("mousedown", close);
   }, [open]);
   const close = () => setOpen(false);
-  usePaneFocus({ open, shown: at !== null, pane: menu, opener: trigger, onClose: close, into: "first" });
   return (
     <div
       ref={ref}
@@ -567,11 +528,14 @@ function Footer({
     >
       {open &&
         createPortal(
-          <div
-            ref={menu}
+          <AnchoredPopover
+            anchor={trigger}
+            side={compact ? "right" : "above"}
+            onClose={close}
+            into="first"
+            contentRef={menu}
             role="menu"
-            style={at ?? { left: 0, top: 0, visibility: "hidden" }}
-            className="viewport-popover fixed z-(--layer-popover) w-64 max-w-[calc(var(--hz-viewport-width,100vw)-1rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1.5 shadow-xl"
+            className="w-64 max-w-[calc(var(--hz-viewport-width,100vw)-1rem)] overscroll-contain"
           >
             {me?.email && <p className="truncate px-2.5 pt-1 pb-1.5 text-ui-sm text-muted-foreground">{me.email}</p>}
             <MenuLink to="?settings=" icon={Settings} onSelect={close} shortcut="⌘,">
@@ -607,7 +571,7 @@ function Footer({
             <MenuLink href="https://heinzel.team/guides/first-steps/" icon={Info} onSelect={close}>
               {t("account.learn")}
             </MenuLink>
-          </div>,
+          </AnchoredPopover>,
           overlayTarget(),
         )}
       {leading}
