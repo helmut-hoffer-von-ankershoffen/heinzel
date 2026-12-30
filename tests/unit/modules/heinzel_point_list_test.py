@@ -174,7 +174,10 @@ def test_the_name_that_begins_so_comes_first_and_accents_and_capitals_do_not_cou
     assert names("offer", *there) == ["Offer.pdf", "a/my offer.pdf", "roffer.txt", "offers/list.txt"]
     assert names("ubers", *there) == ["Büro/Übersicht.md"]
     assert names("offer my", *there) == ["a/my offer.pdf"]
-    assert names("offer", "a/Offer.draft.pdf", "longer/Offer.pdf") == ["longer/Offer.pdf", "a/Offer.draft.pdf"]
+    assert names("offer", "a/Offer.draft.pdf", "a much longer folder/Offer.pdf") == [
+        "a much longer folder/Offer.pdf",
+        "a/Offer.draft.pdf",
+    ]
     assert names("mofr", *there) == ["a/my offer.pdf"]  # the letters stand apart, in this order
     assert names("nothing", *there) == []
 
