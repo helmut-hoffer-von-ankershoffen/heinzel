@@ -50,6 +50,7 @@ def with_ends_beside[W: JobWhen | None](before: "JobWhen | None", now: W, named:
     if now is None or now.rule is not None or now.aside is None or now.aside.rule is None:
         return now
     said = {**(named or {})}
+    waits: dict[str, Any]
     if getattr(now, "once", None) is not None:
         waits = {**ends_on_trigger(before), **said}
     else:  # they have ends of their own, and one that is named or taken away waits no more

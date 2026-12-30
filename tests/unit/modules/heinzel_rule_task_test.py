@@ -20,6 +20,7 @@ from heinzel.modules.heinzel._rules import Rules
 from heinzel.modules.heinzel._two_places import answering
 from heinzel.spec._named_places import NamedPlace, NamedPlaces
 from heinzel.spec._weather_at import WeatherAt
+from heinzel.testing import scaled
 from tests.unit.modules.heinzel_own_schedule_test import berlin
 from tests.unit.modules.heinzel_rule_world import HOME, LISBON, PORTO, WORK, Dial, World
 
@@ -380,7 +381,7 @@ def test_a_look_never_waits_for_whoever_writes_the_records(world):
     with world.crud.repository.control_writer(world.session):
         looks = Thread(target=copy_context().run, args=(lambda: done.append(rules.look(world.now)),), daemon=True)
         looks.start()
-        looks.join(20)
+        looks.join(scaled(20))
         assert done == [False]
 
 
