@@ -9,6 +9,7 @@ from heinzel.modules.heinzel import _note_book
 from heinzel.modules.heinzel._between_notes import NoteFiles
 from heinzel.modules.heinzel._note_book import NoteBook
 from heinzel.modules.heinzel._note_closed import closed_notes
+from heinzel.modules.heinzel._note_folder import TRASH
 from heinzel.modules.heinzel._note_holds import holds
 from heinzel.modules.heinzel._note_models import NoteMark, Whose
 from heinzel.modules.heinzel._note_shown import listed, shown
@@ -64,6 +65,14 @@ def test_the_lists_follow_every_change(book):  # noqa: F811
     assert "Nele" not in read(book, "larch/index.md")
     assert "Nele" not in read(book, "larch/log.md")
     assert "* **Deletion**: 1 note went into the trash." in read(book, "larch/log.md")
+
+
+@pytest.mark.parametrize("day", range(1, 32))
+def test_a_deleted_note_is_counted_on_every_day_of_a_month(book, day):  # noqa: F811
+    trash = book.folder.root / TRASH / book.folder.own
+    trash.mkdir(parents=True)
+    (trash / f"Nele 2026-12-{day:02} 101500 a1b2.md").write_text("gone")
+    assert book.folder.thrown_away() == [datetime(2026, 12, day, 10, 15, tzinfo=UTC)]
 
 
 @pytest.mark.parametrize("whose", [MARKED, PRIVATE])
