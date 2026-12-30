@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_tools",
     "heinzel.modules.heinzel._own_view",
     "heinzel.modules.heinzel._rule_models",
+    "heinzel.modules.heinzel._rule_ends",
     "heinzel.modules.heinzel._rule_sides",
     "heinzel.modules.heinzel._session_crud",
 ]
@@ -39,6 +40,7 @@ from heinzel.modules.heinzel._own_standing import standing_entry, switch_standin
 from heinzel.modules.heinzel._own_times import with_days
 from heinzel.modules.heinzel._own_tools import moment
 from heinzel.modules.heinzel._own_view import own_times
+from heinzel.modules.heinzel._rule_ends import with_ends_beside
 from heinzel.modules.heinzel._rule_models import rule_in
 from heinzel.modules.heinzel._rule_sides import with_rule_beside
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -106,6 +108,14 @@ def _register_sound(module: Module) -> None:
         owner_only(current)
         _let_sound(service, session_id, entry_id, on=on)
         return _changed(service, kernel, session_id)
+
+
+def _beside(before: OwnEntry | None, when: OwnWhen) -> OwnWhen:
+    """The times of an entry that is written anew whole, with the rule it had: an end left out is taken away."""
+    if before is None:
+        return when
+    said = {} if when.once is not None else {"until": when.until, "count": when.count}  # one moment can't say any
+    return with_ends_beside(before.when, with_rule_beside(before.when, when), said)
 
 
 def register_own_operations(module: Module) -> None:
@@ -187,7 +197,7 @@ def register_own_operations(module: Module) -> None:
                     "not_on": sorted(set(not_on or [])),
                 }
             )
-            when = with_rule_beside(before.when, with_days(when, now)) if before is not None else with_days(when, now)
+            when = _beside(before, with_days(when, now))
             if rule_in(when) is not None and before is not None:
                 when = when.model_copy(update={"aside": before.when.aside})
             entry = OwnEntry(

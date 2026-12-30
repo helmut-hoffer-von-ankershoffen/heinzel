@@ -6,6 +6,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel import _commands, _folder_runs, _folder_worker, _job_person, _job_runs
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, MayFolder
 from heinzel.modules.heinzel._job_runs import JobRuns
+from heinzel.modules.heinzel._rule_memory import Memory
 from heinzel.modules.heinzel._rule_trial import try_rule
 from heinzel.modules.heinzel._rules import Rules, ruled
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -170,3 +171,22 @@ def test_a_run_its_person_pressed_is_none_of_the_trigger(garden):
     garden.carry_out()
     assert garden.ran() == ["done"]
     assert WOKEN not in garden.prompts[-1]
+
+
+def test_a_look_that_waited_while_the_run_began_does_not_take_it_for_failed(garden, monkeypatch):
+    """Two processes look: this one is about to take the memory when the other one begins the run."""
+    garden.rows.append("I am angry")
+    began, locked = [], Memory._locked
+
+    def begins_first(lock):
+        if not began:
+            began.append(True)
+            assert garden.look() == 1
+        locked(lock)
+
+    monkeypatch.setattr(Memory, "_locked", staticmethod(begins_first))
+    Rules(garden.kernel, garden.crud, garden.session).look(garden.now)
+    assert garden.memory.read().tasks["garden"].run == garden.handed[-1]
+    garden.carry_out()
+    garden.looks(30)
+    assert (garden.ran(), len(garden.handed)) == (["done"], 1)

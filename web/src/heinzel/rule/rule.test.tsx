@@ -177,6 +177,16 @@ it("turns a task to the side it had before at one press, and offers no times bes
   });
 });
 
+it("says what became of the end of a task when the toggle turns it", async () => {
+  const says = "Its end had passed, so it has none now: on 2 January at 23:59.";
+  show([frost({ aside: { schedule: { times: ["07:00"] }, rule: null } })], [], {
+    "/api/heinzel/task-runs-on": { session_id: pip, task_id: "job-blog-0001", runs_on: "schedule", says },
+  });
+  await openJob();
+  await userEvent.click(screen.getByRole("radio", { name: "On a schedule" }));
+  expect(await screen.findByText(says)).toBeVisible();
+});
+
 it("begins the sentence in the chat for a side the task never had, and changes nothing itself", async () => {
   const { calls } = show([job({ title: "Water the garden" })], []);
   await userEvent.click(screen.getByRole("button", { name: /^Water the garden/ }));
