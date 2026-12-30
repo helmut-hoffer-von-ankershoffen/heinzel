@@ -17,7 +17,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._this_workspace",
 ]
 
-import contextlib
 import logging
 import time
 from collections.abc import Callable
@@ -30,7 +29,7 @@ from heinzel.modules.heinzel._between_call import NotThereError
 from heinzel.modules.heinzel._between_store import FOLDER as BETWEEN
 from heinzel.modules.heinzel._between_store import Store
 from heinzel.modules.heinzel._move_home import Arriving, Leaving
-from heinzel.modules.heinzel._move_marks import MOVED
+from heinzel.modules.heinzel._move_marks import MOVED, leaves_by
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
 from heinzel.modules.heinzel._move_places import (
     NAMES,
@@ -55,9 +54,12 @@ if TYPE_CHECKING:
 
 DOOR: Final = "move"
 _EVENTS: Final = get_logger("heinzel.moves")
-_ASKS_FOR: Final = 60.0
-"""So many seconds the places are offered again to a workspace that can't take them now. Until then the old home does
-not write down that the Heinzel lives there, so this is short."""
+_OFFERS_FOR: Final = 86_400.0
+"""So many seconds after a Heinzel has gone its places are offered to its new home. Nothing waits for that."""
+_AT_ONCE: Final = 60.0
+"""So many seconds of these hz looks every few seconds whether they can go."""
+TOLD_FOR: Final = 7 * _OFFERS_FOR
+"""So many seconds the old home names what did not go along: it never hears when that is named there."""
 _NOT_WITH: Final = "Only workspaces that share everything let a Heinzel move"
 
 
@@ -68,11 +70,12 @@ class Moving(Protocol):
         """One question of the other side."""
         ...
 
-    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord], hand: "Hand | None" = None) -> bool:
-        """Go on with every move to or from there; whether the other side should hear of it now.
+    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord]) -> bool:
+        """Go on with every move to or from there; whether the other side should hear of it now."""
+        ...
 
-        `hand`: gives the other side the places that the triggers of one use; without it they stay here.
-        """
+    def offer_places(self, connection: "Connection", hand: "Hand") -> None:
+        """Give that side the places which the Heinzels need that went there. It fails without a word and no move."""
         ...
 
     def takes_places(self) -> str:
@@ -108,8 +111,8 @@ class Moves(Moving):
         folder: Path = kernel.settings.state_dir.expanduser().absolute() / BETWEEN.parent / FOLDER
         self.store, self.now = MoveStore(folder), clock
         self._kernel, self.places_told, self.places_came = kernel, PlacesTold(folder), PlacesCame(kernel, folder)
-        self._no_since = dict[str, float]()
-        """Since when a workspace can't take the places of a move."""
+        self._settled = set[str]()
+        """The moves whose places are answered for, also when that could not be written down."""
         self.going = Going(self.store, Leaving(kernel, folder), clock)
         self._arriving = Arriving(kernel, folder, self.store)
         self.coming = ComingIn(self.store, self._arriving, clock, self._stands)
@@ -127,7 +130,7 @@ class Moves(Moving):
         side = self.going.bring if asked.step == "bring" else self.coming.answer
         return side(connection.id, asked)
 
-    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord], hand: "Hand | None" = None) -> bool:
+    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord]) -> bool:
         """Go on with each move, the one after the other; the caller acts as the owner.
 
         Raises:
@@ -139,49 +142,75 @@ class Moves(Moving):
         changed = False
         for one in self.leaving(connection.id):
             try:
-                now = self.going.step(one.move, self._with_its_places(one, ask, hand))
+                now = self.going.step(one.move, ask)
             except NotThereError:
                 self.going.nobody_there(one.move)
                 raise
             changed |= now is not None and now.over
         return self.coming.fetch(connection.id, ask) or changed
 
-    def _with_its_places(
-        self, one: Leaves, ask: Callable[[MoveAsk], MoveWord], hand: "Hand | None"
-    ) -> Callable[[MoveAsk], MoveWord]:
-        """Ask, and hand its places over as soon as the answer is that it lives there, before that is written down here.
+    def offer_places(self, connection: "Connection", hand: "Hand") -> None:
+        """Offer them after it is written down that the Heinzel lives there: whatever comes of it, that stands."""
+        for one in self._waiting(connection.id):
+            self._offer(one, hand if connection.shares == "everything" and self._age(one) < _OFFERS_FOR else None)
 
-        So a word that is lost right then is asked for again, and the places go once more with it. Once they are
-        answered for, they go no more. The Heinzel may work there already, so hz does not wait for them for long.
-        """
+    def _age(self, one: Leaves) -> float:
+        return self.now() - one.changed
 
-        def asks(asked: MoveAsk) -> MoveWord:
-            word = ask(asked)
-            if (word.word, word.heinzel) != ("here", one.heinzel) or asked.step not in {"settle", "end"}:
-                return word
-            if self.places_told.done(one.move):
-                return word
-            crud = self._kernel.resolve(SessionCrud)
-            try:
-                said = hand_over(self._kernel, crud, one.move, one.heinzel, one.home, hand or (lambda _: None))
-            except (HeinzelError, OSError) as exc:
-                log_event(_EVENTS, "move.places.failed", level=logging.WARNING, problem=type(exc).__name__)
-                if self.now() - self._no_since.setdefault(one.move, self.now()) < _ASKS_FOR:
-                    return MoveWord(word="wait")
-                said = UNKNOWN  # it lives there all the same
-            with contextlib.suppress(HeinzelError, OSError):
+    def _waiting(self, connection: str) -> list[Leaves]:
+        """Who went there not long ago and has places nobody answered for; one without a name was deleted for good."""
+        return [
+            each
+            for each in self.store.all_leaving()
+            if (each.connection, each.state) == (connection, "gone")
+            and each.name
+            and self._age(each) < TOLD_FOR
+            and each.move not in self._settled
+            and not self.places_told.done(each.move)
+        ]
+
+    def _offer(self, one: Leaves, hand: "Hand | None") -> None:
+        """Hand its places over, or without `hand` only say what did not go along. What fails is tried again."""
+        try:
+            with self.store.alone(one.move):
+                try:
+                    said = self._handed(one, hand)
+                except (NotThereError, HeinzelError, OSError) as exc:
+                    log_event(_EVENTS, "move.places.failed", level=logging.WARNING, problem=type(exc).__name__)
+                    if hand is not None:
+                        return
+                    said = UNKNOWN
+                self._settled.add(one.move)
                 self.places_told.keep(one.move, said)
-            self._no_since.pop(one.move, None)
-            return word
+        except (HeinzelError, OSError) as exc:
+            log_event(_EVENTS, "move.places.untold", level=logging.WARNING, problem=type(exc).__name__)
 
-        return asks
+    def _handed(self, one: Leaves, hand: "Hand | None") -> str:
+        crud = self._kernel.resolve(SessionCrud)
+        if leaves_by(crud.repository.control_read(one.heinzel).events) != one.move:
+            return ""  # it is back, or went on from here by another move
+        came_from_there = any(
+            (each.connection, each.here) == (one.connection, one.heinzel) for each in self.store.all_coming()
+        )
+        return hand_over(self._kernel, crud, one, hand or (lambda _: None), back=came_from_there)
 
     def takes_places(self) -> str:
         """Points while the person has “Places you name” on here, else what the places are called."""
         return POINTS if takes(self._kernel) else NAMES
 
     def take_places(self, connection: "Connection", asked: "PlacesAsk") -> PlacesWord:
-        """Take the places its triggers use, if it came from there by this very move and lives here."""
+        """Take the places its triggers use, if it came from there by this very move and lives here.
+
+        Raises:
+            HeinzelError: If they can't be written now, also when the disk is full: that is a word, not a silence.
+        """
+        try:
+            return self._take(connection, asked)
+        except OSError as exc:
+            msg = f"The places can't be written now: {type(exc).__name__}"
+            raise HeinzelError(msg) from exc
+
+    def _take(self, connection: "Connection", asked: "PlacesAsk") -> PlacesWord:
         with self.store.alone(asked.move):
             one = self.store.coming(asked.move)
             if (
@@ -208,7 +237,9 @@ class Moves(Moving):
     def on_the_way(self, connection: str) -> bool:
         """Whether one is on its way to there or from there."""
         return self.store.begun and bool(
-            self.leaving(connection) or any(each.connection == connection for each in self.arriving())
+            self.leaving(connection)
+            or any(each.connection == connection for each in self.arriving())
+            or any(self._age(each) < _AT_ONCE for each in self._waiting(connection))
         )
 
     def silent(self, connection: "Connection") -> None:
@@ -216,6 +247,9 @@ class Moves(Moving):
         self.coming.go_on()
         for one in self.leaving(connection.id):
             self.going.nobody_there(one.move)
+        for one in self._waiting(connection.id):
+            if self._age(one) >= _OFFERS_FOR:
+                self._offer(one, None)
 
     def knows(self, move: str) -> bool:
         """Whether a Heinzel comes or came by this move, or was refused."""
@@ -225,6 +259,8 @@ class Moves(Moving):
         """Who can still stay stays; who has not come yet never will."""
         self.going.cut(connection)
         self.coming.cut(connection)
+        for one in self._waiting(connection):
+            self._offer(one, None)
 
     # What the person sees ---------------------------------------------------------------------------------------------
 
@@ -275,9 +311,14 @@ class AsOwner(Moving):
             return self._moves.answer(connection, asked)
 
     @override
-    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord], hand: "Hand | None" = None) -> bool:
+    def visit(self, connection: "Connection", ask: Callable[[MoveAsk], MoveWord]) -> bool:
         with self._as_owner(connection.id):
-            return self._moves.visit(connection, ask, hand)
+            return self._moves.visit(connection, ask)
+
+    @override
+    def offer_places(self, connection: "Connection", hand: "Hand") -> None:
+        with self._as_owner(connection.id):
+            self._moves.offer_places(connection, hand)
 
     @override
     def takes_places(self) -> str:
@@ -308,4 +349,4 @@ class AsOwner(Moving):
             self._moves.cut(connection)
 
 
-__all__ = ["DOOR", "AsOwner", "Moves", "Moving"]
+__all__ = ["DOOR", "TOLD_FOR", "AsOwner", "Moves", "Moving"]

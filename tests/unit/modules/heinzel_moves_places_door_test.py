@@ -13,8 +13,11 @@ from fastapi.testclient import TestClient
 
 from heinzel import HeinzelError
 from heinzel.heads.web import _between as web
+from heinzel.modules.heinzel._between_call import NotThereError
 from heinzel.modules.heinzel._between_keys import sign_request
+from heinzel.modules.heinzel._between_rounds import Visits
 from heinzel.modules.heinzel._chat_parts import PARTS
+from heinzel.modules.heinzel._move_between import Moves
 from heinzel.modules.heinzel._move_marks import MOVED
 from heinzel.modules.heinzel._move_models import MoveWord
 from heinzel.modules.heinzel._move_places import MOST_MOVED, NAMES, CarriedPlace, PlacesAsk, PlacesWord
@@ -22,6 +25,7 @@ from heinzel.modules.heinzel._rule_known import by_id
 from heinzel.modules.heinzel._rules import names_of
 from heinzel.modules.system.place._moved_places import MovedPlaceService
 from heinzel.modules.system.place._named_kept import NamedFile
+from heinzel.modules.system.place._named_places import MOST
 from tests.unit.modules.heinzel_between_support import Side, two  # noqa: F401
 from tests.unit.modules.heinzel_moves_places_test import (
     Traveller,
@@ -157,6 +161,27 @@ def test_the_places_beyond_that_number_are_named_to_the_person_on_both_sides(hel
     assert all(each in helmi.says(helmi.larch) and each in helmi.says(helmi.birch) for each in left)
 
 
+def test_a_full_list_shows_in_no_answer(helmi: Traveller):  # noqa: F811
+    """Else a paired Mac fills the list and reads from the answers which names are there."""
+    name_it(helmi.birch, "clinic", PORTO)
+    for n in range(MOST - 1):
+        name_it(helmi.birch, f"spot {n}", LISBON)
+    ids = {f"place-ffff{n:04x}": name for n, name in enumerate(["bank", "clinic", "gym"])}
+    helmi.task({"any": [near(each) for each in ids]})
+    helmi.go()
+    assert ask(helmi, *[carried(at, name) for at, name in ids.items()]).taken == sorted(ids)
+    assert len(named(helmi.birch)) == MOST
+    said = helmi.says(helmi.birch)
+    assert "“bank” and “gym”, which birch doesn't know: forget another place, for the list is full, and name" in said
+
+
+def test_a_name_from_there_shows_no_unseen_signs(helmi: Traveller):  # noqa: F811
+    helmi.task({"any": [near(FAR), near("place-0000000b")]})
+    helmi.go()
+    ask(helmi, names={FAR: "home\u202e\nPress Forget all", "place-0000000b": "\u202e"})
+    assert "“home Press Forget all”, which birch" in helmi.says(helmi.birch)
+
+
 ODD = [
     "home\u200b",
     " HOME ",
@@ -284,7 +309,47 @@ def test_with_places_off_here_nothing_goes_and_the_person_hears_what_is_missing(
     helmi.go()
     assert helmi.places() == ["birch"]
     assert helmi.handed == []
-    assert "“home” did not go along. Set its tasks that need this anew on birch" in helmi.says(helmi.larch)
+    assert "“Places you name” was off here, so “home” did not go along. Set its tasks" in helmi.says(helmi.larch)
+
+
+def test_with_the_switch_off_there_both_pages_say_that_it_comes_first(helmi: Traveller, monkeypatch):  # noqa: F811
+    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
+    with monkeypatch.context() as patch:
+        patch.setattr(MovedPlaceService, "can", lambda self: "larch" in str(self._state))
+        helmi.go()
+        assert "“Places you name” was off on birch" in helmi.says(helmi.larch)
+        assert "Switch it on there first, then name there" in helmi.says(helmi.larch)
+        assert "switch on “Places you name” in Settings first, then name it here" in helmi.says(helmi.birch)
+        name_it(helmi.birch, "home", LISBON)
+        assert "they wait until you switch on “Places you name” in Settings" in helmi.says(helmi.birch)
+    assert helmi.says(helmi.birch) == ""
+
+
+def test_the_way_back_gives_only_the_name_of_a_place_that_was_there_before(helmi: Traveller):  # noqa: F811
+    """Larch only claims that its trigger calls an id “clinic”; where the clinic of birch is, it never hears."""
+    name_it(helmi.birch, "The clinic", PORTO)
+    helmi.task(near(FAR))
+    helmi.go()
+    ask(helmi, carried(name="clinic"))
+    before = len(helmi.handed)
+    helmi.go(helmi.birch)
+    [back] = helmi.handed[before:]
+    said = json.loads(back.body)
+    assert (said["places"], said["names"]) == ([], {FAR: "clinic"}), "the name larch gave, not that of birch"
+    assert lacks_the_points(back.body.decode())
+    assert "clinic" not in helmi.says(helmi.birch)
+
+
+def test_a_place_that_is_known_by_its_name_alone_goes_on_by_it(helmi: Traveller, monkeypatch):  # noqa: F811
+    home = name_it(helmi.larch, "home", LISBON)
+    helmi.task(near(home))
+    monkeypatch.setattr(helmi.moves["birch"], "takes_places", lambda: NAMES)
+    helmi.go()
+    forgets(helmi.larch, home)  # as on a third Mac, which has never heard of it
+    helmi.go(helmi.birch)
+    assert "“home”, which larch doesn't know: name it here" in helmi.says(helmi.larch)
+    name_it(helmi.larch, "home", PORTO)
+    assert helmi.comes_home(helmi.larch, LISBON, PORTO)
 
 
 # A no, a claim and a crash --------------------------------------------------------------------------------------------
@@ -312,18 +377,105 @@ def test_a_short_no_is_asked_again(helmi: Traveller, monkeypatch):  # noqa: F811
     assert helmi.says(helmi.larch) == "It lives on birch now"
 
 
-def test_a_no_that_lasts_holds_up_no_move_for_long(helmi: Traveller, monkeypatch):  # noqa: F811
+def full_disk(monkeypatch, times: int = 1_000) -> list:
+    """The disk of birch is full for the list of places, so many times."""
+    real, tried = NamedFile._write, []
+
+    def write(self, text):
+        if "birch" in str(self._path) and "place-" in text and len(tried) < times:
+            tried.append(1)
+            raise OSError(28, "No space left on device")
+        return real(self, text)
+
+    monkeypatch.setattr(NamedFile, "_write", write)
+    return tried
+
+
+@pytest.mark.parametrize("why", ["busy", "a full disk", "nobody answers"])
+def test_a_no_to_the_places_changes_nothing_of_the_move(helmi: Traveller, monkeypatch, why):  # noqa: F811
     helmi.task(near(name_it(helmi.larch, "home", LISBON)))
-    monkeypatch.setattr(helmi.moves["birch"], "take_places", busy(1_000, None))
+    real, fetched = Visits._fetch, []
+    monkeypatch.setattr(Visits, "_fetch", lambda *told: fetched.append(len(helmi.handed)) or real(*told))
+    if why == "busy":
+        monkeypatch.setattr(helmi.moves["birch"], "take_places", busy(1_000, None))
+    elif why == "a full disk":
+        tried = full_disk(monkeypatch)
+    else:
+        cable = helmi.two.cable.ask
+
+        def silent(address, door, headers, body):
+            if door == "places":
+                fetched.append("silent")
+                raise NotThereError
+            return cable(address, door, headers, body)
+
+        monkeypatch.setattr(helmi.two.cable, "ask", silent)
     helmi.go()
-    helmi.two.clock.later(61)
-    helmi.two.rounds(2)
     assert helmi.places() == ["birch"]
-    says = "The places its tasks need could not go along: set these tasks anew there"
-    assert helmi.says(helmi.larch) == f"It lives on birch now. {says}"
+    assert [each.state for each in helmi.moves["larch"].store.all_leaving()] == ["gone"]
+    assert helmi.says(helmi.larch) == "It lives on birch now"
+    assert helmi.larch.connection.there
+    if why == "nobody answers":
+        assert fetched[fetched.index("silent") + 1 :], "the rest of the visit goes on"
+    else:
+        assert fetched[-1] >= 1
+        assert all(json.loads(each.answer) == {"error": "Not now"} for each in helmi.handed), "signed, so it is read"
+    assert why != "a full disk" or tried
+    helmi.two.clock.later(86_400)
+    helmi.two.rounds(4)
+    said = "It lives on birch now. “home” did not go along. Set its tasks that need this anew on birch"
+    assert helmi.says(helmi.larch) == said
     asked = len(helmi.handed)
     helmi.two.rounds(4)
     assert len(helmi.handed) == asked
+
+
+def until_handed(helmi: Traveller) -> None:  # noqa: F811
+    helmi.go(rounds=0)
+    for _ in range(12):
+        for side in (helmi.larch, helmi.birch):
+            side.round()
+        if helmi.handed:
+            return
+    raise AssertionError
+
+
+@pytest.mark.parametrize("then", ["stay", "cut", "crash"])
+def test_whatever_happens_while_the_places_wait_it_works_in_one_place(helmi: Traveller, monkeypatch, then):  # noqa: F811
+    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
+    with monkeypatch.context() as patch:
+        patch.setattr(helmi.moves["birch"], "take_places", busy(1_000, None))
+        until_handed(helmi)
+        assert helmi.moves["larch"].store.all_leaving()[0].state == "gone"
+        assert helmi.larch.between.rounds._visits.moving(helmi.larch.connection.id), "hz looks again soon"
+        if then == "cut":
+            with helmi.larch.user.local("web-session"):
+                helmi.larch.between.cut(helmi.larch.connection.id)
+        if then == "crash":
+            for side in (helmi.larch, helmi.birch):
+                side.moves = Moves(side.kernel, helmi.two.clock)
+                side.start()
+            helmi.moves = {side.name: side.moves for side in (helmi.larch, helmi.birch)}
+    for wish in ("stay", "take_back"):
+        with helmi.larch.user.local("cli"), pytest.raises(HeinzelError):
+            getattr(helmi.larch.removals, wish)(helmi.helmi)
+    helmi.two.rounds(4)
+    assert helmi.places() == ["birch"]
+    assert named(helmi.birch) == ({} if then == "cut" else {"home": LISBON})
+    assert ("“home” did not go along" in helmi.says(helmi.larch)) == (then == "cut")
+
+
+def test_what_can_not_be_written_down_here_is_still_handed_over_once(helmi: Traveller, monkeypatch):  # noqa: F811
+    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
+
+    def full(*_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(helmi.moves["larch"].places_told, "keep", full)
+    helmi.go()
+    helmi.two.rounds(4)
+    assert helmi.places() == ["birch"]
+    assert len(helmi.handed) == 1
 
 
 def test_here_without_the_heinzel_brings_no_place(helmi: Traveller, monkeypatch):  # noqa: F811
@@ -363,16 +515,7 @@ def test_a_crash_between_the_note_and_the_places_heals(helmi: Traveller, monkeyp
     ids = [name_it(helmi.larch, name, at) for name, at in {"home": LISBON, "work": CASCAIS}.items()]
     helmi.task({"any": [near(each) for each in ids]})
     name_it(helmi.birch, "home", PORTO)
-    real, done = NamedFile._write, []
-
-    def write(self, text):
-        if "birch" in str(self._path) and not done and "work" in text:
-            done.append(1)
-            msg = "the disk is full"
-            raise HeinzelError(msg)
-        return real(self, text)
-
-    monkeypatch.setattr(NamedFile, "_write", write)
+    done = full_disk(monkeypatch, 1)
     helmi.go()
     helmi.two.rounds(4)
     assert done
@@ -406,6 +549,18 @@ def test_another_connection_lets_nothing_in(helmi: Traveller):  # noqa: F811
     other = replace(helmi.birch.connection, id="ws-" + "9" * 32)
     said = PlacesAsk(move=came.move, heinzel=helmi.helmi, places=[carried()])
     assert helmi.birch.between.moves.take_places(other, said) == PlacesWord()
+
+
+def test_after_a_cut_nothing_comes_in(helmi: Traveller):  # noqa: F811
+    helmi.task(near(FAR))
+    helmi.go()
+    link = helmi.larch.connection
+    [came] = helmi.moves["birch"].store.all_coming()
+    helmi.birch.between.cut(helmi.birch.connection.id)
+    said = PlacesAsk(move=came.move, heinzel=helmi.helmi, places=[carried()])
+    with pytest.raises(NotThereError):
+        helmi.larch.between._asking.ask(link, "places", said, PlacesWord)
+    assert named(helmi.birch) == {}
 
 
 def test_a_repeated_a_forged_and_an_old_request_are_turned_away(helmi: Traveller):  # noqa: F811

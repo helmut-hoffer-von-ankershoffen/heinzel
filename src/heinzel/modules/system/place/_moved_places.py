@@ -33,6 +33,11 @@ class MovedPlaceService(NamedPlaceService, MovedPlaces):
         return not self._shut()
 
     @override
+    def full(self) -> bool:
+        """Whether one has to go before another one can be named."""
+        return len(self.all()) >= MOST
+
+    @override
     def also(self, heinzel: str) -> dict[str, str]:
         """The other ids; none of them says where anything is."""
         if not (its := self._ids.read().get(heinzel)):
@@ -67,7 +72,8 @@ class MovedPlaceService(NamedPlaceService, MovedPlaces):
             HeinzelError: If the file can't be written now.
         """
         taken, elsewhere = set[str](), set[str]()
-        coming = {each.id: each for each in places} if self.can() else {}
+        points = self.can()
+        coming = {each.id: each for each in places} if points else {}
         with self._file.held(self.clock()) as kept:
             # By the words for the same only what was here before: two that come are two.
             before, notes = [each.place for each in kept.places], self._ids.read()
@@ -79,22 +85,28 @@ class MovedPlaceService(NamedPlaceService, MovedPlaces):
                     here = self._name(kept, place)
                 elif place is not None and here is not None and _point(here) != _point(place):
                     elsewhere.add(at)
-                if place is not None and here is not None:
+                if place is not None and self._fits(name):
                     taken.add(at)
-                its[at] = Noted(name, here.id if here is not None else "")
+                if plain := " ".join(clean_text(name).split()):  # it is shown to the person as it stands here
+                    its[at] = Noted(plain, here.id if here is not None else "")
             # Before the places: a note without its place finds one by its name; a place without its note is lost to it.
             self._ids.write(notes | {heinzel: its})
-        return Came(frozenset(taken), frozenset(elsewhere))
+        return Came(frozenset(taken), frozenset(elsewhere), points)
+
+    def _fits(self, name: str) -> bool:
+        """Whether a place can be called so, whatever others there are."""
+        try:
+            for each in (looks(name), name):  # a word that means something else is one in any spelling
+                self._new_name(Everything(), each)
+        except HeinzelError:
+            return False
+        return True
 
     def _name(self, kept: Everything, place: NamedPlace) -> NamedPlace | None:
         """Name it here; None when its name is no name for a place, or there are too many."""
-        try:
-            self._new_name(kept, looks(place.name))  # a word that means something else is one in any spelling
-            name = self._new_name(kept, place.name)
-        except HeinzelError:
+        if not self._fits(place.name) or len(kept.places) >= MOST:
             return None
-        if len(kept.places) >= MOST:
-            return None
+        name = self._new_name(kept, place.name)
         latitude, longitude = _point(place)
         new = place.model_copy(
             update={

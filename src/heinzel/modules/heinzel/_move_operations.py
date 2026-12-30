@@ -17,7 +17,7 @@ from pydantic import Field
 from heinzel import CurrentUser, HeinzelError, Kernel, Module
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_operations import only_yours, pressed
-from heinzel.modules.heinzel._move_between import Moves
+from heinzel.modules.heinzel._move_between import TOLD_FOR, Moves
 from heinzel.modules.heinzel._move_marks import leaves_by
 from heinzel.modules.heinzel._move_views import HeinzelMove, Home, give_again, moved_in
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
@@ -31,8 +31,6 @@ Identity = Annotated[SessionId, Field(description="The Heinzel.")]
 Which = Annotated[str, Field(pattern=r"^ws-[0-9a-f]{32}$", description="The connection to the other workspace.")]
 _RECENT: Final = 86_400.0
 """So many seconds the page says why a move came to nothing."""
-_TOLD_FOR: Final = 7 * _RECENT
-"""So many seconds the old home names the places that did not go along: it never hears when they are named there."""
 
 
 class Removals:
@@ -145,7 +143,7 @@ class Removals:
                 "says": _together(
                     _says(last, way, joined=joined, there=self._there(last.connection)),
                     self._moves.places_told.of(last.move)
-                    if way == "elsewhere" and self._moves.now() - last.changed < _TOLD_FOR
+                    if way == "elsewhere" and self._moves.now() - last.changed < TOLD_FOR
                     else "",
                 ),
                 "homes": [],

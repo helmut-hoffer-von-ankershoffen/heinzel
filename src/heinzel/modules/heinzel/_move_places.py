@@ -2,7 +2,7 @@
 
 They are no part of its things and lie in no file on the way. The old home hands them over at a door of their own, once
 the new home has said that the Heinzel lives there, and only to an hz that said it takes places. So a move that comes
-to nothing leaves no point behind, and an older hz never hears of them.
+to nothing leaves no point behind, and an older hz never hears of them. The move is over by then.
 
 What the new home answers says nothing of the places it has: they are its person's, and the door could be asked by
 somebody who guesses. So the answer is given once for each move and kept, and what differs is told only over there.
@@ -39,6 +39,7 @@ from heinzel.spec._named_places import MOST_NAME, NamedPlace
 
 if TYPE_CHECKING:
     from heinzel import Kernel
+    from heinzel.modules.heinzel._move_store import Leaves
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 DOOR: Final = "places"
@@ -48,6 +49,7 @@ NAMES: Final = "names"
 """What one says whose person has “Places you name” off: it hears only what they are called."""
 MOST_MOVED: Final = 10
 """So many places come along by one move. A person can name 50, and one Heinzel must not fill the list there."""
+SWITCH: Final = "“Places you name”"
 _MOST: Final = 100
 """Places in one request."""
 _TOLD: Final = "told"
@@ -95,7 +97,9 @@ class PlacesWord(Wire):
     """What becomes of them, once for a move. It is the same whatever places are there already."""
 
     taken: Annotated[list[PlaceId], Field(max_length=_MOST)] = Field(default_factory=list[str])
-    """The triggers have a place for these there."""
+    """These have come. Whether each could be named there, as the list may be full, only its person hears."""
+    points: bool = True
+    """Whether “Places you name” was on there, as every greeting says, too."""
     by_name: bool = False
     """For the others they go by the place of the same name, as soon as there is one."""
 
@@ -135,38 +139,49 @@ def takes(kernel: "Kernel") -> bool:
     return (its := _service(kernel)) is not None and its.can()
 
 
-def hand_over(kernel: "Kernel", crud: "SessionCrud", move: str, heinzel: str, there: str, hand: Hand) -> str:  # noqa: PLR0913, PLR0917 - who, by which move, where to and how
-    """Give the new home the places its triggers use; what its person should know of that, empty when all is well.
+def hand_over(kernel: "Kernel", crud: "SessionCrud", one: "Leaves", hand: Hand, *, back: bool) -> str:
+    """Give its new home the places its triggers use; what its person should know of that, empty when all is well.
 
-    `there`: what the new home is called.
+    `back`: it goes back to where it came from, so the ids it brought from there need no word.
 
     Raises:
         NotThereError: If it does not answer; it is asked again.
         NotNowError: If it can't take them now; the same.
         HeinzelError: If the places or the record can't be read now.
     """
-    wanted = used(crud, heinzel)
-    its = {at: each for at, each in by_id(kernel, heinzel).items() if at in wanted}
-    if not its:
+    wanted, known, service = used(crud, one.heinzel), by_id(kernel, one.heinzel), _service(kernel)
+    noted = {at: name for at, name in (service.names(one.heinzel) if service else {}).items() if at in wanted}
+    # An id that came along and means another place here: where that one is, is no business of the place it goes to.
+    go = {at: each for at, each in known.items() if at in wanted and each.id == at}
+    names = {at: each.name for at, each in go.items()} | {at: name for at, name in noted.items() if at not in go}
+    if not names:
         return ""
-    word = None
-    if takes(kernel):
-        go, stay = [*its.items()][:MOST_MOVED], [*its.items()][MOST_MOVED:]
-        asked = PlacesAsk(
-            move=move,
-            heinzel=heinzel,
-            places=[_carried(at, each) for at, each in go],
-            names={at: each.name[:MOST_NAME] for at, each in stay[: _MOST - MOST_MOVED]},
+    if service is None or not service.can():
+        return f"{SWITCH} was off here, so {_names(names.values())} did not go along. {_anew(one.home)}"
+    first = [*go][:MOST_MOVED]
+    word = hand(
+        PlacesAsk(
+            move=one.move,
+            heinzel=one.heinzel,
+            places=[_carried(at, go[at]) for at in first],
+            names=dict([(at, name[:MOST_NAME]) for at, name in names.items() if at not in first][: _MOST - MOST_MOVED]),
         )
-        word = hand(asked)
-    missing = _names(each.name for at, each in its.items() if word is None or at not in word.taken)
-    if not missing:
+    )
+    quiet = {at for at in names if word is not None and (at in word.taken or (back and word.by_name and at not in go))}
+    if not (missing := _names(name for at, name in names.items() if at not in quiet)):
         return ""
-    if word is not None and word.by_name:
+    if word is None or not word.by_name:
+        return f"{missing} did not go along. {_anew(one.home)}"
+    if not word.points:
         return (
-            f"{missing} did not go along. Its tasks go by a place of that name on {there}: name there what is missing"
+            f"{SWITCH} was off on {one.home}, so {missing} did not go along. Switch it on there first, then name there "
+            "what is missing: its tasks go by a place of that name"
         )
-    return f"{missing} did not go along. Set its tasks that need this anew on {there}"
+    return f"{missing} did not go along. Its tasks go by a place of that name on {one.home}: name there what is missing"
+
+
+def _anew(there: str) -> str:
+    return f"Set its tasks that need this anew on {there}"
 
 
 def _carried(at: str, place: NamedPlace) -> CarriedPlace:
@@ -222,10 +237,10 @@ class PlacesCame:
             names |= {each.id: each.name for each in those[MOST_MOVED:]}
             coming = [NamedPlace.model_validate(each.model_dump()) for each in those[:MOST_MOVED]]
             came = service.take(asked.heinzel, coming, names, wanted)
-            kept = _Came(taken=sorted(came.taken), by_name=True, elsewhere=sorted(came.elsewhere))
+            kept = _Came(taken=sorted(came.taken), points=came.points, by_name=True, elsewhere=sorted(came.elsewhere))
             _write(self._folder / f"{asked.move}.{_CAME}", kept.model_dump_json())
             _jobs_changed.tell(self._kernel.settings.state_dir)  # its triggers are looked at, and devices hear of them
-        return PlacesWord(taken=kept.taken, by_name=kept.by_name)
+        return PlacesWord(taken=kept.taken, points=kept.points, by_name=kept.by_name)
 
     def says(self, crud: "SessionCrud", heinzel: str, move: str, here: str) -> str:
         """What the person should know now: it ends when it is no longer so.
@@ -237,11 +252,20 @@ class PlacesCame:
                 return ""
             wanted, known = used(crud, heinzel), by_id(self._kernel, heinzel)
             kept = self._kept(move) if move else None
+            on, full = service.can(), service.full()
         except (HeinzelError, OSError):
             return ""  # its tasks say what they miss
         said = list[str]()
         if missing := _names(name for at, name in names.items() if at in wanted and at not in known):
-            said.append(f"Its tasks ask for {missing}, which {here} doesn't know: name it here, and they go by it")
+            first = f"switch on {SWITCH} in Settings first, then " if not on else ""
+            first += "forget another place, for the list is full, and " if full else ""
+            said.append(
+                f"Its tasks ask for {missing}, which {here} doesn't know: {first}name it here, and they go by it"
+            )
+        if not on:
+            if waits := _names(name for at, name in names.items() if at in wanted and at in known):
+                said.append(f"Its tasks ask for {waits}: they wait until you switch on {SWITCH} in Settings")
+            return ". ".join(said)
         there = kept.elsewhere if kept is not None else []
         if own := _names(name for at, name in names.items() if at in wanted and at in known and at in there):
             said.append(f"{here} had {own} already, at another point: its tasks go by what {here} has")

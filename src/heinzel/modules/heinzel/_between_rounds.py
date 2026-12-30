@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Generator, Sequence
+from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 from typing import Final, Literal, Protocol
@@ -374,20 +375,28 @@ class Visits:
                 return MoveWord(word="never", why=f"{connection.name} takes no Heinzels now")
             return self._asking.ask(connection, "move", asked, MoveWord)
 
-        def hand(asked: PlacesAsk) -> PlacesWord | None:
-            takes = self._take_places.get(connection.id)
-            if takes not in {POINTS, NAMES}:
-                return None
-            try:
-                told = asked if takes == POINTS else asked.without_points()
-                return self._asking.ask(connection, PLACES, told, PlacesWord)
-            except SaidNoError as no:
-                if no.status == HTTPStatus.SERVICE_UNAVAILABLE:
-                    raise NotNowError(str(no)) from no
-                return None  # it lives there all the same, and its person hears which places are missing
-
-        if self._moves.visit(connection, ask, hand):
+        if self._moves.visit(connection, ask):
             self._greet(connection)
+        self._moves.offer_places(connection, partial(self._hand, connection))
+
+    def _hand(self, connection: Connection, asked: PlacesAsk) -> PlacesWord | None:
+        """Give that workspace places, as it said it takes them; None when it takes none.
+
+        Raises:
+            NotNowError: If it can't tell or take them now.
+        """
+        if (takes := self._take_places.get(connection.id)) is None:
+            msg = f"{connection.name} has not said yet what it takes"
+            raise NotNowError(msg)
+        if takes not in {POINTS, NAMES}:
+            return None
+        try:
+            told = asked if takes == POINTS else asked.without_points()
+            return self._asking.ask(connection, PLACES, told, PlacesWord)
+        except SaidNoError as no:
+            if no.status == HTTPStatus.SERVICE_UNAVAILABLE:
+                raise NotNowError(str(no)) from no
+            return None  # it lives there all the same, and its person hears which places are missing
 
     def moving(self, connection: str) -> bool:
         """Whether a Heinzel is on its way to there or from there: then hz looks after it every few seconds."""

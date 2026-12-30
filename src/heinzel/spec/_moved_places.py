@@ -41,9 +41,11 @@ class Came(NamedTuple):
     """What became of places that came, by the ids they came with."""
 
     taken: frozenset[str]
-    """There is a place for it here now, a new one or one that was here before."""
+    """Those with a point and a fair name. It says nothing of the list here, not even that it is full."""
     elsewhere: frozenset[str]
     """Of those: this workspace had one already, at another point. Only its own person ever hears of it."""
+    points: bool
+    """Whether points were taken at all: “Places you name” is on."""
 
 
 class MovedPlaces:
@@ -51,6 +53,14 @@ class MovedPlaces:
 
     def can(self) -> bool:
         """Whether this hz takes places and gives them, as its person has set it.
+
+        Raises:
+            NotImplementedError: Here; the service says it.
+        """
+        raise NotImplementedError
+
+    def full(self) -> bool:
+        """Whether there are as many places as a person can name.
 
         Raises:
             NotImplementedError: Here; the service says it.
