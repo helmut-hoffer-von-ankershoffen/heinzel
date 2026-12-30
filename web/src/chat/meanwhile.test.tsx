@@ -22,8 +22,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** `refuses`: hz does not take what is sent in between. `drops`: it does, and its word about that gets lost once. */
-function server({ refuses = false, drops = false } = {}) {
+/** `first`: hz takes the first message only then. `refuses`: hz does not take what is sent in between. `drops`: it does, and its word about that gets lost once. */
+function server({ refuses = false, drops = false } = {}, first?: Promise<void>) {
   const sent: { request_id: string; message: string; when_busy: string }[] = [];
   const answered: string[] = [];
   const leaves: string[] = [];
@@ -47,6 +47,7 @@ function server({ refuses = false, drops = false } = {}) {
     "/api/heinzel/chat": async (request: Request) => {
       const body = await request.json();
       if (refuses && body.when_busy === "steer") return { status: 503, body: { error: "busy" } };
+      if (body.when_busy === "follow_up") await first;
       const again = sent.some((each) => each.request_id === body.request_id);
       sent.push(body);
       if (again)
@@ -231,30 +232,83 @@ describe("words sent while an answer is on its way", () => {
     expect(panel.queryByRole("button", { name: "Send" })).toBeNull();
   });
 
-  it("are in the field again when hz does not take them", async () => {
+  it("say so where they stand when hz does not take them, and never come back into the field by themselves", async () => {
     const hz = server({ refuses: true });
     const panel = await sayMore(hz);
-    await waitFor(() => expect(screen.getByLabelText(/^Message /)).toHaveValue("Leave Friday free"));
-    expect(await panel.findByText(/could not be confirmed/)).toBeInTheDocument();
+    expect(await panel.findByText("Not sent:")).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(panel.getAllByText("Leave Friday free")).toHaveLength(1);
+    expect(screen.getByLabelText(/^Message /)).toHaveValue("");
     expect(panel.queryByText("Will be read at the next step")).toBeNull();
     await hz.end();
     expect(await panel.findByText("Answer 1")).toBeInTheDocument();
     expect(hz.answered).toHaveLength(1);
   });
 
-  it("go out as the same message when nobody knows whether hz has them", async () => {
+  it("are answered once when hz has them and its word about that got lost", async () => {
     const hz = server({ drops: true });
     const panel = await sayMore(hz);
     await waitFor(() => expect(hz.sent).toHaveLength(2));
     expect(screen.getByLabelText(/^Message /)).toHaveValue("");
     await hz.end();
     await waitFor(() => expect(hz.answered).toHaveLength(2));
-    expect(hz.sent[2]).toEqual(hz.sent[1]);
+    expect(hz.sent).toHaveLength(2); // the record shows that hz has them
     expect(hz.answered[1]).toBe(hz.sent[1]?.request_id);
     expect(panel.getAllByText("Leave Friday free")).toHaveLength(1);
   });
 
-  it("go out after a reload that came before hz had them", async () => {
+  it("are not mixed with what the person has typed on, and hold their place", async () => {
+    const hz = server({ refuses: true });
+    const panel = await sayMore(hz);
+    fireEvent.change(screen.getByLabelText(/^Message /), { target: { value: "Something else" } });
+    expect(await panel.findByText("Not sent:")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Message /)).toHaveValue("Something else");
+    expect(panel.getAllByText("Leave Friday free")).toHaveLength(1);
+    // What is sent now waits behind it, and nothing overtakes.
+    await write("Something else");
+    expect(await panel.findByText("Queued · after the one above")).toBeInTheDocument();
+    await expectAccessible(document.body);
+    fireEvent.click(panel.getByRole("button", { name: "Leave it" }));
+    expect(screen.getByLabelText(/^Message /)).toHaveValue("Leave Friday free");
+    expect(panel.queryByText("Not sent:")).toBeNull();
+  });
+
+  it("reach hz in the order in which they were sent, each once, though it is slow to take the first", async () => {
+    let take = () => {};
+    const hz = server(
+      {},
+      new Promise<void>((done) => {
+        take = done;
+      }),
+    );
+    renderAt(`/?chat=${sessionId}`);
+    for (const words of ["Sort my week", "Leave Friday free", "Monday is full"]) await write(words);
+    expect(screen.getByLabelText(/^Message /)).toHaveValue("");
+    expect(hz.sent).toEqual([]);
+    take();
+    await waitFor(() => expect(hz.sent).toHaveLength(3));
+    expect(hz.sent.map((each) => each.message)).toEqual(["Sort my week", "Leave Friday free", "Monday is full"]);
+  });
+
+  it("wait behind a message that never reached hz", async () => {
+    let lost = () => {};
+    const hz = server(
+      {},
+      new Promise<void>((_done, fail) => {
+        lost = () => fail(new TypeError("Load failed"));
+      }),
+    );
+    renderAt(`/?chat=${sessionId}`);
+    await write("Sort my week");
+    await write("Leave Friday free");
+    lost();
+    const panel = await chat();
+    expect(await panel.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(await panel.findByText("Queued · after the one above")).toBeInTheDocument();
+    expect(hz.sent).toEqual([]);
+  });
+
+  it("wait for the person after a reload that came before hz had them, and are the same message", async () => {
     const hz = server();
     hz.add({ id: "one", role: "user", text: "Sort my week" });
     hz.add({ id: "reply-one", role: "assistant", text: "Sorted" });
@@ -264,6 +318,10 @@ describe("words sent while an answer is on its way", () => {
     sessionStorage.setItem(DRAFT_PREFIX + sessionId, kept);
     localStorage.setItem(DRAFT_PREFIX + sessionId, kept);
     renderAt(`/?chat=${sessionId}`);
+    expect(await screen.findByText("Waiting for you")).toBeInTheDocument();
+    expect(hz.sent).toEqual([]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send now" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     await waitFor(() => expect(hz.answered).toEqual(["two"]));
     expect(hz.sent[0]).toMatchObject({ request_id: "two", when_busy: "steer" });
   });

@@ -32,13 +32,10 @@ export function SessionField({ chat }: { chat: DurableChat }) {
     headShown,
     headWaits,
     heinzelName,
-    held,
     inside,
     joinsIn,
-    meanwhile,
     model,
     newestKey,
-    ownCutOff,
     pending,
     query,
     recoveryBlocked,
@@ -50,7 +47,6 @@ export function SessionField({ chat }: { chat: DurableChat }) {
     sessionId,
     signs,
     setError,
-    setHeld,
     stop,
     stopFailed,
     stoppable,
@@ -165,7 +161,6 @@ export function SessionField({ chat }: { chat: DurableChat }) {
             disabled={fieldDisabled}
             onValue={(typedText) => {
               updateComposer({ text: typedText });
-              setHeld(false); // what is still being written does not go out by itself
               typed(); // a soundscape plays softer while you type (ADR 0058)
             }}
             onKeyDown={(event) => {
@@ -195,20 +190,9 @@ export function SessionField({ chat }: { chat: DurableChat }) {
               beside: joinsIn || goesNext,
               disabled: joinsIn
                 ? false
-                : sendBlocked ||
-                  // A message that did not go through is retried under its bubble. One sent while the answer before it is
-                  // being stopped goes out by itself.
-                  (pending !== null && !ownCutOff && !stopping) ||
-                  held ||
-                  !things.ready ||
-                  (!agentPending && !draft.trim() && !things.any),
+                : sendBlocked || !things.ready || (!agentPending && !draft.trim() && !things.any),
             }}
           />
-          {meanwhile.failed && (
-            <p role="alert" className="mt-2 text-sm">
-              {t("durable.failed")}
-            </p>
-          )}
           {stopFailed && (
             <p role="alert" className="mt-2 text-sm">
               {t("chat.stopFailed")}

@@ -25,11 +25,13 @@ import { setFirst, thingIds, thingsOf, useThings } from "@/chat/add/things";
 import type { Thing } from "@/chat/add/types";
 import { NO_SIGNS, pointedIn } from "@/chat/at/signs";
 import { type Diagnostics, diagnosticsEvent } from "@/chat/ChatDiagnostics";
+import { carry, onScreen } from "@/chat/carry";
 import { setConversationBusy } from "@/chat/conversationBusy";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
 import {
   anewId,
   besideMessage,
+  type DurableComposerState,
   type DurableRequest,
   givenBack,
   queuedDurableSend,
@@ -42,15 +44,35 @@ import { type Asked, withAsked, withTurn } from "@/chat/endedTurn";
 import { FailureLine } from "@/chat/FailureLine";
 import { aboutAccess, type Ended, inShort, leaveTurn, reasonOf } from "@/chat/failedTurn";
 import { growingAnswer, useGrowing } from "@/chat/growingAnswer";
+import { sameSignIn } from "@/chat/handOver";
 import { takeCheckIn, useSayKnown } from "@/chat/inside/known";
 import { REVIEWS } from "@/chat/inside/parts";
 import { useInside } from "@/chat/inside/place";
 import { grownTokens, useRoom } from "@/chat/inside/useRoom";
+import { flyingNow, type Seen, sentAt, takesOff } from "@/chat/keptMessages";
 import { keepLeftReason, leftReason } from "@/chat/leftTurns";
 import { MessageState } from "@/chat/MessageState";
 import { useMeanwhile } from "@/chat/meanwhile";
 import { FromHereOn } from "@/chat/model/ModelWindow";
 import { useChatModel } from "@/chat/model/useChatModel";
+import {
+  anyHeld,
+  arrivedAtHz,
+  beforeSending,
+  firstOf,
+  heldBack,
+  isPlain,
+  mayAsk,
+  newestSeen,
+  nextStep,
+  notBehind,
+  onceMore,
+  possibleConfirmation,
+  type Standing,
+  wayOf,
+  whatCame,
+  without,
+} from "@/chat/outbox";
 import { useConversationPages } from "@/chat/pages";
 import { useReadComparisons } from "@/chat/readComparisons";
 import { SessionCards } from "@/chat/SessionCards";
@@ -188,21 +210,8 @@ function waitsFor(
 const cutOff = (turn: { data?: TurnNow }, tried: string | null): boolean =>
   turn.data?.status === "unresolved" && !turn.data.running && !goesOnAs(turn.data, tried);
 
-/** What is known later, by whoever finds it out first. */
-type Later<Value> = { promise: Promise<Value>; resolve: (value: Value) => void };
-function later<Value>(): Later<Value> {
-  let resolve: (value: Value) => void = () => {};
-  const promise = new Promise<Value>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
-/**
- * A message whose answer this window waits for: `gone` lets its request go, `over` once the answer has its end, `taken`
- * tells its place in the record as soon as hz has it.
- */
-type OnItsWay = { asked: Asked; gone: AbortController; over: boolean; taken: Later<Asked | null> };
+/** A message whose answer this window waits for: `gone` lets its request go, `over` once the answer has its end. */
+type OnItsWay = { asked: Asked; gone: AbortController; over: boolean };
 
 /** The poll interval while a queue head this tab did not send is recent enough to still be answering. */
 export function answeringElsewhere(
@@ -221,6 +230,7 @@ export function DurableSession({ sessionId, onClose }: { sessionId: string; onCl
 }
 
 const NO_MESSAGES: SchemaSessionMessage[] = [];
+const NO_REQUESTS: DurableRequest[] = [];
 
 /** How often a chat is read whose Heinzel lives on another computer: that one can't say by itself that it has news. */
 const THERE_MS = 5_000;
@@ -259,13 +269,14 @@ function useDurableChat({
   const {
     state: composer,
     update: updateComposer,
+    now: keptNow,
     storageError,
     recoveryBlocked,
     resolveRecovery,
     setLocked: lockDraft,
     added,
-  } = useDurableDraft(sessionId);
-  const { text, pending, agentPending, checkInRequest } = composer;
+  } = useDurableDraft(sessionId, authority);
+  const { text, pending, agentPending, checkInRequest, outbox = NO_REQUESTS } = composer;
   // Photos, files and folders for the next message.
   const things = useThings(sessionId);
   const [error, setError] = useState(false);
@@ -278,8 +289,6 @@ function useDurableChat({
   // What the answer this window waits for is at, from its stream.
   const [live, setLive] = useState<Work | null>(null);
   const onItsWay = useRef<OnItsWay | null>(null);
-  /** The next message, sent while the answer before it is being stopped; what it says still stands in the composer. */
-  const [held, setHeld] = useState(false);
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleError, setScheduleError] = useState(false);
   const [scheduleErrorMessage, setScheduleErrorMessage] = useState<string | null>(null);
@@ -432,7 +441,7 @@ function useDurableChat({
     listEnd.current?.release();
     setEndAsked((count) => count + 1);
   };
-  const { cards, below } = useCardInView(sessionId, list, newest, newestKey, listEnd);
+  const { cards, below, open: openCards } = useCardInView(sessionId, list, newest, newestKey, listEnd);
   const activity = useQuery({
     queryKey: ["heinzel", "tool-activity", sessionId],
     queryFn: async () => {
@@ -507,12 +516,17 @@ function useDurableChat({
     elsewhere !== null && !busy,
     answeringElsewhere(elsewhereSince, pending?.request_id) !== false,
   );
+  /** What went along with a message stands above the field again. */
+  const giveBack = ({ things: along, place_first, place_name }: DurableRequest) => {
+    things.giveBack(along);
+    if (place_first && !things.first) setFirst(sessionId, { place: place_first, name: place_name ?? place_first });
+  };
   const headBegun = headState.data?.status === "unresolved" || headState.data?.status === "completed";
   const meanwhile = useMeanwhile(
     sessionId,
     composer.meanwhile,
     left,
-    updateComposer,
+    { update: updateComposer, now: keptNow, authority, giveBack },
     query.data,
     pending?.request_id,
     headBegun ? elsewhere?.id : undefined,
@@ -542,8 +556,10 @@ function useDurableChat({
     !!query.data?.messages?.some(
       (message) => message.role === "assistant" && message.turn_id === ownTurn && !message.took_in,
     );
+  // Left and opened again in this page while it is on its way: how it goes on is heard here too.
+  const flies = !!pending && !busy && meanwhile.flying.has(pending.request_id);
   const ownWaits =
-    !pending || sending || ownRecorded
+    !pending || sending || ownRecorded || flies
       ? null
       : pending.accepted
         ? waitsFor(turnState, error, tried, ownHead !== null && justSent(ownHead, turnState.dataUpdatedAt))
@@ -830,7 +846,7 @@ function useDurableChat({
     const along = again ? again.things : things.take();
     const place_first = again ? again.place_first : things.first?.place;
     const pointed = again ? (again.pointed?.length ? { pointed: again.pointed } : {}) : pointedIn(message, signs);
-    const at = again?.at ?? new Date().toISOString();
+    const at = again?.at ?? sentAt();
     const request: DurableRequest & { at: string } = {
       ...{ request_id, message, at },
       ...(along?.length ? { things: along } : {}),
@@ -840,11 +856,13 @@ function useDurableChat({
       ...(again?.steers ? { steers: true } : {}),
     };
     // The words go from the composer into the conversation, and the composer takes the next ones.
-    const goes = (kept: { text: string; pending: DurableRequest | null }) => ({
+    const goes = (kept: DurableComposerState) => ({
       pending: request,
+      outbox: without(kept.outbox, request_id),
+      meanwhile: without(kept.meanwhile, request_id),
       text: again ? besideMessage(kept) : withoutWords(besideMessage(kept), message),
     });
-    if (!updateComposer(goes)) {
+    if (!updateComposer(goes, { whole: true })) {
       if (!again) things.giveBack(along);
       setError(true);
       running.current = false;
@@ -860,13 +878,15 @@ function useDurableChat({
     let acceptedConfirmed = request.accepted === true;
     behindRun.current = false;
     const asked = { id: request_id, text: message, at, things: along, ...pointed };
-    const sent: OnItsWay = { asked, gone: new AbortController(), over: false, taken: later() };
+    const sent: OnItsWay = { asked, gone: new AbortController(), over: false };
     onItsWay.current = sent;
-    if (request.accepted) sent.taken.resolve(null);
+    let lands = () => {};
     try {
       if (!request.accepted) {
+        lands = takesOff(request_id);
         const accepted = await result(
           api.POST("/heinzel/chat", {
+            middleware: sameSignIn(authority),
             body: {
               request_id: request.request_id,
               message: request.message,
@@ -882,11 +902,12 @@ function useDurableChat({
           throw new Error("Invalid acknowledgement");
         acceptedConfirmed = true;
         sent.asked.seq = accepted.inbox_position;
-        sent.taken.resolve(sent.asked);
+        lands();
         if (!updateComposer({ pending: { ...request, accepted: true } }))
           throw new Error("The accepted request could not be preserved in this tab.");
         setLive((work) => work && { ...work, title: "" });
       }
+      if (!authorityCurrent()) return; // signed out meanwhile: hz has it, and nobody here may hear the answer
       // Streamed: the reply shows as the model writes it. The result is the same answer the plain call returns.
       const answered = await stream<SchemaUserChatAnswer>(
         "/heinzel/answer-chat",
@@ -947,14 +968,15 @@ function useDurableChat({
       }
       const limit = acceptedConfirmed && reason instanceof ApiError && reason.code === "subscription_usage_limit";
       const why = reasonOf(reason);
-      updateComposer({
+      updateComposer((now) => ({
+        ...(acceptedConfirmed ? {} : { outbox: notBehind(now, request_id) }),
         pending: {
           ...request,
           ...(acceptedConfirmed ? { accepted: true } : {}),
           ...(limit ? { outcome: "subscription_usage_limit" as const } : {}),
           ...(why ? { reason: why } : {}),
         },
-      });
+      }));
       setError(true);
       if (aboutAccess(why)) {
         void client.invalidateQueries({ queryKey: keys.heinzel.levels });
@@ -962,7 +984,7 @@ function useDurableChat({
       }
       await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
     } finally {
-      sent.taken.resolve(null); // whoever waits for its place in the record waits no longer
+      lands();
       if (!sent.over) nothingRuns();
     }
   };
@@ -981,22 +1003,48 @@ function useDurableChat({
     sent.gone.abort();
   }
 
-  /** Sends what stands in the composer. Words that wait under their own bubble are not part of it. */
+  /** The message whose answer runs here, for what is said into that answer. */
+  const askedNow = () => (sending && onItsWay.current?.asked) || null;
+  /**
+   * Sends what stands in the composer. It leaves the composer with the press in any case: what can't go now waits in the
+   * conversation (`outbox.ts`), so that nothing typed next is taken for it.
+   */
   const sendDraft = (from: "link-" | "" = "") => {
-    if (headUnread) return setHeld(draft.trim() !== "" || things.any);
-    if (joinsIn)
-      return void meanwhile.say(draft, (sending && onItsWay.current?.taken.promise) || Promise.resolve(null));
-    if (stopping) return setHeld(draft.trim() !== "" || things.any); // it goes out by itself as soon as the stopped answer has its end
-    if (runsThere) return; // with something beside them the words stay in the field, as in the window that asked
-    if (meanwhile.held.length && !composerDisabled && (draft.trim() || things.any)) {
-      // What waits since a Stop goes first, and the words written now are read along with it.
-      meanwhile.release();
-      return alone ? void meanwhile.say(draft, Promise.resolve(null)) : setHeld(true);
+    if (agentPending || recoveryBlocked || storageError || agentChatUnavailable) return void send(undefined, from);
+    const message = besideMessage(composer);
+    if ((!message.trim() && !things.any) || (wrongAi && !joinsIn)) return;
+    // With something beside them, words stay in the field of the window whose answer runs: it offers no Send for them.
+    if (!alone && !stopping && (sending || (runsThere && pending))) return;
+    const way = firstOf(outbox) ? "waits" : wayOf(alone, stands);
+    if (way === "goes") {
+      if (pending) keepLeftReason(sessionId, pending.request_id, pending.reason);
+      return void send(undefined, from);
     }
-    if (!pending || !ownCutOff) return void send(undefined, from);
-    if (running.current || (!draft.trim() && !things.any)) return;
-    keepLeftReason(sessionId, pending.request_id, pending.reason);
-    void send(undefined, from);
+    const request: DurableRequest = {
+      ...{ request_id: `${from}${crypto.randomUUID()}`, message, at: sentAt(), seen: seenNow() },
+      ...(things.first ? { place_first: things.first.place, place_name: things.first.name } : {}),
+      ...pointedIn(message, signs),
+    };
+    if (way === "joins") return void meanwhile.say(request, askedNow());
+    // What waits since a Stop goes first, and the words written now are read along with it.
+    if (way === "releases" && alone && !anyHeld(outbox)) {
+      meanwhile.release(seenNow(), false);
+      return void meanwhile.say(request, null);
+    }
+    const along = things.take();
+    const waiting = { ...request, ...(along.length ? { things: along } : {}) };
+    const kept = updateComposer(
+      (now) => ({
+        text: withoutWords(besideMessage(now), message),
+        outbox: [...(now.outbox ?? []), waiting],
+      }),
+      { whole: true },
+    );
+    if (!kept) {
+      things.giveBack(along);
+      return setError(true);
+    }
+    setFirst(sessionId, null);
   };
   /** The message is settled: its words leave the composer's memory, and everything else in there stays. */
   function dropPending(id?: string) {
@@ -1013,7 +1061,7 @@ function useDurableChat({
       (now) => now && withTurn(now, asked, answer, stopped ? behind.current : undefined),
     );
     dropPending(asked.id);
-    if (stopped) meanwhile.hold(); // until the record is read, which says so too
+    if (stopped) meanwhile.hold(true); // until the record is read, which says so too
     void refreshConversation(answer);
   }
   /**
@@ -1177,12 +1225,99 @@ function useDurableChat({
   const joinsIn = !!answering && !stopping && !agentPending && alone && !storageError && draft.trim() !== "";
   /** Beside a file they wait for one of their own as well, also when the answer is one of another window. */
   const goesNext = !!answering && !sending && !pending && !stopping && !composerDisabled && things.ready && things.any;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, in the moment the stopped answer has its end
+  /** What decides where the next message goes (`outbox.ts`). */
+  const stands: Standing = {
+    read: !!query.data && !headUnread,
+    answering: !!answering && !agentPending && !storageError,
+    stopping,
+    flying: flies || (sending && !pending?.accepted) || (composer.meanwhile ?? []).some((each) => !each.accepted),
+    own: busy || settling || (pending !== null && !ownCutOff),
+    failed: headHolds,
+    before: meanwhile.waiting.some((each) => !each.held && each.request_id !== pending?.request_id),
+    held: meanwhile.held.length > 0 || anyHeld(outbox),
+    blocked: wrongAi !== null || agentPending !== null || recoveryBlocked || storageError || agentChatUnavailable,
+  };
+  /** What the person has before them now: an answer that runs, how far the record goes, and the cards. */
+  function seenNow(): Seen {
+    const awaited = pending ? ownWaits !== "failed" && pending.request_id : headWaits !== "failed" && foreignHead?.id;
+    return {
+      ...{ seq: newestSeen(query.data), behind: awaited ? [awaited] : [], cards: openCards },
+      ...(stopping ? { stop: true } : {}),
+    };
+  }
+  // hz has what the record shows, whatever this window heard of it: a word of hz that got lost holds nothing up.
+  const inRecord = arrivedAtHz(composer, query.data, meanwhile.flying);
+  const nowInRecord =
+    inRecord && [pending, ...outbox].map((each) => each && `${each.request_id} ${each.accepted}`).join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each message that the record shows
   useEffect(() => {
-    if (!held || headUnread || (answering && !joinsIn) || busy || !things.ready || meanwhile.next) return;
-    setHeld(false);
-    if (draft.trim() || things.any) sendDraft();
-  }, [held, headUnread, joinsIn, answering, busy, things.ready]);
+    if (!nowInRecord) return;
+    updateComposer((now) => arrivedAtHz(now, query.data, flyingNow()) ?? {});
+    if (inRecord?.pending) setError(false);
+  }, [nowInRecord]);
+  const steps = outbox.map((each) => ({
+    ...{ id: each.request_id, held: each.held },
+    step: nextStep(each, stands, whatCame(beforeSending(each), query.data, left, openCards)),
+  }));
+  const unseen = steps.flatMap(({ id, step }) => (step === "holds" ? [id] : [])).join(" ");
+  const stoppedBefore = steps.some(({ step }) => step === "stopped");
+  // Before it is painted, and before anything goes: what the person had not seen when they sent is no longer theirs to
+  // answer by itself.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each such message
+  useLayoutEffect(() => {
+    if (unseen) updateComposer((now) => ({ outbox: heldBack(now, new Set(unseen.split(" "))) }));
+    if (stoppedBefore) meanwhile.hold(true);
+  }, [unseen, stoppedBefore]);
+  const first = firstOf(outbox);
+  const firstStep = (!inRecord && steps.find(({ id }) => id === first?.request_id)?.step) || "waits";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each message, in the moment its way is free
+  useEffect(() => {
+    if (!first) return;
+    if (firstStep === "releases") meanwhile.release(seenNow(), false);
+    if (firstStep === "joins") void meanwhile.say(first, askedNow());
+    if (firstStep === "goes") {
+      if (pending) keepLeftReason(sessionId, pending.request_id, pending.reason);
+      void send(first);
+    }
+  }, [first?.request_id, firstStep]);
+  // Only what this visit would still send can follow the person out. A reopened chat may show a held message
+  // whose shared entry still says "queued" in the window that wrote it.
+  const leaving = useRef(outbox);
+  leaving.current = outbox;
+  useEffect(() => {
+    const leaves = onScreen(sessionId);
+    return () => {
+      leaves();
+      void carry(client, sessionId, authority, leaving.current);
+    };
+  }, [authority, client, sessionId]);
+  // Only the press itself can send a queued confirmation. No permission to do it later is kept, even for
+  // another message released by the same press. If its way is still blocked it stays visible for the person.
+  const pressedWay = (next: DurableRequest) => wayOf(isPlain(next), { ...stands, held: false });
+  function sendPressed(id: string) {
+    const next = firstOf(keptNow().outbox);
+    if (!next || next.request_id !== id || !possibleConfirmation(next)) return;
+    const way = pressedWay(next);
+    if (way === "joins") void meanwhile.say(next, askedNow());
+    if (way === "goes") void send(next);
+  }
+  const tryAgain = (id: string) => {
+    if (updateComposer((now) => ({ outbox: onceMore(now, id, seenNow()) }))) sendPressed(id);
+  };
+  const heldBlocked = (each: DurableRequest) =>
+    !!firstOf(outbox.slice(0, outbox.indexOf(each))) || pressedWay(each) === "waits";
+  const sendHeld = (one?: DurableRequest) => {
+    if (!one) return meanwhile.release(seenNow(), true);
+    // The row may have changed in another window since the button was drawn.
+    if (one.held && keptNow().outbox?.includes(one) && !heldBlocked(one)) tryAgain(one.request_id);
+  };
+  // hz counts the things of a message it has not been given as unsent, and a reload brings those back above the field.
+  const goAlong = [pending, ...outbox].flatMap((each) => each?.things ?? []);
+  const doubled = things.tiles.some((tile) => goAlong.some((thing) => thing.id === tile.key));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when one of them stands in both places
+  useEffect(() => {
+    if (doubled) things.leave(goAlong);
+  }, [doubled]);
   // An answer that hz was cut off in, and that had only looked, goes on as soon as hz is back (ADR 0157): asked for once
   // each time the page has read how the turn stands.
   const cut = busy || !query.data || (pending && !pending.accepted) ? null : pending ? turnState : headState;
@@ -1202,12 +1337,14 @@ function useDurableChat({
       void send({ request_id: foreignHead.id, message: foreignHead.text, things: thingsOf(shown), accepted: true });
   }, [goesOn, cut?.dataUpdatedAt]);
   // What the answer had no further step for is the next message, now that the answer is there.
-  const next = pending || answering || busy || stopping || headAnswered || !query.data ? null : meanwhile.next;
+  const asks = mayAsk({
+    ...{ read: !!query.data && !headAnswered, own: busy || pending !== null, answering: answering !== null },
+    ...{ stopping, blocked: wrongAi !== null },
+  });
+  const next = asks ? meanwhile.next : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each such message
   useEffect(() => {
-    if (!next) return;
-    meanwhile.forget(next.request_id);
-    void send(next);
+    if (next) void send(next); // which takes it out of what waits
   }, [next?.request_id]);
   // The record can have the answer before its own request says so (a phone that slept, a stream gone silent): that is
   // its end, and no line says beside it that the Heinzel is still at it.
@@ -1475,7 +1612,7 @@ function useDurableChat({
     if (opened) rememberHeinzel(sessionId);
   }, [opened, sessionId]);
   // The Heinzel's page holds its reviews while this conversation's reply is unsettled.
-  const conversationBusy = busy || !!pending || !!agentPending;
+  const conversationBusy = busy || !!pending || !!agentPending || outbox.some((each) => !each.held);
   useEffect(() => {
     setConversationBusy(sessionId, conversationBusy);
     return () => setConversationBusy(sessionId, false);
@@ -1549,9 +1686,8 @@ function useDurableChat({
     handedOver,
     headShown,
     headWaits,
+    heldBlocked,
     heinzelName,
-    held,
-    setHeld,
     inputSnapshots,
     inside,
     intentNotice,
@@ -1561,6 +1697,7 @@ function useDurableChat({
     lastMessage,
     lastReply,
     joinsIn,
+    sendHeld,
     left,
     list,
     listEnd,
@@ -1576,6 +1713,7 @@ function useDurableChat({
     onWay,
     onWayBegins,
     openCheckIn,
+    outbox,
     ownCutOff,
     ownWaits,
     pages,
@@ -1623,6 +1761,7 @@ function useDurableChat({
     storageError,
     signs,
     things,
+    tryAgain,
     uncertainAgentActions,
     uncertainApprovalActions,
     updateComposer,

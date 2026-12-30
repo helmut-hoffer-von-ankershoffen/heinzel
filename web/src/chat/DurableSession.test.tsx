@@ -16,6 +16,7 @@ import { dataRights } from "@/test/dataRights";
 import { config, shell } from "@/test/fixtures";
 import { openRecords } from "@/test/heinzelPage";
 import { InsideAround } from "@/test/insideAround";
+import { keptMessages } from "@/test/keptMessage";
 import { lookInside, openInside, searchThisChat } from "@/test/lookInside";
 import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -1162,7 +1163,7 @@ describe("personal conversation links", () => {
     expect(await panel.findByText(/Not answered/)).toBeInTheDocument();
     expect(panel.queryByText("Foreign answer")).not.toBeInTheDocument();
     expect(calls.filter((request) => new URL(request.url).pathname === "/api/heinzel/answer-chat")).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem(`hz.durable.composer.${sessionId}`) ?? "null").pending.accepted).toBe(true);
+    expect(keptMessages(sessionId)).toMatchObject([{ place: "pending", request: { accepted: true } }]);
   });
 
   it("queues a message and retries an uncertain acknowledgement with identical input", async () => {
@@ -1235,8 +1236,7 @@ describe("personal conversation links", () => {
     fireEvent.change(await screen.findByLabelText(/^Message /), { target: { value: "A follow-up" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByRole("button", { name: "Try again" });
-    const saved = JSON.parse(localStorage.getItem(`hz.durable.composer.${sessionId}`) ?? "null");
-    expect(saved.pending).toMatchObject({ message: "A follow-up" });
+    expect(keptMessages(sessionId)).toMatchObject([{ place: "pending", request: { message: "A follow-up" } }]);
     expect(preserveUpdateWork).not.toThrow();
     first.unmount();
 

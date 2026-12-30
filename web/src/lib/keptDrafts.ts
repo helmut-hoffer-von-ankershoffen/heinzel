@@ -56,8 +56,9 @@ export function expireDrafts(now: number = Date.now()): void {
   eachKept((area, key) => {
     if (area !== localStorage) return;
     try {
-      const saved = (JSON.parse(area.getItem(key) ?? "null") as { saved_at?: unknown } | null)?.saved_at;
-      if (typeof saved === "number" && now - saved > DRAFT_KEPT_MS) area.removeItem(key);
+      const { saved_at, unsent } = (JSON.parse(area.getItem(key) ?? "null") ?? {}) as Record<string, unknown>;
+      // Sent, and hz never got it: it is nowhere else, and never goes without a word (`@/chat/keptMessages`).
+      if (typeof saved_at === "number" && now - saved_at > DRAFT_KEPT_MS && unsent !== true) area.removeItem(key);
     } catch {
       // Not ours to read; the chat that owns it says so when it opens.
     }

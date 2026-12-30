@@ -17,6 +17,7 @@ import { CardsBelow } from "@/chat/CardsBelow";
 import { TurnClosedQuestions } from "@/chat/DataQuestions";
 import type { DurableChat } from "@/chat/DurableSession";
 import { EmptyChat } from "@/chat/EmptyChat";
+import { FailureLine } from "@/chat/FailureLine";
 import { GrowingAnswer } from "@/chat/growingAnswer";
 import { HeldWords } from "@/chat/HeldWords";
 import { FACE_BESIDE, FACE_RING, FacePress } from "@/chat/inside/FacePress";
@@ -24,6 +25,7 @@ import { SummedLine, summedAt } from "@/chat/inside/SummedLine";
 import { LeftMessage } from "@/chat/LeftMessage";
 import { MessageState } from "@/chat/MessageState";
 import { DayHeading, MessageTime, TIME_ROOM } from "@/chat/MessageTime";
+import { possibleConfirmation } from "@/chat/outbox";
 import { PageButton, ReadingPlace } from "@/chat/ReadingPlace";
 import { inputComparison } from "@/chat/readComparisons";
 import { TurnSearched } from "@/chat/SearchQuestion";
@@ -219,6 +221,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     newestTimed,
     onWay,
     onWayBegins,
+    outbox,
     pages,
     grew,
     growing,
@@ -235,6 +238,9 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     sessionId,
     stopping,
     finishing,
+    tryAgain,
+    sendHeld,
+    heldBlocked,
     waitingLine,
     working,
     wrongAi,
@@ -243,6 +249,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
     draft,
     updateComposer,
     cardsBelow,
+    answering,
   } = chat;
   // One that lives on another computer is changed there, and only what stands in this chat is read from here (ADR 0243).
   const elsewhere = useThere(sessionId) !== undefined;
@@ -257,16 +264,33 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
   const asked = pages.messages.findLast(
     (message) => speakerOf(message) === "you" && !message.job_run && !sharedItem(message),
   );
-  /** Under the last of the words that wait since a Stop: what becomes of all of them. */
-  const heldWords = (id: string) =>
-    meanwhile.held.at(-1)?.request_id === id && !sending && !stopping ? (
+  // Ordinary messages held together have one pair of buttons. A confirmation always has its own.
+  const outboxHeld = outbox.filter((each) => each.held);
+  const individual = outboxHeld.filter(possibleConfirmation);
+  const group = [...meanwhile.held, ...outboxHeld.filter((each) => !individual.includes(each))];
+  const heldWords = (id: string) => {
+    if (stopping || (sending && !outboxHeld.length)) return null;
+    const one = individual.find((each) => each.request_id === id);
+    if (!one && group.at(-1)?.request_id !== id) {
+      // A separate confirmation can sit between two drafts that still share a button.
+      const index = group.findIndex((each) => each.request_id === id);
+      return index < 0 ? null : (
+        <p className="text-right text-xs text-muted-foreground">
+          {t("oneChat.heldPart", { part: index + 1, count: group.length })}
+        </p>
+      );
+    }
+    return (
       <HeldWords
-        disabled={composerDisabled || wrongAi !== null || meanwhile.taking}
+        count={one ? 1 : group.length}
+        disabled={(one && heldBlocked(one)) || (composerDisabled && !answering) || wrongAi !== null}
+        taking={meanwhile.taking}
         failed={meanwhile.stuck}
-        onSend={meanwhile.release}
-        onTakeBack={() => void meanwhile.takeBack()}
+        onSend={() => sendHeld(one)}
+        onTakeBack={() => void meanwhile.takeBack(one?.request_id)}
       />
-    ) : null;
+    );
+  };
   const summed = summedAt(pages.messages, room?.summed_up_to, left);
   const summedLine = <SummedLine sessionId={sessionId} name={heinzelName} at={room?.summed_up_at ?? null} />;
   return (
@@ -345,7 +369,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             const follows = pages.messages.slice(index + 1).find((next) => next.role === "user");
             // hz's own short answer to words sent while it worked: the line under those words says it.
             if (message.took_in && !found) return null;
-            const joined = own ? meanwhile.line(message, pages.messages) : null;
+            const joined = own ? meanwhile.stateOf(message, pages.messages) : null;
             if (isLeft && own && !found && follows?.text === message.text && sameThings(follows, message)) return null;
             // A run of a job is one quiet line; its report is the answer below it.
             const run = message.role === "user" ? message.job_run : null;
@@ -693,7 +717,7 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
             </>
           )}
           {crew.end}
-          {meanwhile.waiting
+          {[...meanwhile.waiting, ...outbox]
             .filter((each) => !pages.messages.some((message) => message.id === each.request_id))
             .map((each) => (
               <div key={each.request_id} data-message-speaker="you" className="flex min-w-0 gap-2 text-sm">
@@ -704,8 +728,41 @@ export function SessionList({ chat, children }: { chat: DurableChat; children: R
                     at={each.at}
                     zone={zone}
                     sessionId={sessionId}
+                    things={each.things}
+                    pointed={each.pointed}
                   />
-                  <MessageState kind={each.held ? "held" : each.accepted ? "meanwhile" : "sending"} />
+                  {each.refused ? (
+                    <FailureLine
+                      sent={false}
+                      announce
+                      reason={each.reason}
+                      blocked={wrongAi !== null}
+                      disabled={meanwhile.taking}
+                      onRetry={() => tryAgain(each.request_id)}
+                      onLeave={() => void meanwhile.takeBack(each.request_id)}
+                    />
+                  ) : (
+                    <MessageState
+                      kind={
+                        each.unseen
+                          ? "unseen"
+                          : each.held
+                            ? "held"
+                            : each.accepted
+                              ? "meanwhile"
+                              : meanwhile.flying.has(each.request_id)
+                                ? "sending"
+                                : "queued"
+                      }
+                    />
+                  )}
+                  {!each.held && !each.refused && outbox.includes(each) && (
+                    <HeldWords
+                      taking={meanwhile.taking}
+                      failed={false}
+                      onTakeBack={() => void meanwhile.takeBack(each.request_id)}
+                    />
+                  )}
                   {heldWords(each.request_id)}
                 </div>
               </div>
