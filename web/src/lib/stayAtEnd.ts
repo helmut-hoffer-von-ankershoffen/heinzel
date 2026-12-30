@@ -123,7 +123,9 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     // A list that got taller is moved up by the browser itself, and further than it grew where the browser laid the page
     // out twice for one change (WebKit does, for what stands in a CSS container, as the message field): the lines at the
     // lower edge stay the noted ones, and the observer, which is about to see the new height, puts them there.
-    if (follows && !hand && list.clientHeight > height && list.scrollTop + visible >= bottom - SLACK) return;
+    // Never further down: that is a scroll of the person or the page, made just as the list got taller.
+    const down = list.scrollTop > bottom - judged + 1;
+    if (follows && !hand && !down && list.clientHeight > height && list.scrollTop + visible >= bottom - SLACK) return;
     // A browser moves the list down by itself when a row above what it shows grows, often less than all that has grown;
     // so does a card that is brought into view. `long` stays as it was: `loaded` has yet to go along with the rest.
     if (untouched && follows && list.scrollHeight > long && list.scrollTop + visible >= bottom) {
@@ -188,6 +190,12 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     // of this height already, what moved since is the person's.
     if (list.clientWidth !== width) toEnd();
     else if (judged !== now) list.scrollTop = bottom - now;
+    // The keyboard and something that loads late can come in one frame, and the observer tells of both at once: the
+    // lines noted before are then not the end any more. Only down, as in `loaded`.
+    if (untouched && follows && list.scrollHeight > long) {
+      if (end.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + ROOM > 0) showEnd(list, end);
+      return shown();
+    }
     height = now;
     width = list.clientWidth;
     bottom = list.scrollTop + now;
