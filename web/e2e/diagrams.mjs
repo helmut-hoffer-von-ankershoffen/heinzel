@@ -118,7 +118,24 @@ async function walk(page, { engine, size, mode, outside, broken }) {
   await drawn(1);
   assert.deepEqual(await page.getByText("This is how it goes:").boundingBox(), top);
   const before = await page.locator(DRAWN).boundingBox();
-  await show(`${written}\n\nAnd so on`);
+  const frames = await page.evaluate(
+    async ([words, mark]) => {
+      const boxes = [];
+      let committed = false;
+      void window.show(words).then(() => {
+        committed = true;
+      });
+      // Measure the live figure each frame. A locator can select the old figure just before React replaces it.
+      do {
+        await new Promise(requestAnimationFrame);
+        const box = document.querySelector(mark)?.getBoundingClientRect();
+        boxes.push(box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null);
+      } while (!committed);
+      return boxes;
+    },
+    [`${written}\n\nAnd so on`, DRAWN],
+  );
+  for (const box of frames) assert.deepEqual(box, before, "the diagram stays in place in every frame");
   assert.deepEqual(await page.locator(DRAWN).boundingBox(), before, "nothing jumps at the answer's end");
   assert.equal(await page.locator("pre").count(), 0);
 
