@@ -458,7 +458,7 @@ jobs:
               [ -n "$id" ] || continue
               if gh api "$ANNOTATIONS_API/$id/annotations" --jq '.[].message' 2>/dev/null \
                 | grep -q 'was not acquired by Runner'; then abandoned+=("$name"); fi
-            done < <(gh api --paginate "$JOBS_API?per_page=100" --jq '.jobs[]
+            done < <(gh api --paginate "$JOBS_API?per_page=30" --jq '.jobs[]
               | select((.conclusion == "cancelled" or .conclusion == "failure") and (.runner_name // "") == ""
                 and (.steps | length) == 0) | [.id, .name] | @tsv' 2>/dev/null || true)
             for name in "${abandoned[@]}"; do

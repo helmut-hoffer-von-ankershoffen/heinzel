@@ -20,6 +20,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -45,6 +46,9 @@ VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 MAX_JOBS = 1000
+# GitHub takes over 10 seconds for 100 jobs of a repeated attempt and then answers 502; 30 take 3 seconds (measured
+# 30 December 2026). Every reader that pages through jobs asks for this many and keeps its bound on jobs.
+JOBS_PAGE = 30
 PR_PAGE_SIZE = 100
 MAX_PROOF = 64 * 1024
 READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read or status post that got no usable answer
@@ -832,8 +836,8 @@ def job_inventory(get: Callable[[str], Any], run_id: int, attempt: int = 1) -> l
     """
     rows: list[Any] = []
     total = None
-    for page in range(1, 11):
-        data = get(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100&page={page}")
+    for page in range(1, math.ceil(MAX_JOBS / JOBS_PAGE) + 1):
+        data = get(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page={JOBS_PAGE}&page={page}")
         require(
             isinstance(data, dict) and type(data.get("total_count")) is int and isinstance(data.get("jobs"), list),
             "malformed candidate job page",

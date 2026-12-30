@@ -185,6 +185,8 @@ def ask_verified(evidence, _world):
 
 
 RUN = f"actions/runs/{release_candidate_test.RUN}"
+CANDIDATE_JOB_PAGES = [path for path in served()["answers"] if path.startswith(f"{RUN}/attempts/1/jobs?")]
+CANDIDATE_JOBS = CANDIDATE_JOB_PAGES[0]
 CANDIDATES = [
     Gate(
         function=candidate.validate,
@@ -220,7 +222,7 @@ CANDIDATES = [
         parts=[("pins",), ("archive",)],
         sources=[
             ("answers", RUN),
-            ("answers", f"{RUN}/attempts/1/jobs?per_page=100&page=1"),
+            *(("answers", page) for page in CANDIDATE_JOB_PAGES),
             ("answers", f"{RUN}/artifacts?per_page=100"),
             ("answers", f"pulls/{release_candidate_test.PR}"),
             ("answers", f"commits/{release_candidate_test.HEAD}"),
@@ -367,7 +369,6 @@ def each_run_as(**change):
     return Case(answers=Case({**evidence["answers"], RUN: run, CANDIDATE_RUNS: listed}), archive=evidence["archive"])
 
 
-CANDIDATE_JOBS = f"{RUN}/attempts/1/jobs?per_page=100&page=1"
 CHAIN = [
     Gate(
         function=chain.verify_candidate,
@@ -383,7 +384,7 @@ CHAIN = [
         sources=[
             ("answers", CANDIDATE_RUNS),
             ("answers", RUN),
-            ("answers", CANDIDATE_JOBS),
+            *(("answers", page) for page in CANDIDATE_JOB_PAGES),
             ("answers", f"pulls/{release_candidate_test.PR}"),
             ("answers", f"commits/{release_candidate_test.HEAD}"),
             ("archive",),

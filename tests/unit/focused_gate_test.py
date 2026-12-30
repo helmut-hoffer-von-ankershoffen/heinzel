@@ -241,7 +241,7 @@ def first_attempt(focused_gate, monkeypatch):
             "workflow_runs": [run],
         },
         f"check-suites/{suite_id}": suite,
-        f"actions/runs/{run_id}/attempts/1/jobs?per_page=100&page=1": {"total_count": len(jobs), "jobs": jobs},
+        f"actions/runs/{run_id}/attempts/1/jobs?per_page=30&page=1": {"total_count": len(jobs), "jobs": jobs},
         f"actions/runs/{run_id}/artifacts?per_page=100": {"total_count": 1, "artifacts": [artifact]},
         **{f"check-runs/{check_id}": check for check_id, check in checks.items()},
     }
@@ -328,7 +328,7 @@ def test_protected_reader_only_excludes_authentic_neutral_advisory(
     gate, run, manifest, lane, rows, logs, _git_rows = first_attempt
     suite_id = rows[f"actions/runs/{run}"]["check_suite_id"]
     job, check = _advisory_check(gate.repo, run, gate.head, suite_id)
-    page = rows[f"actions/runs/{run}/attempts/1/jobs?per_page=100&page=1"]
+    page = rows[f"actions/runs/{run}/attempts/1/jobs?per_page=30&page=1"]
     page["jobs"].extend([*_appended_checks(gate.repo, run, lane, "none"), job | changes.get("job", {})])
     page["total_count"] = len(page["jobs"])
     rows[f"check-runs/{job['id']}"] = check | changes.get("check", {})
@@ -364,7 +364,7 @@ def test_protected_reader_verifies_complete_attempt(  # noqa: PLR0913, PLR0917 -
 
     slots = (encode_slot(json.loads(manifest)),) if transport == "slot" else ()
     manifest = "{}" if slots else manifest
-    jobs_path = f"actions/runs/{run}/attempts/1/jobs?per_page=100&page=1"
+    jobs_path = f"actions/runs/{run}/attempts/1/jobs?per_page=30&page=1"
     artifacts_path = f"actions/runs/{run}/artifacts?per_page=100"
     if defect in {"pending-api-checks", "lookalike-real-job", "duplicate-api-row"}:
         suite_id = rows[f"actions/runs/{run}"]["check_suite_id"]
@@ -810,7 +810,7 @@ def test_protected_main_reader_uses_slots_without_weakening_evidence(focused_gat
     rows[f"actions/workflows/{focused_gate.CI_WORKFLOW_ID}/runs?head_sha={head}&event=push&per_page=1"] = {
         "workflow_runs": [run]
     }
-    jobs = rows[f"actions/runs/{run_id}/attempts/1/jobs?per_page=100&page=1"]
+    jobs = rows[f"actions/runs/{run_id}/attempts/1/jobs?per_page=30&page=1"]
     jobs["jobs"] = [job for job in jobs["jobs"] if job["name"] not in focused_gate.PR_JOBS]
     jobs["total_count"] = len(jobs["jobs"])
     diff = git_rows[("diff-tree", "--no-commit-id", "-r", "--raw", "--no-abbrev", "--no-renames", "-z", base, "c" * 40)]

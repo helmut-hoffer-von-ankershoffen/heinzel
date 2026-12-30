@@ -39,6 +39,7 @@ import datetime as dt
 import fnmatch
 import importlib.util
 import json
+import math
 import os
 import re
 import subprocess
@@ -71,6 +72,8 @@ AGGREGATES = frozenset({"CI OK"})
 NEVER = frozenset({"Release candidate source", "Quarantine registry"})
 MAIN_JOBS = 2
 """More failed jobs than this on main are a broken commit, not a stray failure."""
+MAX_JOBS = 1000
+JOBS_PAGE = 30  # as in scripts/release_candidate.py, where the reason is
 AUTO_ATTEMPTS = 1  # automatic reruns of a known flake per candidate run
 INFRA_ATTEMPTS = 2  # automatic reruns of an infrastructure failure per run: the publisher's limit leaves exactly these
 NO_RUNNER = "was not acquired by Runner"  # GitHub's annotation on a job no hosted runner ever took
@@ -356,13 +359,13 @@ def attempt_jobs(get: Callable[[str], Any], run_id: int, attempt: int = 1) -> li
         RuntimeError: The inventory is incomplete.
     """
     jobs: list[dict[str, Any]] = []
-    for page in range(1, 11):
-        data = get(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100&page={page}")
+    for page in range(1, math.ceil(MAX_JOBS / JOBS_PAGE) + 1):
+        data = get(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page={JOBS_PAGE}&page={page}")
         rows = data.get("jobs", []) if isinstance(data, dict) else []
         jobs += rows
         if len(jobs) >= int(data.get("total_count", 0)) or not rows:
             break
-    if not jobs or len(jobs) != int(data.get("total_count", -1)):
+    if not 0 < len(jobs) <= MAX_JOBS or len(jobs) != int(data.get("total_count", -1)):
         msg = f"incomplete attempt-{attempt} job inventory"
         raise RuntimeError(msg)
     return jobs

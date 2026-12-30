@@ -4089,7 +4089,8 @@ def _ci_ok_verdicts(tmp_path, results: dict[str, str], jobs_json: str, annotatio
     gh.write_text(
         "#!/bin/sh\n"
         f'case "$*" in *annotations*) cat {tmp_path}/annotations.txt ;; '
-        f'*jobs*) jq -r "$(printf "%s" "$*" | sed "s/.*--jq //")" {tmp_path}/jobs.json ;; *) exit 2 ;; esac\n'
+        '*--paginate*jobs?per_page=30*) jq -r "$(printf "%s" "$*" | sed "s/.*--jq //")" '
+        f"{tmp_path}/jobs.json ;; *) exit 2 ;; esac\n"
     )
     gh.chmod(0o700)
     needs = {name: {"result": result, "outputs": {}} for name, result in results.items()}
@@ -4125,6 +4126,16 @@ def test_ci_ok_names_an_abandoned_job_as_an_infra_failure(tmp_path):
     assert "Infra failure: 1 job(s) abandoned" in out
     assert "A required job ended with: cancelled" in out
     assert "Lint was abandoned" not in out
+
+
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_ci_ok_names_an_abandoned_job_of_a_later_page(tmp_path):
+    ran = {**_UNACQUIRED, "conclusion": "success", "runner_name": "GitHub Actions 1"}
+    pages = [[{**ran, "id": number} for number in range(100, 130)], [_UNACQUIRED]]
+    jobs = "\n".join(json.dumps({"jobs": page}) for page in pages)
+    code, out = _ci_ok_verdicts(tmp_path, {"macos-apple": "cancelled"}, jobs, "was not acquired by Runner\n")
+    assert code == 1
+    assert "Infra failure: 1 job(s) abandoned" in out
 
 
 @pytest.mark.timeout(15)  # bash subprocesses with their own budget
