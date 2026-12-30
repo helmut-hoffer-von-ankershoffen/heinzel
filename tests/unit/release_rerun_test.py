@@ -3,6 +3,7 @@
 import datetime as dt
 import re
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
 
@@ -220,6 +221,67 @@ def test_unknown_failure_posts_nothing(rerun, monkeypatch, tmp_path):
     assert fake.posts == []
 
 
+@pytest.mark.parametrize("supports_escape_flag", [True, False])
+def test_gh_reads_raw_job_logs_without_rendering_them(rerun, monkeypatch, capsys, supports_escape_flag):
+    flag = "--allow-escape-sequences"
+    log = "\x1b[31mfailed job\x1b[0m\n"
+    asked = []
+
+    def run(argv, *, capture_output, text, check, timeout):
+        assert capture_output
+        assert text
+        assert not check
+        assert timeout == 120
+        asked.append(flag in argv)
+        if asked[-1] and not supports_escape_flag:
+            return CompletedProcess(argv, 1, "", f"unknown flag: {flag}")
+        if not asked[-1] and supports_escape_flag:
+            return CompletedProcess(argv, 1, "", f"the response contains terminal escape sequences; pass {flag}")
+        return CompletedProcess(argv, 0, log, "")
+
+    monkeypatch.setattr(rerun.subprocess, "run", run)
+    assert rerun.gh_api("actions/jobs/101/logs", raw=True) == log
+    assert asked == ([True] if supports_escape_flag else [True, False])
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "raw"),
+    [
+        ("actions/runs/42", "GET", True),
+        ("actions/jobs/101/logs", "GET", False),
+        ("actions/runs/42/rerun-failed-jobs", "POST", False),
+    ],
+)
+def test_gh_never_allows_terminal_escape_sequences_outside_raw_job_logs(rerun, monkeypatch, path, method, raw):
+    asked = []
+
+    def run(argv, **kwargs):
+        asked.append(argv)
+        return CompletedProcess(argv, 1, "", "the response contains terminal escape sequences")
+
+    monkeypatch.setattr(rerun.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="the response contains terminal escape sequences"):
+        rerun.gh_api(path, method=method, raw=raw)
+    assert len(asked) == 1
+    assert "--allow-escape-sequences" not in asked[0]
+
+
+def test_gh_job_log_error_does_not_render_output_or_retry(rerun, monkeypatch):
+    asked = []
+
+    def run(argv, **kwargs):
+        asked.append(argv)
+        return CompletedProcess(argv, 1, "raw job log", "HTTP 500: \x1b[31mserver error\x1b[0m")
+
+    monkeypatch.setattr(rerun.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="HTTP 500") as exc:
+        rerun.gh_api("actions/jobs/101/logs", raw=True)
+    assert len(asked) == 1
+    assert "\x1b" not in str(exc.value)
+    assert "raw job log" not in str(exc.value)
+
+
 def test_incomplete_inventory_is_an_error(rerun):
     def get(path, method="GET", raw=False):
         return {"total_count": 3, "jobs": [_job(1, "Lint")] if path.endswith("page=1") else []}
@@ -257,6 +319,35 @@ def test_an_inventory_with_a_page_missing_or_beyond_the_bound_is_an_error(rerun)
 NODE_REGISTRY = REGISTRY.replace(
     'note = "slow CLI start"', 'note = "slow CLI start"\ntests = ["tests/e2e/docs_test.py::test_readme_instructions"]'
 )
+
+
+@pytest.mark.parametrize(
+    ("node", "known"),
+    [("tests/e2e/docs_test.py::test_readme_instructions", True), ("tests/unit/kernel_test.py::test_new_bug", False)],
+)
+def test_colored_failed_nodes_still_require_a_registry_entry(rerun, monkeypatch, tmp_path, node, known):
+    registry = tmp_path / "known-flakes.toml"
+    registry.write_text(NODE_REGISTRY)
+    monkeypatch.setattr(rerun, "REGISTRY", registry)
+    monkeypatch.setattr(rerun, "_candidate_attempts", lambda: 3)
+    monkeypatch.setitem(LOGS, 1, f"{LOGS[1]}\n2026-11-28T10:00:00Z \x1b[31mFAILED\x1b[0m \x1b[1m{node}\x1b[0m - error")
+    fake = FakeGitHub(_run(), [_job(1, "Unit tests (macos-latest, 3.15)", "failure")])
+
+    assert rerun.run_decision(RUN, apply=True, today=TODAY, get=fake).rerun is known
+    assert fake.posts == ([f"actions/runs/{RUN}/rerun-failed-jobs"] if known else [])
+
+
+def test_unrecognized_log_control_characters_prevent_reruns(rerun, monkeypatch, tmp_path):
+    registry = tmp_path / "known-flakes.toml"
+    registry.write_text(NODE_REGISTRY)
+    monkeypatch.setattr(rerun, "REGISTRY", registry)
+    monkeypatch.setattr(rerun, "_candidate_attempts", lambda: 3)
+    monkeypatch.setitem(LOGS, 1, f"{LOGS[1]}\n\x1b[K")
+    fake = FakeGitHub(_run(), [_job(1, "Unit tests (macos-latest, 3.15)", "failure")])
+
+    with pytest.raises(RuntimeError, match="unsupported control characters"):
+        rerun.run_decision(RUN, apply=True, today=TODAY, get=fake)
+    assert fake.posts == []
 
 
 @pytest.mark.parametrize(
