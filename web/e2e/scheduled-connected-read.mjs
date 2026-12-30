@@ -234,7 +234,24 @@ try {
       JSON.stringify({ window: { since: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z" } }),
     );
   }
-  await pressOnCard(panel.getByRole("button", { name: "Prepare review" }));
+  // On a slow machine the page above can come late and leave the button under the page's head, which stays at the top,
+  // and more than a second passes after the last key, so that a scroll no longer counts as the person's own
+  // (steadyPress). Start from there each time: a press that lifts the button out at the last moment is not taken.
+  const prepare = panel.getByRole("button", { name: "Prepare review" });
+  const covered = await prepare.evaluate(async (node) => {
+    const head = document.querySelector("main [data-inside-head]").getBoundingClientRect();
+    const middle = () => {
+      const { top, height } = node.getBoundingClientRect();
+      return top + height / 2;
+    };
+    node.closest(".workspace-scroll").scrollBy({ top: middle() - (head.top + head.height / 2), behavior: "instant" });
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const { left, width } = node.getBoundingClientRect();
+    return !node.contains(document.elementFromPoint(left + width / 2, middle()));
+  });
+  assert.equal(covered, true, "the walk starts with the button under the page's head");
+  await page.waitForTimeout(1100);
+  await pressOnCard(prepare);
   // The proposal either appears or the form says it could not be prepared: fail on the alert at once, with the values
   // the form held, instead of waiting out the locator timeout.
   const refused = panel.getByRole("alert").filter({ hasText: "The action could not be verified" });
