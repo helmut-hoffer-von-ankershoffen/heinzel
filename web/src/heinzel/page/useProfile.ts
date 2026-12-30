@@ -3,6 +3,7 @@
 // then: so quick presses never meet each other, and neither does a change made in the chat or elsewhere meanwhile.
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { ApiError, api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
@@ -68,7 +69,10 @@ registerReloadHold(() => unanswered > 0);
 export function useProfile(snapshot: Snapshot) {
   const { session_id: sessionId, profile_revision: revision } = snapshot;
   const client = useQueryClient();
-  const shown = profileOf(snapshot);
+  // A second press can land before the query has told this page about the first. Keep its look alongside
+  // the history until the snapshot catches up, so the two never describe different presses.
+  const [preview, setPreview] = useState<{ snapshot: Snapshot; shown: Profile } | null>(null);
+  const shown = preview?.snapshot === snapshot ? preview.shown : profileOf(snapshot);
   const [steps, setSteps] = useState<readonly Step[]>([]);
   /** Why the last press was not saved, and the revision of the look these words stand beside. */
   const [failure, setFailure] = useState<{ words: string; revision: number } | null>(null);
@@ -130,7 +134,10 @@ export function useProfile(snapshot: Snapshot) {
   const put = (step: Omit<Sent, "request">) => {
     setFailure(null);
     const sent = { ...step, request: crypto.randomUUID() };
+    // Even several clicks in the same turn must each start from the preceding choice.
+    flushSync(() => setPreview({ snapshot, shown: putOn(shown, step) }));
     press.mutate(sent, {
+      onSettled: () => setPreview(null),
       onError: (error) => {
         setSteps([]);
         const now = client.getQueryData<Snapshot>(keys.heinzel.session(sessionId))?.profile_revision ?? revision;
