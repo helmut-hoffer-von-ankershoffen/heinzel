@@ -26,7 +26,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.heinzel._between_call import NotThereError
 from heinzel.modules.heinzel._between_store import Store
 from heinzel.modules.heinzel._move_marks import leaves_by
-from heinzel.modules.heinzel._move_places import NAMES, POINTS, UNKNOWN, hand_over, stayed, takes, too_old
+from heinzel.modules.heinzel._move_places import NAMES, POINTS, UNKNOWN, NotNowError, hand_over, stayed, takes, too_old
 from heinzel.modules.heinzel._session_crud import SessionCrud
 
 if TYPE_CHECKING:
@@ -80,6 +80,7 @@ class Offers:
         """`steady`: a clock nobody sets, for how long hz looks every few seconds."""
         self._kernel, self._store, self._told, self._links = kernel, store, told, links
         self._now, self._steady = clock, steady
+        self._started = clock()
         self._settled = set[str]()
         """The moves whose places are answered for, also when that could not be written down."""
         self._unwritten = set[str]()
@@ -169,7 +170,13 @@ class Offers:
         events = self._kernel.resolve(SessionCrud).repository.control_read(one.heinzel).events
         if leaves_by(events) != one.move:
             return "gone"
-        open_still = hand is not None and self._in_time(one)
+        # A first-minute restart may have to wait one more minute for its next visit.
+        recent = (
+            0 <= self._started - one.changed <= _AT_ONCE and self._started <= self._now() <= one.changed + 2 * _AT_ONCE
+        )
+        steady = self._steady()
+        retry = (steady - _AT_ONCE, steady) if recent else None
+        open_still = hand is not None and self._in_time(one) and self._told.begin(one.move, retry)
         if there.lacks(one.heinzel):
             return "later" if hand is not None else "gone"  # it may be retired, and be restored
         link = self._links.connection(one.connection)
@@ -183,11 +190,15 @@ class Offers:
         """Go on with one of them; whether the other side is there. What fails is tried again until its day is over."""
         try:
             with self._store.alone(one.move):
+                if one.move in self._settled or self._told.done(one.move):
+                    return True  # another visit may have settled this while we waited
                 try:
                     said = self._said(one, there, hand)
                 except (HeinzelError, OSError) as exc:
                     log_event(_EVENTS, "move.places.failed", level=logging.WARNING, problem=type(exc).__name__)
                     said = None if hand is not None and self._in_time(one) else UNKNOWN
+                    if said is None and isinstance(exc, NotNowError) and self._age(one) < _AT_ONCE:
+                        self._told.retry(one.move, self._steady())
                 if said is not None:
                     self._settled.add(one.move)
                     self._told.keep(one.move, said)

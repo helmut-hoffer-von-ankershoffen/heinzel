@@ -1,12 +1,17 @@
 """A Heinzel that is retired at its new home before its places have gone there (ADR 0267)."""
 
+import errno
+import os
+from pathlib import Path
+
 import pytest
 
 from heinzel.modules.heinzel._move_between import Moves
 from heinzel.modules.heinzel._move_operations import Removals
 from tests.unit.modules.heinzel_between_support import two  # noqa: F401
+from tests.unit.modules.heinzel_moves_places_door_test import busy, until_handed
 from tests.unit.modules.heinzel_moves_places_later_test import HOME, STAYED, Waits, waits  # noqa: F401
-from tests.unit.modules.heinzel_moves_places_test import helmi, named  # noqa: F401
+from tests.unit.modules.heinzel_moves_places_test import Traveller, helmi, name_it, named, near  # noqa: F401
 from tests.unit.modules.made_up_devices import LISBON
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -23,10 +28,10 @@ def nobody_there(waits: Waits) -> None:  # noqa: F811
         waits.helmi.moves["larch"].silent(waits.larch.connection)
 
 
-def restart_sender(waits: Waits) -> None:  # noqa: F811
-    side = waits.larch
-    side.moves = Moves(side.kernel, waits.two.clock)
-    waits.helmi.moves["larch"] = side.moves
+def restart_sender(person: Traveller) -> None:
+    side = person.larch
+    side.moves = Moves(side.kernel, person.two.clock)
+    person.moves["larch"] = side.moves
     side.start()
     side.removals = Removals(side.kernel, side.sessions, side.between, side.moves)
 
@@ -46,7 +51,7 @@ def test_after_expiry_clock_correction(waits: Waits, restart, away):  # noqa: F8
     assert waits.helmi.says(waits.larch) == HOME
     waits.two.clock.later(-300)
     if restart:
-        restart_sender(waits)
+        restart_sender(waits.helmi)
     retire(waits, on=False)
     waits.larch.between.rounds.nudge()
     waits.two.rounds()
@@ -78,12 +83,87 @@ def test_a_failed_expiry_write_is_retried_after_clock_correction(waits: Waits, m
         waits.two.rounds()
     waits.two.clock.later(-600)
     waits.two.rounds()
-    restart_sender(waits)
+    restart_sender(waits.helmi)
     retire(waits, on=False)
     waits.two.rounds()
     assert waits.two.clock() < one.changed + DAY
     assert not waits.helmi.handed
     assert waits.helmi.says(waits.larch) == STAYED
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_full_then_restart(waits: Waits, monkeypatch, restart):  # noqa: F811
+    retire(waits)
+    [one] = waits.helmi.moves["larch"]._offers.waiting(waits.larch.connection.id)
+    touched = []
+    original = Path.touch
+
+    def full(self, *args, **kwargs):
+        if self.name == one.move + ".expired":
+            touched.append(1)
+            raise OSError(errno.ENOSPC, "no space")
+        return original(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "touch", full)
+        waits.two.clock.now = one.changed + DAY
+        waits.two.rounds()
+        assert touched
+        assert not waits.helmi.handed
+    waits.two.clock.later(-300)
+    if restart:
+        restart_sender(waits.helmi)
+    retire(waits, on=False)
+    waits.larch.between.rounds.nudge()
+    waits.two.rounds()
+    assert waits.two.clock() < one.changed + DAY
+    assert not waits.helmi.handed
+    assert named(waits.birch) == {}
+    assert waits.helmi.says(waits.larch) == STAYED
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_settled_read_error(waits: Waits, monkeypatch, fail):  # noqa: F811
+    link = waits.larch.connection.id
+    [one] = waits.helmi.moves["larch"]._offers.waiting(link)
+    waits.larch.between.store.allow(link, "heinzels", on=False)
+    waits.two.rounds()
+    assert waits.helmi.says(waits.larch) == STAYED
+    waits.larch.between.store.allow(link, "heinzels", on=True)
+    restart_sender(waits.helmi)
+    original = os.stat
+
+    def check(path, *args, **kwargs):
+        if fail and str(path).endswith(one.move + ".told"):
+            raise OSError(errno.EIO, "I/O error")
+        return original(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "stat", check)
+        waits.larch.between.rounds.nudge()
+        waits.two.rounds()
+        assert not waits.helmi.handed
+        assert waits.helmi.moves["larch"].places_told.done(one.move)
+    assert named(waits.birch) == {}
+    assert waits.helmi.says(waits.larch) == STAYED
+
+
+@pytest.mark.parametrize(("wall", "steady", "delay"), [(61, 0, 0), (0, 61, 0), (0, -1, 0), (0, 0, DAY - 300)])
+def test_a_crash_retry_needs_both_clocks(helmi: Traveller, monkeypatch, wall, steady, delay):  # noqa: F811
+    helmi.task(near(name_it(helmi.larch, "home", LISBON)))
+    monkeypatch.setattr(helmi.moves["larch"]._offers, "_steady", lambda: 100.0)
+    with monkeypatch.context() as patch:
+        patch.setattr(helmi.moves["birch"], "take_places", busy(1_000, None))
+        until_handed(helmi)
+    helmi.two.cable.sent.clear()
+    helmi.two.clock.later(wall)
+    restart_sender(helmi)
+    monkeypatch.setattr(helmi.moves["larch"]._offers, "_steady", lambda: 100.0 + steady)
+    helmi.two.clock.later(delay)
+    helmi.two.rounds()
+    assert not helmi.handed
+    assert named(helmi.birch) == {}
+    assert helmi.says(helmi.larch) == STAYED
 
 
 def test_retired_for_longer_it_is_said_that_they_stayed_once_it_is_back(waits: Waits):  # noqa: F811

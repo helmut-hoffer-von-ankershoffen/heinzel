@@ -57,6 +57,8 @@ _MOST: Final = 100
 _TOLD: Final = "told"
 _WAITS: Final = "waits"
 _EXPIRED: Final = "expired"
+_OFFERED: Final = "offered"
+_RETRY: Final = "retry"
 _CAME: Final = "places"
 _SAID: Final = "What a move said of your places"
 UNKNOWN: Final = "The places its tasks need could not go along: set these tasks anew there"
@@ -336,6 +338,17 @@ class PlacesCame:
         return ". ".join(said)
 
 
+def _present(path: Path) -> bool:
+    """Only confirmed absence lets the sender proceed. Path.exists also hides I/O errors."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 class PlacesTold:
     """The old home: what the person should know of the places of a move, and that these were handed over.
 
@@ -346,30 +359,47 @@ class PlacesTold:
         """`folder`: where the moves are kept."""
         self._folder = folder
         self._marked = set[str]()
+        self._active = set[str]()
 
     def _file(self, move: str) -> Path:
         return self._folder / f"{move}.{_TOLD}"
 
     def done(self, move: str) -> bool:
         """Whether its places were handed over, or it is settled that they don't go."""
-        return self._file(move).exists()
+        return _present(self._file(move))
+
+    def retry(self, move: str, steady: float) -> None:
+        """A signed 'not now' in the first minute allows one immediate retry even after a crash."""
+        _write(self._folder / f"{move}.{_RETRY}", str(steady))
+
+    def begin(self, move: str, window: tuple[float, float] | None) -> bool:
+        """A restart loses unwritten refusals and expiry. Require a fresh, single-use retry after one."""
+        retry = self._folder / f"{move}.{_RETRY}"
+        if move in self._active:
+            retry.unlink(missing_ok=True)
+            return True
+        try:
+            (self._folder / f"{move}.{_OFFERED}").touch(mode=0o600, exist_ok=False)
+        except FileExistsError:
+            try:
+                since = float(read_text(retry, _SAID) or "")
+            except ValueError:
+                return False
+            retry.unlink()
+            if window is None or not window[0] <= since <= window[1]:
+                return False
+        self._active.add(move)
+        return True
 
     def expired(self, move: str) -> bool:
         """Only a missing mark leaves the offer open, even when the clock goes back."""
-        if move in self._marked:
-            return True
-        try:
-            (self._folder / f"{move}.{_EXPIRED}").lstat()
-        except FileNotFoundError:
-            return False
-        except OSError:
-            return True
-        return True
+        return move in self._marked or _present(self._folder / f"{move}.{_EXPIRED}")
 
     def expire(self, move: str) -> None:
         """Close the offer for good. Its answer to the person may still wait for a restoration."""
         if move in self._marked:
             return
+        (self._folder / f"{move}.{_RETRY}").unlink(missing_ok=True)
         with contextlib.suppress(FileExistsError):  # another visit saw the end of the day too
             (self._folder / f"{move}.{_EXPIRED}").touch(mode=0o600, exist_ok=False)
         self._marked.add(move)

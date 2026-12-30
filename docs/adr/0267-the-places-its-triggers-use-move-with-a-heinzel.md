@@ -49,11 +49,16 @@ Chosen option: **hand them over at a door of their own, once it lives there**.
    places are answered for they go no more. A move that is stopped, refused, damaged, cut or taken back before its last
    word never sends anything.
    **Every permission and fact that let the move happen must still hold at that moment.** One function, which each offer
-   passes right before a point is read, checks it: the Heinzel left by this move and is not back, the other side has just
-   named it among those who live there, the link shares everything, both sides let Heinzels move, “Places you name” is on
-   here, and the day is not over. Then the places and the triggers are read as they are now. The new home checks its own
+   passes right before a point is read, checks it: the Heinzel left by this move and is not back, the other side named it
+   among those who live there in this greeting, the link shares everything, both sides let Heinzels move,
+   “Places you name” is on here, and the day is not over. Then the places and the triggers are read as they are now.
+   The new home checks its own
    side at its door again. What no longer holds settles it: the places stay, and the person is told; of a Heinzel that no
    longer lives there nothing is said.
+   The sender marks each offer before its first attempt. After a restart it cannot know whether the day ended or
+   permission was withdrawn while the disk was full. It can still tell the person what stayed. In the first minute
+   a signed “Not now” allows one immediate retry after a crash if both clocks agree it is recent. A move whose places
+   were never offered can start its first attempt within the day.
 3. **What.** For each place that a task on a trigger asks for, also a paused one: its id, name, distance, town, time zone,
    the id of its point, and the point as hz has it, with two decimals. The exact middle stays on the person's device; hz
    never had it. A side of a task that is only remembered, and a task that is over, take nothing along. **Ten places** come

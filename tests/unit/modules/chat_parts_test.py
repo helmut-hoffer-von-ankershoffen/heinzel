@@ -60,6 +60,7 @@ GOES: Final = {
     "modules/heinzel/_note_versions.py": "its page and its diary",
     "modules/heinzel/_move_home.py": "what its moves left",
     "modules/heinzel/_move_luggage.py": "what its moves left",
+    "modules/heinzel/_move_places.py": "what its moves left",
     "modules/heinzel/_move_record.py": "what its moves left",
     "modules/heinzel/_move_store.py": "what its moves left",
     "modules/ai/_usage.py": "its name beside what it used",
