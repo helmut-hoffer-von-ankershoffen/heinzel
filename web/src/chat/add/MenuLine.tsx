@@ -21,7 +21,7 @@ export function MenuLine({
       role="menuitem"
       variant="ghost"
       data-find={children}
-      className="h-auto min-h-11 w-full justify-start gap-3 px-3 text-base font-normal aria-expanded:bg-accent sm:min-h-10 sm:text-sm pointer-coarse:min-h-11 [&_svg]:size-5 [&_svg]:text-icon"
+      className="h-auto min-h-11 w-full justify-start gap-3 px-3 py-1 text-base font-normal aria-expanded:bg-accent sm:min-h-10 sm:text-sm pointer-coarse:min-h-11 [&_svg]:size-5 [&_svg]:text-icon"
       {...props}
     >
       <Sign aria-hidden="true" />
