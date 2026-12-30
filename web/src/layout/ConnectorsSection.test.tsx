@@ -18,7 +18,8 @@ vi.mock("./ConnectorSignIn", () => ({
 }));
 vi.mock("./ConnectorAccounts", () => ({ ConnectorAccounts: () => null }));
 vi.mock("@/plugins/Views", () => ({
-  ViewSlot: ({ section }: { section: string }) => <p>Installed diagnostic for {section}</p>,
+  ViewSlot: ({ section, setup }: { section: string; setup: boolean }) =>
+    setup ? <p>Set up {section}</p> : <p>Installed diagnostic for {section}</p>,
 }));
 
 // The sign-in rows read the location, so the section renders inside a router as it does in Settings.
@@ -56,6 +57,7 @@ it("opens only the selected connector's installed diagnostics when requested", a
     },
   };
   render(<ConnectorsSection connectors={[connector]} {...props} open={connector} />);
+  expect(screen.getAllByText("Set up google")).toHaveLength(1);
   expect(screen.queryByText("Installed diagnostic for google")).not.toBeInTheDocument();
   fireEvent.click(screen.getByText("Diagnostics"));
   await waitFor(() => expect(screen.getAllByText("Installed diagnostic for google")).toHaveLength(1));

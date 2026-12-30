@@ -9,6 +9,7 @@ export const point = {
   "point.ask.none":
     "Nothing installed here takes suggestions yet: add a plugin that keeps issues, then press Suggest a change again.",
   "point.ask.plugins": "Open Plugins",
+  "point.setup": "Set up {tracker}",
   "point.pick": "Pick what should be different",
   "point.pick.mouse": "Click what should be different.",
   "point.pick.touch": "Tap what should be different.",
