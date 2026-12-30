@@ -506,7 +506,16 @@ export function InstalledView({
     }
     return result;
   };
-  const ask = (call: SchemaOperationCall): Promise<unknown> => start(call, gesture.take(visibleRef.current));
+  const ask = async (call: SchemaOperationCall): Promise<unknown> => {
+    const result = await start(call, gesture.take(visibleRef.current));
+    if (isSetup(entry) && !call.read_only) {
+      await Promise.all([
+        queries.invalidateQueries({ queryKey: keys.system.config.show }),
+        queries.invalidateQueries({ queryKey: keys.suggest.ready }),
+      ]);
+    }
+    return result;
+  };
   const Component = component.data;
   // One failed refresh never takes the page away: it stays with its last data, says since when, and asks again at the
   // next refresh. Only a view that never had any data shows its fallback, or one whose sign-in is refused.
@@ -573,14 +582,23 @@ export function InstalledView({
   );
 }
 
+/** A connector's own setup form is shown before its diagnostics. */
+const isSetup = (entry: ViewEntry) =>
+  entry.slot === "settings" &&
+  !!entry.section &&
+  entry.section === entry.module &&
+  entry.id === `${entry.section}:setup`;
+
 /** Built-in and external modules request the same slots. */
 export function ViewSlot({
   slot,
   section,
+  setup,
   compact = false,
 }: {
   slot: ViewEntry["slot"];
   section?: string;
+  setup?: boolean;
   compact?: boolean;
 }) {
   const views = useViews();
@@ -588,6 +606,7 @@ export function ViewSlot({
     <>
       {(views.data ?? [])
         .filter((entry) => entry.slot === slot && (!section || entry.section === section))
+        .filter((entry) => setup === undefined || isSetup(entry) === setup)
         .map((entry) => (
           <InstalledView key={entry.id} entry={entry} compact={compact} onClose={() => undefined} />
         ))}
