@@ -310,7 +310,6 @@ export const heinzel = {
   "durable.countOne": "1 personal Heinzel",
   "durable.count": "{count} personal Heinzels",
   "durable.none": "No Heinzels yet.",
-  "durable.noneActive": "No active Heinzels. All of them are retired.",
   "durable.title": "Personal conversation",
   "durable.unavailable": "This personal conversation could not be loaded.",
   "durable.placeholder": "Message {name}",

@@ -54,14 +54,14 @@ export function DurableHeinzelStatus() {
   const openChat = useOpenChat();
   const query = useDurableHeinzels();
   const [params] = useSearchParams();
-  const all = query.isError ? undefined : query.data?.sessions;
-  // Who is retired is on the page of the Heinzels, not here.
-  const sessions = all?.filter((session) => session.state !== "retired");
+  const sessions = query.isError ? undefined : query.data?.sessions;
   const count = sessions?.length;
   const active = sessions?.filter((session) => session.state === "awake").length;
   const paused = sessions?.filter((session) => session.state === "paused").length;
   const attention = sessions?.filter((session) => session.state === "waiting").length;
+  const proposed = sessions?.filter((session) => session.state === "proposed").length;
   const asleep = sessions?.filter((session) => session.state === "asleep").length;
+  const retired = sessions?.filter((session) => session.state === "retired").length;
   const state: State = query.isError ? "bad" : "off";
   const label = t("nav.heinzelmaennchen");
 
@@ -114,7 +114,7 @@ export function DurableHeinzelStatus() {
         </>
       }
     >
-      <div className="flex flex-col gap-2 px-1.5 pb-1.5">
+      <div className="space-y-2 px-1.5 pb-1.5">
         {query.isPending ? (
           <p role="status">{t("state.loading")}</p>
         ) : query.isError ? (
@@ -129,13 +129,14 @@ export function DurableHeinzelStatus() {
                 </li>
               ))}
             </ul>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs empty:hidden">
-              {/* "proposed" only means that it has no check-in, as with most: no word for a person. */}
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
               {[
                 { word: "Active", number: active },
                 { word: "Paused", number: paused },
                 { word: "Needs attention", number: attention },
+                { word: "Proposed", number: proposed },
                 { word: "Asleep", number: asleep },
+                { word: "Retired", number: retired },
               ]
                 .filter(({ number }) => number)
                 .map(({ word, number }) => (
@@ -147,7 +148,7 @@ export function DurableHeinzelStatus() {
             </dl>
           </>
         ) : (
-          <p>{t(all?.length ? "durable.noneActive" : "durable.none")}</p>
+          <p>{t("durable.none")}</p>
         )}
       </div>
     </FooterItem>
