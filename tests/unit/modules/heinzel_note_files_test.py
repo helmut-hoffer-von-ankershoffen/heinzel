@@ -217,6 +217,14 @@ def test_a_file_of_a_renamed_folder_is_followed_however_many_are_in_it(through, 
     assert [(each.how, each.path) for each in seen] == [("here", "Porto/Offer.txt"), ("here", "Porto/299.txt")]
 
 
+def test_a_copy_beside_a_renamed_file_is_not_taken_for_it(through, book, files, record):
+    (files / "Trip/Copy of the offer.txt").write_text(SECRET)
+    record.look()
+    note = book.make(HELMI, "Bo", "[[Trip/Offer.txt]]").note
+    (files / "Trip").rename(files / "Porto")
+    assert [(each.how, each.path) for each in through("note", note=note).files] == [("here", "Porto/Offer.txt")]
+
+
 def test_many_files_of_the_same_size_are_each_read_once_for_a_note(through, book, files, record, monkeypatch):
     for at in range(20):
         (files / f"Trip/{at}.txt").write_text(f"{at:9}")

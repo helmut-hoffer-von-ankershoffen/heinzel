@@ -85,7 +85,7 @@ _QUOTED: Final = re.compile(
     r"“[^”]{0,1000}”|„[^“”\"]{0,1000}[“”\"]|\"[^\"\n]{0,1000}\"|«[^»]{0,1000}»|»[^«]{0,1000}«|`[^`\n]{0,1000}`|"
     r"\u2018[^'\n]{0,60}'(?!\w)|(?<!\w)'[^'\n]{1,60}'(?!\w)"
 )
-_HALF_QUOTED: Final = re.compile(r"[“”„\"«»\u2039\u203a\u2018`]|(?<!\w)'(?=\w)|'\W*\Z")
+_HALF_QUOTED: Final = re.compile(r"[“”„\"«»\u2039\u203a\u2018`]|(?<!\w)'(?=\w)|(?:'\W*\Z)")
 """A mark without its other half: where that quote begins or ends is not known."""
 _LONGEST_ANSWER: Final = 20_000
 _KIND: Final = (

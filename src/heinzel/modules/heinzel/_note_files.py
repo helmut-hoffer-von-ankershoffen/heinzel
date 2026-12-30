@@ -251,15 +251,19 @@ class _Past:
         return _Went(path, back=newest.number if newest.before else None)
 
     def _new_name(self, record: "SpaceRecord", gone: "Change") -> str:
-        """The file with the same content that came in the very look that missed this one."""
+        """The file with the same content that came in the very look that missed this one.
+
+        One that kept its name is meant before any copy of it; of two that could be meant, neither is.
+        """
         if not (raw := record.states(gone.number)[1].raw):
             return ""
         name = gone.path.rpartition("/")[2]
         made = record.made_with(gone, len(raw))
-        made.sort(key=lambda each: each.path.rpartition("/")[2] != name)  # first what only changed its folder
+        made.sort(key=lambda each: (each.path.rpartition("/")[2] != name, each.path))  # first what kept its name
         digest = hashlib.sha256(raw).digest()
         same = [each.path for each in made[:_AT_ONCE] if self._digest(record, each.number) == digest]
-        return same[0] if len(same) == 1 else ""
+        meant = [path for path in same if path.rpartition("/")[2] == name] or same
+        return meant[0] if len(meant) == 1 else ""
 
     def _digest(self, record: "SpaceRecord", number: int) -> bytes | None:
         """Of what a file was after this change; None when hz has no copy. Each copy is read once."""
