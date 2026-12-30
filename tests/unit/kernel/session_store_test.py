@@ -152,21 +152,23 @@ def test_interrupted_index_setup_closes_its_connection(tmp_path, monkeypatch):
     assert sessions.heads() == []
 
 
-@pytest.mark.parametrize("level", [pytest.param(2, marks=pytest.mark.real_disk_syncs), 0])
-def test_only_a_marked_test_waits_for_the_disk(tmp_path, monkeypatch, level):
+@pytest.mark.parametrize("real_syncs", [pytest.param(True, marks=pytest.mark.real_disk_syncs), False])
+def test_only_marked_tests_keep_direct_file_flushes(real_syncs):
     reading, writing = os.pipe()  # a pipe has no disk behind it: a real sync refuses it
     try:
-        with pytest.raises(OSError, match="Errno") if level else contextlib.nullcontext():
+        with pytest.raises(OSError, match="Errno") if real_syncs else contextlib.nullcontext():
             os.fsync(writing)
         if sys.platform == "darwin":
-            with pytest.raises(OSError, match="Errno") if level else contextlib.nullcontext():
+            with pytest.raises(OSError, match="Errno") if real_syncs else contextlib.nullcontext():
                 fcntl.fcntl(writing, fcntl.F_FULLFSYNC)
     finally:
         os.close(reading)
         os.close(writing)
-    with contextlib.closing(sqlite3.connect(tmp_path / "unasked.sqlite")) as unasked:
-        assert unasked.execute("PRAGMA synchronous").fetchone()[0] == level
-        assert unasked.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+
+
+@pytest.mark.usefixtures("no_disk_waits")
+@pytest.mark.parametrize("level", [pytest.param(2, marks=pytest.mark.real_disk_syncs), 0])
+def test_session_store_can_opt_out_of_sqlite_syncs(tmp_path, monkeypatch, level):
     synced, levels = [], []
     real = os.fsync
     monkeypatch.setattr(os, "fsync", lambda descriptor: synced.append(descriptor) or real(descriptor))
@@ -183,26 +185,26 @@ def test_only_a_marked_test_waits_for_the_disk(tmp_path, monkeypatch, level):
     assert synced  # hz asks for its syncs either way; only a marked test waits for them
 
 
-@pytest.mark.parametrize("entry_point", ["execute", "executemany", "executescript", "cursor"])
-def test_disk_waits_stay_off_after_an_exclusive_lock_at_connect(tmp_path, entry_point):
+def test_unmarked_sqlite_keeps_its_lock_and_cursor_semantics(tmp_path):
     database = tmp_path / "contended.sqlite"
     with contextlib.closing(sqlite3.connect(database)) as writer:
         writer.execute("CREATE TABLE test (value)")
         writer.execute("BEGIN EXCLUSIVE")
         with contextlib.closing(sqlite3.connect(database, timeout=0.01)) as contender:
-            assert contender.execute("PRAGMA busy_timeout").fetchone() == (10,)
+            assert contender.execute("PRAGMA main.busy_timeout").fetchone() == (10,)
+            contender.execute("PRAGMA foreign_keys = ON")
+            assert contender.execute("PRAGMA foreign_keys").fetchone() == (1,)
+            contender.execute("BEGIN")
+            contender.execute("SAVEPOINT nested")
+            contender.execute("ROLLBACK")
+            cursor = contender.cursor(sqlite3.Cursor)
+            assert type(cursor) is sqlite3.Cursor
             with pytest.raises(sqlite3.OperationalError, match="database is locked") as refused:
-                contender.execute("INSERT INTO test VALUES (1)")
+                cursor.execute("INSERT INTO test VALUES (1)")
             assert refused.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
             writer.commit()
-            if entry_point == "executemany":
-                contender.executemany("INSERT INTO test VALUES (?)", [(2,)])
-            elif entry_point == "executescript":
-                contender.executescript("BEGIN; INSERT INTO test VALUES (2);")
-            else:
-                db = contender.cursor() if entry_point == "cursor" else contender
-                db.execute("INSERT INTO test VALUES (2)")
-            assert contender.execute("PRAGMA synchronous").fetchone() == (0,)
+            cursor.execute("INSERT INTO test VALUES (2)")
+            assert sqlite3.Connection.execute(contender, "PRAGMA synchronous").fetchone() == (2,)
             assert contender.execute("PRAGMA busy_timeout").fetchone() == (10,)
             contender.commit()
         assert writer.execute("SELECT value FROM test").fetchall() == [(2,)]
