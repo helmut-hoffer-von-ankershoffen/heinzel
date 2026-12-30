@@ -686,15 +686,3 @@ __all__ = [
     "settled",
     "waiting",
 ]
-
-
-def data_of(page: Page) -> str:
-    """The values and rules of a page as the tool takes them, for the model to change."""
-    data = [
-        {"name": each.name, "tool": each.read.tool, "args": each.read.args, "pick": each.read.pick}
-        if each.read is not None
-        else {"name": each.name, **({"rows": each.rows} if each.rows is not None else {"own": True})}
-        for each in page.data
-    ]
-    rules = [{"value": each.value, each.way: each.limit, "do": each.do} for each in page.rules]
-    return json.dumps({"data": data, "rules": rules}, ensure_ascii=False)

@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._alert_word",
+    "heinzel.modules.heinzel._artifact_data",
     "heinzel.modules.heinzel._artifact_journal",
     "heinzel.modules.heinzel._artifact_memory",
     "heinzel.modules.heinzel._artifact_pages",
@@ -32,8 +33,8 @@ from typing import TYPE_CHECKING, Any, Final, Literal, cast, get_args
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _artifact_pages
 from heinzel.modules.heinzel._alert_word import asks_elsewhere, sound_said
+from heinzel.modules.heinzel._artifact_data import page_text
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal, Kept
 from heinzel.modules.heinzel._artifact_memory import recall
 from heinzel.modules.heinzel._artifact_models import (
@@ -507,8 +508,7 @@ class ArtifactTools:
             self._repeats()
         if not isinstance(shows, Page):
             return "\n".join(filter(None, [line_of(kept.artifact), look]))
-        parts = [line_of(kept.artifact), shows.drawn, f"<script>\n{shows.script}\n</script>" if shows.script else ""]
-        return "\n".join([*filter(None, parts), f"data: {_artifact_pages.data_of(shows)}", *filter(None, [look])])
+        return page_text(shows, line_of(kept.artifact), look)
 
     def _make(self, wish: Wish) -> str:
         made, native = None, None

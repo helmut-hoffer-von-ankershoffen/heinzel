@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._note_head",
+    "heinzel.modules.heinzel._note_query",
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._okf_links",
     "heinzel.modules.heinzel._okf_lists",
@@ -29,10 +30,10 @@ from pathlib import Path
 from typing import Final, cast
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _note_text
 from heinzel.modules.heinzel._note_folder import ENDING, NoteFolder, Seen, is_a_list
 from heinzel.modules.heinzel._note_head import by_hand, said_beside, standing_in, taken_off
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
+from heinzel.modules.heinzel._note_query import INSIDE, asked_for
 from heinzel.modules.heinzel._note_standing import STANDS, Standing
 from heinzel.modules.heinzel._note_text import (
     around,
@@ -639,7 +640,7 @@ class Look:
             rows = self._db.execute(
                 "SELECT notes.* FROM words JOIN notes ON notes.id = words.rowid WHERE words MATCH ? AND NOT unread "
                 "LIMIT 50",
-                (f"title : {_note_text.asked_for(word)}",),
+                (f"title : {asked_for(word)}",),
             )
             found |= {row["id"]: self._row(row) for row in rows}
         stems = set(map(root_of, words))
@@ -775,13 +776,11 @@ class Look:
     def _scored(self, words: Sequence[str]) -> dict[int, "_Fits"]:
         kept, found = max(self.kept, 1), dict[int, _Fits]()
         for word in words:
-            query = _note_text.asked_for(word)
+            query = asked_for(word)
             text = self._matches(query) or self._inside(word)
             weight = math.log(1 + kept / max(len(text), 1))
-            title, tag = (
-                self._matches(f"title : {query}"),
-                self._matches(f"tags : {query}"),
-            )
+            title = self._matches(f"title : {query}")
+            tag = self._matches(f"tags : {query}")
             for id_ in text:
                 fits = found.setdefault(id_, _Fits())
                 fits.score += weight * (_TITLE if id_ in title else _TAG if id_ in tag else 1.0)
@@ -794,7 +793,7 @@ class Look:
 
     def _inside(self, word: str) -> set[int]:
         """The notes that have a word only inside another one."""
-        if len(part := stem(word)) < _note_text.INSIDE:
+        if len(part := stem(word)) < INSIDE:
             return set()
         rows = self._db.execute("SELECT rowid FROM words WHERE title LIKE ?1 OR text LIKE ?1", (f"%{part}%",))
         return {row[0] for row in rows}

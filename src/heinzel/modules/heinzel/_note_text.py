@@ -25,8 +25,6 @@ from heinzel.modules.heinzel._note_file_links import is_typed_file, is_way_to_fi
 from heinzel.modules.heinzel._note_models import MAX_TAGS, MAX_TITLE
 from heinzel.spec._unseen import without_unseen
 
-INSIDE: Final = 5
-"""From so many letters on a word that no note has is looked for inside others: “allergie” in “Nussallergie”."""
 _NOT_IN_A_NAME: Final = re.compile(r"[\\/:*?\"<>|#^\[\]\x00-\x1f]+")
 _LINK: Final = re.compile(
     r"(?P<code>```.*?(?:```|\Z)|`[^`\n]*`)"
@@ -309,11 +307,3 @@ def news_in(before: str, after: str) -> str:
         return ""
     lines = [line for line in map(plain, after.splitlines()) if line]
     return next((line for line in lines if not set(words_of(line)) <= known), "Something was taken out")
-
-
-def asked_for(word: str) -> str:
-    """A word as the index is asked for it: a long one by its beginning, a short one also with an “s”."""
-    begin, whole = stem(word), flat(word)
-    if len(whole) >= INSIDE:
-        return f'"{begin}"*'
-    return f'("{whole}" OR "{begin}" OR "{begin}s")'
