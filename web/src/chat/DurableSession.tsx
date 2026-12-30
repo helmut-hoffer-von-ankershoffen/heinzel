@@ -301,7 +301,8 @@ function useDurableChat({
   const list = useRef<HTMLDivElement>(null);
   const listEnd = useRef<ReturnType<typeof stayAtEnd> | null>(null);
   const opensAtEnd = useRef(true);
-  useEffect(() => {
+  // Observe before useCardInView. On a resize the list keeps its newest line first, then the card shows its buttons.
+  useLayoutEffect(() => {
     if (!list.current || !newest.current || typeof ResizeObserver === "undefined") return;
     listEnd.current = stayAtEnd(list.current, newest.current, () => opensAtEnd.current);
     return () => listEnd.current?.stop();

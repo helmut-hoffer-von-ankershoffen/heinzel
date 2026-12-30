@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { SchemaHealthReport, SchemaJobInfo, SchemaNoticeList, SchemaProfile } from "@/api/client";
-import { doctorCards, eventCards, jobCards, profileCards } from "./today";
+import { doctorCards, eventCards, jobCards, outdated, profileCards } from "./today";
 
 const report = (status: string, checks: Record<string, { name: string; status: string }[]>) =>
   ({ status, checks }) as unknown as SchemaHealthReport;
 
 describe("The Today cards from the doctor's report", () => {
+  it("keeps a notice when a named check did not answer, until a check actually reports up", () => {
+    const notice = { kind: "doctor" as const, key: "doctor:degraded:org: profile|system.daemon: disk" };
+    const checks = { org: [{ name: "profile", status: "degraded" }] };
+    expect(outdated(notice, report("degraded", checks))).toBe(false);
+    expect(outdated(notice, report("up", {}))).toBe(false);
+    expect(outdated(notice, report("degraded", { ...checks, "system.daemon": [{ name: "disk", status: "up" }] }))).toBe(
+      true,
+    );
+  });
+
   it("has none while everything is up or nothing is read yet", () => {
     expect(doctorCards(undefined)).toEqual([]);
     expect(doctorCards(report("up", {}))).toEqual([]);
