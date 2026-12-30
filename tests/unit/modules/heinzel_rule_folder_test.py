@@ -3,7 +3,7 @@
 import pytest
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel import _commands, _folder_runs, _folder_worker, _job_person, _job_runs
+from heinzel.modules.heinzel import _command_fence, _commands, _folder_runs, _folder_worker, _job_person, _job_runs
 from heinzel.modules.heinzel._job_models import Access, HeinzelJob, JobWhen, MayFolder
 from heinzel.modules.heinzel._job_runs import JobRuns
 from heinzel.modules.heinzel._rule_memory import Memory
@@ -14,10 +14,9 @@ from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.services.core._settings import Settings
 from tests.unit.modules.heinzel_own_schedule_test import berlin
 from tests.unit.modules.heinzel_rule_judge_test import Mac, judged
-from tests.unit.modules.heinzel_thing_operations_test import on_a_mac
 
 __all__ = ["berlin"]
-pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits"), on_a_mac]
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 WOKEN = "The trigger of this task woke you."
 ASKED = "Your person asked for this run right now"
@@ -29,13 +28,12 @@ class Garden(Mac):
     def __init__(self, tmp_path, monkeypatch) -> None:
         super().__init__(tmp_path, monkeypatch)
         person = tmp_path / "person"
-        (person / "garden").mkdir(parents=True, mode=0o700)
         monkeypatch.setenv("HOME", str(person))
         for each in (_commands, _job_person):
             monkeypatch.setattr(each, "users_feature_enabled", lambda _name: True)
         places = {f"{name}_dir": tmp_path / "hz" / name for name in ("state", "data", "cache", "log")}
-        for each in places.values():
-            each.mkdir(parents=True)
+        for each in (person, person / "garden", tmp_path / "hz", *places.values()):
+            each.mkdir(mode=0o700)  # whatever this computer leaves open to others by itself
         self.kernel.settings = Settings(**places)
         self.handed: list[str] = []
         monkeypatch.setattr(_folder_runs, "launch", lambda _state, _session, run, _until: self.handed.append(run))
@@ -73,6 +71,9 @@ class Garden(Mac):
 
 @pytest.fixture
 def garden(tmp_path, monkeypatch):
+    """No run here starts a command, so what stands around commands is all that needs a Mac: elsewhere it is there."""
+    if _command_fence.missing():
+        monkeypatch.setattr(_command_fence, "missing", lambda: "")
     made = Garden(tmp_path.resolve(), monkeypatch)
     with made.user.local("web-session"):
         yield made
@@ -151,6 +152,25 @@ def test_unreadable_all_along_it_still_hears_that_a_trigger_woke_it(garden):
     assert garden.carry_out() == 0
     assert garden.ran() == ["done"]
     assert WOKEN in garden.prompts[-1]
+
+
+def test_a_memory_that_breaks_while_it_works_ends_no_run_and_brings_no_second_one(garden, monkeypatch):
+    garden.rows.append("I am angry")
+    garden.look()
+    kept, path, turn = garden.memory._path.read_text(), garden.memory._path, JobRuns._turn
+
+    async def breaks(self, *what):
+        path.unlink()
+        path.mkdir()
+        return await turn(self, *what)
+
+    monkeypatch.setattr(JobRuns, "_turn", breaks)
+    assert garden.carry_out() == 0
+    assert garden.ran() == ["done"]
+    path.rmdir()
+    path.write_text(kept)
+    assert garden.looks(30) == 0
+    assert len(garden.handed) == 1
 
 
 def test_a_rule_that_changed_while_it_worked_keeps_what_it_has_seen_itself(garden):
