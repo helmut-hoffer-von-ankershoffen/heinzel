@@ -361,6 +361,7 @@ def test_unconfirmed_record_is_invalidated(tool, monkeypatch, prior):
     assert (tool.prefix / ".heinzel-startup-pending").exists()
 
 
+@pytest.mark.real_disk_syncs
 def test_interruption_after_record_write_leaves_durable_pending_evidence(tool, monkeypatch):
     def interrupt(*_args):
         raise KeyboardInterrupt
@@ -1339,6 +1340,7 @@ def _recorded_before_a_restart(tool, renumbered):
         (tool.prefix / ".heinzel-startup-state").write_text(f"{min(others)}\n")
 
 
+@pytest.mark.real_disk_syncs
 @pytest.mark.parametrize(
     "renumbered", [False, pytest.param(True, marks=pytest.mark.skipif(sys.platform != "darwin", reason="macOS"))]
 )

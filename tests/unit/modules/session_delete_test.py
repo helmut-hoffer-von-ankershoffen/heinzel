@@ -415,6 +415,7 @@ def test_delete_refuses_an_unknown_heinzel(deletion):
         deletion.delete("hz-01JC0000000000000000000000")
 
 
+@pytest.mark.real_disk_syncs
 @pytest.mark.parametrize("fail_at", range(len(SESSION_NAMESPACES) + 1))
 def test_a_crash_in_the_middle_is_finished_by_the_next_list(crud, deletion, monkeypatch, fail_at):
     session = _retired(crud, "create-fy", "Fy")
@@ -828,6 +829,7 @@ def test_a_crash_inside_chat_removal_is_swept_by_the_next_attempt(tmp_path, curr
     assert not any(trash.iterdir())
 
 
+@pytest.mark.real_disk_syncs
 @pytest.mark.parametrize("crash_at", ["archive", "receipt"])
 def test_a_crash_inside_the_archive_redaction_is_repaired_by_a_retry(settings, monkeypatch, crash_at):
     import hashlib

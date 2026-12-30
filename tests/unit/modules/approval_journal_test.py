@@ -1,6 +1,7 @@
 """A private control journal consumes test-fixture decisions without exposing an issuer or an effect."""
 
 import json
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -119,7 +120,8 @@ def test_concurrent_consumers_append_only_once(setup):
         assert sum(event.kind == "approval.intent" for event in repository.control_read(session).events) == 1
 
 
-def test_unknown_acknowledgement_after_durable_append_recovers_as_existing(setup, monkeypatch):
+@pytest.mark.real_disk_syncs
+def test_unknown_acknowledgement_after_durable_append_recovers_as_existing(setup, monkeypatch, flushed_inodes):
     from heinzel.kernel.session._session_store import SessionWriter
 
     current, repository, session, intent, _record = setup
@@ -128,8 +130,11 @@ def test_unknown_acknowledgement_after_durable_append_recovers_as_existing(setup
 
     def append_then_interrupt(writer, kind, **kwargs):
         nonlocal interrupted
+        before = len(flushed_inodes)
         event = original(writer, kind, **kwargs)
         if kind == "approval.intent" and not interrupted:
+            entry = os.stat("session.jsonl", dir_fd=writer.folder)
+            assert (entry.st_dev, entry.st_ino) in flushed_inodes[before:]
             interrupted = True
             msg = "interrupted after durable append"
             raise OSError(msg)

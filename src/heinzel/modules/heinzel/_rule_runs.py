@@ -176,15 +176,20 @@ class RuleRuns(OwnRuns):
             return None
         self._woken_by, self._woken, self._tools_of = {run.run_id: (each, changes)}, session, {}
         self._its = {run.run_id: Due(each.own, run.meant_for or now, missed=False)} if each.own is not None else {}
-        if each.own is None and self.folders.folder(session) is not None:  # there it hears nothing of the rule
+        if each.own is None and self.folders.folder(session) is not None:  # `_rule_folder` goes on with it
             return {"run": run.run_id, "outcome": self._hand_over(session, job, run).outcome}
         with short_lived_process():  # a question the turn asks goes to chat through a detached helper
             outcome = self._carry_out(session, job, run, self._ends()).outcome
+        self._through(rules, each, outcome)
+        return {"run": run.run_id, "outcome": outcome}
+
+    @staticmethod
+    def _through(rules: Rules, each: Ruled, outcome: str) -> None:
+        """A run that a rule brought is over: what it was told of is not new any more."""
         with contextlib.suppress(TimeoutError):
             if outcome in {"done", "partly"}:
                 rules.taken(each)
             rules.look(datetime.now(UTC))  # what the run itself changed is known now, and wakes nobody
-        return {"run": run.run_id, "outcome": outcome}
 
     def _start(self, session: str, each: Ruled, run: JobRun, now: datetime) -> HeinzelJob | None:
         """Record that the run begins, if the task still stands with this very rule.
@@ -242,7 +247,7 @@ class RuleRuns(OwnRuns):
     def _tools(
         self, session: str, job: HeinzelJob, run: JobRun, notice: "RunNotice | None", at: "Any" = None
     ) -> "RunSkillTools":
-        by = self._woken_by.get(run.run_id)
+        by = self._woken_by.get(run.run_id) if at is None else None  # in a folder it hears none of these values
         tools = super()._tools(session, job, run, notice, at)
         tools.keeps_files = job.when.rule is not None and job.job_id.startswith("own-")
         if by is not None and any(why.outside for change in by[1] for why in change.because):
@@ -257,7 +262,7 @@ class RuleRuns(OwnRuns):
     ) -> str:
         said = super()._said(job, role, run, before, sample, mails, at)
         by = self._woken_by.get(run.run_id)
-        if by is not None and at is not None:
+        if at is not None:  # only what a rule brought comes here with a folder (`_rule_folder`)
             return f"{_IN_A_FOLDER}\n{said}"
         if by is not None:
             return f"{heard(*by, datetime.now(UTC))}\n{said}"

@@ -67,11 +67,16 @@ def test_unsafe_or_damaged_storage_is_refused_without_private_path(tmp_path, tar
     assert caught.value.__cause__ is None
 
 
-def test_a_crash_before_publish_cannot_leave_a_partial_owner(tmp_path, monkeypatch):
+@pytest.mark.real_disk_syncs
+def test_a_crash_before_publish_cannot_leave_a_partial_owner(tmp_path, monkeypatch, flushed_inodes):
     directory = tmp_path / "identity"
     original = os.rename
 
-    def interrupt(*args, **kwargs):
+    def interrupt(source, target, *, src_dir_fd, dst_dir_fd):
+        assert target == "owner-v1"
+        assert src_dir_fd == dst_dir_fd
+        owner = os.stat(source, dir_fd=src_dir_fd)
+        assert (owner.st_dev, owner.st_ino) in flushed_inodes
         msg = "simulated failure before publication"
         raise OSError(msg)
 
