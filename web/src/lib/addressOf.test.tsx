@@ -28,15 +28,15 @@ const chat = {
   costs: { spent_usd: 0, session_max_usd: 2, message_max_usd: 0.2 },
 };
 
-let answer = async () => {};
+let respond: (() => void) | undefined;
+async function answer() {
+  await waitFor(() => expect(respond).toBeDefined());
+  await act(async () => respond?.());
+}
 /** The answer hz gives when `answer` is called. */
 const late = (value: object) => () =>
   new Promise((resolve) => {
-    answer = () =>
-      act(async () => {
-        resolve(value);
-        await new Promise((done) => setTimeout(done, 50));
-      });
+    respond = () => resolve(value);
   });
 
 type Router = ReturnType<typeof createMemoryRouter>;
@@ -44,6 +44,7 @@ const at = ({ state: { location } }: Router) => location.pathname + location.sea
 const go = (router: Router, to: string) => act(async () => router.navigate(to));
 
 beforeEach(() => {
+  respond = undefined;
   ownComputer();
   localStorage.clear();
   sessionStorage.clear();
@@ -102,7 +103,8 @@ it("does not lock the chat of another Heinzel with a late check-in, which waits 
   await answer();
   fireEvent.change(field, { target: { value: "Hello" } });
   expect(at(router)).toBe(`/heinzel?chat=${fritz}`);
-  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  const panel = within(screen.getByRole("complementary", { name: "Chat" }));
+  expect(panel.getByRole("button", { name: "Send" })).toBeEnabled();
   await go(router, `/heinzel?chat=${helmi}`);
   await waitFor(() => expect(at(router)).toBe(`/heinzel?chat=${helmi}&agent-chat=${chat.id}`));
 });

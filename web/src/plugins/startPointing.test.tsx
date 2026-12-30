@@ -1,9 +1,11 @@
 // `sdk.startPointing()`: a page of a plugin may let the person point at something, as the footer's button does.
 import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLocation } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { onMenuAction } from "@/about/menu";
 import { offerPointing, resetPoint } from "@/features/point/store";
+import { useSearchParams } from "@/lib/address";
 import { base } from "@/test/chat";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
