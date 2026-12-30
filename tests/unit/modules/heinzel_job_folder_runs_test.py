@@ -11,6 +11,7 @@ import signal
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -199,19 +200,26 @@ def test_a_second_command_waits_for_nothing_of_another_heinzel(garden):
 def test_its_commands_stand_in_nobodys_way(garden):
     """A command with the network holds back one that may have read something private, but not from a folder."""
     garden.garden()
-    seen = []
+    started = garden.folder / "command-started"
+    checked = garden.folder / "command-checked"
 
     def look():
-        with garden.user.local("web-session"):
-            its = _commands.Commands(garden.kernel, garden.crud, garden.session)
-            seen.append(([each.about.alone for each in its.all() if each.ended is None], its._going()))
+        try:
+            until = time.monotonic() + SOON
+            while not started.exists() and time.monotonic() < until:
+                time.sleep(0.01)
+            assert started.exists(), "the folder command did not start"
+            with garden.user.local("web-session"):
+                its = _commands.Commands(garden.kernel, garden.crud, garden.session)
+                return [each.about.alone for each in its.all() if each.ended is None], its._going()
+        finally:
+            checked.touch()
 
-    def slow():
-        in_a_moment(look)
-        return one("sleep 1.5")
-
-    garden.go(slow)
-    assert seen == [([True], [])]
+    with ThreadPoolExecutor(max_workers=1) as observer:
+        seen = observer.submit(look)
+        run = garden.go(one("touch command-started && while [ ! -e command-checked ]; do sleep 0.05; done"))
+    assert seen.result() == ([True], [])
+    assert run.outcome == "done"
 
 
 def test_what_a_heinzel_set_itself_to_do_never_runs_in_the_folder(garden):
