@@ -10,6 +10,7 @@ import type { SchemaChatAction, SchemaSessionMessage } from "@/api/schema";
 import { useThere } from "@/api/there";
 import { MadeFiles } from "@/chat/at/MadeFiles";
 import { readActions } from "@/chat/HeinzelActions";
+import { CacheBar } from "@/chat/inside/CacheBar";
 import { kilo } from "@/chat/inside/room";
 import { clock, Fold, StepList } from "@/chat/WorkingLine";
 import { Button } from "@/components/ui/button";
@@ -106,14 +107,11 @@ function Rows({ sessionId, message, record }: Readonly<Props>) {
       </Row>
       <Row title={t("about.used")}>
         {used
-          ? t(used.cache_read_tokens ? "about.used.tokens" : "about.used.fresh", {
-              read: kilo(readBy(used)),
-              memory: kilo(used.cache_read_tokens ?? 0),
-              written: kilo(used.output_tokens ?? 0),
-            })
+          ? t("about.used.tokens", { read: kilo(readBy(used)), written: kilo(used.output_tokens ?? 0) })
           : t("about.unrecorded")}
         <Cost message={message} />
       </Row>
+      <Cache used={used} />
       {version && <Row title={t("about.hz")}>{version}</Row>}
       {turn && !elsewhere && (
         <Row title={t("about.had")}>
@@ -124,9 +122,23 @@ function Rows({ sessionId, message, record }: Readonly<Props>) {
   );
 }
 
-/** All it read: anew, again from its memory, and into it. */
-const readBy = (used: NonNullable<SchemaSessionMessage["used"]>) =>
+type Used = NonNullable<SchemaSessionMessage["used"]>;
+
+/** All it read: anew, from the token cache, and into it. */
+const readBy = (used: Used) =>
   (used.input_tokens ?? 0) + (used.cache_read_tokens ?? 0) + (used.cache_write_tokens ?? 0);
+
+/** What came from the token cache. Two zeros are what an AI leaves that never speaks of its cache: then no row. */
+function Cache({ used }: { used: Used | null | undefined }) {
+  const [cached, stored] = [used?.cache_read_tokens ?? 0, used?.cache_write_tokens ?? 0];
+  if (!used || cached + stored === 0) return null;
+  return (
+    <Row title={t("cache")}>
+      <CacheBar cached={cached} fresh={readBy(used) - cached} />
+      {stored > 0 && <p>{t("cache.stored", { count: kilo(stored) })}</p>}
+    </Row>
+  );
+}
 
 function By({ message }: { message: SchemaSessionMessage }) {
   const { ran_on: ran, used, billing } = message;
@@ -150,7 +162,7 @@ function By({ message }: { message: SchemaSessionMessage }) {
   );
 }
 
-/** So many tokens written into the AI's memory anew make a question dearer than the last one. */
+/** So many tokens read anew and stored make a question dearer than the last one. */
 const MANY = 10_000;
 
 /** Where a key pays by use: what it cost, and why it was more than usual. On a plan nobody is billed. */

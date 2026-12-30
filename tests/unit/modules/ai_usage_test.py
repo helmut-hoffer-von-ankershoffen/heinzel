@@ -221,6 +221,14 @@ def test_a_heinzels_chat_and_its_jobs_are_told_apart_by_their_ids_and_shown_by_t
     assert (found.level, found.tone) == (0.5, "ok")  # the budget is about what is billed, not what a plan covers
 
 
+def test_the_token_cache_counts_only_the_ais_that_tell_of_it(ledger):
+    ledger.record(entry(1, model="a", input_tokens=10, cache_read_tokens=900, cache_write_tokens=90))
+    ledger.record(entry(2, model="a", input_tokens=50))  # told figures once, so this one had nothing from it
+    ledger.record(entry(3, model="silent", input_tokens=7000))
+    month = report(ledger, AiSettings(), "today", "model", now=NOW).month
+    assert (month.cached_tokens, month.new_tokens) == (900, 150)
+
+
 def test_the_month_begins_on_its_first_day(ledger):
     ledger.record(entry(24 * 20, cost_usd=1.0))
     ledger.record(entry(24 * 25, cost_usd=5.0))  # in September

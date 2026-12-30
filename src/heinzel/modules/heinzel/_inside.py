@@ -22,6 +22,7 @@ from heinzel.modules.heinzel._levels import Level
 from heinzel.modules.heinzel._rewind import gone
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+from heinzel.services.ai._from_cache import FromCache, told
 from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
@@ -37,6 +38,16 @@ LAST: Final = 10
 """How many of the newest answers say what the next one will be like."""
 
 
+class ChatCache(BaseModel):
+    """What the answers of a chat read from the token cache of their AI, as far as the AI says it."""
+
+    answers: int = Field(ge=0, description="The answers whose AI says what its cache gave; only these count here.")
+    used: int = Field(ge=0, description="How many of them read something from the cache.")
+    cached_tokens: int = Field(ge=0, description="Tokens they read from the cache.")
+    new_tokens: int = Field(ge=0, description="Tokens they read anew, also those that were stored.")
+    stored_tokens: int = Field(ge=0, description="Of the new ones, tokens stored in the cache for the next question.")
+
+
 class ChatSoFar(BaseModel):
     """What this chat has been so far, without the runs of the Heinzel's jobs."""
 
@@ -47,6 +58,9 @@ class ChatSoFar(BaseModel):
     cost_usd: float = Field(ge=0, description="What the answers cost at list prices, in US dollars.")
     covered_usd: float = Field(ge=0, description="How much of that a plan covers, so nobody is billed for it.")
     unpriced: int = Field(ge=0, description="How many answers name no price.")
+    cache: ChatCache | None = Field(
+        default=None, description="What came from the token cache; null when no answer says anything of it."
+    )
 
 
 class LevelPrice(BaseModel):
@@ -78,6 +92,8 @@ class _Sum:
         )
     )
     used: list["TurnUse"] = field(default_factory=list["TurnUse"])
+    by_ai: dict[str | None, FromCache] = field(default_factory=dict[str | None, FromCache])
+    """What the answers of each model read, for only some say what their cache gave."""
     out: frozenset[int] = frozenset()
     """The messages its person went back from: what they cost was spent, and nothing else of them counts."""
 
@@ -102,7 +118,7 @@ class ChatSums:
 
 def _added(crud: "SessionCrud", session: str, events: list[SessionEvent], before: _Sum) -> _Sum:
     runs = {interactive_turn_id(event.key) for event in events if event.kind == "job.started" and event.key}
-    so_far, used = before.so_far, list(before.used)
+    so_far, used, by_ai = before.so_far, list(before.used), dict(before.by_ai)
     for event in events:
         if event.seq <= before.upto or event.kind not in {"message.accepted", "message.replied"}:
             continue
@@ -123,9 +139,21 @@ def _added(crud: "SessionCrud", session: str, events: list[SessionEvent], before
             change["cost_usd"] = so_far.cost_usd + (usd or 0)
             change["covered_usd"] = so_far.covered_usd + ((usd or 0) if reply.billing == "plan" else 0)
             change["unpriced"] = so_far.unpriced + (usd is None)
-            used += [reply.used] if reply.used is not None and counts else []
+            if reply.used is not None and counts:
+                used.append(reply.used)
+                by_ai[reply.used.model] = by_ai.get(reply.used.model, FromCache()).plus(reply.used)
         so_far = so_far.model_copy(update=change)
-    return _Sum(events[-1].seq if events else 0, so_far, used[-LAST:], before.out)
+    so_far = so_far.model_copy(update={"cache": _cache(by_ai)})
+    return _Sum(events[-1].seq if events else 0, so_far, used[-LAST:], by_ai, before.out)
+
+
+def _cache(by_ai: "Mapping[str | None, FromCache]") -> ChatCache | None:
+    of = told(by_ai.values())
+    if not of.answers:
+        return None
+    return ChatCache(
+        answers=of.answers, used=of.used, cached_tokens=of.cached, new_tokens=of.new, stored_tokens=of.stored
+    )
 
 
 def price_levels(models: "Mapping[Level, TalkModel]", used: list["TurnUse"]) -> list[LevelPrice]:

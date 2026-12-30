@@ -7,7 +7,7 @@ import pytest
 from heinzel import CurrentUser, HeinzelError
 from heinzel.kernel.session._chat_services import FoundMcpServers, FoundMcpTool
 from heinzel.modules.heinzel._chat_tools import tool_places
-from heinzel.modules.heinzel._inside import TYPICAL, ChatSums, price_levels
+from heinzel.modules.heinzel._inside import TYPICAL, ChatSoFar, ChatSums, price_levels
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._turn_access import TalkModel, not_for_talks
 from heinzel.modules.heinzel._turn_use import TurnUse
@@ -42,6 +42,59 @@ def test_the_sum_reads_each_answer_once(talk, monkeypatch):  # noqa: F811
     assert (second.messages, second.answers) == (4, 2)
     assert len(read) == 1
     assert sums.of(talk.crud, talk.session, events(talk)).so_far == second
+
+
+def used(model, fresh, cached=0, stored=0):
+    return TurnUse(
+        requests=1,
+        model=model,
+        input_tokens=fresh,
+        cache_read_tokens=cached,
+        cache_write_tokens=stored,
+        output_tokens=9,
+    )
+
+
+def summed(talk, monkeypatch, *each):  # noqa: F811
+    """What the sum says of the token cache after one answer for each of these."""
+    whole, rest = SessionCrud.read_message, iter(each)
+    said = {}
+
+    def read(self, session, event):
+        said.setdefault(event.seq, next(rest, None))
+        return whole(self, session, event).model_copy(update={"used": said[event.seq]})
+
+    for number in range(len(each)):
+        talk.turn(number)
+    monkeypatch.setattr(SessionCrud, "read_message", read)
+    return ChatSums().of(talk.crud, talk.session, events(talk)).so_far
+
+
+def test_the_token_cache_counts_what_was_read_from_it_anew_and_stored(talk, monkeypatch):  # noqa: F811
+    so_far = summed(talk, monkeypatch, used("a", 100, 0, 900), used("a", 5, 1000, 20), used("a", 700))
+    assert so_far.answers == 3
+    assert so_far.cache.model_dump() == {
+        "answers": 3,  # the last one says zeros, and its AI has told figures before
+        "used": 1,
+        "cached_tokens": 1000,
+        "new_tokens": 1725,
+        "stored_tokens": 920,
+    }
+
+
+def test_answers_that_say_nothing_of_a_cache_are_left_out_of_its_sum(talk, monkeypatch):  # noqa: F811
+    so_far = summed(talk, monkeypatch, None, used("silent", 5000), used("a", 10, 90), used("silent", 5000))
+    assert so_far.answers == 4
+    assert (so_far.cache.answers, so_far.cache.cached_tokens, so_far.cache.new_tokens) == (1, 90, 10)
+
+
+def test_a_chat_without_figures_of_a_cache_has_none(talk, monkeypatch):  # noqa: F811
+    assert summed(talk, monkeypatch, None, used("silent", 5000)).cache is None
+
+
+def test_a_chat_summed_by_an_older_hz_is_still_read():
+    old = {"messages": 2, "answers": 1, "since": None, "seconds": 3, "cost_usd": 0, "covered_usd": 0, "unpriced": 0}
+    assert ChatSoFar.model_validate(old).cache is None
 
 
 def test_a_level_costs_what_the_last_answers_were_like(monkeypatch):

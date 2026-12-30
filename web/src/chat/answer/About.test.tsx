@@ -1,5 +1,5 @@
 // What stands in "About this answer": nothing while it is closed; opened, only what hz has recorded.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { expect, it } from "vitest";
@@ -108,6 +108,7 @@ it("says when, how long, by whom, what it did, changed and used, in that order",
     "What it did",
     "What it changed",
     "What it used",
+    "Token cache",
     "Version of hz",
     "What it had in mind",
   ]);
@@ -123,11 +124,41 @@ it("says when, how long, by whom, what it did, changed and used, in that order",
   expect(await screen.findByRole("button", { name: "Washing" })).toBeInTheDocument();
   expect(screen.getByText("A note")).toHaveTextContent("A note · in the trash");
   expect(row("What it changed")).toHaveTextContent("Wrote a note.");
-  expect(row("What it used")).toHaveTextContent("50K tokens read, 9.6K of them from its AI’s memory. 1.3K written.");
+  expect(row("What it used")).toHaveTextContent(/50K tokens read, 1.3K written(?!.*memory)/);
+  expect(row("Token cache")).toHaveTextContent(
+    "19% from the cache9.6K from the cache · 40.4K new40K stored for next time",
+  );
+  expect(row("Token cache").querySelector("[data-cache-bar]")).toHaveAttribute("aria-hidden", "true");
   expect(row("What it used")).toHaveTextContent("Cost about 42 cents");
-  expect(row("What it used")).toHaveTextContent("its AI had to read 40K tokens into its memory anew");
+  expect(row("What it used")).toHaveTextContent("its AI had to read 40K tokens anew");
   expect(row("Version of hz")).toHaveTextContent("0.9.99");
   await expectAccessible(container);
+});
+
+it("tells what came from the token cache, and nothing where its AI does not say", async () => {
+  const read = (input_tokens: number, cache_read_tokens?: number, cache_write_tokens?: number) => ({
+    ...answer,
+    used: { requests: 1, output_tokens: 123, input_tokens, cache_read_tokens, cache_write_tokens },
+  });
+  const opened = async (message: object) => {
+    const { user, container } = show(message);
+    await user.click(screen.getByText("About this answer"));
+    const cache = screen.queryByText("Token cache", { selector: "dt" })?.parentElement ?? null;
+    const said = [
+      cache?.querySelector("dd")?.textContent ?? null,
+      container.querySelector("[data-cache-bar]") !== null,
+    ];
+    expect(row("What it used")).toHaveTextContent("tokens read, 123 written");
+    cleanup();
+    return said;
+  };
+  expect(await opened(read(480, 63_620, 0))).toEqual(["99% from the cache63.6K from the cache · 0.5K\u00a0new", true]);
+  expect(await opened(read(100, 0, 12_000))).toEqual([
+    "Not used: everything was read anew.12K stored for next time",
+    false,
+  ]);
+  expect(await opened(read(900, 0, 0))).toEqual([null, false]);
+  expect(await opened(read(900))).toEqual([null, false]);
 });
 
 it("names the cards left in its time with what became of them, and no others", async () => {
@@ -185,6 +216,7 @@ it("says that nothing was changed, and guesses nothing that was not recorded", a
   const { user, container } = show(bare, none);
   await user.click(screen.getByText("About this answer"));
   await waitFor(() => expect(row("What it changed")).toHaveTextContent("Nothing"));
+  expect(screen.queryByText("Token cache")).not.toBeInTheDocument();
   for (const title of ["How long", "Answered by", "What it did", "What it used"])
     expect(row(title)).toHaveTextContent("Not recorded");
   expect(screen.queryByText("Version of hz")).not.toBeInTheDocument();

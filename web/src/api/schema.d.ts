@@ -14463,6 +14463,37 @@ export interface components {
             yes: number;
         };
         /**
+         * ChatCache
+         * @description What the answers of a chat read from the token cache of their AI, as far as the AI says it.
+         */
+        ChatCache: {
+            /**
+             * Answers
+             * @description The answers whose AI says what its cache gave; only these count here.
+             */
+            answers: number;
+            /**
+             * Cached Tokens
+             * @description Tokens they read from the cache.
+             */
+            cached_tokens: number;
+            /**
+             * New Tokens
+             * @description Tokens they read anew, also those that were stored.
+             */
+            new_tokens: number;
+            /**
+             * Stored Tokens
+             * @description Of the new ones, tokens stored in the cache for the next question.
+             */
+            stored_tokens: number;
+            /**
+             * Used
+             * @description How many of them read something from the cache.
+             */
+            used: number;
+        };
+        /**
          * ChatCosts
          * @description What a session has cost and may still cost: shown before every message.
          */
@@ -14979,6 +15010,8 @@ export interface components {
              * @description The Heinzel's answers among them.
              */
             answers: number;
+            /** @description What came from the token cache; null when no answer says anything of it. */
+            cache?: components["schemas"]["ChatCache"] | null;
             /**
              * Cost Usd
              * @description What the answers cost at list prices, in US dollars.
@@ -38114,6 +38147,12 @@ export interface components {
          */
         UsageTotal: {
             /**
+             * Cached Tokens
+             * @description Tokens read from the token cache of an AI.
+             * @default 0
+             */
+            cached_tokens: number;
+            /**
              * Cost Usd
              * @description What the priced runs cost, or are worth on a plan, in US dollars.
              */
@@ -38123,6 +38162,12 @@ export interface components {
              * @description The part of `cost_usd` that a subscription covers: nobody is billed for it.
              */
             covered_usd: number;
+            /**
+             * New Tokens
+             * @description Tokens read anew by the AIs that say what came from their cache; the others' not.
+             * @default 0
+             */
+            new_tokens: number;
             /**
              * Runs
              * @description Runs counted; all requests for one answer are one run.
@@ -43660,6 +43705,7 @@ export type SchemaChartRange = components['schemas']['ChartRange'];
 export type SchemaChartStrip = components['schemas']['ChartStrip'];
 export type SchemaChartWidget = components['schemas']['ChartWidget'];
 export type SchemaChatAction = components['schemas']['ChatAction'];
+export type SchemaChatCache = components['schemas']['ChatCache'];
 export type SchemaChatCosts = components['schemas']['ChatCosts'];
 export type SchemaChatDay = components['schemas']['ChatDay'];
 export type SchemaChatFound = components['schemas']['ChatFound'];
