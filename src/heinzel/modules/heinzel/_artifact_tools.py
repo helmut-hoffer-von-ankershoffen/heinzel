@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, cast, get_args
 from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel import _artifact_pages
 from heinzel.modules.heinzel._alert_word import asks_elsewhere, sound_said
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal, Kept
 from heinzel.modules.heinzel._artifact_memory import recall
@@ -62,7 +63,6 @@ from heinzel.modules.heinzel._artifact_pages import (
     PageWish,
     RuleWish,
     Word,
-    data_of,
     goes_on,
     heard_of,
     schema_of_data,
@@ -508,7 +508,7 @@ class ArtifactTools:
         if not isinstance(shows, Page):
             return "\n".join(filter(None, [line_of(kept.artifact), look]))
         parts = [line_of(kept.artifact), shows.drawn, f"<script>\n{shows.script}\n</script>" if shows.script else ""]
-        return "\n".join([*filter(None, parts), f"data: {data_of(shows)}", *filter(None, [look])])
+        return "\n".join([*filter(None, parts), f"data: {_artifact_pages.data_of(shows)}", *filter(None, [look])])
 
     def _make(self, wish: Wish) -> str:
         made, native = None, None
