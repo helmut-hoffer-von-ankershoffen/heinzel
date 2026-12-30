@@ -22,7 +22,6 @@ __lazy_modules__ = [
 ]
 
 import contextlib
-import json
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
@@ -63,6 +62,7 @@ from heinzel.modules.heinzel._artifact_pages import (
     PageWish,
     RuleWish,
     Word,
+    data_of,
     goes_on,
     heard_of,
     schema_of_data,
@@ -508,7 +508,7 @@ class ArtifactTools:
         if not isinstance(shows, Page):
             return "\n".join(filter(None, [line_of(kept.artifact), look]))
         parts = [line_of(kept.artifact), shows.drawn, f"<script>\n{shows.script}\n</script>" if shows.script else ""]
-        return "\n".join([*filter(None, parts), f"data: {_data_of(shows)}", *filter(None, [look])])
+        return "\n".join([*filter(None, parts), f"data: {data_of(shows)}", *filter(None, [look])])
 
     def _make(self, wish: Wish) -> str:
         made, native = None, None
@@ -798,15 +798,3 @@ def _sized(said: str | None, now: Size) -> Size | None:
         at = sizes.index(now) + (1 if said == "bigger" else -1)
         return cast("Size", sizes[max(0, min(at, len(sizes) - 1))])
     return cast("Size | None", said)
-
-
-def _data_of(page: Page) -> str:
-    """The values and rules of a page as the tool takes them, for the model to change."""
-    data = [
-        {"name": each.name, "tool": each.read.tool, "args": each.read.args, "pick": each.read.pick}
-        if each.read is not None
-        else {"name": each.name, **({"rows": each.rows} if each.rows is not None else {"own": True})}
-        for each in page.data
-    ]
-    rules = [{"value": each.value, each.way: each.limit, "do": each.do} for each in page.rules]
-    return json.dumps({"data": data, "rules": rules}, ensure_ascii=False)

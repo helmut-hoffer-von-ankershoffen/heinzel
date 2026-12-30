@@ -15,7 +15,7 @@ const only = process.env.HZ_FOLLOW_ONLY;
 if (pictures) mkdirSync(pictures, { recursive: true });
 const server = await journeyServer("cards-follow");
 await server.listen();
-const url = new URL("/e2e/cards-follow.html", server.resolvedUrls.local[0]).href;
+const root = server.resolvedUrls.local[0].replace(/\/$/, "");
 const result = { walked: [], errors: [] };
 
 /** A hand: `down`, `to` and `up`, with the mouse or a finger. */
@@ -88,7 +88,7 @@ async function walk(browser, engine, width, touch, still = false) {
         globalThis.held = this;
       };
     });
-  await page.goto(url);
+  await page.goto(`${root}/e2e/cards-follow.html`);
   const { down, to, up } = await hand(page, engine, touch);
   const shot = async (state) => {
     if (pictures) await page.screenshot({ path: `${pictures}/${name}-${state}.png` });
@@ -461,7 +461,7 @@ async function walks([engine, type]) {
 const engines = Object.entries({ chromium, webkit }).filter(([engine]) => !only || only.startsWith(engine));
 const ends = [];
 try {
-  await warmJourney(server, url);
+  await warmJourney(server, `${root}/e2e/cards-follow.html`);
   for (const each of engines) ends.push(...(await Promise.allSettled([walks(each)])));
 } finally {
   await server.close();

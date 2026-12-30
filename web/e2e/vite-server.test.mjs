@@ -28,11 +28,15 @@ test("no browser journey starts Vite on the shared dependency cache", () => {
 
 test("the browser starts only after the first page and its imports are ready", async () => {
   const order = [];
-  const server = { environments: { client: { waitForRequestsIdle: async () => order.push("imports") } } };
+  const finish = async (name) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    order.push(name);
+  };
+  const server = { environments: { client: { waitForRequestsIdle: () => finish("imports") } } };
   const path = "/e2e/cards-follow.html";
   await warmJourney(server, path, async (url) => {
     order.push(url);
-    return { ok: true, text: async () => order.push("page") };
+    return { ok: true, text: () => finish("page") };
   });
   assert.deepEqual(order, [path, "page", "imports"]);
   await assert.rejects(

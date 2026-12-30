@@ -34,7 +34,9 @@ from heinzel.modules.heinzel._note_head import by_hand, said_beside, standing_in
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
 from heinzel.modules.heinzel._note_standing import STANDS, Standing
 from heinzel.modules.heinzel._note_text import (
+    INSIDE,
     around,
+    asked_for,
     flat,
     key_of,
     links_in,
@@ -83,8 +85,6 @@ _TITLE: Final = 3.0
 _TAG: Final = 2.0
 """So much more a word counts that stands in a title or is a tag."""
 _BEGINS: Final = 160
-_INSIDE: Final = 5
-"""From so many letters on a word that no note has is looked for inside others: “allergie” in “Nussallergie”."""
 _LONG_NOTE: Final = 3_000
 """A longer note has more words, so each of them says less about it."""
 
@@ -640,7 +640,7 @@ class Look:
             rows = self._db.execute(
                 "SELECT notes.* FROM words JOIN notes ON notes.id = words.rowid WHERE words MATCH ? AND NOT unread "
                 "LIMIT 50",
-                (f"title : {_asked(word)}",),
+                (f"title : {asked_for(word)}",),
             )
             found |= {row["id"]: self._row(row) for row in rows}
         stems = set(map(root_of, words))
@@ -776,9 +776,9 @@ class Look:
     def _scored(self, words: Sequence[str]) -> dict[int, "_Fits"]:
         kept, found = max(self.kept, 1), dict[int, _Fits]()
         for word in words:
-            text = self._matches(_asked(word)) or self._inside(word)
+            text = self._matches(asked_for(word)) or self._inside(word)
             weight = math.log(1 + kept / max(len(text), 1))
-            title, tag = self._matches(f"title : {_asked(word)}"), self._matches(f"tags : {_asked(word)}")
+            title, tag = self._matches(f"title : {asked_for(word)}"), self._matches(f"tags : {asked_for(word)}")
             for id_ in text:
                 fits = found.setdefault(id_, _Fits())
                 fits.score += weight * (_TITLE if id_ in title else _TAG if id_ in tag else 1.0)
@@ -791,15 +791,7 @@ class Look:
 
     def _inside(self, word: str) -> set[int]:
         """The notes that have a word only inside another one."""
-        if len(part := stem(word)) < _INSIDE:
+        if len(part := stem(word)) < INSIDE:
             return set()
         rows = self._db.execute("SELECT rowid FROM words WHERE title LIKE ?1 OR text LIKE ?1", (f"%{part}%",))
         return {row[0] for row in rows}
-
-
-def _asked(word: str) -> str:
-    """A word as the index is asked for it: a long one by its beginning, a short one also with an “s”."""
-    begin, whole = stem(word), flat(word)
-    if len(whole) >= _INSIDE:
-        return f'"{begin}"*'
-    return f'("{whole}" OR "{begin}" OR "{begin}s")'
