@@ -152,14 +152,20 @@ def test_interrupted_index_setup_closes_its_connection(tmp_path, monkeypatch):
     assert sessions.heads() == []
 
 
-@pytest.mark.parametrize("real_syncs", [pytest.param(True, marks=pytest.mark.real_disk_syncs), False])
-def test_only_marked_tests_keep_direct_file_flushes(real_syncs):
+@pytest.mark.parametrize(
+    ("fixture", "real_syncs"),
+    [(None, True), ("no_disk_waits", False), pytest.param("no_disk_waits", True, marks=pytest.mark.real_disk_syncs)],
+    ids=["default", "opt-in", "durability-in-opted-in-module"],
+)
+def test_only_opted_in_tests_skip_direct_file_flushes(request, fixture, real_syncs):
+    if fixture is not None:
+        request.getfixturevalue(fixture)
     reading, writing = os.pipe()  # a pipe has no disk behind it: a real sync refuses it
     try:
         with pytest.raises(OSError, match="Errno") if real_syncs else contextlib.nullcontext():
             os.fsync(writing)
         if sys.platform == "darwin":
-            with pytest.raises(OSError, match="Errno") if real_syncs else contextlib.nullcontext():
+            with pytest.raises(OSError, match="Errno"):
                 fcntl.fcntl(writing, fcntl.F_FULLFSYNC)
     finally:
         os.close(reading)
@@ -182,7 +188,7 @@ def test_session_store_can_opt_out_of_sqlite_syncs(tmp_path, monkeypatch, level)
     monkeypatch.setattr(sessions, "_sync", observed)
     append(sessions, data={"state": "ready"})
     assert set(levels) == {level}
-    assert synced  # hz asks for its syncs either way; only a marked test waits for them
+    assert synced  # hz asks for its syncs in both cases
 
 
 def test_unmarked_sqlite_keeps_its_lock_and_cursor_semantics(tmp_path):

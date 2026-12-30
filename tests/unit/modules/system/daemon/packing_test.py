@@ -48,6 +48,12 @@ def _small_steps(monkeypatch) -> None:
 
 
 @pytest.fixture
+def pack_without_disk_wait(monkeypatch) -> None:
+    """Skip the pack's hardware flush in tests of grouping, size or scanning."""
+    monkeypatch.setattr(packing, "_to_disk", lambda descriptor: None)
+
+
+@pytest.fixture
 def folder(settings) -> Path:
     return settings.data_dir / "receipts"
 
@@ -208,6 +214,7 @@ def test_a_pack_carries_the_last_id_on(folder, receipts):
     assert next(iter(singles(folder, JOB).values()))["prev"] == second["last"]
 
 
+@pytest.mark.usefixtures("pack_without_disk_wait")
 def test_a_month_that_goes_on_stays_one_file(folder, receipts):
     before = singles(folder)
     for days in range(14, -1, -1):
@@ -235,6 +242,7 @@ def test_a_round_packs_a_bounded_number_and_only_when_it_is_worth_it(folder, rec
     assert len(singles(folder)) >= 2 * COUNT - 20
 
 
+@pytest.mark.usefixtures("pack_without_disk_wait")
 def test_a_full_pack_is_followed_by_another_one(folder, receipts, monkeypatch):
     before = singles(folder)
     monkeypatch.setattr(packing, "FULL", 3000)
@@ -245,6 +253,7 @@ def test_a_full_pack_is_followed_by_another_one(folder, receipts, monkeypatch):
     assert Ledger(folder).broken() == {}
 
 
+@pytest.mark.usefixtures("pack_without_disk_wait")
 def test_a_round_reads_only_the_packs_it_goes_on_with_however_many_there_are(folder, tmp_path, monkeypatch):
     write(folder, JOB, [NOW - timedelta(days=700) + timedelta(days=2) * n for n in range(350)])
     receipts = RunReceipts(folder, tmp_path / run_receipts.FILE)

@@ -4,7 +4,6 @@
 examples and takes the same time; `dev` explores new examples on every local run. `HYPOTHESIS_PROFILE` overrides.
 """
 
-import fcntl
 import functools
 import os
 import shutil
@@ -124,40 +123,27 @@ def without_claude_code(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     monkeypatch.setenv("HZ_SYSTEM_RUNNER__CLAUDE_EXECUTABLE", str(tmp_path / "no-claude"))
 
 
-@pytest.fixture(autouse=True)
-def no_file_syncs(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Skip direct file flush waits unless the test is about durability, a crash or the order of syncs.
+@pytest.fixture
+def no_disk_waits(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip direct file flushes and explicit SQLite sync requests for tests that opt in.
 
-    A sync takes as long as the disk's queue. On a hosted runner one took over 5 s and failed whichever test was in it.
-    A process that a test starts is a real run of its program and syncs as it always does.
+    Tests about durability, a crash or the order of syncs can keep real syncs even within a module that opts in.
     """
     if request.node.get_closest_marker("real_disk_syncs"):
         return
-    control = fcntl.fcntl
-    full_sync = getattr(fcntl, "F_FULLFSYNC", None)  # only a Mac has it
 
     def written(descriptor: int) -> None:
         del descriptor
 
-    def controlled(descriptor: int, command: int, *argument: Any) -> Any:
-        return 0 if command == full_sync else control(descriptor, command, *argument)
-
     monkeypatch.setattr(os, "fsync", written)
-    monkeypatch.setattr(fcntl, "fcntl", controlled)
+    monkeypatch.setattr(sqlite3, "connect", functools.partial(sqlite3.connect, factory=_UnsyncedConnection))
 
 
 @pytest.fixture
-def no_disk_waits(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Also skip explicit SQLite sync requests when a test opts in and does not check durability."""
-    if not request.node.get_closest_marker("real_disk_syncs"):
-        monkeypatch.setattr(sqlite3, "connect", functools.partial(sqlite3.connect, factory=_UnsyncedConnection))
-
-
-@pytest.fixture
-def flushed_inodes(no_file_syncs: None, monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
+def flushed_inodes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
     """Record the device and inode of each file or directory successfully flushed to the OS."""
     real_fsync = os.fsync
-    assert isbuiltin(real_fsync), "flushed_inodes requires pytest.mark.real_disk_syncs"
+    assert isbuiltin(real_fsync), "flushed_inodes requires real disk syncs"
     flushed: list[tuple[int, int]] = []
 
     def sync(descriptor: int) -> None:
