@@ -349,10 +349,14 @@ class Lookup:
             raise IndexUnavailableError(exc) from exc
         wanted = Version(version)
         listed = document.get("releases")
-        if wanted.pre is None and not (isinstance(listed, dict) and version in listed):
+        listed_here = isinstance(listed, dict) and version in listed
+        if wanted.pre is None and not listed_here:
             msg = f"release {version} is not on PyPI"
             raise NotListedError(msg)
         match = next((r for r in releases(document) if r.version == wanted), None)
+        if match is None and not listed_here:
+            msg = f"PyPI does not list {version} yet. A new release can take a few minutes to appear. Try again."
+            raise ValueError(msg)
         if match is None or not public(self.wheel_url(wanted), timeout):
             msg = f"release {version} is not published: withdrawn, or not public on GitHub"
             raise ValueError(msg)
