@@ -113,7 +113,7 @@ const terms = { session_id: helmi, request_id: "r1", title: "Morning digest" };
 const notice = { ...terms, topic: "example", body: "A draft", status: "proposed", delivery: "local-notification" };
 const review = { session: helmi, provider_scopes: [], fixed_arguments: {} };
 const read = { request_id: "r1", revision: 1, capability: "example", method: "read", review };
-const reviews: Record<string, [ReactNode, string, Record<string, string>, object]> = {
+const reviews = {
   terms: [
     <AgentContractAcceptance key="" sessionId={helmi} proposal={terms as never} />,
     "Review these terms",
@@ -157,7 +157,7 @@ const reviews: Record<string, [ReactNode, string, Record<string, string>, object
       "/api/system/runner/chat/propose-connected-read-review": late(chat),
     },
   ],
-};
+} satisfies Record<string, [ReactNode, string, Record<string, string>, object]>;
 
 /** The page of a Heinzel, whose tab "Done" shows `part` of Helmi. */
 function Page({ part }: { part: ReactNode }) {
@@ -190,6 +190,20 @@ for (const [what, [part, button, brings, routes]] of Object.entries(reviews))
     await go(router, done);
     await waitFor(() => expect(at(router)).toBe(`${done}&${new URLSearchParams(brings)}`));
   });
+
+it("keeps a newer review that was opened in the same Heinzel's Done tab", async () => {
+  const [part, button, , routes] = reviews.terms;
+  const newer = { ...chat, id: "fedcba9876543210" };
+  mockApi({ "/api/system/runner/chat/show": newer, ...routes });
+  const done = `/heinzel/${helmi}?inside=done`;
+  const router = show(<Page part={part} />, done);
+  await waitFor(() => expect(screen.getByRole("button", { name: button })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: button }));
+  const next = `${done}&contract-chat=${newer.id}`;
+  await go(router, next);
+  await answer();
+  expect(at(router)).toBe(next);
+});
 
 it("leaves the source review of another Heinzel open when a proposal is recorded late", async () => {
   const option = { capability: "calendar", method: "events", provider: "example", window_parameter: null };

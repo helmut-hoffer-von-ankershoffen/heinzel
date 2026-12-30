@@ -129,11 +129,19 @@ export function useParamsOf(sessionId: string, where: Where): (change: Change, o
 
   return useCallback(
     (change, options) => {
-      if (isOpen()) return put(change, options);
+      if (isOpen()) {
+        // A second review can have opened in the very same chat or tab while the first was being prepared.
+        const current = new URLSearchParams(newest().search);
+        const original = new URLSearchParams(search);
+        const newer = (key: string) =>
+          key.endsWith("-chat") && current.has(key) && current.get(key) !== original.get(key);
+        if (!Object.keys(change).some(newer)) put(change, options);
+        return;
+      }
       const kept = { ...keptFor(name), ...change };
       keep(name, Object.values(kept).some((value) => value !== null) ? kept : null);
       window.dispatchEvent(new Event(KEPT));
     },
-    [isOpen, name, put],
+    [isOpen, name, newest, put, search],
   );
 }
