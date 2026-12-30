@@ -1,6 +1,7 @@
 """The look at a rule, the one toggle, the run right now, the service that looks, and the file of a run (ADR 0264)."""
 
 import json
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -144,6 +145,64 @@ def test_the_toggle_keeps_the_other_side_and_never_has_both(world, call):
             call("task_runs_on", who=who, task_id=task, side="schedule")
     with pytest.raises(HeinzelError, match="A rule is JSON"):
         call("task_runs_on", task_id=task, side="trigger", rule="when it rains")
+
+
+def ends(world) -> tuple:
+    when = world.entry().when
+    return when.until and f"{when.until:%Y-%m-%d}", when.count
+
+
+def in_days(world, days: int) -> str:
+    return f"{world.now + timedelta(days=days):%Y-%m-%d}"
+
+
+@pytest.mark.parametrize("times", [{"at": ["08:00"]}, {"every_minutes": 120, "from": "08:00", "to": "20:00"}])
+def test_the_end_of_a_task_goes_along_from_a_trigger_to_times_and_back(world, times):
+    Dial.values_now["todo.md"] = 0
+    end = in_days(world, 7)
+    world.trigger(FILE, until=end, times=5)
+    world.says({"do": "change", **times})
+    assert world.entry().when.rule is None
+    assert ends(world) == (end, 5)
+    world.says({"do": "change", "rule": {"when": FILE}})
+    assert ends(world) == (end, 5)
+    world.wait(days=9)
+    assert world.its.one(world.session, world.entry().entry_id).over(world.now)
+
+
+def test_an_end_that_is_named_or_taken_away_with_the_new_times_counts(world):
+    Dial.values_now["todo.md"] = 0
+    world.trigger(FILE, until=in_days(world, 7), times=5)
+    world.says({"do": "change", "at": ["08:00"], "until": in_days(world, 3)})
+    assert ends(world) == (in_days(world, 3), 5)
+    world.says({"do": "change", "rule": {"when": FILE}, "until": "", "times": 0})
+    assert ends(world) == (None, None)
+    world.says({"do": "change", "at": ["09:00"]})
+    assert ends(world) == (None, None)
+
+
+@pytest.mark.parametrize("by_the_toggle", [False, True])
+def test_the_end_of_a_trigger_waits_with_its_rule_while_the_task_has_one_moment(world, call, by_the_toggle):
+    Dial.values_now["todo.md"] = 0
+    end, once = in_days(world, 7), f"{in_days(world, 2)}T08:00"
+    if by_the_toggle:
+        world.says({"do": "add", "what": "does it", "prompt": "Do it.", "once": once})
+        world.says({"do": "change", "rule": {"when": FILE}, "until": end})
+        call("task_runs_on", task_id=world.entry().entry_id, side="schedule")
+    else:
+        world.trigger(FILE, until=end)
+        world.says({"do": "change", "once": once})
+        world.says({"do": "change", "once": once})  # it asks once whether all else shall end
+    assert world.entry().when.once is not None
+    assert ends(world) == (None, None)
+    if by_the_toggle:
+        call("task_runs_on", task_id=world.entry().entry_id, side="trigger")
+    else:
+        world.says({"do": "change", "at": ["08:00"]})
+        assert ends(world) == (None, None), "that was the end of the trigger"
+        world.says({"do": "change", "rule": {"when": FILE}})
+    assert world.entry().when.rule is not None
+    assert ends(world) == (end, None)
 
 
 def test_a_job_has_the_same_toggle(world, call):

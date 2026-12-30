@@ -273,7 +273,9 @@ class Rules:
         """Tell the sources that a run hears of it: what was new is not new any more."""
         with self.memory.held() as seen:
             task = seen.tasks.get(each.task)
-            for part, comparison in zip(task.parts if task is not None else [], each.rule.comparisons, strict=False):
+            if task is None or task.of != each.rule.digest:
+                return  # the task got another rule while the run went on
+            for part, comparison in zip(task.parts, each.rule.comparisons, strict=False):
                 with contextlib.suppress(HeinzelError):
                     source_of(comparison)[1].taken(comparison, part.keep)
 

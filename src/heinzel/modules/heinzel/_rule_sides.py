@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._job_fields",
+    "heinzel.modules.heinzel._rule_ends",
     "heinzel.modules.heinzel._session_bodies",
 ]
 
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._job_fields import as_read, beside, on_a_trigger
 from heinzel.modules.heinzel._job_models import HeinzelJob, HeinzelJobs, JobView, JobWhen
+from heinzel.modules.heinzel._rule_ends import ends_beside, ends_of, ends_on_trigger
 from heinzel.modules.heinzel._rule_models import Aside, Rule, rule_in
 from heinzel.modules.heinzel._session_bodies import immutable_body
 
@@ -52,7 +54,7 @@ def rule_of(when: JobWhen | None) -> Rule | None:
 def on_trigger[W: JobWhen](kind: type[W], before: W | None, rule: Rule, ends: Mapping[str, Any] | None = None) -> W:
     """The same task on a trigger; its times wait beside it. `ends`: how often and until when, for its own schedule."""
     times = times_of(before)
-    kept = {name: getattr(before, name, None) for name in ("count", "until")} if "count" in kind.model_fields else {}
+    kept = ends_on_trigger(before) if "count" in kind.model_fields else {}
     said = {name: value for name, value in {**kept, **(ends or {})}.items() if value is not None}
     return kind.model_validate({"rule": rule, "aside": Aside(schedule=times) if times else None, **said})
 
@@ -68,15 +70,15 @@ def on_schedule[W: JobWhen](before: W) -> W:
     if not (times := times_of(before)):
         msg = "It never ran on a schedule; say its times first"
         raise HeinzelError(msg)
-    ends = {} if "once" in times else {n: v for n in ("count", "until") if (v := getattr(before, n, None)) is not None}
-    return type(before).model_validate({**times, **ends, "aside": Aside(rule=before.rule)})
+    now = type(before).model_validate({**times, **({} if "once" in times else ends_of(before))})
+    return with_rule_beside(before, now)
 
 
 def with_rule_beside[W: JobWhen | None](before: JobWhen | None, now: W) -> W:
-    """New times, with the rule the task had until now kept beside them; None stays None."""
+    """New times, with the rule the task had until now kept beside them, and its end if they can have none."""
     if now is None or now.rule is not None or (rule := rule_of(before)) is None:
         return now
-    return now.model_copy(update={"aside": Aside(rule=rule)})
+    return now.model_copy(update={"aside": Aside(rule=rule, schedule=ends_beside(before, now))})
 
 
 _ON_A_TRIGGER: Final = "on a trigger"

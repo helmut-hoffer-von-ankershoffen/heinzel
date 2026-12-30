@@ -72,6 +72,7 @@ from heinzel.modules.heinzel._own_reach import what_is_off
 from heinzel.modules.heinzel._own_schema import NAME, NOBODY_HOME, schema
 from heinzel.modules.heinzel._own_standing import standing_entry, switch_standing
 from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at, next_own, when_of, with_days
+from heinzel.modules.heinzel._rule_ends import ends_of, ends_on_trigger
 from heinzel.modules.heinzel._rule_wake import TriesRules, by_rule, rule_in, rule_text, with_rule_beside
 from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._said_language import called, language_of
@@ -152,7 +153,8 @@ class Wake(PageWish):
         named = self.model_dump(by_alias=True, exclude_unset=True)
         if self.rule is None and not (_TIMES | _ENDS) & set(named):
             return None
-        triggered, before = by_rule(self.rule, before, set(named), self._ends(before, now))
+        ends = self._ends(before, now)  # of the task: also when it goes from a trigger to times
+        triggered, before = by_rule(self.rule, before, set(named), ends)
         if triggered is not None:
             return triggered
         if self.once:
@@ -176,7 +178,7 @@ class Wake(PageWish):
         when = OwnWhen.model_validate(
             {
                 **(clock or JobWhen()).model_dump(),
-                **self._ends(before, now),
+                **ends,
                 "it_is": it_is,
                 "page": page,
                 **self._days(before, now),
@@ -187,7 +189,8 @@ class Wake(PageWish):
 
     def _ends(self, before: OwnWhen | None, now: datetime) -> dict[str, Any]:
         """How often and until when: what it names, else what stood."""
-        until, count = (before.until, before.count) if before is not None else (None, None)
+        stood = ends_on_trigger(before) if self.rule is not None else ends_of(before)
+        until, count = stood.get("until"), stood.get("count")
         if self.until is not None:
             until = moment(self.until, now, end=True) if self.until.strip() else None
         return {"until": until, "count": (self.times or None) if self.times is not None else count}
