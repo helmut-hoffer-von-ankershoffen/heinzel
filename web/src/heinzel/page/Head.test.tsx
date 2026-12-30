@@ -305,6 +305,45 @@ describe("saving a look", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("remembers a quick return to the original hat even before any change has been drawn", async () => {
+    const { hz } = shown();
+    const { panel } = await editor();
+    await user.click(panel.getByRole("radio", { name: "Teal" }));
+    expect(await screen.findByText("Saved")).toBeVisible();
+    act(() => {
+      for (const name of ["Blue", "Teal", "Rust"]) panel.getByRole("radio", { name }).click();
+    });
+    await waitFor(() => expect(hz.now.appearance?.hat).toBe("rust"));
+    for (const hat of ["teal", "blue", "teal"]) {
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(hz.now.appearance?.hat).toBe(hat));
+    }
+  });
+
+  it.each([true, false])("takes back each age after quick presses (first one seen: %s)", async (seen) => {
+    const { hz } = shown();
+    const { panel } = await editor();
+    await user.click(panel.getByRole("radio", { name: "Age" }));
+    const radio = (name: string) => panel.getByRole("radio", { name });
+    if (seen) {
+      await user.click(radio("Baby"));
+      expect(await screen.findByText("Saved")).toBeVisible();
+      for (const age of ["Young", "Old"]) act(() => radio(age).click());
+    } else {
+      act(() => {
+        for (const age of ["Baby", "Young", "Old"]) radio(age).click();
+      });
+    }
+    await user.click(panel.getByRole("radio", { name: "Beard" }));
+    expect(await screen.findByText("Saved")).toBeVisible();
+    expect(hz.now.appearance?.age).toBe("old");
+    for (const age of ["young", "baby", "grown"]) {
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(hz.now.appearance?.age).toBe(age));
+    }
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
   it("says that it is saving when hz takes longer than a second", async () => {
     const { go } = slow();
     const { panel } = await editor();
