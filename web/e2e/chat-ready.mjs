@@ -345,19 +345,30 @@ export async function cardTakesPresses(card) {
   }
 }
 
-/** Press a button of a card that asks for something, as a person does: once it stands still and could be read. hz takes no
- * press on it in the half second after it came or moved by itself (web/src/lib/steadyPress.ts). */
+/** Press a button of a card that asks for something, as a person does: once it stands still, could be read and is not drawn
+ * at rest. hz takes no press on it in the half second after it came or moved by itself (web/src/lib/steadyPress.ts).
+ * - Hover brings it where nothing covers it, each time it has moved. WebKit's `scrollIntoViewIfNeeded` leaves it under a
+ *   head that stays at the top; the press then lifted it out itself, and was not taken.
+ * - It is looked at by the page's own timer, as hz does: on a starved page hz sees late that it moved, and rests it from
+ *   then on, while the clock of this walk runs on. */
 export async function pressOnCard(button, press = () => button.click()) {
-  await button.scrollIntoViewIfNeeded();
+  const deadline = Date.now() + scaled(30000);
   let place = "";
-  let since = Date.now();
-  while (Date.now() - since < 700) {
-    const { x, y } = (await button.boundingBox()) ?? {};
-    if (`${x} ${y}` !== place) {
-      place = `${x} ${y}`;
-      since = Date.now();
-    }
-    await button.page().waitForTimeout(50);
+  let still = 0;
+  while (still < 7) {
+    if (Date.now() > deadline) throw new Error("a button of the card still moves or rests after 30 seconds");
+    const seen = await button.evaluate(
+      (node) =>
+        new Promise((resolve) =>
+          setTimeout(() => {
+            const { left, top } = node.getBoundingClientRect();
+            resolve({ place: `${left} ${top}`, rests: node.hasAttribute("data-rests") });
+          }, 100),
+        ),
+    );
+    still = seen.place === place && !seen.rests ? still + 1 : 0;
+    if (seen.place !== place) await button.hover();
+    place = seen.place;
   }
   await press();
 }

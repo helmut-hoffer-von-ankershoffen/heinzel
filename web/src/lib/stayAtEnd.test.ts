@@ -278,6 +278,35 @@ it("goes along when the browser has moved the list by a part of what grew, befor
   }
 });
 
+it.each([300, 700])("goes along with a late row that comes in one frame with a list now %d high", (height) => {
+  const { list, end, view } = withRows();
+  const at = stayAtEnd(list, end);
+  at.shown();
+  view.height = height;
+  view.content = 3000;
+  resized(); // once for both
+  expect(list.scrollTop).toBe(3000 - height);
+  view.height = 500;
+  resized();
+  expect(list.scrollTop).toBe(2500);
+});
+
+it.each([true, false])(
+  "takes back no scroll down made in one frame with the keyboard going (touched: %s)",
+  (touched) => {
+    const { list, end, view } = withRows();
+    const at = stayAtEnd(list, end);
+    at.shown();
+    if (touched) list.dispatchEvent(new Event("click"));
+    view.height = 700;
+    view.content = 3000;
+    list.scrollTop = 2300;
+    list.dispatchEvent(new Event("scroll"));
+    resized();
+    expect(list.scrollTop).toBe(2300);
+  },
+);
+
 it("keeps a card that was brought into view when the keyboard opens and closes", () => {
   const { list, end, view } = withRows();
   const at = stayAtEnd(list, end);
