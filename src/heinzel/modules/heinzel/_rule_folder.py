@@ -8,7 +8,12 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._job_records",
+    "heinzel.modules.heinzel._own_runs",
+    "heinzel.modules.heinzel._rule_marks",
     "heinzel.modules.heinzel._rules",
+    "heinzel.modules.heinzel._session_crud",
+    "heinzel.modules.heinzel._user_chat",
 ]
 
 import logging

@@ -24,6 +24,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_schema",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._rule_ends",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._two_places",

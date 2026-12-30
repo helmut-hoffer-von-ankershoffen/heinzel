@@ -10,6 +10,7 @@ from heinzel.spec._named_places import NamedPlaces
 from tests.unit.modules.heinzel_from_elsewhere_test import There
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+THINGS = SimpleNamespace(about="", heard_in_a_note=lambda: False)
 HOME = {"do": "town", "place": "home", "town": "Porto"}
 
 
@@ -70,9 +71,7 @@ def test_once_the_answer_has_read_something_its_words_open_nothing_here(there):
     helmi = there.new("Helmi")
     there.say(helmi, "Hello from there.")
     there.away = False
-    tools = SkillTools(
-        SimpleNamespace(), there.crud, helmi, there.kernel, turn="turn-1", message="My home is in Porto."
-    )
+    tools = SkillTools(THINGS, there.crud, helmi, there.kernel, turn="turn-1", message="My home is in Porto.")
     tools.hears_elsewhere()
     assert tools._leads()
     tools.hears_a_stranger()  # a page, a file or another Heinzel
