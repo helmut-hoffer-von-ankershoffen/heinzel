@@ -630,6 +630,19 @@ class ArtifactTools:
         if not page:
             return [*(["today"] if place == _CHAT else wanted), *(each for each in now if each == "device")]
         word, stays = self._said, [each for each in now if each in {_CHAT, "device"}]
+        if (
+            word.private
+            and wish.do == "change"
+            and wish.place == "today"
+            and now == [_CHAT]
+            and wish.model_fields_set <= {"do", "place", "widget"}
+            and word.puts_this_on_today()
+            and self._turn
+            and len(kept := self._journal.kept(self._session)) == 1
+            and kept[0].shown_in
+            and self._turn not in kept[0].turns
+        ):
+            return ["today", _CHAT]
         may = [each for each in wanted if each == _CHAT or each in now or word.may_stand(each)]
         if len(may) < len(wanted):  # it stands here with the button that puts it there
             return [*(each for each in get_args(Place) if each in {*now, *may, _CHAT})]

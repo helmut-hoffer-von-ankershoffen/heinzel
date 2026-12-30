@@ -96,7 +96,9 @@ rest**, because then versions, authorship and Undo are there already.
 - **What the person typed counts, not what a model says of it.** In a turn that holds words of somebody else, repeating
   a call, a notice and a place on Today or in the bar need words for it in this very message, outside quotes and code; an
   alert needs them in every turn, with its number and the direction they named; one number they typed is one rule. Everything else waits on a card of hz, outside the frame, with the
-  tool and all its arguments, for a press in the app. After private data was read it always waits. To take away works
+  tool and all its arguments, for a press in the app. After private data was read it waits, with one local exception.
+  A direct request to put the one existing chat page on Today adds that same page with Undo. It must come
+  from an earlier turn. No new content, refresh, alert or other action is authorized by this request. To take away works
   at once, ends all of it, and Undo brings all of it back.
 - **What nothing of hz can draw** is a small script of its Heinzel, shut in twice:
   - The frame is one fixed page of hz, `made-frame.html`, in a `sandbox` without `allow-same-origin`: it has an origin
