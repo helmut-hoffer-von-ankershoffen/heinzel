@@ -4,7 +4,7 @@ import Foundation
 /// `restart` flips the service to what `afterRestart` says (a stale service becomes current).
 @MainActor
 private final class FakeService {
-    enum Answer { case ready, notRunning, busy, pending, unreadable, stale, missingCLI, failed }
+    enum Answer { case ready, notRunning, recovering, busy, pending, unreadable, stale, missingCLI, failed }
     var script: [Answer]
     var afterRestart: Answer?
     var restartResult: Result<Void, WorkspaceStartFailure> = .success(())
@@ -27,6 +27,9 @@ private final class FakeService {
         switch answer {
         case .ready: return .success("session")
         case .notRunning: return .failure(.notRunning("the service did not become ready"))
+        case .recovering:
+            let reason = Data("Can't attach: Waiting for an update or its recovery".utf8)
+            return .failure(.fromAttach(status: 1, stderr: reason))
         case .busy: return .failure(.installationBusy)
         case .pending: return .failure(.installationPending)
         case .unreadable: return .failure(.installationUnreadable)
@@ -60,6 +63,7 @@ private func expect(_ condition: Bool, _ message: String) {
         await ready()
         await notRunningThenStarting()
         await notRunningNeedsRestart()
+        await recoveryIsNotRestarted()
         await staleVersionIsRestarted()
         await staleVersionThatSurvivesRestart()
         await inUseWaitsThenReady()
@@ -95,6 +99,14 @@ private func expect(_ condition: Bool, _ message: String) {
         let session = try? await fake.starter().run()
         expect(session == "session" && fake.restarts == 1, "an unresponsive service is restarted once")
         expect(fake.states.contains { if case .restarting = $0 { true } else { false } }, "restart is visible")
+    }
+
+    @MainActor static func recoveryIsNotRestarted() async {
+        let fake = FakeService([.recovering, .recovering, .ready])
+        let session = try? await fake.starter().run()
+        expect(session == "session" && fake.restarts == 0, "recovery finishes without a restart")
+        let shown = fake.states.compactMap(\.progressText)
+        expect(shown.contains { $0.contains("Waiting for an update or its recovery") }, "visible recovery")
     }
 
     @MainActor static func staleVersionIsRestarted() async {

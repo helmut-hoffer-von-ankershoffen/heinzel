@@ -39,6 +39,14 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: "shared", test: /node_modules[\\/]lucide-react|src[\\/]lib[\\/]address\.ts$/, minShareCount: 2 },
+            // Tiny shared controls and helpers would each cost a file. Keep lazy pages separate.
+            {
+              name: "controls",
+              test: /[\\/]src[\\/](lib|components|chat[\\/](add|at))[\\/]/,
+              minShareCount: 2,
+              maxModuleSize: 4800,
+              includeDependenciesRecursively: false,
+            },
           ],
         },
       },
