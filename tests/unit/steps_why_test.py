@@ -23,6 +23,7 @@ spec.loader.exec_module(ours)
 
 def pytest_configure(config):
     if path := os.environ.pop("STEPS_RUNNING", ""):
+        os.environ["SAID"] = path  # for the tests below, in the workers
         config.pluginmanager.register(ours.Running(path))
 
 @pytest.hookimpl(hookwrapper=True)
@@ -32,14 +33,23 @@ def pytest_runtest_protocol(item):
         item.session.shouldfail = "session-timeout: 660.0 sec exceeded"
 """
 _TESTS = """\
-import os, pathlib, signal, time
+import json, os, pathlib, signal, time
 import pytest
+
+def _said():
+    try:
+        return len(json.loads(pathlib.Path(os.environ["SAID"]).read_bytes())["running"])
+    except ValueError:
+        return 0
 
 # Each waits until the other runs; then one ends as asked, and the other is still at work.
 def _both(me, other):
     pathlib.Path(me).touch()
     while not pathlib.Path(other).exists():
         time.sleep(0.01)
+    while _said() < 2 and not pathlib.Path("both").exists():  # the workers are ahead of the session that notes them
+        time.sleep(0.01)
+    pathlib.Path("both").touch()
 
 @pytest.mark.parametrize("secret", ["x"])
 def test_first(secret, worker_id):

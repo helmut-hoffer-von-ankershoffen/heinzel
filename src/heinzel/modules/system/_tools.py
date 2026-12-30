@@ -6,6 +6,7 @@ __lazy_modules__ = [
 
 import json
 from collections.abc import Iterable
+from functools import lru_cache
 from typing import Any, Literal, cast
 
 import yaml
@@ -81,7 +82,16 @@ def type_name(schema: dict[str, Any], defs: dict[str, Any] | None = None) -> str
 def _result(item: Exposed) -> str:
     """The shape of a result: its type and, for a model, the fields."""
     try:
-        schema = TypeAdapter(item.returns).json_schema(mode="serialization")
+        return _shape(item.record.qualname, item.operation.name, item.returns)
+    except TypeError:  # an annotation that can't be a key
+        return _shape.__wrapped__(item.record.qualname, item.operation.name, item.returns)
+
+
+@lru_cache(maxsize=2048)
+def _shape(_module: str, _operation: str, returns: Any) -> str:  # noqa: ANN401 - any annotation
+    """Kept, for most of a catalog's time goes into it; by the operation too, for `a | b` equals `b | a`."""
+    try:
+        schema = TypeAdapter(returns).json_schema(mode="serialization")
     except Exception:  # noqa: BLE001 - an annotation pydantic cannot describe is a result without a shape
         return "any"
     defs = schema.get("$defs", {})
