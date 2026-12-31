@@ -737,6 +737,7 @@ describe("Contributions", () => {
     expect(await sizeOf("Roadmap")).toBe("wide");
     expect(await sizeOf("12 min")).toBe("medium");
     const roadmap = (await screen.findByText("Roadmap")).closest("li") as HTMLElement;
+    expect(within(roadmap).getByText("Three things").className).not.toMatch(/truncate|line-clamp|nowrap/);
     expect(within(roadmap).getByRole("heading", { name: "Roadmap" }).querySelector("svg")).toBeInTheDocument();
   });
 

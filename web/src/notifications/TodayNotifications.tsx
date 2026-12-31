@@ -61,9 +61,7 @@ export function TodayNotifications() {
               {lookOf(notice) && (
                 <HeinzelAvatar view="bust" {...lookOf(notice)} className="size-4 shrink-0 overflow-hidden" />
               )}
-              <span className="truncate" title={notice.title}>
-                {notice.title}
-              </span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{notice.title}</span>
               <span className="ml-auto shrink-0 text-muted-foreground">{when(notice.at)}</span>
               <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             </Link>
