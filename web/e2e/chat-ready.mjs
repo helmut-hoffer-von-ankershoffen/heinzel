@@ -98,7 +98,8 @@ async function toItsAddress(page) {
  */
 export async function openDetails(page, { show = "chat" } = {}) {
   await heinzelComposer(page).waitFor({ timeout: scaled(30000) });
-  const heading = page.locator("main").getByRole("heading", { level: 1 });
+  // The old page's heading can still be visible while the router processes the new address.
+  const heading = page.locator("main h1[data-inside-title]");
   // On a phone the page may be there already, out of sight behind the chat.
   const there = /^\/heinzel\/hz-/.test(new URL(page.url()).pathname);
   if (!there) {

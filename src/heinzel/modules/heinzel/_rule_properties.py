@@ -11,6 +11,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._rule_known",
     "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._rule_places",
     "heinzel.modules.heinzel._senses",
@@ -23,8 +24,9 @@ from datetime import datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any, ClassVar, Final, override
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._rule_known import by_id
 from heinzel.modules.heinzel._rule_models import HERE, WORKSPACE, Comparison, minutes_of_day
-from heinzel.modules.heinzel._rule_places import places_of, the_place
+from heinzel.modules.heinzel._rule_places import the_place
 from heinzel.modules.heinzel._rule_sources import Language, Look, Source, Value
 from heinzel.modules.heinzel._senses import KINDS, net_is_there, outside_of
 from heinzel.modules.heinzel._senses_so import is_so
@@ -69,15 +71,14 @@ class Spot:
     zone: str = ""
 
 
-def spot_of(kernel: "Kernel", at: str | None) -> Spot | None:
+def spot_of(kernel: "Kernel", heinzel: str, at: str | None) -> Spot | None:
     """The point of a place: a named one, here or the workspace; None while hz doesn't know where that is.
 
     Raises:
         HeinzelError: If the named place is gone.
     """
     if at not in {None, HERE, WORKSPACE}:
-        places = places_of(kernel)
-        found = next((each for each in places.all() if each.id == at), None) if places is not None else None
+        found = by_id(kernel, heinzel).get(at or "")
         if found is None:
             msg = "this place is not named any more"
             raise HeinzelError(msg)
@@ -108,7 +109,7 @@ class _Placed(Source):
             return replace(each, at=WORKSPACE)
         if each.at is None or each.at in {HERE, WORKSPACE}:
             return replace(each, at=each.at or HERE)
-        return replace(each, at=the_place(look.kernel, each.at).id)
+        return replace(each, at=the_place(look.kernel, look.session, each.at).id)
 
 
 def _one_of(each: Comparison, known: dict[str, dict[Language, str]], what: str) -> Comparison:
@@ -152,7 +153,7 @@ def _weather(look: Look, at: str | None, what: str) -> Any:  # noqa: ANN401 - th
         HeinzelError: If this hz can't tell it there; it says why.
     """
     kernel = look.kernel
-    spot = spot_of(kernel, at)
+    spot = spot_of(kernel, look.session, at)
     if spot is not None and kernel.provides(WeatherAt):
         point = round(spot.latitude, 1), round(spot.longitude, 1)
         key = f"\0weather {point}"
@@ -268,7 +269,7 @@ class _BySun(_Placed):
         Raises:
             HeinzelError: If hz doesn't know where that is.
         """
-        spot = spot_of(look.kernel, each.at)
+        spot = spot_of(look.kernel, look.session, each.at)
         if spot is None:
             msg = f"hz does not know where {'this Mac is' if each.at == WORKSPACE else 'you are'} now"
             raise HeinzelError(msg)
@@ -358,23 +359,23 @@ class _ByClock(_Placed):
         Raises:
             HeinzelError: If hz doesn't know the clock there.
         """
-        return look.now.astimezone(_zone(look.kernel, each.at))
+        return look.now.astimezone(_zone(look.kernel, look.session, each.at))
 
     @override
     def agreed(self, look: Look, each: Comparison) -> Comparison:
         each = super().agreed(look, each)
-        _zone(look.kernel, each.at)  # a place whose clock nobody knows is refused when the rule is set
+        _zone(look.kernel, look.session, each.at)  # a place whose clock nobody knows is refused when the rule is set
         return each
 
 
-def _zone(kernel: "Kernel", at: str | None) -> tzinfo | None:
+def _zone(kernel: "Kernel", heinzel: str, at: str | None) -> tzinfo | None:
     """The clock of a place; None for this Mac's own, where hz knows of no places.
 
     Raises:
         HeinzelError: If hz doesn't know the clock there.
     """
     if at not in {None, HERE, WORKSPACE}:
-        spot = spot_of(kernel, at)
+        spot = spot_of(kernel, heinzel, at)
         if spot is None or (zone := zone_of(spot.zone)) is None:
             msg = "hz does not know the time zone of that place; say the place once more while you are there"
             raise HeinzelError(msg)

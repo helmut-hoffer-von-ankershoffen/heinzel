@@ -157,6 +157,7 @@ class Between(WorkspaceDoors):
         self._moves = AsOwner(moves, self.as_owner) if moves is not None else None
         shelf = SharedSkills(skills, self.store.folder, lambda: self.name, clock) if skills else None
         self.skills = LinkedSkills(shelf, self.store, self.as_owner)
+        self.moves = self._moves
         self._visits = Visits(
             self.store,
             self._asking,
