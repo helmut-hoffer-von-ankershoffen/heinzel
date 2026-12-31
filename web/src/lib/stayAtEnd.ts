@@ -159,6 +159,9 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     } else {
       // The browser may keep the clipped position while a reply grows, or restore it before reporting the new height.
       if (atClippedPlace(clippedTop)) return;
+      // WebKit can cut the list again while the keyboard goes, before the returning bars take their space.
+      // Let the resize observer restore that position, unless the person moved the list meanwhile.
+      if (!byHand && list.clientHeight > height && list.scrollHeight === long && list.scrollTop < clippedTop) return;
       if (byHand && !atTop(maxTop())) return rememberClip(true);
       clippedTop = null;
     }
@@ -228,7 +231,8 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
       if (!turned && clippedTop !== null) {
         if (maxTop() >= clippedTop) {
           list.scrollTop = clippedTop;
-          if (now < height) clippedTop = null;
+          // Keep the position through the shrinking steps: the bars return as the list grows again.
+          if (now > height && !byHand) clippedTop = null;
         }
         shown();
         atEnd = false;

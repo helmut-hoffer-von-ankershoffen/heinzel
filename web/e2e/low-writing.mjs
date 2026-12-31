@@ -55,7 +55,7 @@ const seen = (page) =>
       send: inside(send),
       last: inside(last),
       chat: last?.closest(".overflow-y-auto")?.clientHeight ?? 0,
-      bars: height(".workspace-topbar") + height(".workspace-tabs"),
+      bars: [height(".workspace-topbar"), height(".workspace-tabs")],
       footer: height(".workspace-footer"),
       typed: field?.value,
       focused: document.activeElement === field,
@@ -149,7 +149,7 @@ try {
       await field.tap();
       await endsMoving(page);
       const before = await seen(page);
-      const whole = { field: true, send: true, last: true, bars: 0, footer: 48 };
+      const whole = { field: true, send: true, last: true, bars: [48, 33], footer: 48 };
       assert.deepEqual(
         { field: before.field, send: before.send, last: before.last, bars: before.bars, footer: before.footer },
         whole,
@@ -162,7 +162,7 @@ try {
       await page.screenshot({ path: join(shots, `low-writing-${engine}-${width}-${kind}.png`) });
       assert.deepEqual(
         { ...open, chat: open.chat >= 48 },
-        { field: true, send: true, last: true, chat: true, bars: 0, footer: 0, typed: "On my way", focused: true },
+        { field: true, send: true, last: true, chat: true, bars: [0, 0], footer: 0, typed: "On my way", focused: true },
         `${name}: ${JSON.stringify(open)}`,
       );
 
