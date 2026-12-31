@@ -8,6 +8,7 @@ import {
   type ComponentProps,
   cloneElement,
   createContext,
+  type FocusEvent,
   Fragment,
   isValidElement,
   type ReactNode,
@@ -122,12 +123,13 @@ export function PaneActions({
       data-pane-frame={frame ? "" : undefined}
       data-words={mode}
       aria-label={t("pane.actions")}
+      onFocus={frame ? revealFocusedAction : undefined}
       className={cn(
         "mt-2 flex min-w-0 items-center gap-1.5 border-t border-border px-1.5 pt-2 pb-1",
         "flex-nowrap",
-        // A footer pane's row stays in view while a long pane scrolls under it: the one action is never below the fold.
-        frame && "sticky bottom-0 z-10 bg-popover",
-        align === "end" && "justify-end",
+        // Keep the row in view and contain any overflow from arrows that still need their words in the narrowest fit.
+        frame && "sticky bottom-0 z-10 overflow-x-auto bg-popover",
+        align === "end" && (frame ? "justify-end-safe" : "justify-end"),
         className,
         note && "mt-0 border-t-0",
       )}
@@ -149,6 +151,17 @@ export function PaneActions({
       {drawn}
     </div>
   );
+}
+
+/** Focus inside a fixed pane can leave the action outside its scrollable row. Move only that row. */
+function revealFocusedAction({ currentTarget: row, target: action }: FocusEvent<HTMLFieldSetElement>) {
+  if (row === action || !action.matches(":focus-visible") || row.scrollWidth <= row.clientWidth) return;
+  const view = row.getBoundingClientRect();
+  const button = action.getBoundingClientRect();
+  const left = button.left - view.left;
+  const right = button.right - view.right;
+  if (left < 0) row.scrollBy({ left: left - 4 });
+  else if (right > 0) row.scrollBy({ left: right + 4 });
 }
 
 /**
