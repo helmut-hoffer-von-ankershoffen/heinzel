@@ -51,7 +51,8 @@ protocol CookiePinStore {
     func pinned(_ id: String) -> CookiePin?
     /// Adds a pin; false when one with this id exists (a pin is never replaced silently).
     func add(_ pin: CookiePin) -> Bool
-    func remove(_ id: String)
+    /// True only when the record is gone, including a retry after it was already removed.
+    @discardableResult func remove(_ id: String) -> Bool
 }
 
 enum CookiePinning {
@@ -93,14 +94,36 @@ enum CookiePinning {
 
     /// The phone forgets a workspace's Mac: its pin, every "always allow" it held and its earlier Allows, so a new pin
     /// starts asking per batch again. Its order (`seq`, seen ids) is kept: an old batch stays refused.
+    @discardableResult
     static func forgetSender(
         workspace: String, pins: CookiePinStore, grants: CookieConsentGrants, ledger: CookieReplayLedger
-    ) {
+    ) -> Bool {
         if let key = pins.pinned(workspace)?.signingKey {
             grants.revokeAll(sender: CookieHandoffTrust.keyID(key))
             ledger.forgetAllowed(sender: CookieHandoffTrust.keyID(key))
         }
-        pins.remove(workspace)
+        return pins.remove(workspace)
+    }
+
+    /// The native menu sees only this workspace's remembered permissions. No account data or site access.
+    struct Permission: Identifiable {
+        let sender: String
+        let site: String
+        var id: String { CookieReplayState.scope(sender, site) }
+
+        /// A menu left open while a workspace changed must never act on the replacement.
+        func revoke(workspace: String, pins: CookiePinStore, grants: CookieConsentGrants) {
+            guard let key = pins.pinned(workspace)?.signingKey, CookieHandoffTrust.keyID(key) == sender else { return }
+            grants.revoke(sender: sender, site: site)
+        }
+    }
+
+    static func permissions(workspace: String, pins: CookiePinStore, grants: CookieConsentGrants) -> [Permission] {
+        guard let key = pins.pinned(workspace)?.signingKey else { return [] }
+        let sender = CookieHandoffTrust.keyID(key)
+        return grants.all().compactMap {
+            $0.sender == sender && CookieHandoff.isSiteName($0.site) ? Permission(sender: sender, site: $0.site) : nil
+        }
     }
 
     /// The phone key a Mac seals to: only the pin, never a key from Core's device record.
@@ -276,7 +299,7 @@ final class CookieMemoryPins: CookiePinStore {
         return true
     }
 
-    func remove(_ id: String) { pins[id] = nil }
+    @discardableResult func remove(_ id: String) -> Bool { pins[id] = nil; return true }
 }
 
 /// Pins in this app's own Keychain group, in the data-protection Keychain on macOS too (never the login keychain,
@@ -319,7 +342,11 @@ struct CookieKeychainPins: CookiePinStore {
         return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
     }
 
-    func remove(_ id: String) { SecItemDelete(query(id) as CFDictionary) }
+    @discardableResult
+    func remove(_ id: String) -> Bool {
+        let status = SecItemDelete(query(id) as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
 }
 
 /// The Mac app's order of batches per (device, site). Each `seq` is above the last one kept and at least the time in

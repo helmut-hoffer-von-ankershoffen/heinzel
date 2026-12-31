@@ -374,6 +374,47 @@ struct CookieHandoffTests {
         precondition(grants.all().isEmpty)
     }
 
+    static func testPermissionsOnlyRemoveTheChosenGrantAndReportAFailedForget() {
+        let pins = CookieMemoryPins()
+        let store = defaults()
+        let grants = CookieDefaultsGrants(store)
+        let ledger = CookieDefaultsLedger(store)
+        let a = Curve25519.Signing.PrivateKey()
+        let b = Curve25519.Signing.PrivateKey()
+        let first = CookieHandoffTrust.keyID(a.publicKey)
+        let other = CookieHandoffTrust.keyID(b.publicKey)
+        try! pin(a, in: pins, grants: grants, ledger: ledger)
+        try! pin(b, in: pins, workspace: "workspace-b", grants: grants, ledger: ledger)
+        for sender in [first, other] {
+            for site in ["a.example", "b.example"] { grants.allowAlways(sender: sender, site: site) }
+        }
+        let menu = CookiePinning.permissions(workspace: ws, pins: pins, grants: grants)
+        precondition(menu.map(\.site) == ["a.example", "b.example"])
+        precondition(CookiePinning.permissions(workspace: "unknown", pins: pins, grants: grants).isEmpty)
+        menu[0].revoke(workspace: "workspace-b", pins: pins, grants: grants)
+        precondition(grants.all().count == 4)
+        menu[0].revoke(workspace: ws, pins: pins, grants: grants)
+        precondition(!CookieDefaultsGrants(store).isAlwaysAllowed(sender: first, site: "a.example"))
+        precondition(grants.isAlwaysAllowed(sender: first, site: "b.example"))
+        precondition(grants.isAlwaysAllowed(sender: other, site: "a.example"))
+
+        struct RefusingRemoval: CookiePinStore {
+            let store: CookieMemoryPins
+            func pinned(_ id: String) -> CookiePin? { store.pinned(id) }
+            func add(_ pin: CookiePin) -> Bool { false }
+            func remove(_ id: String) -> Bool { false }
+        }
+        ledger.record(sender: first, site: "a.example", seq: 5, batch: "unique", at: .now, allowed: true)
+        precondition(!CookiePinning.forgetSender(workspace: ws, pins: RefusingRemoval(store: pins),
+                                               grants: grants, ledger: ledger))
+        precondition(!grants.isAlwaysAllowed(sender: first, site: "b.example"))
+        precondition(!ledger.hasAllowed(sender: first, site: "a.example"))
+        precondition(!ledger.isNew(sender: first, site: "a.example", seq: 5, batch: "another"))
+        precondition(CookiePinning.forgetSender(workspace: ws, pins: pins, grants: grants, ledger: ledger))
+        precondition(pins.pinned(ws) == nil && pins.pinned("workspace-b") != nil)
+        precondition(grants.all().count == 2 && grants.all().allSatisfy { $0.sender == other })
+    }
+
     static func testASecondMacKeyForAPinnedWorkspaceIsRefusedUntilForget() {
         let key = Curve25519.KeyAgreement.PrivateKey()
         let device = "3c9d2a71-5b6e-4f80-9a1b-2c3d4e5f6a7b"
@@ -460,6 +501,7 @@ struct CookieHandoffTests {
         testOnlyThePinnedMacSigningForThisPhoneIsAccepted()
         testTheMacSealsOnlyToItsPinnedPhoneKey()
         testAlwaysAllowIsOfferedAfterOneAllowedBatchAndIsRevocable()
+        testPermissionsOnlyRemoveTheChosenGrantAndReportAFailedForget()
         testASecondMacKeyForAPinnedWorkspaceIsRefusedUntilForget()
         testAnswerChecksTheOrderAgain()
         testTheMacCounterOnlyGrows()

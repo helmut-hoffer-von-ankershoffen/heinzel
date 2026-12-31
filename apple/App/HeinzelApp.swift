@@ -1878,6 +1878,17 @@ struct ConnectionView: View {
 
     @discardableResult
     private func forgetSingle(_ item: RecentWorkspace) -> Bool {
+        #if os(iOS)
+        // Revoke on the exact workspace before removing the row. A failed removal must stay visible for retry.
+        if CookieHandoff.enabled, let target = Endpoint(item.address) {
+            guard let pins = CookieKeychainPins.current,
+                  CookiePinning.forgetSender(workspace: target.origin.absoluteString, pins: pins,
+                                             grants: CookieDefaultsGrants(), ledger: CookieDefaultsLedger()) else {
+                error = "Couldn’t remove browser permissions. Unlock this device and try again."
+                return false
+            }
+        }
+        #endif
         if item.source == .iCloud {
             switch WorkspaceRemoval.removeSynced(address: item.address,
                                                  token: { WorkspaceKeychain.published(address: $0)?.token },
@@ -3741,6 +3752,9 @@ struct ConnectionView: View {
             row.contextMenu {
                 row.menuItems
                 #if os(iOS)
+                if CookieHandoff.enabled {
+                    BrowserPermissionMenu(workspace: url.absoluteString)
+                }
                 if state == .connected {
                     if let link = target.shareURL {
                         ShareLink(item: link) { Label("Share Workspace Link", systemImage: "square.and.arrow.up") }
