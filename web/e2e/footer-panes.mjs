@@ -312,7 +312,7 @@ try {
             );
             await resize("34rem");
             const available = await row.evaluate((r) => r.clientWidth);
-            const mode = required <= available + 1 ? "all" : "none";
+            const mode = required <= available ? "all" : "none";
             await region.locator(`[data-pane-actions][data-words="${mode}"]`).waitFor();
             const play = region.getByRole("button", { name: "Next song" });
             assert.equal(await play.textContent(), mode === "all" ? "Next song" : "", `${where}: words fit at 34rem`);
