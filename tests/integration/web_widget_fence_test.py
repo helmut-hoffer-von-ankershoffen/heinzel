@@ -390,6 +390,27 @@ def renew(client, widget):
     return new
 
 
+@pytest.mark.parametrize("damage", ["parent", "fence"])
+def test_a_damaged_cloud_installation_cannot_be_used_or_silently_reset(cloud_pairing, damage):
+    client, devices, _, key = cloud_pairing
+    widget = enroll(client, installation(key, PHONE))
+    stored = json.loads(devices.path.read_text())
+    if damage == "parent":
+        stored[0]["name"] = "ordinary phone"
+    else:
+        [slot] = stored[0]["cloud_widgets"].values()
+        del slot["widget_fence"]
+    damaged = json.dumps(stored)
+    devices.path.write_text(damaged)
+    with pytest.raises(HeinzelError, match="paired device store is damaged"):
+        devices.listed()
+    response = client.get(SNAPSHOT, headers=widget)
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"error": "Widget snapshot unavailable."}
+    assert devices.path.read_text() == damaged
+
+
 def test_each_installation_can_renew_and_revoke_its_own_widget(cloud_pairing):
     client, devices, shared, key = cloud_pairing
     phone, tablet = installation(key, PHONE), installation(key, TABLET)
