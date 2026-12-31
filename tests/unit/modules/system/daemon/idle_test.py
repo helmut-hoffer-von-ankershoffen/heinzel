@@ -9,7 +9,8 @@ from heinzel import Check, Status
 from heinzel.modules.system.daemon._alarming import job_checks
 from heinzel.modules.system.daemon._heal_note import STATE, background_repair
 from heinzel.modules.system.daemon._idle import RESTART, idle, liveness_checks, service_checks, service_health
-from heinzel.modules.system.daemon._models import DaemonStatus, JobInfo, Quarantine
+from heinzel.modules.system.daemon._models import DaemonStatus, JobInfo, Quarantine, Supervisor, TaskInfo
+from heinzel.modules.system.daemon._resident import ResidentView
 from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.services.core._headline import headline
 
@@ -56,6 +57,28 @@ def test_a_job_with_nothing_due_counts_once_its_slots_no_longer_go_by():
     """The service handled a slot for it four minutes ago and none since."""
     found = idle([job(ran=NOW - 50 * MINUTE, passed=NOW - 4 * MINUTE)], NOW, UTC, pending=False, alive=True)
     assert found.line.startswith("no job has run for 4 minutes: ")
+
+
+def test_a_missed_slot_before_restart_does_not_make_a_working_supervisor_idle():
+    """A six-hour job missed one slot, but the new service has worked and nothing is due yet."""
+    now = NOW.replace(hour=10, minute=30)
+    first = now.replace(hour=0, minute=23, second=0)
+    rare = job("example:rare", ran=first, schedule="23 */6 * * *", every=None, next_run=first + timedelta(hours=12))
+    quiet = job("example:quiet", ran=now - 3 * MINUTE, passed=now - MINUTE)
+    supervisor = Supervisor(pid=123, version="1", since=now - timedelta(hours=2))
+    task = TaskInfo(id=rare.job, trigger="cron", next=rare.next_run)
+    resident = ResidentView(supervisor=supervisor, tasks=[task])
+    jobs = [rare, quiet]
+    assert idle(jobs, now, UTC, pending=False, alive=True, resident=resident) is None
+    # A queued catch-up, a held installation, or a fresh miss on this supervisor must still alarm.
+    task.overdue = True
+    assert idle(jobs, now, UTC, pending=False, alive=True, resident=resident) is not None
+    task.overdue = False
+    assert idle(jobs, now, UTC, pending=True, alive=True, resident=resident) is not None
+    later = now + timedelta(hours=2)
+    quiet.passed = later - MINUTE
+    task.next = first + timedelta(hours=18)
+    assert idle(jobs, later, UTC, pending=False, alive=True, resident=resident) is not None
 
 
 def test_a_run_that_broke_off_without_a_receipt_was_a_run():

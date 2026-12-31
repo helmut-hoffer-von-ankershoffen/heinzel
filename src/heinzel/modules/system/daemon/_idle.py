@@ -12,12 +12,15 @@ __lazy_modules__ = [
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from heinzel import Check, Status
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._handover_request import STALE_TICKS
 from heinzel.modules.system.daemon._models import DaemonStatus, JobInfo
+
+if TYPE_CHECKING:
+    from heinzel.modules.system.daemon._resident import ResidentView
 
 DUE = timedelta(minutes=2)
 """A job this long past its slot without a run counts: one start takes seconds, and minutes only under a heavy load."""
@@ -46,11 +49,13 @@ class Idle:
         return f"no job has run for {self.minutes} minutes: {self.why}"
 
 
-def _missed(job: JobInfo, now: datetime, zone: tzinfo) -> bool:
+def _missed(job: JobInfo, now: datetime, zone: tzinfo, since: datetime | None) -> bool:
     """Whether the first slot after the job's last run is long past; one that never ran, or can't, says nothing."""
     last = _seen(job)
     if last is None or job.next_run is None or job.problem or job.quarantine:
         return False
+    if since is not None and last < since:
+        last = since
     every = None if job.every_seconds is None else timedelta(seconds=job.every_seconds)
     return now - schedule.next_due(job.schedule, every, last, zone) >= DUE
 
@@ -68,8 +73,32 @@ def _tried(job: JobInfo) -> datetime | None:
     return getattr(job, "tried", None)
 
 
+def _current_slots(resident: "ResidentView | None", ran: datetime | None, now: datetime) -> dict[str, datetime]:
+    """A miss before this supervisor started says nothing about whether it can run jobs now.
+
+    Use that boundary only once work actually started, and only for jobs the supervisor knows have no run waiting.
+    """
+    if not resident or not resident.supervisor or not ran:
+        return {}
+    started = resident.supervisor.since
+    if not started.tzinfo or not started <= ran <= now:
+        return {}
+    return {
+        task.id: started
+        for task in resident.tasks
+        if not task.overdue and task.next and task.next.tzinfo and task.next > now
+    }
+
+
 def idle(  # noqa: PLR0913 - the jobs, the clock and what is known of the service
-    jobs: Sequence[JobInfo], now: datetime, zone: tzinfo, *, pending: bool, alive: bool, beat: datetime | None = None
+    jobs: Sequence[JobInfo],
+    now: datetime,
+    zone: tzinfo,
+    *,
+    pending: bool,
+    alive: bool,
+    beat: datetime | None = None,
+    resident: "ResidentView | None" = None,
 ) -> Idle | None:
     """Why no job runs though some should; None while jobs run, or none is due.
 
@@ -77,7 +106,11 @@ def idle(  # noqa: PLR0913 - the jobs, the clock and what is known of the servic
     the last one at `beat`. Without it the jobs that always run, such as the meeting reminders, don't run either.
     """
     ran = max((at for job in jobs for at in (job.last_as_of, _tried(job)) if at is not None), default=None)
-    missed = min((seen for job in jobs if _missed(job, now, zone) and (seen := _seen(job)) is not None), default=None)
+    current = _current_slots(resident, ran, now) if alive and not pending else {}
+    missed = min(
+        (seen for job in jobs if _missed(job, now, zone, current.get(job.job)) and (seen := _seen(job)) is not None),
+        default=None,
+    )
     silent = not alive and beat is not None and now - beat >= DUE and bool(jobs)
     since = max((at for at in (ran, missed, beat if silent else None) if at is not None), default=None)
     if since is None or now - since < DUE or not (silent or missed is not None):
