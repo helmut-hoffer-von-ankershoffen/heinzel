@@ -100,6 +100,8 @@ export const chat = {
   "today.hiddenHelp": "Hiding only removes the card; its Heinzel keeps working.",
   "today.doctor.one": "Doctor: 1 check needs attention",
   "today.doctor.many": "Doctor: {count} checks need attention",
+  "today.doctor.nextAndOne": "{step} 1 more check.",
+  "today.doctor.nextAndMore": "{step} {count} more checks.",
   "today.runFailed": "A run failed: {job}",
   "today.jobStopped": "Quarantined: {job}",
   "today.jobStoppedSince": "Not run since {when}: {reason}",

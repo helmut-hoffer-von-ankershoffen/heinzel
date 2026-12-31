@@ -1,4 +1,4 @@
-"""What doctor found, in one plain sentence: the card on Today and the notice say the same (bead shsrv).
+"""What doctor found, in plain words for the card on Today and the notice (bead shsrv).
 
 "4 checks need attention" told nobody which, how serious or whose job it is. So this picks the most important finding,
 says what is wrong and who does something about it, then how many more there are. A check says it best itself (`cause`,
@@ -31,6 +31,7 @@ class Headline(BaseModel):
 
     title: str = Field(description="What is wrong, in plain words.")
     detail: str = Field(description="Who does something about it and what, then how many more findings there are.")
+    next_step: str | None = Field(default=None, description="Who acts and what they do, as a sentence on its own.")
     calm: bool = Field(
         default=False, description="Whether Heinzel mends all of it by itself and nothing is down: no cause for alarm."
     )
@@ -63,14 +64,17 @@ def headline(
         return None
     owner, first = min(found, key=_rank)
     ended = signed_out(first)
-    then = _then(first, leaves=leaves)
+    next_step = _then(first, leaves=leaves)
     if ended and owner in sign_ins and not getattr(first, "remedy", None):
-        then = "Sign in again, right here."
+        next_step = "Sign in again, right here."
+    then = next_step
     if more := len(found) - 1:
         then += f" {more} more there." if "Doctor" in then else f" {more} more in Doctor."
     calm = all(check.status is not Status.DOWN and _by_itself(check) is not None for _, check in found)
     title = _wrong(first, leaves=leaves, about=owner.rpartition(".")[2] if ended else None)
-    return Headline(title=title, detail=then, calm=calm, sign_in=owner if ended and owner in sign_ins else None)
+    return Headline(
+        title=title, detail=then, next_step=next_step, calm=calm, sign_in=owner if ended and owner in sign_ins else None
+    )
 
 
 def signed_out(check: Check) -> bool:

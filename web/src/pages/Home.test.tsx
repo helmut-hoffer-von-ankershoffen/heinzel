@@ -25,6 +25,7 @@ describe("Home", () => {
     headline: {
       title: "Your AI isn't signed in",
       detail: "Sign in under Settings, AI. 10 more in Doctor.",
+      next_step: "Sign in under Settings, AI.",
       calm: false,
       fresh: false,
     },
@@ -83,7 +84,7 @@ describe("Home", () => {
     expect(screen.queryByRole("heading", { name: "Your AI isn't signed in" })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Close setup" }));
     const card = (await screen.findByRole("heading", { name: "Your AI isn't signed in" })).closest("li") as HTMLElement;
-    expect(within(card).getByText("Sign in under Settings, AI. 10 more in Doctor.")).toBeInTheDocument();
+    expect(within(card).getByText("Sign in under Settings, AI. 10 more checks.")).toBeInTheDocument();
   });
 
   it("keeps a down Doctor card visible while setup is open", async () => {

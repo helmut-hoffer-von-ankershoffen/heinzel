@@ -46,16 +46,21 @@ export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[]
   );
   // What Heinzel mends by itself is only said, not raised as an alarm. Dismissed, it comes back once that fails.
   const calm = report.status !== "down" && report.headline?.calm === true;
+  const more = failing.length - 1;
+  const step = report.headline?.next_step;
+  const detail =
+    step && more > 0
+      ? t(more === 1 ? "today.doctor.nextAndOne" : "today.doctor.nextAndMore", { step, count: more })
+      : (step ?? report.headline?.detail ?? "");
   return [
     {
       id: `doctor:${calm ? "calm" : report.status}:${failing.join(",")}`,
       tone: calm ? "info" : report.status === "down" ? "bad" : "warn",
-      // The doctor words it (`services/core/_headline.py`), so its notice says the same. A server that still runs the
-      // version before an update knows no headline: then the number alone.
+      // The doctor chooses and words the first check. An older server may only know the checks themselves.
       title:
         report.headline?.title ??
         (failing.length === 1 ? t("today.doctor.one") : t("today.doctor.many", { count: failing.length })),
-      detail: report.headline?.detail ?? "",
+      detail,
       route: "/doctor",
       ...(report.headline?.sign_in ? { signIn: report.headline.sign_in } : {}),
     },

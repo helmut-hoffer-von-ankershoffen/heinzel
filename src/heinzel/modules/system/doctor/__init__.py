@@ -149,9 +149,10 @@ def _said(kernel: Kernel, checks: dict[str, list[Check]]) -> Headline | None:
     stood = _LASTING.setdefault(kernel, Lasting()).among(wrong)
     lasting = {o: [check for check in group if f"{o}: {check.name}" in stood] for o, group in checks.items()}
     sign_ins = frozenset(record.qualname for record, _ in kernel.lets(SignInLet))
-    if (said := headline(lasting, sign_ins=sign_ins)) is not None:
+    # Today can carry its guidance into a chat. Only use copy the check prepared for the person.
+    if (said := headline(lasting, leaves=True, sign_ins=sign_ins)) is not None:
         return said
-    first = headline(checks, sign_ins=sign_ins)
+    first = headline(checks, leaves=True, sign_ins=sign_ins)
     return first.model_copy(update={"fresh": True}) if first is not None else None
 
 

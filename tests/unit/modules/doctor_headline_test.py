@@ -8,6 +8,7 @@ import pytest
 
 import heinzel
 from heinzel import Check, Login, Status
+from heinzel.modules.system.doctor import _said
 from heinzel.services.core import _health_runs
 from heinzel.services.core._headline import THEN, WRONG, headline
 
@@ -130,12 +131,31 @@ def test_it_is_calm_only_while_heinzel_mends_everything_by_itself():
 def test_no_word_a_plugin_did_not_write_for_it_leaves_this_computer(detail, fix):
     """A name looks like any other plain word, and a notice goes to a phone and into a chat (review N3)."""
     checks = {"acme": [Check(name="acme feed", status=DEGRADED, detail=detail, fix=fix)]}
-    assert "Ada Example" in " ".join(words(checks))  # on this computer's own card
+    assert "Ada Example" in " ".join(words(checks))  # local diagnostic wording
     there = headline(checks, leaves=True)
     assert there.title == "Heinzel found a problem with acme feed"
     assert there.detail == ("Doctor shows how to fix it." if fix else "Doctor shows what it found.")
     own = {"acme": [Check(name="feed", status=DEGRADED, detail=detail, cause="The feed is off", remedy="Turn it on")]}
     assert headline(own, leaves=True) == headline(own)
+
+
+def test_today_keeps_diagnostic_words_out_of_the_card_and_its_chat_draft(make_kernel):
+    checks = {
+        "acme": [
+            Check(
+                name="feed",
+                status=DEGRADED,
+                detail="Ada Example cannot read the feed",
+                fix="Ask Ada Example for access",
+            ),
+            finding("Another problem", remedy="Review it"),
+        ]
+    }
+    said = _said(make_kernel(), checks)
+    assert said is not None
+    assert said.title == "Heinzel found a problem with feed"
+    assert said.next_step == "Doctor shows how to fix it."
+    assert said.detail == "Doctor shows how to fix it. 1 more there."
 
 
 def test_alike_findings_keep_one_order_whatever_order_the_modules_come_in():

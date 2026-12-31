@@ -21424,6 +21424,11 @@ export interface components {
              */
             fresh: boolean;
             /**
+             * Next Step
+             * @description Who acts and what they do, as a sentence on its own.
+             */
+            next_step?: string | null;
+            /**
              * Sign In
              * @description The connector whose sign-in mends this finding, when hz can run it: a head shows its button.
              */
