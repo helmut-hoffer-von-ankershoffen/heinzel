@@ -48,10 +48,17 @@ struct CookiePin: Codable, Equatable, Sendable {
 }
 
 protocol CookiePinStore {
-    func pinned(_ id: String) -> CookiePin?
+    /// Absence is safe to forget. A record that cannot be read is not.
+    func lookup(_ id: String) throws -> CookiePin?
     /// Adds a pin; false when one with this id exists (a pin is never replaced silently).
     func add(_ pin: CookiePin) -> Bool
-    func remove(_ id: String)
+    /// True only when the record is gone, including a retry after it was already removed.
+    @discardableResult func remove(_ id: String) -> Bool
+}
+
+extension CookiePinStore {
+    /// An unavailable record never authorizes anything.
+    func pinned(_ id: String) -> CookiePin? { try? lookup(id) }
 }
 
 enum CookiePinning {
@@ -82,7 +89,7 @@ enum CookiePinning {
     /// True when the pin was made now; false when the same key was already pinned.
     @discardableResult
     private static func pin(_ pin: CookiePin, in store: CookiePinStore) throws -> Bool {
-        if let existing = store.pinned(pin.id) {
+        if let existing = try store.lookup(pin.id) {
             // The same key again is a no-op; another key needs Forget first, never an overwrite.
             guard existing.key == pin.key, existing.role == pin.role else { throw Refusal.alreadyPinned }
             return false
@@ -93,14 +100,43 @@ enum CookiePinning {
 
     /// The phone forgets a workspace's Mac: its pin, every "always allow" it held and its earlier Allows, so a new pin
     /// starts asking per batch again. Its order (`seq`, seen ids) is kept: an old batch stays refused.
+    @discardableResult
     static func forgetSender(
         workspace: String, pins: CookiePinStore, grants: CookieConsentGrants, ledger: CookieReplayLedger
-    ) {
-        if let key = pins.pinned(workspace)?.signingKey {
-            grants.revokeAll(sender: CookieHandoffTrust.keyID(key))
-            ledger.forgetAllowed(sender: CookieHandoffTrust.keyID(key))
+    ) -> Bool {
+        do {
+            guard let pin = try pins.lookup(workspace) else { return true }
+            guard pin.id == workspace, let key = pin.signingKey else { return false }
+            // One Mac can have several addresses. They share permissions; different Macs never do.
+            let sender = CookieHandoffTrust.keyID(key)
+            grants.revokeAll(sender: sender)
+            ledger.forgetAllowed(sender: sender)
+            return pins.remove(workspace)
+        } catch {
+            // Keep the record for a later retry. Without it we could not find this Mac's grants.
+            return false
         }
-        pins.remove(workspace)
+    }
+
+    /// The native menu sees only this workspace's remembered permissions. No account data or site access.
+    struct Permission: Identifiable {
+        let sender: String
+        let site: String
+        var id: String { CookieReplayState.scope(sender, site) }
+
+        /// A menu left open while a workspace changed must never act on the replacement.
+        func revoke(workspace: String, pins: CookiePinStore, grants: CookieConsentGrants) {
+            guard let key = pins.pinned(workspace)?.signingKey, CookieHandoffTrust.keyID(key) == sender else { return }
+            grants.revoke(sender: sender, site: site)
+        }
+    }
+
+    static func permissions(workspace: String, pins: CookiePinStore, grants: CookieConsentGrants) -> [Permission] {
+        guard let key = pins.pinned(workspace)?.signingKey else { return [] }
+        let sender = CookieHandoffTrust.keyID(key)
+        return grants.all().compactMap {
+            $0.sender == sender && CookieHandoff.isSiteName($0.site) ? Permission(sender: sender, site: $0.site) : nil
+        }
     }
 
     /// The phone key a Mac seals to: only the pin, never a key from Core's device record.
@@ -268,7 +304,7 @@ final class CookieDefaultsGrants: CookieConsentGrants {
 final class CookieMemoryPins: CookiePinStore {
     private var pins: [String: CookiePin] = [:]
 
-    func pinned(_ id: String) -> CookiePin? { pins[id] }
+    func lookup(_ id: String) -> CookiePin? { pins[id] }
 
     func add(_ pin: CookiePin) -> Bool {
         guard pins[pin.id] == nil else { return false }
@@ -276,7 +312,7 @@ final class CookieMemoryPins: CookiePinStore {
         return true
     }
 
-    func remove(_ id: String) { pins[id] = nil }
+    @discardableResult func remove(_ id: String) -> Bool { pins[id] = nil; return true }
 }
 
 /// Pins in this app's own Keychain group, in the data-protection Keychain on macOS too (never the login keychain,
@@ -301,13 +337,17 @@ struct CookieKeychainPins: CookiePinStore {
          kSecAttrAccessGroup as String: accessGroup, kSecUseDataProtectionKeychain as String: true]
     }
 
-    func pinned(_ id: String) -> CookiePin? {
+    func lookup(_ id: String) throws -> CookiePin? {
         var request = query(id)
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
-              let pin = try? JSONDecoder().decode(CookiePin.self, from: data), pin.id == id else { return nil }
+        let status = SecItemCopyMatching(request as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = item as? Data,
+              let pin = try? JSONDecoder().decode(CookiePin.self, from: data), pin.id == id else {
+            throw CookiePinning.Refusal.storeFailed
+        }
         return pin
     }
 
@@ -319,7 +359,11 @@ struct CookieKeychainPins: CookiePinStore {
         return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
     }
 
-    func remove(_ id: String) { SecItemDelete(query(id) as CFDictionary) }
+    @discardableResult
+    func remove(_ id: String) -> Bool {
+        let status = SecItemDelete(query(id) as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
 }
 
 /// The Mac app's order of batches per (device, site). Each `seq` is above the last one kept and at least the time in
