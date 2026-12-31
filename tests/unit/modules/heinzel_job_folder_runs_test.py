@@ -207,7 +207,7 @@ def test_its_commands_stand_in_nobodys_way(garden):
         try:
             until = time.monotonic() + SOON
             while not started.exists() and time.monotonic() < until:
-                time.sleep(0.01)
+                time.sleep(scaled(0.01))
             assert started.exists(), "the folder command did not start"
             with garden.user.local("web-session"):
                 its = _commands.Commands(garden.kernel, garden.crud, garden.session)
