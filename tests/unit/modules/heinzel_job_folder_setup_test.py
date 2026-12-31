@@ -2,6 +2,7 @@
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -107,15 +108,25 @@ def pause(garden, _said: list) -> None:
     ],
 )
 def test_what_ends_a_run_ends_the_command_asked_first_and_no_turn_begins(garden, does, why):
-    garden.garden(tell="every-time", **asks("echo $$ > pid; sleep 40; touch late"))
+    # Delay the PID to exercise cancellation on a slow command launch.
+    garden.garden(tell="every-time", **asks("sleep 1; echo $$ > pid; sleep 40; touch late"))
     garden.steps, said = [one("touch worked")], []
     garden.begin()
-    in_a_moment(lambda: does(garden, said))
+    pid_file = garden.folder / "pid"
+    pid = ""
     began = time.monotonic()
-    run = garden.carry_out()
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        running = worker.submit(garden.carry_out)
+        while not running.done() and time.monotonic() - began < SOON:
+            if pid_file.is_file() and (pid := pid_file.read_text().strip()):
+                break
+            time.sleep(scaled(0.01))
+        does(garden, said)
+        run = running.result()
+    assert pid, "the setup command must publish its PID before cancellation"
     assert time.monotonic() - began < SOON
     assert (run.outcome, run.reason) == ("failed", why)
-    assert gone((garden.folder / "pid").read_text())
+    assert gone(pid)
     assert sorted(each.name for each in garden.folder.iterdir()) == ["beds.txt", "pid"]
     assert garden.prompts == [], "no AI was asked"
     assert garden.messages()[-1][1] == f"This run did not get done: {why}."
