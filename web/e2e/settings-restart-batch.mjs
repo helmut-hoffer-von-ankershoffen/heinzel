@@ -119,7 +119,7 @@ async function fits(page, locator, label) {
   assert.ok(sizing.content <= sizing.width + 1, `${label}: no sideways overflow in Settings`);
 }
 
-const { server, origin, denied } = await startFixture(handler);
+const { server, origin, denied } = await startFixture(handler, "settings-restart-batch");
 const outcomes = [];
 try {
   for (const [name, engine] of [

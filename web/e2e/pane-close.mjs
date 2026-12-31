@@ -10,7 +10,6 @@ import { journeyServer } from "./vite-server.mjs";
 const [shots] = process.argv.slice(2);
 if (shots) mkdirSync(shots, { recursive: true });
 const server = await journeyServer("pane-close");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;

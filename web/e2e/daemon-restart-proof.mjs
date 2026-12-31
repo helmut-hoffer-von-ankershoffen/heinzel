@@ -58,7 +58,7 @@ async function commandLines(page, answered) {
   if (expert) await command.waitFor();
   return command.count();
 }
-const { server, origin, denied } = await startFixture(handler);
+const { server, origin, denied } = await startFixture(handler, "daemon-restart-proof");
 const outcomes = [];
 try {
   for (const [name, engine] of [

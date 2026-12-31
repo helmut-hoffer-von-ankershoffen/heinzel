@@ -15,7 +15,6 @@ const VIEWPORTS = [
 const SHEET = ".fixture-styled { outline: 3px solid rgb(255, 0, 0); }";
 
 const server = await journeyServer("plugin-view-style");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const results = [];

@@ -91,7 +91,6 @@ const SIZES = [
 const MARKED = widgets.map((widget) => widget.id).filter((id) => id !== "shop:plain");
 
 const server = await journeyServer("about-numbers");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const results = [];

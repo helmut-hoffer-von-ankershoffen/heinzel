@@ -4,12 +4,12 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
-import { privateCacheDir } from "./vite-server.mjs";
+import { listenForJourney, privateCacheDir } from "./vite-server.mjs";
 
 // This is only a base for parsing origin-form request targets; it is never contacted.
 export const requestUrl = (target) => new URL(target, "https://fixture.invalid");
 
-export async function startFixture(handler) {
+export async function startFixture(handler, page) {
   const denied = [];
   const server = await createServer({
     // Do not load the development config: its HZ_API_PORT proxy can reach a real backend.
@@ -17,6 +17,7 @@ export async function startFixture(handler) {
     envFile: false,
     cacheDir: privateCacheDir(),
     root: fileURLToPath(new URL("..", import.meta.url)),
+    ...(page ? { optimizeDeps: { entries: [`e2e/${page}.html`] } } : {}),
     resolve: { alias: { "@": fileURLToPath(new URL("../src", import.meta.url)) } },
     server: { host: "127.0.0.1", port: 0 },
     plugins: [
@@ -39,7 +40,7 @@ export async function startFixture(handler) {
       },
     ],
   });
-  await server.listen();
+  await listenForJourney(server, page);
   const address = server.httpServer.address();
   assert(address && typeof address !== "string");
   return { server, origin: `http://127.0.0.1:${address.port}`, denied };

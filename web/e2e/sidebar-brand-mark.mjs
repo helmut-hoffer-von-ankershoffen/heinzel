@@ -125,7 +125,7 @@ const measure = (page, rail) =>
     };
   }, rail);
 
-const { server, origin, denied } = await startFixture(handler);
+const { server, origin, denied } = await startFixture(handler, "sidebar-brand-mark");
 const outcomes = [];
 try {
   for (const [size, options] of [

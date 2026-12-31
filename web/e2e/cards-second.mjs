@@ -66,7 +66,6 @@ function hz() {
 }
 
 const server = await journeyServer("chat-cards");
-await server.listen();
 const root = server.resolvedUrls.local[0].replace(/\/$/, "");
 const browser = await { chromium, webkit }[engine].launch({ headless: true });
 const errors = [];
