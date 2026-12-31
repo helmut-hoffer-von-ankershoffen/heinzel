@@ -2,10 +2,10 @@
 // fragment (`#chat=<slug>[&text=…]`) once per page load. A Heinzel is named by its id or the slug of its name; the
 // chat opens like "Ask <Name>", and text is sent at once by the chat itself (never over the person's draft).
 import { useEffect, useRef } from "react";
-import { useSearchParams } from "react-router";
 import { type MenuAction, requestMenuAction } from "@/about/menu";
 import { useHeinzelSessions } from "@/api/queries";
 import { queueDurableSend } from "@/chat/durableDraft";
+import { useSearchParams } from "@/lib/address";
 import { clearChatLink, OPEN_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { type ChatTarget, chatSlug, createContract, MAX_TEXT, parseChatLink, type Reason } from "./contract";
 

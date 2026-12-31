@@ -2,9 +2,9 @@
 // weeks and months of the older ones. The lines hold nothing private and no stranger's words.
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { useSearchParams } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { useNewestParams, useSearchParams } from "@/lib/address";
 import { clearChatLink, OPEN_CHAT } from "@/lib/chatIntent";
 
 export type LifeEntry = {
@@ -44,16 +44,17 @@ export const useHome = (sessionId: string) =>
 
 /** Open the chat at one message, as a hit of its search does. */
 export function useOpenChatAt(sessionId: string) {
-  const [params, setParams] = useSearchParams();
+  const [, setParams] = useSearchParams();
+  const newest = useNewestParams();
   return useCallback(
     (cursor: string) => {
-      const next = new URLSearchParams(params);
+      const next = newest();
       clearChatLink(next);
       next.set("chat", sessionId);
       setParams(next, { flushSync: true, state: { conversationJump: { sessionId, cursor } } });
       window.dispatchEvent(new Event(OPEN_CHAT));
     },
-    [params, sessionId, setParams],
+    [newest, sessionId, setParams],
   );
 }
 

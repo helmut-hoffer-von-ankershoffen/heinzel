@@ -81,7 +81,7 @@ from heinzel.modules.heinzel._job_setup import setup_lines, setup_of, undo_needs
 from heinzel.modules.heinzel._job_times import when_in_words
 from heinzel.modules.heinzel._look_parts import everything, finely, finest, only, part_of, parts_between, whole
 from heinzel.modules.heinzel._older_in_memory import profile_of
-from heinzel.modules.heinzel._own_undo import words_of_entry, write_back
+from heinzel.modules.heinzel._own_undo import already_over, words_of_entry, write_back
 from heinzel.modules.heinzel._personal_profile import PersonalProfile
 from heinzel.modules.heinzel._place_undo import words_of_place, write_place_back
 from heinzel.modules.heinzel._profile_back import write_profile_back
@@ -336,6 +336,9 @@ class Changes:
 
     def _change(self, read: _Read, plan: "_Plan | str | None") -> HeinzelChange:
         event, step = read.step.event, read.step
+        line = _line(read)
+        if step.takes_back and step.thing[0] == "entry" and already_over(read.after.get("when", NOTHING)[0], event.ts):
+            line = f"{line}. This task is over because its end has passed."
         return HeinzelChange(
             change_id=step.change_id,
             at=event.ts,
@@ -349,7 +352,7 @@ class Changes:
             job_id=step.thing[1] if step.thing[0] == "job" else None,
             entry_id=step.thing[1] if step.thing[0] == "entry" else None,
             title=_title(read),
-            line=_line(read),
+            line=line,
             parts=parts_between(read.before, read.after, read.differs),
             undoes=step.undoes,
             undo=plan.offer if isinstance(plan, _Plan) else None,

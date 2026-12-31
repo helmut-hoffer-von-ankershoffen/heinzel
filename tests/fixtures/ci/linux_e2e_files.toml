@@ -93,6 +93,7 @@ timed_share = 0.8
 "tests/e2e/web_places_test.py" = 110  # an estimate: 59 before the plus, and what that adds on a Mac
 "tests/e2e/web_reads_along_test.py" = 104
 "tests/e2e/web_slow_hz_test.py" = 170
+"tests/e2e/web_slow_line_test.py" = 122  # an estimate: 87 on a Mac, times 1.4 as the others
 "tests/e2e/web_ui_test.py" = 1156
 "tests/e2e/web_ui_test.py::test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts" = 95
 "tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable" = 645

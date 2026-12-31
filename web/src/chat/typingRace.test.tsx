@@ -10,6 +10,7 @@ import { ConnectedReadSetReview } from "@/chat/ConnectedReadSetReview";
 import { DurableSession } from "@/chat/DurableSession";
 import { ScheduledNotificationConsent } from "@/chat/ScheduledNotificationConsent";
 import { SkillDraftPanel } from "@/chat/SkillDraftPanel";
+import { StableTextarea } from "@/components/StableInput";
 import { shell } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { typeDuringCommit } from "@/test/typing";
@@ -28,6 +29,22 @@ function showWithCommit(node: () => ReactNode) {
   const view = render(at());
   return () => view.rerender(at());
 }
+
+it("keeps new letters when the previous input event's value commits", () => {
+  const onValue = vi.fn();
+  const draft = (value: string) => (
+    <StableTextarea aria-label="What should Helmi do?" value={value} onValue={onValue} />
+  );
+  const { rerender } = render(draft("Water the plants"));
+  const words = screen.getByRole("textbox", { name: "What should Helmi do?" });
+  typeDuringCommit(words, "Water the plants ", () => {});
+  expect(onValue).toHaveBeenLastCalledWith("Water the plants ");
+  typeDuringCommit(words, "Water the plants today", () => rerender(draft("Water the plants ")));
+  expect(words).toHaveValue("Water the plants today");
+  expect(onValue).toHaveBeenLastCalledWith("Water the plants today");
+  rerender(draft("Water the plants tomorrow"));
+  expect(words).toHaveValue("Water the plants tomorrow");
+});
 
 it("keeps the picked source operation and its typed arguments", async () => {
   mockApi({

@@ -2,7 +2,6 @@
 // then its chat opens all the same (ADR 0243), and when it no longer may, it says so in its place.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { useSearchParams } from "react-router";
 import { keys } from "@/api/keys";
 import { useThere } from "@/api/there";
 import { DurableSession } from "@/chat/DurableSession";
@@ -10,6 +9,7 @@ import { BareHead } from "@/chat/inside/WayBack";
 import { Button } from "@/components/ui/button";
 import { NeighbourRow } from "@/heinzel/NeighbourRow";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import { clearChatLink } from "@/lib/chatIntent";
 import { useNeighbours } from "@/workspaces/workspaces";
 import { isClosed, readChat } from "./readThere";

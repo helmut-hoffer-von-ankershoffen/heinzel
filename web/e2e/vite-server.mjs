@@ -31,3 +31,11 @@ export function journeyOptions(page, options = {}) {
 
 /** A Vite server (not yet listening) for the journey of `e2e/<page>.html`. */
 export const journeyServer = (page, options) => createServer(journeyOptions(page, options));
+
+/** The first HTTP request starts Vite's crawl. Finish it before timing the browser's own navigation. */
+export async function warmJourney(server, url, request = fetch) {
+  const page = await request(url);
+  if (!page.ok) throw new Error(`Could not prepare ${url}: HTTP ${page.status}`);
+  await page.text();
+  await server.environments.client.waitForRequestsIdle();
+}

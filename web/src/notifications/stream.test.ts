@@ -111,3 +111,20 @@ it("takes from hz where the news of a new page begin, and goes on from its own n
   line.abort();
   await over;
 });
+
+it("cancels the reconnect timer when the window closes between streams", async () => {
+  const opened = lines();
+  const line = new AbortController();
+  const over = follow(() => {}, { popups: false, signal: line.signal });
+  await vi.advanceTimersByTimeAsync(0);
+  opened[0]?.end();
+  await vi.advanceTimersByTimeAsync(999);
+  expect(opened).toHaveLength(1);
+  expect(vi.getTimerCount()).toBe(1);
+  line.abort();
+  const remaining = vi.getTimerCount();
+  await vi.advanceTimersByTimeAsync(1);
+  await over;
+  expect(remaining).toBe(0);
+  expect(opened).toHaveLength(1);
+});

@@ -2,7 +2,7 @@
 // beside the screen when the window leaves it at least 30rem, below it otherwise; never both at once.
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
+import { Outlet, useLocation, useNavigate } from "react-router";
 import { AboutDialog } from "@/about/AboutDialog";
 import { type MenuAction, onMenuAction } from "@/about/menu";
 import { AlertScreen } from "@/alerts/AlertScreen";
@@ -18,6 +18,7 @@ import { OperationDialog } from "@/components/OperationDialog";
 import { ownIcon } from "@/components/PluginIcon";
 import { PointHost, pointOffered, startPointing } from "@/features/point/entry";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { keepPlace } from "@/lib/keyboardPlace";
 import { placeNotices } from "@/lib/noticePlace";

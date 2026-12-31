@@ -5,7 +5,7 @@
 import { ArrowUpRight, MessageSquarePlus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useOutletContext, useSearchParams } from "react-router";
+import { useOutletContext } from "react-router";
 import { MeetingTile } from "@/calendar/MeetingTile";
 import { useMeetings } from "@/calendar/meetings";
 import { type AskHeinzel, useAskHeinzel } from "@/chat/askHeinzel";
@@ -19,6 +19,7 @@ import { MadeCards } from "@/heinzel/made/MadeCards";
 import { t } from "@/i18n";
 import { expiredSignIn, SignInFor } from "@/layout/SignInProblem";
 import type { ShellContext } from "@/layout/shellContext";
+import { useSearchParams } from "@/lib/address";
 import { holdCardPlace } from "@/lib/cardPlace";
 import { useFollows } from "@/lib/useFollows";
 import { cn } from "@/lib/utils";

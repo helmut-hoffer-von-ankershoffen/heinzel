@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
 import { api, problem, type SchemaChatSession } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { ActionCard } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
+import { useReviewLink, useSearchParams } from "@/lib/address";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
@@ -80,7 +80,8 @@ export function AgentScheduleReview({
   proposal: components["schemas"]["ScheduleBinding"];
 }) {
   const client = useQueryClient();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const beginReview = useReviewLink(sessionId, "schedule-chat");
   const chatId = params.get("schedule-request") === proposal.request_id ? params.get("schedule-chat") : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -125,6 +126,7 @@ export function AgentScheduleReview({
   };
   const stage = async () => {
     if (busy || !review.data || review.data.status !== "proposed") return;
+    const setOwn = beginReview();
     setBusy(true);
     setError(false);
     try {
@@ -134,15 +136,7 @@ export function AgentScheduleReview({
         }),
       );
       remember(value);
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          next.set("schedule-chat", value.id);
-          next.set("schedule-request", proposal.request_id);
-          return next;
-        },
-        { replace: true },
-      );
+      setOwn({ "schedule-chat": value.id, "schedule-request": proposal.request_id });
     } catch {
       setError(true);
     } finally {

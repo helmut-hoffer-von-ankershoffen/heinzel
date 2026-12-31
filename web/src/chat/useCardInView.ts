@@ -18,7 +18,7 @@ export function useCardInView(
   end: RefObject<HTMLElement | null>,
   newest: string,
   listEnd?: RefObject<Pick<AtEnd, "follows" | "reads"> | null>,
-): { cards: RefObject<HTMLDivElement | null>; below: Below } {
+): { cards: RefObject<HTMLDivElement | null>; below: Below; open: string[] } {
   const cards = useRef<HTMLDivElement>(null);
   const view = useRef<CardInView | null>(null);
   const [below, setBelow] = useState<Below>({ count: 0, more: false });
@@ -49,5 +49,5 @@ export function useCardInView(
   }, [open]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new message is the occasion, not an input
   useEffect(() => view.current?.offer(), [newest]);
-  return { cards, below };
+  return { cards, below, open: open.split(" ").filter(Boolean) };
 }
