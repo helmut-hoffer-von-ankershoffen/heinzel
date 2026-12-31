@@ -273,7 +273,7 @@ async function journey(size, session) {
     .getByRole("textbox", { name: /what you want done/ })
     .first();
   // On a narrow window the chat has the whole screen, and one press leads back to the page.
-  const back = chat.getByRole("button", { name: "Back to the page" });
+  const back = page.getByRole("button", { name: "Back to the page" });
   await box
     .or(back)
     .first()
