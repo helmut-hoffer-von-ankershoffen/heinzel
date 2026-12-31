@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import pytest
 
+from heinzel.modules.heinzel import _asked_for
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._asked_for import asks_for
 from heinzel.modules.heinzel._change_models import Author
@@ -123,3 +124,17 @@ def test_a_long_message_does_not_hold_hz_up(piece):
     begin = time.process_time()
     asks_for(message, BRIEF, BRIEF.model_copy(update={"when": JobWhen(times=["06:30"])}))
     assert time.process_time() - begin < 0.5
+
+
+def test_repeated_clock_mentions_are_converted_once(monkeypatch):
+    converted: list[tuple[str, str, str]] = []
+    convert = _asked_for._at
+
+    def once(hour: str, minute: str, half: str) -> set[str]:
+        converted.append((hour, minute, half))
+        return convert(hour, minute, half)
+
+    monkeypatch.setattr(_asked_for, "_at", once)
+    message = "at 7 am or um " * 1000 + "at 6:30."
+    assert _asked_for.names_times(message, ["06:30", "07:00"])
+    assert sorted(converted) == [("6", "30", ""), ("7", "00", "am")]
