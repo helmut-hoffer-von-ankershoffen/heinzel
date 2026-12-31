@@ -288,8 +288,9 @@ class Settings(ModuleSettings):
         default=True,
         title="Places you name",
         description='Tell a Heinzel "I\'m at home now", or name any other place, and a task can run when you come or '
-        "leave. Your exact places stay on your own device; hz keeps a rounded point and whether you are there. Off, "
-        "your devices tell nothing of it.",
+        "leave. Your exact places stay on your own device; hz keeps a rounded point and whether you are there. A "
+        "Heinzel that moves to another Mac of yours takes the points its tasks need along. Off, your devices tell "
+        "nothing of it.",
         json_schema_extra={"x-live": True},
     )
     work_sessions: bool = Field(

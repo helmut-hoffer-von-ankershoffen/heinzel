@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.place._moved_ids",
     "heinzel.modules.system.place._named_told",
     "heinzel.modules.system.place._towns",
 ]
@@ -22,6 +23,7 @@ from pydantic import ValidationError
 
 from heinzel import HeinzelError, Settings
 from heinzel.modules.system.place._kept import Device, Known, PlaceFiles
+from heinzel.modules.system.place._moved_ids import MovedIds
 from heinzel.modules.system.place._named_kept import Everything, KeptPlace, NamedFile, Teller
 from heinzel.modules.system.place._named_models import NamedPlacesView, NamedPlaceView, NamedTeller
 from heinzel.modules.system.place._named_told import Circle, Said, answer, circles_of, mark_of, take
@@ -84,7 +86,7 @@ class NamedPlaceService(NamedPlaces):
     def __init__(self, hz: Settings) -> None:
         """Create the service; hz's folders are injected."""
         self._devices, self._file = PlaceFiles(hz.cache_dir, hz.state_dir), NamedFile(hz.state_dir)
-        self.towns = Towns()
+        self._state, self.towns = hz.state_dir, Towns()
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         self.switched_on: Callable[[], bool] = lambda: users_feature_enabled(SWITCH)
 
@@ -233,6 +235,7 @@ class NamedPlaceService(NamedPlaces):
                     "km": _distance(km) if km is not None else its.place.km,
                 }
             )
+            self._renamed(kept, its.place, new)
             if new != its.place:
                 _put(kept, its.model_copy(update={"place": new}), now)
         return new
@@ -269,8 +272,13 @@ class NamedPlaceService(NamedPlaces):
                 msg = "hz keeps where a place was for one day only, so there is no Undo any more; say the place anew"
                 raise HeinzelError(msg)
             new = was.place.model_copy(update={"name": self._new_name(kept, name, but=place), "km": _distance(km)})
+            self._renamed(kept, today.place if today is not None else new, new)
             _put(kept, KeptPlace(place=new, known=was.known), now)
         return new
+
+    def _renamed(self, kept: Everything, was: NamedPlace, new: NamedPlace) -> None:
+        if new.name != was.name:
+            MovedIds(self._state).hold([each.place for each in kept.places], was.id)
 
     # What the devices and the background service say ------------------------------------------------------------------
 

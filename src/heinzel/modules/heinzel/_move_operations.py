@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._between_operations",
     "heinzel.modules.heinzel._move_between",
     "heinzel.modules.heinzel._move_marks",
+    "heinzel.modules.heinzel._move_offers",
     "heinzel.modules.heinzel._move_views",
 ]
 
@@ -19,6 +20,7 @@ from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_operations import only_yours, pressed
 from heinzel.modules.heinzel._move_between import Moves
 from heinzel.modules.heinzel._move_marks import leaves_by
+from heinzel.modules.heinzel._move_offers import TOLD_FOR
 from heinzel.modules.heinzel._move_views import HeinzelMove, Home, give_again, moved_in
 from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import SessionId
@@ -140,7 +142,12 @@ class Removals:
                 "connection": last.connection if joined else "",
                 "can_stay": way in {"waits", "packs"} and not last.back,
                 "can_take_back": way == "asks" and not joined,
-                "says": _says(last, way, joined=joined, there=self._there(last.connection)),
+                "says": _together(
+                    _says(last, way, joined=joined, there=self._there(last.connection)),
+                    self._moves.places_told.of(last.move)
+                    if way == "elsewhere" and self._moves.now() - last.changed < TOLD_FOR
+                    else "",
+                ),
                 "homes": [],
                 "moved_in": None,
             }
@@ -148,16 +155,29 @@ class Removals:
 
     def _at_home(self, heinzel: str, events: "list[SessionEvent]", last: "Leaves | None") -> HeinzelMove:
         fresh = last is not None and last.state == "stays" and self._moves.now() - last.changed < _RECENT
+        came = max(
+            (each for each in self._moves.store.all_coming() if each.here == heinzel and each.begun),
+            key=lambda each: each.began,
+            default=None,
+        )
+        new = came.move if came is not None and self._moves.now() - came.changed < _RECENT else ""
         return HeinzelMove(
             way="here",
             to="",
             connection="",
             can_stay=False,
             can_take_back=False,
-            says=f"It did not move to {last.home}: {last.why}" if fresh and last is not None and last.why else "",
+            says=_together(
+                f"It did not move to {last.home}: {last.why}" if fresh and last is not None and last.why else "",
+                self._moves.says_of_places(heinzel, new) if came is not None else "",
+            ),
             homes=[] if is_retired(events) else self.homes(),
             moved_in=moved_in(self._kernel, self._crud, heinzel, events),
         )
+
+
+def _together(*says: str) -> str:
+    return ". ".join(filter(None, says))
 
 
 def _says(one: "Leaves", way: str, *, joined: bool, there: bool) -> str:

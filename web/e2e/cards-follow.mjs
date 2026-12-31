@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, webkit } from "playwright-core";
 import { scaled } from "./timing.mjs";
-import { journeyServer } from "./vite-server.mjs";
+import { journeyServer, warmJourney } from "./vite-server.mjs";
 
 const pictures = process.argv[2];
 const only = process.env.HZ_FOLLOW_ONLY;
@@ -460,8 +460,12 @@ async function walks([engine, type]) {
 // the crowd there is a guess. One that fails does not keep the other from its walk.
 const engines = Object.entries({ chromium, webkit }).filter(([engine]) => !only || only.startsWith(engine));
 const ends = [];
-for (const each of engines) ends.push(...(await Promise.allSettled([walks(each)])));
-await server.close();
+try {
+  await warmJourney(server, `${root}/e2e/cards-follow.html`);
+  for (const each of engines) ends.push(...(await Promise.allSettled([walks(each)])));
+} finally {
+  await server.close();
+}
 const failed = ends.flatMap((end) => (end.status === "rejected" ? [end.reason] : []));
 if (failed.length) throw new AggregateError(failed);
 console.log(JSON.stringify(result));

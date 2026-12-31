@@ -3,8 +3,10 @@
 // as fit, and Play or Pause for a chosen sound, whose player is in the drawer. So the page keeps the whole width, and
 // what the rail offered with one tap for most uses still takes one. With larger text less fits (phoneBar.ts); what the
 // bar gives up is in the drawer.
-import { Home, Menu, Pause, Play, Search } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+
+import { FileText, Home, Menu, Pause, Play, Search } from "lucide-react";
+import { useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { matchPath, NavLink, useLocation } from "react-router";
 import { useExpert } from "@/api/queries";
 import { useEffectRunner } from "@/components/Contributions";
@@ -28,12 +30,27 @@ const target = ({ isActive }: { isActive: boolean }) =>
 /** The number's left edge is fixed on the icon's corner, so "99+" grows into the button's own free side. */
 const BADGE = "top-1 left-[calc(50%+1px)]";
 
+// The trigger moves to the chat header and back. Follow its current element across those moves.
+function measureButton(element: HTMLButtonElement | null) {
+  if (!element) return;
+  const measure = () => noteButton(element.getBoundingClientRect().width);
+  measure();
+  if (typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(measure);
+  observer.observe(element);
+  return () => observer.disconnect();
+}
+
 export function PhoneNavigation({
+  menuHost,
+  onPage,
   width,
   onOpenNavigation,
   onSearch,
   onNotifications,
 }: {
+  menuHost?: HTMLElement | null;
+  onPage?: () => void;
   width: number;
   onOpenNavigation: () => void;
   onSearch: () => void;
@@ -63,36 +80,36 @@ export function PhoneNavigation({
   const elsewhere = providers
     .filter((entry) => !picked.has(entry.id))
     .reduce((sum, entry) => sum + entry.count, bar.notifications ? 0 : unread);
-  const first = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const element = first.current;
-    if (!element) return;
-    const measure = () => noteButton(element.getBoundingClientRect().width);
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(element);
-    return () => observer?.disconnect();
-  }, []);
   const menu = namedCount(t("nav.openMenu"), elsewhere, t("nav.waitingWord"));
+  const trigger = (
+    <Button
+      ref={measureButton}
+      type="button"
+      variant="ghost"
+      size="icon"
+      onClick={(event) => {
+        event.currentTarget.focus({ preventScroll: true });
+        onOpenNavigation();
+      }}
+      aria-haspopup="dialog"
+      aria-label={menu}
+      title={menu}
+      className={target({ isActive: false })}
+    >
+      <Menu aria-hidden />
+      <CountBadge count={elsewhere} className={cn("absolute", BADGE)} />
+    </Button>
+  );
   return (
     <nav aria-label={t("nav.quick")} data-phone-navigation="" className="flex shrink-0 items-center pl-1">
-      <Button
-        ref={first}
-        type="button"
-        variant="ghost"
-        size="icon"
-        onClick={(event) => {
-          event.currentTarget.focus({ preventScroll: true });
-          onOpenNavigation();
-        }}
-        aria-haspopup="dialog"
-        aria-label={menu}
-        title={menu}
-        className={target({ isActive: false })}
-      >
-        <Menu aria-hidden />
-        <CountBadge count={elsewhere} className={cn("absolute", BADGE)} />
-      </Button>
+      {menuHost && onPage ? (
+        <>
+          <PageButton onPage={onPage} />
+          {createPortal(trigger, menuHost)}
+        </>
+      ) : (
+        trigger
+      )}
       {bar.today && (
         <NavLink to="/" end className={target} aria-label={t("nav.home")} title={t("nav.home")}>
           <Home aria-hidden />
@@ -139,5 +156,21 @@ export function PhoneNavigation({
       )}
       {dialog}
     </nav>
+  );
+}
+
+export function PageButton({ onPage }: { onPage: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={t("head.back")}
+      title={t("head.back")}
+      className={target({ isActive: false })}
+      onClick={onPage}
+    >
+      <FileText aria-hidden />
+    </Button>
   );
 }

@@ -120,13 +120,23 @@ class Arrives(Protocol):
 class Going:
     """The side a Heinzel leaves."""
 
-    def __init__(self, store: MoveStore, goes: Goes, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        store: MoveStore,
+        goes: Goes,
+        clock: Callable[[], float] = time.time,
+        *,
+        departed: Callable[[str], None] | None = None,
+    ) -> None:
         """Keep what a step needs."""
         self._store, self._goes, self._clock = store, goes, clock
+        self._departed = departed
 
     def begin(self, heinzel: str, connection: str, name: str, home: str) -> Leaves:
         """Let it go as soon as it is free; one that is on its way already stays on that way."""
-        return self._store.leave(f"move-{secrets.token_hex(16)}", heinzel, connection, name, home, self._clock())
+        return self._store.leave(
+            f"move-{secrets.token_hex(16)}", heinzel, connection, name or "A Heinzel", home, self._clock()
+        )
 
     def stay(self, move: str) -> None:
         """It should stay after all; whether it still can is known after the next step.
@@ -170,7 +180,9 @@ class Going:
                 self._stays(one, word.why)
             elif word.word == "here" and word.heinzel is not None:
                 told = self._goes.lives(one.heinzel, one.move, one.connection, word.heinzel)
-                self._store.step(one.move, "settling", self._clock(), state="gone", there=word.heinzel, why=told)
+                gone = self._store.step(one.move, "settling", self._clock(), state="gone", there=word.heinzel, why=told)
+                if gone and self._departed is not None:
+                    self._departed(one.move)
                 self._goes.unpack(one.move)
 
     def _packs(self, one: Leaves) -> None:

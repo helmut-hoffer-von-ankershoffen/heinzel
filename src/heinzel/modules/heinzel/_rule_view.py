@@ -144,8 +144,8 @@ def _front(line: str) -> str:
 def _view(kernel: "Kernel", session: str, each: Ruled, now: datetime) -> TaskRule:
     from heinzel.modules.heinzel._rule_runs import switched_on  # noqa: PLC0415 - it loads the runs, which show this
 
-    names, memory = names_of(kernel), Memory(kernel, session).read()
-    seen = seen_of(kernel, memory, each.task, each.rule)
+    names, memory = names_of(kernel, session), Memory(kernel, session).read()
+    seen = seen_of(kernel, session, memory, each.task, each.rule)
     parts = seen.parts if seen is not None else []
     low, compare = runs_low(), each.rule.comparisons
     lines = [

@@ -4,6 +4,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._rule_known",
     "heinzel.modules.heinzel._rule_models",
     "heinzel.modules.heinzel._rule_places",
     "heinzel.modules.heinzel._rules",
@@ -17,6 +18,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError, Notifications
+from heinzel.modules.heinzel._rule_known import by_id
 from heinzel.modules.heinzel._rule_models import comparisons
 from heinzel.modules.heinzel._rule_places import lines, places_of
 from heinzel.modules.heinzel._rules import ruled
@@ -44,10 +46,11 @@ class Needed:
 def needed(kernel: "Kernel", crud: "SessionCrud", sessions: Iterable[str], now: datetime) -> Needed:
     """What the rules of these Heinzels need."""
     found = Needed()
-    if (places := places_of(kernel)) is None:
+    if places_of(kernel) is None:
         return found
-    named = {each.id: each for each in places.all()}
-    for session in sessions if named else ():
+    for session in sessions:
+        if not (named := by_id(kernel, session)):
+            continue
         with contextlib.suppress(HeinzelError, OSError):
             for each in ruled(crud, session, now):
                 for part in comparisons(each.rule.tree) if not each.rests else ():

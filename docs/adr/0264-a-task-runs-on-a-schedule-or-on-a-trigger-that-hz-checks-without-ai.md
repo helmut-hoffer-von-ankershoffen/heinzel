@@ -5,6 +5,7 @@ implementation: partial
 decision-makers: owner (behaviour), architect (shape)
 amends: 0206
 amends-0206: a job, and an entry of a Heinzel's own schedule, may run on a trigger instead of at times, never on both
+amended-by: 0267
 related: 0180, 0194, 0251
 ---
 
@@ -176,6 +177,8 @@ Chosen option: **an expression as data, that hz checks in its background service
 35. Two places whose circles touch are named when they are set and when a rule asks for both: on the way from the one to
     the other nothing may turn. A device can also miss a leaving. A run for coming and leaving hears that a half may be
     missing, so that it writes that and guesses no time.
+36. When a Heinzel moves to another workspace of its person, the places its triggers use go along, as hz has them
+    ([0267](0267-the-places-its-triggers-use-move-with-a-heinzel.md)).
 
 ### Consequences
 
