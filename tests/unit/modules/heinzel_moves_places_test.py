@@ -1,6 +1,7 @@
 """The places its triggers use go with a Heinzel to another own workspace, and nothing else of them (ADR 0267)."""
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
@@ -120,7 +121,17 @@ def on_the_disk(side: Side) -> str:
 
 
 def lacks_the_points(text: str) -> bool:
-    return not any(each in text for each in POINTS)
+    # Fractional seconds can begin with either latitude. Mask only the seconds in a complete UTC
+    # timestamp, leaving every surrounding byte (including another occurrence of the same digits).
+    without_seconds = re.sub(r"(?<=\d{4}-\d\d-\d\dT\d\d:\d\d:)\d\d\.\d{1,6}(?=Z|\+00:00)", "ss", text)
+    return not any(each in without_seconds for each in POINTS)
+
+
+@pytest.mark.parametrize("clock", ["2026-12-31T06:29:41.150003Z", "2026-12-31T06:29:38.721234+00:00"])
+def test_a_timestamp_is_not_a_place_and_cannot_hide_one(clock):
+    assert lacks_the_points(clock)
+    for point in POINTS:
+        assert not lacks_the_points(f"{clock} {point} {clock}")
 
 
 def test_when_i_get_home_works_at_the_new_home(helmi: Traveller):
