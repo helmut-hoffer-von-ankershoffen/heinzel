@@ -33,7 +33,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import AwareDatetime, Field, TypeAdapter, ValidationError, model_validator
 
 from heinzel.kernel import CurrentUser, HeinzelError, clean_text
 from heinzel.modules.system.client._state_directory import private_directory
@@ -46,6 +46,14 @@ from heinzel.modules.system.client._widget_records import (
     WidgetNotOpenedError,
     WidgetReceipt,
 )
+from heinzel.modules.system.client._widget_slots import (
+    MAX_INSTALLATIONS,
+    WidgetBinding,
+    WidgetSlot,
+    bindings,
+    select_widget,
+)
+from heinzel.modules.system.client._widget_slots import SHARED_SIGN_IN as SHARED_SIGN_IN  # noqa: PLC0414 - public pairing name
 from heinzel.services.core._paired_devices import (
     UNREADABLE,
     UNUSED_FOR,
@@ -74,20 +82,18 @@ PRIVATE_FILE = 0o600
 DEVICES_FILENAME = "devices.json"
 LINKS_FILENAME = "links-ended"
 MAX_EARLIER = 2
-SHARED_SIGN_IN = "iCloud sign-in"
-"""What the Mac app calls the sign-in it shares with the person's other devices (`CloudSignInPlan.deviceName`)."""
 
 
-class Device(BaseModel):
+class Device(WidgetSlot):
     """A browser or installed app that may reopen the web app with its own token."""
 
     id: str = Field(description="Short identifier, for `hz ui serve --revoke`.")
     name: str = Field(description="What the app called itself, e.g. `Chrome on macOS (installed)`.")
     created: AwareDatetime = Field(description="When it was paired.")
-    last_used: AwareDatetime = Field(description="When it was last used, to the hour.")
     sha256: str = Field(pattern=HEX_64_PATTERN, description="SHA-256 of the token; the token itself is never stored.")
-    widget: WidgetCredential | None = None
-    widget_fence: WidgetFence | None = None
+    cloud_widgets: dict[Annotated[str, Field(pattern=HEX_64_PATTERN)], WidgetSlot] = Field(
+        default_factory=dict, max_length=MAX_INSTALLATIONS, exclude_if=lambda value: not value
+    )
     earlier: list[Annotated[str, Field(pattern=HEX_64_PATTERN)]] = Field(
         default_factory=list,
         max_length=MAX_EARLIER,
@@ -103,31 +109,16 @@ class Device(BaseModel):
         return any(hmac.compare_digest(key, sha256) for key in (self.sha256, *self.earlier))
 
     @model_validator(mode="after")
-    def validate_fence(self) -> "Device":
-        """Reject inconsistent persisted fencing state instead of resetting it.
+    def validate_installations(self) -> "Device":
+        """Reject a shared widget with no fence or no shared parent.
 
         Raises:
-            ValueError: The stored credential and fence disagree.
+            ValueError: The stored installation cannot belong to this sign-in.
         """
-        fence = self.widget_fence
-        if fence is None:
-            return self
-        if fence.receipt is None:
-            if self.widget is not None or fence.revision != fence.initial_revision:
-                msg = "Widget fence has an untracked credential"
-                raise ValueError(msg)
-            return self
-        receipt = fence.receipt
-        valid = receipt.revision == fence.revision
-        if receipt.operation == "issue":
-            valid = valid and self.widget is not None and receipt.commitment == self.widget.sha256
-            valid = valid and self.widget is not None and receipt.expires == self.widget.expires
-            valid = valid and self.widget is not None and self.widget.owner == fence.owner
-            valid = valid and self.widget is not None and self.widget.workspace == fence.workspace
-        else:
-            valid = valid and self.widget is None and receipt.commitment is None and receipt.expires is None
-        if not valid:
-            msg = "Inconsistent widget fence"
+        if self.cloud_widgets and (
+            self.name != SHARED_SIGN_IN or any(slot.widget_fence is None for slot in self.cloud_widgets.values())
+        ):
+            msg = "Inconsistent iCloud widget installation"
             raise ValueError(msg)
         return self
 
@@ -323,11 +314,11 @@ class Devices:
         """
         with self._locked() as folder:
             found = self._widget_holder(folder, self._read(folder), token, owner, workspace)
-            return found.id if found else None
+            return found.parent.id if found else None
 
     def _widget_holder(
         self, folder: int, devices: list[Device], token: str, owner: str, workspace: str
-    ) -> Device | None:
+    ) -> WidgetBinding | None:
         """The device whose widget reads with `token` now; the first use of a renewed one ends the one before.
 
         Raises:
@@ -338,8 +329,8 @@ class Devices:
         if not hmac.compare_digest(self._widget_workspace(folder, create=False), workspace):
             return None
         now, presented = self._clock(), digest(token)
-        for place, found in enumerate(devices):
-            device, widget = found, found.widget
+        for binding in bindings(devices):
+            device, widget = binding.parent, binding.slot.widget
             if (
                 widget
                 and widget.owner == owner
@@ -347,14 +338,15 @@ class Devices:
                 and now - device.last_used <= UNUSED_FOR
                 and widget.opened_by(presented, now)
             ):
-                if self._fence_marker(folder, device) != (device.widget_fence is not None):
+                if binding.key is None and self._fence_marker(folder, device) != (device.widget_fence is not None):
                     msg = "The widget fence is damaged"
                     raise HeinzelError(msg)
                 if widget.replaced and hmac.compare_digest(widget.sha256, presented):
                     alone = widget.model_copy(update={"replaced": None})
-                    devices[place] = device = found.model_copy(update={"widget": alone})
+                    updated = binding.replace(devices, binding.slot.model_copy(update={"widget": alone}))
                     self._write(folder, devices)
-                return device
+                    return updated
+                return binding
         return None
 
     def widget_revoke(self, device_id: str, token: str | None = None) -> bool:
@@ -412,8 +404,10 @@ class Devices:
             None,
         )
 
-    def widget_fence_negotiate(self, device_id: str, token: str, owner: str) -> WidgetFence | None:
-        """Bind a durable fence to the exact live pairing; a partial setup fails closed.
+    def widget_fence_negotiate(
+        self, device_id: str, token: str, owner: str, *, installation: str | None = None
+    ) -> WidgetFence | None:
+        """Bind a durable fence to the exact live pairing and, for iCloud, the installation.
 
         Raises:
             HeinzelError: The stored fence is damaged or belongs to another workspace.
@@ -421,19 +415,22 @@ class Devices:
         with self._locked() as folder:
             devices = self._read(folder)
             device = self._widget_parent(devices, device_id, token)
-            if device is None:
+            now = self._clock()
+            binding = select_widget(device, installation, now, create=True)
+            if binding is None:
                 return None
-            marked = self._fence_marker(folder, device)
-            workspace = self._widget_workspace(folder)
-            if device.widget_fence is not None:
-                if not marked or device.widget_fence.owner != owner or device.widget_fence.workspace != workspace:
-                    msg = "The widget fence is damaged"
-                    raise HeinzelError(msg)
+            slot = binding.slot
+            if slot.widget_fence is not None:
+                fence = self._fence(folder, binding, owner)
+                if binding.key is not None and now - slot.last_used >= TOUCH_EVERY:
+                    binding.replace(devices, slot.model_copy(update={"last_used": now}))
+                    self._write(folder, devices)
                 os.fsync(folder)
-                return device.widget_fence
-            if marked:
+                return fence
+            if binding.key is None and self._fence_marker(folder, binding.parent):
                 msg = "The widget fence is incomplete"
                 raise HeinzelError(msg)
+            workspace = self._widget_workspace(folder)
             state = FenceState.new()
             fence = WidgetFence(
                 epoch=state.epoch,
@@ -442,20 +439,14 @@ class Devices:
                 owner=owner,
                 workspace=workspace,
             )
-            self._fence_marker(folder, device, create=True)
-            self._write(
-                folder,
-                [
-                    d.model_copy(update={"widget": None, "widget_fence": fence})
-                    if d.id == device.id and d.sha256 == device.sha256
-                    else d
-                    for d in devices
-                ],
-            )
+            if binding.key is None:
+                self._fence_marker(folder, binding.parent, create=True)
+            binding.replace(devices, WidgetSlot(last_used=slot.last_used, widget_fence=fence))
+            self._write(folder, devices)
             return fence
 
     def widget_fence_mutate(
-        self, device_id: str, token: str, owner: str, request: Request
+        self, device_id: str, token: str, owner: str, request: Request, *, installation: str | None = None
     ) -> tuple[WidgetFence, Receipt] | None:
         """Authenticate, compare and commit the operation under one process lock.
 
@@ -465,9 +456,10 @@ class Devices:
         with self._locked() as folder:
             devices = self._read(folder)
             device = self._widget_parent(devices, device_id, token)
-            if device is None:
+            binding = select_widget(device, installation, self._clock())
+            if binding is None:
                 return None
-            return self._mutated(folder, devices, device, self._fence(folder, device, owner), request)
+            return self._mutated(folder, devices, binding, self._fence(folder, binding, owner), request)
 
     def widget_renewable(self, token: str, owner: str, workspace: str) -> tuple[WidgetFence, datetime] | None:
         """The fence a renewal by the widget goes on from, and until when the page must have been open again.
@@ -510,9 +502,9 @@ class Devices:
             ends = min(self._clock() + RENEWED_FOR, opened_until)
             return *self._mutated(folder, devices, device, fence, request, ends=ends), opened_until
 
-    def _due(self, device: Device, token: str) -> bool:
+    def _due(self, device: WidgetBinding, token: str) -> bool:
         """Whether `token` may begin a renewal: only the newest credential, and only near its end."""
-        widget = device.widget
+        widget = device.slot.widget
         return (
             widget is not None
             and hmac.compare_digest(widget.sha256, digest(token))
@@ -521,21 +513,21 @@ class Devices:
 
     def _renewable(
         self, folder: int, devices: list[Device], token: str, owner: str, workspace: str
-    ) -> tuple[Device, WidgetFence, datetime] | None:
+    ) -> tuple[WidgetBinding, WidgetFence, datetime] | None:
         device = self._widget_holder(folder, devices, token, owner, workspace)
         if device is None:
             return None
-        opened_until = device.last_used + RENEWED_UNOPENED
+        opened_until = device.slot.last_used + RENEWED_UNOPENED
         if self._clock() >= opened_until:
             msg = "Open Heinzel on this device once to keep its widgets up to date"
             raise WidgetNotOpenedError(msg)
-        if device.widget_fence is None:
+        if device.slot.widget_fence is None:
             raise FenceConflictError
         return device, self._fence(folder, device, owner), opened_until
 
-    def _fence(self, folder: int, device: Device, owner: str) -> WidgetFence:
-        fence = device.widget_fence
-        if fence is None or not self._fence_marker(folder, device):
+    def _fence(self, folder: int, device: WidgetBinding, owner: str) -> WidgetFence:
+        fence = device.slot.widget_fence
+        if fence is None or (device.key is None and not self._fence_marker(folder, device.parent)):
             msg = "The widget fence is unavailable"
             raise HeinzelError(msg)
         if fence.owner != owner or fence.workspace != self._widget_workspace(folder, create=False):
@@ -547,14 +539,14 @@ class Devices:
         self,
         folder: int,
         devices: list[Device],
-        device: Device,
+        device: WidgetBinding,
         fence: WidgetFence,
         request: Request,
         *,
         ends: datetime | None = None,
     ) -> tuple[WidgetFence, Receipt]:
         """Commit `request`; `ends`: it is a renewal by the widget, which leaves the credential before until then."""
-        before = device.widget
+        before = device.slot.widget
         receipt = Receipt(**fence.receipt.model_dump()) if fence.receipt else None
         state = FenceState(
             fence.epoch, fence.revision, before.sha256 if before else None, before.expires if before else None, receipt
@@ -582,15 +574,9 @@ class Devices:
             if result.child_hash and result.child_expires
             else None
         )
-        self._write(
-            folder,
-            [
-                d.model_copy(update={"widget": widget, "widget_fence": updated_fence})
-                if d.id == device.id and d.sha256 == device.sha256
-                else d
-                for d in devices
-            ],
-        )
+        last_used = device.slot.last_used if ends else self._clock()
+        device.replace(devices, WidgetSlot(widget=widget, widget_fence=updated_fence, last_used=last_used))
+        self._write(folder, devices)
         return updated_fence, saved
 
     def widget_workspace(self) -> str:
