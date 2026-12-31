@@ -1,7 +1,6 @@
 // The centre pane's header: the screen's title with a menu on the left, quick actions on the right.
-
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
-import { Calendar, Check, ChevronDown, Ellipsis, Globe, Link2, RefreshCw, SquareTerminal } from "lucide-react";
+import { Calendar, Check, ChevronDown, Ellipsis, Globe, Link2, Menu, RefreshCw, SquareTerminal } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 import { matchPath, useLocation } from "react-router";
 import { timedOut } from "@/api/deadline";
@@ -21,7 +20,6 @@ import { refreshTooltip } from "@/lib/refreshTooltip";
 import { cn } from "@/lib/utils";
 import { useViews } from "@/plugins/Views";
 import type { BrowserAgents } from "./browserAgents";
-import { NavigationButton } from "./NavigationButton";
 
 /** Each screen's title and the `hz` command that shows the same thing in a terminal. */
 const screens: { path: string; title: MessageKey; command: string }[] = [
@@ -232,7 +230,22 @@ export function TopBar({
     // The sidebar's top line has the same height and hairline, so both run across the window as one.
     // Keep the screen title and the workspace tools on separate anchors at compact widths.
     <header className="workspace-topbar flex h-12 shrink-0 items-center gap-1 border-b-[0.5px] border-foreground/20 px-3 max-sm:px-2">
-      {compact && !navigationBelow && <NavigationButton open={onOpenNavigation} />}
+      {compact && !navigationBelow && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("nav.openMenu")}
+          title={t("nav.openMenu")}
+          aria-haspopup="dialog"
+          className="size-11 shrink-0 rounded-full"
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            onOpenNavigation?.();
+          }}
+        >
+          <Menu aria-hidden />
+        </Button>
+      )}
       <div ref={screenRef} data-page-name={page} className="relative min-w-0">
         <button
           type="button"

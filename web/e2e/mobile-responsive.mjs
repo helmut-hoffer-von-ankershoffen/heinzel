@@ -633,17 +633,6 @@ try {
         const bar = document.querySelector("[data-phone-navigation]") !== null;
         return main && main.getBoundingClientRect().width >= innerWidth - 2 && bar === innerWidth < 480;
       });
-      await toChat(page);
-      const chatMenu = page.locator(".chat-panel-header").getByRole("button", { name: /^Open navigation/ });
-      await assertContained(page, chatMenu, name);
-      assert.equal(await page.getByRole("button", { name: /^Open navigation/ }).count(), 1);
-      await chatMenu.tap();
-      await drawer.waitFor();
-      await page.keyboard.press("Escape");
-      await drawer.waitFor({ state: "hidden" });
-      await assertContained(page, chatMenu, name);
-      await backToPage(page).tap();
-      await trigger.waitFor();
       await viewportFacts(page, name);
       for (const action of await page.locator(".workspace-topbar button:visible").all())
         await assertTouchTarget(action, "Compact workspace action", name);
@@ -653,13 +642,6 @@ try {
     await page.keyboard.press("Escape");
     await drawer.waitFor({ state: "hidden" });
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open navigation");
-    await openTerminal(page);
-    await page.getByRole("button", { name: "Full screen", exact: true }).tap();
-    await page.locator(".workspace-tabs").getByRole("button", { name: "Open navigation" }).tap();
-    await drawer.getByRole("link", { name: "Today", exact: true }).tap();
-    await drawer.waitFor({ state: "hidden" });
-    await page.getByRole("tab", { name: "Page", selected: true }).waitFor();
-    await toChat(page);
     await trigger.click();
     await drawer.getByRole("link", { name: "Team roster", exact: true }).click();
     await drawer.waitFor({ state: "hidden" });

@@ -20,7 +20,6 @@ type Props = {
   active: string;
   onSelect: (id: string) => void;
   flowing?: boolean;
-  navigation?: ReactNode;
   /** The shown panel has the whole screen and its own way back: no tabs above it. */
   alone?: boolean;
 };
@@ -35,7 +34,7 @@ function revealTab(tab: HTMLButtonElement | undefined) {
   else if (box.right > bounds.right) list.scrollLeft += box.right - bounds.right;
 }
 
-export function WorkspacePanels({ panels, active, onSelect, navigation, flowing = false, alone = false }: Props) {
+export function WorkspacePanels({ panels, active, onSelect, flowing = false, alone = false }: Props) {
   const prefix = useId();
   const tabs = useRef(new Map<string, HTMLButtonElement>());
   const previous = useRef<string | undefined>(undefined);
@@ -64,7 +63,6 @@ export function WorkspacePanels({ panels, active, onSelect, navigation, flowing 
           hidden={alone}
           className="workspace-tabs flex min-w-0 shrink-0 items-center border-b border-border px-2 py-1"
         >
-          {navigation}
           {tabbed ? (
             <div
               role="tablist"
