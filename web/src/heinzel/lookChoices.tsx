@@ -99,7 +99,7 @@ export function Swatches<Colour extends keyof typeof COLOUR_LABEL>({
             onClick={() => onChange(item)}
             style={item ? { backgroundColor: palette[item] } : ({ "--wheel": wheel } as CSSProperties)}
             className={cn(
-              "size-8 shrink-0 touch-manipulation rounded-full border border-border pointer-coarse:size-11",
+              "size-8 shrink-0 rounded-full border border-border pointer-coarse:size-11",
               // The app's own colours change with its theme: a wheel of the palette's.
               !item && "bg-[conic-gradient(var(--wheel))]",
               value === item && "ring-2 ring-primary ring-offset-2 ring-offset-background",

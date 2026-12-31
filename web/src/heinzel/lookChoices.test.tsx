@@ -12,11 +12,6 @@ function Picker() {
 }
 
 describe("colour swatches", () => {
-  it("let quick colour changes reach the palette without double-tap zoom", () => {
-    render(<Picker />);
-    for (const swatch of screen.getAllByRole("radio")) expect(swatch).toHaveClass("touch-manipulation");
-  });
-
   it("are one radio group: one tab stop, arrow keys, Home and End choose and move the focus", () => {
     render(<Picker />);
     const group = screen.getByRole("radiogroup", { name: "Hat colour" });
