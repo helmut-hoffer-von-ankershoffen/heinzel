@@ -285,31 +285,38 @@ try {
             // The same 34rem can fit all three labels on one system and only the arrows on another.
             // Measure the actual buttons at their natural width, then check both sides of that boundary.
             const row = region.locator("[data-pane-actions]");
-            const expand = async () => {
-              await region.evaluate((section) => {
-                section.style.width = "80vw";
-              });
+            const resize = (width) =>
+              region.evaluate((section, value) => {
+                section.style.width = value;
+              }, width);
+            const expand = async (width) => {
+              await resize(width);
               await region.locator('[data-pane-actions][data-words="all"]').waitFor();
               const play = region.getByRole("button", { name: "Next song" });
               assert.equal(await play.textContent(), "Next song", `${where}: a wider pane restores all labels`);
               assert.ok(await row.evaluate((r) => r.scrollWidth <= r.clientWidth + 1), `${where}: every word fits`);
             };
-            await expand();
+            await expand("80vw");
             const required = await row.evaluate((r) => {
               const buttons = [...r.querySelectorAll("button")];
               const { paddingLeft, paddingRight } = getComputedStyle(r);
               const span = buttons.at(-1).getBoundingClientRect().right - buttons[0].getBoundingClientRect().left;
               return Math.round(span + Number.parseFloat(paddingLeft) + Number.parseFloat(paddingRight));
             });
-            await region.evaluate((section) => {
-              section.style.width = "34rem";
-            });
+            // Exercise growth from the narrow fit, even on a system where the intermediate size has room.
+            await resize("");
+            await region.locator('[data-pane-actions][data-words="none"]').waitFor();
+            assert.ok(await row.evaluate((r) => r.scrollWidth > r.clientWidth + 1), `${where}: narrow again`);
+            const inset = await region.evaluate(
+              (section) => section.offsetWidth - section.querySelector("[data-pane-actions]").clientWidth,
+            );
+            await resize("34rem");
             const available = await row.evaluate((r) => r.clientWidth);
             const mode = required <= available + 1 ? "all" : "none";
             await region.locator(`[data-pane-actions][data-words="${mode}"]`).waitFor();
             const play = region.getByRole("button", { name: "Next song" });
             assert.equal(await play.textContent(), mode === "all" ? "Next song" : "", `${where}: words fit at 34rem`);
-            await expand();
+            if (mode === "none") await expand(`${required + inset + 2}px`);
           }
         }
         if (navigation) {
