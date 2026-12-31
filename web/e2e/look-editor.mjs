@@ -84,7 +84,7 @@ async function walk(browser, width) {
     if (new URL(response.url()).pathname === "/api/heinzel/profile" && response.status() !== 200)
       refused.push(`${response.status()} ${await response.text().catch(() => "")}`);
   });
-  const press = (target) => (phone ? target.tap() : target.click());
+  const press = (target, options) => (phone ? target.tap(options) : target.click(options));
   const picture = async (what) => {
     if (pictures) await page.screenshot({ path: `${pictures}/${what}-${engine}-${width}.png` });
   };
@@ -131,7 +131,10 @@ async function walk(browser, width) {
       now = await saved();
     }
     assert.deepEqual(refused, [], what);
-    assert.ok(now.revision >= before.revision + count && there(now.appearance), `hz has saved ${what}`);
+    assert.ok(
+      now.revision >= before.revision + count && there(now.appearance),
+      `hz has saved ${what} at ${width}px (revision ${before.revision} → ${now.revision}, ${JSON.stringify(now.appearance)})`,
+    );
     await header.getByText(words, { exact: true }).waitFor();
     assert.equal(await header.getByRole("alert").count(), 0, `nothing is said against ${what}`);
     await shows(figure, now, `the page after ${what}`);
@@ -146,19 +149,32 @@ async function walk(browser, width) {
       await press(editor.getByRole(part === "Extras" ? "checkbox" : "radio", { name: value, exact: true }));
   };
   /** Undo stays under the finger: three presses on the spot where it stood first take back three looks. */
-  const backThrice = async (before, what, there) => {
+  const backThrice = async (before, what, steps) => {
     const undo = header.getByRole("button", { name: "Undo", exact: true });
-    await undo.scrollIntoViewIfNeeded();
+    // A button can intersect the viewport while a fixed bar covers it. Locate an actionable
+    // starting point once, then keep the pointer on that spot for all three presses.
+    await press(undo, { trial: true });
     const box = await undo.boundingBox();
     const spot = [box.x + box.width / 2, box.y + box.height / 2];
     await picture(`undo-before-${what.replaceAll(" ", "-")}`);
-    for (let count = 0; count < 3; count += 1) {
+    for (const [index, step] of steps.entries()) {
+      const where = `press ${index + 1} after ${what} at ${width}px`;
+      assert.ok(
+        await undo.evaluateAll(
+          (buttons, [x, y]) => buttons.some((button) => button.contains(document.elementFromPoint(x, y))),
+          spot,
+        ),
+        `Undo still takes ${where}`,
+      );
       await (phone ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
-      await page.waitForTimeout(300);
+      await shows(figure, { appearance: { ...before.appearance, ...step } }, `the figure after ${where}`);
     }
     const now = await counts(before, 1, `three presses on the spot of Undo after ${what}`, {
       words: "Back as it was",
-      there,
+      there: (appearance) =>
+        Object.entries(steps.at(-1)).every(([field, value]) =>
+          field === "accessories" ? inOrder(appearance[field]) === inOrder(value) : appearance[field] === value,
+        ),
     });
     await picture(`undo-after-${what.replaceAll(" ", "-")}`);
     return now;
@@ -244,7 +260,7 @@ async function walk(browser, width) {
     assert.equal((await saved()).appearance.hat, "purple", "the last press stays");
     assert.ok(sent <= 3, `ten quick presses are few calls, not ${sent}`);
     // Undo takes back one after the other, also what was pressed so quickly that hz never heard of it.
-    now = await backThrice(now, "ten quick presses", ({ hat }) => hat === "teal");
+    now = await backThrice(now, "ten quick presses", [{ hat: "green" }, { hat: "blue" }, { hat: "teal" }]);
     // The picture is higher or lower with the look, and a baby has no beard to choose: Undo still stays where it was.
     now = await anew("old");
     await choose("Hat", "Rust", "Blue");
@@ -253,18 +269,18 @@ async function walk(browser, width) {
     now = await counts(now, 1, "an umbrella among the hats", {
       there: ({ hat, accessories }) => hat === "green" && inOrder(accessories) === "umbrella",
     });
-    now = await backThrice(
-      now,
-      "an umbrella among the hats",
-      ({ hat, accessories }) => hat === "rust" && !inOrder(accessories),
-    );
+    now = await backThrice(now, "an umbrella among the hats", [
+      { hat: "blue", accessories: ["umbrella"] },
+      { hat: "blue", accessories: [] },
+      { hat: "rust", accessories: [] },
+    ]);
     assert.equal(now.appearance.hat, "rust");
     assert.equal(inOrder(now.appearance.accessories), "");
     now = await anew("grown");
     await choose("Age", "Baby", "Young", "Old");
     await choose("Beard");
     now = await counts(now, 1, "three ages", { there: ({ age }) => age === "old" });
-    now = await backThrice(now, "three ages with Beard open", ({ age }) => age === "grown");
+    now = await backThrice(now, "three ages with Beard open", [{ age: "young" }, { age: "baby" }, { age: "grown" }]);
     assert.equal(now.appearance.age, "grown");
     await choose("Hat");
     now = await saved();
@@ -334,14 +350,6 @@ async function meet(browser) {
       await press(setup.getByRole("button", { name: /^(Next|Skip)/ }).last());
     }
     await setup.getByText("Step 7 of 7").waitFor();
-    // The same new looks in every run, young and old, so high and low figures.
-    await page.evaluate(() => {
-      let seed = 1;
-      Math.random = () => {
-        seed = (seed * 48_271) % 2_147_483_647;
-        return seed / 2_147_483_647;
-      };
-    });
     const surprise = setup.getByRole("button", { name: "Surprise me" });
     const figure = setup.locator('svg[data-view="full"]').first();
     for (const top of [240, 270]) {
@@ -355,15 +363,35 @@ async function meet(browser) {
       const box = await surprise.boundingBox();
       assert.ok(Math.abs(box.y - top) < 2, `the page is scrolled: ${box.y}`);
       const spot = [box.x + box.width / 2, box.y + box.height / 2];
-      const heights = [];
-      // Until the figure's height has changed a few times: without that the presses say nothing.
-      for (let count = 1; count <= 30; count += 1) {
+      let height = (await figure.boundingBox()).height;
+      for (const umbrella of [true, false, true, false]) {
+        // An old Heinzel with an umbrella grows its viewBox. Pin only this click's dice so an
+        // unrelated consumer of Math.random can't change the sequence.
+        await surprise.evaluate((button, withUmbrella) => {
+          button.addEventListener(
+            "click",
+            () => {
+              const random = Math.random;
+              let rolls = 0;
+              Math.random = () => (withUmbrella && rolls++ > 0 ? 0.05 : 0.95);
+              setTimeout(() => {
+                Math.random = random;
+              }, 0);
+            },
+            { capture: true, once: true },
+          );
+        }, umbrella);
         await page.touchscreen.tap(...spot);
-        await page.waitForTimeout(150);
-        assert.deepEqual(await surprise.boundingBox(), box, `"Surprise me" at ${top} stays after ${count} presses`);
-        heights.push(Math.round((await figure.boundingBox()).height));
+        const accessories = umbrella ? '[data-accessories~="umbrella"]' : ':not([data-accessories~="umbrella"])';
+        await figure.and(page.locator(`[data-age="old"]${accessories}`)).waitFor();
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        const next = (await figure.boundingBox()).height;
+        assert.ok(umbrella ? next > height : next < height, "the rendered figure changes height on each press");
+        assert.deepEqual(await surprise.boundingBox(), box, `"Surprise me" stays at ${top} with umbrella=${umbrella}`);
+        height = next;
       }
-      assert.ok(new Set(heights).size > 1, "the figure was higher and lower");
     }
     await picture("meet-scrolled");
     return 390;
