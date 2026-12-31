@@ -70,8 +70,10 @@ function Card({
           {t("today.dismiss", { title: card.title })}
         </PaneAction>
       </PaneChrome>
-      <h3 className="pr-10 font-semibold">{card.title}</h3>
-      {card.detail && <p className="line-clamp-2 text-xs text-muted-foreground">{card.detail}</p>}
+      <h3 className="pr-10 font-semibold [overflow-wrap:anywhere]">{card.title}</h3>
+      {card.detail && (
+        <p className="text-xs whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{card.detail}</p>
+      )}
       {card.signIn && <SignInFor name={card.signIn} />}
       <PaneActions className="mt-auto">
         <PaneAction key="open" icon={ArrowUpRight} to={card.route}>
