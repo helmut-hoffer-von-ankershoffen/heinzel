@@ -20,11 +20,10 @@ type Stable<Tag extends "input" | "textarea" | "select", Element extends Field> 
 function useStableField<Element extends Field>(
   value: string | number,
   ref: RefObject<Element | null> | undefined,
-  onValue: (value: string) => void,
+  entered?: RefObject<string | null>,
 ) {
   const own = useRef<Element>(null);
   const field = ref ?? own;
-  const entered = useRef<string | null>(null);
   // The browser owns the field from the start. One that nobody has typed in yet still follows its default value, which
   // React writes on every render, and Chromium puts the cursor back to the start each time.
   useLayoutEffect(() => {
@@ -33,11 +32,21 @@ function useStableField<Element extends Field>(
   useLayoutEffect(() => {
     const element = field.current;
     const next = String(value);
-    const mirrored = entered.current === next;
-    entered.current = null;
+    const mirrored = entered?.current === next;
+    if (entered) entered.current = null;
     // The browser may already have applied the next keystroke when the previous one's state is committed.
     if (element && !mirrored && element.value !== next) element.value = next;
-  }, [value, field]);
+  }, [value, field, entered]);
+  return field;
+}
+
+function useStableText<Element extends HTMLInputElement | HTMLTextAreaElement>(
+  value: string | number,
+  ref: RefObject<Element | null> | undefined,
+  onValue: (value: string) => void,
+) {
+  const entered = useRef<string | null>(null);
+  const field = useStableField(value, ref, entered);
   const change = (event: ChangeEvent<Element>) => {
     const next = event.currentTarget.value;
     entered.current = next;
@@ -47,7 +56,7 @@ function useStableField<Element extends Field>(
 }
 
 export function StableInput({ value, onValue, ref, ...props }: Stable<"input", HTMLInputElement>) {
-  const [field, change] = useStableField(value, ref, onValue);
+  const [field, change] = useStableText(value, ref, onValue);
   return <input {...props} ref={field} defaultValue={value} onChange={change} />;
 }
 
@@ -62,7 +71,7 @@ export function StableTextarea({
   /** As high as its text, from `rows` up to a third of the window. */
   grows?: boolean;
 }) {
-  const [field, change] = useStableField(value, ref, onValue);
+  const [field, change] = useStableText(value, ref, onValue);
   useGrowingField(field, String(value), grows);
   return (
     <textarea
@@ -76,6 +85,6 @@ export function StableTextarea({
 }
 
 export function StableSelect({ value, onValue, ref, ...props }: Stable<"select", HTMLSelectElement>) {
-  const [field, change] = useStableField(value, ref, onValue);
-  return <select {...props} ref={field} defaultValue={value} onChange={change} />;
+  const field = useStableField(value, ref);
+  return <select {...props} ref={field} defaultValue={value} onChange={(event) => onValue(event.target.value)} />;
 }
