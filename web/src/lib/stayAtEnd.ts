@@ -170,7 +170,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     // lower edge stay the noted ones, and the observer, which is about to see the new height, puts them there.
     // Never further down: that is a scroll of the person or the page, made just as the list got taller.
     const down = list.scrollTop > bottom - judged + 1;
-    if (follows && !hand && !down && list.clientHeight > height && list.scrollTop + visible >= bottom - SLACK) return;
+    if (atEnd && !hand && !down && list.clientHeight > height && list.scrollTop + visible >= bottom - SLACK) return;
     // A browser moves the list down by itself when a row above what it shows grows, often less than all that has grown;
     // so does a card that is brought into view. `long` stays as it was: `loaded` has yet to go along with the rest.
     if (untouched && follows && list.scrollHeight > long && list.scrollTop + visible >= bottom) {

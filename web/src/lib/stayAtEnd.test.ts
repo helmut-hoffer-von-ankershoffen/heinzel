@@ -186,6 +186,22 @@ it("comes back to the very end when the browser moves a taller list up further t
   expect(list.scrollTop).toBe(778);
 });
 
+it("keeps the newest line flush with the edge after scrolling away the bottom padding", () => {
+  const { list, end, view } = conversation(24, 2270, 2294);
+  stayAtEnd(list, end);
+  list.scrollTop = 2258;
+  list.dispatchEvent(new Event("scroll"));
+  // The keyboard hides the bars. WebKit scrolls for an intermediate height before settling at 92.
+  view.height = 92;
+  list.scrollTop = 2185;
+  list.dispatchEvent(new Event("scroll"));
+  resized();
+  expect(list.scrollTop).toBe(2190);
+  view.height = 24;
+  resized();
+  expect(list.scrollTop).toBe(2258);
+});
+
 it.each(["wheel", "touchmove"])("takes back nothing of a %s that moves the list just as it gets taller", (type) => {
   const { list, end, view } = conversation(222, 778);
   stayAtEnd(list, end);

@@ -1,4 +1,4 @@
-// In compact layouts the menu takes this slot and the page shortcut moves to the footer.
+// Touch layouts use the shared workspace tabs. Narrow desktop windows keep this shortcut.
 import { ChevronLeft } from "lucide-react";
 import { useContext } from "react";
 import { Button } from "@/components/ui/button";
@@ -6,8 +6,7 @@ import { t } from "@/i18n";
 import { ChatPlaceContext } from "./place";
 
 export function WayBack() {
-  const { back, navigation } = useContext(ChatPlaceContext);
-  if (navigation) return navigation;
+  const { back } = useContext(ChatPlaceContext);
   if (!back) return null;
   return (
     <Button

@@ -352,7 +352,7 @@ function compactBar() {
           onToggleTerminal={terminal}
           calendarOpen={false}
           onOpenCalendar={calendar}
-          onOpenNavigation={() => {}}
+          compact
         />
       </MemoryRouter>
     </QueryClientProvider>,

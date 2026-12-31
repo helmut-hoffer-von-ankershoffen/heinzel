@@ -21,7 +21,6 @@ import { refreshTooltip } from "@/lib/refreshTooltip";
 import { cn } from "@/lib/utils";
 import { useViews } from "@/plugins/Views";
 import type { BrowserAgents } from "./browserAgents";
-import { NavigationButton } from "./NavigationButton";
 
 /** Each screen's title and the `hz` command that shows the same thing in a terminal. */
 const screens: { path: string; title: MessageKey; command: string }[] = [
@@ -103,11 +102,9 @@ type Props = {
   /** An agent has a tab in the browser, or waits there for the person's answer; shown as a mark on the button. */
   browserAgents?: BrowserAgents;
   navigationMode?: boolean;
-  onOpenNavigation?: () => void;
-  /** The menu button stands in the bottom bar (a phone): its place here goes to the calendar. */
-  navigationBelow?: boolean;
-  /** Larger text on a phone: the calendar gives up its place to the title and is under More. */
-  tight?: boolean;
+  compact?: boolean;
+  /** Phones with enough room keep Calendar directly in the toolbar. */
+  calendarInline?: boolean;
   audioSlot?: (element: HTMLDivElement | null) => void;
 };
 
@@ -122,9 +119,8 @@ export function TopBar({
   onToggleBrowser,
   browserAgents = "none",
   navigationMode = false,
-  onOpenNavigation,
-  navigationBelow = false,
-  tight = false,
+  compact = false,
+  calendarInline = false,
   audioSlot,
 }: Props) {
   const { title, command, page = title, about } = useScreen();
@@ -135,7 +131,6 @@ export function TopBar({
       : `${browserBase}: ${t(browserAgents === "waiting" ? "browser.agentsWaiting" : "browser.agentsActive")}`;
   const queries = useQueryClient();
   const playful = usePlayful();
-  const compact = Boolean(onOpenNavigation);
   const screenTitle = compact ? title || t("top.screenActions") : title;
   const [menu, setMenu] = useState<"screen" | "tools" | null>(null);
   const [copied, setCopied] = useState<"command" | "link" | null>(null);
@@ -232,7 +227,6 @@ export function TopBar({
     // The sidebar's top line has the same height and hairline, so both run across the window as one.
     // Keep the screen title and the workspace tools on separate anchors at compact widths.
     <header className="workspace-topbar flex h-12 shrink-0 items-center gap-1 border-b-[0.5px] border-foreground/20 px-3 max-sm:px-2">
-      {compact && !navigationBelow && <NavigationButton open={onOpenNavigation} />}
       <div ref={screenRef} data-page-name={page} className="relative min-w-0">
         <button
           type="button"
@@ -338,7 +332,7 @@ export function TopBar({
             </Button>
           </>
         )}
-        {compact && navigationBelow && !tight && (
+        {compact && calendarInline && (
           <Button
             variant="ghost"
             size="icon"
@@ -406,7 +400,7 @@ export function TopBar({
                       >
                         {t(terminalOpen ? "terminal.show" : "terminal.open")}
                       </HeaderShortcut>
-                      {(!navigationBelow || tight) && (
+                      {!calendarInline && (
                         <HeaderShortcut
                           icon={<Calendar aria-hidden />}
                           aria-pressed={calendarOpen}
