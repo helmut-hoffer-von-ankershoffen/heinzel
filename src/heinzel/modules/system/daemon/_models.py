@@ -10,7 +10,6 @@ from pydantic import Field, JsonValue, field_validator
 from pydantic_settings import NoDecode
 
 from heinzel import CatchUp, ModuleSettings
-from heinzel.modules.system.daemon._child_capacity import BASE_CHILDREN
 from heinzel.spec._model import BaseModel
 
 
@@ -42,13 +41,14 @@ class DaemonSettings(ModuleSettings):
         "starts a short run every few minutes. Applies when the service is installed, restarted or updated.",
         json_schema_extra={"x-expert": True},
     )
-    max_children: int = Field(
-        default=BASE_CHILDREN,
+    max_children: int | None = Field(
+        default=None,
         ge=1,
         le=64,
         title="Parallel tasks",
-        description="By default up to four tasks run at once. Active listeners can raise that limit to six listeners "
-        "and two scheduled tasks. Set a number to fix the total limit.",
+        description="Leave unset for automatic capacity. Up to four tasks run at once, rising with active listeners "
+        "to six listeners and two scheduled tasks. Set a number for a fixed total. Start now can exceed either limit. "
+        "Restart the background service to apply changes.",
         json_schema_extra={"x-expert": True},
     )
     load_all_plugins: bool = Field(

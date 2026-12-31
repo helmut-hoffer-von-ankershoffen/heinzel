@@ -533,7 +533,7 @@ class ResidentService:
             zone=self._zone,
             version=__version__,
             state_path=self.state_dir / "scheduler.json",
-            max_children=self._daemon.max_children if "max_children" in self._daemon.model_fields_set else None,
+            max_children=self._daemon.max_children,
             seed=seed,
             admit=admit,
             release=free,

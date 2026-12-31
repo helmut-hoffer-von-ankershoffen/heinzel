@@ -74,8 +74,10 @@ isolates each run.
    that start this way, and the doctor names the setting when one of them fails.
 3. **Triggers.** A job has exactly one of `schedule` (cron, as before), `every` (an interval, slots on a fixed grid) or
    `resident=True` (started again whenever it exits). It has `max_parallel` (default 1) and `overlap` `skip` or
-   `queue`. An explicit `daemon.max_children` caps the children running at once. When unset, four children can run.
-   Active listeners can grow that budget to six listeners plus two scheduled children. Further listeners wait for a slot.
+   `queue`. An explicit `daemon.max_children` caps normal starts. When unset, four children can run.
+   Active listeners can grow that budget to six listeners plus two scheduled children. Further listeners wait.
+   An explicit Start now request can exceed either limit (see 11). The background service reads the setting when
+   it starts, from its own environment or the configuration file.
    Slots, `catch_up`, idempotency and receipts stay as in 0020; the scheduler's last slot per task is durable in
    `scheduler.json`, seeded from the ledger.
 4. **Crashes.** A failed or killed run backs off from 1 s, doubling, to at most 15 min. After 5 failures in a row the
