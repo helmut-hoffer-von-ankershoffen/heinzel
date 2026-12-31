@@ -149,6 +149,8 @@ function Layout() {
   // Hold the rail's column until the setting is known: a late rail narrows the screen and moves a chat beside it below.
   const audioRail = showAudioVisualizer || config.isPending;
   const [mobile] = useState(nativeMobileWorkspace);
+  const touch = useMedia("(pointer: coarse)");
+  const touchPane = mobile || touch;
   // In a narrow window the navigation is a rail, so the screen keeps its room.
   const [navOpen, setNavOpen] = useNavigationOpen(mobile);
   // The desktop app's integrated title bar (macOS): its insets become CSS variables; a browser gets 0.
@@ -169,9 +171,10 @@ function Layout() {
   const views = useViews();
   const panelViews = useMemo(() => (views.data ?? []).filter((view) => view.slot === "panel"), [views.data]);
   const [retainedViews, setRetainedViews] = useState<string[]>([]);
-  // Getting narrower moves the chat below the page; the footer's own focus then stays with the page.
+  // A folded desktop chat hides the footer. Touch layouts keep it, so rotating must not switch panes.
   // A phone also fires resize for the browser's toolbars and keyboard, at the same width; those change nothing here.
   useEffect(() => {
+    if (touchPane) return;
     let width = window.innerWidth;
     const fold = () => {
       const narrower = window.innerWidth < width;
@@ -182,7 +185,7 @@ function Layout() {
     };
     window.addEventListener("resize", fold);
     return () => window.removeEventListener("resize", fold);
-  }, []);
+  }, [touchPane]);
   const [searchOpen, setSearchOpen] = useState(false);
   useNoticeStream();
   usePushRegistration();
@@ -350,17 +353,6 @@ function Layout() {
     focused?.focus({ preventScroll: true });
   }, [beside, headerHost]);
   useLayoutEffect(() => () => headerHost.remove(), [headerHost]);
-  const besideFooter = useRef<HTMLDivElement>(null);
-  const belowFooter = useRef<HTMLDivElement>(null);
-  const [footerHost] = useState(() => document.createElement("div"));
-  useLayoutEffect(() => {
-    const target = beside ? besideFooter.current : belowFooter.current;
-    if (!target || footerHost.parentElement === target) return;
-    const focused = footerHost.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
-    target.appendChild(footerHost);
-    focused?.focus({ preventScroll: true });
-  }, [beside, footerHost]);
-  useLayoutEffect(() => () => footerHost.remove(), [footerHost]);
   // Settings is a dialog over the screen, open while the URL has `?settings=<section>`, so links can point into it.
   const [params, setParams] = useSearchParams();
   const durableChat = params.get("chat");
@@ -418,11 +410,6 @@ function Layout() {
                     : !beside
                       ? "page"
                       : "chat");
-  // Panel and full-screen changes can reveal the same footer at a new capacity without a viewport resize.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each layout change requires a fresh footer measurement
-  useLayoutEffect(() => {
-    window.dispatchEvent(new Event(FOOTER_RELOCATED));
-  }, [beside, selectedPanel, terminalFull]);
   const route = location.pathname;
   const previousRoute = useRef(route);
   useEffect(() => {
@@ -439,14 +426,13 @@ function Layout() {
     for (const box of [scroller.current, mainContent.current]) if (box) box.scrollTop = 0;
   }, [route]);
   const full = terminalOpen && terminalFull && selectedPanel === "terminal";
-  // A chat below the page takes the whole screen: its own bar and field, and one press back to the page.
+  // A chat below the page has its own header and keeps the shared footer.
   const chatAlone = !beside && selectedPanel === "chat";
   const flowingWorkspace = !beside && !full && !chatAlone;
   const sidebarLimit = sidebarMax(windowWidth, areaWidth);
   const sidebarShown = clampSidebar(sidebarWidth, windowWidth, areaWidth);
   // From left to right: the page, the chat, and small at its right what is inside the Heinzel. The page gets narrower
   // for it, and steps aside where it would keep less than its least, and for a finger always.
-  const touch = useMedia("(pointer: coarse)");
   const pageWidth = areaWidth - sidebarShown;
   const panel = beside || areaWidth >= CHAT_LEAST + INSIDE ? "right" : "sheet";
   // Large, it has the page's place, and there is no second one at the chat.
@@ -456,6 +442,24 @@ function Layout() {
   const chatSeen = chatOpen && selectedPanel === "chat" && (beside || chatAlone);
   const insideRoom = beside && insideShown && large === null && selectedPanel === "chat" ? INSIDE : 0;
   const pageGone = insideRoom > 0 && (touch || pageWidth - INSIDE < CONTENT_MIN);
+  // Keep the footer out of the inert page when a panel takes its place on a touch screen.
+  const footerInPage = beside && !(touchPane && (pageGone || full));
+  const besideFooter = useRef<HTMLDivElement>(null);
+  const belowFooter = useRef<HTMLDivElement>(null);
+  const [footerHost] = useState(() => document.createElement("div"));
+  useLayoutEffect(() => {
+    const target = footerInPage ? besideFooter.current : belowFooter.current;
+    if (!target || footerHost.parentElement === target) return;
+    const focused = footerHost.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    target.appendChild(footerHost);
+    focused?.focus({ preventScroll: true });
+  }, [footerInPage, footerHost]);
+  useLayoutEffect(() => () => footerHost.remove(), [footerHost]);
+  // Panel and full-screen changes can reveal the same footer at a new capacity without a viewport resize.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each layout change requires a fresh footer measurement
+  useLayoutEffect(() => {
+    window.dispatchEvent(new Event(FOOTER_RELOCATED));
+  }, [footerInPage, selectedPanel, terminalFull]);
   // Pulled wider beside the small view, the chat leaves the page its least all the same.
   const chatLimit =
     insideRoom > 0 && !pageGone ? Math.min(sidebarLimit, areaWidth - INSIDE - CONTENT_MIN) : sidebarLimit;
@@ -949,7 +953,7 @@ function Layout() {
                 <Outlet context={{ calendarOpen, openCalendar } satisfies ShellContext} />
               </PageReads>
             </main>
-            <div ref={besideFooter} hidden={!beside} className="shrink-0" />
+            <div ref={besideFooter} hidden={!footerInPage} className="shrink-0" />
           </div>
           {workspaceShown && (
             // One selected workspace panel; the same mounted contents move between desktop and phone layouts.
@@ -1092,11 +1096,7 @@ function Layout() {
             </div>
           )}
         </div>
-        <div
-          ref={belowFooter}
-          hidden={beside || (selectedPanel !== "page" && !flowingWorkspace)}
-          className="shrink-0"
-        />
+        <div ref={belowFooter} hidden={footerInPage || (!touchPane && (full || chatAlone))} className="shrink-0" />
         {audioInBar && <VizStageSlot narrow />}
         {createPortal(
           <TopBar
@@ -1124,6 +1124,7 @@ function Layout() {
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
         {createPortal(
           <StatusBar
+            touch={touchPane}
             onOpenCalendar={openCalendar}
             calendarOpen={calendarOpen && selectedPanel === "calendar"}
             navigation={

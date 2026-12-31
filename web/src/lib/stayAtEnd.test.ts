@@ -78,6 +78,76 @@ it("leaves someone a little above the end there, though a taller list shows the 
   expect(list.scrollTop).toBe(680);
 });
 
+it.each([
+  [733, false],
+  [726, true],
+])("keeps the reading position through a browser clamp to %i (scroll event first: %s)", (clamped, first) => {
+  const { list, end, view } = conversation(174, 826);
+  const at = stayAtEnd(list, end);
+  scroll(list, 766); // 60 px above the bottom
+  view.height = 267; // The bars disappear before the keyboard shrinks the viewport.
+  list.scrollTop = clamped;
+  if (first) list.dispatchEvent(new Event("scroll"));
+  resized();
+  if (!first) list.dispatchEvent(new Event("scroll"));
+  expect(at.follows()).toBe(false);
+  for (const height of [59, 24, 167, 174]) {
+    view.height = height;
+    resized();
+    expect(list.scrollTop).toBe(766);
+  }
+});
+
+it("keeps the original reading position when a reply grows underneath during the clamp", () => {
+  const { list, end, view } = conversation(174, 826);
+  const at = stayAtEnd(list, end);
+  scroll(list, 766);
+  view.height = 267;
+  list.scrollTop = 733;
+  resized();
+  view.content += 20;
+  at.grown();
+  resized(); // The reply grows while the list still has the same height.
+  view.height = 59;
+  resized();
+  expect(list.scrollTop).toBe(766);
+  expect(at.follows()).toBe(false);
+});
+
+it.each([true, false])("keeps a touch scroll during the clamp (scroll event before the resize: %s)", (first) => {
+  const { list, end, view } = conversation(174, 826);
+  const at = stayAtEnd(list, end);
+  scroll(list, 766);
+  view.height = 267;
+  list.scrollTop = 733;
+  list.dispatchEvent(new Event("touchmove"));
+  list.scrollTop = 723;
+  if (first) list.dispatchEvent(new Event("scroll"));
+  resized();
+  if (!first) list.dispatchEvent(new Event("scroll"));
+  view.height = 59;
+  resized();
+  expect(list.scrollTop).toBe(723);
+  expect(at.follows()).toBe(false);
+});
+
+it("keeps the position reached by scrolling while the reading position is clamped", () => {
+  const { list, end, view } = conversation(174, 826);
+  const at = stayAtEnd(list, end);
+  scroll(list, 766);
+  view.height = 267;
+  list.scrollTop = 733;
+  resized();
+  list.dispatchEvent(new Event("touchmove"));
+  scroll(list, 670);
+  for (const height of [59, 174]) {
+    view.height = height;
+    resized();
+    expect(list.scrollTop).toBe(670);
+  }
+  expect(at.follows()).toBe(false);
+});
+
 it("takes back nothing of a finger's way up once the taller list was seen at its end", () => {
   const { list, end, view } = conversation(300, 600);
   stayAtEnd(list, end);

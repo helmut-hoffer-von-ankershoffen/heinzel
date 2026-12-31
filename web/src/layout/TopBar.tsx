@@ -20,7 +20,6 @@ import { refreshTooltip } from "@/lib/refreshTooltip";
 import { cn } from "@/lib/utils";
 import { useViews } from "@/plugins/Views";
 import type { BrowserAgents } from "./browserAgents";
-import { WorkspacesButton } from "./WorkspacesButton";
 
 /** Each screen's title and the `hz` command that shows the same thing in a terminal. */
 const screens: { path: string; title: MessageKey; command: string }[] = [
@@ -284,7 +283,6 @@ export function TopBar({
       <div className="ml-auto flex items-center gap-0.5 text-icon max-sm:gap-0">
         <MadeInBar />
         {!compact && <HeaderActions />}
-        <WorkspacesButton />
         {!compact && (
           <Button
             variant="ghost"

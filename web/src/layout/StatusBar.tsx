@@ -30,6 +30,7 @@ import { openText } from "./calendarModel";
 import { DurableHeinzelStatus } from "./DurableHeinzelStatus";
 import { HealthStatus } from "./HealthStatus";
 import { PluginsPending } from "./PluginsPending";
+import { WorkspacesButton } from "./WorkspacesButton";
 
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -192,13 +193,13 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
   );
 }
 
-function SuggestItem() {
+function SuggestItem({ touch }: Readonly<{ touch: boolean }>) {
   const openMore = useOpenFooterOverflow();
   return (
     <Button
       variant="ghost"
       size="icon"
-      className="size-8 text-muted-foreground hover:text-foreground"
+      className={cn("text-muted-foreground hover:text-foreground", touch ? "size-11" : "size-8")}
       aria-label={t("point.start")}
       title={`${t("point.start")} (${POINT_KEY})`}
       aria-keyshortcuts={POINT_KEYSHORTCUTS}
@@ -216,11 +217,13 @@ function SuggestItem() {
 export function StatusBar({
   onOpenCalendar = () => {},
   calendarOpen = false,
+  touch = false,
   navigation,
 }: Readonly<{
   onOpenCalendar?: () => void;
   /** On a phone the bar leads with the navigation; what then has no room, the version first, is under More. */
   navigation?: ReactNode;
+  touch?: boolean;
   /** The calendar panel is on screen: the footer pane would only float over it and repeat it. */
   calendarOpen?: boolean;
 }>) {
@@ -229,7 +232,7 @@ export function StatusBar({
   const suggest = usePointReady();
   return (
     <>
-      {/* Not in the bar's place: that is out of sight while a chat has the whole window, and hz restarts all the same. */}
+      {/* Keep update prompts visible even when the keyboard hides the bar. */}
       {createPortal(<AutoUpdate />, document.body)}
       {/* The navigation is beside the footer, not in it: it is always all there, while the footer's items make room for
           each other in what is left. One row, so crossing a phone's width never mounts the items anew. */}
@@ -289,10 +292,12 @@ export function StatusBar({
           <FooterPart id="@meeting" priority={725} pinned={navigation !== undefined}>
             <MeetingItem now={now} onOpen={onOpenCalendar} panelOpen={calendarOpen} />
           </FooterPart>
+          <FooterPart id="@workspaces" priority={650} label={t("top.workspaces")}>
+            <WorkspacesButton />
+          </FooterPart>
           {suggest && (
-            // The least of the items: where the bar is narrow it is the first to stand under More.
-            <FooterPart id="@suggest" priority={1} label={t("point.start")}>
-              <SuggestItem />
+            <FooterPart id="@suggest" priority={touch || navigation ? 600 : 1} label={t("point.start")}>
+              <SuggestItem touch={touch} />
             </FooterPart>
           )}
           <FooterMore />
