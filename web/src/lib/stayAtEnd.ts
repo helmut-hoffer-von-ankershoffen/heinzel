@@ -73,6 +73,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   let height = list.clientHeight;
   let width = list.clientWidth;
   let bottom = 0;
+  let edge = 0; // the lower edge before clientHeight rounds it to a whole pixel
   let judged = 0; // the height `bottom` was noted at
   let long = 0;
   let atEnd = false;
@@ -87,11 +88,17 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   const opened = new Set<Node>(); // what they opened since they last were at the end
   let hidden = list.clientHeight === 0;
   let seen = !hidden;
+  const recordBottom = (visible: number, keepEdge = false) => {
+    bottom = list.scrollTop + visible;
+    judged = visible;
+    if (!keepEdge) {
+      edge = visible === list.clientHeight ? list.scrollTop + list.getBoundingClientRect().height : bottom;
+    }
+  };
   const remember = (visible: number) => {
     // A hidden panel has no height and no position of its own.
     if (list.clientHeight === 0) return;
-    bottom = list.scrollTop + visible;
-    judged = visible;
+    recordBottom(visible);
     long = list.scrollHeight;
     atEnd = end.getBoundingClientRect().bottom <= list.getBoundingClientRect().top + visible + SLACK;
   };
@@ -167,8 +174,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     // A browser moves the list down by itself when a row above what it shows grows, often less than all that has grown;
     // so does a card that is brought into view. `long` stays as it was: `loaded` has yet to go along with the rest.
     if (untouched && follows && list.scrollHeight > long && list.scrollTop + visible >= bottom) {
-      bottom = list.scrollTop + visible;
-      judged = visible;
+      recordBottom(visible);
       return;
     }
     // What they opened was brought into view, or less in the list has moved it by itself.
@@ -244,8 +250,15 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     }
     // Turned, the lines wrap anew and the old position means nothing: show the end itself. And where a scroll has told
     // of this height already, what moved since is the person's.
+    let keepEdge = false;
     if (list.clientWidth !== width) toEnd();
-    else if (judged !== now) list.scrollTop = bottom - now;
+    else if (judged !== now) {
+      // WebKit can round the two heights in opposite directions. Round only the final scroll position,
+      // carrying the same edge through all the frames of the keyboard animation unless the browser clamps it.
+      const target = Math.round(edge - list.getBoundingClientRect().height);
+      list.scrollTop = target;
+      keepEdge = list.scrollTop === target;
+    }
     // The keyboard and something that loads late can come in one frame, and the observer tells of both at once: the
     // lines noted before are then not the end any more. Only down, as in `loaded`.
     if (untouched && follows && list.scrollHeight > long) {
@@ -254,8 +267,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     }
     height = now;
     width = list.clientWidth;
-    bottom = list.scrollTop + now;
-    judged = now;
+    recordBottom(now, keepEdge);
   });
   const observed = new WeakSet<Element>();
   const watch = () => {

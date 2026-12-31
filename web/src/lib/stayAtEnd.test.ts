@@ -53,6 +53,20 @@ it("keeps the newest message shown while the keyboard opens and closes", () => {
   expect(list.scrollTop).toBe(500);
 });
 
+it("keeps the newest line visible when WebKit rounds the two keyboard heights in opposite directions", () => {
+  const { list, end, view } = conversation(52, 2223, 2288);
+  let exact = 52.40625;
+  list.getBoundingClientRect = () => new DOMRect(0, 0, 300, exact);
+  stayAtEnd(list, end);
+  for (exact of [63.609375, 52.40625]) {
+    view.height = Math.round(exact);
+    resized();
+    expect(end.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom).toBeLessThanOrEqual(1);
+    list.dispatchEvent(new Event("scroll"));
+  }
+  expect(list.scrollTop).toBe(2223);
+});
+
 it("leaves someone who scrolled up where they are, also through a hidden panel", () => {
   const { list, end, view } = conversation(500, 500);
   stayAtEnd(list, end);
