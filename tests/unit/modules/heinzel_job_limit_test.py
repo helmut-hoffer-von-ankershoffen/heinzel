@@ -2,7 +2,6 @@
 
 import json
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,7 +10,7 @@ from pydantic_ai.usage import RequestUsage
 
 from heinzel import CallIdentity, HeinzelError, JobInactive, SessionEvent, UsageEntry
 from heinzel.kernel import ProcessOutcome
-from heinzel.modules.heinzel import _job_day_tool, _job_operations, _job_runs, _said_language
+from heinzel.modules.heinzel import _job_day_tool, _job_limit, _job_operations, _job_runs, _said_language
 from heinzel.modules.heinzel._job_left import RunFile
 from heinzel.modules.heinzel._job_limit import (
     LIMIT,
@@ -245,15 +244,17 @@ def test_a_request_that_was_refused_has_used_nothing(dear, ends):
 
 
 @pytest.fixture
-def far_from_midnight():
-    """Keep the real event and job clocks on one local day, including over midnight UTC."""
-    try:
-        with pytest.MonkeyPatch.context() as local:
-            local.setenv("TZ", "UTC" if 6 <= datetime.now(UTC).hour < 18 else "Pacific/Honolulu")
-            time.tzset()
-            yield
-    finally:
-        time.tzset()
+def far_from_midnight(dear, monkeypatch):
+    """Freeze the ledger and its day together. The six workers still race on the real scheduler."""
+    instant = dear.crud.repository.clock()
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr(dear.crud.repository, "clock", lambda: instant)
+    monkeypatch.setattr(_job_limit, "datetime", Clock)
 
 
 @pytest.mark.usefixtures("far_from_midnight")
