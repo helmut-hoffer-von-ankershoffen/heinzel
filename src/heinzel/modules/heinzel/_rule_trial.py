@@ -115,9 +115,11 @@ def try_rule(kernel: "Kernel", crud: "SessionCrud", session: str, said: Mapping[
     held = [None if v.value is None else holds(one, v.value, None) for one, v in zip(each, values, strict=True)]
     for one, value, so in zip(each, values, held, strict=True):
         if value.value is not None and so is None:
-            msg = f"“{compared(one, names_of(kernel))}” can't be compared: its value now is {_shown(value)[:80]}"
+            msg = (
+                f"“{compared(one, names_of(kernel, session))}” can't be compared: its value now is {_shown(value)[:80]}"
+            )
             raise HeinzelError(msg)
-    tree, names = with_these(rule.tree, each), names_of(kernel)
+    tree, names = with_these(rule.tree, each), names_of(kernel, session)
     kept = Rule(when=written(tree), wake=rule.wake)
     kept = kept.model_copy(update={"said": in_words(kept, names)})
     after = [False if one.within is not None and so else so for one, so in zip(each, held, strict=True)]

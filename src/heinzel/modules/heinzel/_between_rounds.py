@@ -10,6 +10,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = [
     "heinzel.modules.heinzel._between_lets",
     "heinzel.modules.heinzel._move_models",
+    "heinzel.modules.heinzel._move_offers",
+    "heinzel.modules.heinzel._move_places",
     "heinzel.modules.heinzel._skill_records",
 ]
 
@@ -23,6 +25,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Generator, Sequence
+from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 from typing import Final, Literal, Protocol
@@ -38,6 +41,7 @@ from heinzel.modules.heinzel._between_lets import lets_chats
 from heinzel.modules.heinzel._between_models import (
     FARTHEST,
     MOST_BEHIND,
+    MOST_PEOPLE,
     Behind,
     Hello,
     NoteName,
@@ -55,6 +59,9 @@ from heinzel.modules.heinzel._between_skills import LinkedSkills, SkillPart, Ski
 from heinzel.modules.heinzel._between_store import Connection, Store
 from heinzel.modules.heinzel._move_between import Moving
 from heinzel.modules.heinzel._move_models import MoveAsk, MoveWord
+from heinzel.modules.heinzel._move_offers import There
+from heinzel.modules.heinzel._move_places import DOOR as PLACES
+from heinzel.modules.heinzel._move_places import NotNowError, PlacesAsk, PlacesWord
 from heinzel.modules.heinzel._skill_between import MOST, Facts
 from heinzel.modules.heinzel._skill_records import ChangedMeanwhileError
 from heinzel.services.core._private_control import private_directory
@@ -221,6 +228,8 @@ class Visits:
         self._facts, self._moves = facts, moves
         self.take_heinzels = set[str]()
         """The workspaces that said a Heinzel can move there."""
+        self._there = dict[str, There]()
+        """What each said of itself in its last greeting that a Heinzel which moves there needs."""
         self._store, self._asking, self._cargo, self._clock = store, asking, cargo, clock
         self._digest, self._copies, self._kept = notes, copies, kept
         self._announced = dict[str, str]()
@@ -274,7 +283,7 @@ class Visits:
                 self._kept(greeted)
                 self._unknown.pop(connection, None)
                 self._hand_over(greeted)
-                self._move(greeted)
+                self._move(greeted, hello=hello)
                 self._fetch(greeted)
                 self._fetch_skills(greeted)
             except NotThereError as nobody:
@@ -321,6 +330,9 @@ class Visits:
         self._store.people(now.id, who.people, self._clock(), who.nameless)
         self._store.set_chats(now.id, there=who.chats)
         (self.take_heinzels.add if who.moves else self.take_heinzels.discard)(now.id)
+        people = [*(each.id for each in who.people or []), *who.nameless]
+        whole = who.people is not None and len(people) < MOST_PEOPLE
+        self._there[now.id] = There(who.places, who.moves, frozenset(people), whole)
         self._facts(now.id, who.hz, who.facts)
         greeted = self._store.connection(now.id)
         if greeted is not None and who.notes is not None:
@@ -355,8 +367,11 @@ class Visits:
         elif (new := self._store.new_macs(now.id, [now.name, *self.behind[connection]])) and self._news is not None:
             self._news(now, new)
 
-    def _move(self, connection: Connection) -> None:
-        """Go on with who moves. If something came of it, greet the other side again, so that it goes on, too."""
+    def _move(self, connection: Connection, *, hello: bool) -> None:
+        """Go on with who moves. If something came of it, greet the other side again, so that it goes on, too.
+
+        `hello`: this side may greet by itself.
+        """
         if self._moves is None:
             return
 
@@ -370,6 +385,30 @@ class Visits:
 
         if self._moves.visit(connection, ask):
             self._greet(connection)
+        elif not hello:
+            return
+        self._offer_places(self._moves, connection)
+
+    def _offer_places(self, moves: Moving, connection: Connection) -> None:
+        """Offer the places of those who went there; what it says of itself right before counts."""
+        if not moves.places_wait(connection.id):
+            return
+        with contextlib.suppress(NotThereError, HeinzelError):  # the rest of the visit finds out by itself
+            if self._greet(connection) is not None:
+                moves.offer_places(connection, self._there[connection.id], partial(self._hand, connection))
+
+    def _hand(self, connection: Connection, asked: PlacesAsk) -> PlacesWord | None:
+        """Give that workspace places; None when it refuses them for good.
+
+        Raises:
+            NotNowError: If it can't take them now.
+        """
+        try:
+            return self._asking.ask(connection, PLACES, asked, PlacesWord)
+        except SaidNoError as no:
+            if no.status == HTTPStatus.SERVICE_UNAVAILABLE:
+                raise NotNowError(str(no)) from no
+            return None  # it lives there all the same, and its person hears which places are missing
 
     def moving(self, connection: str) -> bool:
         """Whether a Heinzel is on its way to there or from there: then hz looks after it every few seconds."""

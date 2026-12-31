@@ -3,6 +3,7 @@ status: proposed
 date: 2026-12-26
 implementation: built
 decision-makers: owner (behaviour), architect (shape)
+amended-by: 0267
 related: 0043, 0180, 0193, 0194, 0206, 0218, 0219, 0220
 ---
 
@@ -54,6 +55,7 @@ Chosen option: **one side decides at any time**. "Never two" is the rule that ev
    kind, and so does one of a kind neither list knows: it may be a yes from a newer hz. Its page and its diary come with every version, its files, its widgets, its unread
    messages, its jobs, its own times and what its mood is made of. A file it made in a folder can be opened and saved at
    the new home. Undo and going back to an earlier version stay behind, for the folder is on the other computer.
+   The places its triggers use come after it, when it lives there ([0267](0267-the-places-its-triggers-use-move-with-a-heinzel.md)).
 5. **No yes comes along.** What it could use counts in the workspace it was pressed in. Keys, sign-ins, folders and
    connectors stay. A folder it was given is closed from then on, also if one of the same path is at the new home. The page at the new home shows one list of what it was allowed: one press gives all that is there,
    and each of the others says what it needs. Its other jobs run meanwhile. Check-ins and agent schedules of before

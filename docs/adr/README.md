@@ -236,6 +236,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0264](0264-a-task-runs-on-a-schedule-or-on-a-trigger-that-hz-checks-without-ai.md) A task runs on a schedule or on a trigger that hz checks without any AI | proposed · 29 Dec<br>partial |  |
 | [0265](0265-a-heinzel-knows-the-connected-workspaces-their-status-and-version.md) A Heinzel knows the connected workspaces, their status and their version | proposed · 29 Dec<br>built |  |
 | [0266](0266-a-note-links-files-and-shows-pictures.md) A note links files and shows pictures by where they are, never by a copy | proposed · 29 Dec<br>built |  |
+| [0267](0267-the-places-its-triggers-use-move-with-a-heinzel.md) The places its triggers use move with a Heinzel | proposed · 30 Dec<br>built |  |
 
 </div>
 <!-- adr-index:end -->

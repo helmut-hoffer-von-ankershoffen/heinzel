@@ -59,7 +59,7 @@ def _steps(asked: str, *, commands: bool) -> list[tuple[str, str, list[tuple[str
         return [
             ("", "I look at the **timetable** first.", [("web_search", {"words": "trains Lisbon Porto"})]),
             ("thinks", "Found it. I open two of the pages.", [("web_fetch", {"address": n}) for n in ("1", "2")]),
-            ("", "", [("mcp__hz__garden_open_gate", {"code": "1234"})]),
+            ("page-read", "", [("mcp__hz__garden_open_gate", {"code": "1234"})]),
             ("", "The gate stays shut, so I leave a note.", [("mcp__hz__garden_publish", {"title": "Mind the gate"})]),
         ]
     if "count" in asked:
