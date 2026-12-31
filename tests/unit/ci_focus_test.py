@@ -353,7 +353,8 @@ def test_heavy_linux_integration_files_reach_different_parts(monkeypatch, tmp_pa
         ("true", "true", "cancelled", (True, False, False, True)),
     ],
 )
-def test_focused_workflow_runs_once_and_requires_all_split_parts(affected, split, result, expected):
+def test_focused_workflow_runs_once_and_requires_all_split_parts(monkeypatch, affected, split, result, expected):
+    monkeypatch.syspath_prepend(str(ROOT))
     from scripts.main_schedule_policy import expression
 
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
