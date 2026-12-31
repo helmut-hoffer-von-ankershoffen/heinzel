@@ -18507,6 +18507,18 @@
             "title": "Fresh",
             "type": "boolean"
           },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who acts and what they do, as a sentence on its own.",
+            "title": "Next Step"
+          },
           "sign_in": {
             "anyOf": [
               {

@@ -37,6 +37,7 @@ import { BookmarkNavigation } from "@/bookmarks/BookmarkNavigation";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { StatusItems } from "@/components/Contributions";
 import { CountBadge } from "@/components/CountBadge";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { POINT_KEY, POINT_KEYSHORTCUTS, POINT_WARM, SUGGESTIONS, usePointReady } from "@/features/point/entry";
 import { t } from "@/i18n";
@@ -162,6 +163,20 @@ function OutOfBar({ bar, onSearch, onNotifications }: { bar: PhoneBar } & Pick<P
         </li>
       )}
     </ul>
+  );
+}
+
+/** One press from the open drawer. At high zoom keep the same two targets and their accessible names. */
+function PhoneAccountLinks() {
+  return (
+    <PaneActions words="fit" className="mt-0 shrink-0 justify-evenly border-t-0 p-0">
+      <PaneAction ghost icon={UserRound} to="/profile">
+        {t("nav.profile")}
+      </PaneAction>
+      <PaneAction ghost icon={Settings} to="?settings=">
+        {t("nav.settings")}
+      </PaneAction>
+    </PaneActions>
   );
 }
 
@@ -349,6 +364,7 @@ function Full({ drawer, phone, width = 0, titlebar, onToggle, onSearch, onNotifi
           the column, never over its neighbours. Empty (and invisible) when the player isn't docked. */}
       {!drawer && <VizStageSlot />}
       <div ref={drawer ? registerDrawerSlot : registerSlot} data-sound-dock className="-mx-2 shrink-0" />
+      {phone && <PhoneAccountLinks />}
       <Footer closeNavigation={drawer ? onToggle : undefined} leading={phone ? toggleButton : undefined} room={room} />
     </div>
   );

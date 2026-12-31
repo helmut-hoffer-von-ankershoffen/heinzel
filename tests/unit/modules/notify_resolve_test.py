@@ -540,7 +540,9 @@ def test_the_notice_leaves_out_what_a_plugin_wrote_for_the_doctor_alone(service,
     assert watch(kernel, service, {NoticeKind.DOCTOR}) == 1
     (notice,) = service.listing(50).notices
     assert (notice.title, notice.body) == ("Heinzel found a problem with feed", "Doctor shows what it found.")
-    assert run_doctor(kernel).headline.title == "Signed in as Ada Example without rights"
+    report = run_doctor(kernel)
+    assert report.headline.title == notice.title
+    assert report.checks["sample"][0].detail == "Signed in as Ada Example without rights"
 
 
 def test_the_doctor_notice_says_what_the_doctors_own_report_says(service, make_kernel):

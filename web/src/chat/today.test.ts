@@ -43,14 +43,37 @@ describe("The Today cards from the doctor's report", () => {
 
   it("is one card for four checks, whose id names them all", () => {
     const checks = { m: ["a", "b", "c", "d"].map((name) => ({ name, status: "down" })) };
-    const headline = { title: "A is off", detail: "Sign in. 3 more in Doctor.", calm: false, fresh: false };
+    // The top finding has lasted a minute, but the other three only just appeared.
+    const headline = {
+      title: "Your AI isn't signed in",
+      detail: "Sign in under Settings, AI.",
+      next_step: "Sign in under Settings, AI.",
+      calm: false,
+      fresh: false,
+    };
     const cards = doctorCards({ ...report("down", checks), headline });
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({
       title: headline.title,
-      detail: headline.detail,
+      detail: "Sign in under Settings, AI. 3 more checks.",
       id: "doctor:down:m a,m b,m c,m d",
     });
+  });
+
+  it("uses the singular for one other check and leaves the count out when there are none", () => {
+    const headline = {
+      title: "Notifications are out of date",
+      detail: "Heinzel replaces them with the next notification. 1 more in Doctor.",
+      next_step: "Heinzel replaces them with the next notification.",
+      calm: true,
+      fresh: false,
+    };
+    const check = { name: "notifier", status: "degraded" };
+    const other = { name: "other", status: "degraded" };
+    const detail = (checks: (typeof check)[]) =>
+      doctorCards({ ...report("degraded", { m: checks }), headline })[0]?.detail;
+    expect(detail([check, other])).toBe("Heinzel replaces them with the next notification. 1 more check.");
+    expect(detail([check, { ...other, status: "up" }])).toBe("Heinzel replaces them with the next notification.");
   });
 
   it("keeps its id when only the words change, so a dismissed card stays away after an update", () => {

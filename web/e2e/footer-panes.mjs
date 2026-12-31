@@ -23,6 +23,8 @@ const call = (operation) => ({
   read_only: false,
 });
 const entry = { module: "fixture", plugin: "heinzel-fixture", order: 500, refresh: 60, problem: null };
+const speakerIcon = `/plugin-icons/heinzel-fixture/speaker/${"0".repeat(64)}.svg`;
+const musicLinks = ["Open the living room player", "Open the listening history"];
 const answers = {
   "/api/heinzel/sessions": {
     sessions: [
@@ -95,10 +97,11 @@ const answers = {
             effect: { kind: "run", operation: "speaker", arguments: {}, call: call("speaker") },
           },
           { text: "Last heard 2 hours ago", tone: "neutral" },
+          { text: "Bedroom speaker", tone: "neutral", icon_src: speakerIcon },
         ],
         actions: [
           { label: "Next song", icon: "play", effect: { kind: "navigate", path: "/doctor" } },
-          { label: "Open the player", effect: { kind: "navigate", path: "/doctor" } },
+          ...musicLinks.map((label) => ({ label, effect: { kind: "navigate", path: "/doctor" } })),
         ],
       },
     },
@@ -111,7 +114,7 @@ const PANES = [
   ["12° Light rain", "12° Light rain", ["Open"], "Open"],
   // Share where the browser can share a link, else Copy link.
   ["Sharing", "Sharing", ["Share|Copy link", "Open", "Check sharing"], "Check sharing"],
-  ["Music", "Music", ["Next song", "Open the player"], "Living room"],
+  ["Music", "Music", ["Next song", ...musicLinks], "Living room"],
 ];
 
 const server = await journeyServer("footer-panes");
@@ -132,6 +135,14 @@ try {
       const spoken = {};
       const pageErrors = [];
       page.on("pageerror", (error) => pageErrors.push(String(error)));
+      await page.route(
+        (url) => url.pathname === speakerIcon,
+        (route) =>
+          route.fulfill({
+            contentType: "image/svg+xml",
+            body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="4" y="2" width="8" height="12" rx="1"/><circle cx="8" cy="10" r="2" fill="white"/></svg>',
+          }),
+      );
       await page.route(
         (url) => url.pathname.startsWith("/api/"),
         (route) => {
@@ -198,21 +209,13 @@ try {
               dots: section.querySelectorAll("li [data-line-dot]").length,
               lead:
                 buttons[0]?.getAttribute("data-pane-action") === "text" || row?.getAttribute("data-words") === "none",
-              // A wrapped row's lead sits alone on a line above every icon.
-              above:
-                row?.getAttribute("data-words") !== "wrap" ||
-                buttons
-                  .slice(1)
-                  .every((element) => element.getBoundingClientRect().top > buttons[0].getBoundingClientRect().top),
-              tops: new Set(
-                (row?.getAttribute("data-words") === "wrap" ? buttons.slice(1) : buttons).map((element) =>
-                  Math.round(element.getBoundingClientRect().top),
-                ),
-              ).size,
+              tops: new Set(buttons.map((element) => Math.round(element.getBoundingClientRect().top))).size,
               small: buttons
                 .map((element) => element.getBoundingClientRect())
                 .filter((rect) => rect.width < target || rect.height < target).length,
               inside: box.left >= 0 && box.right <= document.documentElement.clientWidth,
+              paneOverflow: section.parentElement.scrollWidth > section.parentElement.clientWidth,
+              scrolling: row && row.scrollWidth > row.clientWidth && getComputedStyle(row).overflowX === "auto",
             };
           },
           phone ? 44 : 32,
@@ -231,14 +234,21 @@ try {
         assert.ok(facts.lead, `${where}: the lead shows its words`);
         if (facts.words === "all")
           assert.deepEqual(facts.silent, [], `${where}: there is room, so every action speaks`);
-        if (facts.words !== "none") assert.equal(facts.arrows, 0, `${where}: no arrow stands without its words`);
+        assert.equal(facts.arrows, 0, `${where}: no arrow stands without its words`);
         assert.ok(facts.starts <= 1, `${where}: all words begin in one column`);
         assert.equal(facts.dots, pane === "Music" ? 1 : 0, `${where}: only the warning without an icon has a dot`);
         spoken[pane] = facts.words;
         assert.equal(facts.tops, 1, `${where}: one line`);
-        assert.ok(facts.above, `${where}: the wrapped lead sits on its own line above the icons`);
         assert.equal(facts.small, 0, `${where}: every target large enough`);
         assert.ok(facts.inside, `${where}: inside the viewport`);
+        assert.equal(facts.paneOverflow, false, `${where}: the pane does not scroll sideways`);
+        if (pane === "12° Light rain") assert.equal(facts.words, "all", `${where}: the action fits with its word`);
+        if (pane === "Music") {
+          assert.ok(facts.scrolling, `${where}: the narrow action row scrolls when the arrows still need room`);
+          assert.deepEqual(facts.silent, ["Next song"], `${where}: only the play button is an icon alone`);
+          const icon = region.getByText("Bedroom speaker").locator("..").locator("[data-plugin-icon]");
+          assert.equal(await icon.getAttribute("src"), speakerIcon, `${where}: the line uses its own icon`);
+        }
         await page.evaluate(axe);
         const report = await region.evaluate((section) =>
           window.axe.run(section, {
@@ -254,8 +264,63 @@ try {
           const file = pane.toLowerCase().replace(/[^a-z0-9]+/g, "-");
           await page.screenshot({ path: `${shots}/${name}-${width}-${file}.png` });
         }
+        if (pane === "Music") {
+          const last = region.getByRole("button", { name: musicLinks.at(-1), exact: true });
+          const tab = name === "webkit" ? "Alt+Tab" : "Tab";
+          await region.getByRole("button", { name: musicLinks[0], exact: true }).press(tab);
+          const focused = await last.evaluate(async (button) => {
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const row = button.closest("[data-pane-actions]");
+            return {
+              focused: document.activeElement === button,
+              scrollLeft: row.scrollLeft,
+              clipped: button.getBoundingClientRect().right > row.getBoundingClientRect().right + 1,
+            };
+          });
+          assert.ok(
+            focused.focused && focused.scrollLeft > 0 && !focused.clipped,
+            `${where}: tabbing to the last action brings it into view inside its row (${JSON.stringify(focused)})`,
+          );
+          if (!phone) {
+            // The same 34rem can fit all three labels on one system and only the arrows on another.
+            // Measure the actual buttons at their natural width, then check both sides of that boundary.
+            const row = region.locator("[data-pane-actions]");
+            const resize = (width) =>
+              region.evaluate((section, value) => {
+                section.style.width = value;
+              }, width);
+            const expand = async (width) => {
+              await resize(width);
+              await region.locator('[data-pane-actions][data-words="all"]').waitFor();
+              const play = region.getByRole("button", { name: "Next song" });
+              assert.equal(await play.textContent(), "Next song", `${where}: a wider pane restores all labels`);
+              assert.ok(await row.evaluate((r) => r.scrollWidth <= r.clientWidth + 1), `${where}: every word fits`);
+            };
+            await expand("80vw");
+            const required = await row.evaluate((r) => {
+              const buttons = [...r.querySelectorAll("button")];
+              const { paddingLeft, paddingRight } = getComputedStyle(r);
+              const span = buttons.at(-1).getBoundingClientRect().right - buttons[0].getBoundingClientRect().left;
+              return Math.round(span + Number.parseFloat(paddingLeft) + Number.parseFloat(paddingRight));
+            });
+            // Exercise growth from the narrow fit, even on a system where the intermediate size has room.
+            await resize("");
+            await region.locator('[data-pane-actions][data-words="none"]').waitFor();
+            assert.ok(await row.evaluate((r) => r.scrollWidth > r.clientWidth + 1), `${where}: narrow again`);
+            const inset = await region.evaluate(
+              (section) => section.offsetWidth - section.querySelector("[data-pane-actions]").clientWidth,
+            );
+            await resize("34rem");
+            const available = await row.evaluate((r) => r.clientWidth);
+            const mode = required <= available ? "all" : "none";
+            await region.locator(`[data-pane-actions][data-words="${mode}"]`).waitFor();
+            const play = region.getByRole("button", { name: "Next song" });
+            assert.equal(await play.textContent(), mode === "all" ? "Next song" : "", `${where}: words fit at 34rem`);
+            if (mode === "none") await expand(`${required + inset + 2}px`);
+          }
+        }
         if (navigation) {
-          const line = region.getByRole("button", { name: navigation });
+          const line = region.getByRole("button", { name: navigation, exact: true });
           await (phone ? line.tap() : line.press("Enter"));
           await page.waitForURL("**/doctor");
         } else {

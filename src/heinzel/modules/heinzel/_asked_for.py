@@ -100,11 +100,11 @@ def wishes(message: str) -> list[str]:
 def _named(message: str) -> set[str]:
     """Every clock time that stands in the message, but for what it says no to: “not at 7 but at 8” names 8."""
     message = " | ".join(filter(_wished, _split(_LEFT_OUT.sub(" | ", message))))
-    return set[str]().union(
-        *(_at(*found) for form in (_CLOCK, _DOTTED, _DOTTED_ALONE) for found in form.findall(message)),
-        *(_at(hour, "00", half) for hour, half in _HOUR.findall(message)),
-        *(_at(hour, "00", "") for hour in _BARE.findall(message)),
-    )
+    # Keep one capture per spelling so a repeated time does not accumulate a set of possible times per mention.
+    mentions = {found.groups("") for form in (_CLOCK, _DOTTED, _DOTTED_ALONE) for found in form.finditer(message)}
+    mentions.update((found[1], "00", found[2]) for found in _HOUR.finditer(message))
+    mentions.update((found[1], "00", "") for found in _BARE.finditer(message))
+    return {clock for mention in mentions for clock in _at(*mention)}
 
 
 def _times(message: str, old: JobWhen, new: JobWhen) -> bool:

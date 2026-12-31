@@ -1046,6 +1046,25 @@ try {
       element.scrollTop = 0;
     });
 
+    if (spec.width < 480) {
+      const drawer = page.getByRole("dialog", { name: "Main", exact: true });
+      for (const name of ["My profile", "Settings"]) {
+        await page.getByRole("button", { name: /^Open navigation/ }).tap();
+        await drawer.waitFor();
+        const shortcut = drawer.getByRole("link", { name, exact: true });
+        await assertContained(page, shortcut, name);
+        const box = await assertTouchTarget(shortcut, name, spec.name);
+        assert.ok(box.width >= 44 && box.height >= 44, `${spec.name}: ${name} target`);
+        if (name === "My profile")
+          await page.screenshot({ path: join(shots, `mobile-${spec.name}-account-links.png`) });
+        await shortcut.tap();
+        await drawer.waitFor({ state: "hidden" });
+        await page.getByRole(name === "Settings" ? "dialog" : "heading", { name, exact: true }).waitFor();
+      }
+      await page.getByRole("button", { name: "Close settings" }).tap();
+      await page.getByRole("dialog", { name: "Settings", exact: true }).waitFor({ state: "hidden" });
+    }
+
     // The whole navigation is touch reachable: in the drawer on a phone, else in the collapsed rail.
     if (await hasDrawer(page)) await openNavigation(page);
     const navigation = page.getByRole("navigation", { name: "Main" });
