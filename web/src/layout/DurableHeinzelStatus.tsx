@@ -121,7 +121,6 @@ export function DurableHeinzelStatus() {
           <p role="status">{t("health.failed")}</p>
         ) : sessions?.length ? (
           <>
-            <p>{t(count === 1 ? "durable.countOne" : "durable.count", { count: count ?? 0 })}</p>
             <ul aria-label={t("chat.personalSessions")} className="-mx-1 max-h-60 space-y-0.5 overflow-y-auto p-1">
               {sessions.map((session) => (
                 <li key={session.session_id}>
