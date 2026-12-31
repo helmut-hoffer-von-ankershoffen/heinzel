@@ -40,7 +40,8 @@ FLOW = [
 def _built(tmp_path: Path, *sources: str, fast: bool = False) -> Path:
     probe = tmp_path / "cards"
     target = ["-target", "arm64-apple-macos15.0"]
-    how = ["-parse-as-library", "-swift-version", "6", *(["-O"] if fast else []), *target]
+    optimization = ["-O"] if fast else ["-wmo", "-Onone"]
+    how = ["-parse-as-library", "-swift-version", "6", *optimization, *target]
     command = ["xcrun", "swiftc", *how, *sources, "-o", str(probe)]
     subprocess.run(command, cwd=ROOT, check=True, timeout=scaled(240))
     return probe
