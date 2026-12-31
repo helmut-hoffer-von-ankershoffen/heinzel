@@ -251,6 +251,7 @@ it("keeps what is written in Customize when Escape is pressed elsewhere, closed 
   expect(await field()).toHaveDisplayValue(/ and the choir$/);
   await user.click(await press("Make it large"));
   await user.click(await screen.findByRole("tab", { name: "Crew" }));
+  await waitFor(() => expect(selected()).toBe("Crew"));
   await user.keyboard("{Escape}");
   await user.click(await screen.findByRole("tab", { name: "Customize" }));
   expect(await field()).toHaveDisplayValue(/ and the choir$/);
