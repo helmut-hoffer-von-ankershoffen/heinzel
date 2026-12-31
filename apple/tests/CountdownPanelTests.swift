@@ -48,6 +48,7 @@ final class Host: @unchecked Sendable {
     var during: (() -> Void)?
     /// How often a model began to talk to hz, and how many reads it got.
     var connections = 0
+    var duringRead: (@MainActor () -> Void)?
     var reads = 0
     var other: AttentionObject?
     /// hz is unreachable: every request fails in transport.
@@ -180,7 +181,12 @@ struct CountdownPanelTests {
         host.approval = (200, true)
         host.reset()
         time.at(minutes)
-        let client = AttentionClient(origin: URL(string: "https://hz.example.com")!) { request in try await MainActor.run { try host.answer(request) } }!
+        let client = AttentionClient(origin: URL(string: "https://hz.example.com")!) { request in
+            try await MainActor.run {
+                if request.httpBody == nil { host.duringRead?() }
+                return try host.answer(request)
+            }
+        }!
         let wiring = CountdownWiring(
             connection: {
                 host.connections += 1
@@ -243,6 +249,8 @@ struct CountdownPanelTests {
     @MainActor
     static func emptyCalendarStatus() async {
         let model = model(nil, at: -2)
+        let home = URL(string: "https://hz.example.com")!, other = URL(string: "https://other.example.com")!
+        model.selectCalendarWorkspace(home)
         host.calendarUnread = AttentionUnread(since: Fixture.target - 300, every: true)
         await model.refresh()
         precondition(model.menuBarLine?.hasPrefix("Can't read your calendar since ") == true)
@@ -250,6 +258,21 @@ struct CountdownPanelTests {
         await model.show()
         precondition(model.showsCalendarStatus && model.windowShown && model.form == .grown)
         precondition(model.presentation == nil && !model.holdsRestart && host.acts.isEmpty)
+        model.selectCalendarWorkspace(other)
+        precondition(model.menuBarLine == nil && !model.windowShown, "A switch must clear the old open status immediately")
+        await model.refresh()
+        precondition(model.menuBarLine == nil, "The old workspace can still answer during navigation")
+        model.selectCalendarWorkspace(home)
+        host.duringRead = {
+            model.selectCalendarWorkspace(other)
+            model.selectCalendarWorkspace(home)
+        }
+        await model.refresh()
+        host.duringRead = nil
+        precondition(model.menuBarLine == nil, "An old poll must not survive a switch away and back")
+        await model.refresh()
+        precondition(model.calendarStatusLine != nil && !model.windowShown)
+        await model.show()
         model.closeCalendarStatus()
         precondition(!model.windowShown)
         await model.refresh()

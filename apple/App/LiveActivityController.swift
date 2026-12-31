@@ -346,7 +346,7 @@ final class AttentionPhone: ObservableObject {
     var latest: AttentionObject? { held.object }
 
     func calendarStatusLine(workspace: URL?) -> String? {
-        guard let workspace, workspace == readOrigin, held.heard else { return nil }
+        guard let workspace, workspace == readOrigin, held.heard, preview == nil, object == nil else { return nil }
         return held.emptyCalendarUnread?.line()
     }
     /// Which of several meetings, or what about the ones not chosen; nil when nothing is open.

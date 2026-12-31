@@ -586,7 +586,9 @@ struct AttentionHeld: Equatable, Sendable {
 
     /// hz answered a read; nil: the countdown is off there.
     mutating func read(_ response: AttentionResponse?) {
-        (object, overlap, emptyCalendarUnread, heard) = (response?.object, response?.overlap, response?.emptyCalendarUnread, true)
+        (object, overlap, heard) = (response?.object, response?.overlap, true)
+        // The phone presents a countdown object; a later meeting in the Mac's menu has no phone surface.
+        emptyCalendarUnread = object == nil ? response?.unread : nil
     }
 
     /// hz answered an act on `id`: true when hz should be read again. An answer about another meeting that only shows
@@ -701,7 +703,7 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     /// A calendar read failed. Absent on older servers and while all calendars can be read.
     var unread: AttentionUnread? = nil
 
-    var emptyCalendarUnread: AttentionUnread? {
+    var macCalendarUnread: AttentionUnread? {
         guard object == nil, running == nil, coming == nil, asked == nil, invitation == nil, overlap?.ask == nil else { return nil }
         return unread
     }

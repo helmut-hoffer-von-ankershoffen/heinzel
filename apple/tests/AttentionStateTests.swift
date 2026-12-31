@@ -41,6 +41,13 @@ struct AttentionStateTests {
         precondition(held.emptyCalendarUnread?.line() == "Can't read one of your calendars.")
         precondition(held.object == nil, "A read failure must never become a countdown")
 
+        let coming = AttentionRunning(title: "Upcoming", start: 1200, end: 2400)
+        held.read(AttentionResponse(v: 1, coming: coming, unread: unread.unread))
+        precondition(held.emptyCalendarUnread == unread.unread && held.object == nil,
+                     "An upcoming meeting with no phone countdown must not hide a partial outage")
+        precondition(AttentionResponse(v: 1, coming: coming, unread: unread.unread).macCalendarUnread == nil,
+                     "The Mac already has an upcoming meeting row")
+
         let since = 1_796_633_400
         let now = Date(timeIntervalSince1970: TimeInterval(since + 60))
         let reading = AttentionUnread(since: since, every: true)

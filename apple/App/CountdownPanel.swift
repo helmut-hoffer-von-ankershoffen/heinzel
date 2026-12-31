@@ -316,6 +316,8 @@ final class CountdownModel {
     private(set) var problem: String?
     /// Why this Mac cannot answer, worked out at each poll and after each refused act; nil: it can.
     private(set) var setup: CountdownSetup?
+    private var calendarWorkspace: URL?
+    private var calendarSelection = 0
     private var emptyCalendarUnread: AttentionUnread?
     private var calendarStatusOpened = false
     private(set) var opened = false
@@ -437,6 +439,13 @@ final class CountdownModel {
     var calendarStatusLine: String? { emptyCalendarUnread?.line(now: now) }
 
     var showsCalendarStatus: Bool { calendarStatusOpened && !locked && calendarStatusLine != nil }
+
+    func selectCalendarWorkspace(_ origin: URL?) {
+        guard origin != calendarWorkspace else { return }
+        calendarWorkspace = origin
+        calendarSelection += 1
+        receiveCalendarStatus(nil)
+    }
 
     func closeCalendarStatus() { calendarStatusOpened = false }
 
@@ -1099,16 +1108,22 @@ final class CountdownModel {
 
     /// Reads once. Offline keeps what is shown, since the clock still counts.
     func refresh() async {
+        let selection = calendarSelection
         let connection = await wiring.connection()
+        // A poll can finish after a switch, including a return to the same workspace.
+        func updateStatus(_ status: AttentionUnread?) {
+            guard selection == calendarSelection, connection == nil || connection?.client.origin == calendarWorkspace else { return }
+            receiveCalendarStatus(status)
+        }
         await updateSetup(connection)
         // The workspace is closed or the feature is off: what is shown keeps counting until hz would drop it.
         guard let connection else {
-            receiveCalendarStatus(nil)
+            updateStatus(nil)
             return
         }
         switch await connection.client.read(token: connection.token, workspaceID: connection.workspaceID) {
         case .received(let response):
-            receiveCalendarStatus(response.emptyCalendarUnread)
+            updateStatus(response.macCalendarUnread)
             running = response.running
             coming = response.coming
             asked = response.asked
@@ -1121,13 +1136,13 @@ final class CountdownModel {
             if invitations != nil { await prepareLook() }
             await updateTravel()
         case .off, .rejected:
-            receiveCalendarStatus(nil)
+            updateStatus(nil)
             running = nil
             coming = nil
             asked = nil
             overlap = nil
             apply(nil)
-        case .unavailable: receiveCalendarStatus(nil)
+        case .unavailable: updateStatus(nil)
         }
     }
 

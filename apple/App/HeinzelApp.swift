@@ -1593,6 +1593,7 @@ struct ConnectionView: View {
 
     private func refreshWorkspaceMenu() {
         statusMenu.workspaces = thisMac.others(recentWorkspaces)
+        statusMenu.countdown.selectCalendarWorkspace(confirmedOrigin)
         statusMenu.selectedWorkspace = confirmedOrigin?.absoluteString
         statusMenu.thisMacSelected = confirmedOrigin.map { $0.scheme == "http" || thisMac.contains($0.absoluteString) } ?? false
         statusMenu.thisMacTitle = Self.machineName.map { $0 + " (This Mac)" } ?? "This Mac"
