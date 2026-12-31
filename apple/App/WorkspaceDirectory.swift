@@ -486,14 +486,22 @@ private struct SyncedWorkspace: Codable {
     let token: String
 }
 
-/// The active workspace can open before its first widget credential has arrived.
-enum WorkspaceWidgetsNotice {
-    static func shows(source: RecentWorkspace.Source?, available: Bool, signedIn: Bool) -> Bool {
-        source == .iCloud && available && !signedIn
+/// Widget enrollment belongs to one connected row and one selection of that workspace.
+struct WorkspaceWidgetsNotice {
+    struct Scope: Equatable {
+        let origin: String
+        let revision: Int
     }
 
-    static func text(device: String) -> String {
-        "Widgets haven’t connected on this \(device) yet. Heinzel tries again automatically when the connection returns or you reopen the workspace."
+    let active: Scope
+    let pending: Scope?
+    let backendUnsupported: Bool
+
+    func forRow(_ row: WorkspaceDirectoryEntry) -> WorkspaceWidgetRowNotice? {
+        guard row.state == .connected, row.id == active.origin else { return nil }
+        if backendUnsupported { return .update }
+        if row.workspace.source == .iCloud, pending == active { return .retry }
+        return nil
     }
 }
 

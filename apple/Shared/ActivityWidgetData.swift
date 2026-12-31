@@ -227,6 +227,7 @@ extension CatalogHeinzel {
 
 struct ActivityWidgetData: Codable, Equatable {
     static let changed = Notification.Name("HeinzelWidgetSnapshotChanged")
+    static let invalidated = Notification.Name("HeinzelWidgetActivationInvalidated")
     static let clearFailed = Notification.Name("HeinzelWidgetClearFailed")
     static let clearFinished = Notification.Name("HeinzelWidgetClearFinished")
     static func reportClearFailure(_ reason: String) {
@@ -464,6 +465,7 @@ struct ActivityWidgetData: Codable, Equatable {
         if let cards = sharedCards() { try? FileManager.default.removeItem(at: cards) }
         defaults?.removeObject(forKey: detailsKey)
         defaults?.removeObject(forKey: "activitySnapshot")
+        NotificationCenter.default.post(name: invalidated, object: nil)
     }
 }
 

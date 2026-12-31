@@ -225,7 +225,8 @@ def test_only_the_unscoped_clear_is_retried_silently(tmp_path: Path) -> None:
 
 def test_widget_cleanup_stays_in_workspaces_and_only_retries_the_captured_target() -> None:
     app = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
-    directory = app.split("private var workspaceDirectoryRows: some View", 1)[1].split("private var tailnetCard", 1)[0]
+    directory = app.split("private func workspaceDirectoryRows(", 1)[1].split("private var tailnetCard", 1)[0]
+    assert "widgetNotice: widgetNotice?.forRow($0)" in directory
     retry = app.split("publisher(for: ActivityWidgetData.clearFailed)", 1)[1].split(
         "publisher(for: WidgetCredentialStore.activationChanged)", 1
     )[0]

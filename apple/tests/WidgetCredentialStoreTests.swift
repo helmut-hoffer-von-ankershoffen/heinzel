@@ -144,7 +144,8 @@ private final class NotificationCapture: @unchecked Sendable {
         precondition(issuedStore.capture(now: now)?.activation == replacement)
         issuedKeychain.canPreflight = true
         let oldCapture = issuedStore.capture(now: now)!
-        let reservation = issuedEnrollment.prepare(expected: replacement)!
+        let following = WidgetFencedEnrollment(store: issuedStore, follows: true)
+        let reservation = following.prepare(expected: replacement)!
         precondition(ActivityCatalog.pendingEnrollment(url: issuedURL) == reservation)
         precondition(issuedStore.capture(now: now) == nil)
         // A renewal without an answer: the widgets wait, the countdown goes on being read with the old credential.
@@ -159,9 +160,10 @@ private final class NotificationCapture: @unchecked Sendable {
         let issuedCatalog = ActivityCatalog(url: issuedURL)!
         precondition(!issuedCatalog.publish(scope: replacement.scope!, generation: UUID().uuidString,
                      snapshot: snapshot, entries: [], expectedToken: oldCapture.writerToken))
-        guard case .ready = issuedEnrollment.bind(fixtureStatus, reservation: reservation) else { fatalError() }
-        guard case .installed(let rotated) = issuedEnrollment.complete(fixtureReceipt(reservation), reservation: reservation, now: now, clock: { now }) else { fatalError() }
+        guard case .ready = following.bind(fixtureStatus, reservation: reservation) else { fatalError() }
+        guard case .installed(let rotated) = following.complete(fixtureReceipt(reservation), reservation: reservation, now: now, clock: { now }) else { fatalError() }
         precondition(rotated.id != replacement.id && issuedStore.capture(now: now)?.activation == rotated)
+        precondition(observed.ids == [installed.id], "a same-pairing rotation does not send an activation event")
         precondition(issuedStore.replaced(now: now) == nil, "renewed")
         precondition(issuedStore.invalidate(replacement).stale)
         let pendingAgain = issuedEnrollment.prepare(expected: rotated)!

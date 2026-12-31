@@ -41,6 +41,7 @@ export type JsonSchema = {
     free?: boolean;
   };
   "x-hidden"?: boolean;
+  "x-when"?: unknown;
   /** The running server reads it again by itself: a change is saved at once, with no restart. */
   "x-live"?: boolean;
   "x-expert"?: boolean;
