@@ -442,6 +442,49 @@ describe("Desktop menu actions", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
+  it("keeps Workspaces and Suggest a change in one footer across mobile panels", async () => {
+    const open = vi.fn(async () => true);
+    vi.stubGlobal("innerWidth", 390);
+    vi.stubGlobal("heinzelDesktop", {
+      mobileWorkspace: true,
+      workspaces: { open, several: async () => true, currentName: async () => "Studio" },
+      browser: vi.fn().mockResolvedValue({ status: "empty" }),
+    });
+    try {
+      mockApi({
+        ...answers,
+        ...withHelmi,
+        "/api/suggest/ready": { ready: true, tracker: "Issues", project: "Studio" },
+      });
+      renderAt("/doctor");
+      const picker = await screen.findByRole("button", { name: "Workspaces" });
+      const footer = screen.getByRole("contentinfo");
+      expect(footer).toContainElement(picker);
+      const point = await within(footer).findByRole("button", { name: "Suggest a change" });
+      for (const panel of ["chat", "browser", "terminal"] as const) {
+        act(() => requestMenuAction(panel));
+        await waitFor(() => expect(document.querySelector(".workspace-panel")).toHaveAttribute("data-active", panel));
+        expect(screen.getByRole("contentinfo")).toBe(footer);
+        expect(point).toBeVisible();
+        expect(picker).toBeVisible();
+        if (panel === "chat") {
+          picker.focus();
+          act(() => {
+            vi.stubGlobal("innerWidth", 360);
+            window.dispatchEvent(new Event("resize"));
+          });
+          expect(document.querySelector(".workspace-panel")).toHaveAttribute("data-active", "chat");
+        }
+      }
+      await userEvent.click(screen.getByRole("button", { name: "Full screen" }));
+      expect(point).toBeVisible();
+      await userEvent.click(picker);
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("reveals Updates from the desktop menu when a full-screen terminal hides the narrow footer", async () => {
     vi.stubGlobal("innerWidth", 640);
     const { calls } = mockApi({

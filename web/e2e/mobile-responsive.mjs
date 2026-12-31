@@ -1315,9 +1315,9 @@ try {
     }
     await toChat(page);
     if (await backToPage(page).isVisible()) {
-      // One bar above the chat and its field below, nothing else: the page's header and footer are one press away.
+      // The chat has its own header. Keep the shared footer below its field.
       assert.equal(await topbar.isVisible(), false, `${spec.name}: a second header above the chat`);
-      assert.equal(await footer.isVisible(), false, `${spec.name}: a footer below the chat's field`);
+      await assertContained(page, footer, `${spec.name}: footer below chat`);
       await assertContained(page, backToPage(page), `${spec.name}: the way back to the page`);
     } else {
       assert.ok(await topbar.isVisible(), `${spec.name}: header hidden beside the chat`);
@@ -1344,6 +1344,7 @@ try {
     await page.keyboard.press("Escape");
     await terminal.getByRole("button", { name: "Full screen", exact: true }).click();
     await assertContained(page, terminal, `${spec.name}: full-screen terminal`);
+    await assertContained(page, footer, `${spec.name}: footer in full-screen terminal`);
     await terminal.getByRole("button", { name: "Leave full screen", exact: true }).click();
     const terminalFooter = await footerPane(page, "@version", /^v/);
     await assertContained(page, terminalFooter, `${spec.name}: footer after full screen`);
@@ -1413,7 +1414,7 @@ try {
     assert.ok(visualViewportAfterFocus, `${spec.name}: visualViewport API is required for this emulation check`);
     // Pin a footer pane through the safe-area change so its open state is deterministic while the Page tab is next.
     if (spec.name === "short-landscape") {
-      await showPage(page); // the chat stands alone, without the page's footer
+      await showPage(page);
       const versionTrigger = page.locator('[data-footer-content="@version"] button').first();
       if (!(await versionTrigger.isVisible())) await page.locator('[data-footer-content="@more"] button').click();
       await versionTrigger.tap();

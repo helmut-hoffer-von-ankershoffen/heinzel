@@ -80,7 +80,10 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   let untouched = false;
   let reads = false;
   let hand = false; // a wheel, a finger or a key moves the list, and it has not come back to its end since
+  let scrollInput = false; // a wheel, touch or key event that has not been considered with the next scroll or resize
   let moved = false; // by the person's own hand, since they opened what they read
+  // When the header and footer go before the keyboard takes its room, the list can briefly grow past where they read.
+  let clippedTop: number | null = null;
   const opened = new Set<Node>(); // what they opened since they last were at the end
   let hidden = list.clientHeight === 0;
   let seen = !hidden;
@@ -114,9 +117,44 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   const toEnd = () => {
     list.scrollTop += end.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + ROOM;
   };
+  const maxTop = () => Math.max(0, list.scrollHeight - list.clientHeight);
+  const atTop = (top: number) => Math.abs(list.scrollTop - top) <= 1;
+  const clippedByGrowth = () => {
+    const limit = maxTop();
+    // WebKit can cut the position in an intermediate layout with a slightly taller list.
+    return (
+      list.clientHeight > height &&
+      list.scrollHeight === long &&
+      limit < bottom - judged - 1 &&
+      list.scrollTop >= limit - SLACK
+    );
+  };
+  const atClippedPlace = (top: number) => atTop(Math.min(top, maxTop())) || atTop(bottom - judged);
+  const takeScrollInput = () => {
+    const byHand = scrollInput;
+    scrollInput = false;
+    return byHand;
+  };
+  const rememberClip = (byHand: boolean) => {
+    const manual = byHand && !atTop(maxTop());
+    clippedTop = manual ? list.scrollTop : bottom - judged;
+    remember(list.clientHeight);
+    if (manual) note();
+    atEnd = false;
+    follows = false;
+  };
   // A scroll can be reported after the list shrank and before the observer saw it: judge it by the taller list.
   const scrolled = () => {
     if (list.clientWidth !== width) return; // turned: the observer is about to see it, and to scroll
+    const byHand = takeScrollInput();
+    if (clippedTop === null) {
+      if (!atEnd && clippedByGrowth()) return rememberClip(byHand);
+    } else {
+      // The browser may keep the clipped position while a reply grows, or restore it before reporting the new height.
+      if (atClippedPlace(clippedTop)) return;
+      if (byHand && !atTop(maxTop())) return rememberClip(true);
+      clippedTop = null;
+    }
     const visible = Math.max(height, list.clientHeight);
     // The same lines at the lower edge: this reports the scroll made below, not the person's.
     if (atEnd && Math.abs(list.scrollTop + visible - bottom) <= 1) return;
@@ -173,13 +211,31 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     }
     if (now === 0) return;
     if (now === height && list.clientWidth === width) return loaded();
+    const byHand = takeScrollInput();
     if (!atEnd) {
+      const turned = list.clientWidth !== width;
+      if (!turned && clippedTop === null && clippedByGrowth()) rememberClip(byHand);
+      if (!turned && clippedTop !== null && byHand && !atClippedPlace(clippedTop)) {
+        if (atTop(maxTop())) clippedTop = null;
+        else rememberClip(true);
+      }
+      if (!turned && clippedTop !== null) {
+        if (maxTop() >= clippedTop) {
+          list.scrollTop = clippedTop;
+          if (now < height) clippedTop = null;
+        }
+        shown();
+        atEnd = false;
+        follows = false;
+        return;
+      }
       // A taller list may show the end by itself, as when the bar above it goes: they still read further up. Only one
       // with less below them than there was is moved down there by the browser, as when a phone is turned upright. That
       // is read from the position: the scroll that tells of it may come first, or be passed over as `turned`. And it is
       // read before the list goes back to what they read.
-      const moved = Math.abs(list.scrollTop - (bottom - judged)) > 1;
-      if (list.clientWidth !== width) backToRead();
+      const moved = clippedTop !== null || !atTop(bottom - judged);
+      clippedTop = null;
+      if (turned) backToRead();
       shown();
       if (moved) return;
       atEnd = false;
@@ -213,8 +269,10 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   const rows = new MutationObserver(watch);
   const touched = (event: Event) => {
     untouched = false;
-    if (event.type === "wheel" || event.type === "touchmove" || (event.type === "keydown" && !presses(event, list)))
+    if (event.type === "wheel" || event.type === "touchmove" || (event.type === "keydown" && !presses(event, list))) {
       hand = true;
+      scrollInput = true;
+    }
     if (presses(event, list)) moved = false;
     else if (MOVES.has(event.type)) moved = true;
   };
@@ -240,6 +298,8 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
   list.addEventListener(BROUGHT, brought);
   return {
     shown: () => {
+      clippedTop = null;
+      scrollInput = false;
       shown();
       untouched = true;
       reads = false;
