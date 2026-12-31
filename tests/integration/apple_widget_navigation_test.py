@@ -200,8 +200,24 @@ def test_cloud_widget_enrollment_follows_the_selected_verified_page_without_a_se
     )
     app = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
     assert "widgetsNeedLink" not in app
-    assert "widgetsPending && !showsWidgetBackendNotice" in app
-    assert "store?.capture()?.activation.endpoint == endpoint.origin.absoluteString" in app
+    sheet = app.split("private func connectedDirectory(", 1)[1].split("private func recovery(", 1)[0]
+    assert "workspaceDirectoryRows(widgetNotice: widgetNotice(for: endpoint))" in sheet
+    assert "WorkspaceWidgetsNotice.text" not in sheet
+    for event in (
+        "WidgetCredentialStore.activationChanged",
+        "WidgetCredentialStore.preparationRecovered",
+        "WidgetCredentialStore.receiptRetired",
+        "ActivityWidgetData.invalidated",
+    ):
+        assert event in sheet
+    assert ".task(id: widgetEnrollmentScope(for: endpoint))" in sheet
+    assert sheet.count("refreshWidgetNotice(for: endpoint)") == 3  # open, refresh, and credential change
+    assert "store.capture()?.activation.endpoint == scope.origin" in sheet
+    assert "guard endpoint == target, serverOrigin == scope.origin" in sheet
+    assert "widgetNotice?.forRow($0)" in app
+    data = (ROOT / "apple/Shared/ActivityWidgetData.swift").read_text(encoding="utf-8")
+    invalidated = data.split("static func didInvalidate()", 1)[1].split("\n    }", 1)[0]
+    assert "post(name: invalidated" in invalidated
     assert not any(
         "X-Hz-Widget-Installation" in source.read_text(encoding="utf-8")
         for source in (ROOT / "apple/Widgets").glob("*.swift")

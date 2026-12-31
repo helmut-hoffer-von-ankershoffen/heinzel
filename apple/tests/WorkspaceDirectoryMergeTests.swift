@@ -205,21 +205,49 @@ import Foundation
         print("PASS: the start screen's logo sits lower on phones and more on iPads, not in short windows")
     }
 
-    /// An iCloud sign-in needs no second link while the widget credential is pending.
     static func widgetsSayWhatTheyNeed() {
-        let note = WorkspaceWidgetsNotice.text(device: "iPad")
-        precondition(note.contains("iPad") && note.contains("automatically") && !note.contains("link"))
-        precondition(WorkspaceWidgetsNotice.shows(source: .iCloud, available: true, signedIn: false))
-        for (source, available, signedIn) in [(RecentWorkspace.Source.iCloud, true, true), (.pasted, true, false), (.iCloud, false, false)] {
-            precondition(!WorkspaceWidgetsNotice.shows(source: source, available: available, signedIn: signedIn))
+        let studio = row("Studio", "studio.example", .iCloud)
+        let sameName = row("Studio", "studio-2.example", .iCloud)
+        let sameHost = row("Studio", "studio.example:8443", .iCloud)
+        let pasted = row("Studio", "studio.example", .pasted)
+        let selection = WorkspaceWidgetsNotice.Scope(origin: studio.address, revision: 1)
+        let switched = WorkspaceWidgetsNotice.Scope(origin: sameName.address, revision: 2)
+        let returned = WorkspaceWidgetsNotice.Scope(origin: studio.address, revision: 3)
+
+        func entry(_ workspace: RecentWorkspace, _ state: WorkspaceRowState = .connected) -> WorkspaceDirectoryEntry {
+            WorkspaceDirectoryEntry(workspace: workspace, state: state, version: nil, versionNote: nil, address: nil)
         }
+
+        let waiting = WorkspaceWidgetsNotice(active: selection, pending: selection, backendUnsupported: false)
+        precondition(waiting.forRow(entry(studio)) == .retry)
+        precondition(waiting.forRow(entry(sameName, .online)) == nil)
+        precondition(waiting.forRow(entry(sameName)) == nil, "matching names do not identify a workspace")
+        precondition(waiting.forRow(entry(sameHost)) == nil, "a different port is a different origin")
+        precondition(waiting.forRow(entry(studio, .asleep)) == nil)
+        precondition(waiting.forRow(entry(studio, .reconnecting)) == nil)
+        precondition(waiting.forRow(entry(pasted)) == nil)
+
+        let afterSwitch = WorkspaceWidgetsNotice(active: switched, pending: selection, backendUnsupported: false)
+        precondition(afterSwitch.forRow(entry(studio)) == nil)
+        precondition(afterSwitch.forRow(entry(sameName)) == nil)
+        let afterReturn = WorkspaceWidgetsNotice(active: returned, pending: selection, backendUnsupported: false)
+        precondition(afterReturn.forRow(entry(studio)) == nil, "a previous connection's check is no longer current")
+
+        let settled = WorkspaceWidgetsNotice(active: returned, pending: nil, backendUnsupported: false)
+        precondition(settled.forRow(entry(studio)) == nil)
+        let invalidated = WorkspaceWidgetsNotice(active: returned, pending: returned, backendUnsupported: false)
+        precondition(invalidated.forRow(entry(studio)) == .retry)
+
+        let incompatible = WorkspaceWidgetsNotice(active: returned, pending: returned, backendUnsupported: true)
+        precondition(incompatible.forRow(entry(studio)) == .update)
+        precondition(incompatible.forRow(entry(sameName)) == nil)
         // A workspace removed on this device: its shared sign-in no longer reads the countdown either.
         let defaults = UserDefaults(suiteName: "workspace-forgotten-\(UUID().uuidString)")!
         precondition(WorkspaceForgotten.dates(defaults).isEmpty)
         let removed = ["https://studio.example": Date(timeIntervalSinceReferenceDate: 800_000_000)]
         defaults.set(try! JSONEncoder().encode(removed), forKey: WorkspaceForgotten.key)
         precondition(WorkspaceForgotten.dates(defaults) == removed)
-        print("PASS: widgets waiting for a credential explain the automatic retry")
+        print("PASS: only the current origin and selection can show a widget connection notice")
     }
 
     static func main() {

@@ -158,6 +158,11 @@ enum WorkspaceReleaseText {
     }
 }
 
+enum WorkspaceWidgetRowNotice: String {
+    case retry = "Home Screen widgets will retry automatically."
+    case update = "Widget refresh is unavailable. Update Heinzel on the Mac that runs this workspace, then reopen the app."
+}
+
 struct WorkspaceDirectoryRow: View {
     enum Action: Equatable { case disconnect, pause, resume, remove }
 
@@ -177,6 +182,7 @@ struct WorkspaceDirectoryRow: View {
     /// This Mac's own row: marked after the machine name.
     var thisMac = false
     var removable = true
+    var widgetNotice: WorkspaceWidgetRowNotice? = nil
     let busy: Bool
     let open: () -> Void
     let perform: (Action) -> Void
@@ -218,7 +224,8 @@ struct WorkspaceDirectoryRow: View {
     /// VoiceOver reads the same words as the row: the mark is hidden, the text carries the state.
     var accessibilityValue: String {
         (current ? "Selected. " : "") + state.text + ". " + (cloud ? "Synced with iCloud. " : "") +
-            WorkspaceReleaseText.accessibility(version: version, channel: channel, installed: installed, note: versionNote)
+            WorkspaceReleaseText.accessibility(version: version, channel: channel, installed: installed, note: versionNote) +
+            (widgetNotice.map { ". " + $0.rawValue } ?? "")
     }
 
     private var openButton: some View {
@@ -246,6 +253,12 @@ struct WorkspaceDirectoryRow: View {
                     Text(state.text).font(.subheadline).opacity(0.75)
                     if let address {
                         Text(verbatim: address).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }
+                    if let widgetNotice {
+                        Text(widgetNotice.rawValue)
+                            .font(.footnote)
+                            .foregroundStyle(WorkspaceRowPalette.color(widgetNotice == .update ? .warn : .muted))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
