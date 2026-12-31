@@ -140,6 +140,7 @@ jobs:
       # Focused pull request CI (scripts/ci_focus.py): unset or anything but `true` means the full run.
       affected: ${{ steps.affected.outputs.affected }}
       affected_tests: ${{ steps.affected.outputs.affected_tests }}
+      split_coverage: ${{ steps.affected.outputs.split_coverage }}
       affected_lanes: ${{ steps.affected.outputs.affected_lanes }}
       # The Mac unit and integration cells: the tests of only the Mac-relevant paths; anything but `true` is the full suite.
       mac_affected: ${{ steps.affected.outputs.mac_affected }}
@@ -617,9 +618,9 @@ jobs:
       CI_NODE_GROUP_ARGUMENT: ${{ startsWith(matrix.levels, 'unit') && '--group=build' || '' }}
     steps:
       # focused PR: begin
-      - name: Covered by the Coverage job in a focused run
+      - name: The coverage jobs run the selected tests
         if: needs.changes.outputs.affected == 'true'
-        run: echo 'This pull request runs its selected tests once, in the Coverage job.' >> "$GITHUB_STEP_SUMMARY"
+        run: echo 'This pull request runs its selected tests once in the coverage jobs.' >> "$GITHUB_STEP_SUMMARY"
       # focused PR: end
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.affected != 'true' # focused PR
@@ -675,26 +676,26 @@ jobs:
       UV_NO_SYNC: "1"
     steps:
       - name: Covered by the Coverage job in a focused run
-        if: needs.changes.outputs.affected == 'true'
+        if: needs.changes.outputs.affected == 'true' && needs.changes.outputs.split_coverage != 'true'
         run: echo 'This pull request runs its selected tests once, in the Coverage job.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.affected != 'true'
+        if: needs.changes.outputs.affected != 'true' || needs.changes.outputs.split_coverage == 'true'
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-uv
-        if: needs.changes.outputs.affected != 'true'
+        if: needs.changes.outputs.affected != 'true' || needs.changes.outputs.split_coverage == 'true'
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.ref == 'refs/heads/main' }} # pull requests reuse main's cache
           python-version: "3.15"
       - name: Install dependencies with the verified PyYAML compatibility build (no 3.15 wheel)
-        if: needs.changes.outputs.affected != 'true'
+        if: needs.changes.outputs.affected != 'true' || needs.changes.outputs.split_coverage == 'true'
         run: |
           uv sync --frozen --no-build --no-dev --group test --group build --no-install-package pyyaml
           bash scripts/bootstrap-pyyaml.sh
       - name: Select the locked wheel Node without executing it
-        if: needs.changes.outputs.affected != 'true'
+        if: needs.changes.outputs.affected != 'true' || needs.changes.outputs.split_coverage == 'true'
         run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
       - run: make test-cover
         if: needs.changes.outputs.affected != 'true' # focused PR
@@ -702,12 +703,18 @@ jobs:
           COVERAGE_PART: ${{ matrix.part }}
           COVERAGE_SESSION_TIMEOUT: "1200"
           STEP_TIMEOUT: "1260" # Let pytest finish teardown and combine coverage after its 20-minute budget.
+      - name: Unit and integration tests selected for this coverage part
+        if: needs.changes.outputs.affected == 'true' && needs.changes.outputs.split_coverage == 'true'
+        env:
+          AFFECTED_TESTS: ${{ needs.changes.outputs.affected_tests }}
+          COVERAGE_PART: ${{ matrix.part }}
+        run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py test-part
       - name: Upload this part's coverage data
-        if: ${{ !cancelled() && needs.changes.outputs.affected != 'true' }} # a failed test still leaves data to judge
+        if: ${{ !cancelled() && (needs.changes.outputs.affected != 'true' || needs.changes.outputs.split_coverage == 'true') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-data-${{ matrix.part }}
-          path: .coverage.*
+          path: ${{ needs.changes.outputs.affected == 'true' && 'focused-part' || '.coverage.*' }}
           include-hidden-files: true
           if-no-files-found: error
           overwrite: true # a rerun of this part replaces its earlier attempt's data
@@ -717,7 +724,7 @@ jobs:
     needs: [changes, coverage-tests]
     if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' }} # Core candidate-only
     name: Coverage
-    # The verdict on the data of the four coverage-tests parts; a focused run measures its selected tests here.
+    # The verdict on the data of the four coverage-tests parts; small focused selections run here directly.
     runs-on: ubuntu-24.04
     timeout-minutes: 26 # Dependency setup, a focused run's tests or the combine, and the report uploads.
     permissions:
@@ -744,12 +751,21 @@ jobs:
       - name: Select the locked wheel Node without executing it
         run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
       - name: Run the tests this pull request selects, under coverage
-        if: needs.changes.outputs.affected == 'true'
+        if: needs.changes.outputs.affected == 'true' && needs.changes.outputs.split_coverage != 'true'
         env:
           AFFECTED_TESTS: ${{ needs.changes.outputs.affected_tests }}
         run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py test
+      - name: Download the focused coverage parts with their selections
+        if: needs.changes.outputs.affected == 'true' && needs.changes.outputs.split_coverage == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-data-*
+          path: focused-parts
       - name: Judge the coverage of the changed source lines
-        if: ${{ !cancelled() && needs.changes.outputs.affected == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.affected == 'true' && (needs.changes.outputs.split_coverage != 'true' || needs.coverage-tests.result == 'success') }}
+        env:
+          SPLIT_COVERAGE: ${{ needs.changes.outputs.split_coverage }}
+          AFFECTED_TESTS: ${{ needs.changes.outputs.affected_tests }}
         run: uv run --frozen --no-sync --no-build python scripts/ci_focus.py coverage
       - name: Download the coverage data of the four parts
         if: needs.changes.outputs.affected != 'true' # focused PR
@@ -761,7 +777,7 @@ jobs:
       - run: make coverage-combine
         if: needs.changes.outputs.affected != 'true' # focused PR
       - name: Require every measured part to have passed
-        if: ${{ !cancelled() && needs.changes.outputs.affected != 'true' }}
+        if: ${{ !cancelled() && (needs.changes.outputs.affected != 'true' || needs.changes.outputs.split_coverage == 'true') }}
         env:
           PARTS: ${{ needs.coverage-tests.result }}
         run: test "$PARTS" = success || { echo "::error::coverage-tests ended with $PARTS"; exit 1; }

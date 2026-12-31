@@ -7,6 +7,7 @@
 
   ci_focus.py select                 write affected, affected_tests and affected_lanes to $GITHUB_OUTPUT
   uv run --no-sync python scripts/ci_focus.py test      run the selected tests under coverage
+  ci_focus.py test-part                                measure one slice of a large selection
   uv run --no-sync python scripts/ci_focus.py coverage  judge the coverage of the changed source lines
 
 `select` is fail-safe: it answers the full run for a deleted or renamed path, a large change, any path that
@@ -29,11 +30,17 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "HEAD^1"  # the base of the test merge a pull request run checks out; never read from the command line
 THRESHOLD = 90
+COVERAGE_PARTS = ("unit-1", "unit-2", "integration-1", "integration-2")
+SPLIT_COVERAGE_FILES = 350
 MAX_FILES = 200
 MAX_REPORTED = 12
 ALL_LANES = ["cli", "supervised", "web-1", "web-2", "web-3", "web-4", "web-5", "web-6", "web-7", "web-8", "web-9"]
@@ -211,6 +218,7 @@ def select(base: str) -> int:
     try:
         tests, lanes, reason = selection(ROOT, base)
         outputs = {"affected": "true", "affected_tests": " ".join(tests), "affected_lanes": json.dumps(lanes)}
+        outputs["split_coverage"] = str(len(tests) >= SPLIT_COVERAGE_FILES).lower()
         print(f"focused run for {reason}: {len(tests)} test file(s), E2E lanes {lanes or 'none'}")
         print("\n".join(tests))
     except Exception as error:  # noqa: BLE001 - whatever went wrong, the answer is the full run
@@ -231,9 +239,8 @@ def select(base: str) -> int:
     return 0
 
 
-def test() -> int:
+def run_tests(tests: list[str]) -> int:
     """Run the selected tests under coverage and combine the workers' data."""
-    tests = os.environ["AFFECTED_TESTS"].split()
     if not tests:
         print("no selected tests")
         return 1
@@ -246,6 +253,70 @@ def test() -> int:
     )
     subprocess.run(["coverage", "combine", "--quiet"], check=True, cwd=ROOT, timeout=300)  # noqa: S607
     return status.returncode
+
+
+def part_selection(part: str) -> dict[str, list[str]]:
+    """Bind this part's pytest arguments to the complete, ordered Linux selection.
+
+    Raises:
+        ValueError: The plan is too small to split, repeats a file, or names an unknown part.
+    """
+    from tests import integration_lanes  # noqa: PLC0415 - only split runs need the lane cost tables
+
+    tests = os.environ["AFFECTED_TESTS"].split()
+    if len(tests) < SPLIT_COVERAGE_FILES or len(set(tests)) != len(tests):
+        message = "invalid focused coverage selection"
+        raise ValueError(message)
+    costs = {
+        f"tests/{name}": cost
+        for level in ("unit", "integration")
+        for name, cost in integration_lanes.read_costs(ROOT / "tests" / level / "lane_costs.toml")["linux"].items()
+    }
+    assigned = integration_lanes.lanes(tests, costs, len(COVERAGE_PARTS))
+    lane = COVERAGE_PARTS.index(part) + 1
+    return {"selection": tests, "files": [path for path in tests if assigned[path] == lane]}
+
+
+def test_part() -> int:
+    """Run this slice once and publish its selection alongside its successful measurement."""
+    plan = part_selection(os.environ["COVERAGE_PART"])
+    if status := run_tests(plan["files"]):
+        return status
+    artifact = ROOT / "focused-part"
+    artifact.mkdir()
+    (ROOT / ".coverage").rename(artifact / ".coverage")
+    (artifact / "selection.json").write_text(json.dumps(plan), encoding="utf-8")
+    return 0
+
+
+def combine_parts() -> None:
+    """Combine exactly the four matching measurements before the usual changed-line judge.
+
+    Raises:
+        ValueError: A part has a different selection or lacks branch measurements.
+    """
+    from coverage import CoverageData  # noqa: PLC0415 - installed in the coverage job
+
+    with tempfile.TemporaryDirectory(dir=ROOT) as scratch:
+        output = Path(scratch) / ".coverage"
+        combined = CoverageData(basename=str(output))
+        for part in COVERAGE_PARTS:
+            artifact = ROOT / "focused-parts" / f"coverage-data-{part}"
+            if json.loads((artifact / "selection.json").read_text(encoding="utf-8")) != part_selection(part):
+                message = f"focused coverage selection differs for {part}"
+                raise ValueError(message)
+            datafile = artifact / ".coverage"
+            if not datafile.is_file():
+                message = f"missing coverage data for {part}"
+                raise ValueError(message)
+            data = CoverageData(basename=str(datafile))
+            data.read()
+            if not data.has_arcs() or not data.measured_files():
+                message = f"missing branch coverage for {part}"
+                raise ValueError(message)
+            combined.update(data)
+        combined.write()
+        output.replace(ROOT / ".coverage")
 
 
 def added_lines(diff: str) -> dict[str, set[int]]:
@@ -303,13 +374,19 @@ def coverage_of_change(base: str) -> int:
 
 
 def main() -> int:
-    """Dispatch the three commands."""
+    """Dispatch the selection, measurement and coverage commands."""
     parser = argparse.ArgumentParser(description="Focused test selection for pull request CI.")
-    parser.add_argument("command", choices=("select", "test", "coverage"))
+    parser.add_argument("command", choices=("select", "test", "test-part", "coverage"))
     args = parser.parse_args()
     if args.command == "test":
-        return test()
-    return select(BASE) if args.command == "select" else coverage_of_change(BASE)
+        return run_tests(os.environ["AFFECTED_TESTS"].split())
+    if args.command == "test-part":
+        return test_part()
+    if args.command == "select":
+        return select(BASE)
+    if os.environ.get("SPLIT_COVERAGE") == "true":
+        combine_parts()
+    return coverage_of_change(BASE)
 
 
 if __name__ == "__main__":

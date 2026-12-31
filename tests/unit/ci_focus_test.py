@@ -217,7 +217,7 @@ def test_the_mac_selection_is_published_next_to_the_linux_one(monkeypatch, tmp_p
     monkeypatch.setattr(ci_focus, "selection", lambda _root, _base, *, mac=False: picks[mac])
     assert ci_focus.select("HEAD^1") == 0
     assert output.read_text() == (
-        'affected=true\naffected_tests=tests/unit/a_test.py\naffected_lanes=["cli"]\nmac_affected=true\nmac_tests=\n'
+        'affected=true\naffected_tests=tests/unit/a_test.py\naffected_lanes=["cli"]\nsplit_coverage=false\nmac_affected=true\nmac_tests=\n'
     )
 
 
@@ -260,3 +260,130 @@ def test_mac_relevant_paths_that_select_no_test_run_the_full_mac_suite():
     with pytest.raises(LookupError):
         ci_focus.verify(ROOT, set(), ["src/heinzel/heads/_desktop_archive.py"], mac=True)
     ci_focus.verify(ROOT, set(), ["web/src/App.tsx"], mac=False)  # Linux: an empty selection is judged elsewhere
+
+
+@pytest.mark.parametrize(("count", "split"), [(349, "false"), (350, "true"), (415, "true")])
+def test_linux_selection_routes_large_measured_runs(monkeypatch, tmp_path, count, split):
+    output = tmp_path / "output"
+    picks = [f"tests/unit/{n}_test.py" for n in range(count)]
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(ci_focus, "selection", lambda _root, _base, *, mac=False: (picks, [], "selected"))
+    ci_focus.select("HEAD^1")
+    assert f"split_coverage={split}" in output.read_text().splitlines()
+
+
+def test_four_parts_run_the_exact_selected_files_once_and_combine_their_arcs(tmp_path, monkeypatch):
+    from coverage import CoverageData
+
+    picks = [f"tests/unit/file_{n:03}_test.py" for n in range(415)]
+    monkeypatch.setattr(ci_focus, "ROOT", tmp_path)
+    monkeypatch.setenv("AFFECTED_TESTS", " ".join(picks))
+    calls = []
+
+    def measure(tests):
+        calls.append(tests)
+        data = CoverageData(basename=str(tmp_path / ".coverage"))
+        data.add_arcs({"src/heinzel/a.py": [(len(calls), len(calls) + 1)]})
+        data.write()
+        return 0
+
+    monkeypatch.setattr(ci_focus, "run_tests", measure)
+    parts = tmp_path / "focused-parts"
+    parts.mkdir()
+    for part in ("unit-1", "unit-2", "integration-1", "integration-2"):
+        monkeypatch.setenv("COVERAGE_PART", part)
+        assert ci_focus.test_part() == 0
+        (tmp_path / "focused-part").rename(parts / f"coverage-data-{part}")
+    assert sorted(test for call in calls for test in call) == picks
+    assert [len(call) for call in calls] == [104, 104, 104, 103]
+    ci_focus.combine_parts()
+    data = CoverageData(basename=str(tmp_path / ".coverage"))
+    data.read()
+    assert set(data.arcs("src/heinzel/a.py")) == {(1, 2), (2, 3), (3, 4), (4, 5)}
+
+    # Even a change outside this part's own slice invalidates the combined measurement.
+    monkeypatch.setenv("AFFECTED_TESTS", " ".join([*picks[:-1], "tests/unit/new_test.py"]))
+    with pytest.raises(ValueError, match="selection"):
+        ci_focus.combine_parts()
+    monkeypatch.setenv("AFFECTED_TESTS", " ".join(picks))
+    artifact = parts / "coverage-data-integration-2"
+    (artifact / ".coverage").unlink()
+    with pytest.raises(ValueError, match="missing coverage data for integration-2"):
+        ci_focus.combine_parts()
+    (artifact / ".coverage").touch()
+    with pytest.raises(ValueError, match="missing branch coverage"):
+        ci_focus.combine_parts()
+    (artifact / "selection.json").unlink()
+    with pytest.raises(FileNotFoundError):
+        ci_focus.combine_parts()
+
+
+def test_a_failed_part_cannot_publish_passing_coverage(monkeypatch, tmp_path):
+    monkeypatch.setattr(ci_focus, "ROOT", tmp_path)
+    monkeypatch.setenv("AFFECTED_TESTS", " ".join(f"tests/unit/{n}_test.py" for n in range(350)))
+    monkeypatch.setenv("COVERAGE_PART", "unit-1")
+    monkeypatch.setattr(ci_focus, "run_tests", lambda tests: 7)
+    assert ci_focus.test_part() == 7
+    assert not (tmp_path / "focused-part").exists()
+
+
+def test_heavy_linux_integration_files_reach_different_parts(monkeypatch, tmp_path):
+    picks = [f"tests/integration/file_{n:03}_test.py" for n in range(350)]
+    heavy = picks[:16:4]
+    table = tmp_path / "tests/integration/lane_costs.toml"
+    table.parent.mkdir(parents=True)
+    table.write_text(
+        "[linux]\n" + "".join(f'"{p.removeprefix("tests/")}" = {100 if p in heavy else 1}\n' for p in picks)
+    )
+    monkeypatch.setattr(ci_focus, "ROOT", tmp_path)
+    monkeypatch.setenv("AFFECTED_TESTS", " ".join(picks))
+    for part in ci_focus.COVERAGE_PARTS:
+        files = ci_focus.part_selection(part)["files"]
+        assert len(set(files) & set(heavy)) == 1
+
+
+@pytest.mark.parametrize(
+    ("affected", "split", "result", "expected"),
+    [
+        ("", "", "success", (False, False, False, True)),
+        ("true", "false", "success", (False, True, True, False)),
+        ("true", "true", "success", (True, False, True, True)),
+        ("true", "true", "failure", (True, False, False, True)),
+        ("true", "true", "skipped", (True, False, False, True)),
+        ("true", "true", "cancelled", (True, False, False, True)),
+    ],
+)
+def test_focused_workflow_runs_once_and_requires_all_split_parts(affected, split, result, expected):
+    from scripts.main_schedule_policy import expression
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    assert jobs["changes"]["outputs"]["split_coverage"] == "${{ steps.affected.outputs.split_coverage }}"
+    parts, verdict = jobs["coverage-tests"], jobs["coverage"]
+    context = {
+        "needs.changes.outputs.affected": affected,
+        "needs.changes.outputs.split_coverage": split,
+        "needs.coverage-tests.result": result,
+    }
+
+    def active(job, name):
+        step = next(s for s in job["steps"] if s.get("name") == name)
+        return expression(step["if"], context)
+
+    workers, direct, judge, require_parts = expected
+    assert active(parts, "Unit and integration tests selected for this coverage part") is workers
+    assert active(parts, "Upload this part's coverage data") is require_parts
+    assert active(verdict, "Run the tests this pull request selects, under coverage") is direct
+    assert active(verdict, "Download the focused coverage parts with their selections") is workers
+    assert active(verdict, "Judge the coverage of the changed source lines") is judge
+    assert active(verdict, "Require every measured part to have passed") is require_parts
+
+
+@pytest.mark.parametrize("split", ["true", "false"])
+def test_split_data_is_combined_before_the_same_changed_line_judge(monkeypatch, split):
+    monkeypatch.setenv("SPLIT_COVERAGE", split)
+    monkeypatch.setattr("sys.argv", ["ci_focus.py", "coverage"])
+    calls = []
+    monkeypatch.setattr(ci_focus, "combine_parts", lambda: calls.append("combined"))
+    monkeypatch.setattr(ci_focus, "coverage_of_change", lambda base: calls.append(base) or 1)
+    assert ci_focus.main() == 1
+    assert calls == (["combined", "HEAD^1"] if split == "true" else ["HEAD^1"])
