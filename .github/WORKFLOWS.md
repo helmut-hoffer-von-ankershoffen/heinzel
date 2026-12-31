@@ -54,9 +54,11 @@ browser, the native Mac app, release acceptance) and its limits.
   file, 200 or more files, or a failed selector take the full run (`scripts/ci_focus.py` on `scripts/affected.py`).
   Only clearly platform-neutral changes skip the Mac (`[select] neutral` in `contexts.toml`, `platform_neutral` in
   `scripts/contexts.py`).
-- In a focused run the Coverage job runs the selected tests once and requires 90 percent of the changed executable lines
-  under `src/heinzel/`; the whole-project floor is judged on main and in full runs. Every lane keeps its job and
-  name, so a green lane of a pull request does not mean its suite ran: the job summary says so.
+- A focused run measures the selected tests once. Below 350 test files, Coverage runs them directly. At 350 or more,
+  the four Coverage tests jobs share the files by their measured Linux costs. Coverage checks each part's selection
+  and combines the four measurements. Both paths require 90 percent of the changed executable lines under
+  `src/heinzel/`. Main and full runs enforce the whole-project floor. Every lane keeps its job name and records in
+  its summary when another job ran its tests.
 - The in-place upgrade job, like the macOS unit and integration tests, runs on a pull request only when the upgrade
   selector picks update, lifecycle, kernel, spec or upgrade paths; it always runs on main and on release commits (owner,
   2026-11-23).
