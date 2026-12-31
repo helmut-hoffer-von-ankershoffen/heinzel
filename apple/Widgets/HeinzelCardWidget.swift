@@ -44,6 +44,9 @@ struct HeinzelCardProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: SelectHeinzelCardIntent, in context: Context) async -> HeinzelCardEntry {
         let store = HeinzelCardStore.current()
+        if !context.isPreview, let notice = workspaceNotice(configuration, store) {
+            return HeinzelCardEntry(date: .now, shown: .message(notice))
+        }
         if let choice = choice(configuration, store), let kept = store?.card(for: choice) {
             return entry((.now, .card(kept.card, faces: kept.card.faces, seen: kept.kept.seen, note: nil)), store: store, family: context.family)
         }
@@ -54,8 +57,13 @@ struct HeinzelCardProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: SelectHeinzelCardIntent, in context: Context) async -> Timeline<HeinzelCardEntry> {
-        let plan = await plan(configuration)
+        let before = HeinzelCardStore.current()
+        var plan = await plan(configuration, before: before)
         let store = HeinzelCardStore.current()
+        if store?.folder != before?.folder {
+            // A switch during a refresh must not attach old content or actions to the new workspace.
+            plan = HeinzelCardPlan(message: workspaceNotice(configuration, store) ?? .open, now: .now)
+        }
         return Timeline(entries: plan.entries.map { entry($0, store: store, family: context.family) }, policy: .after(plan.again))
     }
 
@@ -63,10 +71,18 @@ struct HeinzelCardProvider: AppIntentTimelineProvider {
         HeinzelCardEntity.choice(configuration.card?.id ?? "place/1", scope: store?.folder.lastPathComponent)
     }
 
-    private func plan(_ configuration: SelectHeinzelCardIntent) async -> HeinzelCardPlan {
-        guard let before = HeinzelCardStore.current() else { return HeinzelCardPlan(message: .open, now: .now) }
+    private func workspaceNotice(_ configuration: SelectHeinzelCardIntent, _ store: HeinzelCardStore?) -> HeinzelCardMessage? {
+        guard let id = configuration.card?.id,
+              let source = ActivityWidgetData.otherWorkspace(id, current: store?.folder.lastPathComponent),
+              HeinzelCardEntity.choice(id, scope: source) != nil else { return nil }
+        return .workspace(ActivityWidgetData.workspaceName(for: source))
+    }
+
+    private func plan(_ configuration: SelectHeinzelCardIntent, before: HeinzelCardStore?) async -> HeinzelCardPlan {
+        guard let before else { return HeinzelCardPlan(message: .open, now: .now) }
+        if let notice = workspaceNotice(configuration, before) { return HeinzelCardPlan(message: notice, now: .now) }
         guard let choice = choice(configuration, before) else { return HeinzelCardPlan(message: .gone, now: .now) }
-        let outcome = await HeinzelCardSource.update(choice)
+        let outcome = await HeinzelCardSource.update(choice, in: before.folder.lastPathComponent)
         let now = Date.now
         // The pairing may have ended while hz was asked.
         guard let store = HeinzelCardStore.current(), store.folder == before.folder else { return HeinzelCardPlan(message: .open, now: now) }
@@ -213,6 +229,7 @@ struct HeinzelCardWidgetView: View {
     }
 
     private func tap(_ look: HeinzelCardLook) -> URL? {
+        if case .message(.workspace) = entry.shown { return NativeRoute.workspaces.url }
         guard case .card(let card, _, _, _) = entry.shown, let scope = entry.scope else { return NativeRoute.workspace.url }
         return HeinzelCardRoute.url(scope: scope, card: card.id, target: face(look)?.opens ?? card.opens)
     }

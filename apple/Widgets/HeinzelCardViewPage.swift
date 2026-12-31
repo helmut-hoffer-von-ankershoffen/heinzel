@@ -22,12 +22,14 @@ enum HeinzelCardNote {
 
 enum HeinzelCardMessage: Equatable {
     case loading, choose, empty, notYet, gone, open, unreachable, unfit, noFace(String)
+    case workspace(String?)
 
     var symbol: String {
         switch self {
         case .loading: return "ellipsis"
         case .choose, .empty, .notYet, .unfit: return "square.on.square.dashed"
         case .gone: return "archivebox"
+        case .workspace: return "point.3.connected.trianglepath.dotted"
         case .open, .noFace: return "arrow.up.right"
         case .unreachable: return "wifi.slash"
         }
@@ -40,6 +42,7 @@ enum HeinzelCardMessage: Equatable {
         case .empty: return "Ask a Heinzel for a widget"
         case .notYet: return "Nothing here yet"
         case .gone: return "This widget was taken away"
+        case .workspace(let name): return name.map { "On " + $0 } ?? "Another workspace"
         case .open: return "Open Heinzel once"
         case .unreachable: return "Your hz did not answer"
         case .unfit: return "This widget can’t be shown"
@@ -54,6 +57,7 @@ enum HeinzelCardMessage: Equatable {
         case .empty: return "“Make a widget for my iPhone that shows …”"
         case .notYet: return "Switch on Widgets from your Heinzels in hz, under Settings, Heinzels, or update hz."
         case .gone: return "Edit this widget to pick another one."
+        case .workspace: return "Open Workspaces"
         case .open: return "It then shows what is new."
         case .unreachable: return "It is tried again by itself."
         case .unfit: return "Ask the Heinzel who made it for a simpler one."
@@ -79,6 +83,8 @@ struct HeinzelCardPage: View {
 
     @ViewBuilder private var content: some View {
         switch shown {
+        case .message(.workspace) where look.hidesPrivate || look.size.onLockScreen:
+            HeinzelCardMessageView(message: .workspace(nil), look: look).unredacted()
         case .message(let message): HeinzelCardMessageView(message: message, look: look)
         case .card(let card, let faces, let seen, let note):
             if let face = Self.face(in: faces, look: look) {

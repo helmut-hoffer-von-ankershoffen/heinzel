@@ -228,18 +228,20 @@ extension CatalogHeinzel {
 struct ActivityWidgetData: Codable, Equatable {
     static let changed = Notification.Name("HeinzelWidgetSnapshotChanged")
     static let clearFailed = Notification.Name("HeinzelWidgetClearFailed")
-    static let clearFailureReason = "reason"
-    static let clearFailureRetryable = "retryable"
-
-    /// A real failure to clear, with what failed. `retryable` only for a failure of the unscoped workspace-switch
-    /// clear (`clearShared()` without a token): repeating that clear is what failed, so the app may do it once
-    /// without asking. A scoped failure (an enrollment's cleanup, one activation) is never retried with the unscoped
-    /// clear, which would revoke a sign-in installed since.
-    static func reportClearFailure(_ reason: String, retryable: Bool = false) {
-        NSLog("Heinzel widget information could not be cleared: %@", reason)
-        NotificationCenter.default.post(name: clearFailed, object: nil,
-                                        userInfo: [clearFailureReason: reason, clearFailureRetryable: retryable])
+    static let clearFinished = Notification.Name("HeinzelWidgetClearFinished")
+    static func reportClearFailure(_ reason: String) {
+        report(WidgetClearFailure(message: "Widgets may still show earlier information because " + reason + "."))
     }
+
+    static func finished(_ target: WidgetClearFailure.Target?) {
+        NotificationCenter.default.post(name: clearFinished, object: target)
+    }
+
+    static func report(_ failure: WidgetClearFailure) {
+        NSLog("Heinzel widget cleanup: %@", failure.message)
+        NotificationCenter.default.post(name: clearFailed, object: failure)
+    }
+
     static let kind = "HeinzelActivity"
     static let pinnedKind = "HeinzelPinned"
     static let rosterKind = "HeinzelRoster"
@@ -264,6 +266,40 @@ struct ActivityWidgetData: Codable, Equatable {
         return group
     }
     private static var defaults: UserDefaults? { group.flatMap(UserDefaults.init(suiteName:)) }
+    // This is a label, never authority to read a snapshot or select a workspace. Keep just one
+    // scope per remembered Mac. A name change updates it, forgetting the Mac removes it.
+    private static let namesKey = "widgetWorkspaceNames"
+    static func updateWorkspaceNames(_ names: [String: String], activation: ActivityCatalog.Activation?,
+                                     storage: UserDefaults? = defaults) {
+        guard let storage else { return }
+        let previous = storage.dictionary(forKey: namesKey) as? [String: [String: String]] ?? [:]
+        var next: [String: [String: String]] = [:]
+        for (address, rawName) in names {
+            let key = scope(for: address)
+            let selected = activation?.endpoint == address ? activation?.scope : nil
+            guard let source = selected ?? previous[key]?["scope"] else { continue }
+            let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name.count <= 64,
+                  name.rangeOfCharacter(from: .controlCharacters) == nil,
+                  !name.contains("/"), !name.contains("@") else { continue }
+            next[key] = ["scope": source, "name": name]
+        }
+        if next != previous { storage.set(next, forKey: namesKey) }
+    }
+
+    static func workspaceName(for scope: String, storage: UserDefaults? = defaults) -> String? {
+        let names = storage?.dictionary(forKey: namesKey) as? [String: [String: String]]
+        return names?.values.first { $0["scope"] == scope }?["name"]
+    }
+
+    /// A named card or pinned Heinzel on a different Mac. Automatic places follow the current Mac.
+    static func otherWorkspace(_ identifier: String?, current: String?) -> String? {
+        guard let identifier, let current, let slash = identifier.firstIndex(of: "/"),
+              identifier.index(after: slash) < identifier.endIndex else { return nil }
+        let source = String(identifier[..<slash])
+        guard source != current, source.wholeMatch(of: /[a-f0-9]{64}/) != nil else { return nil }
+        return source
+    }
     private static var catalogURL: URL? {
         guard let group, let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
         return directory.appendingPathComponent("activity-catalog.sqlite")
@@ -384,21 +420,43 @@ struct ActivityWidgetData: Codable, Equatable {
     }
 
     @discardableResult
-    @MainActor static func clear(expectedToken: Data? = nil) -> Bool {
-        // A missing shared container is a missing entitlement, not an empty install: a retryable warning
-        // (WidgetCredentialStore.clearShared).
-        guard let catalogURL else {
-            reportClearFailure("the shared widget storage is not available", retryable: expectedToken == nil)
+    @MainActor static func clear(expectedToken: Data? = nil, retryAuthority: Data? = nil,
+                                 at url: URL? = catalogURL, invalidate: @MainActor () -> Void = didInvalidate,
+                                 finish: (URL, ActivityCatalog.Activation) -> ActivityCatalog.ClearResult? = { _, _ in nil }) -> Bool {
+        let original = retryAuthority.map(WidgetClearFailure.Target.authority) ?? expectedToken.map(WidgetClearFailure.Target.writer)
+        guard let url else {
+            report(.unavailable(target: original))
             return false
         }
-        let result = ActivityCatalog.clear(url: catalogURL, expectedToken: expectedToken)
-        if result.stale { return false }
-        didInvalidate()
-        if !result.complete {
-            NSLog("Heinzel widget catalog cleanup incomplete; revoked=%d purged=%d", result.revoked ? 1 : 0, result.purged ? 1 : 0)
-            reportClearFailure("the widget data on this device could not be deleted", retryable: expectedToken == nil)
+        let result = ActivityCatalog.clear(url: url, expectedToken: expectedToken, retryAuthority: retryAuthority)
+        if result.stale {
+            // A replacement is already active. Retire only the obsolete retry action.
+            if let original { finished(original) }
+            return false
         }
-        return result.complete
+        // The original request invalidates shared cards and defaults. A delayed retry must never do this again.
+        if retryAuthority == nil, expectedToken == nil || result.retryAuthority != nil || result.revoked {
+            invalidate()
+        }
+        let target = result.retryAuthority.map(WidgetClearFailure.Target.authority) ?? original
+        var complete = result.complete
+        if let activation = result.cleanup {
+            // Invalidation purges the same catalog again. Report only the final outcome, and never recapture
+            // another activation's cleanup handle between the two writer locks.
+            let cleanup = finish(url, activation)
+            if cleanup?.stale == true {
+                if let original { finished(original) }
+                return false
+            }
+            complete = cleanup?.complete == true
+        }
+        if complete {
+            finished(original)
+        } else {
+            NSLog("Heinzel widget cleanup incomplete; revoked=%d catalogPurged=%d", result.revoked ? 1 : 0, result.purged ? 1 : 0)
+            report(.incomplete(revoked: result.revoked, target: target, automatic: original == nil))
+        }
+        return complete
     }
 
     @MainActor static func didInvalidate() {
@@ -520,25 +578,34 @@ enum MacMenuStatus: String {
 }
 #endif
 
-/// A failed unscoped clear is retried once without the person; a second failure soon after, or any scoped failure,
-/// is shown with its reason and never cleared again without the person.
-struct WidgetClearRetry: Equatable {
-    static let window: TimeInterval = 30
-    enum Step: Equatable { case retrySilently, show }
-    private var retriedAt: Date?
-
-    mutating func failed(at now: Date, retryable: Bool) -> Step {
-        guard retryable else { return .show }
-        if let retriedAt, now >= retriedAt, now.timeIntervalSince(retriedAt) < Self.window {
-            self.retriedAt = nil
-            return .show
-        }
-        retriedAt = now
-        return .retrySilently
+/// Only non-secret, captured identities can be retried. Never use the workspace current at button-press time.
+struct WidgetClearFailure: Equatable, Sendable {
+    enum Target: Equatable, Sendable {
+        case authority(Data)
+        case writer(Data)
+        case activation(ActivityCatalog.Activation)
     }
 
-    static func message(reason: String?) -> String {
-        "Widgets may still display information from the previous workspace"
-            + (reason.map { ": " + $0 } ?? "") + ". Retry clearing it from this device."
+    let message: String
+    var target: Target? = nil
+    var blocked = false
+    var automatic = false
+
+    func resolved(by note: Notification) -> Bool {
+        guard note.name == ActivityWidgetData.clearFinished else { return false }
+        // A successful full clear resolves prior notices. A scoped completion resolves only its own notice.
+        return note.object == nil || (note.object as? Target).map { $0 == target } == true
+    }
+
+    static func unavailable(target: Target?) -> Self {
+        Self(message: "Heinzel can’t reach widget storage on this device. Widgets may still show earlier information.",
+             target: target)
+    }
+
+    static func incomplete(revoked: Bool, target: Target?, automatic: Bool = false) -> Self {
+        let message = revoked
+            ? "Access to the old widget data is blocked. Some data couldn’t be deleted from this device. Widgets may show their last update until they refresh."
+            : "Heinzel couldn’t confirm that widget access has stopped. Widgets may still show information from the previous workspace."
+        return Self(message: message, target: target, blocked: revoked, automatic: automatic && target != nil)
     }
 }

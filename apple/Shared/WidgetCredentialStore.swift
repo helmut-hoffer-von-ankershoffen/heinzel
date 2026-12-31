@@ -220,13 +220,17 @@ struct WidgetCredentialStore {
     /// The credential a renewal is about to replace, while the renewal is under way: `capture` is nil then, and the
     /// countdown still has to be read. Nothing is published for the widgets with it.
     func replaced(now: Date = .now) -> (credential: WidgetCredential, scope: String?)? {
-        guard let pending = ActivityCatalog.pendingEnrollment(url: catalogURL),
-              case .data(let data) = keychain.readStatus(),
-              let credential = try? JSONDecoder().decode(WidgetCredential.self, from: data),
-              credential.valid(at: now), credential.endpoint == pending.previous.endpoint,
-              credential.workspaceID == pending.previous.workspaceID,
-              credential.generation == pending.previous.credentialGeneration else { return nil }
-        return (credential, pending.previous.scope)
+        guard let pending = ActivityCatalog.pendingEnrollment(url: catalogURL) else { return nil }
+        // The journal can remain for cleanup after logout. Check the live reservation under
+        // the writer lock before reading the previous credential, even if deletion failed.
+        return ActivityCatalog.withEnrollment(url: catalogURL, expected: pending) {
+            guard case .data(let data) = keychain.readStatus(),
+                  let credential = try? JSONDecoder().decode(WidgetCredential.self, from: data),
+                  credential.valid(at: now), credential.endpoint == pending.previous.endpoint,
+                  credential.workspaceID == pending.previous.workspaceID,
+                  credential.generation == pending.previous.credentialGeneration else { return nil }
+            return (credential, pending.previous.scope)
+        }
     }
 
     /// Metadata for renewal only; never authorizes a widget request.
@@ -267,18 +271,26 @@ struct WidgetCredentialStore {
         }
     }
 
+    private static func cleanupStore(at url: URL) -> WidgetCredentialStore? {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "HeinzelWidgetKeychainGroup") as? String,
+              let keychain = SharedWidgetKeychain(accessGroup: group) else { return nil }
+        return WidgetCredentialStore(catalogURL: url, keychain: keychain)
+    }
+
     /// Response-scoped invalidation does not consult SQLite before revocation.
     @MainActor @discardableResult static func invalidateShared(_ expected: ActivityCatalog.Activation) -> Bool {
         guard let url = ActivityWidgetData.sharedCatalogURL() else {
-            ActivityWidgetData.reportClearFailure("the shared widget storage is not available")
+            ActivityWidgetData.report(.unavailable(target: .activation(expected)))
             return false
         }
-        let group = Bundle.main.object(forInfoDictionaryKey: "HeinzelWidgetKeychainGroup") as? String
-        let keychain = group.flatMap(SharedWidgetKeychain.init(accessGroup:))
-        let result = keychain.map { WidgetCredentialStore(catalogURL: url, keychain: $0).invalidate(expected) }
+        let result = cleanupStore(at: url)?.invalidate(expected)
             ?? ActivityCatalog.invalidate(url: url, expected: expected) { false }
         if result.revoked { ActivityWidgetData.didInvalidate() }
-        if !result.stale && !result.complete { ActivityWidgetData.reportClearFailure("the widget sign-in could not be revoked") }
+        if result.stale || result.complete {
+            ActivityWidgetData.finished(.activation(expected))
+        } else {
+            ActivityWidgetData.report(.incomplete(revoked: result.revoked, target: .activation(expected)))
+        }
         return result.complete
     }
 
@@ -293,22 +305,22 @@ struct WidgetCredentialStore {
         return ActivityCatalog.ClearResult(revoked: false, purged: false)
     }
 
-    /// Used by foreground logout and authentication failure. Revocation is
-    /// published first; missing entitlements leave a retryable cleanup warning.
+    private static func finishClear(_ url: URL, _ pending: ActivityCatalog.Activation) -> ActivityCatalog.ClearResult? {
+        cleanupStore(at: url)?.invalidate(pending)
+    }
+
+    /// The catalog returns the exact activation it revoked, even when SQLite was busy.
     @MainActor @discardableResult static func clearShared(expectedToken: Data? = nil) -> Bool {
-        let snapshotCleared = ActivityWidgetData.clear(expectedToken: expectedToken)
-        if expectedToken != nil && !snapshotCleared { return false }
-        guard let url = ActivityWidgetData.sharedCatalogURL(),
-              let pending = ActivityCatalog.pendingCleanup(url: url) else { return snapshotCleared }
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "HeinzelWidgetKeychainGroup") as? String,
-              let keychain = SharedWidgetKeychain(accessGroup: group) else {
-            ActivityWidgetData.reportClearFailure("the widget keychain is not available", retryable: expectedToken == nil)
-            return false
+        ActivityWidgetData.clear(expectedToken: expectedToken, finish: finishClear)
+    }
+
+    @MainActor static func retryShared(_ target: WidgetClearFailure.Target) {
+        switch target {
+        case .authority(let authority):
+            ActivityWidgetData.clear(retryAuthority: authority, finish: finishClear)
+        case .writer(let token): clearShared(expectedToken: token)
+        case .activation(let expected): invalidateShared(expected)
         }
-        let cleared = WidgetCredentialStore(catalogURL: url, keychain: keychain).invalidate(pending).complete
-        if !cleared {
-            ActivityWidgetData.reportClearFailure("the widget sign-in could not be revoked", retryable: expectedToken == nil)
-        }
-        return snapshotCleared && cleared
+        ActivityWidgetData.reload()
     }
 }

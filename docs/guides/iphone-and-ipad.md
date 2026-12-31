@@ -47,6 +47,10 @@ or photos** offers your photo library, the camera and Files. If you said no, all
 - **Lock Screen:** **Who Needs You**, **Write to a Heinzel**, **Workspace**, **Connection Help**
 - **From my Heinzels:** a widget you asked a Heinzel for
 
+If you pick a particular widget or Heinzel, it belongs to that workspace. When you switch Macs, tap the widget to
+open **Workspaces** and choose its Mac. The Lock Screen hides the Mac’s name. **Let my Heinzels choose** follows
+the current workspace instead.
+
 A tap on a Heinzel opens its chat. A tap on **Write to a Heinzel** opens the message field with the keyboard up, for the
 Heinzel you see there; nothing is sent until you tap **Send**. The Lock Screen shows how many wait and who, never what
 they said.
