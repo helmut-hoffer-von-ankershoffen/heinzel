@@ -268,6 +268,7 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "focused_mode": "",
         "affected": "",  # a schedule is never focused
         "affected_tests": "",
+        "split_coverage": "",
         "affected_lanes": "",
         "mac_affected": "",  # nor is its Mac suite
         "mac_tests": "",

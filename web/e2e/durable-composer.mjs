@@ -308,13 +308,23 @@ try {
   // A message that did not go through waits in its bubble with "Try again" under it (ADR 0157, board 7).
   const tryAgain = page.locator("[data-message-state]").getByRole("button", { name: "Try again" });
   await tryAgain.waitFor();
-  const savedPending = JSON.parse(await page.evaluate((key) => sessionStorage.getItem(key), firstKey));
+  // Each message has an entry of its own beside the text (`keptMessages.ts`).
+  const keptMessage = async () => {
+    const found = await page.evaluate(
+      (start) => Object.keys(sessionStorage).flatMap((key) => (key.startsWith(start) ? [sessionStorage[key]] : [])),
+      `${firstKey}/`,
+    );
+    assert.equal(found.length, 1, "one message is kept, once");
+    const { place, request } = JSON.parse(found[0]);
+    return { [place]: request };
+  };
+  const savedPending = await keptMessage();
   assert.equal(savedPending.pending.message, "First session draft survives the update");
   const requestId = savedPending.pending.request_id;
   await page.reload();
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
   await tryAgain.waitFor();
-  const savedAfterReload = JSON.parse(await page.evaluate((key) => sessionStorage.getItem(key), firstKey));
+  const savedAfterReload = await keptMessage();
   assert.equal(savedAfterReload.pending.request_id, requestId);
   await page
     .locator('[data-message-speaker="you"]')
@@ -331,12 +341,13 @@ try {
   assert.equal(submissions[0].session_id, firstSession);
   assert.equal(submissions[0].request_id, requestId);
   assert.deepEqual(await answerRequested.promise, { session_id: firstSession, request_id: requestId });
-  const acceptedPending = JSON.parse(await page.evaluate((key) => sessionStorage.getItem(key), firstKey));
+  const acceptedPending = await keptMessage();
   assert.equal(acceptedPending.pending.accepted, true, "acceptance alone must preserve a still-unanswered message");
   assert.equal(acceptedPending.pending.request_id, requestId);
   finishAnswer.resolve();
-  await page.waitForFunction((key) => sessionStorage.getItem(key) === null, firstKey);
-  assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), firstKey), null);
+  const left = (start) => Object.keys(sessionStorage).filter((key) => key.startsWith(start));
+  await page.waitForFunction((start) => !Object.keys(sessionStorage).some((key) => key.startsWith(start)), firstKey);
+  assert.deepEqual(await page.evaluate(left, firstKey), []);
 
   await page.goto(sessionUrlFor(secondSession));
   await page.getByLabel(/^Message /).waitFor();

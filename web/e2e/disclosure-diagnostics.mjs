@@ -117,6 +117,7 @@ export async function watchDisclosure(summary, label) {
           path: event.composedPath().slice(0, 6).map(identity),
           x: event.clientX,
           y: event.clientY,
+          trusted: event.isTrusted,
           defaultPreventedAtCapture: event.defaultPrevented,
         }),
       });

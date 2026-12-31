@@ -1,8 +1,8 @@
 // The way in to "Suggest a change": whether it can be offered, its key, and the place where the picker loads, as soon as
 // the page has nothing else to do. This is all of it that comes with the page.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { useSearchParams } from "react-router";
 import { usePointAnswer } from "@/api/queries";
+import { useSearchParams } from "@/lib/address";
 import { Loaded, part, warm } from "./Loaded";
 import { Starting } from "./Starting";
 import { type Goes, offerPointing, startPointing, usePoint } from "./store";

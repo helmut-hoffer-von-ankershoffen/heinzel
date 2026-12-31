@@ -26,21 +26,47 @@ test("no browser journey starts Vite on the shared dependency cache", () => {
   assert.deepEqual(shared, []);
 });
 
-test("the browser starts only after the first page and its imports are ready", async () => {
+test("every journey warms a real entry for the page it opens and starts its server once", () => {
+  const files = readdirSync(here);
+  for (const name of files.filter((file) => file.endsWith(".mjs"))) {
+    const source = readFileSync(join(here, name), "utf8");
+    for (const [, variable, page] of source.matchAll(/const (\w+) = await journeyServer\("([^"]+)"/g)) {
+      assert.ok(files.includes(`${page}.html`), `${name} needs ${page}.html`);
+      assert.ok(files.includes(`${page}.tsx`), `${name} needs ${page}.tsx`);
+      assert.ok(source.includes(`/e2e/${page}.html`), `${name} warms the wrong page`);
+      assert.ok(!source.includes(`${variable}.listen(`), `${name} listens twice`);
+    }
+  }
+});
+
+test("the browser starts only after the entry and its optimized imports are ready", async () => {
   const order = [];
   const finish = async (name) => {
     await new Promise((resolve) => setImmediate(resolve));
     order.push(name);
+    return {};
   };
-  const server = { environments: { client: { waitForRequestsIdle: () => finish("imports") } } };
-  const path = "/e2e/cards-follow.html";
-  await warmJourney(server, path, async (url) => {
-    order.push(url);
+  const entry = "/e2e/cards-follow.tsx";
+  const dependency = "/@fs/cache/deps/react.js?v=tag";
+  const urlToModuleMap = new Map([[entry, {}]]);
+  const client = {
+    transformRequest: finish,
+    waitForRequestsIdle: async () => {
+      await finish("static imports");
+      urlToModuleMap.set(dependency, {});
+    },
+    moduleGraph: { urlToModuleMap },
+    depsOptimizer: { isOptimizedDepUrl: (url) => url === dependency },
+  };
+  const server = { environments: { client } };
+  const url = new URL("/e2e/cards-follow.html", "http://127.0.0.1:1234");
+  await warmJourney(server, url, async (target) => {
+    order.push(target.pathname);
     return { ok: true, text: () => finish("page") };
   });
-  assert.deepEqual(order, [path, "page", "imports"]);
+  assert.deepEqual(order, [url.pathname, "page", entry, "static imports", dependency]);
   await assert.rejects(
-    warmJourney(server, path, async () => ({ ok: false, status: 503 })),
+    warmJourney(server, url, async () => ({ ok: false, status: 503 })),
     /HTTP 503/,
   );
 });

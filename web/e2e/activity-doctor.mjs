@@ -24,7 +24,6 @@ const VIEWPORTS = [
 ];
 
 const server = await journeyServer("activity-doctor");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const results = [];

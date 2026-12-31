@@ -205,8 +205,10 @@ import Foundation
         print("PASS: the start screen's logo sits lower on phones and more on iPads, not in short windows")
     }
 
-    /// Signed in through iCloud, a phone has a workspace and a countdown but no widgets, and it is told why.
+    /// An iCloud sign-in needs no second link while the widget credential is pending.
     static func widgetsSayWhatTheyNeed() {
+        let note = WorkspaceWidgetsNotice.text(device: "iPad")
+        precondition(note.contains("iPad") && note.contains("automatically") && !note.contains("link"))
         precondition(WorkspaceWidgetsNotice.shows(source: .iCloud, available: true, signedIn: false))
         for (source, available, signedIn) in [(RecentWorkspace.Source.iCloud, true, true), (.pasted, true, false), (.iCloud, false, false)] {
             precondition(!WorkspaceWidgetsNotice.shows(source: source, available: available, signedIn: signedIn))
@@ -217,7 +219,7 @@ import Foundation
         let removed = ["https://studio.example": Date(timeIntervalSinceReferenceDate: 800_000_000)]
         defaults.set(try! JSONEncoder().encode(removed), forKey: WorkspaceForgotten.key)
         precondition(WorkspaceForgotten.dates(defaults) == removed)
-        print("PASS: widgets without a sign-in of their own say so")
+        print("PASS: widgets waiting for a credential explain the automatic retry")
     }
 
     static func main() {

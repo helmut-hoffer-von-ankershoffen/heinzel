@@ -4,9 +4,9 @@
 trials of a stopped job, and `TaskStatus` what the heartbeat says. `_scheduler` decides with them.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from heinzel import CatchUp
@@ -83,10 +83,13 @@ class TaskState:
         self.quarantined, self.quarantined_at, self.failures, self.backoff_until = None, None, 0, None
         self.timeouts, self.trials = 0, False
 
-    def dump(self) -> dict[str, str | int | bool | None]:
-        """As JSON."""
+    def dump(self, waiting: Sequence[datetime] = ()) -> dict[str, str | int | bool | None]:
+        """As JSON. Only the cursor survives a restart, so leave unstarted slots for the job's catch-up policy."""
+        cursor = self.last_slot
+        if waiting and cursor is not None and waiting[0] <= cursor:
+            cursor = waiting[0].astimezone(UTC) - timedelta.resolution
         return {
-            "last_slot": iso(self.last_slot),
+            "last_slot": iso(cursor),
             "failures": self.failures,
             "backoff_until": iso(self.backoff_until),
             "quarantined": self.quarantined,

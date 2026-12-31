@@ -6,7 +6,7 @@
 // The lock and the channel are named after the sign-in, for a stream says what its reader may hear: a window that is
 // signed in otherwise shares nothing. A page a Heinzel made has an origin of its own and can't hear the channel.
 import { token } from "@/api/token";
-import { follow, type StreamEvent } from "./stream";
+import { follow, type StreamEvent, waitToRetry } from "./stream";
 
 /** The holder is alive as long as it says something: a ping of hz every two seconds, or that it opens a new stream. */
 const HOLDER_SILENT_MS = 8_000;
@@ -157,7 +157,7 @@ export async function followTogether(
       // Another window took the lock from this one, or this one gave up its place to take it. Or the page is on its way
       // out and gets no lock any more: asked for again at once, that went on for ever, and Safari never left the page.
       turn.abort(); // whoever lost the lock reads no more
-      if (!steal && !signal.aborted) await new Promise((later) => setTimeout(later, LOOK_MS));
+      if (!steal) await waitToRetry(LOOK_MS, signal);
     }
   }
   clearInterval(look);

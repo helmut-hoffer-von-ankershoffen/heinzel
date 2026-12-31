@@ -63,6 +63,8 @@ KNOWN_DAYS = 7
 MAX_ENTRIES = 16
 MAX_SIGNATURE = 200
 LOG_BYTES = 4 << 20  # the tail of a job log a signature is searched in
+LOG_COLOR = re.compile(r"\x1b\[[0-9;:]*m")  # SGR styling, e.g. pytest's red FAILED markers
+LOG_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # everything but tabs and newlines
 FIELDS = frozenset({"match", "signature", "bead", "added", "until", "note", "tests"})
 # pytest's short summary names each failing test; a job whose log names any must have every one listed.
 FAILED_NODE = re.compile(r"^(?:\S+\s+)?(?:FAILED|ERROR) (tests/[^\s:]+\.py::\S+)", re.MULTILINE)
@@ -305,7 +307,7 @@ def decide(
     log_of: Callable[[int], str],
     notes_of: Callable[[int], Sequence[str]] = lambda _job: (),
 ) -> Decision:
-    """The rerun decision for one completed CI run and the jobs of its latest attempt."""
+    """The rerun decision for the latest attempt, with complete job logs from log_of."""
     if (why := _not_rerunnable(run, jobs)) is not None:
         return refuse(why)
     failed = [job for job in jobs if job.get("conclusion") in FAILED and job.get("name") not in AGGREGATES]
@@ -323,7 +325,8 @@ def decide(
         name = str(job.get("name"))
         candidates = [entry for entry in entries if fnmatch.fnmatchcase(name, entry.match)]
         log = log_of(int(job["id"])) if candidates else ""
-        covering = [entry for entry in candidates if entry.covers(name, log)]
+        tail = log[-LOG_BYTES:]
+        covering = [entry for entry in candidates if entry.covers(name, tail)]
         nodes = set(FAILED_NODE.findall(log))
         listed = set().union(*(entry.tests for entry in covering)) if covering else set()
         if not covering or not nodes <= listed:
@@ -343,9 +346,19 @@ def gh_api(path: str, *, method: str = "GET", raw: bool = False) -> object:
         RuntimeError: gh failed.
     """
     argv = ["gh", "api", "--method", method, f"repos/{REPOSITORY}/{path}"]
+    raw_job_log = raw and method == "GET" and re.fullmatch(r"actions/jobs/[0-9]+/logs", path) is not None
+    if raw_job_log:
+        # gh guards terminal output, but the job log stays in the captured pipe for classification.
+        argv.append("--allow-escape-sequences")
     done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=120)  # noqa: S603 - fixed tool
+    if raw_job_log and done.returncode and done.stderr.partition("\n")[0] == "unknown flag: --allow-escape-sequences":
+        # An older gh rejects the flag before making the request.
+        done = subprocess.run(argv[:-1], capture_output=True, text=True, check=False, timeout=120)  # noqa: S603
     if done.returncode:
-        msg = f"gh api {path} exited {done.returncode}: {done.stderr.strip()[-300:]}"
+        detail = done.stderr.strip()[-300:]
+        if raw_job_log:
+            detail = ascii(detail)[1:-1]
+        msg = f"gh api {path} exited {done.returncode}: {detail}"
         raise RuntimeError(msg)
     if raw:
         return done.stdout
@@ -375,7 +388,7 @@ def run_decision(run_id: int, *, apply: bool, today: dt.date, get: Callable[...,
     """Read the run, decide and, with apply, rerun its failed jobs.
 
     Raises:
-        RuntimeError: An automatic rerun would leave no attempt for a person.
+        RuntimeError: An automatic rerun would leave no attempt for a person, or the job log cannot be read safely.
     """
     if _candidate_attempts() <= INFRA_ATTEMPTS:
         msg = "an automatic rerun would use the publisher's last attempt"
@@ -389,9 +402,14 @@ def run_decision(run_id: int, *, apply: bool, today: dt.date, get: Callable[...,
         rows = get(f"check-runs/{job}/annotations?per_page=50")
         return [str(row.get("message", "")) for row in rows] if isinstance(rows, list) else []
 
-    decision = decide(
-        run, jobs, entries, lambda job: str(get(f"actions/jobs/{job}/logs", raw=True))[-LOG_BYTES:], notes_of
-    )
+    def log_of(job: int) -> str:
+        log = LOG_COLOR.sub("", str(get(f"actions/jobs/{job}/logs", raw=True)))
+        if LOG_CONTROL.search(log):
+            msg = f"job {job} log contains unsupported control characters"
+            raise RuntimeError(msg)
+        return log
+
+    decision = decide(run, jobs, entries, log_of, notes_of)
     if decision.rerun and apply:
         get(f"actions/runs/{run_id}/rerun-failed-jobs", method="POST")
     return decision

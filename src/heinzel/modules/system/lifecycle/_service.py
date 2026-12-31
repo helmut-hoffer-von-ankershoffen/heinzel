@@ -679,7 +679,7 @@ class WebService(WebRegistration):
                 loaded_once = True
                 self._load()
             if self._clock() >= deadline:
-                msg = status.problem or "The web service did not become ready. Inspect `hz ui status`."
+                msg = support.attach_problem(status, self.prefix, self.directory.parent)
                 raise HeinzelError(msg)
             self._sleep(READY_POLL_SECONDS)
         url = self.open_local()

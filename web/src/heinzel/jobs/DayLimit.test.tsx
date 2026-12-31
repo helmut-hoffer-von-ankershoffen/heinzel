@@ -1,10 +1,12 @@
 // What a Heinzel's jobs may use in a day: the choice, the pause at the limit, and the one press that goes on.
-import { screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { posted, renderPage } from "@/test/heinzelPage";
 import { heinzelJobs, pip, view } from "@/test/jobs";
 import { expectAccessible, mockApi } from "@/test/render";
+import { typeDuringCommit } from "@/test/typing";
 import { HeldUntilTomorrow, LimitChoice } from "./DayLimit";
 import type { HeinzelJobs } from "./types";
 
@@ -61,6 +63,32 @@ it("keeps an amount that is none of the choices", () => {
   mockApi({});
   renderPage(<LimitChoice sessionId={pip} jobs={jobs({ ...free, usd: 0.75 })} />);
   expect(screen.getByRole("combobox")).toHaveDisplayValue("Up to $0.75");
+});
+
+it("keeps the acknowledged amount when a custom option goes away during a native pick", async () => {
+  const { calls } = mockApi({ "/api/heinzel/limit-jobs": jobs(free) });
+  const client = new QueryClient();
+  const at = (usd: number) => (
+    <QueryClientProvider client={client}>
+      <LimitChoice sessionId={pip} jobs={jobs({ ...free, usd })} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(at(0.75));
+  const choice = screen.getByRole("combobox", { name: "What its jobs may use in a day" });
+  await userEvent.selectOptions(choice, "1");
+  await waitFor(async () =>
+    expect(await sent(calls, "/api/heinzel/limit-jobs")).toEqual([{ session_id: pip, usd: "1" }]),
+  );
+
+  // The earlier choice is acknowledged and removes the old custom option before React reads the new pick.
+  typeDuringCommit(choice, "0.75", () => rerender(at(1)));
+  await waitFor(async () =>
+    expect(await sent(calls, "/api/heinzel/limit-jobs")).toEqual([
+      { session_id: pip, usd: "1" },
+      { session_id: pip, usd: "1" },
+    ]),
+  );
+  expect(choice).toHaveValue("1");
 });
 
 it("says that it can't hold an AI whose price hz doesn't know", () => {

@@ -69,10 +69,11 @@ registerReloadHold(() => unanswered > 0);
 export function useProfile(snapshot: Snapshot) {
   const { session_id: sessionId, profile_revision: revision } = snapshot;
   const client = useQueryClient();
-  // A second press can land before the query has told this page about the first. Keep its look alongside
-  // the history until the snapshot catches up, so the two never describe different presses.
-  const [preview, setPreview] = useState<{ snapshot: Snapshot; shown: Profile } | null>(null);
-  const shown = preview?.snapshot === snapshot ? preview.shown : profileOf(snapshot);
+  // The next press can arrive before the query reflects this one. If another snapshot arrives first, keep the
+  // newest pending choice on its own parts and take the other parts from that snapshot.
+  const [preview, setPreview] = useState<{ snapshot: Snapshot; shown: Profile; sent: Sent } | null>(null);
+  const profile = profileOf(snapshot);
+  const shown = preview ? (preview.snapshot === snapshot ? preview.shown : putOn(profile, preview.sent)) : profile;
   const [steps, setSteps] = useState<readonly Step[]>([]);
   /** Why the last press was not saved, and the revision of the look these words stand beside. */
   const [failure, setFailure] = useState<{ words: string; revision: number } | null>(null);
@@ -135,9 +136,9 @@ export function useProfile(snapshot: Snapshot) {
     setFailure(null);
     const sent = { ...step, request: crypto.randomUUID() };
     // Even several clicks in the same turn must each start from the preceding choice.
-    flushSync(() => setPreview({ snapshot, shown: putOn(shown, step) }));
+    flushSync(() => setPreview({ snapshot, shown: putOn(shown, step), sent }));
     press.mutate(sent, {
-      onSettled: () => setPreview(null),
+      onSettled: () => setPreview((open) => (open?.sent.request === sent.request ? null : open)),
       onError: (error) => {
         setSteps([]);
         const now = client.getQueryData<Snapshot>(keys.heinzel.session(sessionId))?.profile_revision ?? revision;

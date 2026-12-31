@@ -337,7 +337,7 @@ export async function openAppWithSetupClosed(page, url) {
 }
 
 /** Wait until every button of a card takes a press. For half a second after it came or moved by itself hz takes none on it
- * and draws it half as strong (`data-rests`, web/src/lib/steadyPress.ts), as a disabled one: what is measured is the card
+ * and marks the pause (`data-rests`, web/src/lib/steadyPress.ts). What is measured is the card
  * a person can answer. hz looks every 100 ms, so none may rest for 300 ms on end. A card that never comes to rest fails. */
 export async function cardTakesPresses(card) {
   const deadline = Date.now() + 5000;

@@ -15,6 +15,9 @@ beforeEach(() => {
       observe(element: Element) {
         watched.push(element);
       }
+      unobserve(element: Element) {
+        watched = watched.filter((row) => row !== element);
+      }
       disconnect() {}
     },
   );
@@ -476,6 +479,19 @@ it("goes along when a row got shorter, and the browser tells of it only once the
   resized();
   expect(at.follows()).toBe(true);
   expect(list.scrollTop).toBe(550);
+});
+
+it("stops listening to a removed row and listens again if it returns", async () => {
+  const { list, end, row } = withRows();
+  const at = stayAtEnd(list, end);
+  expect(watched).toContain(row);
+  row.remove();
+  await Promise.resolve();
+  expect(watched).not.toContain(row);
+  list.insertBefore(row, end);
+  await Promise.resolve();
+  expect(watched).toContain(row);
+  at.stop();
 });
 
 it("watches a row that comes later, too", async () => {

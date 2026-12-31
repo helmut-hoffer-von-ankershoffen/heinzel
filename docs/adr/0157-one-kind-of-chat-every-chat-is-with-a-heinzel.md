@@ -170,6 +170,39 @@ order of the record: the request for a later message waits for the earlier one, 
 seconds, and tries again for ten while the conversation is being let go. A message that was sent and that no answer
 ever began for still holds the field, with "Try again" and "Leave it".
 
+**Amendment: what is sent leaves the field at once.** A message that could not go yet stayed in the field without a word
+and went by itself, for seconds on a slow line; what was typed meanwhile took its place, and it was never sent. Now it
+leaves the field with the press, stands in the conversation as "Queued · after the one above" and goes in its order. It
+waits while the page still reads how the answer before it stands, while that answer is being stopped, and behind a
+message that is on its way or has to be settled first.
+
+- **What goes by itself.** The person sent it knowingly behind the answer that was running, and nothing else has come
+  since. An ordinary follow-up still goes when that answer ends. A possible confirmation, including a plain yes or
+  “send it”, waits for an explicit press if any new answer or card has come, even from that turn or during a Stop.
+  Another message never releases such a confirmation.
+- **What waits for the person.** Any other answer, a job's report, or a card that came while no such answer ran, since
+  the message was sent; an answer to a message that reached hz only later; and every reload and every reopening of the
+  chat. The message then says "Waiting for you", with "Send now" and "Take back", and holds up nothing that is sent
+  after it. A late "Yes" never answers an offer the person had not seen.
+- A Stop holds everything that waits, whether hz has it or not. What is sent after the Stop goes, and takes that along.
+- Each waiting message can be taken back into the field, with its files and its connector. One that is no longer there
+  is never sent; was it on its way in that moment, hz sets it aside.
+- Words sent in a row reach hz one after the other, each under its one id and in the same terms, so another try is the
+  same message. When hz's word about one gets lost (no answer, 408, 502, 504, or the other computer is away), the record
+  decides: what it shows has arrived and leaves the line; else the message goes once more after the answer that runs.
+- When hz refuses words, they stay where they stand with "Not sent", "Try again" and "Leave it". Before, they came back
+  into the field, where they ran into what was being typed.
+- Whoever goes to another chat of the page has sent the message all the same: it goes into the answer that still runs
+  there. Once that has ended there is an answer they have not seen, and the message waits for them in its chat.
+  Returning to the chat cancels a background delivery that has not started yet. Leaving again does not restart it.
+- Every message has an entry of its own in the browser's storage, so two windows of the Mac app never write over each
+  other's, and one that is damaged takes no other with it. What hz never got is kept until the person decides or signs
+  out, not only for a day. Nothing of it is sent or written under another sign-in. Without room to keep it, a message
+  stays in the field, and the chat says so.
+- `web/src/chat/outbox.ts` alone decides whether a message may go; `messageStates.test.ts` has every state against every
+  event.
+- In the window whose answer runs, words with a file beside them stay in the field, which offers no Send for them then.
+
 **Amendment: an answer that had only looked goes on by itself.** "A turn that began is never run again" was too careful
 for a turn whose tools had all only read: nothing of it can happen twice, and still a restart of hz left "Not answered"
 under a question about the calendar. Such a turn now goes on from its last kept step, at most five times and within a

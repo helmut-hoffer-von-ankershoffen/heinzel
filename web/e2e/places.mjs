@@ -383,7 +383,6 @@ async function plusWalk({ browser, engine, width, mode, app }) {
 }
 
 const server = await journeyServer("places");
-await server.listen();
 const base = server.resolvedUrls.local[0].replace(/\/$/, "");
 const outcomes = [];
 try {

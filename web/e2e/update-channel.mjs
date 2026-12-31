@@ -37,7 +37,6 @@ const VIEWPORTS = [
 const MODES = ["light", "dark"];
 
 const server = await journeyServer("update-channel");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;

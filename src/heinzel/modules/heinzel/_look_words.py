@@ -114,7 +114,7 @@ _OTHERS: Final[dict[str, dict[str, Words]]] = {
         "long": ("a long beard", "langer Bart"),
     },
     "age": {
-        "baby": ("a baby", "e\x69n Baby"),
+        "baby": ("a baby", "ein Baby"),
         "young": ("young", "jung"),
         "grown": ("grown up", "erwachsen"),
         "old": ("old", "alt"),

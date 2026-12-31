@@ -4,12 +4,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Maximize2, MessageCircle, PanelRight, X } from "lucide-react";
 import { useEffect } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { useLocation } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
 import type { SchemaSessionSnapshot } from "@/api/schema";
 import { sessionOptions } from "@/chat/sessionQuery";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import { cn } from "@/lib/utils";
 import { Block } from "./Block";
 import type { Known } from "./known";

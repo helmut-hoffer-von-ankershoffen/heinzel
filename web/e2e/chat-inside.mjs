@@ -1722,7 +1722,6 @@ async function running(browser, options) {
 }
 
 const vite = await journeyServer("chat-inside");
-await vite.listen();
 const base = vite.resolvedUrls.local[0].replace(/\/$/, "");
 const outcomes = [];
 const faults = []; // every one is told, so that one run shows them all

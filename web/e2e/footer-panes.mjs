@@ -115,7 +115,6 @@ const PANES = [
 ];
 
 const server = await journeyServer("footer-panes");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const results = [];

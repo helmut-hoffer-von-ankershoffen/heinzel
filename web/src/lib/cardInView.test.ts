@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type Below, cardInView } from "./cardInView";
 
 let resized = () => {};
+const watched = new Set<Element>();
 beforeEach(() => {
+  watched.clear();
   vi.useFakeTimers();
   vi.stubGlobal(
     "ResizeObserver",
@@ -10,7 +12,12 @@ beforeEach(() => {
       constructor(callback: () => void) {
         resized = callback;
       }
-      observe() {}
+      observe(element: Element) {
+        watched.add(element);
+      }
+      unobserve(element: Element) {
+        watched.delete(element);
+      }
       disconnect() {}
     },
   );
@@ -69,6 +76,19 @@ function chat(scrollTop: number, follows?: () => boolean, told?: (below: Below) 
 const shown = (card: number) => 1000 + card + 12 - 400;
 /** What an observer of the page hears comes after the change. */
 const told = () => vi.advanceTimersByTimeAsync(0);
+
+it("drops a removed message from the resize targets while keeping the card list", async () => {
+  const { list, view } = chat(600);
+  const row = document.createElement("div");
+  list.prepend(row);
+  await told();
+  expect(watched.has(row)).toBe(true);
+  row.remove();
+  await told();
+  expect(watched.has(row)).toBe(false);
+  expect(watched.has(list)).toBe(true);
+  view.stop();
+});
 
 it("brings a new card into view as far as its buttons, and keeps them there while its last lines load", () => {
   const { list, size, draw, view } = chat(600);
@@ -160,6 +180,34 @@ it("brings the buttons back when a lower list hides them, and moves nothing whil
   expect(yes.getBoundingClientRect().bottom).toBeLessThanOrEqual(280);
   expect(card.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
 });
+
+it.each([false, true])(
+  "shows a late card's buttons after a long draft clears unless someone scrolled (%s)",
+  (scrolled) => {
+    const { list, size, composer, draw, view } = chat(860, () => true);
+    const field = document.createElement("textarea");
+    composer.append(field);
+    size.list = 141;
+    resized();
+    const card = draw(282);
+    const yes = buttons(card, 62);
+    view.arrived();
+    expect(card.getBoundingClientRect().top).toBe(12);
+    expect(yes.getBoundingClientRect().bottom).toBeGreaterThan(size.list);
+    if (scrolled) {
+      list.dispatchEvent(new Event("wheel"));
+      list.scrollTop -= 60;
+      list.dispatchEvent(new Event("scroll"));
+    }
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    size.list = 234;
+    if (!scrolled) list.scrollTop -= 93; // The newest line stayed at the same distance from the bottom.
+    const before = list.scrollTop;
+    resized();
+    if (scrolled) expect(list.scrollTop).toBe(before);
+    else expect(yes.getBoundingClientRect().bottom).toBeLessThanOrEqual(size.list);
+  },
+);
 
 it("leaves a card whose top went where the person has put it", () => {
   const { list, size, draw, view } = chat(600, () => true);

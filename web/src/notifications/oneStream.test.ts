@@ -42,7 +42,7 @@ class Locks {
 
 type Line = { since: string | null; bearer: string | null; say: (text: string) => void; gone: boolean };
 let opened: Line[];
-const windows: AbortController[] = [];
+const windows: { line: AbortController; done: Promise<void> }[] = [];
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
@@ -71,10 +71,14 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
-  for (const each of windows.splice(0)) each.abort();
-  await settled();
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
+  const closing = windows.splice(0);
+  for (const { line } of closing) line.abort();
+  try {
+    await Promise.all(closing.map(({ done }) => done));
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
 
 /** The channel and the streams are real, so what is on its way needs a moment. */
@@ -83,9 +87,8 @@ const news = (number: number) =>
   `event: heinzels\ndata: ${JSON.stringify({ number, all: false, heinzels: [], shared: [] })}\n\n`;
 
 /** One window; `heard`: the numbers of the news it was told, and how often they came over its own stream. */
-async function open() {
+function start() {
   const line = new AbortController();
-  windows.push(line);
   const window_ = { heard: [] as number[], mine: 0, missed: 0, update: 0, number: 0, close: () => line.abort() };
   const hearing: Hearing = {
     event: (event: StreamEvent, mine) => {
@@ -102,7 +105,12 @@ async function open() {
       window_.missed += 1;
     },
   };
-  void followTogether(hearing, { popups: false, signal: line.signal });
+  const done = followTogether(hearing, { popups: false, signal: line.signal });
+  windows.push({ line, done });
+  return window_;
+}
+async function open() {
+  const window_ = start();
   await settled();
   return window_;
 }
@@ -184,15 +192,32 @@ it("lets a window ask for what it missed when the others have heard more", async
 });
 
 it("doesn't ask again and again for a lock that a page on its way out never gets", async () => {
+  vi.useFakeTimers();
   let asked = 0;
+  let attempted = () => {};
+  const first = new Promise<void>((resolve) => {
+    attempted = resolve;
+  });
   const refuses = () => {
     asked += 1;
+    attempted();
     // As Safari does once a page is left. After twenty it only waits, or this test would never end without the pause.
     return asked > 20 ? new Promise(() => {}) : Promise.reject(new DOMException("gone", "InvalidStateError"));
   };
   vi.stubGlobal("navigator", { ...navigator, locks: { request: refuses } });
-  await open();
+  const page = start();
+  await first;
+  await vi.advanceTimersByTimeAsync(999);
   expect(asked).toBe(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(asked).toBe(2);
+  // A window can close during the pause after a refused lock. Cleanup must finish before the next retry.
+  page.close();
+  await vi.advanceTimersByTimeAsync(0);
+  const remaining = vi.getTimerCount();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(remaining).toBe(0);
+  expect(asked).toBe(2);
 });
 
 it("shares nothing between two sign-ins", async () => {

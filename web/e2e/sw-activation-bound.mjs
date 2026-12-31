@@ -46,17 +46,18 @@ function late(work, fallback) {
   });
   return Promise.race([work.catch(() => fallback), given]).finally(() => clearTimeout(timer));
 }
-const state = (page) =>
+const state = (page, previous) =>
   late(
-    page.evaluate(async () => {
+    page.evaluate(async (previous) => {
       const registration = await navigator.serviceWorker.getRegistration();
       return {
         controlled: Boolean(navigator.serviceWorker.controller),
+        replaced: Boolean(previous && registration?.active && registration.active !== previous),
         active: registration?.active?.state ?? null,
         installing: registration?.installing?.state ?? null,
         waiting: registration?.waiting?.state ?? null,
       };
-    }),
+    }, previous),
     { unknown: `the page did not answer in ${LATE_MS} ms` },
   );
 /** True once the server has answered `path` more than `count` times in all; false after 15 s without. */
@@ -76,13 +77,13 @@ function served(path, count) {
 const HOLDS = {
   controlled: (s) => s.controlled === true,
   activated: (s) => s.active === "activated",
-  promoted: (s) => Boolean(s.active) && !s.installing && !s.waiting,
+  promoted: (s) => s.replaced && !s.installing && !s.waiting,
 };
-async function reach(page, condition, what) {
+async function reach(page, condition, what, previous) {
   let last;
   await until(
     async () => {
-      last = await state(page);
+      last = await state(page, previous);
       return HOLDS[condition](last);
     },
     { timeout: 15_000, interval: 100, message: `${what}` },
@@ -105,8 +106,12 @@ try {
       const page = await context.newPage();
       await page.goto(`${origin}/`);
       await reach(page, "activated", `${name}: the first worker never activated`);
-      await page.reload();
-      await reach(page, "controlled", `${name}: the page never came under the worker`);
+      // WebKit can leave the destination document's worker snapshot at "activating" even after the navigation
+      // completes. Observe the same registration from the original page throughout the update.
+      const previous = await page.evaluateHandle(async () => (await navigator.serviceWorker.getRegistration()).active);
+      const navigation = await context.newPage();
+      await navigation.goto(`${origin}/`);
+      await reach(navigation, "controlled", `${name}: the page never came under the worker`);
 
       worker = hanging;
       const count = (path) => answered.filter((p) => p === path).length;
@@ -117,17 +122,17 @@ try {
         (await navigator.serviceWorker.getRegistration()).update().catch(() => undefined),
       );
       assert.deepEqual(await fetched, [true, true], `${name}: the update's requests never came`);
-      await reach(page, "promoted", `${name}: the new worker never took the active slot`);
+      await reach(page, "promoted", `${name}: the new worker never took the active slot`, previous);
 
       const started = Date.now();
-      const outcome = await page.goto(`${origin}/next`, { timeout: ANSWERED_MS }).then(
+      const outcome = await navigation.goto(`${origin}/next`, { timeout: ANSWERED_MS }).then(
         () => `answered in ${Date.now() - started} ms`,
         (error) => `STALLED (${error.name} after ${Date.now() - started} ms)`,
       );
-      const after = await state(page);
+      const after = await state(page, previous);
       console.log(JSON.stringify({ engine: name, outcome, after }));
       if (!outcome.startsWith("answered")) failures.push(`${name}: a navigation during the update ${outcome}`);
-      else if (after.active !== "activated" || after.installing || after.waiting)
+      else if (!after.replaced || after.active !== "activated" || after.installing || after.waiting)
         failures.push(`${name}: the new worker did not finish activating: ${JSON.stringify(after)}`);
     } finally {
       await late(browser.close(), undefined);

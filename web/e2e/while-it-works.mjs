@@ -54,7 +54,7 @@ const below = (page) =>
   });
 
 async function accessible(page) {
-  // A card that an answer has just moved takes no press for half a second and is dimmed (lib/steadyPress.ts).
+  // A card that an answer has just moved takes no pointer press for half a second (lib/steadyPress.ts).
   await page.waitForFunction(() => !document.querySelector("[data-rests]"), null, waits);
   await page.evaluate(axe);
   const violations = await page.evaluate(async () => {

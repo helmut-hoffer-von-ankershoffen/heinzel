@@ -24,7 +24,6 @@ const draft = {
   preview_sha256: "a".repeat(64),
 };
 const server = await journeyServer("private-skill-mobile");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const results = [];

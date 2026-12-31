@@ -50,12 +50,12 @@ const LONG = 90;
 export function Values({ values, onChange }: { values: readonly Value[]; onChange?: (name: string) => void }) {
   if (values.length === 0) return null;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 @lg/review:grid-cols-[repeat(2,fit-content(8rem)_minmax(0,1fr))]">
       {plainValues(values).map(({ name, value, own, guessed }) => {
         const long = value.length > LONG || value.includes("\n");
         return (
-          <div key={name} className={cn(long ? "col-span-2 flex flex-col gap-1" : "contents")}>
-            <dt className="text-muted-foreground">{name}</dt>
+          <div key={name} className={cn(long ? "col-span-full flex flex-col gap-1" : "contents")}>
+            <dt className="text-muted-foreground [overflow-wrap:anywhere]">{name}</dt>
             <dd
               className={cn(
                 "whitespace-pre-wrap [overflow-wrap:anywhere]",
@@ -163,7 +163,11 @@ export function ActionCard({
   const wish = does ? t("chat.wants", { name: who, does }) : t("chat.wantsUnknown", { name: who });
   return (
     <li ref={useFollows()}>
-      <section data-asks-you="" aria-labelledby={titleId} className={cn(CARD, "border-warn")}>
+      <section
+        data-asks-you=""
+        aria-labelledby={titleId}
+        className={cn(CARD, "border-warn [@media(max-height:400px)]:@container/review")}
+      >
         <CardHead id={titleId} look={look}>
           {proposalTitle ?? wish}
         </CardHead>

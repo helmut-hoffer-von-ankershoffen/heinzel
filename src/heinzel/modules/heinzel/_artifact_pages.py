@@ -3,8 +3,8 @@
 Whatever goes on by itself later, a call every hour, a notice, an alert or a place on Today, needs the person's word.
 In a chat that holds nobody else's words their Heinzel's word is theirs. Once it does, the wish has to stand in what
 they have just typed (`_artifact_word`); else it is kept as a question, and nothing of it happens before their press.
-After private data was read it is always a question. Only a place on the person's own devices is not, and what keeps a
-card there up to date: they have rules of their own (`_native_repeat`, ADR 0249).
+After a private read, a direct request to put the existing chat page on Today is local and reversible. A place on
+the person's own devices and what keeps a card there up to date have rules of their own (`_native_repeat`, ADR 0249).
 
 A file of its own, which no published hz has loaded (ADR 0180).
 """
@@ -163,6 +163,20 @@ class Word:
     def with_rule(self, rule: Rule) -> "Word":
         """The word after this rule was made of it."""
         return replace(self, used={**self.used, (rule.do, rule.limit): (rule.value, rule.way)})
+
+    def puts_this_on_today(self) -> bool:
+        """One local move after a private read. A mention, a quotation or another instruction is not enough."""
+        return self._typed(
+            lambda said: (
+                re.fullmatch(
+                    r"(?:please )?(?:put|show|pin) (?:it|this|this page) (?:on|onto) (?:today|the about screen)[.!]?",
+                    " ".join(said.casefold().split()),
+                )
+                is not None
+            ),
+            strict=True,
+            stays=True,
+        )
 
     def may_stand(self, place: Place) -> bool:
         """Whether they ask for the page to stand there."""

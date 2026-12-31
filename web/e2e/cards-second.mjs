@@ -66,7 +66,6 @@ function hz() {
 }
 
 const server = await journeyServer("chat-cards");
-await server.listen();
 const root = server.resolvedUrls.local[0].replace(/\/$/, "");
 const browser = await { chromium, webkit }[engine].launch({ headless: true });
 const errors = [];
@@ -74,11 +73,12 @@ const pictures = process.env.HZ_CARDS_PICTURES;
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const DESK = { viewport: { width: 1280, height: 900 } };
 
-async function opened(size = PHONE) {
+async function mounted(size, actions) {
   const context = await browser.newContext(size);
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(String(error)));
   const { now, answers } = hz();
+  now.actions = actions;
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
@@ -89,6 +89,11 @@ async function opened(size = PHONE) {
     },
   );
   await page.goto(`${root}/e2e/chat-cards.html?heinzel=${pip}${unsteady ? "" : "&steady"}`);
+  return { page, context, now };
+}
+
+async function opened(size = PHONE) {
+  const { page, context, now } = await mounted(size, [DENTIST]);
   const yes = page.getByRole("button", { name: /^(Do it|Put it)/ }).first();
   await yes.waitFor();
   await page.waitForTimeout(900); // it has stood long enough to be read
@@ -104,6 +109,54 @@ async function opened(size = PHONE) {
 }
 
 const walked = {};
+// A card arrives while a draft fills the field. The short list can show only its beginning. After clearing
+// the draft both buttons fit, even when keeping the newest line in place would leave them below the edge.
+for (const viewport of [
+  { width: 844, height: 390 },
+  { width: 667, height: 375 },
+]) {
+  const { page, context, now } = await mounted({ ...PHONE, viewport }, []);
+  const field = page.locator("[data-chat-field] textarea");
+  await field.fill("A long draft that takes up several lines. ".repeat(24));
+  now.actions = [
+    {
+      ...DENTIST,
+      values: [
+        ...DENTIST.values,
+        ...[
+          ["Start", "15:15"],
+          ["End", "16:00"],
+          ["Where", "School"],
+        ].map(([name, value]) => ({ name, value, own: false, guessed: false })),
+      ],
+    },
+  ];
+  await page.evaluate(() => window.reread());
+  await page.waitForFunction(() => {
+    const card = document.querySelector("[data-asks-you]");
+    return (
+      card && card.getBoundingClientRect().top <= card.closest("[data-conversation]").getBoundingClientRect().top + 13
+    );
+  });
+  const inView = () => {
+    const list = document.querySelector("[data-conversation]");
+    const { top, bottom } = list.getBoundingClientRect();
+    const actions = [...list.querySelectorAll("[data-asks-you] [data-pane-action]")];
+    return (
+      actions.length >= 2 &&
+      actions.every((item) => {
+        const box = item.getBoundingClientRect();
+        return box.top >= top && box.bottom <= bottom;
+      })
+    );
+  };
+  assert.equal(await page.evaluate(inView), false);
+  await field.fill("");
+  await page.waitForFunction(inView, null, { timeout: 5000 });
+  assert.equal(await page.locator("[data-asks-you]").evaluate((card) => card.scrollWidth <= card.clientWidth), true);
+  await context.close();
+}
+
 // The second card comes while the finger is on its way down, after the first one or before it.
 for (const [name, actions] of [
   ["after", [DENTIST, SWIMMING]],
@@ -152,7 +205,7 @@ for (const [name, size] of Object.entries({ phone: PHONE, desk: DESK })) {
           if (!card) return requestAnimationFrame(look);
           const button = [...card.querySelectorAll("button")].find((one) => /^(Do|Put) it/.test(one.textContent));
           const { bottom } = button.getBoundingClientRect();
-          done({ inView: bottom <= innerHeight, rests: getComputedStyle(button).opacity });
+          done({ inView: bottom <= innerHeight, rests: button.hasAttribute("data-rests") });
         };
         look();
       }),
@@ -162,16 +215,36 @@ for (const [name, size] of Object.entries({ phone: PHONE, desk: DESK })) {
   await page.waitForTimeout(100);
   const box = await yes.boundingBox();
   const place = [box.x + box.width / 2, box.y + box.height / 2];
-  const looks = () => yes.evaluate((button) => Number(getComputedStyle(button).opacity));
-  const [before, opacity] = [now.approved.length, await looks()];
+  const looks = () =>
+    yes.evaluate((button) => {
+      const style = getComputedStyle(button);
+      return {
+        rests: button.hasAttribute("data-rests"),
+        legible: style.opacity === "1",
+        wait: style.cursor === "wait",
+        marked:
+          style.outlineStyle === "dashed" &&
+          parseFloat(style.outlineWidth) >= 1 &&
+          parseFloat(style.outlineOffset) < 0 &&
+          style.outlineColor === style.color,
+      };
+    });
+  const [before, cue] = [now.approved.length, await looks()];
   if (pictures) await page.screenshot({ path: `${pictures}/${engine}-${name}-rests.png` });
   await page.mouse.click(...place);
   await page.waitForTimeout(100);
   const sent = now.approved.length > before;
-  if (!unsteady) assert.ok(sent || opacity < 1, `${name}: a press was lost on a button that looked ready`);
+  if (!unsteady) {
+    assert.ok(cue.legible, `${name}: the waiting label stays at full contrast`);
+    assert.ok(sent || (cue.rests && cue.wait && cue.marked), `${name}: a press was lost on a button that looked ready`);
+  }
   await page.waitForTimeout(700);
   if (!sent) {
-    assert.equal(await looks(), 1, `${name}: it is ready now, and looks so`);
+    assert.deepEqual(
+      await looks(),
+      { rests: false, legible: true, wait: false, marked: false },
+      `${name}: it is ready now, and looks so`,
+    );
     if (pictures) await page.screenshot({ path: `${pictures}/${engine}-${name}-ready.png` });
     await page.mouse.click(...place);
     await page.waitForTimeout(300);

@@ -183,12 +183,64 @@ def test_when_the_api_answers_its_rules_still_hold(monkeypatch, pypi, web, tmp_p
 def test_the_dev_wheel_is_asked_again_without_the_api_and_a_withdrawn_one_raises(api, pypi, web, tmp_path):
     releases = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)
     assert releases.release_wheel("0.9.99rc7", 5).sha256 == digest("0.9.99rc7")
-    pypi.answer = document("0.9.99rc7", yanked=("0.9.99rc7",))
+    pypi.answer = document("0.9.99rc7", "0.9.99rc8", yanked=("0.9.99rc7",))
     with pytest.raises(ValueError, match="not published"):
         releases.release_wheel("0.9.99rc7", 5)
     with pytest.raises(ValueError, match="not published"):
         releases.release_wheel("0.9.99rc8", 5)  # on PyPI, but GitHub shows only a draft
     assert api.urls == []
+    assert len(pypi.requests) == 3
+
+
+def test_a_candidate_missing_from_the_list_is_not_called_withdrawn(api, pypi, web, tmp_path):
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)
+    pypi.answer = document("0.9.99rc6")
+    with pytest.raises(ValueError, match=r"PyPI.*few minutes") as exc:
+        releases.release_wheel("0.9.99rc7", 5)
+    assert "withdrawn" not in str(exc.value)
+    assert len(pypi.requests) == 2
+    assert api.urls == []
+    pypi.answer = document("0.9.99rc7")
+    assert releases.release_wheel("0.9.99rc7", 5).sha256 == digest("0.9.99rc7")
+
+
+@pytest.mark.parametrize("outcome", ["published", "yanked", "draft", "unreachable"])
+def test_a_missing_candidate_gets_one_fresh_lookup_before_the_same_install(api, pypi, web, tmp_path, outcome):
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)
+    pypi.answer = document("0.9.99rc6")
+    _release_index.project(5, tmp_path)
+    version = "0.9.99rc8" if outcome == "draft" else "0.9.99rc7"
+
+    attempts = []
+
+    def get(url, etag, timeout):
+        attempts.append(etag)
+        if etag is None and outcome == "unreachable":
+            raise OSError
+        response = pypi.get(url, etag, timeout)
+        pypi.answer = document(version, yanked=(version,) if outcome == "yanked" else ())
+        return response
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_release_index, "_get", get)
+        if outcome == "published":
+            assert releases.release_wheel(version, 5).sha256 == digest(version)
+        else:
+            with pytest.raises(ValueError, match="few minutes" if outcome == "unreachable" else "not published"):
+                releases.release_wheel(version, 5)
+    assert attempts[0] is not None
+    assert attempts[1:] == [None]
+    assert api.urls == []
+
+
+@pytest.mark.parametrize("broken", [{}, {"releases": []}])
+def test_an_unusable_index_does_not_say_a_candidate_is_missing(api, pypi, web, tmp_path, broken):
+    pypi.answer = broken
+    with pytest.raises(ValueError, match="no usable list"):
+        GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path).release_wheel("0.9.99rc7", 5)
+    assert len(pypi.requests) == 1
+    assert not api.urls
+    assert not web.heads
 
 
 def test_another_repository_never_asks_pypi(api, pypi, web, tmp_path):

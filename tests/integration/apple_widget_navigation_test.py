@@ -174,3 +174,35 @@ def test_widget_backend_notice_is_document_scoped_and_preserves_pending_recovery
     assert "widgetNoticeScope == scope" in callback
     assert "!obscured && showsWidgetBackendNotice(endpoint, revision: revision)" in app
     assert "if showsWidgetBackendNotice(endpoint, revision: loadRevision)" in app
+
+
+def test_cloud_widget_enrollment_follows_the_selected_verified_page_without_a_second_link() -> None:
+    navigation = (ROOT / "apple/App/Navigation.swift").read_text(encoding="utf-8")
+    lifecycle = navigation.split("func setWidgetActivityEnabled", 1)[1].split("private func cardPage", 1)[0]
+    assert lifecycle.index("deferredEnrollmentRevision == documentRevision") < lifecycle.index("guard enabled else")
+    renewal = navigation.split("private func resumeWidgetRenewal", 1)[1].split(
+        "private func scheduleWidgetEnrollment", 1
+    )[0]
+    assert "hasCommittedWorkspace, isSelected(), !requiresVerification()" in renewal
+    assert "active?.credentialGeneration == nil" in renewal
+    assert "ActivityCatalog.pendingEnrollment" in renewal
+    assert "attemptedEnrollment = false" in renewal
+    start = navigation.split("didStartProvisionalNavigation navigation:", 1)[1].split("didCommit navigation:", 1)[0]
+    assert start.index("enrollmentTask?.cancel()") < start.index("documentRevision &+= 1")
+    assert "deferredEnrollmentRevision = nil" in start
+    assert "attemptedEnrollment = false" in start
+    enrollment = navigation.split("private func scheduleWidgetEnrollment", 1)[1].split("\n    func webView(", 1)[0]
+    assert "let fingerprint = pairing?.journal" in enrollment
+    assert "WidgetEnrollmentCoordinator(enrollment: enrollment, pairing: pairing)" in enrollment
+    assert "follows: !changedPairing && continues" in enrollment
+    assert enrollment.index("WidgetCredentialStore.invalidateShared(previous)") < enrollment.index(
+        "existing.expiresAt.timeIntervalSinceNow"
+    )
+    app = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
+    assert "widgetsNeedLink" not in app
+    assert "widgetsPending && !showsWidgetBackendNotice" in app
+    assert "store?.capture()?.activation.endpoint == endpoint.origin.absoluteString" in app
+    assert not any(
+        "X-Hz-Widget-Installation" in source.read_text(encoding="utf-8")
+        for source in (ROOT / "apple/Widgets").glob("*.swift")
+    )

@@ -8,6 +8,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._alert_word",
+    "heinzel.modules.heinzel._artifact_data",
     "heinzel.modules.heinzel._artifact_journal",
     "heinzel.modules.heinzel._artifact_memory",
     "heinzel.modules.heinzel._artifact_pages",
@@ -22,7 +23,6 @@ __lazy_modules__ = [
 ]
 
 import contextlib
-import json
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
@@ -34,6 +34,7 @@ from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._alert_word import asks_elsewhere, sound_said
+from heinzel.modules.heinzel._artifact_data import page_text
 from heinzel.modules.heinzel._artifact_journal import ArtifactJournal, Kept
 from heinzel.modules.heinzel._artifact_memory import recall
 from heinzel.modules.heinzel._artifact_models import (
@@ -507,8 +508,7 @@ class ArtifactTools:
             self._repeats()
         if not isinstance(shows, Page):
             return "\n".join(filter(None, [line_of(kept.artifact), look]))
-        parts = [line_of(kept.artifact), shows.drawn, f"<script>\n{shows.script}\n</script>" if shows.script else ""]
-        return "\n".join([*filter(None, parts), f"data: {_data_of(shows)}", *filter(None, [look])])
+        return page_text(shows, line_of(kept.artifact), look)
 
     def _make(self, wish: Wish) -> str:
         made, native = None, None
@@ -630,6 +630,19 @@ class ArtifactTools:
         if not page:
             return [*(["today"] if place == _CHAT else wanted), *(each for each in now if each == "device")]
         word, stays = self._said, [each for each in now if each in {_CHAT, "device"}]
+        if (
+            word.private
+            and wish.do == "change"
+            and wish.place == "today"
+            and now == [_CHAT]
+            and wish.model_fields_set <= {"do", "place", "widget"}
+            and word.puts_this_on_today()
+            and self._turn
+            and len(kept := self._journal.kept(self._session)) == 1
+            and kept[0].shown_in
+            and self._turn not in kept[0].turns
+        ):
+            return ["today", _CHAT]
         may = [each for each in wanted if each == _CHAT or each in now or word.may_stand(each)]
         if len(may) < len(wanted):  # it stands here with the button that puts it there
             return [*(each for each in get_args(Place) if each in {*now, *may, _CHAT})]
@@ -785,15 +798,3 @@ def _sized(said: str | None, now: Size) -> Size | None:
         at = sizes.index(now) + (1 if said == "bigger" else -1)
         return cast("Size", sizes[max(0, min(at, len(sizes) - 1))])
     return cast("Size | None", said)
-
-
-def _data_of(page: Page) -> str:
-    """The values and rules of a page as the tool takes them, for the model to change."""
-    data = [
-        {"name": each.name, "tool": each.read.tool, "args": each.read.args, "pick": each.read.pick}
-        if each.read is not None
-        else {"name": each.name, **({"rows": each.rows} if each.rows is not None else {"own": True})}
-        for each in page.data
-    ]
-    rules = [{"value": each.value, each.way: each.limit, "do": each.do} for each in page.rules]
-    return json.dumps({"data": data, "rules": rules}, ensure_ascii=False)

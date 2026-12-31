@@ -273,13 +273,15 @@ describe("review: words nobody had read at a Stop", () => {
     expect(field()).toHaveValue("");
   });
 
-  it("S8 whose taking hz refused after the Stop are in the field once, and go nowhere", async () => {
+  it("S8 whose taking hz refused after the Stop say so once, and go nowhere", async () => {
     const hz = server({ refuses: true });
     const panel = await sayMore(hz);
     fireEvent.click(panel.getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(field()).toHaveValue("Leave Friday free"));
+    await panel.findByText("Not sent:");
     await hz.end("stopped");
     await settle();
+    expect(panel.getAllByText("Leave Friday free")).toHaveLength(1);
+    expect(field()).toHaveValue("");
     expect(hz.answered).toHaveLength(1);
     expect(panel.queryByText("Not read yet")).toBeNull();
   });

@@ -108,7 +108,7 @@ def _read(path: Path) -> Fields:
     return cast("Fields", data) if isinstance(data, dict) else {}
 
 
-def project(timeout: float, cache_dir: Path | None) -> Fields:
+def project(timeout: float, cache_dir: Path | None, *, refresh: bool = False) -> Fields:
     """PyPI's JSON document of hz, asked with the ETag of the copy on disk; the copy when PyPI says it is unchanged.
 
     Raises:
@@ -117,7 +117,7 @@ def project(timeout: float, cache_dir: Path | None) -> Fields:
         TypeError: If the answer is no JSON object.
     """
     path = None if cache_dir is None else cache_dir / CACHE_FOLDER / "pypi-heinzel.json"
-    kept = {} if path is None else _read(path)
+    kept = {} if path is None or refresh else _read(path)
     etag, body = kept.get("etag"), kept.get("body")
     known = isinstance(etag, str) and isinstance(body, str)
     status, new_etag, answer = _get(PROJECT_URL, cast("str", etag) if known else None, timeout)
@@ -136,6 +136,19 @@ def project(timeout: float, cache_dir: Path | None) -> Fields:
     if path is not None and status != http.HTTPStatus.NOT_MODIFIED and new_etag:
         _write(path, {"etag": new_etag, "body": answer.decode()})
     return cast("Fields", document)
+
+
+def _listed(document: Fields, version: str) -> bool:
+    """An absent version means something only when the index actually supplied its list.
+
+    Raises:
+        ValueError: If the document has no usable release index.
+    """
+    listed = document.get("releases")
+    if isinstance(listed, dict):
+        return version in listed
+    msg = "PyPI returned no usable list of releases"
+    raise ValueError(msg)
 
 
 def _moment(stamp: object) -> datetime | None:
@@ -348,10 +361,18 @@ class Lookup:
         except (OSError, ValueError, TypeError) as exc:
             raise IndexUnavailableError(exc) from exc
         wanted = Version(version)
-        listed = document.get("releases")
-        if wanted.pre is None and not (isinstance(listed, dict) and version in listed):
-            msg = f"release {version} is not on PyPI"
-            raise NotListedError(msg)
+        if not _listed(document, version):
+            if wanted.pre is None:
+                msg = f"release {version} is not on PyPI"
+                raise NotListedError(msg)
+            # A newly published candidate may be missing even after a 304. Ask once without the cached ETag.
+            msg = f"PyPI does not list {version} yet. A new release can take a few minutes to appear. Try again."
+            try:
+                document = project(timeout, self.cache_dir, refresh=True)
+            except (OSError, ValueError, TypeError) as exc:
+                raise ValueError(msg) from exc
+            if not _listed(document, version):
+                raise ValueError(msg)
         match = next((r for r in releases(document) if r.version == wanted), None)
         if match is None or not public(self.wheel_url(wanted), timeout):
             msg = f"release {version} is not published: withdrawn, or not public on GitHub"

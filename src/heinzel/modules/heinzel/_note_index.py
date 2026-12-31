@@ -9,6 +9,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._note_head",
+    "heinzel.modules.heinzel._note_query",
     "heinzel.modules.heinzel._note_text",
     "heinzel.modules.heinzel._okf_links",
     "heinzel.modules.heinzel._okf_lists",
@@ -32,6 +33,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._note_folder import ENDING, NoteFolder, Seen, is_a_list
 from heinzel.modules.heinzel._note_head import by_hand, said_beside, standing_in, taken_off
 from heinzel.modules.heinzel._note_models import NoteBy, NoteMark
+from heinzel.modules.heinzel._note_query import INSIDE, asked_for
 from heinzel.modules.heinzel._note_standing import STANDS, Standing
 from heinzel.modules.heinzel._note_text import (
     around,
@@ -83,8 +85,6 @@ _TITLE: Final = 3.0
 _TAG: Final = 2.0
 """So much more a word counts that stands in a title or is a tag."""
 _BEGINS: Final = 160
-_INSIDE: Final = 5
-"""From so many letters on a word that no note has is looked for inside others: “allergie” in “Nussallergie”."""
 _LONG_NOTE: Final = 3_000
 """A longer note has more words, so each of them says less about it."""
 
@@ -205,7 +205,8 @@ class NoteIndex:
         Raises:
             HeinzelError: If the index can't be read or made anew.
         """
-        db = self._fresh()
+        # Two lists written in one tick may have the same size. No cached preview may keep an erased name.
+        db = self._fresh(refresh_lists=True)
         try:
             busy = bool(db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0])  # it says so and raises nothing
         except sqlite3.DatabaseError:
@@ -216,7 +217,7 @@ class NoteIndex:
             msg = "The index of the notes is in use; try again"
             raise HeinzelError(msg)
 
-    def _fresh(self) -> sqlite3.Connection:
+    def _fresh(self, *, refresh_lists: bool = False) -> sqlite3.Connection:
         """The index as the files are now; a damaged one is made anew, for it holds nothing that is not in a file.
 
         Raises:
@@ -235,7 +236,7 @@ class NoteIndex:
                     db = sqlite3.connect(self._file, timeout=_WAIT, isolation_level=None)
                     damaged = self._which()
                     _set_up(db)
-                self._catch_up(db)
+                self._catch_up(db, refresh_lists=refresh_lists)
             except FolderGoneError:
                 if db is not None:
                     db.close()
@@ -273,7 +274,7 @@ class NoteIndex:
         finally:
             os.close(descriptor)
 
-    def _catch_up(self, db: sqlite3.Connection) -> None:
+    def _catch_up(self, db: sqlite3.Connection, *, refresh_lists: bool) -> None:
         """Read what is different in the folder since the last look.
 
         Raises:
@@ -288,7 +289,11 @@ class NoteIndex:
         asked = "SELECT path, changed, size FROM notes"
         known = {row["path"]: (row["changed"], row["size"]) for row in db.execute(asked)}
         gone = known.keys() - there.keys()
-        news = [each for path, each in there.items() if known.get(path) != (each.changed, each.size)]
+        news = [
+            each
+            for path, each in there.items()
+            if known.get(path) != (each.changed, each.size) or (refresh_lists and is_a_list(path))
+        ]
         if not gone and not news:
             return
         with _writing(db):
@@ -635,7 +640,7 @@ class Look:
             rows = self._db.execute(
                 "SELECT notes.* FROM words JOIN notes ON notes.id = words.rowid WHERE words MATCH ? AND NOT unread "
                 "LIMIT 50",
-                (f"title : {_asked(word)}",),
+                (f"title : {asked_for(word)}",),
             )
             found |= {row["id"]: self._row(row) for row in rows}
         stems = set(map(root_of, words))
@@ -771,9 +776,11 @@ class Look:
     def _scored(self, words: Sequence[str]) -> dict[int, "_Fits"]:
         kept, found = max(self.kept, 1), dict[int, _Fits]()
         for word in words:
-            text = self._matches(_asked(word)) or self._inside(word)
+            query = asked_for(word)
+            text = self._matches(query) or self._inside(word)
             weight = math.log(1 + kept / max(len(text), 1))
-            title, tag = self._matches(f"title : {_asked(word)}"), self._matches(f"tags : {_asked(word)}")
+            title = self._matches(f"title : {query}")
+            tag = self._matches(f"tags : {query}")
             for id_ in text:
                 fits = found.setdefault(id_, _Fits())
                 fits.score += weight * (_TITLE if id_ in title else _TAG if id_ in tag else 1.0)
@@ -786,15 +793,7 @@ class Look:
 
     def _inside(self, word: str) -> set[int]:
         """The notes that have a word only inside another one."""
-        if len(part := stem(word)) < _INSIDE:
+        if len(part := stem(word)) < INSIDE:
             return set()
         rows = self._db.execute("SELECT rowid FROM words WHERE title LIKE ?1 OR text LIKE ?1", (f"%{part}%",))
         return {row[0] for row in rows}
-
-
-def _asked(word: str) -> str:
-    """A word as the index is asked for it: a long one by its beginning, a short one also with an “s”."""
-    begin, whole = stem(word), flat(word)
-    if len(whole) >= _INSIDE:
-        return f'"{begin}"*'
-    return f'("{whole}" OR "{begin}" OR "{begin}s")'

@@ -6,7 +6,6 @@ import { chromium, webkit } from "playwright-core";
 import { journeyServer } from "./vite-server.mjs";
 
 const server = await journeyServer("grab-strips");
-await server.listen();
 const root = server.resolvedUrls.local[0].replace(/\/$/, "");
 const result = { engines: [], strips: [], errors: [] };
 

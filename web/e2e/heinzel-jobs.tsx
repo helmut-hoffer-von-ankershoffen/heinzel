@@ -3,7 +3,8 @@
 // before the first paint. The page answers no API itself: the journey script fulfils every request.
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter, Route, Routes, useSearchParams } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { useSearchParams } from "@/lib/address";
 import { Providers, queryClient } from "../src/app/providers";
 import { DurableSession } from "../src/chat/DurableSession";
 import { FirstHeinzel } from "../src/chat/FirstHeinzel";

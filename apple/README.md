@@ -173,8 +173,9 @@ minutes after the last app stopped asking, the reminders come as set.
   read credential, which the app keeps in memory.
 - **iPhone:** the countdown is read with the widgets' credential (a signed build and an https workspace), on
   foreground, on each poll, on leaving the app and on a background push. Without a relay it can lag until the app
-  runs. An iPhone signed in only through iCloud has no such credential: it reads and answers with that sign-in. Its
-  widgets stay empty until the device gets a sign-in link of its own; the Workspaces sheet says so. Signing out,
+  runs. With iCloud sign-in the app automatically enrolls each installation separately on the Mac. The extension
+  receives only a short-lived widget credential. Renewing or removing one device's widgets leaves other devices
+  alone. The shared sign-in still works for the countdown on older Macs. Signing out,
   removing the workspace, or an answer of hz that this phone is no longer paired (401 or 403) ends the countdown at
   once: the Lock Screen card, planned and shown reminders, the widgets' data and the kept copy. No answer, or a 503,
   changes nothing. Pushes end too: the device forgets its push key for the workspace, so it can open none any more, and

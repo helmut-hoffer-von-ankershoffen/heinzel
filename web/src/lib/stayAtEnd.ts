@@ -19,6 +19,8 @@
  * end is shown once it comes to the front, for the first time or with something new in it.
  */
 
+import { chatRows } from "./chatRows";
+
 /** How far below the edge the end may lie and still count as shown. */
 const SLACK = 24;
 /** The room left under the end when the list is scrolled to it, as `revealNewest` leaves it. */
@@ -273,16 +275,11 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     width = list.clientWidth;
     recordBottom(now, keepEdge);
   });
-  const observed = new WeakSet<Element>();
-  const watch = () => {
-    for (const row of list.children) {
-      if (row === end) return;
-      if (observed.has(row)) continue;
-      observed.add(row);
-      observer.observe(row);
-    }
-  };
-  const rows = new MutationObserver(watch);
+  const watch = chatRows(observer, list, end);
+  const rows = new MutationObserver(() => {
+    // Removing the last row can shorten the conversation without resizing any remaining row.
+    if (watch()) loaded();
+  });
   const touched = (event: Event) => {
     untouched = false;
     if (event.type === "wheel" || event.type === "touchmove" || (event.type === "keydown" && !presses(event, list))) {
