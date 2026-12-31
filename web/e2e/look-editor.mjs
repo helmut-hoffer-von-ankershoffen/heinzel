@@ -149,7 +149,7 @@ async function walk(browser, width) {
       await press(editor.getByRole(part === "Extras" ? "checkbox" : "radio", { name: value, exact: true }));
   };
   /** Undo stays under the finger: three presses on the spot where it stood first take back three looks. */
-  const backThrice = async (before, what, steps) => {
+  const backThrice = async (before, what, steps, pending = false) => {
     const undo = header.getByRole("button", { name: "Undo", exact: true });
     // A button can intersect the viewport while a fixed bar covers it. Locate an actionable
     // starting point once, then keep the pointer on that spot for all three presses.
@@ -158,6 +158,7 @@ async function walk(browser, width) {
     const box = await undo.boundingBox();
     const spot = [box.x + box.width / 2, box.y + box.height / 2];
     await picture(`undo-before-${what.replaceAll(" ", "-")}`);
+    let now = before;
     for (const [index, step] of steps.entries()) {
       const where = `press ${index + 1} after ${what} at ${width}px`;
       assert.ok(
@@ -167,16 +168,25 @@ async function walk(browser, width) {
         ),
         `Undo still takes ${where}`,
       );
+      const receipt = await undo.evaluateHandle((button) => {
+        const press = { clicks: 0 };
+        button.addEventListener("click", () => press.clicks++, { once: true });
+        return press;
+      });
       await (phone ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
+      // The final Undo can remove its own button. Observe the click independently of the DOM.
+      await page.waitForFunction((press) => press.clicks === 1, receipt);
+      await receipt.dispose();
       await shows(figure, { appearance: { ...before.appearance, ...step } }, `the figure after ${where}`);
+      if (pending) continue;
+      now = await counts(now, 1, where, {
+        words: "Back as it was",
+        there: (appearance) =>
+          Object.entries(step).every(([field, value]) =>
+            field === "accessories" ? inOrder(appearance[field]) === inOrder(value) : appearance[field] === value,
+          ),
+      });
     }
-    const now = await counts(before, 1, `three presses on the spot of Undo after ${what}`, {
-      words: "Back as it was",
-      there: (appearance) =>
-        Object.entries(steps.at(-1)).every(([field, value]) =>
-          field === "accessories" ? inOrder(appearance[field]) === inOrder(value) : appearance[field] === value,
-        ),
-    });
     await picture(`undo-after-${what.replaceAll(" ", "-")}`);
     return now;
   };
@@ -261,7 +271,32 @@ async function walk(browser, width) {
     assert.equal((await saved()).appearance.hat, "purple", "the last press stays");
     assert.ok(sent <= 3, `ten quick presses are few calls, not ${sent}`);
     // Undo takes back one after the other, also what was pressed so quickly that hz never heard of it.
-    now = await backThrice(now, "ten quick presses", [{ hat: "green" }, { hat: "blue" }, { hat: "teal" }]);
+    const backwards = [{ hat: "green" }, { hat: "blue" }, { hat: "teal" }];
+    // Hold the first save through all three gestures. No reply can stand in for the local drawing.
+    const release = Promise.withResolvers();
+    let held = false;
+    const hold = async (route) => {
+      held = true;
+      await release.promise;
+      await route.continue();
+    };
+    await page.route(save, hold);
+    try {
+      await backThrice(now, "ten quick presses", backwards, true);
+      assert.equal((await saved()).appearance.hat, "purple", "the three changes are still local");
+      assert.ok(held, "an Undo save is pending");
+    } finally {
+      release.resolve();
+    }
+    now = await counts(now, 1, "three Undo presses before the first answer", {
+      words: "Back as it was",
+      there: ({ hat }) => hat === "teal",
+    });
+    await page.unroute(save, hold);
+    // Repeat with a server acknowledgement and a new revision for each gesture.
+    await choose("Hat", "Blue", "Green", "Purple");
+    now = await counts(now, 1, "three hats", { there: ({ hat }) => hat === "purple" });
+    now = await backThrice(now, "three hats", backwards);
     // The picture is higher or lower with the look, and a baby has no beard to choose: Undo still stays where it was.
     now = await anew("old");
     await choose("Hat", "Rust", "Blue");
