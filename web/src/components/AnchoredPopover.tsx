@@ -44,7 +44,7 @@ export function AnchoredPopover({
       const target = anchor.current?.getBoundingClientRect();
       const box = pane.current?.getBoundingClientRect();
       if (!target || !box) return;
-      const maxHeight = side === "right" ? Math.max(1, viewportBounds().height - 16) : popoverHeight(target);
+      const maxHeight = side === "right" ? viewportBounds().height - 16 : popoverHeight(target);
       const { left, top, bottom } = target;
       const from = align === "start" ? { left, top, bottom, right: left + box.width } : target;
       const next = {
