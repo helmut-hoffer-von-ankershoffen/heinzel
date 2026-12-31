@@ -3,7 +3,8 @@
 import { onlineManager, useQuery } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createRef } from "react";
+import { createRef, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it } from "vitest";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
@@ -35,6 +36,12 @@ function Page({ first, jobs, mood }: { first: typeof snapshot; jobs: HeinzelJobs
     staleTime: Number.POSITIVE_INFINITY,
   });
   return <Head snapshot={data} jobs={jobs} activity={undefined} mood={mood} heading={heading} />;
+}
+
+function LaggingPage({ bind }: { bind: (deliver: (next: typeof snapshot) => void) => void }) {
+  const [current, setCurrent] = useState(snapshot);
+  useEffect(() => bind(setCurrent), [bind]);
+  return <Head snapshot={current} jobs={undefined} activity={undefined} mood={null} heading={heading} />;
 }
 
 const happy: HeinzelMood = { mood: "happy", by_facts: "happy", facts: [], said: "", why: "" };
@@ -364,6 +371,61 @@ describe("saving a look", () => {
       await waitFor(() => expect(hz.now.appearance?.age).toBe(age));
     }
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("keeps Young in Undo when the older Baby snapshot arrives before the next press", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const hz = oneHeinzel();
+    mockApi({
+      "/api/heinzel/profile": async (request: Request) => {
+        const body = (await request.json()) as Sent;
+        await promise;
+        return hz.save(body);
+      },
+    });
+    let deliver: (next: typeof snapshot) => void = () => {};
+    const { container } = renderPage(
+      <LaggingPage
+        bind={(send) => {
+          deliver = send;
+        }}
+      />,
+    );
+    const { panel } = await editor();
+    await user.click(panel.getByRole("radio", { name: "Age" }));
+    const radio = (name: string) => panel.getByRole("radio", { name });
+    try {
+      await user.click(radio("Baby"));
+      act(() => {
+        radio("Young").click();
+        flushSync(() =>
+          deliver({
+            ...snapshot,
+            appearance: { ...snapshot.appearance, age: "baby", shirt: "rose" },
+            profile_revision: 2,
+          }),
+        );
+        radio("Old").click();
+      });
+      await user.click(panel.getByRole("radio", { name: "Beard" }));
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      const figure = () => container.querySelector('svg[data-view="full"]');
+      expect(figure()).toHaveAttribute("data-age", "young");
+      expect(figure()).toHaveAttribute("data-shirt", "rose");
+      resolve();
+      await waitFor(() => {
+        expect(hz.now.appearance?.age).toBe("young");
+        expect(reloadHeld()).toBe(false);
+      });
+      await act(async () => {
+        hz.elsewhere({ age: "old", shirt: "rose" });
+        deliver(hz.now);
+      });
+      expect(figure()).toHaveAttribute("data-age", "old");
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    } finally {
+      await act(async () => resolve());
+    }
   });
 
   it("says that it is saving when hz takes longer than a second", async () => {
