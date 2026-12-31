@@ -111,8 +111,11 @@ async function opened(size = PHONE) {
 const walked = {};
 // A card arrives while a draft fills the field. The short list can show only its beginning. After clearing
 // the draft both buttons fit, even when keeping the newest line in place would leave them below the edge.
-{
-  const { page, context, now } = await mounted({ ...PHONE, viewport: { width: 844, height: 390 } }, []);
+for (const viewport of [
+  { width: 844, height: 390 },
+  { width: 667, height: 375 },
+]) {
+  const { page, context, now } = await mounted({ ...PHONE, viewport }, []);
   const field = page.locator("[data-chat-field] textarea");
   await field.fill("A long draft that takes up several lines. ".repeat(24));
   now.actions = [
@@ -150,6 +153,7 @@ const walked = {};
   assert.equal(await page.evaluate(inView), false);
   await field.fill("");
   await page.waitForFunction(inView, null, { timeout: 5000 });
+  assert.equal(await page.locator("[data-asks-you]").evaluate((card) => card.scrollWidth <= card.clientWidth), true);
   await context.close();
 }
 
