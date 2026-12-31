@@ -205,7 +205,7 @@ for (const [name, size] of Object.entries({ phone: PHONE, desk: DESK })) {
           if (!card) return requestAnimationFrame(look);
           const button = [...card.querySelectorAll("button")].find((one) => /^(Do|Put) it/.test(one.textContent));
           const { bottom } = button.getBoundingClientRect();
-          done({ inView: bottom <= innerHeight, rests: getComputedStyle(button).opacity });
+          done({ inView: bottom <= innerHeight, rests: button.hasAttribute("data-rests") });
         };
         look();
       }),
@@ -215,16 +215,36 @@ for (const [name, size] of Object.entries({ phone: PHONE, desk: DESK })) {
   await page.waitForTimeout(100);
   const box = await yes.boundingBox();
   const place = [box.x + box.width / 2, box.y + box.height / 2];
-  const looks = () => yes.evaluate((button) => Number(getComputedStyle(button).opacity));
-  const [before, opacity] = [now.approved.length, await looks()];
+  const looks = () =>
+    yes.evaluate((button) => {
+      const style = getComputedStyle(button);
+      return {
+        rests: button.hasAttribute("data-rests"),
+        legible: style.opacity === "1",
+        wait: style.cursor === "wait",
+        marked:
+          style.outlineStyle === "dashed" &&
+          parseFloat(style.outlineWidth) >= 1 &&
+          parseFloat(style.outlineOffset) < 0 &&
+          style.outlineColor === style.color,
+      };
+    });
+  const [before, cue] = [now.approved.length, await looks()];
   if (pictures) await page.screenshot({ path: `${pictures}/${engine}-${name}-rests.png` });
   await page.mouse.click(...place);
   await page.waitForTimeout(100);
   const sent = now.approved.length > before;
-  if (!unsteady) assert.ok(sent || opacity < 1, `${name}: a press was lost on a button that looked ready`);
+  if (!unsteady) {
+    assert.ok(cue.legible, `${name}: the waiting label stays at full contrast`);
+    assert.ok(sent || (cue.rests && cue.wait && cue.marked), `${name}: a press was lost on a button that looked ready`);
+  }
   await page.waitForTimeout(700);
   if (!sent) {
-    assert.equal(await looks(), 1, `${name}: it is ready now, and looks so`);
+    assert.deepEqual(
+      await looks(),
+      { rests: false, legible: true, wait: false, marked: false },
+      `${name}: it is ready now, and looks so`,
+    );
     if (pictures) await page.screenshot({ path: `${pictures}/${engine}-${name}-ready.png` });
     await page.mouse.click(...place);
     await page.waitForTimeout(300);
