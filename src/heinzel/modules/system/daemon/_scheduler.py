@@ -28,7 +28,7 @@ from typing import cast
 
 from heinzel import CatchUp
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system.daemon import _nothing_due
+from heinzel.modules.system.daemon import _child_capacity, _nothing_due
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._child import Child
 from heinzel.modules.system.daemon._process_use import Waiting
@@ -43,8 +43,6 @@ logger = logging.getLogger(__name__)
 
 MAX_SLEEP = 30.0
 """The loop wakes at least this often (seconds), so pause, drift and a new day are noticed."""
-MAX_CHILDREN = 4
-"""Default cap on children running at once (`daemon.max_children`)."""
 BACKOFF_FIRST = timedelta(seconds=1)
 BACKOFF_CUT_OFF = timedelta(minutes=1)
 """The first wait after a run that was ended for its memory or its time; for its time, as long as it had, if longer.
@@ -146,7 +144,7 @@ class Scheduler:
     zone: tzinfo
     version: str
     state_path: Path | None = None
-    max_children: int = MAX_CHILDREN
+    max_children: int | None = None
     seed: Callable[[str], datetime | None] = lambda _task: None
     """The last scheduled slot a task ran before the scheduler knew it, e.g. from the ledger of the tick."""
     admit: Callable[[], bool] = lambda: True
@@ -456,12 +454,16 @@ class Scheduler:
             ((task.id not in self.wanted, slot, task) for task in self.tasks for slot in self.queue[task.id]),
             key=lambda item: item[:2],
         )
+        blocked: set[bool] = set()  # children only start in this pass, so a full pool stays full
         for in_turn, _slot, task in pending:
-            if in_turn and self._total() >= self.max_children:
-                return
+            resident = task.trigger == "resident"
+            if resident in blocked:
+                continue
+            if in_turn and _child_capacity.full(self.running, self.max_children, resident=resident):
+                blocked.add(resident)
+                continue
             if len(self.running[task.id]) >= task.max_parallel or not self.queue[task.id]:  # emptied by a quarantine
                 continue
-            resident = task.trigger == "resident"
             if now < self._refused_until.get(resident, now):
                 continue
             # Beside running ones only the gate counts: an installation that began meanwhile waits for them to end.
@@ -746,9 +748,12 @@ class Scheduler:
             waits += [min(run.look_at, self._deadline(task, run)) - mono for run in runs]
             if self.paused or self.draining:
                 continue
-            full = self._total() >= self.max_children and task.id not in self.wanted
-            if self.queue[task.id] and (full or len(runs) >= task.max_parallel):
-                continue  # only the end of a child lets it start
+            if self.queue[task.id]:
+                full = task.id not in self.wanted and _child_capacity.full(
+                    self.running, self.max_children, resident=task.trigger == "resident"
+                )
+                if full or len(runs) >= task.max_parallel:
+                    continue  # only the end of a child lets it start
             if (moment := self._next(task, now)) is not None:
                 waits.append((moment - clock).total_seconds())
         return max(0.05, min(waits))

@@ -211,7 +211,7 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `unit_dir` | `HZ_SYSTEM_DAEMON__UNIT_DIR` | platform-specific | Where installing the daemon writes its LaunchAgent on macOS, or its systemd user units on Linux. Never read from a project's hz.toml. |
 | `mode` | `HZ_SYSTEM_DAEMON__MODE` | `'resident'` | resident: one background process runs every task when it is due; tick: a timer starts a short run every few minutes. Applies when the service is installed, restarted or updated. Choices: resident, tick. Never read from a project's hz.toml. |
-| `max_children` | `HZ_SYSTEM_DAEMON__MAX_CHILDREN` | `4` | How many tasks the resident background service runs at once, each in its own process. Never read from a project's hz.toml. |
+| `max_children` | `HZ_SYSTEM_DAEMON__MAX_CHILDREN` | `4` | By default up to four tasks run at once. Active listeners can raise that limit to six listeners and two scheduled tasks. Set a number to fix the total limit. Never read from a project's hz.toml. |
 | `load_all_plugins` | `HZ_SYSTEM_DAEMON__LOAD_ALL_PLUGINS` | `False` | A scheduled task starts with only its own plugin and loads the others when it asks for them, which halves its cost. Turn this on if a task fails that way. Never read from a project's hz.toml. |
 | `load_all_plugins_for` | `HZ_SYSTEM_DAEMON__LOAD_ALL_PLUGINS_FOR` | `frozenset()` | Only the tasks of these modules start with every plugin loaded. In the environment, separate them with commas. Never read from a project's hz.toml. |
 

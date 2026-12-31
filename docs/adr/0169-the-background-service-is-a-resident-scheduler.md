@@ -74,9 +74,10 @@ isolates each run.
    that start this way, and the doctor names the setting when one of them fails.
 3. **Triggers.** A job has exactly one of `schedule` (cron, as before), `every` (an interval, slots on a fixed grid) or
    `resident=True` (started again whenever it exits). It has `max_parallel` (default 1) and `overlap` `skip` or
-   `queue`. `daemon.max_children` (default 4) caps the children running at once. Slots, `catch_up`, idempotency and
-   receipts stay as in 0020; the scheduler's last slot per task is durable in `scheduler.json`, seeded from the
-   ledger.
+   `queue`. An explicit `daemon.max_children` caps the children running at once. When unset, four children can run.
+   Active listeners can grow that budget to six listeners plus two scheduled children. Further listeners wait for a slot.
+   Slots, `catch_up`, idempotency and receipts stay as in 0020; the scheduler's last slot per task is durable in
+   `scheduler.json`, seeded from the ledger.
 4. **Crashes.** A failed or killed run backs off from 1 s, doubling, to at most 15 min. After 5 failures in a row the
    task is quarantined until another version of hz or of the job's plugin runs, or `hz system daemon resume-job ID`.
    A run that was ended for its memory waits a minute first, one for its time as long as its limit, at least a minute
