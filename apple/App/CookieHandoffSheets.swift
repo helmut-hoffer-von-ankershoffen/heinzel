@@ -7,24 +7,33 @@ struct CookieConsentSheet: View {
     let answer: (CookieHandoff.Answer) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        VStack(spacing: 0) {
+            HStack {
                 Text("Use this sign-in?").font(.headline)
-                Text(verbatim: batch.site).font(.title3.bold())
-                Text("From \(batch.senderName)").foregroundStyle(.secondary)
-                Text("This can replace your sign-in for this site. Signing out on the Mac won’t sign you out here.")
-                Button("Allow once") { answer(.allow) }
-                if offerAlways {
-                    Button("Always allow for this site from this Mac") { answer(.allowAlways) }
-                    Text("To ask again, press and hold this Mac in Workspaces and choose Ask next time.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
+                Spacer()
                 Button("Not now", role: .cancel) { answer(.decline) }
+                    .frame(minHeight: 44)
             }
-            .buttonStyle(.bordered)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding()
+            .padding(.horizontal)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(verbatim: batch.site).font(.title3.bold())
+                    Text("From \(batch.senderName)").font(.subheadline)
+                    Text("This can replace your sign-in here. Removing it from the Mac won’t clear this browser.")
+                    Button("Allow once") { answer(.allow) }
+                    if offerAlways {
+                        Text("To ask again, hold this Mac in Workspaces and choose Ask next time.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button("Always allow this site from this Mac") { answer(.allowAlways) }
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding()
+            }
         }
     }
 }

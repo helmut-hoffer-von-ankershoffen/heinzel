@@ -385,6 +385,7 @@ struct CookieHandoffTests {
         let other = CookieHandoffTrust.keyID(b.publicKey)
         try! pin(a, in: pins, grants: grants, ledger: ledger)
         try! pin(b, in: pins, workspace: "workspace-b", grants: grants, ledger: ledger)
+        try! pin(a, in: pins, workspace: "alias", grants: grants, ledger: ledger)
         for sender in [first, other] {
             for site in ["a.example", "b.example"] { grants.allowAlways(sender: sender, site: site) }
         }
@@ -400,11 +401,20 @@ struct CookieHandoffTests {
 
         struct RefusingRemoval: CookiePinStore {
             let store: CookieMemoryPins
-            func pinned(_ id: String) -> CookiePin? { store.pinned(id) }
+            func lookup(_ id: String) -> CookiePin? { store.pinned(id) }
             func add(_ pin: CookiePin) -> Bool { false }
             func remove(_ id: String) -> Bool { false }
         }
         ledger.record(sender: first, site: "a.example", seq: 5, batch: "unique", at: .now, allowed: true)
+        struct Unavailable: CookiePinStore {
+            func lookup(_ id: String) throws -> CookiePin? { throw CookiePinning.Refusal.storeFailed }
+            func add(_ pin: CookiePin) -> Bool { false }
+            func remove(_ id: String) -> Bool { preconditionFailure("An unreadable record must remain for retry") }
+        }
+        precondition(!CookiePinning.forgetSender(workspace: ws, pins: Unavailable(), grants: grants, ledger: ledger))
+        precondition(CookiePinning.forgetSender(workspace: "missing", pins: pins, grants: grants, ledger: ledger))
+        precondition(grants.isAlwaysAllowed(sender: first, site: "b.example"))
+        precondition(ledger.hasAllowed(sender: first, site: "a.example"))
         precondition(!CookiePinning.forgetSender(workspace: ws, pins: RefusingRemoval(store: pins),
                                                grants: grants, ledger: ledger))
         precondition(!grants.isAlwaysAllowed(sender: first, site: "b.example"))
@@ -412,6 +422,8 @@ struct CookieHandoffTests {
         precondition(!ledger.isNew(sender: first, site: "a.example", seq: 5, batch: "another"))
         precondition(CookiePinning.forgetSender(workspace: ws, pins: pins, grants: grants, ledger: ledger))
         precondition(pins.pinned(ws) == nil && pins.pinned("workspace-b") != nil)
+        precondition(pins.pinned("alias") != nil)
+        precondition(CookiePinning.permissions(workspace: "alias", pins: pins, grants: grants).isEmpty)
         precondition(grants.all().count == 2 && grants.all().allSatisfy { $0.sender == other })
     }
 
