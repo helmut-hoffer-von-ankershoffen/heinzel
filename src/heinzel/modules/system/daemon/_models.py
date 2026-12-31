@@ -45,6 +45,7 @@ class DaemonSettings(ModuleSettings):
         default=None,
         ge=1,
         le=64,
+        examples=[8],
         title="Parallel tasks",
         description="Leave unset for automatic capacity. Up to four tasks run at once, rising with active listeners "
         "to six listeners and two scheduled tasks. Set a number for a fixed total. Start now can exceed either limit. "
