@@ -55,9 +55,10 @@ import { useBrowserAgents, useCommitAttention } from "./browserAgents";
 import { CalendarPanel } from "./CalendarPanel";
 import { ChatPanel } from "./ChatPanel";
 import { InfoDialog, type Panel } from "./InfoDialog";
+import { NavigationButton } from "./NavigationButton";
 import { NotificationPanel } from "./NotificationCenter";
 import { useNavigationOpen, useNavigationWidth } from "./navigationColumn";
-import { PhoneNavigation } from "./PhoneNavigation";
+import { PageButton, PhoneNavigation } from "./PhoneNavigation";
 import { PullSign } from "./PullSign";
 import { PHONE_WIDTH, tightTop, useBarButton } from "./phoneBar";
 import { usePulledPanels } from "./pulledPanels";
@@ -463,9 +464,23 @@ function Layout() {
   // Pulled wider beside the small view, the chat leaves the page its least all the same.
   const chatLimit =
     insideRoom > 0 && !pageGone ? Math.min(sidebarLimit, areaWidth - INSIDE - CONTENT_MIN) : sidebarLimit;
+  const [menuHost, setMenuHost] = useState<HTMLSpanElement | null>(null);
   const chatPlace = useMemo<ChatPlace>(
-    () => ({ back: chatAlone ? () => setActivePanel("page") : undefined, panel, width: INSIDE, large }),
-    [chatAlone, panel, large],
+    () => ({
+      back: chatAlone ? () => setActivePanel("page") : undefined,
+      navigation:
+        chatAlone && compact && touchPane ? (
+          phone ? (
+            <span className="shrink-0" ref={setMenuHost} />
+          ) : (
+            <NavigationButton open={openNavigation} />
+          )
+        ) : undefined,
+      panel,
+      width: INSIDE,
+      large,
+    }),
+    [chatAlone, touchPane, compact, phone, openNavigation, panel, large],
   );
   // Whoever goes to another page wants to see it, unless they have just put the view beside the chat.
   const insideOver = useRef(false);
@@ -543,6 +558,9 @@ function Layout() {
       ownNavigation.current?.path === location.pathname &&
       ownNavigation.current.search === location.search.replace(/^\?/, "");
     if (changed) ownNavigation.current = null;
+    // Picking the current page in the drawer also brings it out from behind a full-screen panel.
+    if (changed && drawerOpen && !own && !requestedId && !beside && location.pathname === previous.pathname)
+      setActivePanel("page");
     if (beside || (changed && !own)) {
       pageScroll.current?.();
       stopFollow();
@@ -561,7 +579,7 @@ function Layout() {
       pageScroll.current?.();
       requestScroll(requestedId ?? "page");
     }
-  }, [beside, viewOpen, location, requestScroll, requestedId, stopFollow]);
+  }, [beside, drawerOpen, viewOpen, location, requestScroll, requestedId, stopFollow]);
   // A link to one conversation (?chat=) on a narrow screen opens its Chat tab instead of leaving the person on the page.
   // Declared after the navigation effect above, which drops any scroll request when the address changes.
   const chatParam = params.get("chat");
@@ -999,6 +1017,7 @@ function Layout() {
                 />
               )}
               <WorkspacePanels
+                navigation={full && compact && !phone ? <NavigationButton open={openNavigation} /> : undefined}
                 flowing={flowingWorkspace}
                 alone={chatAlone}
                 active={selectedPanel}
@@ -1124,12 +1143,15 @@ function Layout() {
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
         {createPortal(
           <StatusBar
+            pageShortcut={!phone && compact && chatPlace.back ? <PageButton onPage={chatPlace.back} /> : undefined}
             touch={touchPane}
             onOpenCalendar={openCalendar}
             calendarOpen={calendarOpen && selectedPanel === "calendar"}
             navigation={
               phone ? (
                 <PhoneNavigation
+                  menuHost={chatAlone ? menuHost : null}
+                  onPage={chatPlace.back}
                   width={windowWidth}
                   onOpenNavigation={openNavigation}
                   onSearch={openSearch}
