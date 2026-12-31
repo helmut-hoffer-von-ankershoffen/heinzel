@@ -191,7 +191,7 @@ export function Head({
       <div className="flex flex-wrap items-center gap-2 text-sm empty:hidden">
         {/* Before the words, which change with each press: the button stays under the finger. */}
         {canUndo && (
-          <Button type="button" variant="ghost" className="min-h-11" onClick={undo}>
+          <Button type="button" variant="ghost" className="min-h-11 touch-manipulation" onClick={undo}>
             <Undo2 aria-hidden />
             {t("page.undo")}
           </Button>
