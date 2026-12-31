@@ -1,5 +1,5 @@
 // Writing in the chat on a phone in landscape: with the keyboard open the message field and the last lines above it are
-// in view; closed again, everything is where it was. A phone's chat has the whole screen: the page's bars are away. Two kinds of keyboard: Safari's shrinks only
+// in view; closed again, everything is where it was. The footer returns when the keyboard closes. Safari's keyboard shrinks only
 // the visual viewport; the iPhone app's shrinks the page itself, and a bar with arrows and a tick stands on it.
 // Usage: node e2e/low-writing.mjs URL SCREENSHOT_DIR chromium|webkit
 import assert from "node:assert/strict";
@@ -55,7 +55,8 @@ const seen = (page) =>
       send: inside(send),
       last: inside(last),
       chat: last?.closest(".overflow-y-auto")?.clientHeight ?? 0,
-      bars: height(".workspace-topbar") + height(".workspace-footer") + height(".workspace-tabs"),
+      bars: height(".workspace-topbar") + height(".workspace-tabs"),
+      footer: height(".workspace-footer"),
       typed: field?.value,
       focused: document.activeElement === field,
     };
@@ -148,9 +149,9 @@ try {
       await field.tap();
       await endsMoving(page);
       const before = await seen(page);
-      const whole = { field: true, send: true, last: true, bars: 0 };
+      const whole = { field: true, send: true, last: true, bars: 0, footer: 48 };
       assert.deepEqual(
-        { field: before.field, send: before.send, last: before.last, bars: before.bars },
+        { field: before.field, send: before.send, last: before.last, bars: before.bars, footer: before.footer },
         whole,
         `${name}: before ${JSON.stringify(before)}`,
       );
@@ -161,7 +162,7 @@ try {
       await page.screenshot({ path: join(shots, `low-writing-${engine}-${width}-${kind}.png`) });
       assert.deepEqual(
         { ...open, chat: open.chat >= 48 },
-        { field: true, send: true, last: true, chat: true, bars: 0, typed: "On my way", focused: true },
+        { field: true, send: true, last: true, chat: true, bars: 0, footer: 0, typed: "On my way", focused: true },
         `${name}: ${JSON.stringify(open)}`,
       );
 
