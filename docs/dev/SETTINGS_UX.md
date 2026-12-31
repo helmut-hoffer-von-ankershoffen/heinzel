@@ -89,12 +89,13 @@ These are the rules a reviewer applies to every setting. The mechanical ones are
 | `deprecated` | `json_schema_extra` | Never listed. |
 | `section_title` | ClassVar on the settings model | The section's heading. |
 
-An `x-when` rule names one other field in the same TOML section. The controlling field must have a scalar schema
-(string, number, boolean or null). Its value is compared exactly against the listed JSON scalars. A choice waiting
-for a restart counts as soon as it is selected. An invalid rule, such as a path, secret, self-reference or another
-conditional controller, leaves the setting visible under its usual rules. Expert mode also shows inactive settings
-with configured values or pending changes. Visibility affects Settings and its search. Saving, validation and the CLI
-continue to use the same schema and values.
+An `x-when` rule compares another field in the same TOML section with a list of JSON values.
+The field must be a string, number, boolean or null. Values must match exactly.
+A choice that needs a restart counts as soon as the person selects it.
+
+If the rule points to a path, secret, itself or another conditional field, the usual visibility rules apply.
+Expert mode keeps inactive fields with saved values or pending changes visible.
+These rules affect Settings and search only. Saving, validation and the CLI use the same schema and values.
 
 A stored value the list doesn't have (an older version's, a hand-edited file, a plugin that is gone) is always shown
 and selected, marked as not offered; nothing is saved until the person picks another. `tests/unit/settings_ux_test.py`
