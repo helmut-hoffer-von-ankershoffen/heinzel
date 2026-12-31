@@ -1537,6 +1537,8 @@ try {
     await openDetails(page, { show: "page" });
     const look = page.locator("main");
     const useSuggestion = look.getByRole("button", { name: "Take it" });
+    // Opening the page can still be scrolling it to the top. Let that navigation finish before revealing the button.
+    await scrollSettled(useSuggestion, { scrollend: false });
     await assertContained(page, useSuggestion, `${spec.name}: suggested identity review`);
     await useSuggestion.click();
     await look.getByRole("button", { name: "Undo" }).waitFor();
