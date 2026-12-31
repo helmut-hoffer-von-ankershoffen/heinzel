@@ -84,7 +84,7 @@ struct HeinzelCardPage: View {
     @ViewBuilder private var content: some View {
         switch shown {
         case .message(.workspace) where look.hidesPrivate || look.size.onLockScreen:
-            HeinzelCardMessageView(message: .workspace(nil), look: look)
+            HeinzelCardMessageView(message: .workspace(nil), look: look).unredacted()
         case .message(let message): HeinzelCardMessageView(message: message, look: look)
         case .card(let card, let faces, let seen, let note):
             if let face = Self.face(in: faces, look: look) {

@@ -913,13 +913,18 @@ private struct PinnedHeinzelView: View {
 
     var body: some View {
         if let reason = EmptyCard.reason(one, redacted: !redaction.isEmpty) {
-            if let source = entry.otherWorkspace, redaction.isEmpty {
-                let privateDisplay = mode == .vibrant || dimmed || (mode == .fullColor && !hasGround)
-                let name = privateDisplay ? nil : ActivityWidgetData.workspaceName(for: source)
-                WidgetLauncher(title: name.map { "On \($0)" } ?? "Another workspace",
-                               detail: "Open Workspaces", symbol: workspaceSymbol)
-                    .privacySensitive()
-                    .widgetURL(NativeRoute.workspaces.url)
+            if let source = entry.otherWorkspace {
+                let hideName = !redaction.isEmpty || mode == .vibrant || dimmed || (mode == .fullColor && !hasGround)
+                if !hideName, let name = ActivityWidgetData.workspaceName(for: source) {
+                    WidgetLauncher(title: "On \(name)", detail: "Open Workspaces", symbol: workspaceSymbol)
+                        .privacySensitive()
+                        .widgetURL(NativeRoute.workspaces.url)
+                } else {
+                    // Fixed words only. A tap still opens the picker when the name is private.
+                    WidgetLauncher(title: "Another workspace", detail: "Open Workspaces", symbol: workspaceSymbol)
+                        .unredacted()
+                        .widgetURL(NativeRoute.workspaces.url)
+                }
             } else if entry.configured, reason == .nobody || reason == .unknown, entry.workspaceScope != nil {
                 WidgetLauncher(title: "Not here any more", detail: "Hold this card to choose another Heinzel.",
                                symbol: "person.crop.circle.badge.questionmark")
