@@ -1,4 +1,4 @@
-// The one press back from a chat that has the whole screen (a phone, an upright iPad): the page is where it was.
+// In compact layouts the menu takes this slot and the page shortcut moves to the footer.
 import { ChevronLeft } from "lucide-react";
 import { useContext } from "react";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,8 @@ import { t } from "@/i18n";
 import { ChatPlaceContext } from "./place";
 
 export function WayBack() {
-  const { back } = useContext(ChatPlaceContext);
+  const { back, navigation } = useContext(ChatPlaceContext);
+  if (navigation) return navigation;
   if (!back) return null;
   return (
     <Button
