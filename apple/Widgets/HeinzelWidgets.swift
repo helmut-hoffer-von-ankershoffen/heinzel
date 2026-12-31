@@ -900,6 +900,9 @@ private struct PinnedHeinzelWidget: Widget {
 private struct PinnedHeinzelView: View {
     let entry: PinnedHeinzelEntry
     @Environment(\.redactionReasons) private var redaction
+    @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.isLuminanceReduced) private var dimmed
+    @Environment(\.showsWidgetContainerBackground) private var hasGround
 
     /// The same card as everywhere, for the one Heinzel.
     private var one: ActivityEntry {
@@ -911,7 +914,8 @@ private struct PinnedHeinzelView: View {
     var body: some View {
         if let reason = EmptyCard.reason(one, redacted: !redaction.isEmpty) {
             if let source = entry.otherWorkspace, redaction.isEmpty {
-                let name = ActivityWidgetData.workspaceName(for: source)
+                let privateDisplay = mode == .vibrant || dimmed || (mode == .fullColor && !hasGround)
+                let name = privateDisplay ? nil : ActivityWidgetData.workspaceName(for: source)
                 WidgetLauncher(title: name.map { "On \($0)" } ?? "Another workspace",
                                detail: "Open Workspaces", symbol: workspaceSymbol)
                     .privacySensitive()

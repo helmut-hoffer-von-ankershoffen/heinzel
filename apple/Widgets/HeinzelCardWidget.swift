@@ -82,7 +82,7 @@ struct HeinzelCardProvider: AppIntentTimelineProvider {
         guard let before else { return HeinzelCardPlan(message: .open, now: .now) }
         if let notice = workspaceNotice(configuration, before) { return HeinzelCardPlan(message: notice, now: .now) }
         guard let choice = choice(configuration, before) else { return HeinzelCardPlan(message: .gone, now: .now) }
-        let outcome = await HeinzelCardSource.update(choice)
+        let outcome = await HeinzelCardSource.update(choice, in: before.folder.lastPathComponent)
         let now = Date.now
         // The pairing may have ended while hz was asked.
         guard let store = HeinzelCardStore.current(), store.folder == before.folder else { return HeinzelCardPlan(message: .open, now: now) }

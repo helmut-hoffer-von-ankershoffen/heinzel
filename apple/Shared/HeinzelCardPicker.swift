@@ -97,10 +97,13 @@ enum HeinzelCardSource {
     }
 
     /// nil: this process cannot ask; the kept card is all there is.
-    static func update(_ choice: HeinzelCardStore.Choice) async -> HeinzelCardUpdate.Outcome? {
+    static func update(_ choice: HeinzelCardStore.Choice, in scope: String) async -> HeinzelCardUpdate.Outcome? {
         // First of all: a renewal whose answer was lost is taken up here also when the one before has run out.
         await WidgetRenewal.keepUp()
-        guard let held = await capture(), let cards = HeinzelCardStore.shared(scope: held.scope) else { return nil }
+        // The user may have picked a different workspace during renewal. Keep this choice with
+        // its original workspace, including before any local cleanup or request is made.
+        guard let held = await capture(), held.scope == scope,
+              let cards = HeinzelCardStore.shared(scope: scope) else { return nil }
         cards.wipeOthers()
         func ask(_ credential: WidgetCredential) async -> HeinzelCardUpdate.Outcome {
             let client = HeinzelCardClient(credential: credential)

@@ -138,3 +138,10 @@ def test_a_widget_takes_up_its_renewal_before_it_looks_for_a_credential() -> Non
     update = picker.split("static func update(", 1)[1].split("\n    }\n", 1)[0]
     assert update.index("await WidgetRenewal.keepUp()") < update.index("return") < update.index("ask(")
     assert update.index("await WidgetRenewal.keepUp()") < update.index("capture()")
+    # A workspace switch during the await must stop both cache cleanup and the first request.
+    assert (
+        update.index("capture()")
+        < update.index("held.scope == scope")
+        < update.index("cards.wipeOthers()")
+        < update.index("ask(")
+    )
