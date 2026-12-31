@@ -329,7 +329,7 @@ try {
   assert.equal(overflow, false, "recorded activity must fit the phone viewport");
   // The reply and its tool activity are the conversation, pressed above before the page opens, as a person finds it:
   // open the Heinzel's page only now, for the reviews.
-  await openDetails(page);
+  await openDetails(page, { show: "page" });
   await openRecords(page);
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
   await watchDisclosure(terms.getByText("Review proposed terms"), "proposed-terms");
