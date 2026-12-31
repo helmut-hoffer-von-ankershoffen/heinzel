@@ -307,6 +307,8 @@ export const heinzel = {
   "personal.themeDefault": "Goes with the app's colours",
   "personal.colour.brown": "Brown",
   "personal.colour.black": "Black",
+  "durable.countOne": "1 personal Heinzel",
+  "durable.count": "{count} personal Heinzels",
   "durable.none": "No Heinzels yet.",
   "durable.noneActive": "No active Heinzels. All of them are retired.",
   "durable.title": "Personal conversation",
