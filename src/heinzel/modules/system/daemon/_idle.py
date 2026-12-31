@@ -94,11 +94,11 @@ def idle(  # noqa: PLR0913 - the jobs, the clock and what is known of the servic
     jobs: Sequence[JobInfo],
     now: datetime,
     zone: tzinfo,
+    view: "ResidentView | None" = None,
     *,
     pending: bool,
     alive: bool,
     beat: datetime | None = None,
-    resident: "ResidentView | None" = None,
 ) -> Idle | None:
     """Why no job runs though some should; None while jobs run, or none is due.
 
@@ -106,7 +106,7 @@ def idle(  # noqa: PLR0913 - the jobs, the clock and what is known of the servic
     the last one at `beat`. Without it the jobs that always run, such as the meeting reminders, don't run either.
     """
     ran = max((at for job in jobs for at in (job.last_as_of, _tried(job)) if at is not None), default=None)
-    current = _current_slots(resident, ran, now) if alive and not pending else {}
+    current = _current_slots(view, ran, now) if alive and not pending else {}
     missed = min(
         (seen for job in jobs if _missed(job, now, zone, current.get(job.job)) and (seen := _seen(job)) is not None),
         default=None,

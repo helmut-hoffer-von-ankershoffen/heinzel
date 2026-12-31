@@ -22,7 +22,7 @@ import signal
 from collections import deque
 from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import cast
 
@@ -376,13 +376,7 @@ class Scheduler:
             return  # the file couldn't be read at the start: never write over it
         if self._newer:
             return
-        tasks = {key: state.dump() for key, state in self.states.items()}
-        # The queue lives only in this process. Leave its first unstarted slot ahead of the saved cursor
-        # so the next supervisor applies the job's catch-up policy, even if an update refused admission.
-        for key, waiting in self.queue.items():
-            last = self.states[key].last_slot
-            if waiting and last is not None and waiting[0] <= last:
-                tasks[key]["last_slot"] = iso(waiting[0].astimezone(UTC) - timedelta.resolution)
+        tasks = {key: state.dump(self.queue[key]) for key, state in self.states.items()}
         data = {"version": STATE_VERSION, "tasks": tasks}
         write_private(self.state_path, json.dumps(data, indent=2, sort_keys=True) + "\n")
 

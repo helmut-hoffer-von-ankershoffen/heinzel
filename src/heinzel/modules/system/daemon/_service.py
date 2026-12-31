@@ -849,11 +849,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident
         resident = resident_view(heartbeat, self._clock()) if installed else ResidentView()
         alive, pending = resident.supervisor is not None or self._mode() != "resident", self._handover_pending()
         beat, on = self._state_timestamp(heartbeat, "last_tick"), loaded and not self.paused
-        still = (
-            idle(jobs, self._clock(), self._zone, pending=pending, alive=alive, beat=beat, resident=resident)
-            if on
-            else None
-        )
+        still = idle(jobs, self._clock(), self._zone, resident, pending=pending, alive=alive, beat=beat) if on else None
         installed_at = self._state_timestamp(recorded, "installed_at") if installed else None
         interval = int(recorded["interval_minutes"]) if "interval_minutes" in recorded else None
         return DaemonStatus(

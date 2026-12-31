@@ -69,16 +69,16 @@ def test_a_missed_slot_before_restart_does_not_make_a_working_supervisor_idle():
     task = TaskInfo(id=rare.job, trigger="cron", next=rare.next_run)
     resident = ResidentView(supervisor=supervisor, tasks=[task])
     jobs = [rare, quiet]
-    assert idle(jobs, now, UTC, pending=False, alive=True, resident=resident) is None
+    assert idle(jobs, now, UTC, pending=False, alive=True, view=resident) is None
     # A queued catch-up, a held installation, or a fresh miss on this supervisor must still alarm.
     task.overdue = True
-    assert idle(jobs, now, UTC, pending=False, alive=True, resident=resident) is not None
+    assert idle(jobs, now, UTC, pending=False, alive=True, view=resident) is not None
     task.overdue = False
-    assert idle(jobs, now, UTC, pending=True, alive=True, resident=resident) is not None
+    assert idle(jobs, now, UTC, pending=True, alive=True, view=resident) is not None
     later = now + timedelta(hours=2)
     quiet.passed = later - MINUTE
     task.next = first + timedelta(hours=18)
-    assert idle(jobs, later, UTC, pending=False, alive=True, resident=resident) is not None
+    assert idle(jobs, later, UTC, pending=False, alive=True, view=resident) is not None
 
 
 def test_a_run_that_broke_off_without_a_receipt_was_a_run():
