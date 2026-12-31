@@ -986,7 +986,7 @@ async function full(browser, options) {
   if (touch) {
     assert.equal(await page.locator(".workspace-topbar").isVisible(), false, "no bar of the page above the chat");
     assert.equal(await page.getByRole("tab").count(), 0, "no tabs above the chat");
-    assert.equal(await page.locator(".workspace-footer").isVisible(), false, "no footer below the field");
+    assert.equal(await page.locator(".workspace-footer").isVisible(), true, "the footer stays below the field");
   }
   // At once: it stands in the very next picture after the press, so nothing was waited for, no answer and no part of the
   // app. On a Mac it also takes under 100 ms: 19 to 36 ms measured there. GitHub's Linux runners take 116 to 186 ms for
@@ -1269,12 +1269,20 @@ async function large(browser, options) {
   const views = page.locator("[data-inside-view]");
   const face = page.getByRole("button", { name: "Customize Helmi" });
   // The price changes at the moment its AI forgets the talk, with nothing pressed, and says why it is more.
-  hz.now.until = new Date(Date.now() + scaled(6000)).toISOString();
+  // The page's own clock stands still a second before that, so a slow machine sees both amounts too.
+  await page.clock.install();
+  hz.now.until = at(-60);
   await page.reload();
   await page.getByRole("button", { name: /^Room for about/ }).click();
   await page.getByText("The next question costs about 2 cents.").waitFor();
+  assert.equal(await page.getByText(/The next question costs/).count(), 1, "one number, in one place");
+  await page.clock.pauseAt(Date.parse(hz.now.until) - 1000);
+  await page.waitForLoadState("networkidle");
+  await page.getByText("The next question costs about 2 cents.").waitFor();
+  await page.clock.runFor(1100);
   await page.getByText(/^The next question costs about 26 cents: Helmi’s AI has to read everything first/).waitFor();
   assert.equal(await page.getByText(/The next question costs/).count(), 1, "one number, in one place");
+  await page.clock.resume();
   await picture("large-0-price");
   if (width < 680) await page.keyboard.press("Escape");
   await face.click();

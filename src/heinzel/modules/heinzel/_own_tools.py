@@ -24,6 +24,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._own_schema",
     "heinzel.modules.heinzel._own_standing",
     "heinzel.modules.heinzel._own_times",
+    "heinzel.modules.heinzel._rule_ends",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
     "heinzel.modules.heinzel._two_places",
@@ -72,6 +73,7 @@ from heinzel.modules.heinzel._own_reach import what_is_off
 from heinzel.modules.heinzel._own_schema import NAME, NOBODY_HOME, schema
 from heinzel.modules.heinzel._own_standing import standing_entry, switch_standing
 from heinzel.modules.heinzel._own_times import Kept, line_of, moment_of, next_at, next_own, when_of, with_days
+from heinzel.modules.heinzel._rule_ends import ends_of, ends_on_trigger, with_ends_beside
 from heinzel.modules.heinzel._rule_wake import TriesRules, by_rule, rule_in, rule_text, with_rule_beside
 from heinzel.modules.heinzel._said_changes import one_press
 from heinzel.modules.heinzel._said_language import called, language_of
@@ -152,14 +154,17 @@ class Wake(PageWish):
         named = self.model_dump(by_alias=True, exclude_unset=True)
         if self.rule is None and not (_TIMES | _ENDS) & set(named):
             return None
-        triggered, before = by_rule(self.rule, before, set(named), self._ends(before, now))
+        ends = self._ends(before, now)  # of the task: also when it goes from a trigger to times
+        triggered, before = by_rule(self.rule, before, set(named), ends)
         if triggered is not None:
             return triggered
         if self.once:
             if self.every_minutes or self.at or self.it_is or self.one_day or self.page:
                 msg = "Say either once, or every_minutes, at or it_is; one_day goes with every_minutes or at"
                 raise HeinzelError(msg)
-            return OwnWhen(once=moment(self.once, now))
+            return OwnWhen(once=moment(self.once, now))  # an end it names waits with the rule (`with_ends_beside`)
+        if before is not None and before.once is not None and before.aside is not None and not self._says_times(named):
+            return OwnWhen(once=before.once)  # it is about the end that waits
         clock, it_is = (before.clock, before.it_is) if before is not None else (None, None)
         page = self.watched(page_of(before)) if not self.it_is or self.page else None
         if _TIMES & set(named):
@@ -176,7 +181,7 @@ class Wake(PageWish):
         when = OwnWhen.model_validate(
             {
                 **(clock or JobWhen()).model_dump(),
-                **self._ends(before, now),
+                **ends,
                 "it_is": it_is,
                 "page": page,
                 **self._days(before, now),
@@ -187,10 +192,18 @@ class Wake(PageWish):
 
     def _ends(self, before: OwnWhen | None, now: datetime) -> dict[str, Any]:
         """How often and until when: what it names, else what stood."""
-        until, count = (before.until, before.count) if before is not None else (None, None)
-        if self.until is not None:
-            until = moment(self.until, now, end=True) if self.until.strip() else None
-        return {"until": until, "count": (self.times or None) if self.times is not None else count}
+        stood = ends_on_trigger(before) if self.rule is not None else ends_of(before)
+        return {"until": None, "count": None, **stood, **self.ends(now)}
+
+    @staticmethod
+    def _says_times(named: Mapping[str, Any]) -> bool:
+        return bool((_TIMES | _ENDS) & set(named) - {"until", "times"})
+
+    def ends(self, now: datetime) -> dict[str, Any]:
+        """The ends it names; None for one it takes away."""
+        until = moment(self.until, now, end=True) if self.until is not None and self.until.strip() else None
+        named = {"until": until} if self.until is not None else {}
+        return named | ({"count": self.times or None} if self.times is not None else {})
 
     def _watches(self, clock: JobWhen | None, times: dict[str, Any]) -> tuple[JobWhen | None, dict[str, Any]]:
         """The clock before and the times named, as those hz looks at by itself.
@@ -511,7 +524,7 @@ class OwnTools(TriesRules):
             refuse_a_pause_for_one_day(self._words)
         said = said.model_copy(update=self._try(self._kernel, self._crud, self._session, said.rule))
         before, heard, alone = each.entry.when, self._heard(), self._alone
-        when = with_rule_beside(before, said.when(before, now))
+        when = with_ends_beside(before, with_rule_beside(before, said.when(before, now)), said.ends(now))
         until = moment(said.paused_until, now) if said.paused_until else None
         if not self._watched:
             refuse_to_end(each, said.do, when, now, said.tell)
@@ -657,7 +670,12 @@ class OwnTools(TriesRules):
         if next_at(each, now) is None and not entry.rests(now):
             first = next_time(entry.when, now)
             comes = f": the first time would be {moment_of(first, now)}" if first is not None else ""
-            msg = f"Not kept: it would end before it ever comes{comes}"
+            msg = "Not kept: it would end before it ever comes"
+            if (end := entry.when.until) is not None and end <= now:
+                comes = f", for its end has passed: {moment_of(end, now)}"
+            msg += comes
+            if end is not None:
+                msg += ". Name another until, or call it again with until empty: then it has no end any more"
             raise HeinzelError(msg)
 
     def _refuse_unknown(self, when: OwnWhen) -> None:

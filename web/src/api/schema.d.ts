@@ -5723,7 +5723,7 @@ export interface paths {
          * @description Let a task run on its schedule or on its trigger; the other side is kept for when you switch back.
          *
          *     Raises:
-         *         HeinzelError: If it never had that side, or the rule can't be watched.
+         *         HeinzelError: If it never had that side, its times would never come, or the rule can't be watched.
          */
         post: operations["heinzel_task_runs_on"];
         delete?: never;
@@ -31906,7 +31906,7 @@ export interface components {
             runs_on: "schedule" | "trigger";
             /**
              * Says
-             * @description With a new rule: what each part says now, and what is odd about it.
+             * @description What became of its end; with a new rule, also what each part says now.
              * @default
              */
             says: string;

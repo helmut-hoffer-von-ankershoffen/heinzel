@@ -36448,7 +36448,7 @@
           },
           "says": {
             "default": "",
-            "description": "With a new rule: what each part says now, and what is odd about it.",
+            "description": "What became of its end; with a new rule, also what each part says now.",
             "title": "Says",
             "type": "string"
           },
@@ -70144,7 +70144,7 @@
     },
     "/heinzel/task-runs-on": {
       "post": {
-        "description": "Let a task run on its schedule or on its trigger; the other side is kept for when you switch back.\n\nRaises:\n    HeinzelError: If it never had that side, or the rule can't be watched.",
+        "description": "Let a task run on its schedule or on its trigger; the other side is kept for when you switch back.\n\nRaises:\n    HeinzelError: If it never had that side, its times would never come, or the rule can't be watched.",
         "operationId": "heinzel_task_runs_on",
         "requestBody": {
           "content": {

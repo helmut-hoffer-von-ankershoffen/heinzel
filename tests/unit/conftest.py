@@ -13,6 +13,7 @@ import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from importlib import import_module
+from inspect import isbuiltin
 from pathlib import Path
 from typing import Any
 
@@ -97,7 +98,7 @@ def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
 
 
 class _UnsyncedConnection(sqlite3.Connection):
-    """A connection that hands commits to the operating system and never waits until the disk has them."""
+    """Skip the stores' explicit request for synchronous commits in tests that opt in."""
 
     def execute(self, sql: str, *parameters: Any) -> sqlite3.Cursor:
         return super().execute("PRAGMA synchronous = OFF" if sql == "PRAGMA synchronous = FULL" else sql, *parameters)
@@ -123,14 +124,32 @@ def without_claude_code(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
 
 
 @pytest.fixture
-def no_disk_waits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """For tests of what the session store says, not of what survives a power cut: no write waits for the disk.
+def no_disk_waits(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip direct file flushes and explicit SQLite sync requests for tests that opt in.
 
-    A sync takes as long as the disk's queue. On a hosted runner one took over 5 s and failed whichever test was in it.
+    Tests about durability, a crash or the order of syncs can keep real syncs even within a module that opts in.
     """
+    if request.node.get_closest_marker("real_disk_syncs"):
+        return
 
     def written(descriptor: int) -> None:
         del descriptor
 
     monkeypatch.setattr(os, "fsync", written)
     monkeypatch.setattr(sqlite3, "connect", functools.partial(sqlite3.connect, factory=_UnsyncedConnection))
+
+
+@pytest.fixture
+def flushed_inodes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
+    """Record the device and inode of each file or directory successfully flushed to the OS."""
+    real_fsync = os.fsync
+    assert isbuiltin(real_fsync), "flushed_inodes requires real disk syncs"
+    flushed: list[tuple[int, int]] = []
+
+    def sync(descriptor: int) -> None:
+        info = os.fstat(descriptor)
+        real_fsync(descriptor)
+        flushed.append((info.st_dev, info.st_ino))
+
+    monkeypatch.setattr(os, "fsync", sync)
+    return flushed

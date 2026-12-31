@@ -5,7 +5,7 @@ Everything in here is made up.
 
 import threading
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -87,17 +87,49 @@ def test_a_call_over_the_line_is_held_as_the_start_of_hz_said(outside, monkeypat
     held = []
     monkeypatch.setattr(_outside_runs, "LEFT", timedelta(0))
     monkeypatch.setattr("heinzel.modules.heinzel._outside_operations.open_line", lambda *_: None)
+    startup, start = [], outside.tasks.after_the_start
+    monkeypatch.setattr(outside.tasks, "after_the_start", lambda: startup.append(start()))
     work = (lambda: held.append("begins"), lambda: held.append("ends"))
     before = _held_work.WORK.set(work)
     try:
         outside.agents.share()
     finally:
         _held_work.WORK.reset(before)
+    # With no grace period, a scan still in flight could also pick up the new task.
+    [scan] = startup
+    scan.join(scaled(20))
+    assert not scan.is_alive()
     call = threading.Thread(target=outside, args=("task_give",), kwargs={"task": "Count", "to": "Birch"})
     call.start()
     call.join(scaled(20))
+    assert not call.is_alive()
     outside.settle()
     assert held == ["begins", "ends"]
+
+
+def test_recovery_and_a_delayed_worker_do_the_task_only_once(outside, monkeypatch):  # noqa: F811
+    """The first worker has started but hasn't claimed the task when the recovery scan finds it due."""
+    held, both = [], threading.Barrier(2)
+    work = outside.tasks._work
+
+    def together(heinzel, ends):
+        both.wait(scaled(20))
+        work(heinzel, ends)
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=UTC):
+            return datetime.now(tz) + _outside_runs.LEFT + timedelta(seconds=1)
+
+    monkeypatch.setattr(outside.tasks, "_work", together)
+    with _held_work.WORK.set((lambda: held.append("begins"), lambda: held.append("ends"))):
+        task = outside("task_give", task="Count", to="Birch")["task"]
+        monkeypatch.setattr(_outside_runs, "datetime", Later)
+        assert outside.left() == {"began": 1}
+        outside.settle()
+    assert held == ["begins", "begins", "ends", "ends"]
+    assert outside("task_look", task=task)["tasks"][0]["state"] == "done"
+    assert [name for name, _ in outside.crew.heard] == ["Birch"]
 
 
 def cut_off_in_the_middle(outside, monkeypatch):  # noqa: F811

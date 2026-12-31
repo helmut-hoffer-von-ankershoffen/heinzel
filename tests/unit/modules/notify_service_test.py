@@ -838,7 +838,8 @@ with (path.parent / "notices.lock").open("a") as lock:
     assert kept.read_text(encoding="utf-8").strip() == "[]"
 
 
-def test_interrupted_atomic_notice_write_retries_without_losing_or_duplicating(make, monkeypatch):
+@pytest.mark.real_disk_syncs
+def test_interrupted_atomic_notice_write_retries_without_losing_or_duplicating(make, monkeypatch, flushed_inodes):
     from heinzel.modules.system.notify import _store
 
     service = make(repeat_hours=0)
@@ -848,6 +849,15 @@ def test_interrupted_atomic_notice_write_retries_without_losing_or_duplicating(m
     def interrupted(path, text):
         nonlocal failed
         if path == service.store.path and service.store._durable.exists() and not failed:
+            previous = path.stat()
+            marker = service.store._durable.stat()
+            directory = path.parent.stat()
+            assert flushed_inodes[-4:] == [
+                (previous.st_dev, previous.st_ino),
+                (directory.st_dev, directory.st_ino),
+                (marker.st_dev, marker.st_ino),
+                (directory.st_dev, directory.st_ino),
+            ]
             failed = True
             msg = "interrupted before atomic replacement"
             raise OSError(msg)
@@ -863,7 +873,8 @@ def test_interrupted_atomic_notice_write_retries_without_losing_or_duplicating(m
     assert len(service.recent()) == 1
 
 
-def test_unknown_acknowledgement_after_atomic_commit_replays_without_duplicate(make, monkeypatch):
+@pytest.mark.real_disk_syncs
+def test_unknown_acknowledgement_after_atomic_commit_replays_without_duplicate(make, monkeypatch, flushed_inodes):
     from heinzel.modules.system.notify import _store
 
     service = make(repeat_hours=0)
@@ -872,8 +883,12 @@ def test_unknown_acknowledgement_after_atomic_commit_replays_without_duplicate(m
 
     def interrupted(path, text):
         nonlocal failed
+        before = len(flushed_inodes)
         real_write(path, text)
         if path == service.store.path and service.store._durable.exists() and not failed:
+            written = path.stat()
+            directory = path.parent.stat()
+            assert flushed_inodes[before:] == [(written.st_dev, written.st_ino), (directory.st_dev, directory.st_ino)]
             failed = True
             msg = "interrupted after atomic replacement"
             raise OSError(msg)

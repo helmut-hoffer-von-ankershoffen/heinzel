@@ -15,8 +15,18 @@ from heinzel.services.core._config_problem import tables_of
 from heinzel.services.session._tool_presentation import runnable_command, whole_command
 from heinzel.testing.heads import command_tree, typed
 from tests import _printed_commands
-from tests._printed_commands import Printed, in_code, in_markdown, in_python, printed, problem, read, unknown_setting
-from tests._source_files import PARTS
+from tests._printed_commands import (
+    PRINTED_PARTS,
+    Printed,
+    in_code,
+    in_markdown,
+    in_python,
+    printed,
+    problem,
+    read,
+    unknown_setting,
+)
+from tests._source_files import part_of
 
 pytestmark = pytest.mark.unit
 
@@ -38,26 +48,29 @@ def tables(kernel):
     return {section: set(model.model_fields) for model, section in tables_of(kernel)}
 
 
-@pytest.mark.parametrize("part", PARTS)
+@pytest.mark.parametrize("part", PRINTED_PARTS)
 def test_every_command_hz_shows_exists_with_its_options_and_arguments(root, part):
     found = printed(part)
     assert len(found) > 200, "the collector lost its texts"
     wrong = [f"{one}\n    {why}" for one in found if (why := problem(one, root))]
     assert not wrong, "hz tells people to type these:\n" + "\n".join(wrong)
+    card_file = "src/heinzel/modules/heinzel/_job_answers.py"
+    expected = {card_file} if part_of(card_file, len(PRINTED_PARTS)) == part else set()
+    for name in _printed_commands.PRESSED:
+        shown = {one.file for one in found if name in one.text}
+        assert shown == expected, f"only the card may name {name!r}"
 
 
-def test_a_command_only_a_press_starts_is_named_by_its_card_alone(kernel):
+def test_a_command_only_a_press_starts_has_no_head(kernel):
     for name in _printed_commands.PRESSED:
         module, _, operation = name.partition(" ")
         [found] = [
             each for record, each in kernel.lets(OperationLet) if record.qualname == module and each.name == operation
         ]
         assert not found.heads, "a person can type it: it stands in the tree of commands"
-        shown = {one.file for part in PARTS for one in printed(part) if name in one.text}
-        assert shown == {"src/heinzel/modules/heinzel/_job_answers.py"}
 
 
-@pytest.mark.parametrize("part", PARTS)
+@pytest.mark.parametrize("part", PRINTED_PARTS)
 def test_every_setting_that_a_shown_command_names_exists(tables, part):
     found = [(one, wrong) for one in printed(part) if (wrong := unknown_setting(one, tables))]
     assert not found, "hz tells people to set these:\n" + "\n".join(f"{one}\n    {why}" for one, why in found)
