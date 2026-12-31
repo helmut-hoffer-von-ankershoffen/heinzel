@@ -381,7 +381,7 @@ struct HeinzelApp: App {
 /// readable after the first unlock, so a Lock Screen button works while the phone is locked. An iCloud sign-in also provides
 /// a fallback while this installation waits for its own widget credential.
 @MainActor
-private enum PhoneCountdown {
+enum PhoneCountdown {
     static func links() -> [AttentionLink] { [widgets(), sharedSignIn()].compactMap { $0 } }
 
     /// With the widgets' credential, during its renewal still with the old one.
@@ -419,7 +419,7 @@ private enum PhoneCountdown {
     }
 
     /// The chosen workspace's sign-in from iCloud; none once the person signed out of it or removed it here.
-    private static func sharedSignIn() -> AttentionLink? {
+    static func sharedSignIn() -> AttentionLink? {
         let defaults = UserDefaults.standard
         guard let address = defaults.string(forKey: "serverOrigin"), let origin = URL(string: address),
               let client = AttentionClient(origin: origin),

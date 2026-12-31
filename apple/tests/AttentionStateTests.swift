@@ -22,6 +22,7 @@ struct AttentionStateTests {
         let fixtures = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "apple/tests/fixtures"
         let data = try Data(contentsOf: URL(fileURLWithPath: fixtures + "/attention-state.json"))
         let object = theFixtureDecodes(data)
+        theWidgetReadsButOnlyTheAppAnswers()
         everyStepOfThePrototype()
         toldGoingDoneMutedAndSkipped()
         theRowOfAnOlderHz()
@@ -29,6 +30,30 @@ struct AttentionStateTests {
         try await theClientReadsAndActs(object, data)
         await whatARefusalMeans(data)
         print("attention probe passed")
+    }
+
+    static func theWidgetReadsButOnlyTheAppAnswers() {
+        let home = URL(string: "https://home.example.com")!
+        let away = URL(string: "https://away.example.com")!
+        func signed(_ origin: URL, scope: String = "current") -> AttentionLink {
+            AttentionLink(client: AttentionClient(origin: origin)!, token: "hzd_test", workspaceID: "", scope: scope, signedIn: true)
+        }
+        let widget = AttentionLink(client: AttentionClient(origin: home)!, token: "hzw_test", workspaceID: "id", scope: "current")
+        let page = signed(home)
+        precondition(AttentionLink.forAction([page], hasSigner: false)?.signedIn == true)
+        precondition(AttentionLink.forAction([widget, page], hasSigner: false)?.token == page.token)
+        precondition(AttentionLink.forAction([widget, page], hasSigner: true)?.token == widget.token)
+        precondition(AttentionLink.forAction([widget], hasSigner: false) == nil)
+        precondition(AttentionLink.forAction([widget, signed(away)], hasSigner: false) == nil)
+        precondition(AttentionLink.forAction([widget, signed(home, scope: "formerly")], hasSigner: false) == nil)
+        let body = Data("one press".utf8)
+        precondition(widget.cardPress(body, at: home, scope: "current") == nil)
+        precondition(page.cardPress(body, at: away, scope: "current") == nil)
+        precondition(page.cardPress(body, at: home, scope: "formerly") == nil)
+        let request = page.cardPress(body, at: home, scope: "current")!
+        precondition(request.url?.absoluteString == "https://home.example.com/api/_web/my-widget-press")
+        precondition(request.httpMethod == "POST" && request.httpBody == body && !request.httpShouldHandleCookies)
+        precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + page.token)
     }
 
     static func theFixtureDecodes(_ data: Data) -> AttentionObject {

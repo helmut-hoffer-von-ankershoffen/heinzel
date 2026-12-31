@@ -455,9 +455,15 @@ final class AttentionPhone: ObservableObject {
     /// One signed act; whatever hz answers is applied. A stale revision only updates what is shown.
     func send(_ action: AttentionAction) async -> AttentionActOutcome {
         let epoch = self.epoch
-        guard let link = await links().first else { await refresh(); return .refused(401) }
+        let available = await links()
+        let key = await signer()
+        guard epoch == self.epoch else { return .refused(401) }
+        guard let link = AttentionLink.forAction(available, hasSigner: key != nil) else {
+            await refresh()
+            return .refused(401)
+        }
         let outcome: AttentionActOutcome
-        if let signer = await signer() { outcome = await link.client.act(action, signer: signer) }
+        if let signer = key { outcome = await link.client.act(action, signer: signer) }
         else if link.signedIn { outcome = await link.client.act(action, signIn: link.token) }
         else { return .refused(401) }
         guard epoch == self.epoch else { return outcome }

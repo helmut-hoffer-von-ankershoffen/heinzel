@@ -128,6 +128,30 @@ struct AttentionLink: Sendable {
     var renewing = false
     /// hz refused `token`: what else on this phone was read with it goes too.
     var refused: @MainActor @Sendable () -> Void = {}
+
+    /// Choose once before sending. A read-only widget can precede this phone's sign-in after enrollment.
+    static func forAction(_ links: [Self], hasSigner: Bool) -> Self? {
+        guard let first = links.first else { return nil }
+        if hasSigner { return first }
+        return links.first { $0.canAct(at: first.client.origin, scope: first.scope) }
+    }
+
+    private func canAct(at origin: URL, scope: String) -> Bool {
+        signedIn && self.scope == scope && client.origin == origin && token.hasPrefix("hzd_")
+    }
+
+    /// The app can post with the selected workspace's own sign-in if this phone has no action key.
+    func cardPress(_ body: Data, at origin: URL, scope: String) -> URLRequest? {
+        guard origin.scheme == "https", canAct(at: origin, scope: scope) else { return nil }
+        var request = URLRequest(url: origin.appendingPathComponent("api/_web/my-widget-press"),
+                                 cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 8)
+        request.httpShouldHandleCookies = false
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return request
+    }
 }
 
 /// What a read means for the countdown this phone shows and has planned.
