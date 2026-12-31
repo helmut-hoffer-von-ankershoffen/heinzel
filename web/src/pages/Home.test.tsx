@@ -412,6 +412,17 @@ describe("Today's notices", () => {
     expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/contracts");
   });
 
+  it("shows a whole notice in place, including line breaks and unbroken words", async () => {
+    const body = ["First line", "Second line", "Third line", "x".repeat(90)].join("\n");
+    mockApi({ ...base, "/api/system/notify/list": { ...list, notices: [{ ...notice, body }] } });
+    renderAt("/");
+    const card = (await screen.findByRole("heading", { name: notice.title })).closest("li") as HTMLElement;
+    const text = within(card).getByText(body.replaceAll("\n", " "));
+    expect(text.textContent).toBe(body);
+    expect(text).toHaveClass("whitespace-pre-line", "[overflow-wrap:anywhere]");
+    expect(text.className).not.toMatch(/truncate|line-clamp|nowrap/);
+  });
+
   it("leaves out notices older than a day", () => {
     const old = { ...notice, at: new Date(Date.now() - 2 * 86_400_000).toISOString() };
     expect(eventCards({ ...list, notices: [old] })).toEqual([]);

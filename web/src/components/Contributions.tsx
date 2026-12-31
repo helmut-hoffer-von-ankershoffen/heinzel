@@ -1136,13 +1136,13 @@ export function WidgetBody({
       return (
         <>
           <AboutHead about={widget.about}>
-            <h3 data-widget-head="" className="flex items-center gap-2 font-semibold">
+            <h3 data-widget-head="" className="flex items-center gap-2 font-semibold [overflow-wrap:anywhere]">
               <IconOf icon={widget.icon} />
               {widget.title}
             </h3>
           </AboutHead>
           {widget.body && (
-            <p className="line-clamp-3 text-xs whitespace-pre-line text-muted-foreground">{widget.body}</p>
+            <p className="text-xs whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{widget.body}</p>
           )}
         </>
       );
