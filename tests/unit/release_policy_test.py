@@ -59,36 +59,33 @@ def test_ci_checks_the_manifest_through_make_lint(release_policy):
 
 
 def test_a_later_edit_makes_the_manifest_stale_but_a_new_plain_product_test_does_not(release_policy, tmp_path):
-    from scripts.ci_paths import MATCHED
-
     tracked = _tracked()
-    # The policy reads workflow files and only glob-matched Python contents. Keep the complete tracked path list,
-    # but do not copy unrelated assets and scripts just to derive the manifest.
-    inputs = [
-        path
-        for path in tracked
-        if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", path) or (path.endswith(".py") and MATCHED.match(path))
-    ]
-    for path in inputs:
-        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
-        if (ROOT / path).is_symlink():
-            (tmp_path / path).symlink_to((ROOT / path).readlink())
-        else:
-            shutil.copyfile(ROOT / path, tmp_path / path)
-    committed = release_policy.render()  # this checkout's own, once: each one reads every workflow and lane again
-    assert release_policy.render(tmp_path, tracked) == committed
+    added = "tests/unit/kernel/zz_added_test.py"
+    assert added not in tracked
     workflow = tmp_path / release_policy.WORKFLOW
+    workflow.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / release_policy.WORKFLOW, workflow)
+    (tmp_path / added).parent.mkdir(parents=True)
+
+    class EditedTree:
+        """Only the two files we edit need private copies. Read every other input from the real checkout."""
+
+        def __truediv__(self, path):
+            return (tmp_path if path in (release_policy.WORKFLOW, added) else ROOT) / path
+
+    edited = EditedTree()
+    committed = release_policy.render()
+    assert release_policy.render(edited, tracked) == committed
     original = workflow.read_text(encoding="utf-8")
     renamed = original.replace("name: Focused tests (", "name: Focused checks (")
     assert renamed != original
     workflow.write_text(renamed, encoding="utf-8")
-    assert release_policy.render(tmp_path, tracked) != committed
+    assert release_policy.render(edited, tracked) != committed
     workflow.write_text(original, encoding="utf-8")
-    added = "tests/unit/kernel/zz_added_test.py"
     (tmp_path / added).write_text("def test_added():\n    pass\n", encoding="utf-8")
-    assert release_policy.render(tmp_path, [*tracked, added]) == committed  # no manifest change
+    assert release_policy.render(edited, [*tracked, added]) == committed  # no manifest change
     (tmp_path / added).write_text("pytest_plugins = ('x',)\n", encoding="utf-8")
-    rendered = json.loads(release_policy.render(tmp_path, [*tracked, added]))
+    rendered = json.loads(release_policy.render(edited, [*tracked, added]))
     assert added in rendered["not_ci"]["except"]  # a test that configures pytest is CI, and stales the manifest
 
 
