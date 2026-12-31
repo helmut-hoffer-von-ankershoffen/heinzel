@@ -290,9 +290,15 @@ body {
   }
 }
 
-/* A button of a question that has just come or moved takes no press yet (`lib/steadyPress.ts`), and looks like it. */
+/* A button of a question that has just come or moved takes no pointer press yet (`lib/steadyPress.ts`).
+   Mark the pause without dimming the label or replacing the keyboard focus indicator. */
 [data-rests] {
-  opacity: 0.5;
+  cursor: wait;
+}
+
+[data-rests]:not(:focus-visible) {
+  outline: 1px dashed currentColor;
+  outline-offset: -2px;
 }
 
 /* The splash's looking glass searches gently while the server reconnects. */
