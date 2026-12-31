@@ -8,6 +8,7 @@ import {
   openDetails,
   openRecords,
   openStepsTaken,
+  pageHasGrown,
   pressOnCard,
   recurringTurns,
   revealChat,
@@ -433,23 +434,31 @@ try {
   const list = new URL(page.url());
   list.pathname = "/doctor";
   list.search = `?chat=${list.searchParams.get("chat")}`;
+  // The provider checks can place the sign-in explanation in the composer or in the failure line. Finish the new
+  // page's checks before measuring the button, without requiring one of those layouts.
+  const composerReady = latePage
+    ? Promise.all(
+        ["/api/ai/access/list", "/api/heinzel/level"].map(async (path) => {
+          const response = await page.waitForResponse(
+            (response) =>
+              response.ok() &&
+              new URL(response.url()).pathname === path &&
+              new URL(page.url()).pathname === list.pathname,
+          );
+          await response.finished();
+        }),
+      )
+    : null;
   await page.goto(list.href);
   await revealChat(page);
   const leave = unanswered.getByRole("button", { name: "Leave it" });
   await leave.waitFor();
   await watchDisclosure(leave, "leave-it-after-reload");
   if (latePage) {
-    await ready.promise;
-    // The signed-out status takes room above the composer and removes the retry button beside Leave it.
-    // Finish that independent change before aiming the mouse. Keep the Doctor response held until pointerdown.
-    const chat = page.getByRole("complementary", { name: "Chat", exact: true });
-    await chat
-      .locator("[data-wrong-ai]")
-      .getByRole("status")
-      .filter({ hasText: /needs you to sign in/ })
-      .waitFor();
+    await Promise.all([ready.promise, composerReady]);
     await leave.and(page.locator(":enabled")).waitFor();
     await leave.scrollIntoViewIfNeeded();
+    await scrollSettled(leave, { scrollend: false });
     const box = await leave.boundingBox();
     assert.ok(box);
     const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -457,7 +466,10 @@ try {
       leave.evaluate((node, { x, y }) => node.contains(document.elementFromPoint(x, y)), pointer);
     const doctor = page.locator("#content");
     const report = doctor.locator("table tbody tr").first();
-    const priorHeight = await doctor.evaluate((node) => node.scrollHeight);
+    const before = await doctor.evaluate((node) => ({
+      rectHeight: node.getBoundingClientRect().height,
+      scrollHeight: node.scrollHeight,
+    }));
     assert.equal(await report.count(), 0, "the Doctor report is still held");
     await page.evaluate(() => {
       window.__hzHoldPageResize = true;
@@ -471,7 +483,11 @@ try {
       await inserted.promise;
       // On a phone the Doctor page is inert behind Chat. Require its report and layout growth there too.
       await report.waitFor({ state: "attached" });
-      await page.waitForFunction((height) => document.getElementById("content").scrollHeight > height, priorHeight);
+      await page.waitForFunction(
+        (height) => document.getElementById("content").scrollHeight > height,
+        before.scrollHeight,
+      );
+      await pageHasGrown(page, before.rectHeight);
       assert.equal(await underPointer(), true, "the late Doctor report keeps the held Leave it under the mouse");
       await page.mouse.up();
       const { records } = (await disclosureDiagnostics(page)).at(-1);
