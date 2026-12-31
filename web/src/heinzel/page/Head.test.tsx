@@ -374,7 +374,10 @@ describe("saving a look", () => {
   });
 
   it("keeps Young in Undo when the older Baby snapshot arrives before the next press", async () => {
-    const { promise, resolve } = Promise.withResolvers<void>();
+    let resolve: () => void = () => {};
+    const promise = new Promise<void>((ready) => {
+      resolve = ready;
+    });
     const hz = oneHeinzel();
     mockApi({
       "/api/heinzel/profile": async (request: Request) => {
@@ -401,7 +404,12 @@ describe("saving a look", () => {
         flushSync(() =>
           deliver({
             ...snapshot,
-            appearance: { ...snapshot.appearance, age: "baby", shirt: "rose" },
+            appearance: {
+              ...snapshot.appearance,
+              build: snapshot.appearance?.build ?? "regular",
+              age: "baby",
+              shirt: "rose",
+            },
             profile_revision: 2,
           }),
         );
