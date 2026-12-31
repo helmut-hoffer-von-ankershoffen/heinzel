@@ -1540,6 +1540,14 @@ try {
     // Opening the page can still be scrolling it to the top. Let that navigation finish before revealing the button.
     await scrollSettled(useSuggestion, { scrollend: false });
     await assertContained(page, useSuggestion, `${spec.name}: suggested identity review`);
+    // Viewport bounds alone miss a sticky header or footer covering the tap target.
+    assert.ok(
+      await useSuggestion.evaluate((button) => {
+        const { left, top, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      }),
+      `${spec.name}: the center of the suggested identity button must receive the tap`,
+    );
     await useSuggestion.click();
     await look.getByRole("button", { name: "Undo" }).waitFor();
     await look.getByRole("button", { name: /^Change .+ look$/ }).click();
