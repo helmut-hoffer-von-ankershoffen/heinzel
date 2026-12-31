@@ -221,3 +221,20 @@ def test_only_the_unscoped_clear_is_retried_silently(tmp_path: Path) -> None:
         "PASS: only the unscoped clear is retried silently; scoped and missing-container failures say why"
         in result.stdout
     )
+
+
+def test_widget_cleanup_stays_in_workspaces_and_only_retries_the_captured_target() -> None:
+    app = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
+    directory = app.split("private var workspaceDirectoryRows: some View", 1)[1].split("private var tailnetCard", 1)[0]
+    retry = app.split("publisher(for: ActivityWidgetData.clearFailed)", 1)[1].split(
+        "publisher(for: WidgetCredentialStore.activationChanged)", 1
+    )[0]
+    assert "widgetClearNotice" in directory
+    assert "Retry widget cleanup" in directory
+    assert "notice.resolved(by: note)" in retry
+    for handler in (retry, directory):
+        assert "WidgetCredentialStore.retryShared(target)" in handler
+        assert "clearWidgetActivity()" not in handler
+        assert "clearShared()" not in handler
+    assert "widgetClearFailed" not in app
+    assert 'alert("Widget information could not be cleared"' not in app

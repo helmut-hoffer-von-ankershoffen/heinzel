@@ -250,6 +250,9 @@ final class ActivityCatalog {
         let revoked: Bool
         let purged: Bool
         var stale: Bool = false
+        // Captured during clear, never by looking up whichever workspace is current afterwards.
+        var retryAuthority: Data? = nil
+        var cleanup: Activation? = nil
         var complete: Bool { revoked && purged }
     }
 
@@ -1022,7 +1025,8 @@ final class ActivityCatalog {
 
     // Revoke the cross-process authority before opening or locking SQLite. A failed
     // purge can leave bytes on disk, but no reader may use that generation.
-    static func clear(url: URL, expectedToken: Data? = nil, write: (Data, URL) -> Bool = ActivityCatalog.writeAuthority,
+    static func clear(url: URL, expectedToken: Data? = nil, retryAuthority: Data? = nil,
+                      write: (Data, URL) -> Bool = ActivityCatalog.writeAuthority,
                       remove: (URL) -> Bool = ActivityCatalog.removeAuthority) -> ClearResult {
         withWriterLock(url: url, failure: ClearResult(revoked: false, purged: false)) {
             if let expectedToken {
@@ -1036,6 +1040,17 @@ final class ActivityCatalog {
             let authority = authorityURL(for: url)
             let previousData = try? Data(contentsOf: authority)
             let previous = previousData.flatMap { try? JSONDecoder().decode(Authority.self, from: $0) }
+            if let retryAuthority {
+                guard let previousData else { return ClearResult(revoked: false, purged: false) }
+                guard previousData == retryAuthority else {
+                    return ClearResult(revoked: false, purged: false, stale: true)
+                }
+                // Retry a blocked generation without replacing its durable revocation marker.
+                if let previous, previous.revoked == true, previous.activation == nil {
+                    return ClearResult(revoked: true, purged: ActivityCatalog(url: url)?.purge() ?? false,
+                                       retryAuthority: previousData, cleanup: previous.cleanup)
+                }
+            }
             // Secure activations must retain their tombstone: deleting the authority
             // would make a later writer look like an unconfigured legacy install.
             let secure = FileManager.default.fileExists(atPath: secureModeURL(for: url).path) ||
@@ -1048,7 +1063,9 @@ final class ActivityCatalog {
             // Cleanup is independent: even if authority revocation failed, removing
             // every generation makes the previous authority resolve to no data.
             let purged = ActivityCatalog(url: url)?.purge() ?? false
-            return ClearResult(revoked: revoked, purged: purged)
+            return ClearResult(revoked: revoked, purged: purged,
+                               retryAuthority: written ? tombstone : (revoked ? nil : previousData),
+                               cleanup: written ? next.cleanup : nil)
         }
     }
 

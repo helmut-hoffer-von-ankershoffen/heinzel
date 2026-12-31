@@ -1448,9 +1448,7 @@ struct ConnectionView: View {
     @ScaledMetric(relativeTo: .body) private var bodyText: CGFloat = 17
     #endif
     @State private var error: String?
-    @State private var widgetClearFailed = false
-    @State private var widgetClearRetry = WidgetClearRetry()
-    @State private var widgetClearReason: String?
+    @State private var widgetClearNotice: WidgetClearFailure?
     // A definitive missing enrollment route (404 on negotiate) for this workspace, page and scope only (0mdy).
     @State private var widgetBackendUnsupportedOrigin: URL?
     @State private var widgetBackendUnsupportedRevision: Int?
@@ -2481,17 +2479,18 @@ struct ConnectionView: View {
             endConnectionAttempt(supersedeShortcut: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: ActivityWidgetData.clearFailed).receive(on: RunLoop.main)) { note in
-            let retryable = note.userInfo?[ActivityWidgetData.clearFailureRetryable] as? Bool ?? false
-            switch widgetClearRetry.failed(at: .now, retryable: retryable) {
-            case .retrySilently:
+            guard let failure = note.object as? WidgetClearFailure else { return }
+            if failure.automatic, let target = failure.target {
                 Task {
-                    try? await Task.sleep(for: .seconds(1))
-                    clearWidgetActivity()
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    WidgetCredentialStore.retryShared(target)
                 }
-            case .show:
-                widgetClearReason = note.userInfo?[ActivityWidgetData.clearFailureReason] as? String
-                widgetClearFailed = true
+            } else {
+                widgetClearNotice = failure
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ActivityWidgetData.clearFinished).receive(on: RunLoop.main)) { note in
+            if let notice = widgetClearNotice, notice.resolved(by: note) { widgetClearNotice = nil }
         }
         .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.activationChanged).receive(on: RunLoop.main)) { notification in
             #if os(iOS)
@@ -2516,12 +2515,6 @@ struct ConnectionView: View {
                 endpoint: retired?.endpoint, visibleEndpoint: endpoint?.origin.absoluteString,
                 credentialFree: retired?.credentialGeneration == nil) else { return }
             reloadForWidgets()
-        }
-        .alert("Widget information could not be cleared", isPresented: $widgetClearFailed) {
-            Button("Retry") { Task { await Task.yield(); clearWidgetActivity() } }
-            Button("Close", role: .cancel) { }
-        } message: {
-            Text(WidgetClearRetry.message(reason: widgetClearReason))
         }
     }
 
@@ -3580,6 +3573,21 @@ struct ConnectionView: View {
             Button("Remove", role: .destructive) { forgetWorkspace(item) }
         } message: { item in
             Text(WorkspaceRemoval.message(name: item.name, iCloud: item.source == .iCloud))
+        }
+        if let notice = widgetClearNotice {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(notice.message, systemImage: notice.blocked ? "square.grid.2x2" : "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(notice.blocked ? ConnectionPalette.ink : ConnectionPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let target = notice.target {
+                    Button("Retry widget cleanup", systemImage: "arrow.clockwise") {
+                        WidgetCredentialStore.retryShared(target)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .connectionPanel()
         }
         if cloudDirectoryUnavailable {
             Label("iCloud sign-ins are temporarily unavailable.", systemImage: "icloud.slash")
@@ -4669,7 +4677,7 @@ struct ConnectionView: View {
         AppFacts(
             seen: AppFollower.windowSeen(),
             opening: showingColdStart || connecting || loadingWorkspace,
-            dialog: menuState.otherSheetPresented || showConnection || connectFlow != nil || widgetClearFailed ||
+            dialog: menuState.otherSheetPresented || showConnection || connectFlow != nil ||
                 NSApp.modalWindow != nil || NSApp.windows.contains { $0.attachedSheet != nil },
             microphone: CountdownCall.active(),
             plays: SoundscapePlayback.shared.isPlaying,
