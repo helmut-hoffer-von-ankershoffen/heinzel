@@ -39,6 +39,7 @@ final class Host: @unchecked Sendable {
     var refuses = false
     /// No calendar can be read: what hz says to every act then.
     var unread: String?
+    var calendarUnread: AttentionUnread?
     /// The approved message was handed over and nobody knows whether it went out.
     var unsure = false
     var inCall = false
@@ -67,7 +68,7 @@ final class Host: @unchecked Sendable {
     var openedURLs: [URL] = []
     func reset() {
         (needs, closed, reachable, failWith, opened, look, lookCalls) = (nil, false, true, nil, [], nil, 0)
-        (viaSession, pageGone, mirrored, hideTitles) = (false, false, false, nil)
+        (viaSession, pageGone, mirrored, hideTitles, calendarUnread) = (false, false, false, nil, nil)
         (tellsOnMyWay, travelMinutes, travelAsked, openedURLs) = (false, nil, [], [])
     }
 
@@ -133,7 +134,8 @@ final class Host: @unchecked Sendable {
         // hz answers a message about one of several meetings with that meeting, not with the countdown.
         let about = asks && acts.last?["id"] as? String != object?.id ? other ?? object : object
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: about, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, invitation: request.httpBody == nil ? invitation : nil, draft: asks ? draft : nil, sent: approving && !unsure ? approval.sent : nil,
+            v: 1, object: about, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, invitation: request.httpBody == nil ? invitation : nil,
+            unread: request.httpBody == nil ? calendarUnread : nil, draft: asks ? draft : nil, sent: approving && !unsure ? approval.sent : nil,
             error: status == 502 ? unsure ? "It may have been sent. Look in Sent." : "Not done: invented refusal." : nil,
             unsure: status == 502 ? unsure : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
@@ -221,6 +223,7 @@ struct CountdownPanelTests {
         try await acts()
         await timeLeft()
         await holdsRestart()
+        await emptyCalendarStatus()
         await firstClick()
         placeLine()
         await rows()
@@ -235,6 +238,34 @@ struct CountdownPanelTests {
         precondition(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
         if CommandLine.arguments.count > 1 { try await snapshots(URL(fileURLWithPath: CommandLine.arguments[1])) }
         print("countdown panel probe passed")
+    }
+
+    @MainActor
+    static func emptyCalendarStatus() async {
+        let model = model(nil, at: -2)
+        host.calendarUnread = AttentionUnread(since: Fixture.target - 300, every: true)
+        await model.refresh()
+        precondition(model.menuBarLine?.hasPrefix("Can't read your calendar since ") == true)
+        precondition(!model.windowShown && model.presentation == nil && !model.holdsRestart)
+        await model.show()
+        precondition(model.showsCalendarStatus && model.windowShown && model.form == .grown)
+        precondition(model.presentation == nil && !model.holdsRestart && host.acts.isEmpty)
+        model.closeCalendarStatus()
+        precondition(!model.windowShown)
+        await model.refresh()
+        precondition(!model.windowShown, "Polling must not reopen an outage window")
+        host.reachable = false
+        await model.refresh()
+        precondition(model.menuBarLine == nil && !model.windowShown, "A failed transport must not claim a calendar outage")
+        host.reachable = true
+
+        host.object = Fixture.object(.free, can: ["join"])
+        await model.refresh()
+        precondition(model.calendarStatusLine == nil && model.object?.allows(.join) == true)
+        host.calendarUnread = nil
+        host.object = nil
+        await model.refresh()
+        precondition(model.menuBarLine == nil && !model.windowShown)
     }
 
     @MainActor

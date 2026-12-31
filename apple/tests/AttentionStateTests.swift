@@ -26,10 +26,31 @@ struct AttentionStateTests {
         everyStepOfThePrototype()
         toldGoingDoneMutedAndSkipped()
         theRowOfAnOlderHz()
+        emptyCalendarStatus(object)
         try theSignedFixtureVerifies(Data(contentsOf: URL(fileURLWithPath: fixtures + "/device-action-signed.json")))
         try await theClientReadsAndActs(object, data)
         await whatARefusalMeans(data)
         print("attention probe passed")
+    }
+
+    static func emptyCalendarStatus(_ object: AttentionObject) {
+        let payload = Data(#"{"v":1,"object":null,"unread":{"since":null,"every":false}}"#.utf8)
+        let unread = AttentionResponse.decode(payload)!
+        var held = AttentionHeld()
+        held.read(unread)
+        precondition(held.emptyCalendarUnread?.line() == "Can't read one of your calendars.")
+        precondition(held.object == nil, "A read failure must never become a countdown")
+
+        let since = 1_796_633_400
+        let now = Date(timeIntervalSince1970: TimeInterval(since + 60))
+        let reading = AttentionUnread(since: since, every: true)
+        let time = Date(timeIntervalSince1970: TimeInterval(since)).formatted(.dateTime.hour().minute())
+        precondition(reading.line(now: now) == "Can't read your calendar since \(time).")
+        held.read(AttentionResponse(v: 1, object: object, unread: reading))
+        precondition(held.emptyCalendarUnread == nil && held.object == object, "A meeting keeps its place and choices")
+        held.read(unread)
+        held.read(AttentionResponse(v: 1))
+        precondition(held.emptyCalendarUnread == nil, "Fresh or older healthy answers remove the status")
     }
 
     static func theWidgetReadsButOnlyTheAppAnswers() {

@@ -337,12 +337,18 @@ final class AttentionPhone: ObservableObject {
     /// Present `AttentionPreviewSheet` while this is set.
     @Published var preview: Preview?
     @Published private var held = AttentionHeld()
+    private var readOrigin: URL?
     private var object: AttentionObject? { held.object }
     private var overlap: AttentionOverlap? { held.overlap }
     /// Whether hz answered the last read.
     var heard: Bool { held.heard }
     /// What hz said last; nil before its first answer and once nothing is served.
     var latest: AttentionObject? { held.object }
+
+    func calendarStatusLine(workspace: URL?) -> String? {
+        guard let workspace, workspace == readOrigin, held.heard else { return nil }
+        return held.emptyCalendarUnread?.line()
+    }
     /// Which of several meetings, or what about the ones not chosen; nil when nothing is open.
     var question: AttentionOverlap? { overlap?.question(object) }
     /// The one the person said they go to.
@@ -390,6 +396,7 @@ final class AttentionPhone: ObservableObject {
         switch standing {
         case .served(let response, let link):
             Self.readWithSharedSignIn = link.signedIn
+            readOrigin = link.client.origin
             held.read(response)
             await show(link)
             return object
@@ -413,7 +420,7 @@ final class AttentionPhone: ObservableObject {
     @discardableResult
     func forget() -> Task<Void, Never> {
         epoch += 1
-        (held, preview) = (AttentionHeld(), nil)
+        (held, preview, readOrigin) = (AttentionHeld(), nil, nil)
         let background = UIApplication.shared.beginBackgroundTask()
         return Task {
             await clear()

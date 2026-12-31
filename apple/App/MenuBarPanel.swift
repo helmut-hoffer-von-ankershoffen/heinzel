@@ -315,6 +315,7 @@ struct MenuBarCountdownRow: View {
     var place: String? = nil
     var placeFull: String? = nil
     let head: NSImage?
+    var buttonTitle = "Show countdown window"
     let show: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -332,7 +333,7 @@ struct MenuBarCountdownRow: View {
                 }
             }
             Spacer(minLength: 0)
-            Button("Show countdown window", action: show)
+            Button(buttonTitle, action: show)
                 .buttonStyle(MenuBarButtonStyle(expands: false)).fixedSize()
                 .accessibilityIdentifier("menuBarCountdownShow")
         }

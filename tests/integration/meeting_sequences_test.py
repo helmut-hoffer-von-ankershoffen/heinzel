@@ -851,6 +851,33 @@ def test_of_the_calendars_only_what_the_countdown_needs_is_kept_for_the_owner(tw
     assert (item["next"]["title"], item["level"], item["also"]) == ("next", "full", None)
 
 
+@pytest.mark.parametrize("mine", [False, True], ids=["invited", "organiser"])
+def test_running_late_returns_after_a_fresh_read_of_a_restarted_calendar(two: World, settings, mine: bool) -> None:
+    _read_and_kept(two, _meeting("next", 0, 60, mine=mine))
+    two.now = at(-4)
+    seen = two.read()
+    assert {"join", "late"} <= set(seen["can"])
+    two.failing = {"team"}
+    _restart(two)
+    cold = two.read()
+    assert cold["id"] == seen["id"]
+    assert "join" in cold["can"]
+    assert "late" not in cold["can"]
+    assert all(choice["act"] != "late" for choice in cold["choices"])
+    assert "as of " in cold["next"]["where"]
+    rejected = two.act(seen, "late", minutes=5)
+    assert rejected.status_code == 409
+    assert rejected.json().get("draft") is None
+    assert two.mailed == []
+    assert two.drafted is None
+    assert "@example.com" not in _kept_file(settings).read_text(encoding="utf-8")
+
+    two.failing.clear()
+    fresh = two.read()
+    assert {"join", "late"} <= set(fresh["can"])
+    assert "as of " not in fresh["next"]["where"]
+
+
 def test_what_is_kept_is_gone_after_twelve_hours_and_at_once_without_a_calendar(
     two: World, settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:

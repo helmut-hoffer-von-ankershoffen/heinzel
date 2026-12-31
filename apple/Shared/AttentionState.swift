@@ -580,12 +580,13 @@ struct AttentionRunning: Codable, Equatable, Sendable {
 struct AttentionHeld: Equatable, Sendable {
     var object: AttentionObject?
     var overlap: AttentionOverlap?
+    var emptyCalendarUnread: AttentionUnread?
     /// Whether hz's last answer to a read arrived.
     var heard = false
 
     /// hz answered a read; nil: the countdown is off there.
     mutating func read(_ response: AttentionResponse?) {
-        (object, overlap, heard) = (response?.object, response?.overlap, true)
+        (object, overlap, emptyCalendarUnread, heard) = (response?.object, response?.overlap, response?.emptyCalendarUnread, true)
     }
 
     /// hz answered an act on `id`: true when hz should be read again. An answer about another meeting that only shows
@@ -667,6 +668,21 @@ struct AttentionInvitations: Codable, Equatable, Sendable {
     }
 }
 
+/// The server could not read one or more calendars. There is no meeting information in this status.
+struct AttentionUnread: Codable, Equatable, Sendable {
+    let since: Int?
+    let every: Bool
+
+    func line(now: Date = .now) -> String {
+        let start = every ? "Can't read your calendar" : "Can't read one of your calendars"
+        guard let since else { return start + "." }
+        let read = Date(timeIntervalSince1970: TimeInterval(since))
+        let style: Date.FormatStyle = Calendar.current.isDate(read, inSameDayAs: now)
+            ? .dateTime.hour().minute() : .dateTime.weekday(.abbreviated).hour().minute()
+        return start + " since " + read.formatted(style) + "."
+    }
+}
+
 struct AttentionResponse: Codable, Equatable, Sendable {
     let v: Int
     var object: AttentionObject? = nil
@@ -682,6 +698,14 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var hideTitles: Bool? = nil
     /// Invitations to show while nothing is counted down; nil in the answer to an act on a countdown.
     var invitation: AttentionInvitations? = nil
+    /// A calendar read failed. Absent on older servers and while all calendars can be read.
+    var unread: AttentionUnread? = nil
+
+    var emptyCalendarUnread: AttentionUnread? {
+        guard object == nil, running == nil, coming == nil, asked == nil, invitation == nil, overlap?.ask == nil else { return nil }
+        return unread
+    }
+
     /// Answers to an act on an invitation: true only once the calendar confirmed it.
     var answered: Bool? = nil
     var draft: AttentionDraft? = nil
@@ -694,7 +718,7 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var unsure: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case v, object, running, coming, asked, overlap, hideTitles = "hide_titles", invitation, answered, draft, sent, declined, error, unsure
+        case v, object, running, coming, asked, overlap, hideTitles = "hide_titles", invitation, unread, answered, draft, sent, declined, error, unsure
     }
 
     /// Whether this answer says `draft` was carried out. Nothing else may be shown as sent.
