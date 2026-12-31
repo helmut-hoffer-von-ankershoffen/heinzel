@@ -149,7 +149,9 @@ private struct FixtureInput: Decodable {
             }
         } catch { throw FixtureError.navigation }
         let isCurrent = { view.url?.host == endpoint.host && view.url?.port == endpoint.port }
-        guard let fingerprint = await WidgetEnrollmentTransport.pairedDeviceFingerprint(in: view, endpoint: endpoint, isCurrent: isCurrent) else { throw FixtureError.fingerprint }
+        guard let pairing = await WidgetEnrollmentTransport.pairedDeviceFingerprint(in: view, endpoint: endpoint, isCurrent: isCurrent) else { throw FixtureError.fingerprint }
+        let fingerprint = pairing.journal
+        guard pairing.authorization == fingerprint else { throw FixtureError.fingerprint }
         _ = try await view.callAsyncJavaScript("window.fixtureOriginal = localStorage.getItem('hz.device'); localStorage.setItem('hz.device', 'hzd_' + 'x'.repeat(43)); return true;",
             arguments: [:], in: nil, contentWorld: .defaultClient)
         let changedPair = await WidgetEnrollmentTransport.exchange(.negotiate, payload: nil, in: view, endpoint: endpoint,
@@ -167,7 +169,7 @@ private struct FixtureInput: Decodable {
         let keychain = FixtureKeychain()
         let store = WidgetCredentialStore(catalogURL: catalogURL, keychain: keychain)
         let enrollment = WidgetFencedEnrollment(store: store)
-        let coordinator = WidgetEnrollmentCoordinator(enrollment: enrollment)
+        let coordinator = WidgetEnrollmentCoordinator(enrollment: enrollment, pairing: pairing)
         let first = await coordinator.begin(expected: activation, in: view, endpoint: endpoint, fingerprint: fingerprint, isCurrent: isCurrent)
         guard case .pending = first, let reservation = ActivityCatalog.pendingEnrollment(url: catalogURL) else { throw FixtureError.first }
         guard enrollment.cancel(reservation).complete else { throw FixtureError.cancel }

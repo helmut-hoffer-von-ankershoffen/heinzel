@@ -4,7 +4,7 @@ import Foundation
 private let fixtureEndpoint = "https://example.test"
 
 @main struct WidgetSnapshotTests {
-    static func main() throws {
+    @MainActor static func main() throws {
         let workspace = String(repeating: "a", count: 64)
         let id = "hz-" + String(repeating: "0", count: 26)
         let newID = "hz-" + String(repeating: "1", count: 26)
@@ -32,6 +32,24 @@ private let fixtureEndpoint = "https://example.test"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("widget-partial-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
+        let origin = URL(string: fixtureEndpoint)!
+        let phone = directory.appendingPathComponent("phone")
+        let tablet = directory.appendingPathComponent("tablet")
+        let identifier = WidgetInstallation.identifier(for: origin, root: phone)!
+        precondition(identifier.wholeMatch(of: /[0-9a-f]{32}/) != nil)
+        precondition(WidgetInstallation.identifier(for: origin, root: phone) == identifier)
+        precondition(WidgetInstallation.identifier(for: URL(string: fixtureEndpoint + ":443")!, root: phone) == identifier)
+        let other = WidgetInstallation.identifier(for: origin, root: tablet)!
+        precondition(other != identifier)
+        let host = WidgetInstallation.identifier(for: URL(string: fixtureEndpoint + ":444")!, root: phone)!
+        precondition(host != identifier)
+        let folder = tablet.appendingPathComponent("WidgetInstallations")
+        let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        precondition(values.isExcludedFromBackup == true)
+        let file = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first!
+        try Data("invalid".utf8).write(to: file)
+        precondition(WidgetInstallation.identifier(for: origin, root: tablet) == nil)
+        precondition(WidgetInstallation.identifier(for: origin, root: phone) == identifier)
         let url = directory.appendingPathComponent("catalog.sqlite")
         let catalog = ActivityCatalog(url: url)!
         let pending = ActivityCatalog.activate(url: url, endpoint: fixtureEndpoint)!

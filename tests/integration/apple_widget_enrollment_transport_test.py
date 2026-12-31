@@ -27,7 +27,7 @@ const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
 const origin = 'https://example.test';
 const bearer = 'hzd_' + 'x'.repeat(43);
 const fingerprint = createHash('sha256').update('heinzel-widget-pair-v1|' + origin + '|' + bearer).digest('hex');
-const script = new AsyncFunction('origin','operation','payload','expectedFingerprint', SCRIPT);
+const script = new AsyncFunction('origin','operation','payload','expectedFingerprint','installation', SCRIPT);
 const run = (origin, operation, payload) => script(origin, operation, payload, fingerprint);
 globalThis.location = {origin};
 globalThis.localStorage = {getItem: key => key === 'hz.device' ? bearer : null};
@@ -55,6 +55,8 @@ globalThis.fetch = async (url, opts) => {
   assert.equal(calls[0].url, '/api/_web/widget-fence');
   assert.equal(calls[0].opts.headers.Authorization, 'Bearer ' + bearer);
   assert.equal(calls[0].opts.credentials, 'omit');
+  assert.equal(calls[0].opts.mode, 'same-origin');
+  assert(!('X-Hz-Widget-Installation' in calls[0].opts.headers));
   assert.equal(calls[0].opts.redirect, 'error');
   assert.equal(calls[0].opts.cache, 'no-store');
   assert(!JSON.stringify(result).includes(bearer));
@@ -120,6 +122,82 @@ globalThis.fetch = async (url, opts) => {
   assert.equal(calls.length, count + 1);
   globalThis.localStorage = {getItem: () => bearer}; status = 404;
   assert.equal((await run(origin, 'negotiate', '')).state, 'unavailable');
+  // Two installations, one shared iCloud sign-in. Only digests go back to the app.
+  switchPair = false; status = 200;
+  const phone = '1'.repeat(32), tablet = '2'.repeat(32);
+  let paired = null, shared = bearer;
+  globalThis.localStorage = {getItem: key => key === 'hz.device' ? paired : null};
+  globalThis.sessionStorage = {getItem: key => key === 'hz.token' ? shared : null};
+  const identity = installation => script(origin, 'fingerprint', '', '', installation);
+  const cloud = (pair, installation, body = '') =>
+      script(origin, body ? 'mutate' : 'negotiate', body, pair.authorization, installation);
+  const a = await identity(phone), b = await identity(tablet);
+  assert.match(a.journal, /^[a-f0-9]{64}$/);
+  assert.match(a.authorization, /^[a-f0-9]{64}$/);
+  assert.notEqual(a.journal, b.journal);
+  assert.notEqual(a.authorization, b.authorization);
+  assert.notEqual(a.journal, fingerprint);
+  assert(!JSON.stringify(a).includes(bearer));
+  chunks = [Buffer.from(JSON.stringify({...negotiated, leaked:bearer, installation:phone}))];
+  const initial = calls.length;
+  for (const bad of ['', null, 'A'.repeat(32), 'a'.repeat(31), 'x'.repeat(32), tablet]) {
+    assert.equal((await cloud(a, bad)).state, 'unavailable');
+  }
+  for (const bad of [null, '', 'not-a-device', 'hzw_' + 's'.repeat(43)]) {
+    shared = bad;
+    assert.equal((await cloud(a, phone)).state, 'unauthorized');
+  }
+  shared = bearer;
+  paired = bearer;
+  assert.deepEqual(await identity(phone), {journal:fingerprint, authorization:fingerprint});
+  assert.equal((await cloud(a, phone)).state, 'unavailable');
+  paired = null;
+  assert.equal(calls.length, initial);
+  assert.deepEqual(await cloud(a, phone), {state:'ok', body:JSON.stringify(negotiated)});
+  assert.equal(calls.at(-1).url, '/api/_web/widget-cloud-fence');
+  assert.equal(calls.at(-1).opts.headers['X-Hz-Widget-Installation'], phone);
+  assert.equal(calls.at(-1).opts.headers.Authorization, 'Bearer ' + shared);
+  assert.equal(calls.at(-1).opts.body, undefined);
+  assert.equal(calls.at(-1).opts.redirect, 'error');
+  assert.equal(calls.at(-1).opts.credentials, 'omit');
+  chunks = [Buffer.from(JSON.stringify(receipt))];
+  assert.deepEqual(await cloud(b, tablet, payload), {state:'ok', body:JSON.stringify(receipt)});
+  assert.equal(calls.at(-1).url, '/api/_web/widget-cloud-fenced-credential');
+  assert.equal(calls.at(-1).opts.headers['X-Hz-Widget-Installation'], tablet);
+  assert.equal(calls.at(-1).opts.body, payload);
+  chunks = [Buffer.from(JSON.stringify(revokeReceipt))];
+  assert.deepEqual(await cloud(a, phone, revokePayload), {state:'ok', body:JSON.stringify(revokeReceipt)});
+  assert.equal(calls.at(-1).opts.headers['X-Hz-Widget-Installation'], phone);
+  assert.equal(calls.at(-1).opts.body, revokePayload);
+  status = 404;
+  assert.equal((await cloud(a, phone)).state, 'unsupported');
+  status = 200;
+  const fresh = 'hzd_' + 'z'.repeat(43);
+  shared = fresh;
+  const rotated = await identity(phone);
+  assert.equal(a.journal, rotated.journal);
+  assert.notEqual(a.authorization, rotated.authorization);
+  const after = calls.length;
+  assert.equal((await cloud(a, phone)).state, 'unavailable');
+  assert.equal(calls.length, after);
+  assert.equal((await cloud(rotated, phone, revokePayload)).state, 'ok');
+  assert.equal(calls.at(-1).opts.headers.Authorization, 'Bearer ' + fresh);
+  // A changed source, sign-out or rotation during the request or the response must win.
+  for (const change of [() => {paired = fresh}, () => {shared = null}, () => {shared = bearer}]) {
+    for (const at of ['fetch','read']) {
+      shared = fresh; paired = null;
+      globalThis.fetch = async (...args) => {
+        const response = await workingFetch(...args);
+        if (at === 'fetch') change();
+        const reader = response.body.getReader();
+        response.body.getReader = () => ({cancel: reader.cancel, read: async () => {
+          change(); return reader.read();
+        }});
+        return response;
+      };
+      assert.equal((await cloud(rotated, phone, revokePayload)).state, 'unavailable');
+    }
+  }
 })().catch(error => { console.error(error); process.exit(1); });
 """.replace("SCRIPT", json.dumps(script))
     subprocess.run([node, "-e", harness], check=True, timeout=process_hang())

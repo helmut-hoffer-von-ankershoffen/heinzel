@@ -32,6 +32,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var widgetActivity: Task<Void, Never>?
     private var enrollmentTask: Task<Void, Never>?
     private var attemptedEnrollment = false
+    private var deferredEnrollmentRevision: Int?
     private var enrolling = false
     private var widgetRefreshRevision = 0
     private var chatLink = ChatDeepLink()
@@ -317,6 +318,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             await HeinzelCardMacFeed.shared.refresh()
         }
         #else
+        // A verified page can finish behind the chooser. A first sign-in has no widget scope yet.
+        if deferredEnrollmentRevision == documentRevision, let workspace, hasCommittedWorkspace, case .idle = provisionalLoad {
+            scheduleWidgetEnrollment(in: workspace, revision: documentRevision)
+        }
         guard enabled else {
             guard widgetActivity != nil else { return }
             widgetActivity?.cancel()
@@ -623,10 +628,11 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     /// Takes up a renewal that got no answer: the same recorded operation goes on, as it would after a reload. An app
     /// that comes back after more than an hour gives the widgets a new credential.
     @objc private func resumeWidgetRenewal() {
-        guard let workspace, !enrolling, hasCommittedWorkspace, case .idle = provisionalLoad,
+        guard let workspace, !enrolling, hasCommittedWorkspace, isSelected(), !requiresVerification(), case .idle = provisionalLoad,
               let store = WidgetCredentialStore.configured() else { return }
         #if os(iOS)
-        let due = HeinzelCardHost.pageIsDue(ActivityCatalog.activation(url: store.catalogURL), after: 3600)
+        let active = ActivityCatalog.activation(url: store.catalogURL)
+        let due = active?.credentialGeneration == nil || HeinzelCardHost.pageIsDue(active, after: 3600)
         #else
         let due = false
         #endif
@@ -636,12 +642,19 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     private func scheduleWidgetEnrollment(in view: WKWebView, revision: Int) {
-        guard !attemptedEnrollment, endpoint.origin.scheme == "https",
+        guard !attemptedEnrollment, revision == documentRevision, endpoint.origin.scheme == "https",
               let store = WidgetCredentialStore.configured() else { return }
+        guard isEnrollmentViewCurrent() else {
+            deferredEnrollmentRevision = revision
+            return
+        }
+        deferredEnrollmentRevision = nil
         attemptedEnrollment = true
         enrolling = true
         enrollmentTask = Task { [weak self, weak view] in
-            defer { self?.enrolling = false }
+            defer {
+                if self?.documentRevision == revision { self?.enrolling = false }
+            }
             guard let self, let view else { return }
             let current = { [weak self, weak view] in
                 guard let self, let view else { return false }
@@ -649,23 +662,27 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                     self.isEnrollmentViewCurrent() && view.url.map(self.endpoint.owns) == true
             }
             guard current() else { return }
-            let fingerprint = await WidgetEnrollmentTransport.pairedDeviceFingerprint(in: view, endpoint: endpoint.origin, isCurrent: current)
+            let pairing = await WidgetEnrollmentTransport.pairedDeviceFingerprint(in: view, endpoint: endpoint.origin, isCurrent: current)
             guard current() else { return }
+            let fingerprint = pairing?.journal
             #if os(iOS)
             // Whatever comes of it below: from here on the widget keeps its credential up without the page.
             var issued = false
             let before = ActivityCatalog.activation(url: store.catalogURL) ?? ActivityCatalog.pendingEnrollment(url: store.catalogURL)?.previous
+            let previousPairing = before.flatMap { HeinzelCardStore.shared(scope: $0.scope)?.renewal?.fingerprint }
+            let changedPairing = previousPairing != nil && previousPairing != fingerprint
             defer {
-                if let fingerprint, current() {
+                if let fingerprint, current(), issued || !changedPairing {
                     HeinzelCardHost.opened(endpoint: endpoint.origin.absoluteString, fingerprint: fingerprint,
-                                           before: before?.credentialGeneration == nil ? nil : before, issued: issued)
+                                           before: changedPairing || before?.credentialGeneration == nil ? nil : before, issued: issued)
                 }
             }
-            let enrollment = WidgetFencedEnrollment(store: store, follows: before.map { $0.credentialGeneration != nil && $0 == renewedActivation } ?? false)
+            let continues = before.map { $0.credentialGeneration != nil && $0 == renewedActivation } ?? false
+            let enrollment = WidgetFencedEnrollment(store: store, follows: !changedPairing && continues)
             #else
             let enrollment = WidgetFencedEnrollment(store: store)
             #endif
-            let coordinator = WidgetEnrollmentCoordinator(enrollment: enrollment)
+            let coordinator = WidgetEnrollmentCoordinator(enrollment: enrollment, pairing: pairing)
             let result: WidgetEnrollmentOutcome
             if let pending = ActivityCatalog.pendingEnrollment(url: store.catalogURL) {
                 let recorded = pending.previous.endpoint == endpoint.origin.absoluteString && current()
@@ -696,8 +713,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 }
             } else {
                 guard let fingerprint else { return }
-                let active = ActivityCatalog.activation(url: store.catalogURL)
+                var active = ActivityCatalog.activation(url: store.catalogURL)
                 if let active, active.endpoint != endpoint.origin.absoluteString { return }
+                #if os(iOS)
+                // Never adopt the previous pairing's read credential or its renewal history.
+                if changedPairing, let previous = active, previous.credentialGeneration != nil {
+                    guard previous == before, current(), WidgetCredentialStore.invalidateShared(previous) else { return }
+                    ActivityWidgetData.reload()
+                    active = nil
+                }
+                #endif
                 if let active, active.credentialGeneration != nil {
                     guard let existing = store.renewalCredential(expected: active) else { return }
                     #if os(iOS)
@@ -1665,6 +1690,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard webView === workspace, let navigation else { return }
         reportWidgetBackendUnsupported(false)
+        enrollmentTask?.cancel()
+        deferredEnrollmentRevision = nil
+        attemptedEnrollment = false
+        enrolling = false
         currentNavigation = navigation
         documentRevision &+= 1
         #if os(iOS) && HEINZEL_APP_INTENTS

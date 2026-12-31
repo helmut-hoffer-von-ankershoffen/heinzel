@@ -378,8 +378,8 @@ struct HeinzelApp: App {
 
 #if os(iOS)
 /// The iPhone countdown's connection: the widgets' read credential and the workspace's action key. Both are kept
-/// readable after the first unlock, so a Lock Screen button works while the phone is locked. A phone signed in only
-/// through iCloud never paired and gets neither: it uses that sign-in, from the same Keychain.
+/// readable after the first unlock, so a Lock Screen button works while the phone is locked. An iCloud sign-in also provides
+/// a fallback while this installation waits for its own widget credential.
 @MainActor
 private enum PhoneCountdown {
     static func links() -> [AttentionLink] { [widgets(), sharedSignIn()].compactMap { $0 } }
@@ -1444,7 +1444,7 @@ struct ConnectionView: View {
     @State private var workspaceBackgrounds: [Int: Color] = [:]
     #if os(iOS)
     @State private var windowControls = CGSize.zero
-    @State private var widgetsNeedLink = false
+    @State private var widgetsPending = false
     @ScaledMetric(relativeTo: .body) private var bodyText: CGFloat = 17
     #endif
     @State private var error: String?
@@ -3139,7 +3139,7 @@ struct ConnectionView: View {
                         .connectionPanel()
                 }
                 #if os(iOS)
-                if widgetsNeedLink {
+                if widgetsPending && !showsWidgetBackendNotice(endpoint, revision: loadRevision) {
                     Label(WorkspaceWidgetsNotice.text(device: WorkspaceTailnet.deviceWord), systemImage: "square.grid.2x2")
                         .font(.footnote)
                         .foregroundStyle(ConnectionPalette.ink)
@@ -3186,11 +3186,16 @@ struct ConnectionView: View {
         }
         #if os(iOS)
         .refreshable { directoryRevision += 1; await refreshConnectionStatus(for: endpoint) }
+        .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.activationChanged)) { _ in
+            if WidgetCredentialStore.configured()?.capture()?.activation.endpoint == endpoint.origin.absoluteString {
+                widgetsPending = false
+            }
+        }
         .task(id: endpoint.origin) {
             let store = WidgetCredentialStore.configured()
-            widgetsNeedLink = WorkspaceWidgetsNotice.shows(
+            widgetsPending = WorkspaceWidgetsNotice.shows(
                 source: recentWorkspaces.first { $0.address == endpoint.origin.absoluteString }?.source,
-                available: store != nil, signedIn: store?.capture() != nil)
+                available: store != nil, signedIn: store?.capture()?.activation.endpoint == endpoint.origin.absoluteString)
         }
         #endif
     }
@@ -4048,6 +4053,7 @@ struct ConnectionView: View {
             showConnection = false
             choosingWorkspace = false
             if loadFailure != nil { retryWorkspace() }
+            else { NotificationCenter.default.post(name: WidgetCredentialStore.resumeRenewal, object: nil) }
             return
         }
         let previousEndpoint = endpoint
