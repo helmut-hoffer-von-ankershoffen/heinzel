@@ -2934,6 +2934,10 @@ struct ConnectionView: View {
             widgetBackendUnsupportedOrigin = unsupported ? endpoint.origin : nil
             widgetBackendUnsupportedRevision = unsupported ? revision : nil
             widgetBackendUnsupportedScope = unsupported ? scope : nil
+            #if os(iOS)
+            // A same-pairing rotation installs a credential without posting activationChanged.
+            if !unsupported { refreshWidgetNotice(for: endpoint) }
+            #endif
         }, reportError: { message in
             if pendingSwitch?.page.id == revision { finishPendingSwitch(revision, issue: message); return }
             guard self.endpoint == endpoint, loadRevision == revision else { return }

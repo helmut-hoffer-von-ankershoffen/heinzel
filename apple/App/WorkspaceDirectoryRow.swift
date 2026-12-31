@@ -159,8 +159,8 @@ enum WorkspaceReleaseText {
 }
 
 enum WorkspaceWidgetRowNotice: String {
-    case retry = "Home Screen widgets will retry automatically."
-    case update = "Widget refresh is unavailable. Update Heinzel on the Mac that runs this workspace, then reopen the app."
+    case retry = "Home Screen widgets haven’t connected yet. Retrying automatically."
+    case update = "Widget refresh is unavailable. Update Heinzel on the computer that runs this workspace, then reopen the app."
 }
 
 struct WorkspaceDirectoryRow: View {
