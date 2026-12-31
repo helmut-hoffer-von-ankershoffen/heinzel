@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import http from "node:http";
 import { chromium, webkit } from "playwright-core";
-import { heinzelComposer, openAppWithSetupClosed, revealChat, toPage } from "./chat-ready.mjs";
+import { backToPage, heinzelComposer, openAppWithSetupClosed, revealChat, toPage } from "./chat-ready.mjs";
 import { scaled } from "./timing.mjs";
 
 const [address, engine, ...pairs] = process.argv.slice(2);
@@ -273,7 +273,7 @@ async function journey(size, session) {
     .getByRole("textbox", { name: /what you want done/ })
     .first();
   // On a narrow window the chat has the whole screen, and one press leads back to the page.
-  const back = page.getByRole("button", { name: "Back to the page" });
+  const back = backToPage(page);
   await box
     .or(back)
     .first()

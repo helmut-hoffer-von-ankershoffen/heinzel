@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, webkit } from "playwright-core";
+import { backToPage } from "./chat-ready.mjs";
 import { scaled } from "./timing.mjs";
 import { journeyServer, warmJourney } from "./vite-server.mjs";
 
@@ -421,7 +422,7 @@ async function walk(browser, engine, width, touch, still = false) {
     await to(tab[0], tab[1] - room * 0.4);
     await rests();
     await comes(0, "a pull up opens it");
-    await page.getByRole("button", { name: "Back to the page" }).waitFor();
+    await backToPage(page).waitFor();
   } else {
     const chat = page.locator(".workspace-panel aside").first();
     const at = await row.boundingBox();

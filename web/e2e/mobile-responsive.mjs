@@ -634,9 +634,22 @@ try {
         return main && main.getBoundingClientRect().width >= innerWidth - 2 && bar === innerWidth < 480;
       });
       await toChat(page);
-      const chatMenu = page.locator(".chat-panel-header").getByRole("button", { name: /^Open navigation/ });
+      const chatMenu = page.locator(".workspace-footer").getByRole("button", { name: /^Open navigation/ });
       await assertContained(page, chatMenu, name);
+      assert.ok(
+        await chatMenu.evaluate((button) => button.closest(".workspace-footer").querySelector("button") === button),
+      );
+      const rows = await Promise.all(
+        [".workspace-topbar", ".workspace-tabs", ".chat-panel-header"].map((selector) =>
+          page.locator(selector).first().boundingBox(),
+        ),
+      );
+      assert.ok(
+        rows.every((box, i) => box && box.height > 0 && (!i || box.y >= rows[i - 1].y + rows[i - 1].height - 1)),
+        name,
+      );
       assert.equal(await page.getByRole("button", { name: /^Open navigation/ }).count(), 1);
+      await page.screenshot({ path: join(shots, `mobile-${name}-chat-navigation.png`) });
       await chatMenu.tap();
       await drawer.waitFor();
       await page.keyboard.press("Escape");
@@ -655,7 +668,7 @@ try {
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open navigation");
     await openTerminal(page);
     await page.getByRole("button", { name: "Full screen", exact: true }).tap();
-    await page.locator(".workspace-tabs").getByRole("button", { name: "Open navigation" }).tap();
+    await page.locator(".workspace-footer").getByRole("button", { name: "Open navigation" }).tap();
     await drawer.getByRole("link", { name: "Today", exact: true }).tap();
     await drawer.waitFor({ state: "hidden" });
     await page.getByRole("tab", { name: "Page", selected: true }).waitFor();
@@ -1333,8 +1346,8 @@ try {
     }
     await toChat(page);
     if (await backToPage(page).isVisible()) {
-      // The chat has its own header. Keep the shared footer below its field.
-      assert.equal(await topbar.isVisible(), false, `${spec.name}: a second header above the chat`);
+      // The chat follows the shared toolbar and tabs.
+      await assertContained(page, topbar, `${spec.name}: shared toolbar`);
       await assertContained(page, footer, `${spec.name}: footer below chat`);
       await assertContained(page, backToPage(page), `${spec.name}: the way back to the page`);
     } else {
@@ -1896,6 +1909,7 @@ try {
     // The full sidebar retains its dock slot at a phone-sized width. Check the player itself and its controls fit and
     // remain actionable after a touch gesture; this says nothing about physical iOS Safari behavior.
     const soundPage = await browser.newPage({
+      serviceWorkers: "block",
       userAgent:
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
       viewport: { width: 430, height: 932 },

@@ -159,6 +159,9 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     } else {
       // The browser may keep the clipped position while a reply grows, or restore it before reporting the new height.
       if (atClippedPlace(clippedTop)) return;
+      // WebKit can cut the list again while the keyboard goes, before the returning bars take their space.
+      // Let the resize observer restore that position, unless the person moved the list meanwhile.
+      if (!byHand && list.clientHeight > height && list.scrollHeight === long && list.scrollTop < clippedTop) return;
       if (byHand && !atTop(maxTop())) return rememberClip(true);
       clippedTop = null;
     }
@@ -170,7 +173,7 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
     // lower edge stay the noted ones, and the observer, which is about to see the new height, puts them there.
     // Never further down: that is a scroll of the person or the page, made just as the list got taller.
     const down = list.scrollTop > bottom - judged + 1;
-    if (follows && !hand && !down && list.clientHeight > height && list.scrollTop + visible >= bottom - SLACK) return;
+    if (atEnd && !hand && !down && list.clientHeight > height && list.scrollTop + visible >= bottom - SLACK) return;
     // A browser moves the list down by itself when a row above what it shows grows, often less than all that has grown;
     // so does a card that is brought into view. `long` stays as it was: `loaded` has yet to go along with the rest.
     if (untouched && follows && list.scrollHeight > long && list.scrollTop + visible >= bottom) {
@@ -228,7 +231,8 @@ export function stayAtEnd(list: HTMLElement, end: HTMLElement, opens: () => bool
       if (!turned && clippedTop !== null) {
         if (maxTop() >= clippedTop) {
           list.scrollTop = clippedTop;
-          if (now < height) clippedTop = null;
+          // Keep the position through the shrinking steps: the bars return as the list grows again.
+          if (now > height && !byHand) clippedTop = null;
         }
         shown();
         atEnd = false;

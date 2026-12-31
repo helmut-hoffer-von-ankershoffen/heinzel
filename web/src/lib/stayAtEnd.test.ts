@@ -112,6 +112,34 @@ it.each([
   }
 });
 
+it.each([true, false])(
+  "restores the reader after WebKit clips again while the bars return (scroll first: %s)",
+  (first) => {
+    const { list, end, view } = conversation(113, 2299, 2412);
+    const at = stayAtEnd(list, end);
+    scroll(list, 2239); // 60 px above the bottom.
+    view.height = 267;
+    scroll(list, 2138);
+    resized();
+    for (const height of [59, 24]) {
+      view.height = height;
+      resized();
+      list.dispatchEvent(new Event("scroll"));
+      expect(list.scrollTop).toBe(2239);
+    }
+    // With the keyboard gone, WebKit briefly fits 194 px before the header and tabs are laid out.
+    view.height = 106;
+    list.scrollTop = 2218;
+    if (first) list.dispatchEvent(new Event("scroll"));
+    resized();
+    if (!first) list.dispatchEvent(new Event("scroll"));
+    view.height = 113;
+    resized();
+    expect(list.scrollTop).toBe(2239);
+    expect(at.follows()).toBe(false);
+  },
+);
+
 it("keeps the original reading position when a reply grows underneath during the clamp", () => {
   const { list, end, view } = conversation(174, 826);
   const at = stayAtEnd(list, end);
@@ -184,6 +212,22 @@ it("comes back to the very end when the browser moves a taller list up further t
     resized();
   }
   expect(list.scrollTop).toBe(778);
+});
+
+it("keeps the newest line flush with the edge after scrolling away the bottom padding", () => {
+  const { list, end, view } = conversation(24, 2270, 2294);
+  stayAtEnd(list, end);
+  list.scrollTop = 2258;
+  list.dispatchEvent(new Event("scroll"));
+  // The keyboard hides the bars. WebKit scrolls for an intermediate height before settling at 92.
+  view.height = 92;
+  list.scrollTop = 2185;
+  list.dispatchEvent(new Event("scroll"));
+  resized();
+  expect(list.scrollTop).toBe(2190);
+  view.height = 24;
+  resized();
+  expect(list.scrollTop).toBe(2258);
 });
 
 it.each(["wheel", "touchmove"])("takes back nothing of a %s that moves the list just as it gets taller", (type) => {

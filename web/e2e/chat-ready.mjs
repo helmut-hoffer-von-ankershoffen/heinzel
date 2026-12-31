@@ -41,8 +41,11 @@ export async function openChatJourney() {
 export const heinzelComposer = (page) =>
   page.getByRole("complementary", { name: "Chat" }).getByRole("textbox", { name: /^Message / });
 
-/** On a phone the chat has the whole screen, without the bar and the tabs of the page: this leads back to it. */
-export const backToPage = (page) => page.getByRole("button", { name: "Back to the page", exact: true });
+/** A touch panel keeps the Page tab. A narrow desktop window has a Back button instead. */
+export const backToPage = (page) =>
+  page
+    .getByRole("button", { name: "Back to the page", exact: true })
+    .or(page.locator("[data-chat-alone] .workspace-tabs").getByRole("tab", { name: "Page", exact: true }));
 
 /** What only the signed-in app shows: its bottom bar, or the way back from a newcomer's chat that has the whole
  * window, where there is no room for it beside the page. */
@@ -52,7 +55,7 @@ export const appIsOpen = (page) => page.getByRole("contentinfo").or(backToPage(p
 export async function toChat(page) {
   const tab = page.getByRole("tab", { name: "Chat", exact: true });
   if (!(await tab.count())) return;
-  await tab.press("Enter");
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.press("Enter");
   await backToPage(page).waitFor({ timeout: scaled(30000) });
 }
 
@@ -289,7 +292,7 @@ export async function revealChat(page) {
     const root = document.getElementById("root");
     return root !== null && !root.hasAttribute("inert");
   });
-  // A phone that showed the chat before shows it again, and has no tab then.
+  // Narrow desktop windows show a Back button while touch layouts retain the tabs.
   await page
     .getByRole("tab", { name: "Chat", exact: true })
     .or(backToPage(page))

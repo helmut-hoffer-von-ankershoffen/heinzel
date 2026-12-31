@@ -984,8 +984,8 @@ async function full(browser, options) {
     "a closed panel asks hz nothing",
   );
   if (touch) {
-    assert.equal(await page.locator(".workspace-topbar").isVisible(), false, "no bar of the page above the chat");
-    assert.equal(await page.getByRole("tab").count(), 0, "no tabs above the chat");
+    assert.equal(await page.locator(".workspace-topbar").isVisible(), true, "the page toolbar stays above the chat");
+    await page.getByRole("tab", { name: "Chat", selected: true, exact: true }).waitFor();
     assert.equal(await page.locator(".workspace-footer").isVisible(), true, "the footer stays below the field");
   }
   // At once: it stands in the very next picture after the press, so nothing was waited for, no answer and no part of the
@@ -1173,7 +1173,7 @@ async function full(browser, options) {
     await panel(page).waitFor({ state: "detached" });
   }
   if (touch) {
-    await page.getByRole("button", { name: "Back to the page" }).click();
+    await page.getByRole("tab", { name: "Page", exact: true }).click();
     await page.locator(".workspace-topbar").waitFor();
     await picture("6-back");
   }
@@ -1551,7 +1551,7 @@ async function crew(browser, options) {
   const { page, context, hz, errors, picture, sound, touch } = await opened(browser, options, "full");
   await button(page).click();
   await tab(page, "Now").focus();
-  assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Now", "Done", "Crew", "Customize"]);
+  assert.deepEqual(await panel(page).getByRole("tab").allTextContents(), ["Now", "Done", "Crew", "Customize"]);
   assert.equal(hz.now.asked.filter((path) => /crew-net|topics-of/.test(path)).length, 0, "read only once it is open");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");

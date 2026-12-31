@@ -894,9 +894,28 @@ body {
   touch-action: pan-x pinch-zoom;
 }
 
-/* A chat that has the whole screen has one bar only, so its 44 px buttons get room around them. */
+/* Give the chat controls room around their 44 px buttons below the workspace tabs. */
 [data-chat-alone] .chat-panel-header {
-  height: 3.25rem;
+  height: var(--workspace-chat-header-height, 3.25rem);
+}
+
+/* Keep the greeting and the first suggestion together on short screens. */
+@media (max-height: 760px) {
+  [data-chat-alone] [data-empty-chat] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.75rem;
+    min-height: 0;
+    padding-block: 0;
+    text-align: left;
+  }
+  [data-chat-alone] [data-empty-chat] > :first-child {
+    --face-h: 4rem;
+    --face-w: 3rem;
+  }
+  [data-chat-alone] [data-empty-chat] > ul {
+    grid-column: 1 / -1;
+  }
 }
 
 /* The chat's side panel comes from where a finger sends it back to: from the right, or on a phone from below. */
