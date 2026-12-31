@@ -8,7 +8,6 @@ import {
   openDetails,
   openRecords,
   openStepsTaken,
-  pageHasGrown,
   pressOnCard,
   recurringTurns,
   revealChat,
@@ -441,25 +440,52 @@ try {
   await watchDisclosure(leave, "leave-it-after-reload");
   if (latePage) {
     await ready.promise;
-    await leave.hover();
+    // The signed-out status takes room above the composer and removes the retry button beside Leave it.
+    // Finish that independent change before aiming the mouse. Keep the Doctor response held until pointerdown.
+    const chat = page.getByRole("complementary", { name: "Chat", exact: true });
+    await chat
+      .locator("[data-wrong-ai]")
+      .getByRole("status")
+      .filter({ hasText: /needs you to sign in/ })
+      .waitFor();
+    await leave.and(page.locator(":enabled")).waitFor();
+    await leave.scrollIntoViewIfNeeded();
     const box = await leave.boundingBox();
     assert.ok(box);
     const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    const priorHeight = await page.locator("#content").evaluate((node) => node.getBoundingClientRect().height);
+    const underPointer = () =>
+      leave.evaluate((node, { x, y }) => node.contains(document.elementFromPoint(x, y)), pointer);
+    const doctor = page.locator("#content");
+    const report = doctor.locator("table tbody tr").first();
+    const priorHeight = await doctor.evaluate((node) => node.scrollHeight);
+    assert.equal(await report.count(), 0, "the Doctor report is still held");
     await page.evaluate(() => {
       window.__hzHoldPageResize = true;
     });
     try {
+      await page.mouse.move(pointer.x, pointer.y);
+      assert.equal(await underPointer(), true, "the mouse is on Leave it before pointerdown");
       await page.mouse.down();
+      assert.equal(await underPointer(), true, "Leave it is under the held pointer before the report arrives");
       release.resolve();
       await inserted.promise;
-      await pageHasGrown(page, priorHeight);
-      const stillUnderPointer = await leave.evaluate(
-        (node, { x, y }) => node.contains(document.elementFromPoint(x, y)),
-        pointer,
-      );
+      // On a phone the Doctor page is inert behind Chat. Require its report and layout growth there too.
+      await report.waitFor({ state: "attached" });
+      await page.waitForFunction((height) => document.getElementById("content").scrollHeight > height, priorHeight);
+      assert.equal(await underPointer(), true, "the late Doctor report keeps the held Leave it under the mouse");
       await page.mouse.up();
-      assert.equal(stillUnderPointer, true, "late page loading keeps the pressed Leave it under the pointer");
+      const { records } = (await disclosureDiagnostics(page)).at(-1);
+      const events = records.filter(({ kind }) => ["pointerdown", "pointerup", "click"].includes(kind));
+      assert.deepEqual(
+        events.map(({ kind, trusted, original, path, x, y }) => ({
+          kind,
+          trusted,
+          hit: path.some(({ id }) => id === original.id),
+          atPointer: Math.abs(x - pointer.x) <= 1 && Math.abs(y - pointer.y) <= 1,
+        })),
+        ["pointerdown", "pointerup", "click"].map((kind) => ({ kind, trusted: true, hit: true, atPointer: true })),
+        "the original Leave it receives the trusted press, release and click at the same point",
+      );
     } finally {
       await page.evaluate(() => window.__hzReleasePageResize());
     }
