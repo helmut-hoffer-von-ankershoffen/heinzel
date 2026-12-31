@@ -460,6 +460,16 @@ private struct PhoneCountdownHost: ViewModifier {
                     do { try await Task.sleep(for: .seconds(AttentionClient.pollInterval(object))) } catch { return }
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let line = phone.calendarStatusLine(workspace: workspace) {
+                    Text(line)
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.regularMaterial)
+                }
+            }
             .sheet(item: $phone.preview) { preview in
                 Group {
                     if preview.act == .choose { AttentionChoiceSheet(phone: phone, tapped: preview.object) }
@@ -1175,7 +1185,8 @@ private struct MacStatusMenuView: View {
                 settings: { close(); MenuBarSettingsWindow.shared.show() }),
             countdown: menu.countdown.menuBarLine.map { line in
                 MenuBarCountdownRow(line: line, place: menu.countdown.presentation?.place,
-                                    placeFull: menu.countdown.presentation?.placeFull, head: menu.countdown.head) {
+                                    placeFull: menu.countdown.presentation?.placeFull, head: menu.countdown.head,
+                                    buttonTitle: menu.countdown.calendarStatusLine == nil ? "Show countdown window" : "Show calendar status") {
                     Task { await menu.countdown.show() }
                     close()
                 }
@@ -1582,6 +1593,7 @@ struct ConnectionView: View {
 
     private func refreshWorkspaceMenu() {
         statusMenu.workspaces = thisMac.others(recentWorkspaces)
+        statusMenu.countdown.selectCalendarWorkspace(confirmedOrigin)
         statusMenu.selectedWorkspace = confirmedOrigin?.absoluteString
         statusMenu.thisMacSelected = confirmedOrigin.map { $0.scheme == "http" || thisMac.contains($0.absoluteString) } ?? false
         statusMenu.thisMacTitle = Self.machineName.map { $0 + " (This Mac)" } ?? "This Mac"

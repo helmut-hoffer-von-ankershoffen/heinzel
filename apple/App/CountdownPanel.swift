@@ -316,6 +316,10 @@ final class CountdownModel {
     private(set) var problem: String?
     /// Why this Mac cannot answer, worked out at each poll and after each refused act; nil: it can.
     private(set) var setup: CountdownSetup?
+    private var calendarWorkspace: URL?
+    private var calendarSelection = 0
+    private var emptyCalendarUnread: AttentionUnread?
+    private var calendarStatusOpened = false
     private(set) var opened = false
     private(set) var hiddenAt: Date?
     /// Minutes by car to the next meeting's address, looked up for the object `id`; see `travelMinutes`.
@@ -396,7 +400,7 @@ final class CountdownModel {
     }
 
     var form: CountdownForm? {
-        if invited != nil || invitedNote != nil { return .grown }
+        if invited != nil || invitedNote != nil || showsCalendarStatus { return .grown }
         guard let object, let presentation else { return nil }
         return .of(object, presentation, now: now, opened: opened || choice != nil)
     }
@@ -430,13 +434,31 @@ final class CountdownModel {
     /// Whether the window of a meeting stands, so another window of the app waits. A card of an invitation is not one.
     var meetingShown: Bool { object != nil && !locked && !away }
 
-    var windowShown: Bool { invited != nil || invitedNote != nil || object != nil && !locked && !away }
+    var windowShown: Bool { invited != nil || invitedNote != nil || meetingShown || showsCalendarStatus }
+
+    var calendarStatusLine: String? { emptyCalendarUnread?.line(now: now) }
+
+    var showsCalendarStatus: Bool { calendarStatusOpened && !locked && calendarStatusLine != nil }
+
+    func selectCalendarWorkspace(_ origin: URL?) {
+        guard origin != calendarWorkspace else { return }
+        calendarWorkspace = origin
+        calendarSelection += 1
+        receiveCalendarStatus(nil)
+    }
+
+    func closeCalendarStatus() { calendarStatusOpened = false }
+
+    private func receiveCalendarStatus(_ status: AttentionUnread?) {
+        emptyCalendarUnread = status
+        if status == nil { closeCalendarStatus() }
+    }
 
     /// Whether a restart of the app would take a countdown away: one is up, or a meeting starts or ends within ten
     /// minutes. This Mac's hz knows that of its own calendar (`on_screen` in `_meeting_hold.py`); this is the calendar of
     /// the workspace in the window, where one that was already answered holds the app too.
     var holdsRestart: Bool {
-        if windowShown || pendingAnswer != nil || answering { return true }
+        if invited != nil || invitedNote != nil || meetingShown || pendingAnswer != nil || answering { return true }
         let now = Int(clock().timeIntervalSince1970), ahead = 10 * 60, after = 15 * 60
         if let goAt = served?.goAt, let start = served?.nextStart, goAt - ahead <= now, now < start { return true }
         let steps = [served?.target, served?.nextStart, served?.runsUntil, coming?.start, running?.end]
@@ -645,7 +667,7 @@ final class CountdownModel {
     }
 
     /// The large menu bar window's countdown row ("Planning starts in 12:34") while the window is put away.
-    var menuBarLine: String? { away ? presentation?.line : nil }
+    var menuBarLine: String? { away ? presentation?.line : calendarStatusLine }
 
     /// A button on a meeting card of the menu bar window or the app's calendar sidebar. `late` and `extend` open a
     /// preview and send nothing; `ended` and `gonext` act at once. Anything else is ignored. `id` and `rev` are the
@@ -728,7 +750,10 @@ final class CountdownModel {
     /// From the menu bar: bring a put-away window back.
     func show() async {
         hiddenAt = nil
-        guard let object else { return }
+        guard let object else {
+            calendarStatusOpened = calendarStatusLine != nil
+            return
+        }
         skippedLocally.remove(object.id)
         if object.skip { await act(.skip(object, on: false)) }
     }
@@ -1083,12 +1108,22 @@ final class CountdownModel {
 
     /// Reads once. Offline keeps what is shown, since the clock still counts.
     func refresh() async {
+        let selection = calendarSelection
         let connection = await wiring.connection()
+        // A poll can finish after a switch, including a return to the same workspace.
+        func updateStatus(_ status: AttentionUnread?) {
+            guard selection == calendarSelection, connection == nil || connection?.client.origin == calendarWorkspace else { return }
+            receiveCalendarStatus(status)
+        }
         await updateSetup(connection)
         // The workspace is closed or the feature is off: what is shown keeps counting until hz would drop it.
-        guard let connection else { return }
+        guard let connection else {
+            updateStatus(nil)
+            return
+        }
         switch await connection.client.read(token: connection.token, workspaceID: connection.workspaceID) {
         case .received(let response):
+            updateStatus(response.macCalendarUnread)
             running = response.running
             coming = response.coming
             asked = response.asked
@@ -1101,12 +1136,13 @@ final class CountdownModel {
             if invitations != nil { await prepareLook() }
             await updateTravel()
         case .off, .rejected:
+            updateStatus(nil)
             running = nil
             coming = nil
             asked = nil
             overlap = nil
             apply(nil)
-        case .unavailable: break
+        case .unavailable: updateStatus(nil)
         }
     }
 
@@ -1462,6 +1498,12 @@ struct CountdownView: View {
             TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { timeline in
                 surface(object, shown, form, time: still ?? timeline.date.timeIntervalSinceReferenceDate)
             }
+        } else if model.showsCalendarStatus, let words = model.calendarStatusLine {
+            HStack(spacing: 8) {
+                Text(words).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
+                icon("xmark", label: "Close calendar status", on: false) { model.closeCalendarStatus() }
+            }
+            .invitationCard(palette)
         }
     }
 
@@ -2156,7 +2198,7 @@ final class CountdownPanelController {
     /// A click changes the model between two ticks: follow it at once.
     private func observe() {
         withObservationTracking {
-            _ = (model.invited, model.pendingAnswer?.at, model.declining, model.inCall, model.answered?.at, model.revealed, model.form, model.look, model.windowShown, model.choice, model.draft, model.problem, model.muted, model.setup, model.showsSound)
+            _ = (model.invited, model.pendingAnswer?.at, model.declining, model.inCall, model.answered?.at, model.revealed, model.form, model.look, model.windowShown, model.choice, model.draft, model.problem, model.muted, model.setup, model.showsSound, model.calendarStatusLine, model.showsCalendarStatus)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.ticking != nil else { return }
