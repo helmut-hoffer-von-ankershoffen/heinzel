@@ -46,7 +46,7 @@ describe("The durable Heinzel footer control", () => {
     renderAt("/doctor");
     fireEvent.click(await screen.findByRole("button", { name: "4 Heinzelmännchen, off" }));
     const panel = await screen.findByRole("region", { name: "Heinzelmännchen" });
-    await within(panel).findByRole("list", { name: "Your Heinzels" });
+    await within(panel).findByText("4 personal Heinzels");
     expectReadmeRow(panel, "Open chat", []);
   });
 
@@ -56,7 +56,7 @@ describe("The durable Heinzel footer control", () => {
     const button = await screen.findByRole("button", { name: "4 Heinzelmännchen, off" });
     fireEvent.click(button);
     const panel = await screen.findByRole("region", { name: "Heinzelmännchen" });
-    expect(within(panel).queryByText(/^\d+ personal Heinzels?$/)).not.toBeInTheDocument();
+    expect(within(panel).getByText("4 personal Heinzels")).toBeInTheDocument();
     expect(within(panel).getByText("Active", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
     expect(within(panel).getByText("Paused", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
     expect(within(panel).getByText("Needs attention", { selector: "dt" }).nextElementSibling).toHaveTextContent("1");
@@ -96,7 +96,7 @@ describe("The durable Heinzel footer control", () => {
     expect(button.querySelectorAll('svg[data-view="bust"]')).toHaveLength(1);
     fireEvent.click(button);
     const panel = await screen.findByRole("region", { name: "Heinzelmännchen" });
-    expect(within(panel).queryByText("1 personal Heinzel")).not.toBeInTheDocument();
+    expect(within(panel).getByText("1 personal Heinzel")).toBeInTheDocument();
     expect(within(panel).getAllByRole("listitem")).toHaveLength(1);
     expect(within(panel).getByRole("button", { name: /^Chat with Helmi, / })).toBeInTheDocument();
     expect(panel).not.toHaveTextContent(/Pip|Retired|Proposed/);
