@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -243,6 +244,19 @@ def test_a_request_that_was_refused_has_used_nothing(dear, ends):
     assert dear.day.used_usd == 0
 
 
+@pytest.fixture
+def far_from_midnight():
+    """Keep the real event and job clocks on one local day, including over midnight UTC."""
+    try:
+        with pytest.MonkeyPatch.context() as local:
+            local.setenv("TZ", "UTC" if 6 <= datetime.now(UTC).hour < 18 else "Pacific/Honolulu")
+            time.tzset()
+            yield
+    finally:
+        time.tzset()
+
+
+@pytest.mark.usefixtures("far_from_midnight")
 def test_jobs_of_the_same_time_do_not_run_past_the_limit_together(dear):
     """Each was looked at before the first had cost anything; so each is looked at once more when its turn comes."""
     names = [f"job-{number}" for number in range(6)]

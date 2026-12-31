@@ -16,11 +16,14 @@ export function UndoChange({
   sessionId,
   change,
   onUndone,
+  restored,
 }: {
   sessionId: string;
   change: HeinzelChange;
   /** Where the keyboard goes, for a place that says itself that it was taken back. */
   onUndone?: () => void;
+  /** In a chat the restored task has no row of its own. */
+  restored?: string | undefined;
 }) {
   const undo = useUndoChange(sessionId);
   const [asking, setAsking] = useState(false);
@@ -37,6 +40,7 @@ export function UndoChange({
     return (
       <p ref={done} role="status" tabIndex={-1} className="text-xs text-muted-foreground outline-none">
         {t("changes.undone")}
+        {restored && <span className="block [overflow-wrap:anywhere]">{seen(restored)}</span>}
       </p>
     );
   if (place) return <p className="text-xs text-muted-foreground">{t("there.undo", { place })}</p>;

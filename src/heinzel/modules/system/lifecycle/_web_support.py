@@ -13,7 +13,7 @@ from pydantic import JsonValue, TypeAdapter
 
 from heinzel import HeinzelError, __version__
 from heinzel._adapter_system import SYSTEM_RUNNER
-from heinzel.kernel import HeadRefresh
+from heinzel.kernel import HeadRefresh, installation_mutation_pending
 from heinzel.kernel._lifecycle_repair import RepairFinding
 from heinzel.modules.system.lifecycle._web_models import WebStatus
 
@@ -41,6 +41,16 @@ class BridgeRefusedError(HeinzelError):
         """Carry the session link the attach already has."""
         super().__init__(BRIDGE_REFUSED)
         self.url = url
+
+
+def attach_problem(status: WebStatus, prefix: Path, state: Path) -> str:
+    """The Mac waits through an installation but restarts an unresponsive service.
+
+    A recovery worker can still be checking the tool before the service opens its control socket.
+    """
+    if status.problem == UNANSWERED and installation_mutation_pending(prefix, state):
+        return "Waiting for an update or its recovery"
+    return status.problem or "The web service did not become ready. Inspect `hz ui status`."
 
 
 def sign_in_link(control: Callable[[str], dict[str, JsonValue]], *, new: bool) -> JsonValue:

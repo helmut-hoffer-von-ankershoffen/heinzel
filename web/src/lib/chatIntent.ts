@@ -1,7 +1,7 @@
 // Deliberate chat entry points select the shared workspace before focusing its retained composer.
 import { type RefObject, useCallback, useEffect } from "react";
 import { flushSync } from "react-dom";
-import { useSearchParams } from "react-router";
+import { useNewestParams, useSearchParams } from "@/lib/address";
 import { cursorToEnd } from "./growingField";
 
 export const OPEN_CHAT = "hz:open-chat";
@@ -68,21 +68,22 @@ export function clearChatLink(params: URLSearchParams) {
 
 /** Open one Heinzel's chat and put the cursor into its box: what a press on "Ask <Name>" or a sent first message does. */
 export function useOpenChat() {
-  const [params, setParams] = useSearchParams();
+  const [, setParams] = useSearchParams();
+  const newest = useNewestParams();
   return useCallback(
     (id: string) => {
-      const next = new URLSearchParams(params);
+      const next = newest();
       clearChatLink(next);
       next.set("chat", id);
       next.delete("create"); // who was being made is there now, or somebody else is talked to
       // The same link again would be a navigation, and one takes back the scroll to the chat.
       // At once, like the chat below: an address read later would bring back a chat somebody has just left.
-      if (next.toString() !== params.toString()) setParams(next, { flushSync: true });
+      if (next.toString() !== newest().toString()) setParams(next, { flushSync: true });
       // Shown at once: a hidden box takes no focus, and a phone opens its keyboard only within the press.
       flushSync(() => window.dispatchEvent(new Event(OPEN_CHAT)));
       requestComposerFocus();
     },
-    [params, setParams],
+    [newest, setParams],
   );
 }
 

@@ -1,6 +1,7 @@
 """A test run that ends without a failed test says why, and what ran then: killed, or out of its session time."""
 
 import os
+import runpy
 import shlex
 import subprocess
 import sys
@@ -44,10 +45,11 @@ def _said():
 
 # Each waits until the other runs; then one ends as asked, and the other is still at work.
 def _both(me, other):
+    deadline = time.monotonic() + float(os.environ["STEP_TIMEOUT"]) / 2
     pathlib.Path(me).touch()
-    while not pathlib.Path(other).exists():
-        time.sleep(0.01)
-    while _said() < 2 and not pathlib.Path("both").exists():  # the workers are ahead of the session that notes them
+    while not pathlib.Path(other).exists() or (_said() < 2 and not pathlib.Path("both").exists()):
+        if time.monotonic() >= deadline:
+            pytest.fail("the session did not note both tests")
         time.sleep(0.01)
     pathlib.Path("both").touch()
 
@@ -66,12 +68,14 @@ def _last_line(folder: Path, end: str, verbose: str) -> tuple[int, str]:
     (folder / "conftest.py").write_text(_CONFTEST, encoding="utf-8")
     (folder / "test_two.py").write_text(_TESTS.replace("END", end), encoding="utf-8")
     pytest_run = f"exec {shlex.quote(sys.executable)} -m pytest -q -p xdist -n 2 --rootdir=. test_two.py"
+    limit = process_hang() / 2
     result = subprocess.run(
         [sys.executable, str(_ROOT / "scripts/steps.py"), f"tests={pytest_run}"],
         capture_output=True,
         text=True,
         cwd=folder,
-        env={**os.environ, "VERBOSE": verbose, "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},  # xdist is all it needs
+        # Let steps.py stop its own process group before the outer deadline, even if a worker hangs.
+        env={**os.environ, "VERBOSE": verbose, "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "STEP_TIMEOUT": str(limit)},
         timeout=process_hang(),
         check=False,
     )
@@ -96,3 +100,20 @@ def test_a_run_out_of_its_time_names_the_tests_that_still_ran(tmp_path):
     assert line.startswith(
         "  tests ended: session-timeout: 660.0 sec exceeded; 1 of 2 tests had run; running: test_two.py::"
     )
+
+
+@pytest.mark.parametrize("peer", [False, True])
+def test_the_workers_stop_waiting_if_a_worker_or_a_note_is_missing(tmp_path, monkeypatch, peer):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("STEP_TIMEOUT", "0")
+    note = tmp_path / "running"
+    note.touch()
+    monkeypatch.setenv("SAID", str(note))
+    if peer:
+        (tmp_path / "second").touch()
+    source = tmp_path / "test_two.py"
+    source.write_text(_TESTS, encoding="utf-8")
+    both = runpy.run_path(str(source))["_both"]
+    with pytest.raises(pytest.fail.Exception, match="the session did not note both tests"):
+        both("first", "second")
+    assert not (tmp_path / "both").exists()

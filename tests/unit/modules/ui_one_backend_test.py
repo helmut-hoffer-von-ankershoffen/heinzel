@@ -104,6 +104,22 @@ def test_attach_fails_with_one_reason_and_never_serves(tmp_path):
     assert "open" not in web.calls
 
 
+def test_a_slow_update_keeps_the_app_waiting_instead_of_restarting_the_service(tmp_path):
+    busy = WebStatus(installed=True, loaded=True, ready=False, pid=41850, problem=_web_support.UNANSWERED)
+    web = _Attachable(tmp_path, [busy])
+    record = tmp_path / "state/auto-update/before-update"
+    record.parent.mkdir()
+    record.touch()
+    with pytest.raises(HeinzelError, match="Waiting for an update or its recovery"):
+        web.attach(8737)
+    assert "open" not in web.calls
+    record.unlink()
+    with pytest.raises(HeinzelError, match="matching ready web server"):
+        web.attach(8737)
+    web.statuses = [READY]
+    assert web.attach(8737).startswith("http://127.0.0.1:8737/")
+
+
 def test_attach_registers_the_bridge_token_over_the_control_socket(tmp_path):
     web = _Attachable(tmp_path, [READY])
     web.attach(8737, bridge="b" * 40)

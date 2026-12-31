@@ -97,3 +97,14 @@ def test_scopes_are_copied_before_a_trusted_caller_can_change_them():
     identity = CallIdentity(Principal("u-" + "1" * 32), "api-bearer", "test", "server", scopes)
     scopes.add("private:write")
     assert identity.permissions == frozenset({"private:read"})
+
+
+def test_only_publishing_the_owner_waits_for_the_disk(tmp_path, monkeypatch):
+    user = CurrentUser(tmp_path / "identity")
+    synced = []
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(os.fstat(fd).st_ino))
+    first = user.owner()
+    assert synced == [p.stat().st_ino for p in (tmp_path, user.directory / "owner-v1", user.directory)]
+    synced.clear()
+    assert CurrentUser(user.directory).owner() == first
+    assert synced == []

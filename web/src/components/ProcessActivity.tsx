@@ -1,7 +1,6 @@
 // The Doctor page's "Process activity" section (ADR 0184): the verdict first, a window switch, one stacked share bar
 // of where the CPU time goes, who asked, and the process facts. One card per reporting hz process.
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
 import { ACTIVITY_WINDOWS, type ActivityOverview, type ActivityWindowSeconds, useActivity } from "@/api/activity";
 import { type About, AboutLine } from "@/components/AboutNumbers";
 import {
@@ -19,6 +18,7 @@ import {
 import { CodeText, Loaded } from "@/components/common";
 import { ShareBar } from "@/components/ShareBar";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import { cn } from "@/lib/utils";
 
 function WindowSwitch({

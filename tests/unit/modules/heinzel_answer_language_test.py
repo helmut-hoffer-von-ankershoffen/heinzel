@@ -5,6 +5,7 @@ Haiku answered “What is this, and what is sitting on it?” in German, three t
 """
 
 import json
+import time
 
 import pytest
 
@@ -141,3 +142,10 @@ def test_only_a_german_message_comes_with_how_to_speak_german(talk):  # noqa: F8
 def test_a_long_pasted_word_is_looked_at_once(pasted, language):
     """From each of its letters on it took over half a minute; the limit of a test's time holds it."""
     assert written_in(f"Schau bitte nach dem Garten {pasted}") == language
+
+
+@pytest.mark.parametrize("mark", ["„", "“", "«", "\n"])
+def test_a_long_run_of_open_quotes_or_blank_lines_is_read_once(mark):
+    start = time.process_time()
+    assert written_in(f"{mark * 40_000}What is this?") == "English"
+    assert time.process_time() - start < 0.5

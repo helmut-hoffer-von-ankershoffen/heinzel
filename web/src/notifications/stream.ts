@@ -45,6 +45,20 @@ export function parseEvents(buffer: string): { events: StreamEvent[]; rest: stri
   return { events, rest };
 }
 
+/** Closing the window ends a retry pause immediately, including when a lock was refused. */
+export function waitToRetry(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener("abort", finish);
+  });
+}
+
 const MAX_DELAY = 30_000;
 /** hz says something every two seconds. A stream that is silent for longer is dead, whatever the browser thinks. */
 export const SILENT_MS = 6_000;
@@ -64,7 +78,7 @@ export async function follow(
     since = () => 0,
     heard = () => {},
     lost = () => {},
-    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    wait = (ms) => waitToRetry(ms, signal),
   }: {
     popups: boolean;
     signal: AbortSignal;

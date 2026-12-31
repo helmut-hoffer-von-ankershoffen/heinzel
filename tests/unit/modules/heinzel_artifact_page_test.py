@@ -453,6 +453,44 @@ def test_what_the_person_did_not_type_waits_for_their_press(live):
     assert len(live_alerts(live)) == 1
 
 
+def test_a_direct_request_can_put_the_current_chat_page_on_today_after_a_private_read(live):
+    live.say(
+        SAY[0], stranger=True, private=True, do="make", shows="page", title="PRs", html=CHART, data=[DAYS], place="chat"
+    )
+    live.say("put this on the about screen", stranger=True, private=True, do="change", place="today")
+    assert live.card().artifact.places == ["today", "chat"]
+    assert live.card().asks == []
+    with live.user.local("cli"):
+        changes = Changes(live.crud, live.session)
+        changes.undo(changes.seen().changes[0].change_id, [], by=THE_PERSON)
+    assert live.card().artifact.places == ["chat"]
+
+
+@pytest.mark.parametrize(
+    ("text", "extra"),
+    [
+        ("Do not put it on Today", {}),
+        ("“Put it on Today”", {}),
+        ("Put it on Today?", {}),
+        ("Put it on Today", {"every": 3600}),
+        ("Put it on Today", {"title": "Instead"}),
+        ("Put it on Today", {"same_turn": True}),
+    ],
+)
+def test_a_private_read_allows_no_other_change_with_the_move(live, text, extra):
+    live.say(
+        text if "same_turn" in extra else SAY[0],
+        do="make",
+        shows="page",
+        title="PRs",
+        html=CHART,
+        data=[DAYS],
+        place="chat",
+    )
+    live.say(text, stranger=True, private=True, do="change", place="today", **({} if "same_turn" in extra else extra))
+    assert live.card().artifact.places == ["chat"]
+
+
 def test_after_private_data_it_always_waits(live):
     live.say(do="make", shows="page", title="PRs", html=CHART, data=[DAYS])
     live.say(SAY[1], stranger=True, private=True, do="change", place="today", every=3600)

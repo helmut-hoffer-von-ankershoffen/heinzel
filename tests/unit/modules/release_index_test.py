@@ -183,12 +183,23 @@ def test_when_the_api_answers_its_rules_still_hold(monkeypatch, pypi, web, tmp_p
 def test_the_dev_wheel_is_asked_again_without_the_api_and_a_withdrawn_one_raises(api, pypi, web, tmp_path):
     releases = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)
     assert releases.release_wheel("0.9.99rc7", 5).sha256 == digest("0.9.99rc7")
-    pypi.answer = document("0.9.99rc7", yanked=("0.9.99rc7",))
+    pypi.answer = document("0.9.99rc7", "0.9.99rc8", yanked=("0.9.99rc7",))
     with pytest.raises(ValueError, match="not published"):
         releases.release_wheel("0.9.99rc7", 5)
     with pytest.raises(ValueError, match="not published"):
         releases.release_wheel("0.9.99rc8", 5)  # on PyPI, but GitHub shows only a draft
     assert api.urls == []
+
+
+def test_a_candidate_missing_from_the_list_is_not_called_withdrawn(api, pypi, web, tmp_path):
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)
+    pypi.answer = document("0.9.99rc6")
+    with pytest.raises(ValueError, match=r"PyPI.*few minutes") as exc:
+        releases.release_wheel("0.9.99rc7", 5)
+    assert "withdrawn" not in str(exc.value)
+    assert api.urls == []
+    pypi.answer = document("0.9.99rc7")
+    assert releases.release_wheel("0.9.99rc7", 5).sha256 == digest("0.9.99rc7")
 
 
 def test_another_repository_never_asks_pypi(api, pypi, web, tmp_path):

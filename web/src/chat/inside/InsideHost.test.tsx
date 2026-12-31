@@ -2,6 +2,7 @@
 // focused stays when it changes places.
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type ReactNode, useLayoutEffect } from "react";
 import { createMemoryRouter, Link, Outlet, RouterProvider, useLocation } from "react-router";
 import { beforeEach, expect, it } from "vitest";
 import { useSetAiAccess, useSetHeinzelLevel, useSetSetting } from "@/api/queries";
@@ -83,6 +84,7 @@ function show(
     state = "awake",
     schedule = null as object | null,
     routes = {} as object,
+    extra = null as ReactNode,
   } = {},
 ) {
   mockApi({
@@ -101,7 +103,12 @@ function show(
   router = createMemoryRouter(
     [
       {
-        element: <App chat={chat} beside={beside} pageSeen={pageSeen} />,
+        element: (
+          <>
+            {extra}
+            <App chat={chat} beside={beside} pageSeen={pageSeen} />
+          </>
+        ),
         children: [
           { path: "/", element: <p>Today</p> },
           { path: "/doctor", element: <p>Health</p> },
@@ -376,6 +383,22 @@ it("is always about the Heinzel of the chat: whoever opens another one takes the
   await waitFor(() => expect(router.state.location.pathname).toBe(`/heinzel/${helmi}`));
   expect(await screen.findByRole("heading", { name: "Inside Helmi" })).toBeInTheDocument();
   expect(selected(), "the tab goes along").toBe("Done");
+});
+
+/** Somebody goes on to Health in the moment in which the chat of Fritz is drawn beside the large view of Helmi. */
+function GoesOn() {
+  const { pathname, search } = useLocation();
+  useLayoutEffect(() => {
+    if (pathname === `/heinzel/${helmi}` && search === `?chat=${fritz}`) void router.navigate(`/doctor?chat=${fritz}`);
+  }, [pathname, search]);
+  return null;
+}
+it("takes nobody back who has gone on before it could follow the chat, also with the same words in the address", async () => {
+  show(`/heinzel/${helmi}?chat=${helmi}`, { extra: <GoesOn /> });
+  await screen.findByRole("heading", { name: "Inside Helmi" });
+  await act(() => router.navigate(`/heinzel/${helmi}?chat=${fritz}`));
+  expect(await screen.findByText("Health")).toBeInTheDocument();
+  expect(router.state.location.pathname + router.state.location.search).toBe(`/doctor?chat=${fritz}`);
 });
 
 it("offers the way to the chat where that is closed, and no size where only one of them fits", async () => {
