@@ -65,6 +65,7 @@ import {
   settingsNav,
   WEB_SEARCH_SETTINGS,
 } from "./settingsSections";
+import { settingVisibility } from "./settingVisibility";
 import { ThemePreviews } from "./ThemePreviews";
 import { type Mode, useMode } from "./theme";
 import { WebServerSettings } from "./WebServerSettings";
@@ -211,8 +212,9 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
   const navigation = useNavigation();
   const info = useInfo();
   const expert = useExpert().data?.expert === true;
+  const { changes } = usePendingSettings();
   // Deprecated settings are never shown: hz migrates them, and doctor names the fix when one is still set.
-  const settings = report.settings.filter((setting) => {
+  const listed = report.settings.filter((setting) => {
     const schema = setting.json_schema as JsonSchema | null | undefined;
     // MCP has a dedicated switch and token management; its schema row would offer the same switch twice.
     return (
@@ -222,7 +224,8 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
       (expert || !schema?.["x-expert"])
     );
   });
-  const groups = [...new Set(settings.map((setting) => group(setting.section)))];
+  const groups = [...new Set(listed.map((setting) => group(setting.section)))];
+  const settings = listed.filter(settingVisibility(report.settings, changes, expert));
   const nav = settingsNav(groups, loadedPlugins(plugins), navigation.data ?? []);
   const connector =
     section === WEB_SEARCH

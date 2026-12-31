@@ -25,7 +25,7 @@ These are the rules a reviewer applies to every setting. The mechanical ones are
    module's page opens with the same header: its name and kinds on the left, where it comes from and its version on the
    right. A "show in …" setting is a row with the placement in words, a live preview of how it looks there and a switch.
 5. **Show only what matters now.** Deprecated settings are never shown (doctor names the fix when one is still set);
-   expert settings (`x-expert`) only in expert mode; a setting another control already edits (`x-hidden`) only there.
+   expert settings (`x-expert`) only in expert mode; use `x-when` when a setting only applies for some choices.
 6. **Plain words.** A title is a short label in sentence case ("Log folder", not "Log Dir"); the description is one
    or two sentences without backticks, ADR numbers, TOML snippets or environment-variable syntax. Examples go into
    `examples`, where they become the field's placeholder, not into the prose.
@@ -84,9 +84,17 @@ These are the rules a reviewer applies to every setting. The mechanical ones are
 | `x-unit` | `json_schema_extra` | What a number counts: `seconds`, `minutes`, `hours`, `days`, `weeks`, `usd`, `per hour`; `hour-of-day` for hours of a day, shown in the viewer's 12- or 24-hour clock. |
 | `x-expert` | `json_schema_extra` | Listed only in expert mode. |
 | `x-hidden` | `json_schema_extra` | Never listed: another control edits it. |
+| `x-when` | `json_schema_extra` | Show this row for matching values of a sibling setting, for example `{"key": "tracker", "values": ["beads"]}`. |
 | `x-live` | `json_schema_extra` | Saved at once, with no restart: the running server reads it again itself. Without it a change waits with the others for one Restart now. Every setting is listed in [SETTINGS_RESTART](SETTINGS_RESTART.md) with why. |
 | `deprecated` | `json_schema_extra` | Never listed. |
 | `section_title` | ClassVar on the settings model | The section's heading. |
+
+An `x-when` rule names one other field in the same TOML section. The controlling field must have a scalar schema
+(string, number, boolean or null). Its value is compared exactly against the listed JSON scalars. A choice waiting
+for a restart counts as soon as it is selected. An invalid rule, such as a path, secret, self-reference or another
+conditional controller, leaves the setting visible under its usual rules. Expert mode also shows inactive settings
+with configured values or pending changes. Visibility affects Settings and its search. Saving, validation and the CLI
+continue to use the same schema and values.
 
 A stored value the list doesn't have (an older version's, a hand-edited file, a plugin that is gone) is always shown
 and selected, marked as not offered; nothing is saved until the person picks another. `tests/unit/settings_ux_test.py`

@@ -1,9 +1,36 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import type { SchemaSettingInfo } from "@/api/client";
 import { expert, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
+
+const reportMode = {
+  section: "system.runner",
+  key: "report_mode",
+  env: "HZ_SYSTEM_RUNNER__REPORT_MODE",
+  value: "local",
+  default: "local",
+  source: "default",
+  description: "Mode of a report.",
+  json_schema: { type: "string", title: "Report mode", enum: ["local", "remote"], "x-live": true },
+} satisfies SchemaSettingInfo;
+
+function reportSetting(key: string, title: string, rule: unknown, value: string | null = null): SchemaSettingInfo {
+  return {
+    section: reportMode.section,
+    key,
+    env: `HZ_SYSTEM_RUNNER__${key.toUpperCase()}`,
+    value,
+    default: null,
+    source: value === null ? "default" : "user",
+    description: title,
+    json_schema: { type: "string", title, "x-when": rule },
+  };
+}
+
+const remoteReports = { key: reportMode.key, values: ["remote"] };
 
 describe("Settings dialog", () => {
   it("opens over the screen with a module's settings, each with its control", async () => {
@@ -40,6 +67,113 @@ describe("Settings dialog", () => {
     expect(await within(dialog).findByRole("heading", { name: "Runner" })).toBeInTheDocument();
     expect(within(dialog).queryByText("[system.runner]")).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText("Log level")).not.toBeInTheDocument();
+  });
+
+  it("changes visibility and search as a sibling is saved and keeps the configured value", async () => {
+    const report = shell["/api/system/config/show"];
+    let mode = "local";
+    const { calls } = mockApi({
+      ...shell,
+      "/api/system/config/show": () => ({
+        ...report,
+        settings: [
+          ...report.settings,
+          { ...reportMode, value: mode },
+          reportSetting("report_folder", "Report folder", remoteReports, "archive"),
+        ],
+      }),
+      "/api/system/config/set": (request: Request) => {
+        const params = new URL(request.url).searchParams;
+        expect(params.get("key")).toBe("system.runner.report_mode");
+        mode = params.get("value") ?? "";
+        return "/tmp/config";
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/settings?q=report");
+    const selector = await screen.findByLabelText("Report mode");
+    expect(screen.queryByLabelText("Report folder")).not.toBeInTheDocument();
+
+    await user.selectOptions(selector, "remote");
+    expect(await screen.findByLabelText("Report folder")).toHaveValue("archive");
+    expect(selector).toHaveFocus();
+    await user.selectOptions(selector, "local");
+    await waitFor(() => expect(screen.queryByLabelText("Report folder")).not.toBeInTheDocument());
+    await user.selectOptions(selector, "remote");
+    expect(await screen.findByLabelText("Report folder")).toHaveValue("archive");
+    expect(
+      calls.filter((call) => call.method === "POST").map((call) => new URL(call.url).searchParams.get("key")),
+    ).toEqual(["system.runner.report_mode", "system.runner.report_mode", "system.runner.report_mode"]);
+  });
+
+  it("keeps configured or staged inactive controls accessible in expert mode", async () => {
+    const report = shell["/api/system/config/show"];
+    const { calls } = mockApi({
+      ...shell,
+      "/api/system/expert": expert,
+      "/api/system/config/show": {
+        ...report,
+        settings: [
+          ...report.settings,
+          { ...reportMode, json_schema: { ...reportMode.json_schema, "x-live": false } },
+          reportSetting("report_folder", "Report folder", remoteReports, "archive"),
+          reportSetting("report_note", "Report note", remoteReports),
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/settings?q=report");
+    const selector = await screen.findByLabelText("Report mode");
+    expect(screen.getByLabelText("Report folder")).toHaveValue("archive");
+    expect(screen.queryByLabelText("Report note")).not.toBeInTheDocument();
+
+    await user.selectOptions(selector, "remote");
+    const note = await screen.findByLabelText("Report note");
+    await user.type(note, "retain this{Enter}");
+    await user.selectOptions(selector, "local");
+    expect(screen.getByLabelText("Report note")).toHaveValue("retain this");
+    expect(screen.getByLabelText("Report folder")).toHaveValue("archive");
+    expect(calls.some((call) => new URL(call.url).pathname.endsWith("/config/set"))).toBe(false);
+  });
+
+  it("ignores malformed, secret, cross-section and cyclic visibility rules", async () => {
+    const report = shell["/api/system/config/show"];
+    mockApi({
+      ...shell,
+      "/api/system/config/show": {
+        ...report,
+        settings: [
+          ...report.settings,
+          { ...reportMode, section: "hz" },
+          {
+            ...reportMode,
+            key: "password",
+            json_schema: { type: "string", format: "password" },
+          },
+          reportSetting("report_secret", "Report secret condition", { key: "password", values: ["remote"] }),
+          reportSetting("report_path", "Report path condition", { key: "hz.report_mode", values: ["remote"] }),
+          reportSetting("report_missing", "Report missing sibling", remoteReports),
+          reportSetting("report_self", "Report self condition", { key: "report_self", values: ["remote"] }),
+          reportSetting("report_prototype", "Report unsafe key", { key: "__proto__", values: ["remote"] }),
+          reportSetting("report_malformed", "Report malformed values", { key: "report_mode", values: [{}] }),
+          reportSetting("report_cycle_a", "Report cycle A", { key: "report_cycle_b", values: ["remote"] }),
+          reportSetting("report_cycle_b", "Report cycle B", { key: "report_cycle_a", values: ["remote"] }),
+        ],
+      },
+    });
+    renderAt("/settings?q=report");
+    for (const title of [
+      "Report secret condition",
+      "Report path condition",
+      "Report missing sibling",
+      "Report self condition",
+      "Report unsafe key",
+      "Report malformed values",
+      "Report cycle A",
+      "Report cycle B",
+    ]) {
+      expect(await screen.findByLabelText(title)).toBeInTheDocument();
+    }
   });
 
   it("uses a readable heading instead of exposing a TOML section marker", async () => {

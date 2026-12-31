@@ -941,6 +941,29 @@ try {
         ...backend.json_schema["x-labels"],
         auto: "Automatic: the system keychain if there is one — with a provider-specific explanatory label",
       };
+      if (spec.name === "narrow-portrait") {
+        const sample = { section: "hz", source: "default", env: "", description: "Test a conditional setting." };
+        report.settings.push(
+          {
+            ...sample,
+            key: "conditional_mode",
+            value: "private",
+            default: "private",
+            json_schema: { title: "Test mode", type: "string", enum: ["private", "shared"] },
+          },
+          {
+            ...sample,
+            key: "conditional_folder",
+            value: null,
+            default: null,
+            json_schema: {
+              title: "Test shared folder",
+              type: "string",
+              "x-when": { key: "conditional_mode", values: ["shared"] },
+            },
+          },
+        );
+      }
       await route.fulfill({ response, json: report });
     });
     let updateAvailable = false;
@@ -1155,6 +1178,18 @@ try {
       `${spec.name}: focused phone form text must not trigger Safari zoom: ${JSON.stringify(settingsFont)}`,
     );
     await page.screenshot({ path: join(shots, `mobile-${spec.name}-settings.png`) });
+    if (spec.name === "narrow-portrait") {
+      await searchField.fill("conditional setting");
+      const selection = settingsDialog.getByLabel("Test mode", { exact: true });
+      const folder = settingsDialog.getByLabel("Test shared folder", { exact: true });
+      await selection.waitFor();
+      assert.equal(await folder.count(), 0, "inactive settings stay out of mobile search");
+      await selection.selectOption("shared");
+      await folder.waitFor();
+      await settingsDialog.getByRole("button", { name: "Discard", exact: true }).click();
+      await folder.waitFor({ state: "hidden" });
+      await searchField.clear();
+    }
     const settingsPages = await settingsDialog
       .getByLabel("Settings page", { exact: true })
       .locator("option")
