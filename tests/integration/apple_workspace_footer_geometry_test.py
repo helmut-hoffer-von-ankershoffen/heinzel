@@ -92,6 +92,7 @@ def test_workspace_versions_follow_the_name_and_unused_actions_release_space(wor
         "PASS: only the workspace you are in is tinted",
         "PASS: this Mac's row is marked after the machine name and says so to VoiceOver",
         "PASS: a row names the exact release with its rc suffix, the channel and a pending install",
+        "PASS: the widget notice renders in the row and VoiceOver reads it with the workspace",
     ):
         assert line in result.stdout
 
@@ -324,5 +325,6 @@ def test_directory_merges_machines_and_says_why_unreachable(
         "PASS: an unreachable workspace says why: Tailscale off here, not on the tailnet, asleep, Heinzel not running",
         "PASS: this device counts as on the tailnet only with a Tailscale address",
         "PASS: the start screen's logo sits lower on phones and more on iPads, not in short windows",
+        "PASS: only the current origin and selection can show a widget connection notice",
     ):
         assert line in result.stdout

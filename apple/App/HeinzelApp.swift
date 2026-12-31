@@ -8,6 +8,7 @@ import Carbon
 import ServiceManagement
 #endif
 #if os(iOS)
+import Combine
 import UIKit
 #endif
 
@@ -1455,7 +1456,7 @@ struct ConnectionView: View {
     @State private var workspaceBackgrounds: [Int: Color] = [:]
     #if os(iOS)
     @State private var windowControls = CGSize.zero
-    @State private var widgetsPending = false
+    @State private var widgetEnrollmentPending: WorkspaceWidgetsNotice.Scope?
     @ScaledMetric(relativeTo: .body) private var bodyText: CGFloat = 17
     #endif
     @State private var error: String?
@@ -2945,6 +2946,10 @@ struct ConnectionView: View {
             widgetBackendUnsupportedOrigin = unsupported ? endpoint.origin : nil
             widgetBackendUnsupportedRevision = unsupported ? revision : nil
             widgetBackendUnsupportedScope = unsupported ? scope : nil
+            #if os(iOS)
+            // A same-pairing rotation installs a credential without posting activationChanged.
+            if !unsupported { refreshWidgetNotice(for: endpoint) }
+            #endif
         }, reportError: { message in
             if pendingSwitch?.page.id == revision { finishPendingSwitch(revision, issue: message); return }
             guard self.endpoint == endpoint, loadRevision == revision else { return }
@@ -3161,18 +3166,15 @@ struct ConnectionView: View {
                     connectionIconButton("xmark", label: "Close") { showConnection = false }
                 }
                 #endif
-                workspaceDirectory
+                workspaceDirectoryHeading
+                #if os(iOS)
+                workspaceDirectoryRows(widgetNotice: widgetNotice(for: endpoint))
+                #else
+                workspaceDirectoryRows()
                 if showsWidgetBackendNotice(endpoint, revision: loadRevision) {
                     Label("Widget refresh is unavailable. This workspace may need an update. Update Heinzel on its host, then reopen this app.", systemImage: "exclamationmark.triangle")
                         .font(.footnote)
                         .foregroundStyle(ConnectionPalette.warning)
-                        .connectionPanel()
-                }
-                #if os(iOS)
-                if widgetsPending && !showsWidgetBackendNotice(endpoint, revision: loadRevision) {
-                    Label(WorkspaceWidgetsNotice.text(device: WorkspaceTailnet.deviceWord), systemImage: "square.grid.2x2")
-                        .font(.footnote)
-                        .foregroundStyle(ConnectionPalette.ink)
                         .connectionPanel()
                 }
                 #endif
@@ -3215,20 +3217,45 @@ struct ConnectionView: View {
             }
         }
         #if os(iOS)
-        .refreshable { directoryRevision += 1; await refreshConnectionStatus(for: endpoint) }
-        .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.activationChanged)) { _ in
-            if WidgetCredentialStore.configured()?.capture()?.activation.endpoint == endpoint.origin.absoluteString {
-                widgetsPending = false
-            }
+        .refreshable {
+            directoryRevision += 1
+            await refreshConnectionStatus(for: endpoint)
+            refreshWidgetNotice(for: endpoint)
         }
-        .task(id: endpoint.origin) {
-            let store = WidgetCredentialStore.configured()
-            widgetsPending = WorkspaceWidgetsNotice.shows(
-                source: recentWorkspaces.first { $0.address == endpoint.origin.absoluteString }?.source,
-                available: store != nil, signedIn: store?.capture()?.activation.endpoint == endpoint.origin.absoluteString)
+        .onReceive(Publishers.MergeMany([
+            WidgetCredentialStore.activationChanged, WidgetCredentialStore.preparationRecovered,
+            WidgetCredentialStore.receiptRetired, ActivityWidgetData.invalidated,
+        ].map { NotificationCenter.default.publisher(for: $0) }).receive(on: RunLoop.main)) { _ in
+            refreshWidgetNotice(for: endpoint)
+        }
+        .task(id: widgetEnrollmentScope(for: endpoint)) {
+            refreshWidgetNotice(for: endpoint)
         }
         #endif
     }
+
+    #if os(iOS)
+    private func widgetEnrollmentScope(for target: Endpoint) -> WorkspaceWidgetsNotice.Scope {
+        WorkspaceWidgetsNotice.Scope(origin: target.origin.absoluteString, revision: widgetNoticeScope)
+    }
+
+    private func refreshWidgetNotice(for target: Endpoint) {
+        let scope = widgetEnrollmentScope(for: target)
+        guard endpoint == target, serverOrigin == scope.origin else { return }
+        guard let store = WidgetCredentialStore.configured() else {
+            widgetEnrollmentPending = nil
+            return
+        }
+        widgetEnrollmentPending = store.capture()?.activation.endpoint == scope.origin ? nil : scope
+    }
+
+    private func widgetNotice(for target: Endpoint) -> WorkspaceWidgetsNotice? {
+        let scope = widgetEnrollmentScope(for: target)
+        guard endpoint == target, serverOrigin == scope.origin else { return nil }
+        return WorkspaceWidgetsNotice(active: scope, pending: widgetEnrollmentPending,
+            backendUnsupported: showsWidgetBackendNotice(target, revision: loadRevision))
+    }
+    #endif
 
     private func recovery(_ problem: WorkspaceProblem, for endpoint: Endpoint) -> some View {
         launchCard(compactBrand: true) {
@@ -3515,7 +3542,7 @@ struct ConnectionView: View {
             workspaceDirectoryHeading
         } rows: {
             VStack(alignment: .leading, spacing: 8) {
-                workspaceDirectoryRows
+                workspaceDirectoryRows()
                 if choosingWorkspace, remoteRecovery == nil, let current = confirmedOrigin, current == endpoint?.origin {
                     Button("Back to " + workspaceName(current), systemImage: "chevron.backward") {
                         endConnectionAttempt(supersedeShortcut: true)
@@ -3535,12 +3562,6 @@ struct ConnectionView: View {
         }
     }
 
-    @ViewBuilder
-    private var workspaceDirectory: some View {
-        workspaceDirectoryHeading
-        workspaceDirectoryRows
-    }
-
     private var workspaceDirectoryHeading: some View {
         WorkspaceDirectoryHeading {
             #if os(iOS)
@@ -3555,7 +3576,7 @@ struct ConnectionView: View {
 
     /// One list, each machine once: on the Mac this Mac first, then every other workspace by name.
     @ViewBuilder
-    private var workspaceDirectoryRows: some View {
+    private func workspaceDirectoryRows(widgetNotice: WorkspaceWidgetsNotice? = nil) -> some View {
         #if os(macOS)
         let rows = directoryEntries(thisMac.others(recentWorkspaces), taken: Self.machineName)
         #else
@@ -3578,7 +3599,7 @@ struct ConnectionView: View {
             }
             #else
             if !rows.isEmpty {
-                directoryCard { ForEach(rows) { remoteDirectoryRow($0) } }
+                directoryCard { ForEach(rows) { remoteDirectoryRow($0, widgetNotice: widgetNotice?.forRow($0)) } }
             }
             #endif
             #if os(iOS)
@@ -3766,7 +3787,7 @@ struct ConnectionView: View {
     }
 
     @ViewBuilder
-    private func remoteDirectoryRow(_ entry: WorkspaceDirectoryEntry) -> some View {
+    private func remoteDirectoryRow(_ entry: WorkspaceDirectoryEntry, widgetNotice: WorkspaceWidgetRowNotice? = nil) -> some View {
         let item = entry.workspace
         if let target = Endpoint(item.address) {
             let url = target.origin
@@ -3774,7 +3795,7 @@ struct ConnectionView: View {
             let row = WorkspaceDirectoryRow(name: item.name, state: state,
                 version: entry.version, versionNote: entry.versionNote, channel: entry.channel, installed: entry.installed,
                 cloud: item.source == .iCloud, address: entry.address, removable: isRemovable(item),
-                busy: connecting,
+                widgetNotice: widgetNotice, busy: connecting,
                 open: { openDirectoryRow(item, origin: url, state: state) },
                 perform: { action in
                     switch action {

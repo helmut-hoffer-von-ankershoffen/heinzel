@@ -200,6 +200,22 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         print("PASS: a row names the exact release with its rc suffix, the channel and a pending install")
     }
 
+    @MainActor static func verifyWidgetNotice() {
+        func row(_ notice: WorkspaceWidgetRowNotice?) -> WorkspaceDirectoryRow {
+            WorkspaceDirectoryRow(name: "Studio", state: .connected, version: "0.9.99rc8",
+                                  widgetNotice: notice, busy: false, open: ignoreOpen, perform: ignoreAction)
+        }
+        let plain = row(nil)
+        let retry = row(.retry)
+        let update = row(.update)
+        precondition(retry.accessibilityName == plain.accessibilityName)
+        precondition(retry.accessibilityValue == plain.accessibilityValue + ". Home Screen widgets haven’t connected yet. Retrying automatically.")
+        precondition(update.accessibilityValue.contains("Update Heinzel on the computer that runs this workspace"))
+        precondition(render(plain) != render(retry), "the row must render the same notice VoiceOver reads")
+        precondition(render(retry) != render(update), "an unavailable backend is not an automatic retry")
+        print("PASS: the widget notice renders in the row and VoiceOver reads it with the workspace")
+    }
+
     @MainActor static func render(_ row: WorkspaceDirectoryRow) -> [UInt8] {
         raster(row.frame(width: 390, height: 80).foregroundStyle(.black).background(.white)
             .environment(\.colorScheme, .light)).rgba
@@ -285,6 +301,7 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         verifyStates()
         verifyThisMacMarker()
         verifyReleaseText()
+        verifyWidgetNotice()
         verifyCloudGlyph()
         verifySelectedTint()
         var ivyPositions: [Int] = []
