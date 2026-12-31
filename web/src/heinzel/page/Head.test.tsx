@@ -305,6 +305,28 @@ describe("saving a look", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("keeps all three Undo presses while the first save is still on the wire", async () => {
+    const { hz, profiles, go } = slow();
+    const { panel } = await editor();
+    for (const hat of ["Rust", "Blue", "Green", "Ochre", "Rust", "Grey", "Teal", "Blue", "Green", "Purple"]) {
+      await user.click(panel.getByRole("radio", { name: hat }));
+    }
+    await go(1);
+    await go(2);
+    expect(await screen.findByText("Saved")).toBeVisible();
+    const undo = screen.getByRole("button", { name: "Undo" });
+    for (const hat of ["green", "blue", "teal"]) {
+      await user.click(undo);
+      expect(screen.getByTestId("everywhere")).toHaveTextContent(`${hat}, ${hat}`);
+    }
+    await go(3);
+    expect(screen.getByTestId("everywhere")).toHaveTextContent("teal, teal");
+    await go(4);
+    expect(await screen.findByText("Back as it was")).toBeVisible();
+    expect(profiles.map(({ appearance }) => appearance.hat)).toEqual(["rust", "purple", "green", "teal"]);
+    expect(hz.now.appearance?.hat).toBe("teal");
+  });
+
   it("remembers a quick return to the original hat even before any change has been drawn", async () => {
     const { hz } = shown();
     const { panel } = await editor();
