@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type Below, cardInView } from "./cardInView";
 
 let resized = () => {};
+const watched = new Set<Element>();
 beforeEach(() => {
+  watched.clear();
   vi.useFakeTimers();
   vi.stubGlobal(
     "ResizeObserver",
@@ -10,7 +12,12 @@ beforeEach(() => {
       constructor(callback: () => void) {
         resized = callback;
       }
-      observe() {}
+      observe(element: Element) {
+        watched.add(element);
+      }
+      unobserve(element: Element) {
+        watched.delete(element);
+      }
       disconnect() {}
     },
   );
@@ -69,6 +76,19 @@ function chat(scrollTop: number, follows?: () => boolean, told?: (below: Below) 
 const shown = (card: number) => 1000 + card + 12 - 400;
 /** What an observer of the page hears comes after the change. */
 const told = () => vi.advanceTimersByTimeAsync(0);
+
+it("drops a removed message from the resize targets while keeping the card list", async () => {
+  const { list, view } = chat(600);
+  const row = document.createElement("div");
+  list.prepend(row);
+  await told();
+  expect(watched.has(row)).toBe(true);
+  row.remove();
+  await told();
+  expect(watched.has(row)).toBe(false);
+  expect(watched.has(list)).toBe(true);
+  view.stop();
+});
 
 it("brings a new card into view as far as its buttons, and keeps them there while its last lines load", () => {
   const { list, size, draw, view } = chat(600);

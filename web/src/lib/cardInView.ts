@@ -8,6 +8,7 @@
  * One card at a time: while one is before the person, nothing that comes or grows around it moves it. What waits out of
  * sight is only counted (`told`), and comes into view once the one before it is answered.
  */
+import { chatRows } from "@/lib/chatRows";
 import { ASKS, CARD_THAT_ASKS } from "@/lib/steadyPress";
 
 /** How far below the edge the end of the messages may lie and still count as shown, as in `stayAtEnd`. */
@@ -171,22 +172,15 @@ export function cardInView(
     }
     note();
   };
+  // A picture or a late line makes a row taller without a change of its own. `stayAtEnd` hears of it first and may go to
+  // the end of the messages; while a card is before the person, the card has the last word.
   const observer = new ResizeObserver(moved);
   // A question can take the place of another of the same height, and an answer that grows above moves them all.
+  const watch = chatRows(observer, list);
   const drawn = new MutationObserver(() => {
     watch();
     moved();
   });
-  // A picture or a late line makes a row taller without a change of its own. `stayAtEnd` hears of it first and may go to
-  // the end of the messages; while a card is before the person, the card has the last word.
-  const watched = new WeakSet<Element>();
-  const watch = () => {
-    for (const row of list.children) {
-      if (watched.has(row)) continue;
-      watched.add(row);
-      observer.observe(row);
-    }
-  };
   const busy = () => {
     quietAt = Date.now() + PAUSE_MS;
     field = null;
