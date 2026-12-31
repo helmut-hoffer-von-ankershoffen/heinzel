@@ -26,6 +26,19 @@ test("no browser journey starts Vite on the shared dependency cache", () => {
   assert.deepEqual(shared, []);
 });
 
+test("every journey warms a real entry for the page it opens and starts its server once", () => {
+  const files = readdirSync(here);
+  for (const name of files.filter((file) => file.endsWith(".mjs"))) {
+    const source = readFileSync(join(here, name), "utf8");
+    for (const [, variable, page] of source.matchAll(/const (\w+) = await journeyServer\("([^"]+)"/g)) {
+      assert.ok(files.includes(`${page}.html`), `${name} needs ${page}.html`);
+      assert.ok(files.includes(`${page}.tsx`), `${name} needs ${page}.tsx`);
+      assert.ok(source.includes(`/e2e/${page}.html`), `${name} warms the wrong page`);
+      assert.ok(!source.includes(`${variable}.listen(`), `${name} listens twice`);
+    }
+  }
+});
+
 test("the browser starts only after the entry and its optimized imports are ready", async () => {
   const order = [];
   const finish = async (name) => {
