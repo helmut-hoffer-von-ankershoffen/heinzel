@@ -172,6 +172,27 @@ private final class NotificationCapture: @unchecked Sendable {
         let afterReset = ActivityCatalog.activate(url: issuedURL, endpoint: pending.endpoint)!
         precondition(issuedStore.beginEnrollment(expected: afterReset) == nil)
         precondition(ActivityCatalog.pendingEnrollment(url: issuedURL) == pendingAgain)
+        // A recovery journal can outlive a revoked activation and its failed credential deletion.
+        // Only a renewal still authorized by this workspace can use the fallback, even after relaunch.
+        let revokedRenewalURL = directory.appendingPathComponent("revoked-renewal.sqlite")
+        let revokedRenewalKeys = FakeKeychain()
+        let revokedRenewalStore = WidgetCredentialStore(catalogURL: revokedRenewalURL, keychain: revokedRenewalKeys)
+        let revokedRenewalInitial = ActivityCatalog.activate(url: revokedRenewalURL, endpoint: fixtureEndpoint)!
+        let revokedRenewalActive = seed(credential, expected: revokedRenewalInitial, at: revokedRenewalURL, in: revokedRenewalKeys)
+        let revokedRenewalAttempt = revokedRenewalStore.beginEnrollment(expected: revokedRenewalActive)!
+        precondition(revokedRenewalStore.replaced(now: now)?.credential == credential)
+        revokedRenewalKeys.canDelete = false
+        precondition(!ActivityWidgetData.clear(at: revokedRenewalURL, invalidate: {}) { _, expected in
+            revokedRenewalStore.invalidate(expected)
+        })
+        precondition(revokedRenewalKeys.data != nil && ActivityCatalog.pendingCleanup(url: revokedRenewalURL) == revokedRenewalActive)
+        precondition(ActivityCatalog.pendingEnrollment(url: revokedRenewalURL) == revokedRenewalAttempt)
+        precondition(revokedRenewalStore.replaced(now: now) == nil, "revoked during renewal")
+        let reopened = WidgetCredentialStore(catalogURL: revokedRenewalURL, keychain: revokedRenewalKeys)
+        precondition(reopened.replaced(now: now) == nil)
+        let different = ActivityCatalog.activate(url: revokedRenewalURL, endpoint: otherFixtureEndpoint)!
+        precondition(reopened.replaced(now: now) == nil, "previous workspace after replacement")
+        precondition(ActivityCatalog.activation(url: revokedRenewalURL) == different && revokedRenewalKeys.data != nil)
         let clearURL = directory.appendingPathComponent("pending-clear.sqlite")
         let clearKeychain = FakeKeychain()
         let clearStore = WidgetCredentialStore(catalogURL: clearURL, keychain: clearKeychain)
