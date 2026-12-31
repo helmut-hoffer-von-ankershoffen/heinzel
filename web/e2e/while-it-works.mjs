@@ -36,8 +36,13 @@ const told = (page) => didOf(page).locator("p, button, li").allTextContents();
 const lineOf = (page) => page.locator("[data-working-line]");
 const group = (page, name) => didOf(page).getByRole("button", { name, exact: typeof name === "string" });
 const row = (page, name) => didOf(page).locator('[data-steps="open"] li').getByRole("button", { name });
+/** Only the newest message can answer this turn; the next viewport reuses the same chat and asks again. */
 const answer = (page, text) =>
-  chatOf(page).locator('[data-message-speaker="heinzel"]').filter({ hasText: text }).last();
+  chatOf(page)
+    .locator("[data-message-speaker]")
+    .last()
+    .and(page.locator('[data-message-speaker="heinzel"]'))
+    .filter({ hasText: text });
 const waits = { timeout: scaled(20_000) };
 /** Where something stands in the window, from its upper edge. */
 const topOf = async (part) => (await part.boundingBox()).y;
@@ -160,21 +165,30 @@ async function journey(page, width) {
   await pages.focus();
   const stands = await topOf(pages);
 
-  // The answer comes: what was opened stays open and where it is, and the keyboard stays where it was.
+  // The opened page's details and row load independently. Both show the result before the next tool can run.
+  const gardenGate = row(page, /^Open the garden gate/);
   looked("page");
-  const read = group(page, "2 pages read, 1 tool used, 1 step did not work");
+  const openedPage = didOf(page).locator('[data-steps="open"] li').filter({ hasText: "https://trains.fixture.net/2" });
+  await openedPage.getByRole("button", { name: /Read a page.*Worked/ }).waitFor(waits);
+  await openedPage.getByText(/^hz keeps no words from an answer that searched the web/).waitFor(waits);
+  await openedPage.getByText("Not back yet.").waitFor({ state: "detached", ...waits });
+  assert.equal(await gardenGate.count(), 0, "the next tool is still gated");
+  looked("page-read");
+
+  // The answer comes: what was opened stays open and where it is, and the keyboard stays where it was.
+  const readName = "2 pages read, 1 tool used, 1 step did not work";
+  const read = group(page, readName);
   await read.waitFor(waits);
+  await gardenGate.filter({ hasText: "Not done" }).waitFor(waits);
   await group(page, "1 question to you").waitFor(waits);
   await lineOf(page).getByText("thinks …").waitFor(waits); // only the window that asked hears that it is written
+  await group(other, readName).waitFor(waits);
   await group(other, "1 question to you").waitFor(waits); // it asks hz on its own beat
   await waiting.waitFor({ state: "detached", ...waits });
   const moved = Math.abs((await topOf(read)) - stands);
   assert.ok(moved <= 2, `what was opened stays where it is while more comes, but moved ${moved} px`);
   if (phone) assert.ok((await below(page)) > 0, "the talk has grown past the edge of the window");
-  // What was opened while it ran tells its end by itself, before the answer is there.
-  await didOf(page)
-    .getByText("Not back yet.")
-    .waitFor({ state: "detached", ...waits });
+  assert.equal(await answer(page, TRAVEL).locator("[data-answer-foot]").count(), 0, "the answer is still gated");
   const [before, theirs] = [await told(page), await told(other)];
   await picture("written");
   looked("answer");
