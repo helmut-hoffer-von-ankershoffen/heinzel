@@ -266,6 +266,40 @@ struct ActivityWidgetData: Codable, Equatable {
         return group
     }
     private static var defaults: UserDefaults? { group.flatMap(UserDefaults.init(suiteName:)) }
+    // This is a label, never authority to read a snapshot or select a workspace. Keep just one
+    // scope per remembered Mac. A name change updates it, forgetting the Mac removes it.
+    private static let namesKey = "widgetWorkspaceNames"
+    static func updateWorkspaceNames(_ names: [String: String], activation: ActivityCatalog.Activation?,
+                                     storage: UserDefaults? = defaults) {
+        guard let storage else { return }
+        let previous = storage.dictionary(forKey: namesKey) as? [String: [String: String]] ?? [:]
+        var next: [String: [String: String]] = [:]
+        for (address, rawName) in names {
+            let key = scope(for: address)
+            let selected = activation?.endpoint == address ? activation?.scope : nil
+            guard let source = selected ?? previous[key]?["scope"] else { continue }
+            let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name.count <= 64,
+                  name.rangeOfCharacter(from: .controlCharacters) == nil,
+                  !name.contains("/"), !name.contains("@") else { continue }
+            next[key] = ["scope": source, "name": name]
+        }
+        if next != previous { storage.set(next, forKey: namesKey) }
+    }
+
+    static func workspaceName(for scope: String, storage: UserDefaults? = defaults) -> String? {
+        let names = storage?.dictionary(forKey: namesKey) as? [String: [String: String]]
+        return names?.values.first { $0["scope"] == scope }?["name"]
+    }
+
+    /// A named card or pinned Heinzel on a different Mac. Automatic places follow the current Mac.
+    static func otherWorkspace(_ identifier: String?, current: String?) -> String? {
+        guard let identifier, let current, let slash = identifier.firstIndex(of: "/"),
+              identifier.index(after: slash) < identifier.endIndex else { return nil }
+        let source = String(identifier[..<slash])
+        guard source != current, source.wholeMatch(of: /[a-f0-9]{64}/) != nil else { return nil }
+        return source
+    }
     private static var catalogURL: URL? {
         guard let group, let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
         return directory.appendingPathComponent("activity-catalog.sqlite")

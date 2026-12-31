@@ -756,6 +756,9 @@ struct HeinzelChoiceQuery: EntityStringQuery {
         guard let snapshot = ActivityWidgetData.read(), let scope = snapshot.workspaceScope, let generation = snapshot.generation else { return [] }
         return identifiers.prefix(50).compactMap { identifier in
             let prefix = scope + "/"
+            if ActivityWidgetData.otherWorkspace(identifier, current: scope) != nil {
+                return HeinzelChoice(id: identifier, name: "Another workspace")
+            }
             guard identifier.hasPrefix(prefix), let item = ActivityWidgetData.find(scope: scope, generation: generation, id: String(identifier.dropFirst(prefix.count))) else { return nil }
             return HeinzelChoice(id: identifier, name: item.name)
         }
@@ -786,6 +789,7 @@ private struct PinnedHeinzelEntry: TimelineEntry, Sendable {
     let workspaceScope: String?
     let updatedAt: Date?
     let configured: Bool
+    var otherWorkspace: String?
     var loading = false
     /// The state without a Heinzel in it: hz answered, and there is none yet.
     var nobody: ActivityWidgetData?
@@ -877,7 +881,7 @@ private struct PinnedHeinzelProvider: AppIntentTimelineProvider, Sendable {
         let updatedAt = selectedID.flatMap { id in snapshot?.observationTime(for: id) }
         return PinnedHeinzelEntry(date: date, heinzel: item, fresh: updatedAt.map { $0.addingTimeInterval(ActivityWidgetData.freshness) > date } == true,
                                   workspaceScope: scope, updatedAt: updatedAt,
-                                  configured: configured)
+                                  configured: configured, otherWorkspace: ActivityWidgetData.otherWorkspace(identifier, current: scope))
     }
 }
 
@@ -906,7 +910,13 @@ private struct PinnedHeinzelView: View {
 
     var body: some View {
         if let reason = EmptyCard.reason(one, redacted: !redaction.isEmpty) {
-            if entry.configured, reason == .nobody || reason == .unknown, entry.workspaceScope != nil {
+            if let source = entry.otherWorkspace, redaction.isEmpty {
+                let name = ActivityWidgetData.workspaceName(for: source)
+                WidgetLauncher(title: name.map { "On \($0)" } ?? "Another workspace",
+                               detail: "Open Workspaces", symbol: workspaceSymbol)
+                    .privacySensitive()
+                    .widgetURL(NativeRoute.workspaces.url)
+            } else if entry.configured, reason == .nobody || reason == .unknown, entry.workspaceScope != nil {
                 WidgetLauncher(title: "Not here any more", detail: "Hold this card to choose another Heinzel.",
                                symbol: "person.crop.circle.badge.questionmark")
                     .widgetURL(NativeRoute.chooseHeinzel.url)

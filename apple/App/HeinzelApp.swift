@@ -2050,6 +2050,14 @@ struct ConnectionView: View {
             return
         }
         switch shortcut {
+        case .workspaces:
+            // A widget can ask to show the picker, never to change the selection.
+            #if os(macOS)
+            openConnectionFromMenu()
+            #else
+            if endpoint == nil { choosingWorkspace = true }
+            else if !connecting && !choosingWorkspace && workspaceEntry == nil { showConnection = true }
+            #endif
         case .workspace:
             showPromptComposer = false
             showHeinzelPicker = false
@@ -2492,8 +2500,14 @@ struct ConnectionView: View {
         .onReceive(NotificationCenter.default.publisher(for: ActivityWidgetData.clearFinished).receive(on: RunLoop.main)) { note in
             if let notice = widgetClearNotice, notice.resolved(by: note) { widgetClearNotice = nil }
         }
+        #if os(iOS)
+        .onChange(of: widgetWorkspaceNames, initial: true) { _, names in
+            ActivityWidgetData.updateWorkspaceNames(names, activation: ActivityWidgetData.currentActivation())
+        }
+        #endif
         .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.activationChanged).receive(on: RunLoop.main)) { notification in
             #if os(iOS)
+            ActivityWidgetData.updateWorkspaceNames(widgetWorkspaceNames, activation: ActivityWidgetData.currentActivation())
             // The countdown can be read from now on, not only at the next poll.
             Task { await AttentionPhone.shared?.refresh() }
             #endif
@@ -4293,6 +4307,16 @@ struct ConnectionView: View {
             }
         }
     }
+
+    #if os(iOS)
+    private var widgetWorkspaceNames: [String: String] {
+        var names: [String: String] = [:]
+        for item in recentWorkspaces where item.source != nil {
+            if let name = item.hostName, !name.isEmpty { names[item.address] = name }
+        }
+        return names
+    }
+    #endif
 
     private func workspaceName(_ origin: URL) -> String {
         if origin.scheme == "http" { return "This Mac" }

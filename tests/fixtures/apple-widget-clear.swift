@@ -21,7 +21,37 @@ private final class Received: @unchecked Sendable {
 }
 
 @main struct WidgetClearProbe {
+    static func checkWorkspaceHints() {
+        let suite = "widget-test-" + UUID().uuidString
+        let storage = UserDefaults(suiteName: suite)!
+        defer { storage.removePersistentDomain(forName: suite) }
+        let first = ActivityCatalog.Activation(id: "first", endpoint: "https://desk.invalid",
+                                               workspaceID: "one", credentialGeneration: "one")
+        let second = ActivityCatalog.Activation(id: "second", endpoint: "https://laptop.invalid",
+                                                workspaceID: "two", credentialGeneration: "two")
+        let name = "Desk"
+        let names = [first.endpoint: name, second.endpoint: "Laptop"]
+        for active in [first, second] {
+            ActivityWidgetData.updateWorkspaceNames(names, activation: active, storage: storage)
+        }
+        let scope = first.scope!
+        let choice = scope + "/card"
+        precondition(ActivityWidgetData.otherWorkspace(choice, current: scope) == nil)
+        precondition(ActivityWidgetData.otherWorkspace(choice, current: nil) == nil)
+        precondition(ActivityWidgetData.otherWorkspace("place/1", current: second.scope) == nil)
+        precondition(ActivityWidgetData.otherWorkspace("bad/id", current: second.scope) == nil)
+        precondition(ActivityWidgetData.otherWorkspace(choice, current: second.scope) == scope)
+        precondition(ActivityWidgetData.workspaceName(for: scope, storage: storage) == name)
+        precondition(NativeRoute(url: NativeRoute.workspaces.url) == .workspaces)
+        precondition(NativeRoute(url: URL(string: "heinzel://app/workspaces?switch=desk")!) == nil)
+        // Forgetting a Mac removes its caption. It must never be reassigned to the other Mac.
+        ActivityWidgetData.updateWorkspaceNames([second.endpoint: "Laptop"], activation: second, storage: storage)
+        precondition(ActivityWidgetData.workspaceName(for: scope, storage: storage) == nil)
+        precondition(ActivityWidgetData.workspaceName(for: second.scope!, storage: storage) == "Laptop")
+    }
+
     @MainActor static func main() {
+        checkWorkspaceHints()
         let received = Received()
         let observer = NotificationCenter.default.addObserver(forName: ActivityWidgetData.clearFailed, object: nil,
                                                               queue: nil) { received.add($0) }

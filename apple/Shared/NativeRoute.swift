@@ -105,6 +105,7 @@ final class WorkspaceMenuRequest {
 /// Routes within the native app. Shared workspace URLs are handled separately.
 enum NativeRoute: Equatable {
     case workspace
+    case workspaces
     case connectionHelp
     case chooseHeinzel
     case writePrompt
@@ -116,6 +117,7 @@ enum NativeRoute: Equatable {
         let path: String
         switch self {
         case .workspace: path = "workspace"
+        case .workspaces: path = "workspaces"
         case .connectionHelp: path = "connection-help"
         case .chooseHeinzel: path = "choose-heinzel"
         case .writePrompt: path = "write-prompt"
@@ -146,6 +148,7 @@ enum NativeRoute: Equatable {
               parts.port == nil, parts.query == nil, parts.fragment == nil else { return nil }
         switch parts.percentEncodedPath {
         case "/workspace": self = .workspace
+        case "/workspaces": self = .workspaces
         case "/connection-help": self = .connectionHelp
         case "/choose-heinzel": self = .chooseHeinzel
         case "/write-prompt": self = .writePrompt
