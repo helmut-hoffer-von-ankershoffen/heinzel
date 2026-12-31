@@ -97,6 +97,20 @@ describe("the phone's navigation", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Main" })).not.toBeInTheDocument());
   });
 
+  it("opens My profile and Settings in two presses each without going through the account menu", async () => {
+    mockApi(answers);
+    const user = userEvent.setup();
+    const { router } = renderAt("/doctor");
+    for (const name of ["My profile", "Settings"]) {
+      await user.click((await quick()).getByRole("button", { name: /^Open navigation/ }));
+      const drawer = await screen.findByRole("dialog", { name: "Main" });
+      await user.click(within(drawer).getByRole("link", { name, exact: true }));
+      await waitFor(() => expect(drawer).not.toHaveAttribute("open"));
+      expect(router.state.location.pathname).toBe("/profile");
+    }
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeVisible();
+  });
+
   it("holds the entries this person opens most, each at its place, and only as many as fit", async () => {
     for (let times = 0; times < 3; times++) noteUse("gamma:main");
     noteUse("/team");

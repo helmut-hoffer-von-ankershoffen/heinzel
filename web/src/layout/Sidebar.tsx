@@ -165,6 +165,23 @@ function OutOfBar({ bar, onSearch, onNotifications }: { bar: PhoneBar } & Pick<P
   );
 }
 
+/** One press from the open drawer. At high zoom keep the same two targets and their accessible names. */
+function PhoneAccountLinks() {
+  const button = cn(link({ isActive: false }), "min-w-0 flex-1 justify-center gap-2 px-1");
+  return (
+    <div className="@container flex shrink-0 gap-1">
+      <Link to="/profile" className={button} aria-label={t("nav.profile")} title={t("nav.profile")}>
+        <UserRound aria-hidden />
+        <span className="hidden @min-[16rem]:inline">{t("nav.profile")}</span>
+      </Link>
+      <Link to="?settings=" className={button} aria-label={t("nav.settings")} title={t("nav.settings")}>
+        <Settings aria-hidden />
+        <span className="hidden @min-[16rem]:inline">{t("nav.settings")}</span>
+      </Link>
+    </div>
+  );
+}
+
 function Full({ drawer, phone, width = 0, titlebar, onToggle, onSearch, onNotifications }: Omit<Props, "collapsed">) {
   const bar = usePhoneBar(width);
   const button = useBarButton();
@@ -349,6 +366,7 @@ function Full({ drawer, phone, width = 0, titlebar, onToggle, onSearch, onNotifi
           the column, never over its neighbours. Empty (and invisible) when the player isn't docked. */}
       {!drawer && <VizStageSlot />}
       <div ref={drawer ? registerDrawerSlot : registerSlot} data-sound-dock className="-mx-2 shrink-0" />
+      {phone && <PhoneAccountLinks />}
       <Footer closeNavigation={drawer ? onToggle : undefined} leading={phone ? toggleButton : undefined} room={room} />
     </div>
   );
