@@ -147,5 +147,5 @@ def test_a_long_pasted_word_is_looked_at_once(pasted, language):
 @pytest.mark.parametrize("mark", ["„", "“", "«", "\n"])
 def test_a_long_run_of_open_quotes_or_blank_lines_is_read_once(mark):
     start = time.process_time()
-    assert written_in(f"{mark * 40_000}What is this?") == "English"
+    assert written_in(f"{mark * 200_000}What is this?") == "English"
     assert time.process_time() - start < 0.5
