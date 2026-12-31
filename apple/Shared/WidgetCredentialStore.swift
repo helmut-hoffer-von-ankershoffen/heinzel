@@ -220,13 +220,17 @@ struct WidgetCredentialStore {
     /// The credential a renewal is about to replace, while the renewal is under way: `capture` is nil then, and the
     /// countdown still has to be read. Nothing is published for the widgets with it.
     func replaced(now: Date = .now) -> (credential: WidgetCredential, scope: String?)? {
-        guard let pending = ActivityCatalog.pendingEnrollment(url: catalogURL),
-              case .data(let data) = keychain.readStatus(),
-              let credential = try? JSONDecoder().decode(WidgetCredential.self, from: data),
-              credential.valid(at: now), credential.endpoint == pending.previous.endpoint,
-              credential.workspaceID == pending.previous.workspaceID,
-              credential.generation == pending.previous.credentialGeneration else { return nil }
-        return (credential, pending.previous.scope)
+        guard let pending = ActivityCatalog.pendingEnrollment(url: catalogURL) else { return nil }
+        // The journal can remain for cleanup after logout. Check the live reservation under
+        // the writer lock before reading the previous credential, even if deletion failed.
+        return ActivityCatalog.withEnrollment(url: catalogURL, expected: pending) {
+            guard case .data(let data) = keychain.readStatus(),
+                  let credential = try? JSONDecoder().decode(WidgetCredential.self, from: data),
+                  credential.valid(at: now), credential.endpoint == pending.previous.endpoint,
+                  credential.workspaceID == pending.previous.workspaceID,
+                  credential.generation == pending.previous.credentialGeneration else { return nil }
+            return (credential, pending.previous.scope)
+        }
     }
 
     /// Metadata for renewal only; never authorizes a widget request.
