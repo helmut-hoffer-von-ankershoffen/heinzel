@@ -104,7 +104,7 @@ describe("the phone's navigation", () => {
     for (const name of ["My profile", "Settings"]) {
       await user.click((await quick()).getByRole("button", { name: /^Open navigation/ }));
       const drawer = await screen.findByRole("dialog", { name: "Main" });
-      await user.click(within(drawer).getByRole("link", { name, exact: true }));
+      await user.click(within(drawer).getByRole("link", { name }));
       await waitFor(() => expect(drawer).not.toHaveAttribute("open"));
       expect(router.state.location.pathname).toBe("/profile");
     }

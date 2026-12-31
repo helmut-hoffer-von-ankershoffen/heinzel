@@ -37,6 +37,7 @@ import { BookmarkNavigation } from "@/bookmarks/BookmarkNavigation";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { StatusItems } from "@/components/Contributions";
 import { CountBadge } from "@/components/CountBadge";
+import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { POINT_KEY, POINT_KEYSHORTCUTS, POINT_WARM, SUGGESTIONS, usePointReady } from "@/features/point/entry";
 import { t } from "@/i18n";
@@ -167,18 +168,15 @@ function OutOfBar({ bar, onSearch, onNotifications }: { bar: PhoneBar } & Pick<P
 
 /** One press from the open drawer. At high zoom keep the same two targets and their accessible names. */
 function PhoneAccountLinks() {
-  const button = cn(link({ isActive: false }), "min-w-0 flex-1 justify-center gap-2 px-1");
   return (
-    <div className="@container flex shrink-0 gap-1">
-      <Link to="/profile" className={button} aria-label={t("nav.profile")} title={t("nav.profile")}>
-        <UserRound aria-hidden />
-        <span className="hidden @min-[16rem]:inline">{t("nav.profile")}</span>
-      </Link>
-      <Link to="?settings=" className={button} aria-label={t("nav.settings")} title={t("nav.settings")}>
-        <Settings aria-hidden />
-        <span className="hidden @min-[16rem]:inline">{t("nav.settings")}</span>
-      </Link>
-    </div>
+    <PaneActions words="fit" className="mt-0 shrink-0 justify-evenly border-t-0 p-0">
+      <PaneAction ghost icon={UserRound} to="/profile">
+        {t("nav.profile")}
+      </PaneAction>
+      <PaneAction ghost icon={Settings} to="?settings=">
+        {t("nav.settings")}
+      </PaneAction>
+    </PaneActions>
   );
 }
 
