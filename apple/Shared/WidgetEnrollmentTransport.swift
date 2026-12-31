@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import WebKit
 
@@ -9,29 +10,75 @@ enum WidgetEnrollmentResponse {
     case unavailable
 }
 
-/// Executes only the fixed paired-device routes in WebKit. The device bearer
-/// stays in the page's storage and never crosses the native bridge.
+/// Private to the installed app, never in the app group or iCloud. A backup restored to a second phone
+/// must not let it rotate the first phone's widget credential. The shared sign-in never leaves WebKit.
+@MainActor enum WidgetInstallation {
+    static func identifier(for origin: URL, root: URL = .applicationSupportDirectory) -> String? {
+        guard origin.scheme == "https", let host = origin.host?.lowercased(), !host.isEmpty else { return nil }
+        let name = SHA256.hash(data: Data("https://\(host):\(origin.port ?? 443)".utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        var folder = root.appendingPathComponent("WidgetInstallations", isDirectory: true)
+        let file = folder.appendingPathComponent(name)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try folder.setResourceValues(attributes)
+            if !FileManager.default.fileExists(atPath: file.path) {
+                let fresh = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+                #if os(iOS)
+                try Data(fresh.utf8).write(to: file, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
+                #else
+                try Data(fresh.utf8).write(to: file, options: .withoutOverwriting)
+                #endif
+            }
+            let value = try String(contentsOf: file, encoding: .utf8)
+            return value.wholeMatch(of: /[a-f0-9]{32}/) == nil ? nil : value
+        } catch { return nil }
+    }
+}
+
+/// Executes only fixed routes in WebKit. Neither device bearer crosses the native bridge.
 @MainActor enum WidgetEnrollmentTransport {
     enum Operation { case negotiate, mutate }
 
     static let script = """
         if (location.origin !== new URL(origin).origin) return {state: 'unavailable'};
-        const device = localStorage.getItem('hz.device');
+        const paired = localStorage.getItem('hz.device');
+        const cloud = paired === null;
+        const device = cloud ? sessionStorage.getItem('hz.token') : paired;
         if (typeof device !== 'string' || !/^hzd_[A-Za-z0-9_-]{32,128}$/.test(device)) return {state: 'unauthorized'};
-        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('heinzel-widget-pair-v1|' + location.origin + '|' + device));
-        const fingerprint = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
-        if (location.origin !== new URL(origin).origin || localStorage.getItem('hz.device') !== device ||
-            fingerprint !== expectedFingerprint) return {state: 'unavailable'};
-        const target = operation === 'negotiate' ? '/api/_web/widget-fence' : '/api/_web/widget-fenced-credential';
+        if (cloud && (typeof installation !== 'string' || !/^[a-f0-9]{32}$/.test(installation))) return {state: 'unavailable'};
+        const current = () => location.origin === new URL(origin).origin && localStorage.getItem('hz.device') === paired &&
+            (!cloud || sessionStorage.getItem('hz.token') === device);
+        const hash = async text => {
+            const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+            return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
+        };
+        const lane = cloud ? 'heinzel-widget-cloud-v1|' + location.origin + '|' + installation
+                           : 'heinzel-widget-pair-v1|' + location.origin;
+        const fingerprint = await hash(lane + '|' + device);
+        if (!current()) return {state: 'unavailable'};
+        if (operation === 'fingerprint') {
+            // The cloud sign-in rotates. Its installation can still finish the very same fenced attempt.
+            const journal = cloud ? await hash(lane) : fingerprint;
+            return current() ? {journal, authorization: fingerprint} : {state: 'unavailable'};
+        }
+        if (fingerprint !== expectedFingerprint || !['negotiate','mutate'].includes(operation)) return {state: 'unavailable'};
+        const target = cloud
+            ? (operation === 'negotiate' ? '/api/_web/widget-cloud-fence' : '/api/_web/widget-cloud-fenced-credential')
+            : (operation === 'negotiate' ? '/api/_web/widget-fence' : '/api/_web/widget-fenced-credential');
         const headers = {Authorization: `Bearer ${device}`};
+        if (cloud) headers['X-Hz-Widget-Installation'] = installation;
         if (operation === 'mutate') headers['Content-Type'] = 'application/json';
         try {
             const expectedOperation = operation === 'mutate' ? JSON.parse(payload).operation : null;
             if (operation === 'mutate' && expectedOperation !== 'issue' && expectedOperation !== 'revoke') return {state: 'unavailable'};
             const response = await fetch(target, {method: 'POST', headers,
                 body: operation === 'mutate' ? payload : undefined, credentials: 'omit',
-                cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000)});
-            if (location.origin !== new URL(origin).origin || localStorage.getItem('hz.device') !== device) return {state: 'unavailable'};
+                mode: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000)});
+            if (!current()) return {state: 'unavailable'};
             if (response.status === 401 || response.status === 403) return {state: 'unauthorized'};
             if (response.status === 409) return {state: 'conflict'};
             if (operation === 'negotiate' && response.status === 404) return {state: 'unsupported'};
@@ -41,13 +88,14 @@ enum WidgetEnrollmentResponse {
             let bytes = 0, text = '';
             while (true) {
                 const part = await reader.read();
+                if (!current()) { await reader.cancel(); return {state: 'unavailable'}; }
                 if (part.done) break;
                 bytes += part.value.byteLength;
                 if (bytes > 4096) { await reader.cancel(); return {state: 'unavailable'}; }
                 text += decoder.decode(part.value, {stream: true});
             }
             text += decoder.decode();
-            if (location.origin !== new URL(origin).origin || localStorage.getItem('hz.device') !== device) return {state: 'unavailable'};
+            if (!current()) return {state: 'unavailable'};
             const value = JSON.parse(text);
             const hex32 = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
             const hex64 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -75,11 +123,14 @@ enum WidgetEnrollmentResponse {
             guard let value = String(data: payload, encoding: .utf8) else { return .unavailable }
             body = value
         } else { body = "" }
+        let installation = WidgetInstallation.identifier(for: endpoint)
         let value = try? await view.callAsyncJavaScript(script, arguments: [
+            "installation": installation ?? "",
             "origin": endpoint.absoluteString, "operation": operation == .negotiate ? "negotiate" : "mutate", "payload": body,
             "expectedFingerprint": fingerprint,
         ], in: nil, contentWorld: .defaultClient)
         guard isCurrent(), view.url.map({ sameOrigin($0, endpoint) }) == true,
+              installation == WidgetInstallation.identifier(for: endpoint),
               let result = value as? [String: Any], let state = result["state"] as? String else { return .unavailable }
         switch state {
         case "unauthorized": return .unauthorized
@@ -92,19 +143,22 @@ enum WidgetEnrollmentResponse {
         }
     }
 
-    static func pairedDeviceFingerprint(in view: WKWebView, endpoint: URL, isCurrent: () -> Bool) async -> String? {
+    struct Pairing {
+        let journal: String
+        let authorization: String
+    }
+
+    static func pairedDeviceFingerprint(in view: WKWebView, endpoint: URL, isCurrent: () -> Bool) async -> Pairing? {
         guard endpoint.scheme == "https", view.url.map({ sameOrigin($0, endpoint) }) == true, isCurrent() else { return nil }
-        let value = try? await view.callAsyncJavaScript("""
-            if (location.origin !== new URL(origin).origin) return null;
-            const value = localStorage.getItem('hz.device');
-            if (typeof value !== 'string' || !/^hzd_[A-Za-z0-9_-]{32,128}$/.test(value)) return null;
-            const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('heinzel-widget-pair-v1|' + location.origin + '|' + value));
-            if (location.origin !== new URL(origin).origin || localStorage.getItem('hz.device') !== value) return null;
-            return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-            """, arguments: ["origin": endpoint.absoluteString], in: nil, contentWorld: .defaultClient) as? String
-        guard let value, value.wholeMatch(of: /[a-f0-9]{64}/) != nil, isCurrent(),
+        let installation = WidgetInstallation.identifier(for: endpoint)
+        let value = try? await view.callAsyncJavaScript(script, arguments: [
+            "origin": endpoint.absoluteString, "operation": "fingerprint", "installation": installation ?? "",
+        ], in: nil, contentWorld: .defaultClient) as? [String: String]
+        guard let journal = value?["journal"], journal.wholeMatch(of: /[a-f0-9]{64}/) != nil,
+              let authorization = value?["authorization"], authorization.wholeMatch(of: /[a-f0-9]{64}/) != nil, isCurrent(),
+              installation == WidgetInstallation.identifier(for: endpoint),
               view.url.map({ sameOrigin($0, endpoint) }) == true else { return nil }
-        return value
+        return Pairing(journal: journal, authorization: authorization)
     }
 
     private static func sameOrigin(_ first: URL, _ second: URL) -> Bool {
@@ -130,18 +184,20 @@ enum WidgetEnrollmentOutcome {
 /// The caller's check must bind view identity, document revision and workspace.
 @MainActor struct WidgetEnrollmentCoordinator {
     let enrollment: WidgetFencedEnrollment
+    let pairing: WidgetEnrollmentTransport.Pairing?
 
     /// Resolve only a cancelled reservation bound to the same paired bearer.
     /// Each 409 is followed by a fresh authenticated status before replanning.
     func recover(_ reservation: ActivityCatalog.Enrollment, in view: WKWebView, endpoint: URL, fingerprint: String,
                  isCurrent: @escaping () -> Bool) async -> WidgetEnrollmentOutcome {
+        guard let pairing, pairing.journal == fingerprint else { return .pending }
         let current = {
             isCurrent() && reservation.previous.endpoint == endpoint.absoluteString &&
             ActivityCatalog.cancelledRecoveryMatches(url: enrollment.store.catalogURL, expected: reservation, fingerprint: fingerprint)
         }
         guard current() else { return .pending }
         let status = await WidgetEnrollmentTransport.exchange(.negotiate, payload: nil, in: view, endpoint: endpoint,
-                                                              fingerprint: fingerprint, isCurrent: current)
+                                                              fingerprint: pairing.authorization, isCurrent: current)
         guard current() else { return .pending }
         if case .unsupported = status { return .backendUnsupported }
         guard current(), case .ok(let data) = status,
@@ -160,7 +216,7 @@ enum WidgetEnrollmentOutcome {
             case .revoke(let request):
                 guard current() else { return .pending }
                 let response = await WidgetEnrollmentTransport.exchange(.mutate, payload: request, in: view, endpoint: endpoint,
-                                                                        fingerprint: fingerprint, isCurrent: current)
+                                                                        fingerprint: pairing.authorization, isCurrent: current)
                 guard current() else { return .pending }
                 switch response {
                 case .ok(let receipt):
@@ -169,7 +225,7 @@ enum WidgetEnrollmentOutcome {
                     return finish()
                 case .conflict:
                     let refreshed = await WidgetEnrollmentTransport.exchange(.negotiate, payload: nil, in: view, endpoint: endpoint,
-                                                                             fingerprint: fingerprint, isCurrent: current)
+                                                                             fingerprint: pairing.authorization, isCurrent: current)
                     guard current() else { return .pending }
                     if case .unsupported = refreshed { return .backendUnsupported }
                     guard current(), case .ok(let freshStatus) = refreshed,
@@ -185,7 +241,7 @@ enum WidgetEnrollmentOutcome {
 
     func begin(expected: ActivityCatalog.Activation, in view: WKWebView, endpoint: URL, fingerprint: String,
                isCurrent: @escaping () -> Bool) async -> WidgetEnrollmentOutcome {
-        guard isCurrent(), expected.endpoint == endpoint.absoluteString,
+        guard pairing?.journal == fingerprint, isCurrent(), expected.endpoint == endpoint.absoluteString,
               let reservation = enrollment.prepare(expected: expected, pairingFingerprint: fingerprint) else { return .pending }
         return await resume(reservation, in: view, endpoint: endpoint, fingerprint: fingerprint, isCurrent: isCurrent)
     }
@@ -193,6 +249,7 @@ enum WidgetEnrollmentOutcome {
     /// Resume only the same persisted operation; conflicts never rebase it.
     func resume(_ reservation: ActivityCatalog.Enrollment, in view: WKWebView, endpoint: URL, fingerprint: String,
                 isCurrent: @escaping () -> Bool) async -> WidgetEnrollmentOutcome {
+        guard let pairing, pairing.journal == fingerprint else { return .pending }
         let current = {
             isCurrent() && reservation.previous.endpoint == endpoint.absoluteString &&
             ActivityCatalog.enrollmentPairingMatches(url: enrollment.store.catalogURL, expected: reservation, fingerprint: fingerprint) &&
@@ -206,7 +263,7 @@ enum WidgetEnrollmentOutcome {
             case .rejected: return .pending
             }
         }
-        let status = await WidgetEnrollmentTransport.exchange(.negotiate, payload: nil, in: view, endpoint: endpoint, fingerprint: fingerprint, isCurrent: current)
+        let status = await WidgetEnrollmentTransport.exchange(.negotiate, payload: nil, in: view, endpoint: endpoint, fingerprint: pairing.authorization, isCurrent: current)
         guard current() else { return .pending }
         switch status {
         case .unauthorized: return .identityMismatch(enrollment.cancel(reservation))
@@ -229,7 +286,7 @@ enum WidgetEnrollmentOutcome {
                     case .rejected: return .pending
                     }
                 case .issue(let admitted):
-                    let response = await WidgetEnrollmentTransport.exchange(.mutate, payload: admitted, in: view, endpoint: endpoint, fingerprint: fingerprint, isCurrent: current)
+                    let response = await WidgetEnrollmentTransport.exchange(.mutate, payload: admitted, in: view, endpoint: endpoint, fingerprint: pairing.authorization, isCurrent: current)
                     guard current() else { return .pending }
                     switch response {
                     case .unauthorized: return .identityMismatch(enrollment.cancel(reservation))

@@ -31,11 +31,30 @@ export default defineConfig({
     chunkSizeWarningLimit: 1024,
     // The licenses of what the app bundles, served next to it: MIT and EPL-2.0 (elkjs) both ask for their notices.
     license: { fileName: LICENSES },
-    // An icon that two parts of the app show would come as a file of its own, each a few hundred bytes. One file holds
-    // them, for hz checks at most 128 files after an update (tests/e2e/web_diagrams_test.py).
+    // An icon that two parts of the app show would come as a file of its own, each a few hundred bytes, and so would
+    // the way every part changes the address (it brings the router along). One file holds them, for hz checks at most
+    // 128 files after an update (tests/e2e/web_diagrams_test.py).
     rolldownOptions: {
       output: {
-        codeSplitting: { groups: [{ name: "icons", test: /node_modules[\\/]lucide-react/, minShareCount: 2 }] },
+        codeSplitting: {
+          groups: [
+            {
+              name: "shared",
+              // Contributions reads the face when it builds the icon map. Keep it with the other icons,
+              // outside the controls which import that map themselves.
+              test: /node_modules[\\/]lucide-react|(?:src[\\/](?:lib[\\/]address\.ts|components[\\/]HeinzelFace\.tsx)$)/,
+              minShareCount: 2,
+            },
+            // Tiny shared controls and helpers would each cost a file. Keep lazy pages separate.
+            {
+              name: "controls",
+              test: /[\\/]src[\\/](lib|components|chat[\\/](add|at))[\\/]/,
+              minShareCount: 2,
+              maxModuleSize: 4800,
+              includeDependenciesRecursively: false,
+            },
+          ],
+        },
       },
     },
   },

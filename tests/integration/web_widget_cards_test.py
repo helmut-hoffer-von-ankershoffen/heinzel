@@ -181,6 +181,20 @@ def test_the_page_of_the_mac_presses_for_its_widget(cards):
     assert cards.client.post("/api/_web/my-widget-press", headers=cards.session, json=long).status_code in {413, 422}
 
 
+def test_only_the_app_can_press_for_an_icloud_widget(cards):
+    name = water(cards)
+    card = cards.get("widget-card", id=name).json()
+    body = {"id": name, "revision": card["revision"], "key": button_of(card), "press": "press-0001"}
+    shared = cards.client.post("/api/_web/device", headers=cards.session, json={"name": "iCloud sign-in"}).json()
+    page = {"Authorization": f"Bearer {shared['token']}"}
+    path = "/api/_web/my-widget-press"
+    assert cards.client.post(path, headers=cards.widget, json=body).status_code == 401
+    for _ in range(2):
+        result = cards.client.post(path, headers=page, json=body)
+        assert result.status_code == 200
+        assert number_of(result.json()) == 1
+
+
 def test_too_many_presses_in_a_minute_wait(cards):
     name = water(cards)
     card = cards.get("my-widget-card", cards.session, id=name).json()

@@ -86,6 +86,17 @@ describe("the floating player stays below the top bar", () => {
       row.remove();
     }
   });
+  it("leaves the landscape menu above the visualiser free when the quick links are gone", () => {
+    const row = document.createElement("div");
+    row.dataset.footerMenu = "";
+    row.getBoundingClientRect = () => new DOMRect(0, 247, 667, 48);
+    document.body.append(row);
+    try {
+      expect(playerBand({ left: 0, top: 0, width: 667, height: 375 }).height).toBe(247);
+    } finally {
+      row.remove();
+    }
+  });
   it("is the whole window without a top bar", () => {
     expect(playerBand({ left: 0, top: 0, width: 390, height: 844 })).toEqual({
       left: 0,

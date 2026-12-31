@@ -1,9 +1,9 @@
 // The steps of "Suggest a change", loaded when it is first used: choose who gets it (only once), pick, write, send, and the notice at the end.
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { useSearchParams } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
+import { useSearchParams } from "@/lib/address";
 import { Ask } from "./Ask";
 import { withMarks } from "./Markup";
 import { nameOf, pageName, sortOf } from "./names";

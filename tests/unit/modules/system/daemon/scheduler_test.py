@@ -942,6 +942,45 @@ def test_daylight_saving_time_runs_a_wall_clock_slot_once(make, clocks, spawner,
     assert [slot for _t, slot, _c in spawner.started] == expected
 
 
+def test_a_slot_waiting_for_admission_survives_a_restart(make, clocks, spawner):
+    """An update can stop the old supervisor after planning but before it could launch a rare job."""
+    rare = Task(id="example:rare", trigger="cron", schedule="1 */2 * * *")
+    old = make(rare, admit=lambda: False)
+    old.step()
+    clocks.advance(60)
+    old.step()
+    assert not spawner.started
+    old.drain(clocks.advance)
+    clocks.advance(180)
+    new = make(rare)
+    new.step()
+    assert spawner.ids() == [rare.id]
+    assert spawner.started[0][1] == T0.replace(minute=1, second=0)
+    spawner.finish()
+    new.step()
+    make(rare).step()
+    assert spawner.ids() == [rare.id]
+
+
+@pytest.mark.parametrize(
+    ("policy", "minutes"), [(CatchUp.LATEST, [4]), (CatchUp.ALL, [1, 2, 3, 4]), (CatchUp.SKIP, [])]
+)
+def test_restart_applies_catch_up_to_waiting_slots(make, clocks, spawner, policy, minutes):
+    task = replace(MINUTELY, schedule="1-4 * * * *", catch_up=policy, overlap="queue")
+    old = make(task, admit=lambda: False)
+    old.step()
+    for _ in range(4):
+        clocks.advance(60)
+        old.step()
+    assert not spawner.started
+    clocks.advance(180)
+    new = make(task)
+    for _ in range(5):
+        new.step()
+        spawner.finish()
+    assert [slot.minute for _, slot, _ in spawner.started] == minutes
+
+
 def test_the_state_survives_a_restart(make, clocks, spawner, tmp_path):
     scheduler = make(MINUTELY)
     scheduler.step()

@@ -656,7 +656,8 @@ export function playerBand(viewport: { left: number; top: number; width: number;
       ? Math.max(viewport.top, Math.min(box.bottom, viewport.top + viewport.height / 2))
       : viewport.top;
   const end = viewport.top + viewport.height;
-  const below = typeof document === "undefined" ? null : document.querySelector("[data-phone-navigation]");
+  const below =
+    typeof document === "undefined" ? null : document.querySelector("[data-phone-navigation], [data-footer-menu]");
   const edge = below?.getBoundingClientRect();
   const bottom = edge && edge.height > 0 ? Math.max(top + 1, Math.min(edge.top, end)) : end;
   return { left: viewport.left, top, width: viewport.width, height: Math.max(1, bottom - top) };

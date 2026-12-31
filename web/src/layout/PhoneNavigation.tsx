@@ -4,9 +4,8 @@
 // what the rail offered with one tap for most uses still takes one. With larger text less fits (phoneBar.ts); what the
 // bar gives up is in the drawer.
 
-import { FileText, Home, Menu, Pause, Play, Search } from "lucide-react";
+import { Home, Menu, Pause, Play, Search } from "lucide-react";
 import { useEffect, useMemo } from "react";
-import { createPortal } from "react-dom";
 import { matchPath, NavLink, useLocation } from "react-router";
 import { useExpert } from "@/api/queries";
 import { useEffectRunner } from "@/components/Contributions";
@@ -42,15 +41,11 @@ function measureButton(element: HTMLButtonElement | null) {
 }
 
 export function PhoneNavigation({
-  menuHost,
-  onPage,
   width,
   onOpenNavigation,
   onSearch,
   onNotifications,
 }: {
-  menuHost?: HTMLElement | null;
-  onPage?: () => void;
   width: number;
   onOpenNavigation: () => void;
   onSearch: () => void;
@@ -102,14 +97,7 @@ export function PhoneNavigation({
   );
   return (
     <nav aria-label={t("nav.quick")} data-phone-navigation="" className="flex shrink-0 items-center pl-1">
-      {menuHost && onPage ? (
-        <>
-          <PageButton onPage={onPage} />
-          {createPortal(trigger, menuHost)}
-        </>
-      ) : (
-        trigger
-      )}
+      {trigger}
       {bar.today && (
         <NavLink to="/" end className={target} aria-label={t("nav.home")} title={t("nav.home")}>
           <Home aria-hidden />
@@ -156,21 +144,5 @@ export function PhoneNavigation({
       )}
       {dialog}
     </nav>
-  );
-}
-
-export function PageButton({ onPage }: { onPage: () => void }) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label={t("head.back")}
-      title={t("head.back")}
-      className={target({ isActive: false })}
-      onClick={onPage}
-    >
-      <FileText aria-hidden />
-    </Button>
   );
 }

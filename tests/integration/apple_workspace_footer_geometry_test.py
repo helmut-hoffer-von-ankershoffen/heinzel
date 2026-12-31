@@ -192,7 +192,7 @@ def test_prominent_button_labels_are_readable(connect_sheet_probe: Path) -> None
 def _compile(tmp_path: Path, name: str, *sources: str) -> Path:
     binary = tmp_path / name
     subprocess.run(
-        ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", *sources, "-o", str(binary)],
+        ["xcrun", "swiftc", "-wmo", "-Onone", "-parse-as-library", "-swift-version", "6", *sources, "-o", str(binary)],
         cwd=ROOT,
         check=True,
         timeout=scaled(120),

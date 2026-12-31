@@ -475,7 +475,7 @@ E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # there. A test that a lane names as a node runs there and not with the rest of its file. web-7 has only the tests that
 # time how soon a change is seen in every window: one after another they are too much for one session, so each of its
 # files has its own.
-E2E_WEB_1_FILES := tests/e2e/calendar_event_detail_test.py tests/e2e/web_ui_test.py
+E2E_WEB_1_FILES := tests/e2e/calendar_event_detail_test.py tests/e2e/web_long_chat_test.py tests/e2e/web_ui_test.py
 E2E_WEB_3_FILES := tests/e2e/chrome_cookie_import_test.py tests/e2e/doctor_notice_recovery_test.py tests/e2e/footer_panes_mobile_test.py tests/e2e/template_scheduled_test.py tests/e2e/web_chat_add_test.py tests/e2e/web_chat_page_test.py
 E2E_WEB_3_NODES := tests/e2e/web_chat_inside_test.py::test_a_person_looks_inside_a_chat[webkit-390] tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
 E2E_WEB_4_FILES := tests/e2e/connector_bindings_test.py tests/e2e/graphic_rows_test.py tests/e2e/page_requests_test.py tests/e2e/web_chat_cards_test.py tests/e2e/web_diagrams_test.py tests/e2e/web_durable_composer_test.py tests/e2e/web_made_kit_test.py tests/e2e/web_may_read_test.py tests/e2e/web_my_profile_test.py

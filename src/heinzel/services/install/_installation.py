@@ -621,6 +621,7 @@ class Installation(_tool_commands.ToolCommands, PolledViews, ToolFingerprints):
     def for_interrupted_update(self) -> "Installation":
         """Resolve parent aliases for snapshot recovery while retaining the tool directory itself."""
         prefix = self.prefix.parent.resolve() / self.prefix.name
+        _installation_continuity.seen.add(prefix)  # Bracket even the first recovery fingerprint with metadata walks.
         if prefix == self.prefix:
             return self
         return Installation(self._progress, prefix=prefix, runner=self._runner, uv=self._uv)

@@ -19,7 +19,10 @@ newer.
 
 ## Connect it to your Mac
 
-The two talk over Tailscale, a private network. Nothing is public.
+Open **Workspaces**. If your Mac is already there through iCloud, tap it. Heinzel also sets up your widgets and
+countdown on this iPhone or iPad. You can use both devices without copying a link.
+
+If your Mac is missing, connect it over Tailscale, a private network.
 
 1. Install Tailscale on both. Sign in with the same account.
 2. On the Mac, open **Settings → Tailscale** and turn on **Share over Tailscale**.
@@ -29,9 +32,6 @@ The two talk over Tailscale, a private network. Nothing is public.
 
 The link works like a password: send it only to yourself and delete the message afterwards. The phone needs it once.
 After 30 unused days it needs a new one.
-
-Your Mac may already be in the list, through iCloud. That opens Heinzel, but widgets and the countdown need the
-link once.
 
 ## Photos in a chat
 

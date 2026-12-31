@@ -825,7 +825,6 @@ async function walk(options) {
 }
 
 const server = await journeyServer("chat-add", { configFile: "vite.config.ts" });
-await server.listen();
 const base = `http://127.0.0.1:${server.httpServer.address().port}`;
 const done = [];
 const failed = [];

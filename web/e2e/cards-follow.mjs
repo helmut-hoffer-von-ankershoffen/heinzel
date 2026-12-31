@@ -7,14 +7,14 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, webkit } from "playwright-core";
+import { backToPage } from "./chat-ready.mjs";
 import { scaled } from "./timing.mjs";
-import { journeyServer, warmJourney } from "./vite-server.mjs";
+import { journeyServer } from "./vite-server.mjs";
 
 const pictures = process.argv[2];
 const only = process.env.HZ_FOLLOW_ONLY;
 if (pictures) mkdirSync(pictures, { recursive: true });
 const server = await journeyServer("cards-follow");
-await server.listen();
 const root = server.resolvedUrls.local[0].replace(/\/$/, "");
 const result = { walked: [], errors: [] };
 
@@ -421,7 +421,7 @@ async function walk(browser, engine, width, touch, still = false) {
     await to(tab[0], tab[1] - room * 0.4);
     await rests();
     await comes(0, "a pull up opens it");
-    await page.getByRole("button", { name: "Back to the page" }).waitFor();
+    await backToPage(page).waitFor();
   } else {
     const chat = page.locator(".workspace-panel aside").first();
     const at = await row.boundingBox();
@@ -461,7 +461,6 @@ async function walks([engine, type]) {
 const engines = Object.entries({ chromium, webkit }).filter(([engine]) => !only || only.startsWith(engine));
 const ends = [];
 try {
-  await warmJourney(server, `${root}/e2e/cards-follow.html`);
   for (const each of engines) ends.push(...(await Promise.allSettled([walks(each)])));
 } finally {
   await server.close();

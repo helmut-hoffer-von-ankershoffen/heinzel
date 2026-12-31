@@ -2,7 +2,7 @@
 // beside the screen when the window leaves it at least 30rem, below it otherwise; never both at once.
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
+import { Outlet, useLocation, useNavigate } from "react-router";
 import { AboutDialog } from "@/about/AboutDialog";
 import { type MenuAction, onMenuAction } from "@/about/menu";
 import { AlertScreen } from "@/alerts/AlertScreen";
@@ -18,6 +18,7 @@ import { OperationDialog } from "@/components/OperationDialog";
 import { ownIcon } from "@/components/PluginIcon";
 import { PointHost, pointOffered, startPointing } from "@/features/point/entry";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { keepPlace } from "@/lib/keyboardPlace";
 import { placeNotices } from "@/lib/noticePlace";
@@ -58,7 +59,7 @@ import { InfoDialog, type Panel } from "./InfoDialog";
 import { NavigationButton } from "./NavigationButton";
 import { NotificationPanel } from "./NotificationCenter";
 import { useNavigationOpen, useNavigationWidth } from "./navigationColumn";
-import { PageButton, PhoneNavigation } from "./PhoneNavigation";
+import { PhoneNavigation } from "./PhoneNavigation";
 import { PullSign } from "./PullSign";
 import { PHONE_WIDTH, tightTop, useBarButton } from "./phoneBar";
 import { usePulledPanels } from "./pulledPanels";
@@ -464,23 +465,16 @@ function Layout() {
   // Pulled wider beside the small view, the chat leaves the page its least all the same.
   const chatLimit =
     insideRoom > 0 && !pageGone ? Math.min(sidebarLimit, areaWidth - INSIDE - CONTENT_MIN) : sidebarLimit;
-  const [menuHost, setMenuHost] = useState<HTMLSpanElement | null>(null);
+  // Narrow desktop windows still use the dedicated Back button. Touch panels share the Page tab.
+  const standaloneChat = chatAlone && !touchPane;
   const chatPlace = useMemo<ChatPlace>(
     () => ({
-      back: chatAlone ? () => setActivePanel("page") : undefined,
-      navigation:
-        chatAlone && compact && touchPane ? (
-          phone ? (
-            <span className="shrink-0" ref={setMenuHost} />
-          ) : (
-            <NavigationButton open={openNavigation} />
-          )
-        ) : undefined,
+      back: standaloneChat ? () => setActivePanel("page") : undefined,
       panel,
       width: INSIDE,
       large,
     }),
-    [chatAlone, touchPane, compact, phone, openNavigation, panel, large],
+    [standaloneChat, panel, large],
   );
   // Whoever goes to another page wants to see it, unless they have just put the view beside the chat.
   const insideOver = useRef(false);
@@ -682,7 +676,8 @@ function Layout() {
           return next;
         });
       }
-      if (!beside) requestScroll(id);
+      // Returning from Chat restores the saved page position in the layout effect above.
+      if (!beside && !(selectedPanel === "chat" && id === "page")) requestScroll(id);
     },
     [
       beside,
@@ -934,7 +929,7 @@ function Layout() {
       )}
       <div ref={area} inert={inlineOpen} className="workspace-area relative flex min-w-0 flex-1 flex-col">
         <NotPairedNotice />
-        <div ref={belowHeader} hidden={beside || full || chatAlone} className="shrink-0" />
+        <div ref={belowHeader} hidden={beside || full || standaloneChat} className="shrink-0" />
         <div
           ref={scroller}
           onScroll={() => {
@@ -1017,9 +1012,8 @@ function Layout() {
                 />
               )}
               <WorkspacePanels
-                navigation={full && compact && !phone ? <NavigationButton open={openNavigation} /> : undefined}
                 flowing={flowingWorkspace}
-                alone={chatAlone}
+                alone={standaloneChat}
                 active={selectedPanel}
                 onSelect={selectPanel}
                 panels={[
@@ -1120,9 +1114,8 @@ function Layout() {
         {createPortal(
           <TopBar
             navigationMode={!beside}
-            onOpenNavigation={compact ? openNavigation : undefined}
-            navigationBelow={phone}
-            tight={phone && tightTop(windowWidth, barButton)}
+            compact={compact}
+            calendarInline={phone && !tightTop(windowWidth, barButton)}
             audioSlot={audioInBar && showAudioVisualizer ? audioSlot : undefined}
             calendarOpen={calendarOpen && selectedPanel === "calendar"}
             onOpenCalendar={openCalendar}
@@ -1143,15 +1136,13 @@ function Layout() {
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
         {createPortal(
           <StatusBar
-            pageShortcut={!phone && compact && chatPlace.back ? <PageButton onPage={chatPlace.back} /> : undefined}
+            menu={!phone && compact ? <NavigationButton open={openNavigation} /> : undefined}
             touch={touchPane}
             onOpenCalendar={openCalendar}
             calendarOpen={calendarOpen && selectedPanel === "calendar"}
             navigation={
               phone ? (
                 <PhoneNavigation
-                  menuHost={chatAlone ? menuHost : null}
-                  onPage={chatPlace.back}
                   width={windowWidth}
                   onOpenNavigation={openNavigation}
                   onSearch={openSearch}

@@ -12,7 +12,6 @@ mkdirSync(shots, { recursive: true });
 const require = createRequire(import.meta.url);
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const server = await journeyServer("audio-visualizer");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 let browser;

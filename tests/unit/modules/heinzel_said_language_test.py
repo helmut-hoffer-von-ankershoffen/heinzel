@@ -95,7 +95,7 @@ def test_a_wish_that_tells_no_language_goes_by_the_message_before(crew):  # noqa
     wrote(crew, "Setz bitte eine blaue Mütze auf.")
     tools = wrote(crew, "Baby!")
     tools("heinzel_change", look={"age": "baby"})
-    assert "Helga sieht jetzt anders aus: e\x69n Baby, ohne Hut, blondes Haar." in tools.answers("OK.")
+    assert "Helga sieht jetzt anders aus: ein Baby, ohne Hut, blondes Haar." in tools.answers("OK.")
 
 
 def test_and_when_nobody_has_said_a_word_by_the_answer_of_the_ai(crew, monkeypatch):  # noqa: F811
@@ -105,8 +105,8 @@ def test_and_when_nobody_has_said_a_word_by_the_answer_of_the_ai(crew, monkeypat
     )
     tools = crew.tools("Baby!")
     tools("heinzel_change", look={"age": "baby"})
-    assert tools.answers("Jetzt bin ich e\x69n Baby.") == (
-        "Helga sieht jetzt anders aus: e\x69n Baby, ohne Hut, blondes Haar.\n\nJetzt bin ich e\x69n Baby."
+    assert tools.answers("Jetzt bin ich ein Baby.") == (
+        "Helga sieht jetzt anders aus: ein Baby, ohne Hut, blondes Haar.\n\nJetzt bin ich ein Baby."
     )
     assert (
         tools.answers("Now I am a baby.")

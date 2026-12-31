@@ -71,11 +71,13 @@ async def _read_body(request: Request) -> bytearray:
     return body
 
 
-def _negotiate(request: Request, devices: Devices, user: CurrentUser) -> JSONResponse:
+def _negotiate(request: Request, devices: Devices, user: CurrentUser, installation: str | None = None) -> JSONResponse:
     if getattr(request.state, "auth", None) != "device":
         return JSONResponse({"error": "A paired device is required."}, status_code=403, headers=NO_STORE)
     try:
-        fence = devices.widget_fence_negotiate(request.state.device, paired_token(request), user.principal().id)
+        fence = devices.widget_fence_negotiate(
+            request.state.device, paired_token(request), user.principal().id, installation=installation
+        )
         if fence is None:
             return JSONResponse({"error": "The device is no longer paired."}, status_code=403, headers=NO_STORE)
         return JSONResponse(standing(fence), headers=NO_STORE)
@@ -95,20 +97,28 @@ def _failure(error: Exception) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status, headers=NO_STORE)
 
 
-async def _mutate(request: Request, devices: Devices, user: CurrentUser) -> JSONResponse:
+async def _mutate(
+    request: Request, devices: Devices, user: CurrentUser, installation: str | None = None
+) -> JSONResponse:
     if getattr(request.state, "auth", None) != "device":
         return JSONResponse({"error": "A paired device is required."}, status_code=403, headers=NO_STORE)
     try:
         payload = FencedWidgetRequest.model_validate_json(await _read_body(request))
         operation = FenceRequest(**payload.model_dump())
         result = devices.widget_fence_mutate(
-            request.state.device, paired_token(request), user.principal().id, operation
+            request.state.device, paired_token(request), user.principal().id, operation, installation=installation
         )
         if result is None:
             return JSONResponse({"error": "The device is no longer paired."}, status_code=403, headers=NO_STORE)
         return JSONResponse(committed(*result), headers=NO_STORE)
     except (FenceConflictError, HeinzelError, OSError, ValueError) as error:
         return _failure(error)
+
+
+def _installation(request: Request) -> str:
+    values = request.headers.getlist("X-Hz-Widget-Installation")
+    # None selects the ordinary pairing. A malformed cloud request must never reach it.
+    return values[0] if len(values) == 1 else ""
 
 
 def add_widget_fence(endpoints: FastAPI, devices: Devices, user: CurrentUser) -> None:
@@ -121,3 +131,11 @@ def add_widget_fence(endpoints: FastAPI, devices: Devices, user: CurrentUser) ->
     @endpoints.post("/_web/widget-fenced-credential", include_in_schema=False)
     async def fenced_credential(request: Request) -> JSONResponse:
         return await _mutate(request, devices, user)
+
+    @endpoints.post("/_web/widget-cloud-fence", include_in_schema=False)
+    def cloud_negotiate(request: Request) -> JSONResponse:
+        return _negotiate(request, devices, user, _installation(request))
+
+    @endpoints.post("/_web/widget-cloud-fenced-credential", include_in_schema=False)
+    async def cloud_credential(request: Request) -> JSONResponse:
+        return await _mutate(request, devices, user, _installation(request))

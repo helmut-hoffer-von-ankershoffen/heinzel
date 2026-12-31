@@ -375,3 +375,16 @@ it("says so below the older answer once its change was taken back in words, in a
   expect(await screen.findByText("Undone")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
 });
+
+it("says below the answer when Undo brought back a task whose end has passed", async () => {
+  const change = earlier({ job_id: null, entry_id: "own-1", undone: true, undo: null });
+  const result = {
+    ...back(change),
+    job_id: null,
+    entry_id: "own-1",
+    line: "This task is over because its end has passed.",
+  };
+  mockApi({ "/api/heinzel/changes": listed(result, change) });
+  renderPage(<TurnChanges sessionId={pip} turnId="turn-1" />);
+  expect(await screen.findByRole("status")).toHaveTextContent(result.line);
+});

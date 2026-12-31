@@ -326,7 +326,6 @@ const VIEWPORTS = [
 ];
 
 const server = await journeyServer("update-panel");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const browser = await chromium.launch();

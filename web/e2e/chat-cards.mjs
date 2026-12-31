@@ -1333,7 +1333,6 @@ const HUNDRED = Array.from({ length: 100 }, (_, at) =>
 );
 
 const server = await journeyServer("chat-cards");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const base = `http://127.0.0.1:${address.port}`;

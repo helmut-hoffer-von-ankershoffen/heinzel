@@ -376,7 +376,8 @@ class Scheduler:
             return  # the file couldn't be read at the start: never write over it
         if self._newer:
             return
-        data = {"version": STATE_VERSION, "tasks": {key: state.dump() for key, state in self.states.items()}}
+        tasks = {key: state.dump(self.queue[key]) for key, state in self.states.items()}
+        data = {"version": STATE_VERSION, "tasks": tasks}
         write_private(self.state_path, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
     # Planning ---------------------------------------------------------------------------------------------------------

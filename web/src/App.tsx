@@ -1,6 +1,6 @@
 // The routes and the app root.
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { createBrowserRouter, Navigate, type RouteObject, useSearchParams } from "react-router";
+import { createBrowserRouter, Navigate, type RouteObject } from "react-router";
 // The one of "react-router" leaves out `flushSync` without a word (useOpenChat).
 import { RouterProvider } from "react-router/dom";
 import { subscribeAuthority, token } from "@/api/token";
@@ -14,6 +14,7 @@ import { SkillsPage } from "@/heinzel/skills/SkillsPage";
 import { Week } from "@/heinzel/week/Week";
 import { t } from "@/i18n";
 import { Shell } from "@/layout/Shell";
+import { useSearchParams } from "@/lib/address";
 import { NotePage } from "@/notes/NotePage";
 import { Notes } from "@/notes/Notes";
 import { Bookmarks } from "@/pages/Bookmarks";

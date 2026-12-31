@@ -66,7 +66,6 @@ function hz() {
 }
 
 const server = await journeyServer("chat-cards");
-await server.listen();
 const root = server.resolvedUrls.local[0].replace(/\/$/, "");
 const browser = await { chromium, webkit }[engine].launch({ headless: true });
 const errors = [];
@@ -74,11 +73,12 @@ const pictures = process.env.HZ_CARDS_PICTURES;
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const DESK = { viewport: { width: 1280, height: 900 } };
 
-async function opened(size = PHONE) {
+async function mounted(size, actions) {
   const context = await browser.newContext(size);
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(String(error)));
   const { now, answers } = hz();
+  now.actions = actions;
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
@@ -89,6 +89,11 @@ async function opened(size = PHONE) {
     },
   );
   await page.goto(`${root}/e2e/chat-cards.html?heinzel=${pip}${unsteady ? "" : "&steady"}`);
+  return { page, context, now };
+}
+
+async function opened(size = PHONE) {
+  const { page, context, now } = await mounted(size, [DENTIST]);
   const yes = page.getByRole("button", { name: /^(Do it|Put it)/ }).first();
   await yes.waitFor();
   await page.waitForTimeout(900); // it has stood long enough to be read
@@ -104,6 +109,50 @@ async function opened(size = PHONE) {
 }
 
 const walked = {};
+// A card arrives while a draft fills the field. The short list can show only its beginning. After clearing
+// the draft both buttons fit, even when keeping the newest line in place would leave them below the edge.
+{
+  const { page, context, now } = await mounted({ ...PHONE, viewport: { width: 844, height: 390 } }, []);
+  const field = page.locator("[data-chat-field] textarea");
+  await field.fill("A long draft that takes up several lines. ".repeat(24));
+  now.actions = [
+    {
+      ...DENTIST,
+      values: [
+        ...DENTIST.values,
+        ...[
+          ["Start", "15:15"],
+          ["End", "16:00"],
+          ["Where", "School"],
+        ].map(([name, value]) => ({ name, value, own: false, guessed: false })),
+      ],
+    },
+  ];
+  await page.evaluate(() => window.reread());
+  await page.waitForFunction(() => {
+    const card = document.querySelector("[data-asks-you]");
+    return (
+      card && card.getBoundingClientRect().top <= card.closest("[data-conversation]").getBoundingClientRect().top + 13
+    );
+  });
+  const inView = () => {
+    const list = document.querySelector("[data-conversation]");
+    const { top, bottom } = list.getBoundingClientRect();
+    const actions = [...list.querySelectorAll("[data-asks-you] [data-pane-action]")];
+    return (
+      actions.length >= 2 &&
+      actions.every((item) => {
+        const box = item.getBoundingClientRect();
+        return box.top >= top && box.bottom <= bottom;
+      })
+    );
+  };
+  assert.equal(await page.evaluate(inView), false);
+  await field.fill("");
+  await page.waitForFunction(inView, null, { timeout: 5000 });
+  await context.close();
+}
+
 // The second card comes while the finger is on its way down, after the first one or before it.
 for (const [name, actions] of [
   ["after", [DENTIST, SWIMMING]],

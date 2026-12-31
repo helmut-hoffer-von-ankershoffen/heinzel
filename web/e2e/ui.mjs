@@ -10,6 +10,7 @@ import { dismissFooterPanes } from "./dismiss-panes.mjs";
 import { addFooterProofItems, verifyFooter } from "./footer.mjs";
 import { verifyLayers } from "./layers.mjs";
 import { verifyNavigation } from "./navigation.mjs";
+import { sessionFailure } from "./session-list.mjs";
 
 const [url, shots, engine = "chromium"] = process.argv.slice(2);
 const base = new URL(url).origin;
@@ -135,8 +136,15 @@ try {
   });
   page.on("pageerror", (error) => report(String(error)));
   // The console names no URL for a failed request; this does.
+  let listed = false;
+  const diagnostics = [];
   page.on("response", (response) => {
-    if (response.status() >= 400) result.errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
+    const path = new URL(response.url()).pathname;
+    const status = response.status();
+    if (status >= 400) result.errors.push(`${status} ${path}`);
+    if (path !== "/api/heinzel/sessions") return;
+    if (status === 200) listed = true;
+    if (status === 400) diagnostics.push(sessionFailure(response));
   });
 
   async function audit(name) {
@@ -267,6 +275,7 @@ try {
       await search.fill("");
     }
     await audit(name);
+    if (name === "home" && !listed) result.errors.push("No successful session list by the Home audit");
   }
 
   await page.keyboard.press("ControlOrMeta+k");
@@ -287,6 +296,7 @@ try {
   await page.locator('[data-footer-content="probe:local-time"] button').waitFor();
   result.footer = await verifyFooter(page, shots, true);
   await splash();
+  for (const reason of await Promise.all(diagnostics)) result.errors.push(`Session list failure: ${reason}`);
 } finally {
   await browser.close();
 }

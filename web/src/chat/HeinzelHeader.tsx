@@ -5,7 +5,7 @@
 // The list keeps the keyboard path of the session switcher: Escape closes it and the focus returns; Tab out closes too.
 import { Brain, ChevronDown, type LucideIcon, Plus, Search, Trash2, X } from "lucide-react";
 import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
 import type { SchemaSessionSummary } from "@/api/schema";
 import { doingWords, isSending } from "@/chat/inside/doing";
@@ -25,6 +25,7 @@ import { DeleteForGood } from "@/heinzel/DeleteForGood";
 import { moodHere, moodWord, tellsMood } from "@/heinzel/mood";
 import { NeighbourRows } from "@/heinzel/NeighbourRow";
 import { t } from "@/i18n";
+import { useNewestParams, useSearchParams } from "@/lib/address";
 import { clearChatLink, createDraftPath } from "@/lib/chatIntent";
 import { cn } from "@/lib/utils";
 
@@ -178,7 +179,8 @@ export function HeinzelHeader({
     if (switchOpen) void refetch();
   }, [switchOpen, refetch]);
   const lives = useThereNow(sessionId);
-  const [params, setParams] = useSearchParams();
+  const [, setParams] = useSearchParams();
+  const newest = useNewestParams();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const heinzels = (sessions.data?.sessions ?? []).filter(
@@ -227,7 +229,7 @@ export function HeinzelHeader({
     if (id === sessionId) return;
     if (largeIn(pathname) !== null) {
       // The large view goes along, with the same tab.
-      const next = new URLSearchParams(params);
+      const next = newest();
       clearChatLink(next);
       next.delete(OPEN);
       navigate({ pathname: `/heinzel/${id}`, search: next.toString() }, { replace: true, state: goesOn() });
@@ -343,7 +345,7 @@ export function HeinzelHeader({
           icon={Plus}
           onClick={() => {
             setSwitchOpen(false);
-            navigate(createDraftPath(params));
+            navigate(createDraftPath(newest()));
           }}
         >
           {t("oneChat.new")}

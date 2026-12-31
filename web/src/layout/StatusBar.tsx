@@ -219,12 +219,12 @@ export function StatusBar({
   calendarOpen = false,
   touch = false,
   navigation,
-  pageShortcut,
+  menu,
 }: Readonly<{
   onOpenCalendar?: () => void;
   /** On a phone the bar leads with the navigation; what then has no room, the version first, is under More. */
   navigation?: ReactNode;
-  pageShortcut?: ReactNode;
+  menu?: ReactNode;
   touch?: boolean;
   /** The calendar panel is on screen: the footer pane would only float over it and repeat it. */
   calendarOpen?: boolean;
@@ -238,9 +238,12 @@ export function StatusBar({
       {createPortal(<AutoUpdate />, document.body)}
       {/* The navigation is beside the footer, not in it: it is always all there, while the footer's items make room for
           each other in what is left. One row, so crossing a phone's width never mounts the items anew. */}
-      <div className="workspace-footer flex h-12 shrink-0 items-center border-t-[0.5px] border-foreground/20">
+      <div
+        data-footer-menu={menu ? "" : undefined}
+        className="workspace-footer flex h-12 shrink-0 items-center border-t-[0.5px] border-foreground/20"
+      >
         {navigation}
-        {pageShortcut}
+        {menu}
         <FooterLayout
           thumb={navigation !== undefined}
           className={cn(

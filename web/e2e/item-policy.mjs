@@ -27,7 +27,6 @@ const grant = {
   },
 };
 const server = await journeyServer("item-policy");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const outcomes = [];

@@ -161,6 +161,34 @@ it("brings the buttons back when a lower list hides them, and moves nothing whil
   expect(card.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
 });
 
+it.each([false, true])(
+  "shows a late card's buttons after a long draft clears unless someone scrolled (%s)",
+  (scrolled) => {
+    const { list, size, composer, draw, view } = chat(860, () => true);
+    const field = document.createElement("textarea");
+    composer.append(field);
+    size.list = 141;
+    resized();
+    const card = draw(282);
+    const yes = buttons(card, 62);
+    view.arrived();
+    expect(card.getBoundingClientRect().top).toBe(12);
+    expect(yes.getBoundingClientRect().bottom).toBeGreaterThan(size.list);
+    if (scrolled) {
+      list.dispatchEvent(new Event("wheel"));
+      list.scrollTop -= 60;
+      list.dispatchEvent(new Event("scroll"));
+    }
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    size.list = 234;
+    if (!scrolled) list.scrollTop -= 93; // The newest line stayed at the same distance from the bottom.
+    const before = list.scrollTop;
+    resized();
+    if (scrolled) expect(list.scrollTop).toBe(before);
+    else expect(yes.getBoundingClientRect().bottom).toBeLessThanOrEqual(size.list);
+  },
+);
+
 it("leaves a card whose top went where the person has put it", () => {
   const { list, size, draw, view } = chat(600, () => true);
   draw(430);

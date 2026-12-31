@@ -29,13 +29,37 @@ export function journeyOptions(page, options = {}) {
   };
 }
 
-/** A Vite server (not yet listening) for the journey of `e2e/<page>.html`. */
-export const journeyServer = (page, options) => createServer(journeyOptions(page, options));
+/** Start a private Vite server and finish preparing the fixture before returning it to a walk. */
+export async function journeyServer(page, options) {
+  return listenForJourney(await createServer(journeyOptions(page, options)), page);
+}
 
-/** The first HTTP request starts Vite's crawl. Finish it before timing the browser's own navigation. */
+export async function listenForJourney(server, page) {
+  try {
+    await server.listen();
+    if (page) await warmJourney(server, new URL(`/e2e/${page}.html`, server.resolvedUrls.local[0]));
+    return server;
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
+}
+
+/** Prepare the HTML, its companion TSX entry, and the dependencies that Vite's crawl found. */
 export async function warmJourney(server, url, request = fetch) {
   const page = await request(url);
   if (!page.ok) throw new Error(`Could not prepare ${url}: HTTP ${page.status}`);
   await page.text();
-  await server.environments.client.waitForRequestsIdle();
+
+  const client = server.environments.client;
+  const entry = url.pathname.replace(/\.html$/, ".tsx");
+  if (!(await client.transformRequest(entry))) throw new Error(`Could not transform the journey entry ${entry}`);
+  await client.waitForRequestsIdle();
+
+  // Idle counts the static crawl, while Vite can still be writing optimized packages. Loading those modules waits
+  // for their generated files, including on a runner that can serve the HTML long before the scripts are ready.
+  const optimized = [...client.moduleGraph.urlToModuleMap.keys()].filter((path) =>
+    client.depsOptimizer?.isOptimizedDepUrl(path),
+  );
+  await Promise.all(optimized.map((path) => client.transformRequest(path)));
 }

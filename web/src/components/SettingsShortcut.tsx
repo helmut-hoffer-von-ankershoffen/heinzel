@@ -1,7 +1,8 @@
 // Contextual Settings links use one compact, labelled target and keep the current screen and panel open.
 import { Settings2 } from "lucide-react";
-import { useLocation, useSearchParams } from "react-router";
+import { useLocation } from "react-router";
 import { PaneAction } from "@/components/PaneActions";
+import { useSearchParams } from "@/lib/address";
 
 /** The in-app address of a settings section, from wherever the person is (for a `PaneAction to=`). */
 export function useSettingsTarget(section: string): string {

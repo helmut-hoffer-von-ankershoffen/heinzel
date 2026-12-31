@@ -34,7 +34,6 @@ const VIEWPORTS = {
 };
 
 const server = await journeyServer("owner-player");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const results = [];

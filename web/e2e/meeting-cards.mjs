@@ -99,7 +99,6 @@ const SURFACES = [
 ];
 
 const server = await journeyServer("meeting-cards");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const results = [];

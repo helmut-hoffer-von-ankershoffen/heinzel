@@ -24,7 +24,6 @@ const VIEWPORTS = [
 const THEME_LIST = { themes: [{ name: "default", label: "Heinzel", description: "The default" }], selected: "default" };
 
 const server = await journeyServer("widget-detail");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const results = [];

@@ -5,7 +5,6 @@
 import {
   type CSSProperties,
   createContext,
-  type ReactNode,
   type RefObject,
   useCallback,
   useContext,
@@ -18,9 +17,8 @@ import { useThere } from "@/api/there";
 import { type InsideTab, openBeside, type Part, useBeside } from "./parts";
 
 export type ChatPlace = {
-  /** The chat has the whole screen (a phone, an upright iPad): one press leads back to the page. */
+  /** The chat has the whole narrow desktop window: one press leads back to the page. */
   back?: () => void;
-  navigation?: ReactNode;
   /** Where the small view stands: at the `right` of the chat, or where the two don't fit a `sheet` from below. */
   panel: "right" | "sheet";
   /** As wide as it stands there, in pixels. */

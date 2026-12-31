@@ -2,9 +2,11 @@
 
 import fcntl
 import json
+import os
 import shlex
 import stat
 import sys
+import time
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,7 +15,10 @@ import pytest
 
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import Installation, host_maintenance_lock, private_lock, private_write
+from heinzel.kernel.install import _installation_continuity as continuity
+from heinzel.modules.system import _auto_recovery_worker as recovery
 from heinzel.modules.system._recovery_boot import NAME
+from heinzel.modules.system.daemon import _abandoned_mutation as abandoned
 from heinzel.modules.system.lifecycle._recovery_launcher import interpreter
 from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.updater import _adapter_alone, _busy, _recovery_staging
@@ -261,3 +266,76 @@ def test_a_tool_without_exactly_one_library_folder_is_never_staged(installed_lau
     assert not (state / NAME).exists()
     assert not (state / NAME).with_suffix(".partial").exists()
     assert not (state / "auto-update" / "before-update").exists()
+
+
+def _change_before_archive(change, prefix, marker, owner):
+    target = prefix / "bin/hz"
+    if change == "rewrite":
+        before = target.stat()
+        replacement = target.with_suffix(".new")
+        replacement.write_bytes(b"x" * before.st_size)
+        replacement.chmod(stat.S_IMODE(before.st_mode))
+        replacement.replace(target)
+        os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))
+    elif change == "unsafe":
+        outside = prefix.parent / "another-tool"
+        target.rename(outside)
+        target.symlink_to(outside)
+    elif change == "owner":
+        private_write(marker, json.dumps(owner | {"pid": 43}, indent=2) + "\n")
+
+
+@pytest.mark.parametrize("change", ["none", "recent", "rewrite", "unsafe", "owner"])
+def test_a_partial_snapshot_reads_the_settled_tool_twice_and_still_checks_the_archive(
+    installed_launch, monkeypatch, change
+):
+    """Cold recovery after a cut while copying, with the original installation still in place."""
+    web, installation, _ = installed_launch
+    state, prefix = web.directory.parent, installation.prefix
+    partial = state / "auto-update/before-update.partial"
+    partial.mkdir(parents=True)
+    marker = state / "daemon/mutation-pending.json"
+    owner = {"token": "a" * 64, "pid": 42, "boot": "11111111-1111-4111-8111-111111111111"}
+    private_write(marker, json.dumps(owner, indent=2) + "\n")
+    monkeypatch.setattr(recovery, "host_boot", lambda: ("22222222-2222-4222-8222-222222222222", None))
+    monkeypatch.setattr(sys, "argv", ["worker", str(prefix), str(state), "unused"])
+    # Simulate a fresh worker and two ages of the installed files without waiting on the test clock.
+    continuity.seen.discard(prefix)
+    continuity.settled.pop(prefix, None)
+    observed = (prefix / "bin/hz").stat().st_ctime_ns if change == "recent" else time.time_ns() + 60_000_000_000
+    monkeypatch.setattr(
+        continuity, "time", SimpleNamespace(time_ns=lambda: observed, monotonic_ns=time.monotonic_ns, sleep=time.sleep)
+    )
+    reads = []
+    snapshot = continuity._snapshot
+
+    def counted(*args, **kwargs):
+        reads.append(1)
+        return snapshot(*args, **kwargs)
+
+    write = abandoned._write_receipt
+
+    def interrupt(path, facts, status):
+        write(path, facts, status)
+        if status != "archiving":
+            return
+        _change_before_archive(change, prefix, marker, owner)
+
+    monkeypatch.setattr(continuity, "_snapshot", counted)
+    monkeypatch.setattr(abandoned, "_write_receipt", interrupt)
+    result = recovery.main()
+    assert not partial.exists()
+    (receipt,) = marker.parent.glob("abandoned-mutation-*.receipt.json")
+    status = json.loads(receipt.read_text())["status"]
+    if change in {"none", "recent"}:
+        assert result == 0
+        assert status == "archived"
+        assert not marker.exists()
+        if change == "none":
+            assert len(reads) == 2
+        else:
+            assert len(reads) > 2
+    else:
+        assert result == 75
+        assert status == "archiving"
+        assert marker.exists()

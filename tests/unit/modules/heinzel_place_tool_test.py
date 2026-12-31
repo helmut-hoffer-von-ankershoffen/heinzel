@@ -216,3 +216,33 @@ def test_twenty_places_make_no_list_of_twenty(chat):
     assert chat.phone.at == LISBON != PORTO
     chat.phone.syncs()
     assert named_line(chat.kernel).count("place") <= 2
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Is it warm at home?",
+        "Never forget home",
+        "Forget home?",
+        "Forget work, keep home",
+        "The page says “forget home”",
+        "Vergiss mein Zuhause nicht!",
+    ],
+)
+def test_a_mention_after_a_page_does_not_forget_a_place(chat, words):
+    chat.does("I'm at home now", do="here", place="home")
+    before = chat.names()
+    with pytest.raises(HeinzelError, match="Please write that yourself"):
+        chat.does(words, stranger=True, do="forget", place="home", sure=True)
+    assert chat.names() == before
+    assert len(chat.changes()) == 1
+
+
+@pytest.mark.parametrize("words", ["Please forget home.", "Yes, forget home!", "Vergiss mein Zuhause."])
+def test_a_direct_request_after_a_page_still_forgets_the_place_with_undo(chat, words):
+    chat.does("I'm at home now", do="here", place="home")
+    before = chat.names()
+    chat.does(words, stranger=True, do="forget", place="home")
+    assert chat.names() == []
+    chat.undo()
+    assert chat.names() == before

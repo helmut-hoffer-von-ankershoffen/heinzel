@@ -459,7 +459,6 @@ async function keyboard(options) {
 }
 
 const server = await journeyServer("heinzel-page");
-await server.listen();
 const base = server.resolvedUrls.local[0].replace(/\/$/, "");
 const outcomes = [];
 try {

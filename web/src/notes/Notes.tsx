@@ -2,7 +2,7 @@
 // files that were changed in the shared folder, where Heinzels work with files at all.
 import { FileText, Hash, List, NotebookPen, Plus, RotateCcw, Share2, Trash2 } from "lucide-react";
 import { type ReactNode, useDeferredValue, useId, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useNavigate } from "react-router";
 import { Empty, Loaded, Page } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { MoreLine, NavRow } from "@/components/ui/nav-row";
@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/heinzel/page/ConfirmDialog";
 import { when } from "@/heinzel/page/when";
 import { reasonOf } from "@/heinzel/press";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import { cn } from "@/lib/utils";
 import { useTopics } from "@/topics/queries";
 import { Topics } from "@/topics/Topics";

@@ -65,7 +65,7 @@ const handler = (req, res, next) => {
   unexpected.push(`${req.method} ${req.url}`);
   return send({ error: "unexpected request" }, 500);
 };
-const { server, origin, denied } = await startFixture(handler);
+const { server, origin, denied } = await startFixture(handler, "plugin-recovery-proof");
 const outcomes = [];
 try {
   for (const [name, engine] of [

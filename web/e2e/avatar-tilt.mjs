@@ -9,7 +9,6 @@ import { journeyServer } from "./vite-server.mjs";
 const [shots] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
 const server = await journeyServer("avatar-tilt");
-await server.listen();
 const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 let browser;

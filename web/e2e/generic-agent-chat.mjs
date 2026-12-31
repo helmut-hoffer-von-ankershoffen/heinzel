@@ -329,7 +329,7 @@ try {
   assert.equal(overflow, false, "recorded activity must fit the phone viewport");
   // The reply and its tool activity are the conversation, pressed above before the page opens, as a person finds it:
   // open the Heinzel's page only now, for the reviews.
-  await openDetails(page);
+  await openDetails(page, { show: "page" });
   await openRecords(page);
   const terms = page.getByRole("region", { name: "Proposed Heinzel terms" });
   await watchDisclosure(terms.getByText("Review proposed terms"), "proposed-terms");
@@ -434,32 +434,74 @@ try {
   const list = new URL(page.url());
   list.pathname = "/doctor";
   list.search = `?chat=${list.searchParams.get("chat")}`;
+  // The provider checks can place the sign-in explanation in the composer or in the failure line. Finish the new
+  // page's checks before measuring the button, without requiring one of those layouts.
+  const composerReady = latePage
+    ? Promise.all(
+        ["/api/ai/access/list", "/api/heinzel/level"].map(async (path) => {
+          const response = await page.waitForResponse(
+            (response) =>
+              response.ok() &&
+              new URL(response.url()).pathname === path &&
+              new URL(page.url()).pathname === list.pathname,
+          );
+          await response.finished();
+        }),
+      )
+    : null;
   await page.goto(list.href);
   await revealChat(page);
   const leave = unanswered.getByRole("button", { name: "Leave it" });
   await leave.waitFor();
   await watchDisclosure(leave, "leave-it-after-reload");
   if (latePage) {
-    await ready.promise;
-    await leave.hover();
+    await Promise.all([ready.promise, composerReady]);
+    await leave.and(page.locator(":enabled")).waitFor();
+    await leave.scrollIntoViewIfNeeded();
+    await scrollSettled(leave, { scrollend: false });
     const box = await leave.boundingBox();
     assert.ok(box);
     const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    const priorHeight = await page.locator("#content").evaluate((node) => node.getBoundingClientRect().height);
+    const underPointer = () =>
+      leave.evaluate((node, { x, y }) => node.contains(document.elementFromPoint(x, y)), pointer);
+    const doctor = page.locator("#content");
+    const report = doctor.locator("table tbody tr").first();
+    const before = await doctor.evaluate((node) => ({
+      rectHeight: node.getBoundingClientRect().height,
+      scrollHeight: node.scrollHeight,
+    }));
+    assert.equal(await report.count(), 0, "the Doctor report is still held");
     await page.evaluate(() => {
       window.__hzHoldPageResize = true;
     });
     try {
+      await page.mouse.move(pointer.x, pointer.y);
+      assert.equal(await underPointer(), true, "the mouse is on Leave it before pointerdown");
       await page.mouse.down();
+      assert.equal(await underPointer(), true, "Leave it is under the held pointer before the report arrives");
       release.resolve();
       await inserted.promise;
-      await pageHasGrown(page, priorHeight);
-      const stillUnderPointer = await leave.evaluate(
-        (node, { x, y }) => node.contains(document.elementFromPoint(x, y)),
-        pointer,
+      // On a phone the Doctor page is inert behind Chat. Require its report and layout growth there too.
+      await report.waitFor({ state: "attached" });
+      await page.waitForFunction(
+        (height) => document.getElementById("content").scrollHeight > height,
+        before.scrollHeight,
       );
+      await pageHasGrown(page, before.rectHeight);
+      assert.equal(await underPointer(), true, "the late Doctor report keeps the held Leave it under the mouse");
       await page.mouse.up();
-      assert.equal(stillUnderPointer, true, "late page loading keeps the pressed Leave it under the pointer");
+      const { records } = (await disclosureDiagnostics(page)).at(-1);
+      const events = records.filter(({ kind }) => ["pointerdown", "pointerup", "click"].includes(kind));
+      assert.deepEqual(
+        events.map(({ kind, trusted, original, path, x, y }) => ({
+          kind,
+          trusted,
+          hit: path.some(({ id }) => id === original.id),
+          atPointer: Math.abs(x - pointer.x) <= 1 && Math.abs(y - pointer.y) <= 1,
+        })),
+        ["pointerdown", "pointerup", "click"].map((kind) => ({ kind, trusted: true, hit: true, atPointer: true })),
+        "the original Leave it receives the trusted press, release and click at the same point",
+      );
     } finally {
       await page.evaluate(() => window.__hzReleasePageResize());
     }

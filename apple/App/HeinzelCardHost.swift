@@ -11,10 +11,17 @@ import notify
         #if os(iOS)
         HeinzelCardPressing.send = { press, scope in
             guard let url = ActivityWidgetData.sharedCatalogURL(), let activation = ActivityCatalog.activation(url: url),
-                  activation.scope == scope, let origin = URL(string: activation.endpoint),
-                  let signer = DeviceActionSigner.ready(workspace: activation.endpoint),
-                  let client = DeviceActionClient(origin: origin, signer: signer),
-                  let request = try? client.request(HeinzelCardPress.action, body: press.body, timeout: 8) else { return nil }
+                  activation.scope == scope, let origin = URL(string: activation.endpoint) else { return nil }
+            let request: URLRequest
+            if let signer = DeviceActionSigner.ready(workspace: activation.endpoint) {
+                guard let client = DeviceActionClient(origin: origin, signer: signer),
+                      let signed = try? client.request(HeinzelCardPress.action, body: press.body, timeout: 8) else { return nil }
+                request = signed
+            } else {
+                guard let signedIn = PhoneCountdown.sharedSignIn(),
+                      let page = signedIn.cardPress(press.body, at: origin, scope: scope) else { return nil }
+                request = page
+            }
             return await HeinzelCardClient.send(request, most: HeinzelCardReading.maxBytes)
         }
         #else

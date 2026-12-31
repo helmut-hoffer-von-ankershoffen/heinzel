@@ -41,7 +41,17 @@ export function TurnChanges({
           {changes.length > 1 && (
             <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{seen(change.line)}</p>
           )}
-          <UndoChange sessionId={sessionId} change={change} />
+          <UndoChange
+            sessionId={sessionId}
+            change={change}
+            restored={
+              change.undone && change.entry_id
+                ? read.data?.changes.find(
+                    (one) => !one.undone && one.entry_id === change.entry_id && one.undoes.includes(change.change_id),
+                  )?.line
+                : undefined
+            }
+          />
         </li>
       ))}
     </ul>

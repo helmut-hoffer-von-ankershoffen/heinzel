@@ -1,6 +1,6 @@
 // Mount a real answer of a Heinzel, whose words the journey sets with `show(text, state)`; `?mode=dark` turns dark mode
 // on before the first paint. `?as=note` shows them as a note does, `?as=report` as a report on a card.
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
@@ -15,9 +15,13 @@ document.documentElement.classList.toggle("dark", dark);
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
 function Page() {
-  const [said, setSaid] = useState<{ text: string; state: ProseState }>({ text: "", state: "whole" });
-  (window as unknown as { show: (text: string, state?: ProseState) => void }).show = (text, state = "whole") =>
-    setSaid({ text, state });
+  const [said, setSaid] = useState<{ text: string; state: ProseState; committed?: () => void }>({
+    text: "",
+    state: "whole",
+  });
+  (window as unknown as { show: (text: string, state?: ProseState) => Promise<void> }).show = (text, state = "whole") =>
+    new Promise((committed) => setSaid({ text, state, committed }));
+  useLayoutEffect(() => said.committed?.(), [said]);
   const as = asked.get("as");
   return (
     <div className="mx-auto max-w-3xl p-4 text-ui">

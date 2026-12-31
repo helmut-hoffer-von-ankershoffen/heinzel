@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
 import { api, problem, type SchemaChatSession, type SchemaScheduledAgentProposal } from "@/api/client";
 import { keys } from "@/api/keys";
 import { ActionCard } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
+import { useReviewLink, useSearchParams } from "@/lib/address";
 
 async function result<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
@@ -31,7 +31,8 @@ export function AgentContractAcceptance({
   proposal: SchemaScheduledAgentProposal;
 }) {
   const client = useQueryClient();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const beginReview = useReviewLink(sessionId, "contract-chat");
   const chatId = params.get("contract-chat");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -76,6 +77,7 @@ export function AgentContractAcceptance({
   };
   const stage = async () => {
     if (busy || !review.data || review.data.accepted) return;
+    const setOwn = beginReview();
     setBusy(true);
     setError(false);
     try {
@@ -85,14 +87,7 @@ export function AgentContractAcceptance({
         }),
       );
       remember(value);
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          next.set("contract-chat", value.id);
-          return next;
-        },
-        { replace: true },
-      );
+      setOwn({ "contract-chat": value.id });
     } catch {
       setError(true);
     } finally {

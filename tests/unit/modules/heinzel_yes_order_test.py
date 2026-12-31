@@ -2,8 +2,10 @@
 
 import asyncio
 import contextlib
+import json
 import time
 from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -28,6 +30,15 @@ NOT_YET = "Nothing has been saved yet, I only asked.\n\nShall I save Porto as yo
 NOT_YET_DE = "Es ist noch nichts gespeichert.\n\nSoll ich Porto als deinen Ort „Zuhause“ speichern?"
 SAVES = ("named_place", {"do": "town", "place": "home", "town": "Porto"})
 PRESSED = "You had offered them"
+
+
+# Every one of these orders must also be held by the web outbox when delivery is delayed (ADR 0157).
+QUEUED_YES = Path(__file__).resolve().parents[3] / "web/src/chat/yesOrder.vectors.json"
+
+
+@pytest.mark.parametrize("text", json.loads(QUEUED_YES.read_text(encoding="utf-8")))
+def test_yes_shared_with_the_chat_outbox(text: str) -> None:
+    assert is_yes(text)
 
 
 @pytest.mark.parametrize(
