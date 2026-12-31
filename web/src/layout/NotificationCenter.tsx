@@ -254,18 +254,18 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
                         )}
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-2">
-                            <span className={cn("line-clamp-2 min-w-0 text-ui", unread && "font-medium")}>
+                            <span className={cn("min-w-0 text-ui [overflow-wrap:anywhere]", unread && "font-medium")}>
                               {notice.title}
                             </span>
                             <span className="ml-auto shrink-0 text-xs text-muted-foreground">{when(notice.at)}</span>
                           </span>
                           {notice.helper && (
-                            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                            <span className="mt-0.5 block text-xs text-muted-foreground [overflow-wrap:anywhere]">
                               {[notice.helper.name, notice.helper.reason].filter(Boolean).join(" · ")}
                             </span>
                           )}
                           {notice.body && (
-                            <span className="mt-0.5 line-clamp-2 block text-sm text-muted-foreground">
+                            <span className="mt-0.5 block text-sm whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
                               {notice.body}
                             </span>
                           )}
