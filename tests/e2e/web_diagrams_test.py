@@ -27,7 +27,7 @@ def test_the_built_app_stays_within_what_hz_checks_after_an_update():
     static = web_build.ensure_built()
     count = len(list((static / "assets").iterdir()))
     left = _updates.MAX_FILES - count
-    assert left >= 8, f"{count} files, {left} slots left after an update: join some (web/vite.config.ts)"
+    assert left >= 10, f"{count} files, {left} slots left after an update: join some (web/vite.config.ts)"
     assert _updates._frontend(static) is not None, "too large, or a name hz refuses"
 
 
