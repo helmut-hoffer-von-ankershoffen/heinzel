@@ -153,6 +153,7 @@ async function walk(browser, width) {
     const undo = header.getByRole("button", { name: "Undo", exact: true });
     // A button can intersect the viewport while a fixed bar covers it. Locate an actionable
     // starting point once, then keep the pointer on that spot for all three presses.
+    await undo.evaluate((button) => button.scrollIntoView({ block: "center", behavior: "instant" }));
     await press(undo, { trial: true });
     const box = await undo.boundingBox();
     const spot = [box.x + box.width / 2, box.y + box.height / 2];
@@ -364,7 +365,8 @@ async function meet(browser) {
       assert.ok(Math.abs(box.y - top) < 2, `the page is scrolled: ${box.y}`);
       const spot = [box.x + box.width / 2, box.y + box.height / 2];
       let height = (await figure.boundingBox()).height;
-      for (const umbrella of [true, false, true, false]) {
+      for (let count = 1; count <= 30; count++) {
+        const umbrella = count % 2 === 1;
         // An old Heinzel with an umbrella grows its viewBox. Pin only this click's dice so an
         // unrelated consumer of Math.random can't change the sequence.
         await surprise.evaluate((button, withUmbrella) => {

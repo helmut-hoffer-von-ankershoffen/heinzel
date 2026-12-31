@@ -171,7 +171,7 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
             <p className="text-xs text-muted-foreground">{t("meet.nameHelp")}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="min-h-11" onClick={rollAgain}>
+            <Button type="button" variant="outline" className="min-h-11 touch-manipulation" onClick={rollAgain}>
               <Shuffle aria-hidden />
               {t("meet.surprise")}
             </Button>
