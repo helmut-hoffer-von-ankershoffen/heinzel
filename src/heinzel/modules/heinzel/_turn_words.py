@@ -95,6 +95,7 @@ _SAID: Mapping[str, tuple[str, str]] = {
     "tag:follow": ("Followed a tag", "Follow a tag"),
     "tag:join": ("Made two tags one", "Make two tags one"),
     "tag:list": ("Looked at the tags", "Look at the tags"),
+    "fact:read": ("Looked up a trigger value", "Look up a trigger value"),
     "named:place": ("Kept a place you named", "Keep a place you named"),
     "mood:set": ("Said how it is", "Say how it is"),
     "todo": ("Saw to its checklist", "See to its checklist"),

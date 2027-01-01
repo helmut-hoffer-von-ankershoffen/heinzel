@@ -35,6 +35,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._other_models",
     "heinzel.modules.heinzel._own_tools",
     "heinzel.modules.heinzel._place_tool",
+    "heinzel.modules.heinzel._rule_tool_words",
     "heinzel.modules.heinzel._rule_wake",
     "heinzel.modules.heinzel._said_changes",
     "heinzel.modules.heinzel._said_language",
@@ -95,6 +96,7 @@ from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import MAX_ROLE, HeinzelRole, NewState
 from heinzel.modules.heinzel._own_tools import OwnTools
 from heinzel.modules.heinzel._place_tool import PlaceTool
+from heinzel.modules.heinzel._rule_tool_words import FACT_READ, fact_schema
 from heinzel.modules.heinzel._rule_wake import as_listed, rule_in
 from heinzel.modules.heinzel._said_changes import (
     SAID,
@@ -112,6 +114,7 @@ from heinzel.modules.heinzel._turn_mark import repeated
 from heinzel.modules.heinzel._turn_words import reason_of
 from heinzel.modules.heinzel._with_sound import SOUND, hearable, refuse_unheard
 from heinzel.services.core import _jobs_changed
+from heinzel.spec._place import from_outside
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -292,7 +295,21 @@ class JobTools:
     def names(self) -> frozenset[str]:
         """The tools this turn has."""
         tell = frozenset({"job_tell"}) if self._notice is not None else frozenset[str]()
-        return self._own.names | self._artifacts.names | self._places.names | (tell if self._run else _IN_A_CHAT)
+        facts = frozenset({FACT_READ}) if self._offers_facts() else frozenset[str]()
+        other = tell if self._run else _IN_A_CHAT
+        return self._own.names | self._artifacts.names | self._places.names | facts | other
+
+    def _offers_facts(self) -> bool:
+        from heinzel.modules.heinzel._rule_runs import switched_on  # noqa: PLC0415 - the runner uses the chat tools
+
+        return (
+            not self._run
+            and self._kernel is not None
+            and self._hears_all
+            and getattr(self._rights, "attended", False) is True
+            and not from_outside()
+            and switched_on()
+        )
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
         """How the model sees them."""
@@ -383,6 +400,7 @@ class JobTools:
                 ["role"],
             ),
             day_tool(),
+            *([fact_schema()] if self._offers_facts() else []),
             short(
                 "heinzel_propose",
                 "Suggest another Heinzel, not a sub-Heinzel (that is the tool helper): it has a name and one job it "
@@ -467,6 +485,9 @@ class JobTools:
             raise HeinzelError(msg) from None
 
     def _do(self, name: str, arguments: "dict[str, JsonValue]") -> str:
+        if name == FACT_READ:
+            blocked = self._read_data() or self._heard_others()
+            return self._own.read_fact(arguments, block_tool_args=blocked)
         return self._own.with_rule_tried(self._as_job, name, arguments)
 
     def _as_job(self, name: str, arguments: "dict[str, JsonValue]") -> str:

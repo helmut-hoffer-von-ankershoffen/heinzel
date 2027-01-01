@@ -196,6 +196,8 @@ _STEPS: Final = {
     "Look for a tool": "Nach einem Werkzeug suchen",
     "Change one of its jobs": "Einen Job ändern",
     "Look at its jobs": "Die Jobs ansehen",
+    "Look up a trigger value": "Einen Auslöserwert abfragen",
+    "Looked up a trigger value": "Einen Auslöserwert abgefragt",
     "Keep a place you named": "Einen Ort von dir festhalten",
     "Write in its text file": "In die eigene Textdatei schreiben",
     "Send you a notice": "Dir eine Mitteilung schicken",

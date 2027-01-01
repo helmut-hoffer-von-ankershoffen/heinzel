@@ -119,6 +119,17 @@ class JudgeSource(Source):
 
     @override
     def agreed(self, look: Look, each: Comparison) -> Comparison:
+        kept = self.selected(look, each)
+        judge = _Judge.of(kept)
+        if not judge.count:
+            return _with_words(kept, judge.words, new=judge.each == "new")
+        if each.way not in {"more", "less"} or isinstance(each.value, str):
+            msg = "With count it is a number: compare it with more or less"
+            raise HeinzelError(msg)
+        return kept
+
+    @override
+    def selected(self, look: Look, each: Comparison) -> Comparison:
         """With its text as that source keeps it, and every word in one form.
 
         Raises:
@@ -144,13 +155,10 @@ class JudgeSource(Source):
             "each": how,
         }
         if "count" not in said and "hours" not in said:
-            return as_kept(_with_words(each, words, new=how == "new"), {"judge": kept})
+            return as_kept(each, {"judge": kept})
         hours = said.get("hours", 24)
         if how != "new" or type(hours) is not int or not _HOURS[0] <= hours <= _HOURS[1]:
             msg = f"count goes with new texts and with hours from {_HOURS[0]} to {_HOURS[1]}"
-            raise HeinzelError(msg)
-        if each.way not in {"more", "less"} or isinstance(each.value, str):
-            msg = "With count it is a number: compare it with more or less"
             raise HeinzelError(msg)
         counted = said.get("count")
         some = _of_these(tuple(counted) if isinstance(counted, list) else (counted,), words)
@@ -248,7 +256,7 @@ class JudgeSource(Source):
         word = mind.word(judge.ask, judge.words, rows[-1])[0] if rows else ""
         beside = f"; for the last one that is there it says “{word}”" if word else ""
         shown = f"{_NOTHING_NEW}{beside}"
-        return Value(0 if judge.count else "", shown=f"0, {shown}" if judge.count else shown)
+        return Value(0 if judge.count else "", shown=f"a fresh watch starts at 0, {shown}" if judge.count else shown)
 
     @override
     def passed_over(self, look: Look, each: Comparison, keep: dict[str, Any]) -> None:

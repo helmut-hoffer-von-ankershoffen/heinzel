@@ -129,6 +129,11 @@ class NamedPlaces:
         """
         raise NotImplementedError
 
+    def measured_distance(self, place: str) -> tuple[float, datetime] | None:
+        """Kilometres from the latest position fix and when it was measured. None without a fix."""
+        del place
+        return None
+
     def crossed(self, place: str, after: datetime) -> list[Crossed]:
         """The crossings around this place that a device told of after `after`, the oldest first by their own time.
 

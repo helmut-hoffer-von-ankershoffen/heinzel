@@ -24,6 +24,30 @@ if TYPE_CHECKING:
     from heinzel import Kernel
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
+FACT_READ: Final = "fact_read"
+
+
+def fact_schema() -> "dict[str, JsonValue]":
+    """The one-off read, including discovery without any arguments."""
+    plain: list[JsonValue] = [word for word in KINDS if word not in WITH_WORDS]
+    return {
+        "name": FACT_READ,
+        "description": (
+            "Look up a job trigger fact right now. For “How far am I from home?” use of=distance, at=home. "
+            "For a file, tool, variable, program or local judge use the same of object as a rule. "
+            "Call with no arguments to discover all sources. This reads once and sets no job."
+        ),
+        "schema": {
+            "type": "object",
+            "properties": {
+                "of": {"anyOf": [{"type": "string", "enum": plain}, {"type": "object"}]},
+                "at": {"type": "string", "description": "A named place, here or workspace, for a fact about a place."},
+            },
+            "additionalProperties": False,
+        },
+    }
+
+
 _SAYS: Final = (
     "Instead of times: hz watches by itself, without you, and runs this when something becomes so, like “when it is "
     "freezing at home or at work”. “When …” or “if …” about what can become so is such a wish: set it now, also when "
@@ -69,6 +93,16 @@ _FORMS: Final = 3000
 """How many bytes the forms of all kinds with words of their own may take: they are in every chat."""
 
 
+def fact_catalog() -> str:
+    """All the source selectors, discovered without reading any of them."""
+    plain = ", ".join(word for word in KINDS if word not in WITH_WORDS)
+    forms = [kind_of(word).how for word in KINDS if word in WITH_WORDS]
+    return (
+        f"Properties: {plain}. For near and distance give at, a named place. "
+        "For counts accumulated by a running rule, read that task. Object forms:\n" + "\n".join(forms)
+    )
+
+
 def rule_schema() -> "JsonValue":
     """The argument `rule` of a tool."""
     forms = [how for word in KINDS if word in WITH_WORDS and (how := kind_of(word).how)]
@@ -112,4 +146,4 @@ def tried(kernel: "Kernel | None", crud: "SessionCrud", session: str, said: Mapp
     return try_rule(kernel, crud, session, said, datetime.now(UTC))
 
 
-__all__ = ["SAME_RULE", "rule_schema", "tried"]
+__all__ = ["FACT_READ", "SAME_RULE", "fact_catalog", "fact_schema", "rule_schema", "tried"]

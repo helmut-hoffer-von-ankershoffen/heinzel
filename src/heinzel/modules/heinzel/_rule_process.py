@@ -65,7 +65,7 @@ class VariableSource(Source):
     )
 
     @override
-    def agreed(self, look: Look, each: Comparison) -> Comparison:
+    def selected(self, look: Look, each: Comparison) -> Comparison:
         """With its name.
 
         Raises:
@@ -78,12 +78,18 @@ class VariableSource(Source):
             msg = 'variable is the name of one variable, and nothing beside it: {"variable": "DEPLOY_ENV"}'
             raise HeinzelError(msg)
         name = name.strip().removeprefix("$")
-        value = _variable(name)
+        _refuse_a_key(name)
+        return as_kept(each, {"variable": name})
+
+    @override
+    def agreed(self, look: Look, each: Comparison) -> Comparison:
+        kept = self.selected(look, each)
+        value = _variable(str(kept.spec["variable"]))
         if isinstance(each.value, bool):
             msg = "A variable is a text: compare it with a text or a number"
             raise HeinzelError(msg)
         refuse_unlike(value, each.value)
-        return as_kept(each, {"variable": name})
+        return kept
 
     @override
     def now(self, look: Look, each: Comparison, keep: dict[str, Any]) -> Value:
@@ -133,7 +139,7 @@ class ProgramSource(Source):
     )
 
     @override
-    def agreed(self, look: Look, each: Comparison) -> Comparison:
+    def selected(self, look: Look, each: Comparison) -> Comparison:
         """With its name and what is asked of it.
 
         Raises:
@@ -148,13 +154,18 @@ class ProgramSource(Source):
         if set(each.spec) - {"program", "take"} or take not in _TAKES:
             msg = f"A program goes with take alone, which is one of {', '.join(_TAKES)}"
             raise HeinzelError(msg)
+        return as_kept(each, {"program": name.strip(), "take": take})
+
+    @override
+    def agreed(self, look: Look, each: Comparison) -> Comparison:
+        kept = self.selected(look, each)
+        take = kept.spec["take"]
         if (take == "runs") is not isinstance(each.value, bool):
             msg = "runs is true or false: compare it with is" if take == "runs" else f"{take} is a number"
             raise HeinzelError(msg)
         if take != "runs" and (each.way not in {"more", "less"} or isinstance(each.value, str)) and take != "count":
             msg = f"Compare {take} with more or less and a number"
             raise HeinzelError(msg)
-        kept = as_kept(each, {"program": name.strip(), "take": take})
         if take in {"cpu", "memory"} and each.back is None and isinstance(each.value, int | float):
             by = 0.9 if each.way == "more" else 1.1
             kept = replace(kept, back=round(each.value * by, 2))
