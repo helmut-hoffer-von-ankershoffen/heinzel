@@ -198,6 +198,44 @@ it("Open in default browser is available only once a page is open", async () => 
   expect(tools).toHaveFocus();
   expect(screen.queryByText(/Sign-ins stay until you clear browsing data/)).toBeNull();
 });
+it.each([
+  { canOpenSafari: true, owner: "person", url: "https://example.com/", offered: true },
+  { owner: "person", url: "https://example.com/", offered: false },
+  { canOpenSafari: false, owner: "person", url: "https://example.com/", offered: false },
+  { canOpenSafari: true, owner: "agent:chat-1", url: "https://example.com/", offered: false },
+  { canOpenSafari: true, owner: "person", url: "", offered: false },
+])(
+  "shows the in-app Safari action only for eligible native pages (%j)",
+  async ({ canOpenSafari, owner, url, offered }) => {
+    const status = url ? "ready" : "empty";
+    const browser = vi.fn(async () => ({
+      canOpenSafari,
+      selected: "tab-1",
+      status,
+      url,
+      tabs: [{ id: "tab-1", owner, url, title: "Website", selected: true, status }],
+    }));
+    Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
+    render(<BrowserPanel active onClose={vi.fn()} />);
+    await screen.findByRole("tab", { name: "Website" });
+    fireEvent.click(screen.getByRole("button", { name: "More browser actions" }));
+    expect(screen.getByRole("button", { name: "Open in default browser" })).toHaveAttribute(
+      "data-heinzel-browser-external",
+    );
+
+    if (!offered) {
+      expect(screen.queryByRole("button", { name: "Open in Safari here" })).toBeNull();
+      return;
+    }
+    const safari = screen.getByRole("button", { name: "Open in Safari here" });
+    expect(safari).toHaveAttribute("data-heinzel-browser-safari");
+    expect(safari).toBeEnabled();
+    browser.mockClear();
+    fireEvent.click(safari);
+    expect(browser).not.toHaveBeenCalled();
+  },
+);
+
 it("names the default browser the desktop reports, with its icon", async () => {
   const icon = "data:image/png;base64,iVBORw0KGgo=";
   const browser = vi.fn(async () => ({
@@ -268,6 +306,7 @@ it.each([
   ["passkey", /Passkeys may not work in the built-in browser\. Choose another sign-in option/],
   ["no-device", /No device was found for this website/],
   ["clear-failed", /Browsing data could not be cleared/],
+  ["popup-limit", /Close a tab, then try again/],
 ] as const)("a %s notice from the desktop is shown as a visible alert", async (notice, text) => {
   const browser = vi.fn(async () => ({ status: "ready", url: "https://accounts.example.com/", notice }));
   Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });

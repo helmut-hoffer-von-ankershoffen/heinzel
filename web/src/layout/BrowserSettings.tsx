@@ -1,4 +1,4 @@
-// Settings > Browser: where links open in the desktop app. The choice lives in the desktop app, not in this page.
+// Settings > Browser: native browser preferences and sign-in help.
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -6,6 +6,11 @@ import { ChromeCookies } from "./ChromeCookies";
 import { linkModeAvailable, readLinkMode, writeLinkMode } from "./linkMode";
 
 type AgentSwitch = { browserAgents?: (on?: boolean) => Promise<boolean> };
+type BrowserSettingsBridge = {
+  browser?: (request: Record<string, unknown>) => Promise<{ notice?: string | null }>;
+  clientFlavor?: string;
+  clientOS?: string;
+};
 
 /** Whether agents may use the Mac app's browser. The app keeps the choice; an app without the switch shows none. */
 function AgentsInBrowser() {
@@ -39,11 +44,10 @@ export function BrowserSettings() {
   const id = useId();
   const available = linkModeAvailable();
   const [on, setOn] = useState<boolean | null>(null);
-  const browser = (
-    window as Window & {
-      heinzelDesktop?: { browser?: (request: Record<string, unknown>) => Promise<{ notice?: string | null }> };
-    }
-  ).heinzelDesktop?.browser;
+  const app = (window as Window & { heinzelDesktop?: BrowserSettingsBridge }).heinzelDesktop;
+  const browser = app?.browser;
+  const apple = app?.clientFlavor === "native";
+  const appleMobile = apple && (app.clientOS === "iOS" || app.clientOS === "iPadOS");
   const [clearing, setClearing] = useState(false);
   const [clearStatus, setClearStatus] = useState<"done" | "failed" | null>(null);
   const clear = async () => {
@@ -88,7 +92,14 @@ export function BrowserSettings() {
         <div className="flex flex-col items-start gap-2 text-sm">
           <p className="text-muted-foreground">{t("browser.private")}</p>
           <p className="text-muted-foreground">{t("browser.automationNote")}</p>
-          <p className="text-muted-foreground">{t("browser.clearDataHint")}</p>
+          <details>
+            <summary className="min-h-11 cursor-pointer py-2 font-medium">{t("browser.signInHelp")}</summary>
+            <div className="flex flex-col gap-2 text-muted-foreground">
+              {appleMobile && <p>{t("browser.signInAutoFill")}</p>}
+              <p>{t("browser.signInFallback")}</p>
+            </div>
+          </details>
+          <p className="text-muted-foreground">{t(apple ? "browser.clearDataAppleHint" : "browser.clearDataHint")}</p>
           <Button type="button" variant="outline" disabled={clearing} onClick={() => void clear()}>
             {t("browser.clearData")}
           </Button>
