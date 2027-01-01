@@ -176,14 +176,17 @@ the bookmark operations.
 
 The desktop gets genuine browsing without using the workspace's authenticated session.
 Native WebKit may open a child tab from a gesture in the visible personal tab. The child keeps
-WebKit's opener and the isolated guest configuration, including its network policy. A site can
-close its own child and return to the opener. At the tab limit the opener stays intact. Agent tabs
-cannot open windows. Automatic popups stay disabled.
+WebKit's opener and the isolated guest configuration, including its network policy.
+
+A site can close its own child and return to the opener. At the tab limit the opener stays intact.
+Agent tabs cannot open windows. Automatic popups stay disabled.
 
 Platform passkey support depends on the site and host. On iPhone and iPad a person may open
 the current public HTTPS page in a Safari view. Sign-in there remains separate from the pane.
-No browser credentials or sessions are copied. Downloads save to Downloads and are never
-opened. Other sign-ins persist until the person clears browsing data. Browser-hosted workspaces
+No browser credentials or sessions are copied.
+
+Downloads save to Downloads and are never opened. Other sign-ins persist until the person
+clears browsing data. Browser-hosted workspaces
 retain an external-tab workflow rather than an unreliable frame. Native geometry, overlays and session cleanup need real desktop tests.
 
 ### Confirmation
