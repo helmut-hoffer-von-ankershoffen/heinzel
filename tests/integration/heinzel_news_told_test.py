@@ -348,6 +348,7 @@ _CARDS: Final = ("connected-set.proposed", "connected-set.reviewed", "connected-
 _DRAFT: Final = ("draft.workflow-message", "draft.published", "draft.activated", "draft.revoked")
 _AGENT: Final = ("agent.proposed", "agent.contract-accepted", "agent.schedule-proposed", "agent.schedule-approved")
 BY_RECORD: dict[str, tuple[str, ...]] = {
+    "message-cancel": ("message.reached",),
     # A turn, which needs an AI
     "answer-chat": ("interactive.started", "message.replied"),
     "stop-chat-turn": ("interactive.stop",),
