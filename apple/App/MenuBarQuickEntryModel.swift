@@ -18,26 +18,38 @@ enum QuickEntryTarget {
     }
 }
 
-/// The last Heinzel each workspace's quick entry delivered to; workspace scopes never share an entry.
-@MainActor
+/// The five most recently messaged Heinzels on this Mac, newest first in each workspace.
+@MainActor @Observable
 final class QuickEntryRecents {
     static let shared = QuickEntryRecents()
     private let defaults: UserDefaults
     private static let key = "quickEntryRecentHeinzels"
+    private var revision = 0
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    func recent(scope: String) -> String? {
-        (defaults.dictionary(forKey: Self.key) as? [String: String])?[scope]
+    func ids(scope: String) -> [String] {
+        _ = revision
+        guard scope.wholeMatch(of: /[a-f0-9]{64}/) != nil,
+              let value = defaults.dictionary(forKey: Self.key)?[scope] else { return [] }
+        // Earlier versions stored a single recipient.
+        let ids = value as? [String] ?? (value as? String).map { [$0] } ?? []
+        return Array(ids.filter(NativeRoute.isSessionID).prefix(5))
+    }
+
+    func recent(scope: String) -> String? { ids(scope: scope).first }
+
+    func recipients(scope: String, roster: [WidgetHeinzel]) -> [WidgetHeinzel] {
+        ids(scope: scope).compactMap { id in roster.first { $0.id == id && $0.state != "retired" } }
     }
 
     func remember(_ id: String, scope: String) {
-        guard scope.wholeMatch(of: /[a-f0-9]{64}/) != nil, !id.isEmpty else { return }
-        var entries = (defaults.dictionary(forKey: Self.key) as? [String: String]) ?? [:]
-        entries[scope] = id
-        // Forgotten workspaces must not grow this without bound.
+        guard scope.wholeMatch(of: /[a-f0-9]{64}/) != nil, NativeRoute.isSessionID(id) else { return }
+        var entries = defaults.dictionary(forKey: Self.key) ?? [:]
+        entries[scope] = [id] + Array(ids(scope: scope).filter { $0 != id }.prefix(4))
         if entries.count > 32 { entries = entries.filter { $0.key == scope } }
         defaults.set(entries, forKey: Self.key)
+        revision += 1
     }
 }
 

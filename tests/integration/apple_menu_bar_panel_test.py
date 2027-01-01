@@ -34,6 +34,8 @@ SOURCES = [
     "tests/MenuBarPanelHarness",
 ]
 SNAPSHOTS = [
+    "quick-chat",
+    "quick-chat-attachment",
     "chat-column-empty",
     "chat-column-typed",
     "window-three-next",

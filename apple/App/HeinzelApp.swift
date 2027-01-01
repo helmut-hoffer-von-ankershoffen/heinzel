@@ -368,7 +368,8 @@ struct HeinzelApp: App {
             MacStatusMenuView(menu: menu, quickChatWindow: true)
         }
         .defaultLaunchBehavior(.suppressed)
-        .defaultSize(width: 400, height: 560)
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
         #else
         WindowGroup {
             ConnectionView()
@@ -546,7 +547,11 @@ private struct MacWorkspaceHost: NSViewRepresentable {
     let service: LocalService
     func makeNSView(context: Context) -> NSHostingView<AnyView> {
         // The window exists even while the menu bar icon is hidden, so the launch wiring must not wait for its label.
-        MacAppStartup.run(menu: menu, service: service)
+        let openWindow = context.environment.openWindow
+        MacAppStartup.run(menu: menu, service: service, openQuickChat: {
+            openWindow(id: "quick-chat")
+            NSApp.activate(ignoringOtherApps: true)
+        })
         return menu.host(service: service)
     }
     func updateNSView(_ view: NSHostingView<AnyView>, context: Context) {}
@@ -766,6 +771,7 @@ private enum MacAppStartup {
         if let openQuickChat {
             menu.preferences.start {
                 menu.prepareQuickChat?()
+                menu.quickChatFocus += 1
                 openQuickChat()
             }
         }
@@ -876,6 +882,7 @@ private final class MacStatusMenu {
     // App-owned models survive popover dismissal and are never reused across scopes.
     let promptDrafts = NativePromptDrafts.shared
     var prepareQuickChat: (() -> Void)?
+    var quickChatFocus = 0
 
     // MARK: The right-click menu and the window's requests
 
@@ -1015,6 +1022,17 @@ enum CloudLoginItem {
     }
 }
 
+/// A selection can outlive the window that opened it. Closing it must also cancel restoration.
+@MainActor private final class QuickChatWindowLifetime: NSObject {
+    private(set) var closed = false
+    init(_ window: NSWindow) {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(didClose),
+                                               name: NSWindow.willCloseNotification, object: window)
+    }
+    @objc private func didClose(_ note: Notification) { closed = true }
+}
+
 private struct MacStatusMenuView: View {
     let menu: MacStatusMenu
     var quickChatWindow = false
@@ -1103,7 +1121,9 @@ private struct MacStatusMenuView: View {
             primary: primaryLabel, actions: actions(scope: scope),
             openChat: { request in open(.chat(workspace: request.workspaceScope, id: request.recipientID)) },
             openRoster: { id in open(.chat(workspace: scope, id: id)) },
-            close: close)
+            close: close, capture: quickChatWindow ? { kind, window in
+                await capture(kind, hiding: window, for: composer)
+            } : nil, reopenFocus: quickChatWindow ? menu.quickChatFocus : 0)
         .onChange(of: composer.search) { _, _ in menu.prepareQuickChat?() }
         .onChange(of: composer.page) { _, _ in menu.prepareQuickChat?() }
     }
@@ -1113,7 +1133,7 @@ private struct MacStatusMenuView: View {
         let snapshot = menu.snapshot.flatMap { $0.expiresAt > .now && $0.workspaceScope != nil ? $0 : nil }
         Group {
             if quickChatWindow {
-                quickChat(snapshot, palette)
+                quickChat(snapshot)
             } else {
                 window(snapshot, palette)
             }
@@ -1144,19 +1164,41 @@ private struct MacStatusMenuView: View {
         }
     }
 
-    /// The Quick Chat window: the Chat column alone, 330 pt wide.
+    private func capture(_ kind: QuickChatCapture, hiding window: NSWindow,
+                         for composer: NativePromptComposer) async -> QuickChatCapture.Result {
+        guard window.isKeyWindow, menu.quickChat === composer, composer.pending == nil, !composer.sending else { return .cancelled }
+        let lifetime = QuickChatWindowLifetime(window)
+        window.orderOut(nil)
+        let answer: ScreenshotAnswer
+        switch kind {
+        case .area: answer = await AreaScreenshot().take()
+        case .window: answer = await WindowScreenshot().take()
+        }
+        guard !lifetime.closed, menu.quickChat === composer else { return .cancelled }
+        if NSApp.keyWindow == nil || NSApp.keyWindow === window {
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            window.orderBack(nil)
+        }
+        switch answer {
+        case .taken(let data, let type): return type == .png ? .image(data) : .failed("Couldn’t read this screenshot.")
+        case .givenUp: return .cancelled
+        case .notAllowed: return .failed("Allow Screen Recording in System Settings, or choose a window.")
+        case .failed: return .failed("Couldn’t capture the screenshot. Try again.")
+        }
+    }
+
     @ViewBuilder
-    private func quickChat(_ snapshot: ActivityWidgetData?, _ palette: MenuBarPalette) -> some View {
-        Group {
+    private func quickChat(_ snapshot: ActivityWidgetData?) -> some View {
+        QuickChatLayout(workspace: menu.currentWorkspaceName) {
             if let snapshot, let scope = snapshot.workspaceScope, let composer = menu.quickChat {
-                ScrollView { column(snapshot, scope: scope, composer: composer, showNeeds: false, showRoster: false)
-                    .padding(16) }
+                column(snapshot, scope: scope, composer: composer, showNeeds: false, showRoster: false)
+                    .id(scope)
             } else {
-                MenuBarNotice(title: "Workspace offline", detail: "Open Heinzel to reconnect. Your drafts are kept.").padding(16)
+                MenuBarNotice(title: "Workspace offline", detail: "Open Heinzel to reconnect. Your drafts are kept.")
             }
         }
-        .frame(width: 330, height: 420)
-        .background(palette.surface)
     }
 
     @ViewBuilder
@@ -1590,6 +1632,14 @@ struct ConnectionView: View {
               let scope = snapshot.workspaceScope, scope == widgetWorkspaceScope else { return }
         let composer = statusMenu.promptDrafts.composer(for: scope)
         composer.prepareCatalog(scope: scope, snapshot: snapshot)
+        guard composer.catalogAvailable, !composer.sending, composer.search.isEmpty,
+              let generation = snapshot.generation else { return }
+        // A recent chat may be outside the current 50-row page. Resolve it in this catalog's generation.
+        for id in QuickEntryRecents.shared.ids(scope: scope) where !composer.roster.contains(where: { $0.id == id }) {
+            if let entry = ActivityWidgetData.find(scope: scope, generation: generation, id: id), entry.state != "retired" {
+                composer.roster.append(entry.widgetHeinzel)
+            }
+        }
     }
 
     private func refreshWorkspaceMenu() {
@@ -4833,6 +4883,7 @@ private struct NativePromptSheet: View {
                     Button("Open Workspace", action: openWorkspace).prominentButtonStyle()
                 } else {
                     recipient
+                        .disabled(composer.sending)
                     if !composer.catalogAvailable {
                         Text("Heinzels are temporarily unavailable. Your draft is still here.")
                             .font(.footnote).foregroundStyle(ConnectionPalette.warning)
@@ -4849,13 +4900,16 @@ private struct NativePromptSheet: View {
                                 .scrollContentBackground(.hidden)
                                 .frame(minHeight: inline ? 100 : 160, maxHeight: inline ? 160 : 260)
                                 .focused($editing)
-                                .disabled(composer.pending != nil)
+                                .disabled(composer.pending != nil || composer.sending)
                                 .accessibilityLabel("Message")
                                 .accessibilityIdentifier("nativePromptText")
                         }
                         .padding(8)
                         .background(.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
                         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(ConnectionPalette.rule) }
+                        #if os(macOS)
+                        QuickChatAttachment(composer: composer)
+                        #endif
                         if composer.text.unicodeScalars.count > 32_000 {
                             Text("Keep the message under 32,000 characters.")
                                 .font(.footnote).foregroundStyle(ConnectionPalette.warning)

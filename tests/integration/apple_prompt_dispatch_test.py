@@ -32,6 +32,41 @@ def inbox_script(source: str) -> str:
     return body.split('""") as? String', 1)[0]
 
 
+def test_quick_chat_screenshot_is_in_the_same_chat_and_sent_only_with_a_receipt():
+    source = Path("apple/App/Navigation.swift").read_text(encoding="utf-8")
+    upload = source.split('let receipt = try? await inspectWorkspace(in: workspace, arguments: arguments, body: """', 1)
+    body = upload[1].split('""") as? String', 1)[0]
+    script = """
+const assert = require("node:assert/strict");
+const [upload, chat] = JSON.parse(process.argv[1]);
+const Async = Object.getPrototypeOf(async function(){}).constructor;
+const add = new Async("sessionID","content","options","fetch", upload);
+const post = new Async("sessionID","requestID","prompt","device","options","fetch","screenshotID",chat);
+const cfg = {headers:{}, redirect:"error"};
+async function check() {
+  const picture = "iVBORw0KGgo=";
+  const id = await add("pip", picture, cfg, async (url, opts) => {
+    assert.equal(url, "/api/heinzel/file-add");
+    assert.deepEqual(JSON.parse(opts.body), {name:"Screenshot.png",content:picture,session_id:"pip"});
+    assert.equal(opts.redirect, "error");
+    return Response.json({id:"f-abcd23",kind:"picture"});
+  });
+  assert.equal(id,"f-abcd23");
+  for (const answer of [new Response("",{status:403}),Response.json({id:"f-abcd23",kind:"text"})])
+    assert.equal(await add("pip", picture, cfg, async () => answer), null);
+  const result = await post("pip","same","","",cfg,async (url, opts) => {
+    assert.equal(url,"/api/heinzel/chat");
+    assert.deepEqual(JSON.parse(opts.body), {session_id:"pip", request_id:"same", message:"",
+      when_busy:"follow_up",things:[id]});
+    return Response.json({session_id:"pip",request_id:"same",disposition:"queued",inbox_position:1});
+  },id);
+  assert.equal(result,"delivered");
+}
+check().catch(error => {console.error(error);process.exitCode=1;});
+"""
+    subprocess.run(["node", "-e", script, json.dumps([body, inbox_script(source)])], check=True, timeout=process_hang())
+
+
 def native_outcome(status: int, answer: dict, session: str, request_id: str) -> str:
     """NativeChatAnswer's reading of an answer-chat response."""
     if status in {401, 403}:
@@ -91,8 +126,8 @@ const fetch = async (path, options) => {
   return response;
 };
 const run = new (Object.getPrototypeOf(async function(){}).constructor)(
-  'sessionID', 'requestID', 'prompt', 'device', 'options', 'fetch', body);
-run(sessionID, requestID, 'Hello', {'X-Heinzel-Screen': 'mac-app'}, {headers: {}}, fetch)
+  'sessionID', 'requestID', 'prompt', 'device', 'options', 'fetch', 'screenshotID', body);
+run(sessionID, requestID, 'Hello', {'X-Heinzel-Screen': 'mac-app'}, {headers: {}}, fetch, '')
   .then(result => console.log(result)).catch(() => console.log('unconfirmed'));
 """
 

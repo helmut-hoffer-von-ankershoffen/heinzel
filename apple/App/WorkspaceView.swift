@@ -433,6 +433,13 @@ struct WorkspaceView: WebRepresentable {
         coordinator.refreshWorkspaceVersion(revision: versionRefreshRevision)
         promptComposer?.navigation = coordinator
         #if os(macOS)
+        promptComposer?.pictureSupport = { [weak coordinator] scope, chat in
+            await coordinator?.pictureDestination(scope: scope, chat: chat)
+        }
+        promptComposer?.onDelivery = { scope, chat in QuickEntryRecents.shared.remember(chat, scope: scope) }
+        promptComposer?.uploadScreenshot = { [weak coordinator] scope, chat, png in
+            await coordinator?.addPromptScreenshot(png, scope: scope, chat: chat)
+        }
         MenuBarWorkspaceLink.shared.navigation = coordinator
         #endif
         coordinator.setWidgetActivityEnabled(reportsWidgetActivity, revision: widgetRefreshRevision)

@@ -280,6 +280,23 @@ struct StaticPage: View {
         let suite = UserDefaults(suiteName: "MenuBarPanelHarness.\(UUID())")!
         let transport = Transport()
         func fresh() -> NativePromptComposer { composer("w", transport) }
+        let draft = fresh()
+        draft.pictureSupport = { _, _ in "Example AI" }
+        let quick = QuickChatLayout(workspace: "Example workspace") {
+            MenuBarChatColumn(composer: draft, scope: scope, roster: roster, awake: 2,
+                              showNeeds: false, showRoster: false, actions: MenuBarNeedActions(),
+                              openChat: { _ in }, openRoster: { _ in }, close: {},
+                              recents: QuickEntryRecents(defaults: suite),
+                              capture: { _, _ in preconditionFailure("A render must never start screen capture") })
+        }
+        shot("quick-chat", appearance, quick)
+        until("workspace accepts pictures") { draft.screenshotDestination == "Example AI" }
+        let fixture = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)!.tiffRepresentation!
+        let png = NSBitmapImageRep(data: fixture)!.representation(using: .png, properties: [:])!
+        precondition(draft.attachScreenshot(png))
+        shot("quick-chat-attachment", appearance, quick)
+        draft.removeScreenshot()
+        precondition(draft.screenshotData == nil && transport.requests.isEmpty)
         shot("window-three-next", appearance, windowView(.three, chat: chat(fresh(), needs: [schedule], suite: suite)))
         shot("window-two", appearance, windowView(.two, chat: chat(fresh(), needs: [schedule], suite: suite)))
         shot("window-one", appearance, windowView(.one, chat: chat(fresh(), suite: suite)))

@@ -42,10 +42,17 @@ struct NativePromptRequest: Codable, Equatable {
     let recipientName: String
     let text: String
     let requestID: String
+    // The host's chat-scoped receipt, never the pixels. Older drafts decode with no attachment.
+    var screenshotID: String? = nil
+
+    static func validScreenshotID(_ id: String) -> Bool {
+        id.wholeMatch(of: /f-[abcdefghjkmnpqrstvwxyz23456789]{6}/) != nil
+    }
 
     var isValid: Bool {
         workspaceScope.wholeMatch(of: /[a-f0-9]{64}/) != nil && NativeRoute.isSessionID(recipientID) &&
-        UUID(uuidString: requestID) != nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        UUID(uuidString: requestID) != nil && (screenshotID.map(Self.validScreenshotID) ?? true) &&
+        (screenshotID != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) &&
         text.unicodeScalars.count <= 32_000
     }
 }
@@ -63,8 +70,51 @@ enum NativePromptOutcome: Equatable {
 /// Draft text stays in the app's private container, never in widget storage or a URL.
 @MainActor @Observable
 final class NativePromptComposer {
-    var recipientID = ""
+    var recipientID = "" {
+        didSet {
+            if oldValue != recipientID {
+                screenshotDestination = nil
+                if screenshotData != nil, pending == nil, !sending {
+                    screenshotData = nil
+                    message = "Screenshot removed because the recipient changed."
+                }
+            }
+        }
+    }
     var text = ""
+    private(set) var screenshotData: Data?
+    private(set) var screenshotDestination: String?
+    @ObservationIgnored var pictureSupport: (@MainActor (String, String) async -> String?)?
+    @ObservationIgnored var onDelivery: (@MainActor (String, String) -> Void)?
+    @ObservationIgnored var uploadScreenshot: (@MainActor (String, String, Data) async -> String?)?
+
+    @discardableResult
+    func checkScreenshots() async -> Bool {
+        let chat = recipientID
+        guard let scope, !chat.isEmpty, catalogAvailable, roster.contains(where: { $0.id == chat && $0.state != "retired" }),
+              pending == nil, !sending else { return false }
+        let target = await pictureSupport?(scope, chat)
+        guard self.scope == scope, recipientID == chat, !Task.isCancelled, !sending, pending == nil else { return false }
+        if screenshotData != nil { return target != nil && screenshotDestination == target }
+        screenshotDestination = target
+        return target != nil
+    }
+
+    @discardableResult
+    func attachScreenshot(_ png: Data) -> Bool {
+        guard !sending, pending == nil, !accepted, scope != nil, catalogAvailable, screenshotDestination != nil,
+              png.count <= 20 * 1024 * 1024, png.count > 8,
+              png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { return false }
+        screenshotData = png
+        message = nil
+        return true
+    }
+
+    func removeScreenshot() {
+        guard !sending, pending == nil else { return }
+        screenshotData = nil
+        message = nil
+    }
     /// The Heinzel a link named is not here any more: the person says who gets the message, not a guess.
     private(set) var mustChoose = false
     var roster: [WidgetHeinzel] = []
@@ -107,8 +157,9 @@ final class NativePromptComposer {
 
     var canSend: Bool {
         scope != nil && catalogAvailable && !sending && !accepted &&
-        (pending != nil || roster.contains { $0.id == recipientID }) &&
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.unicodeScalars.count <= 32_000
+        (pending != nil || roster.contains { $0.id == recipientID && $0.state != "retired" }) &&
+        (pending?.screenshotID != nil || screenshotData != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) &&
+        text.unicodeScalars.count <= 32_000
     }
 
     func prepare(scope newScope: String?, roster: [WidgetHeinzel]) {
@@ -116,6 +167,8 @@ final class NativePromptComposer {
         self.roster = roster
         guard scope != newScope else { return }
         scope = newScope
+        screenshotData = nil
+        screenshotDestination = nil
         pending = nil
         recipientID = ""
         mustChoose = false
@@ -205,11 +258,29 @@ final class NativePromptComposer {
     private func send() async {
         guard !sending, !accepted else { return }
         guard canSend, let scope else { return }
-        let request = pending ?? NativePromptRequest(
+        var request = pending ?? NativePromptRequest(
             workspaceScope: scope, recipientID: recipientID,
             recipientName: roster.first { $0.id == recipientID }?.name ?? "Heinzel",
             text: text, requestID: UUID().uuidString
         )
+        if pending == nil, let png = screenshotData {
+            // A retry reuses the saved receipt and request ID. Never downgrade a failed upload to a text-only send.
+            sending = true
+            guard let target = screenshotDestination, let checked = await pictureSupport?(scope, request.recipientID),
+                  target == checked, self.scope == scope, recipientID == request.recipientID else {
+                sending = false
+                message = "Can’t confirm the original destination. Retry, or remove the screenshot before sending."
+                return
+            }
+            let receipt = await uploadScreenshot?(scope, request.recipientID, png)
+            sending = false
+            guard let receipt, NativePromptRequest.validScreenshotID(receipt),
+                  self.scope == scope, recipientID == request.recipientID, text == request.text else {
+                message = "The workspace didn’t confirm the screenshot. No chat message was sent. Retry or remove it."
+                return
+            }
+            request.screenshotID = receipt
+        }
         guard request.isValid else { return }
         // Retain the identity even if an atomic write succeeds but a later file operation fails.
         pending = request
@@ -223,7 +294,9 @@ final class NativePromptComposer {
             #endif
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         } catch {
-            message = "Your prompt couldn’t be saved safely. Nothing was sent. Try again."
+            message = request.screenshotID == nil
+                ? "Your prompt couldn’t be saved safely. Nothing was sent. Try again."
+                : "The workspace received the screenshot, but the message wasn’t sent. Retry to finish sending."
             return
         }
         sending = true
@@ -232,6 +305,7 @@ final class NativePromptComposer {
         let inbox: @MainActor () -> Void = { [weak self] in
             guard let self, self.pending == request, self.sending else { return }
             self.delivered = true
+            self.onDelivery?(request.workspaceScope, request.recipientID)
         }
         let outcome: NativePromptOutcome
         if let deliver { outcome = await deliver(request, inbox) }
@@ -242,6 +316,7 @@ final class NativePromptComposer {
         switch outcome {
         case .accepted, .working:
             accepted = true
+            screenshotData = nil
             working = outcome == .working
             text = ""
             message = working ? "Sent. The Heinzel is still working on it. Open the chat to follow it."
@@ -358,7 +433,8 @@ final class NativePromptDrafts {
     /// confirmation is kept on disk.
     var unsent: Bool {
         drafts.values.contains { draft in
-            draft.sending || draft.pending == nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            draft.sending || draft.pending == nil &&
+                (draft.screenshotData != nil || !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 }

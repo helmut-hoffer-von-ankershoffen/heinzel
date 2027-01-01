@@ -3,6 +3,7 @@
 import Foundation
 
 struct WidgetHeinzel {
+    var state = "active"
     let id: String
     let name: String
     var widgetHeinzel: Self { self }

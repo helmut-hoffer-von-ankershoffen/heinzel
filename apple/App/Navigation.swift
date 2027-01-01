@@ -58,6 +58,54 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var chatLink = ChatDeepLink()
     var answer = NativeChatAnswer()
 
+    #if os(macOS)
+    func pictureDestination(scope: String, chat: String) async -> String? {
+        let revision = documentRevision
+        guard let workspace, NativeRoute.isSessionID(chat), case .idle = provisionalLoad,
+              hasCommittedWorkspace, isSelected(), !requiresVerification(), isWidgetWorkspaceCurrent(), widgetContextCurrent,
+              workspace.url.map(endpoint.owns) == true, scope == ActivityWidgetData.currentScope(for: endpoint.origin)
+        else { return nil }
+        let target = try? await inspectWorkspace(in: workspace, arguments: ["sessionID": chat], body: """
+            const response = await fetch('/api/heinzel/adding?' + new URLSearchParams({session_id: sessionID}), options);
+            if (!response.ok) return null;
+            const info = await response.json();
+            return info.pictures === true && typeof info.goes_to === 'string' ? info.goes_to.trim() : null;
+            """) as? String
+        guard revision == documentRevision, self.workspace === workspace, isSelected(), !requiresVerification(),
+              isWidgetWorkspaceCurrent(), widgetContextCurrent,
+              scope == ActivityWidgetData.currentScope(for: endpoint.origin),
+              let target, !target.isEmpty, target.count <= 120 else { return nil }
+        return target
+    }
+
+    /// Upload only after Send, through the selected workspace's isolated page. A changed document loses authority.
+    func addPromptScreenshot(_ png: Data, scope: String, chat: String) async -> String? {
+        let revision = documentRevision
+        guard let workspace, NativeRoute.isSessionID(chat), !png.isEmpty, png.count <= 20 * 1024 * 1024 else { return nil }
+        func current() -> Bool {
+            guard case .idle = provisionalLoad else { return false }
+            return self.workspace === workspace && revision == documentRevision && hasCommittedWorkspace &&
+                isSelected() && !requiresVerification() &&
+                scope == ActivityWidgetData.currentScope(for: endpoint.origin) && isWidgetWorkspaceCurrent() &&
+                widgetContextCurrent && workspace.url.map(endpoint.owns) == true
+        }
+        guard current() else { return nil }
+        let arguments = ["sessionID": chat, "content": png.base64EncodedString()]
+        let receipt = try? await inspectWorkspace(in: workspace, arguments: arguments, body: """
+            const response = await fetch('/api/heinzel/file-add', {
+                ...options, method: 'POST', signal: AbortSignal.timeout(30000),
+                headers: { ...options.headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: sessionID, name: 'Screenshot.png', content })
+            });
+            if (!response.ok) return null;
+            const file = await response.json();
+            return file.kind === 'picture' && typeof file.id === 'string' ? file.id : null;
+            """) as? String
+        guard current(), let receipt, NativePromptRequest.validScreenshotID(receipt) else { return nil }
+        return receipt
+    }
+    #endif
+
     func sendPrompt(_ request: NativePromptRequest,
                     onDelivered: (@MainActor () -> Void)? = nil) async -> NativePromptOutcome {
         guard request.isValid, let workspace,
@@ -68,6 +116,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         // What the page says of the device with every request of its own (`web/src/place/device.ts`).
         let arguments: [String: Any] = [
             "sessionID": request.recipientID, "requestID": request.requestID, "prompt": request.text,
+            "screenshotID": request.screenshotID ?? "",
             "device": WhereIAm.shared.headers(for: endpoint.placeName),
         ]
         let current = { [self] in
@@ -85,7 +134,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 const response = await fetch('/api/heinzel/chat', {
                     ...options, method: 'POST',
                     headers: { ...options.headers, ...device, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ session_id: sessionID, request_id: requestID, message: prompt, when_busy: 'follow_up' })
+                    body: JSON.stringify({ session_id: sessionID, request_id: requestID, message: prompt,
+                        when_busy: 'follow_up', ...(screenshotID ? {things: [screenshotID]} : {}) })
                 });
                 if (response.status === 401 || response.status === 403) return 'sign-in';
                 if (response.status === 404 || response.status === 422) return 'rejected';

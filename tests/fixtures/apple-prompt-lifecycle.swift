@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-struct WidgetHeinzel { let id: String; let name: String }
+struct WidgetHeinzel { let id: String; let name: String; var state = "active" }
 struct CatalogEntry {
     let id: String
     var widgetHeinzel: WidgetHeinzel { WidgetHeinzel(id: id, name: id) }

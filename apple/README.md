@@ -56,6 +56,16 @@ Draw every sample card without a simulator (one sheet each, light, dark, tinted 
 
 On Mac, the Heinzel in the menu bar has a large window and a short menu.
 
+**Quick Chat** opens from any app with ⌥ Space while Heinzel is running. Change the shortcut or turn it off in
+Settings. The window names the workspace. Click the recipient to see up to five recent chats on that workspace.
+Type or use your Mac's Dictation shortcut in the focused field. Return sends, Shift-Return adds a line and
+Escape closes the window. Opening Quick Chat again focuses the field.
+
+When the selected chat accepts pictures, choose an area or one window. Review the preview and destination,
+or remove the picture before sending. Capture alone sends nothing. Changing recipient removes the preview.
+Send uploads the picture to the selected workspace before posting the message. Once the upload is confirmed,
+a saved retry uses the same file and message identifiers. It keeps no screenshot in the local retry file.
+
 **Click the icon** for the window: 1000 pt wide with three columns on a normal screen. At the left, **Chat with** names the Heinzel your message goes to (its portrait, name and state; click to choose another, or click a row of the list below), then the message field (Return sends, Shift-Return adds a line, Escape closes), **Needs you** and the Heinzels. A check-in schedule a Heinzel proposes, and a countdown message waiting for your approval, show under **Needs you** with Approve and Not now; a question a Heinzel asks stays in its chat. In the middle, the meeting now or next and the one after it (room and place first, a big Join, who accepted, "Open in Google Calendar"), and your day or week. At the right, one section for each plugin widget that offers one (the world clock, the weather). The middle and right columns are one page of the workspace in one web view, so they need the workspace on Heinzel 0.9.73 or later (an older one shows its calendar pane). Under 1040 pt of screen width, or with no plugin section on, the window has two columns (760 pt); under 800 pt it has one (440 pt). It is one solid surface in the Mac's light or dark appearance. While the countdown window is put away, a row under the header shows its time and **Show countdown window**.
 
 | Key | Does |

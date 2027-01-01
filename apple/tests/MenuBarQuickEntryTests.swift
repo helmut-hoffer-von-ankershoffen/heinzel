@@ -88,6 +88,15 @@ enum NativeRoute {
         precondition(recents.recent(scope: scopeA) == "bo" && recents.recent(scope: scopeB) == "ada")
         precondition(recents.recent(scope: "not-a-scope") == nil)
         precondition(QuickEntryRecents(defaults: defaults).recent(scope: scopeA) == "bo", "Recents persist")
+        let legacy = String(repeating: "c", count: 64)
+        var stored = defaults.dictionary(forKey: "quickEntryRecentHeinzels")!
+        stored[legacy] = "ada"
+        defaults.set(stored, forKey: "quickEntryRecentHeinzels")
+        precondition(recents.ids(scope: legacy) == ["ada"])
+        for id in ["bo", "cy", "dee", "elm", "fox", "bo", "../invalid"] { recents.remember(id, scope: legacy) }
+        precondition(recents.ids(scope: legacy) == ["bo", "fox", "elm", "dee", "cy"])
+        precondition(recents.recipients(scope: legacy, roster: [dee, cy, ada, bo]).map(\.id) == ["bo", "dee"])
+        precondition(recents.ids(scope: scopeB) == ["ada"])
         print("PASS recents-per-workspace-persisted")
 
         // Send path: inbox acceptance is "Sent" while the reply still runs; the reply then confirms it.
