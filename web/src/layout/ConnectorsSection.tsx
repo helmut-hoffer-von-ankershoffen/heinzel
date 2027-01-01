@@ -292,7 +292,7 @@ export function ConnectorsSection({
         <h4 id={through} className="mb-1 text-ui font-medium">
           {t("connectors.plugins")}
         </h4>
-        {connectors.length > 0 && <CalendarWriteGuidance connectors={connectors} onOpen={onOpen} />}
+        <CalendarWriteGuidance connectors={connectors} onOpen={onOpen} />
         <p className="mb-3 text-sm text-muted-foreground">{t("connectors.pluginsIntro")}</p>
         {connectors.length === 0 ? (
           <p role={loading ? "status" : undefined} className="text-sm text-muted-foreground">

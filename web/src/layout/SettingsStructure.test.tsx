@@ -699,18 +699,21 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
     },
   );
 
-  it("focuses calendar permission guidance without starting consent and returns to the underlying page", async () => {
-    const { calls } = mockApi(answers);
-    const user = userEvent.setup();
-    renderAt("/doctor?settings=connectors&calendarIntent=write");
-    const heading = await screen.findByRole("heading", { name: "Calendar write permissions" });
-    await waitFor(() => expect(heading).toHaveFocus());
-    expect(screen.getByText(/Calendar provider unavailable/)).toBeVisible();
-    expect(screen.getByText(/Calendar changes are unavailable here/)).toBeVisible();
-    expect(calls.filter((request) => request.method === "POST")).toHaveLength(0);
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
-  });
+  it.each([[], [github, clock]].map((plugins) => ({ plugins })))(
+    "focuses calendar permission guidance without starting consent ($plugins.length plugins)",
+    async ({ plugins }) => {
+      const { calls } = mockApi({ ...answers, "/api/system/plugin/list": plugins });
+      const user = userEvent.setup();
+      renderAt("/doctor?settings=connectors&calendarIntent=write");
+      const heading = await screen.findByRole("heading", { name: "Calendar write permissions" });
+      await waitFor(() => expect(heading).toHaveFocus());
+      expect(screen.getByText(/Calendar provider unavailable/)).toBeVisible();
+      expect(screen.getByText(/Calendar changes are unavailable here/)).toBeVisible();
+      expect(calls.filter((request) => request.method === "POST")).toHaveLength(0);
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+    },
+  );
 
   it("leads from the chosen tracker straight to setup, with diagnostics still closed", async () => {
     let tracker: string | null = null;
