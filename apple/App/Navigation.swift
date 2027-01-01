@@ -1,9 +1,6 @@
 import CoreFoundation
 import SwiftUI
 import WebKit
-#if os(iOS)
-import SafariServices
-#endif
 #if DEBUG
 import OSLog
 #endif
@@ -13,23 +10,6 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private enum ProvisionalLoad {
         case idle
         case loading(WKNavigation?)
-    }
-
-    private enum GuestHandoff: String {
-        case external = "browser-external"
-        #if os(iOS)
-        case safari = "browser-safari"
-        #endif
-
-        @MainActor
-        func target(in browser: IntegratedBrowser) -> IntegratedBrowser.ExternalTarget? {
-            switch self {
-            case .external: browser.externalTarget()
-            #if os(iOS)
-            case .safari: browser.safariTarget()
-            #endif
-            }
-        }
     }
 
     private let endpoint: Endpoint
@@ -892,10 +872,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         }
         #endif
         guard isSelected() else { replyHandler(nil, "Workspace is not selected"); return }
-        if message.name == "heinzelExternalLink", let action = message.body as? String,
-           let handoff = GuestHandoff(rawValue: action) {
+        if message.name == "heinzelExternalLink", message.body as? String == "browser-external" {
             guard case .idle = provisionalLoad, let workspace = verifiedWorkspace(for: message),
-                  workspace.window?.isKeyWindow == true, let target = handoff.target(in: browser),
+                  workspace.window?.isKeyWindow == true, let target = browser.externalTarget(),
                   guestExternalLinks.take(target.url.absoluteString, from: endpoint, needsActivation: false) != nil,
                   let host = target.url.host() else {
                 replyHandler(false, nil)
@@ -908,16 +887,11 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 let resolved = await guestDNS.resolve(host) { BrowserAddress.resolve($0) != nil }
                 guard isSelected(), let workspace, resolved, requestedAt.duration(to: .now) <= .seconds(1), self.workspace === workspace,
                       revision == documentRevision, case .idle = provisionalLoad,
-                      workspace.window?.isKeyWindow == true, handoff.target(in: browser) == target else {
+                      workspace.window?.isKeyWindow == true, browser.isCurrent(target) else {
                     replyHandler(false, nil)
                     return
                 }
-                switch handoff {
-                case .external: replyHandler(await openExternal(target.url), nil)
-                #if os(iOS)
-                case .safari: replyHandler(presentSafari(target.url, from: workspace), nil)
-                #endif
-                }
+                replyHandler(await openExternal(target.url), nil)
             }
             return
         }
@@ -1592,17 +1566,6 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             try? await Task.sleep(for: .milliseconds(500))
         }
     }
-
-    #if os(iOS)
-    private func presentSafari(_ url: URL, from view: WKWebView) -> Bool {
-        guard let window = view.window, window.isKeyWindow, window.windowScene?.activationState == .foregroundActive,
-              let presenter = window.rootViewController, presenter.viewIfLoaded?.window === window,
-              presenter.presentedViewController == nil, !presenter.isBeingDismissed else { return false }
-        let safari = SFSafariViewController(url: url)
-        presenter.present(safari, animated: true)
-        return presenter.presentedViewController === safari
-    }
-    #endif
 
     private func openExternal(_ target: URL) async -> Bool {
         guard isSelected() else { return false }

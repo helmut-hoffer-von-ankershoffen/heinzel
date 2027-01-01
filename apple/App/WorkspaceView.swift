@@ -294,12 +294,6 @@ struct WorkspaceView: WebRepresentable {
         #endif
     }
 
-    #if os(iOS)
-    private static let supportsGuestSafari = true
-    #else
-    private static let supportsGuestSafari = false
-    #endif
-
     // An isolated listener can distinguish an actual input event from a page calling click().
     private static let externalLinkScript = """
     const activate = event => {
@@ -314,18 +308,14 @@ struct WorkspaceView: WebRepresentable {
         event.preventDefault();
         window.webkit.messageHandlers.heinzelExternalLink.postMessage(target.href).catch(() => {});
     };
-    const supportsGuestSafari = \(supportsGuestSafari);
     let guestOpenPending = false;
     const openGuest = event => {
         if (!event.isTrusted || event.button !== 0 || event.defaultPrevented) return;
-        const externalButtons = "button[data-heinzel-browser-external], button[data-heinzel-browser-fallback]";
-        const buttons = supportsGuestSafari ? externalButtons + ", button[data-heinzel-browser-safari]" : externalButtons;
-        const button = event.target instanceof Element ? event.target.closest(buttons) : null;
+        const button = event.target instanceof Element ? event.target.closest("button[data-heinzel-browser-external], button[data-heinzel-browser-fallback]") : null;
         if (!(button instanceof HTMLButtonElement) || button.disabled) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (guestOpenPending) return;
-        const safari = supportsGuestSafari && button.hasAttribute("data-heinzel-browser-safari");
         guestOpenPending = true;
         window.dispatchEvent(new Event("heinzel-guest-external-started"));
         const failed = () => {
@@ -333,7 +323,7 @@ struct WorkspaceView: WebRepresentable {
             window.dispatchEvent(new Event("heinzel-guest-external-failed"));
         };
         try {
-            window.webkit.messageHandlers.heinzelExternalLink.postMessage(safari ? "browser-safari" : "browser-external")
+            window.webkit.messageHandlers.heinzelExternalLink.postMessage("browser-external")
                 .then(result => { if (result === true) guestOpenPending = false; else failed(); }, failed);
         } catch { failed(); }
     };

@@ -179,9 +179,6 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
     fileprivate final class Tab {
         let id: String
-        /// A site-created child can close itself. Its opener may have gone away in the meantime.
-        var openerID: String?
-        var popupLimit = false
         /// Set on a tab an agent opened (ADR 0162). It drives this one and never the person's.
         var agent: BrowserAgent?
         /// The person took the agent's tab over: its calls are refused until Hand back.
@@ -422,11 +419,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         tab.idle?.cancel()
         detach(tab)
         pageRevision &+= 1
-        for remaining in tabs { remaining.popupLimit = false }
-        if selected === tab {
-            let opener = tabs.first { $0.id == tab.openerID }
-            select(opener ?? (tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)]))
-        }
+        if selected === tab { select(tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)]) }
     }
 
     static func surfaceFrame(_ css: CGRect, in workspace: WKWebView) -> CGRect {
@@ -478,11 +471,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         if let selected { result["selected"] = selected.id }
         if let selected, let url = address(of: selected) { result["url"] = url.absoluteString }
         if let browser = DefaultBrowser.current() { result["externalBrowser"] = browser }
-        if selected?.popupLimit == true { result["notice"] = "popup-limit" }
         if Self.clearFailed { result["notice"] = "clear-failed" }
-        #if os(iOS)
-        if safariTarget() != nil { result["canOpenSafari"] = true }
-        #endif
         #if os(macOS)
         if endpoint?.isThisMac == true { result["agents"] = !Self.agentsOff }
         #endif
@@ -674,11 +663,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         guard let configuration, tabs.contains(where: { $0 === tab }) else { throw URLError(.cancelled) }
         if let view = tab.view { return view }
-        return install(tab, in: workspace, configuration: tab.agent == nil ? configuration : Self.awake(configuration))
-    }
-
-    private func install(_ tab: Tab, in workspace: WKWebView, configuration: WKWebViewConfiguration) -> WKWebView {
-        let view = BrowserGuestView(frame: .zero, configuration: configuration)
+        let view = BrowserGuestView(frame: .zero, configuration: tab.agent == nil ? configuration : Self.awake(configuration))
         #if os(macOS)
         if tab.agent != nil {
             // Nobody looks at it yet, and a page without a size has no layout to read.
@@ -768,7 +753,6 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         let configuration = WKWebViewConfiguration()
         // WebRTC can open direct UDP sockets outside WebKit's HTTPS proxy.
         configuration.defaultWebpagePreferences.isLockdownModeEnabled = true
-        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.isElementFullscreenEnabled = true
         configuration.websiteDataStore = guestStore()
         configuration.websiteDataStore.proxyConfigurations = [proxy]
@@ -817,15 +801,6 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func isCurrent(_ target: ExternalTarget) -> Bool { externalTarget() == target }
 
-    func safariTarget() -> ExternalTarget? {
-        #if os(iOS)
-        guard let selected, selected.agent == nil else { return nil }
-        return externalTarget()
-        #else
-        return nil
-        #endif
-    }
-
     private func tab(for view: WKWebView) -> Tab? {
         tabs.first { $0.view === view }
     }
@@ -843,8 +818,11 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let tab = tab(for: webView) else { return .cancel }
+        if action.targetFrame == nil, tab.agent != nil { return .cancel }  // a page of an agent opens nothing (ADR 0162)
+        // A link with target=_blank or rel=noopener has no target frame: it asks for a new window. The pane has none,
+        // so `createWebViewWith` loads it in this tab; refuse here only what the pane would refuse anyway.
         guard let frame = action.targetFrame else {
-            return permitsPopup(from: tab, action: action) ? .allow : .cancel
+            return Self.newWindowDestination(action.request.url, excluding: endpoint) == nil ? .cancel : .allow
         }
         guard action.request.url.map(permits) == true else {
             if frame.isMainFrame { markUnavailable(tab) }
@@ -874,44 +852,39 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         return url
     }
 
-    /// Never replace the opener at the tab limit. A sign-in needs it to receive the site's result.
+    /// A new-window request opens a new tab while there is room, so the page being read stays; with all tabs in use
+    /// it replaces the page of the tab that asked.
     static func opensNewTab(tabCount: Int) -> Bool { tabCount < maxTabs }
 
-    private func permitsPopup(from tab: Tab, action: WKNavigationAction) -> Bool {
-        guard tab === selected, tab.agent == nil, tab.view?.isHidden == false,
-              !Self.guestClear.clearing, !Self.clearFailed, let endpoint,
-              let origin = tab.view?.url, permits(origin), action.targetFrame == nil else { return false }
-        // A site may open an empty child during the click and assign its HTTPS destination later.
-        // This is only an initial empty document, never a URL the address bar or proxy can load.
-        let url = action.request.url
-        return url?.absoluteString.isEmpty == true || Self.newWindowDestination(url, excluding: endpoint) != nil
-    }
-
-    /// Return WebKit's child synchronously so POST bodies, window.opener, postMessage and close work normally.
+    /// The pane has no windows: a new-window request becomes a tab of the pane (the same path as a bookmark), and no
+    /// WebKit view is returned.
     func webView(
-        _ webView: WKWebView, createWebViewWith child: WKWebViewConfiguration,
+        _ webView: WKWebView, createWebViewWith _: WKWebViewConfiguration,
         for action: WKNavigationAction, windowFeatures _: WKWindowFeatures
     ) -> WKWebView? {
-        guard let opener = tab(for: webView), permitsPopup(from: opener, action: action),
-              let workspace, let configuration,
-              child.websiteDataStore === configuration.websiteDataStore,
-              child.userContentController === configuration.userContentController,
-              child.defaultWebpagePreferences.isLockdownModeEnabled,
-              !child.preferences.javaScriptCanOpenWindowsAutomatically else { return nil }
-        guard Self.opensNewTab(tabCount: personTabs) else {
-            opener.popupLimit = true
-            pageRevision &+= 1
+        guard let tab = tab(for: webView), tab.agent == nil,
+              let url = Self.newWindowDestination(action.request.url, excluding: endpoint),
+              let endpoint else { return nil }  // window.open() with no address yet has nothing to load
+        if Self.opensNewTab(tabCount: personTabs), let workspace {
+            Task { @MainActor [weak self, weak workspace] in
+                guard let self, let workspace else { return }
+                _ = await self.handle(["action": "new-tab", "url": url.absoluteString], in: workspace, excluding: endpoint)
+            }
             return nil
         }
-        let tab = addTab()
-        tab.openerID = opener.id
-        tab.status = "loading"
-        return install(tab, in: workspace, configuration: child)
-    }
-
-    func webViewDidClose(_ webView: WKWebView) {
-        guard let tab = tab(for: webView), tab.openerID != nil else { return }
-        remove(tab)
+        tab.historyAttempt = nil
+        let attempt = tab.navigationIdentity.begin(target: url)
+        if tab === selected {
+            pageRevision &+= 1
+            tab.status = "loading"
+        }
+        let navigation = webView.load(URLRequest(url: url))
+        tab.navigationIdentity.attach(navigation, to: attempt)
+        if navigation == nil {
+            tab.navigationIdentity.cancel(attempt)
+            markUnavailable(tab, at: url)
+        }
+        return nil
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -927,7 +900,6 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard let tab = tab(for: webView) else { return }
         // Ignore starts from a replaced navigation; the current action token also identifies nil WebKit callbacks.
         guard tab.navigationIdentity.start(navigation, url: webView.url) else { return }
-        tab.popupLimit = false
         if tab === selected { pageRevision &+= 1 }
         tab.status = "loading"
         tab.favicon = nil

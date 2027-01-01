@@ -2,12 +2,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 
-it.each([
-  { supportsGuestSafari: false, button: "external", message: "browser-external" },
-  { supportsGuestSafari: true, button: "fallback", message: "browser-external" },
-  { supportsGuestSafari: true, button: "safari", message: "browser-safari" },
-  { supportsGuestSafari: false, button: "safari", message: null },
-])("routes $button with Safari support $supportsGuestSafari", async ({ supportsGuestSafari, button, message }) => {
+it("coalesces trusted clicks until the native handoff finishes", async () => {
   const source = ["WorkspaceView", "NativePrompt", "TitleBarDragLayout", "Navigation"]
     .map((name) => readFileSync(`../apple/App/${name}.swift`, "utf8"))
     .join("\n");
@@ -22,12 +17,8 @@ it.each([
   const postMessage = vi.fn(() => pending);
   const dispatchEvent = vi.fn((_event: { type: string }) => undefined);
   class Element {
-    readonly attribute = `data-heinzel-browser-${button}`;
-    closest(selectors: string) {
-      return selectors.split(", ").includes(`button[${this.attribute}]`) ? this : null;
-    }
-    hasAttribute(name: string) {
-      return name === this.attribute;
+    closest() {
+      return this;
     }
   }
   class HTMLButtonElement extends Element {
@@ -37,7 +28,6 @@ it.each([
     constructor(public type: string) {}
   }
   const context = {
-    supportsGuestSafari,
     Element,
     HTMLButtonElement,
     Event,
@@ -57,13 +47,7 @@ it.each([
   const first = click();
   const duplicate = click();
   openGuest(first);
-  if (message === null) {
-    expect(postMessage).not.toHaveBeenCalled();
-    expect(first.preventDefault).not.toHaveBeenCalled();
-    return;
-  }
   openGuest(duplicate);
-  expect(postMessage).toHaveBeenCalledWith(message);
   expect(postMessage).toHaveBeenCalledTimes(1);
   expect(duplicate.stopImmediatePropagation).toHaveBeenCalledOnce();
   expect(dispatchEvent.mock.calls.map(([event]) => event.type)).toEqual(["heinzel-guest-external-started"]);

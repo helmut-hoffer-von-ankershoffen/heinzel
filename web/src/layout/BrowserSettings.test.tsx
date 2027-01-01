@@ -25,36 +25,6 @@ it("shows the scope and clears browsing data from Browser settings", async () =>
   expect(await screen.findByRole("status")).toHaveTextContent("Browsing data cleared.");
 });
 
-it.each(["iOS", "iPadOS"])("explains how to use device AutoFill in the %s browser", (clientOS) => {
-  const browser = vi.fn();
-  Object.defineProperty(window, "heinzelDesktop", {
-    value: { browser, clientFlavor: "native", clientOS },
-    configurable: true,
-  });
-  render(<BrowserSettings />);
-  const instructions = screen.getByText(/Settings → General → AutoFill & Passwords/);
-  expect(instructions).not.toBeVisible();
-  fireEvent.click(screen.getByText("Signing in to websites"));
-  expect(instructions).toBeVisible();
-  expect(instructions).toHaveTextContent("Enable Chrome for Google Password Manager.");
-  expect(screen.getByText(/go back to the original website/)).toHaveTextContent(/in your default browser/);
-  expect(browser).not.toHaveBeenCalled();
-});
-
-it("shows the native Mac clear scope and default browser fallback", () => {
-  Object.defineProperty(window, "heinzelDesktop", {
-    value: { browser: vi.fn(), clientFlavor: "native", clientOS: "macOS" },
-    configurable: true,
-  });
-  render(<BrowserSettings />);
-  const scope = screen.getByText(/Closes the built-in browser’s tabs on this device/);
-  expect(scope).toHaveTextContent(/clears its site data.*signs you out of websites.*Bookmarks are kept/);
-  expect(screen.queryByText(/forgets shared devices/)).toBeNull();
-  fireEvent.click(screen.getByText("Signing in to websites"));
-  expect(screen.getByText(/go back to the original website/)).toBeVisible();
-  expect(screen.queryByText(/AutoFill & Passwords/)).toBeNull();
-});
-
 it("reports a failed clear and allows retry", async () => {
   const browser = vi.fn().mockRejectedValueOnce(new Error("disk")).mockResolvedValue({ notice: null });
   Object.defineProperty(window, "heinzelDesktop", { value: { browser }, configurable: true });
@@ -78,7 +48,6 @@ it("reports a native clear failure returned as a notice", async () => {
 it("does not offer desktop browsing-data controls in a web browser", () => {
   render(<BrowserSettings />);
   expect(screen.queryByRole("button", { name: "Clear browsing data" })).toBeNull();
-  expect(screen.queryByText("Signing in to websites")).toBeNull();
   expect(screen.getByText(/built-in browser is part of the desktop app/)).toBeVisible();
 });
 

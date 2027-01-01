@@ -50,9 +50,7 @@ type BrowserState = {
   url?: string;
   canGoBack?: boolean;
   canGoForward?: boolean;
-  notice?: "passkey" | "no-device" | "clear-failed" | "popup-limit" | null;
-  /** Whether the native app offers to open the selected page in Safari within the app. */
-  canOpenSafari?: boolean;
+  notice?: "passkey" | "no-device" | "clear-failed" | null;
   /** Files the pages of this window saved to Downloads, newest last. */
   downloads?: BrowserDownload[];
   /** A link the desktop could not open in a tab: refused (not public HTTPS) or no free tab. */
@@ -89,7 +87,6 @@ const NOTICES = {
   passkey: "browser.passkeyNote",
   "no-device": "browser.noDeviceNote",
   "clear-failed": "browser.clearFailedNote",
-  "popup-limit": "browser.popupLimitNote",
 } as const;
 type BrowserBridge = {
   browserPlayerCutout?: boolean;
@@ -348,7 +345,6 @@ export function BrowserPanel({
     };
   }, [native, active]);
   const current = tabs.find((tab) => tab.id === selectedId);
-  const canOpenSafari = state.canOpenSafari === true && current?.owner === "person" && Boolean(current.url);
   // The bookmark bar draws its star beside the address.
   const [starSlot, setStarSlot] = useState<HTMLElement | null>(null);
   const displayAddress = !addressEdited && state.status === "ready" && state.url ? state.url : address;
@@ -673,12 +669,6 @@ export function BrowserPanel({
             )}
             {externalBrowser.label}
           </Button>
-          {canOpenSafari && (
-            <Button type="button" variant="ghost" size="sm" data-heinzel-browser-safari="">
-              <ExternalLink aria-hidden />
-              {t("browser.openInSafariHere")}
-            </Button>
-          )}
           {onSettings && (
             <Button
               type="button"

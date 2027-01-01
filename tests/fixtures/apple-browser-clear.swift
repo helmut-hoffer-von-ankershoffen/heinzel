@@ -138,71 +138,6 @@ struct BrowserClearProbe {
         precondition(empty && !clear.clearing)
     }
 
-    /// Two synthetic pages exercise the real WebKit opener and close callbacks without an account.
-    @MainActor
-    static func popup(in browser: IntegratedBrowser, guest: WKWebView, opener: String,
-                      workspace: WKWebView, endpoint: Endpoint, initialURL: String) async throws {
-        func send(_ action: String, tab: String = "") async -> [String: Any] {
-            await browser.handle(["action": action, "tab": tab], in: workspace, excluding: endpoint)
-        }
-        NSApplication.shared.setActivationPolicy(.prohibited)
-        let window = NSWindow(contentRect: CGRect(x: -4000, y: -4000, width: 800, height: 600),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.contentView = workspace
-        defer { window.contentView = nil }
-        _ = await send("select-tab", tab: opener)
-        _ = await browser.handle(["action": "layout", "bounds": ["x": CGFloat(0), "y": CGFloat(0),
-                                  "width": CGFloat(600), "height": CGFloat(400)]],
-                                 in: workspace, excluding: endpoint)
-        let start = URL(string: "https://start.example/")!
-        guest.loadSimulatedRequest(URLRequest(url: start), responseHTML: "<title>Start</title>")
-        for _ in 0..<200 where guest.title != "Start" || guest.isLoading {
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        precondition(guest.title == "Start" && !guest.isHidden, "the personal tab must be visible")
-        let previous = Set(workspace.subviews.map(ObjectIdentifier.init))
-        _ = try await guest.evaluateJavaScript("""
-            window.addEventListener("message", e => {
-                if (e.source === window.child && e.origin === "https://provider.example" && e.data === "finished")
-                    document.title = "Returned";
-            });
-            addEventListener("click", () => {
-                window.child = window.open("\(initialURL)", "signin");
-                document.title = window.child ? "Opened" : "Blocked";
-            });
-            """)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = NSEvent.mouseEvent(with: type, location: guest.convert(NSPoint(x: 30, y: 30), to: nil),
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-            if type == .leftMouseDown { guest.mouseDown(with: event) } else { guest.mouseUp(with: event) }
-        }
-        for _ in 0..<120 where guest.title == "Start" { try await Task.sleep(for: .milliseconds(25)) }
-        precondition(guest.title != "Start", "click failed")
-        precondition(guest.title == "Opened", "window.open should give the site a real child window")
-        let active = await send("state")
-        precondition((active["tabs"] as? [[String: Any]])?.count == 4 && guest.isHidden)
-        // The reserved .example host can already have failed DNS and hidden the error page.
-        // Identify the newly attached view independently of that race.
-        let added = workspace.subviews.compactMap { $0 as? WKWebView }.filter { !previous.contains(ObjectIdentifier($0)) }
-        precondition(added.count == 1 && (active["selected"] as? String) != opener)
-        let child = added[0]
-        if initialURL.isEmpty { precondition(!child.isHidden) }
-        precondition(child.configuration.websiteDataStore === guest.configuration.websiteDataStore)
-        precondition(child.configuration.defaultWebpagePreferences.isLockdownModeEnabled)
-        precondition(child.configuration.userContentController === guest.configuration.userContentController)
-        child.loadSimulatedRequest(URLRequest(url: URL(string: "https://provider.example/done")!), responseHTML: """
-            <script>window.opener.postMessage("finished", "https://start.example"); window.close()</script>
-            """)
-        for _ in 0..<200 where guest.title != "Returned" || guest.isHidden {
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        let returned = await send("state")
-        precondition(guest.title == "Returned" && !guest.isHidden && child.superview == nil,
-                     "the callback should reach the original tab and the child should close")
-        precondition(returned["selected"] as? String == opener && (returned["tabs"] as? [[String: Any]])?.count == 3)
-    }
-
     @MainActor
     static func authenticatedNavigation(
         workspaceURL: String, target: String, wrongWorkspaceURL: String, blockedURL: String
@@ -315,11 +250,6 @@ struct BrowserClearProbe {
             freed = await inUse()
         }
         precondition(freed == false, "a page that answers again still counted as in use")
-
-        for initialURL in ["", "https://provider.example/start"] {
-            try await popup(in: browser, guest: guest, opener: linkedTabs[0]["id"] as! String,
-                            workspace: workspace, endpoint: endpoint, initialURL: initialURL)
-        }
 
         // Real WebKit erasure (4izw): Clear removes the guest's records and keeps the workspace's session.
         let guestStore = guest.configuration.websiteDataStore
