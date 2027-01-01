@@ -202,6 +202,7 @@ struct MenuBarSettingsView: View {
                     caption("For example 38 min, then 9:59 near the end, and the countdown while its window is put away.")
                 }
             }
+            Section("Quick Chat shortcut") { QuickChatShortcutSettings(preferences: preferences) }
             Section("Window sections") {
                 group("Chat column", place: .chat)
                 group("Meetings column", place: .meetings)
@@ -210,20 +211,6 @@ struct MenuBarSettingsView: View {
                     caption("What the window shows when you click the icon. Chat is always there.")
                     Spacer()
                     Button("Restore the usual order") { store.restore() }
-                }
-            }
-            Section("Quick chat shortcut") {
-                if let shortcut = preferences.shortcut {
-                    Text("Saved shortcut: \(shortcut.label)").font(.callout).foregroundStyle(.secondary)
-                }
-                ShortcutRecorder { preferences.apply($0) }.frame(height: 28)
-                HStack {
-                    Button("Use ⌥Space") { preferences.apply(.standard) }
-                    Button("Turn Shortcut Off") { preferences.apply(nil) }
-                }
-                caption("Press this anywhere to write to a Heinzel.")
-                if !preferences.shortcutMessage.isEmpty {
-                    Text(preferences.shortcutMessage).font(.callout).foregroundStyle(.secondary)
                 }
             }
             Section("Start") {

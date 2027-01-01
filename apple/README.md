@@ -62,11 +62,12 @@ Other work needs two checks at least 20 seconds apart, normally 45 seconds apart
 confirmed work. Several working Heinzels share a card. It shows no names, portraits or messages. Tap to open
 the selected chat in its own workspace, even before the next widget refresh. The app removes the card when
 it learns work has stopped.
-**Waiting for you** can stay for up to 15 minutes while the workspace keeps confirming that status.
+When the selected chat needs you, **Waiting for you** stays ahead of other ongoing work. Choose **Open chat** to see
+what it needs. Waiting can stay for up to 15 minutes while the workspace keeps confirming that status.
 
 On leaving the app, the clock gives way to the time of the last check. The app asks again then and when iOS
 delivers a background push from that workspace. After 90 seconds without confirmation the card says
-**Open to refresh**. It may stay that way until the app wakes and removes it. No new card starts while the app
+**Update needed** and offers **Open workspaces**. It may stay that way until the app wakes and removes it. No new card starts while the app
 is suspended. Locking before receipt is verified can therefore leave you without a card. Updates while locked
 depend on iOS giving the app time to run. The relay cannot yet start or update a Live Activity.
 
@@ -76,7 +77,9 @@ For Debug examples, launch with `-HeinzelDemoActivity meeting` or `work`. Add `-
 On Mac, the Heinzel in the menu bar has a large window and a short menu.
 
 **Quick Chat** opens from any app with ⌥ Space while Heinzel is running. Change the shortcut or turn it off in
-Settings. The window names the workspace. Click the recipient to see up to five recent chats on that workspace.
+**Settings → Quick Chat shortcut**. Choose **Record Shortcut…**, then press a key with Command, Option or Control.
+Escape cancels. A reserved or unavailable combination leaves the previous shortcut active. **Restore ⌥Space**
+returns to the default. The window names the workspace. Click the recipient to see up to five recent chats on that workspace.
 Type or use your Mac's Dictation shortcut in the focused field. Return sends, Shift-Return adds a line and
 Escape closes the window. Opening Quick Chat again focuses the field.
 

@@ -453,7 +453,7 @@ final class PhoneWork {
         next.receipt = binding
         guard attributes.scope == entry.scope,
               let state = try? LiveSeal.seal(next, for: attributes.identity, key: entry.key) else { return forget() }
-        let content = ActivityContent(state: state, staleDate: until)
+        let content = ActivityContent(state: state, staleDate: until, relevanceScore: next.phase == .waiting ? 1 : 0)
         if let current {
             change([current.id], content: content)
         } else {
@@ -493,7 +493,7 @@ final class PhoneWork {
         else { return forget() }
         last.receipt = receipt
         guard let state = try? LiveSeal.seal(last, for: attributes.identity, key: entry.key) else { return forget() }
-        change([running], content: ActivityContent(state: state, staleDate: expiry))
+        change([running], content: ActivityContent(state: state, staleDate: expiry, relevanceScore: last.phase == .waiting ? 1 : 0))
         let task = UIApplication.shared.beginBackgroundTask()
         Task {
             defer { UIApplication.shared.endBackgroundTask(task) }

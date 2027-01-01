@@ -683,6 +683,8 @@ struct LiveActivityTests {
         precondition(!watch.turn(.working, session: id, request: "one", workspace: scope, requested: at(1), now: at(91)))
         precondition(turn(.received, "one", 10))
         let immediate = WorkPresentation(watch.snapshot(now: at(11)), stale: false)
+        let received = LocalWorkCard(watch.shown, available: true)
+        precondition(received.title == "Message received" && received.since == nil && received.action == "Open chat")
         precondition(immediate.status == "Message received" && immediate.since == nil)
         precondition(watch.keepsReceipt([.init(id: id, state: "proposed", activity: "idle")]))
         precondition(!watch.keepsReceipt([.init(id: id, state: "retired", activity: "idle")]))
@@ -692,11 +694,21 @@ struct LiveActivityTests {
         precondition(observed("working", 12)?.since == 12)
         let locked = watch.snapshot(now: at(13))!
         precondition(locked.session == id && locked.phase == .working && locked.observedAt == 12)
+        var privateFields = locked
+        privateFields.doing = "PRIVATE ACTION"
+        privateFields.result = "PRIVATE ANSWER"
+        let dated = LocalWorkCard(privateFields, available: true)
+        precondition(dated.title == "Working at last check" && dated.detail?.contains("Checked") == true && dated.since == nil)
+        precondition(!dated.spoken.contains("PRIVATE") && !dated.spoken.contains(id))
+        let expired = LocalWorkCard(privateFields, available: false)
+        precondition(expired.title == "Update needed" && expired.action == "Open workspaces" && expired.since == nil)
         let old = WorkPresentation(locked, stale: true)
         precondition(old.status == "Open to refresh" && old.since == nil && old.phase == nil)
         precondition(!turn(.finished, "one", 14, in: other))
         precondition(!turn(.finished, "old", 15))
         precondition(observed("waiting_for_you", 16)?.phase == .waiting)
+        let needsMe = LocalWorkCard(watch.shown, available: true)
+        precondition(needsMe.waiting && needsMe.title == "Waiting for you" && needsMe.action == "Open chat")
         precondition(!turn(.finished, "one", 17))
         let waiting = WorkPresentation(watch.snapshot(now: at(18)), stale: true)
         precondition(waiting.phase == nil && waiting.status == "Open to refresh")
@@ -785,6 +797,8 @@ struct LiveActivityTests {
         precondition(LiveSeal.open(WorkContent.self, state, for: wrong, key: key) == nil)
         let keys = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as! [String: String]
         precondition(Set(keys.keys) == ["e", "k"] && state.e.count <= 3000)
+        let needsReply = read([two, row(a, "waiting_for_you")], 105)
+        precondition(needsReply?.phase == .waiting && needsReply?.session == a, "Keep the actionable chat above other work")
         precondition(read([two], 110)?.session == b)
         precondition(read([row(b, "waiting_for_you")], 155)?.phase == .waiting)
         precondition(watch.snapshot(now: at(155))?.phase == .waiting)

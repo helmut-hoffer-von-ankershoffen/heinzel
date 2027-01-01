@@ -176,6 +176,13 @@ struct WorkWatch {
         if swiped { dismissed = true }
         if working.isEmpty { dismissed = false }
         guard !swiped, !dismissed else { return nil }
+        // A confirmed request for the person's attention takes precedence over other ongoing work.
+        if let previous, let id = previous.session,
+           rows.contains(where: { $0.id == id && $0.shows("waiting_for_you") }) {
+            shown = WorkContent(name: "Heinzel", session: id, since: previous.since, phase: .waiting,
+                                result: "Tap to open the chat")
+            return shown
+        }
         let lasting = working.filter { id in
             (previous?.session == id && previous?.phase != .waiting) ||
                 (first[id].map { requested.timeIntervalSince($0) >= Self.minimum } ?? false)
@@ -188,10 +195,6 @@ struct WorkWatch {
             first[selected] = start
             shown = WorkContent(name: "Heinzel", session: selected, others: working.count - 1,
                                 doing: "Tap to open the chat", since: start.timeIntervalSince1970, phase: .working)
-        } else if let previous, let id = previous.session,
-                  rows.contains(where: { $0.id == id && $0.shows("waiting_for_you") }) {
-            shown = WorkContent(name: "Heinzel", session: id, since: previous.since, phase: .waiting,
-                                result: "Tap to open the chat")
         }
         // Idle, proud (an earlier approval), paused, failed or gone are not proof of a successful turn.
         return shown
@@ -202,6 +205,47 @@ struct WorkWatch {
               now.timeIntervalSince(last) < Self.freshness else { return nil }
         content.observedAt = last.timeIntervalSince1970
         return content
+    }
+}
+
+/// A local lock-screen card has its own deliberately small vocabulary. Neither its layout nor its VoiceOver
+/// label can pick up a chat name, tool, question or result from a future workspace payload.
+struct LocalWorkCard {
+    let title: String
+    let detail: String?
+    let action: String
+    let symbol: String
+    let since: Date?
+    let waiting: Bool
+    var spoken: String { [title, detail, action].compactMap { $0 }.joined(separator: ". ") }
+
+    init(_ content: WorkContent?, available: Bool) {
+        let checked = content?.observedAt ?? content?.receipt?.checked.timeIntervalSince1970
+        let observation = checked.map { "Checked " + Date(timeIntervalSince1970: $0).formatted(date: .omitted, time: .shortened) }
+        let phase = available ? content?.phase : nil
+        waiting = phase == .waiting
+        action = phase == nil || phase == .done ? "Open workspaces" : "Open chat"
+        since = phase == .working && content?.observedAt == nil ? content.map { Date(timeIntervalSince1970: $0.since) } : nil
+        switch phase {
+        case .received:
+            title = "Message received"
+            detail = observation
+            symbol = "envelope.fill"
+        case .waiting:
+            title = content?.observedAt == nil ? "Waiting for you" : "Waiting at last check"
+            detail = observation
+            symbol = "bubble.left.and.bubble.right.fill"
+        case .working:
+            title = content?.observedAt == nil ? "Working" : "Working at last check"
+            let count = min(9999, max(0, content?.others ?? 0)) + 1
+            detail = [count > 1 ? "\(count) Heinzels" : nil, observation].compactMap { $0 }.joined(separator: " · ")
+            symbol = "gearshape.2.fill"
+        case .done, nil:
+            // A local receipt cannot establish a successful result.
+            title = "Update needed"
+            detail = observation
+            symbol = "arrow.clockwise"
+        }
     }
 }
 
