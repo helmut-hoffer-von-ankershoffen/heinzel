@@ -96,8 +96,8 @@ import { StatusLines } from "@/components/StatusLines";
 import { chatOf, TextCard } from "@/components/TextCard";
 import { Button } from "@/components/ui/button";
 import { useViewChoice, ViewSwitcher } from "@/components/WidgetViews";
-import { restartAndApply } from "@/features/runtime/lifecycle/controller";
 import { type MessageKey, t } from "@/i18n";
+import { restartForProvider } from "@/layout/ProviderRestart";
 import { holdCardPlace } from "@/lib/cardPlace";
 import { useMinute } from "@/lib/minute";
 import { contributionPath } from "@/lib/navigation";
@@ -486,8 +486,7 @@ function StatusControl({
           if (split <= 0) throw new Error(t("contrib.toggle.unavailable"));
           return { section: name.slice(0, split), key: name.slice(split + 1), value };
         });
-        await restartAndApply({ confirmed: true, settings }, { signal });
-        await client.invalidateQueries({ queryKey: ["ui"] });
+        await restartForProvider(control.label, settings, signal, () => client.invalidateQueries({ queryKey: ["ui"] }));
       }}
     />
   );

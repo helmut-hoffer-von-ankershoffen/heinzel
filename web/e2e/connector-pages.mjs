@@ -51,31 +51,30 @@ await page.route("**/api/system/plugin/list**", async (route) => {
 
 /** The sidebar's pages, by heading. */
 const sidebar = () =>
-  page.evaluate(() => {
-    const groups = {};
-    let heading = "";
-    const column = document.querySelector('nav[aria-label="Settings"] > div:last-child');
-    for (const element of column?.children ?? []) {
-      if (element.tagName === "P") heading = element.textContent.trim();
-      else if (element.tagName === "BUTTON") {
-        groups[heading] = groups[heading] ?? [];
-        groups[heading].push(element.textContent.trim());
-      }
-    }
-    return groups;
-  });
+  page
+    .getByRole("navigation", { name: "Settings", exact: true })
+    .getByRole("region")
+    .evaluateAll((groups) =>
+      Object.fromEntries(
+        groups.map((group) => [
+          group.getAttribute("aria-label"),
+          [...group.querySelectorAll("button")].map((button) => button.textContent.trim()),
+        ]),
+      ),
+    );
 
 try {
   const connectors = new URL(url); // keeps the session token in the fragment
   connectors.search = "?settings=connectors";
   await page.goto(connectors.href);
   await page.locator("#splash").waitFor({ state: "hidden", timeout: 30000 });
-  // The list of servers of its own above it says the same words while it looks: here the plugins' list is meant.
+  // The separate plugins list stays in a loading state while its answer is held.
   const byPlugins = (of) => of.getByRole("region", { name: "Connected through plugins" });
   const looking = byPlugins(page).getByRole("status").filter({ hasText: "Looking for installed connectors…" });
   await looking.waitFor({ timeout: 15000 });
-  assert.equal(await page.getByText("No connector installed yet").count(), 0);
+  assert.equal(await page.getByText("No connector plugins installed").count(), 0);
   const early = await sidebar();
+  assert.ok(early.Preferences?.includes("Appearance"), "the category list has loaded");
   for (const name of ["Bridge", "Other", "ACME", "ACME Lisbon"])
     assert.ok(!Object.values(early).flat().includes(name), `${name} placed before the plugin list answered`);
   if (shots) await page.screenshot({ path: `${shots}/connector-pages-loading-${engine}.png` });
@@ -87,6 +86,8 @@ try {
   await looking.waitFor({ state: "detached" });
   const cards = await page.locator("li > button").allTextContents();
   const later = await sidebar();
+  assert.ok(later.Organisation?.includes("ACME"), "the company layer belongs in Organisation");
+  assert.ok(later.Organisation?.includes("ACME Lisbon"), "the site layer belongs in Organisation");
   assert.deepEqual(
     later.Preferences?.filter((name) => ["Bridge", "Other", "ACME", "ACME Lisbon"].includes(name)) ?? [],
     [],
@@ -99,7 +100,7 @@ try {
     route.fulfill({ status: 500, json: { detail: "boom" } }),
   );
   await failing.goto(connectors.href);
-  await byPlugins(failing).getByText("No connector installed yet").waitFor({ timeout: 60000 });
+  await byPlugins(failing).getByText("No connector plugins installed").waitFor({ timeout: 60000 });
   assert.equal(await byPlugins(failing).getByText("Looking for installed connectors…").count(), 0);
   await failing.close();
   await page.unrouteAll({ behavior: "wait" }); // no answer is still on its way when the page closes

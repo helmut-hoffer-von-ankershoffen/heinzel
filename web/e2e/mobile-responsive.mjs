@@ -1240,10 +1240,15 @@ try {
       await folder.waitFor({ state: "hidden" });
       await searchField.clear();
     }
+    await settingsDialog.getByRole("button", { name: "Appearance", exact: true }).click();
     const settingsPages = await settingsDialog
       .getByLabel("Settings page", { exact: true })
       .locator("option")
-      .evaluateAll((options) => options.map((option) => ({ id: option.value, title: option.textContent.trim() })));
+      .evaluateAll((options) =>
+        options
+          .filter((option) => option.value)
+          .map((option) => ({ id: option.value, title: option.textContent.trim() })),
+      );
     assert.ok(settingsPages.length > 5, `${spec.name}: the complete settings registry must be exercised`);
     stage(`viewport-${spec.name}-settings`);
     for (const settingsPage of settingsPages) {

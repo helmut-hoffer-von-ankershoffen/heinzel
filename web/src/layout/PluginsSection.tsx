@@ -73,6 +73,7 @@ import {
   usePluginActivation,
   validRestartObservation,
 } from "./pluginActivation";
+import { PendingRestartPreview } from "./SettingsRestartBar";
 import { displayName } from "./settingsSections";
 
 const LIFECYCLE_WAIT_MS = 3 * 60_000;
@@ -707,7 +708,12 @@ export function PluginsSection({
     ...(value.action === "add" ? { identity: `plugin-add:${value.operationId}` } : {}),
     consent: consentOf(value),
     ...wordsOf(value),
-    details: value.action === "add" ? <CandidateDetails candidate={value.candidate} /> : undefined,
+    details: (
+      <>
+        {value.action === "add" && <CandidateDetails candidate={value.candidate} />}
+        <PendingRestartPreview conditional />
+      </>
+    ),
     action: actionText(value.action),
     destructive: value.action === "remove",
     run: async (report, cancellable) => {

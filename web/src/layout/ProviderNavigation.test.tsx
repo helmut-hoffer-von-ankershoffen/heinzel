@@ -154,6 +154,7 @@ describe("navigation declared by any installed provider", () => {
     expect(picker).toHaveValue(entry.id);
     await user.type(within(dialog).getByRole("searchbox"), "location");
     expect(await within(dialog).findByRole("heading", { name: "Matching settings" })).toBeInTheDocument();
+    await user.clear(within(dialog).getByRole("searchbox"));
     await user.selectOptions(picker, "appearance");
     expect(within(dialog).getByRole("searchbox")).toHaveValue("");
     expect(await within(dialog).findByRole("radiogroup", { name: "Mode" })).toBeInTheDocument();

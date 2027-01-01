@@ -1395,7 +1395,12 @@ async function connectors(browser, options) {
   const group = (name) => page.getByRole("region", { name, exact: true });
   await group("Active").waitFor();
   await group("You could connect").waitFor();
-  assert.equal(await page.getByRole("searchbox").filter({ visible: true }).count(), options.width < 640 ? 1 : 2);
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const searches = settings.getByRole("searchbox").filter({ visible: true });
+  assert.equal(await searches.count(), 2);
+  for (const name of ["Filter settings", "Filter your connectors"]) {
+    assert.ok(await settings.getByRole("searchbox", { name, exact: true }).isVisible(), name);
+  }
   await page.getByText("hz’s Google plugin already brings your mail, calendar and documents.").waitFor();
   await picture("connectors-1");
   await sound("the page", PAGE);
