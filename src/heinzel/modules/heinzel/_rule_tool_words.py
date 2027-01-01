@@ -17,14 +17,30 @@ from typing import TYPE_CHECKING, Any, Final
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._rule_sources import KINDS, WITH_WORDS, kind_of
 from heinzel.modules.heinzel._rule_trial import Tried, try_rule
+from heinzel.spec._place import from_outside
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
 
     from heinzel import Kernel
+    from heinzel.modules.heinzel._data_rights import TurnDataRights
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 FACT_READ: Final = "fact_read"
+
+
+def offers_facts(*, run: bool, kernel: "Kernel | None", hears_all: bool, rights: "TurnDataRights | None") -> bool:
+    """Only an attended, private chat may ask for a fact, while rules are on."""
+    from heinzel.modules.heinzel._rule_runs import switched_on  # noqa: PLC0415 - the runner uses the chat tools
+
+    return (
+        not run
+        and kernel is not None
+        and hears_all
+        and getattr(rights, "attended", False) is True
+        and not from_outside()
+        and switched_on()
+    )
 
 
 def fact_schema() -> "dict[str, JsonValue]":

@@ -96,7 +96,7 @@ from heinzel.modules.heinzel._other_heinzels import Others
 from heinzel.modules.heinzel._other_models import MAX_ROLE, HeinzelRole, NewState
 from heinzel.modules.heinzel._own_tools import OwnTools
 from heinzel.modules.heinzel._place_tool import PlaceTool
-from heinzel.modules.heinzel._rule_tool_words import FACT_READ, fact_schema
+from heinzel.modules.heinzel._rule_tool_words import FACT_READ, fact_schema, offers_facts
 from heinzel.modules.heinzel._rule_wake import as_listed, rule_in
 from heinzel.modules.heinzel._said_changes import (
     SAID,
@@ -114,7 +114,6 @@ from heinzel.modules.heinzel._turn_mark import repeated
 from heinzel.modules.heinzel._turn_words import reason_of
 from heinzel.modules.heinzel._with_sound import SOUND, hearable, refuse_unheard
 from heinzel.services.core import _jobs_changed
-from heinzel.spec._place import from_outside
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -300,16 +299,7 @@ class JobTools:
         return self._own.names | self._artifacts.names | self._places.names | facts | other
 
     def _offers_facts(self) -> bool:
-        from heinzel.modules.heinzel._rule_runs import switched_on  # noqa: PLC0415 - the runner uses the chat tools
-
-        return (
-            not self._run
-            and self._kernel is not None
-            and self._hears_all
-            and getattr(self._rights, "attended", False) is True
-            and not from_outside()
-            and switched_on()
-        )
+        return offers_facts(run=self._run, kernel=self._kernel, hears_all=self._hears_all, rights=self._rights)
 
     def schemas(self) -> "list[dict[str, JsonValue]]":
         """How the model sees them."""
