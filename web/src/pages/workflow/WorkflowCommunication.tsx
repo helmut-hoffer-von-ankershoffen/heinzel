@@ -1,9 +1,9 @@
 import { ChevronDown, Hash, MessagesSquare, Network, Radio } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { type CrewNet, endsOf, idOf, type Line, lineId, useCrewNet } from "@/chat/inside/crew/net";
 import { Net, type NetDot } from "@/components/net/Net";
 import { Button } from "@/components/ui/button";
-import { MoreLine, NavRow } from "@/components/ui/nav-row";
+import { MoreLine } from "@/components/ui/nav-row";
 import { SegmentedControl } from "@/components/ui/segmented";
 import type { Address } from "@/crew/types";
 import { ActivityFace } from "@/heinzel/ActivityFace";
@@ -87,6 +87,7 @@ function communicationGraph(net: CrewNet, { workspaces, selected }: Scope, kind:
 
 function Records({ workspaces, selected }: Readonly<Scope>) {
   const read = useCrewNet(null, null, "");
+  const connectionGroup = useId();
   const [kind, setKind] = useState<Kind>("all");
   const [choice, setChoice] = useState<string | null>(null);
   const [limit, setLimit] = useState(5);
@@ -159,26 +160,32 @@ function Records({ workspaces, selected }: Readonly<Scope>) {
               </Button>
             </div>
           )}
-          <ul className="divide-y divide-border">
-            {relevant.slice(0, limit).map(({ id, line, title, note }) => {
-              const Icon = line.other ? MessagesSquare : line.messages ? Hash : Radio;
-              return (
-                <li key={id}>
-                  <NavRow
-                    aria-pressed={chosen?.id === id}
-                    onClick={() => pick(chosen?.id === id ? null : id)}
-                    className="w-full min-w-0 items-start gap-2 py-2"
-                  >
-                    <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 [overflow-wrap:anywhere]">
-                      <span className="block text-sm font-medium">{title}</span>
-                      <span className="block text-xs text-muted-foreground">{note}</span>
-                    </span>
-                  </NavRow>
-                </li>
-              );
-            })}
-          </ul>
+          <fieldset className="min-w-0">
+            <legend className="sr-only">{t("workflow.comm.title")}</legend>
+            <ul className="divide-y divide-border">
+              {relevant.slice(0, limit).map(({ id, line, title, note }) => {
+                const Icon = line.other ? MessagesSquare : line.messages ? Hash : Radio;
+                return (
+                  <li key={id}>
+                    <label className="flex min-h-11 min-w-0 cursor-pointer items-start gap-2 rounded-lg px-2 py-2 hover:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-ring has-checked:bg-primary/10">
+                      <input
+                        type="radio"
+                        name={connectionGroup}
+                        checked={chosen?.id === id}
+                        onChange={() => pick(id)}
+                        className="mt-0.5 size-4 shrink-0 accent-primary"
+                      />
+                      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        <span className="block text-sm font-medium">{title}</span>
+                        <span className="block text-xs text-muted-foreground">{note}</span>
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </fieldset>
           {relevant.length > limit && (
             <MoreLine open={false} onClick={() => setLimit(limit + 20)}>
               {t("notes.more")}

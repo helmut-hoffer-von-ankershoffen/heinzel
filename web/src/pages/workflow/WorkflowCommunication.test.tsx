@@ -42,30 +42,34 @@ it("distinguishes direct exchanges, topic posts and subscriptions using only the
   const calls = mount(net);
   const list = await screen.findByRole("list");
   const rows = within(list);
-  expect(rows.getByRole("button", { name: /Moss on Garden and Moss on Studio/ })).toHaveTextContent(
-    "Direct · 4 messages",
+  expect(rows.getByRole("radio", { name: /Moss on Garden and Moss on Studio/ })).toHaveAccessibleName(
+    expect.stringContaining("Direct · 4 messages"),
   );
-  expect(rows.getByRole("button", { name: /Moss on Garden in #weather/ })).toHaveTextContent(
-    `Published · Subscribed · 2 messages · last ${format.dateTime(last)}`,
+  expect(rows.getByRole("radio", { name: /Moss on Garden in #weather/ })).toHaveAccessibleName(
+    expect.stringContaining(`Published · Subscribed · 2 messages · last ${format.dateTime(last)}`),
   );
-  expect(rows.getByRole("button", { name: /Moss on Studio in #weather/ })).toHaveTextContent("Subscribed · 0 messages");
+  expect(rows.getByRole("radio", { name: /Moss on Studio in #weather/ })).toHaveAccessibleName(
+    expect.stringContaining("Subscribed · 0 messages"),
+  );
   expect(screen.getByText(/Delivery to subscribers is unknown/)).toBeInTheDocument();
   expect(screen.getByText(/outside this graph: 7/)).toBeInTheDocument();
   expect(screen.getByText(/some workspaces may be incomplete/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Topics" }));
-  expect(rows.getAllByRole("button")).toHaveLength(2);
-  fireEvent.click(rows.getByRole("button", { name: /Moss on Studio/ }));
-  expect(rows.getAllByRole("button")).toHaveLength(1);
-  expect(rows.getByRole("button", { pressed: true })).toHaveTextContent("Subscribed · 0 messages");
+  expect(rows.getAllByRole("radio")).toHaveLength(2);
+  fireEvent.click(rows.getByRole("radio", { name: /Moss on Studio/ }));
+  expect(rows.getAllByRole("radio")).toHaveLength(1);
+  expect(rows.getByRole("radio", { name: /Moss on Studio in #weather/, checked: true })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "All connections", exact: true }));
+  expect(rows.getAllByRole("radio", { checked: false })).toHaveLength(2);
   expect(calls.map((call) => new URL(call.url).pathname)).toEqual(["/api/heinzel/crew-net"]);
 });
 
 it("preserves a cross-workspace partner and excludes unrelated rows when a workspace is selected", async () => {
   mount(net, "w-b");
   const rows = within(await screen.findByRole("list"));
-  expect(rows.getAllByRole("button")).toHaveLength(2);
-  expect(rows.getByRole("button", { name: /Moss on Garden and Moss on Studio/ })).toBeInTheDocument();
-  expect(rows.queryByRole("button", { name: /Moss on Garden in #weather/ })).not.toBeInTheDocument();
+  expect(rows.getAllByRole("radio")).toHaveLength(2);
+  expect(rows.getByRole("radio", { name: /Moss on Garden and Moss on Studio/ })).toBeInTheDocument();
+  expect(rows.queryByRole("radio", { name: /Moss on Garden in #weather/ })).not.toBeInTheDocument();
 });
 
 it("distinguishes a refused read from an empty graph", async () => {

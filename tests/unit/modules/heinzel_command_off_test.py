@@ -125,8 +125,16 @@ def test_what_a_command_changed_comes_back_with_everything_switched_off(pip):
 
 
 def test_nothing_of_a_deleted_chat_stays_in_memory(pip, monkeypatch):
-    pip.run(one("echo x", "Secret plan"))
+    monkeypatch.setattr(kept, "_READ", {})
     monkeypatch.setattr(_command_known, "KEPT", -10.0)  # long ago
+    pip.run(one("echo x", "Keep this"))
+    with pip.user.local("web-session"):
+        assert pip.commands.pack() == 1
+        folder = pip.commands._mine
+        assert [each.about.name for each in kept.every(folder)] == ["Keep this"]
+        kept_chat = dict(kept._READ)
+    another(pip, "Ada")
+    pip.run(one("echo x", "Secret plan"))
     gone = pip.session
     with pip.user.local("web-session"):
         assert pip.commands.pack() == 1
@@ -134,9 +142,9 @@ def test_nothing_of_a_deleted_chat_stays_in_memory(pip, monkeypatch):
         assert [each.about.name for each in kept.every(folder)] == ["Secret plan"]
         known = dict(kept._READ)
         forget(pip.crud, gone)
-        assert kept._READ == {}
+        assert kept_chat == kept._READ
         kept._READ.update(known)  # another process of hz, which read them too
     another(pip, "Tom")
     with pip.user.local("web-session"):
         assert kept.every(pip.commands._mine) == []
-    assert kept._READ == {}
+    assert kept_chat == kept._READ

@@ -162,11 +162,14 @@ export async function showCrew(page) {
   const communication = page.getByRole("button", { name: /^Communication/ });
   await communication.click();
   await page.getByRole("radio", { name: "Topics", exact: true }).click();
-  await page
+  const connection = page
     .locator("#workflow-communication")
-    .getByText(/#readings/)
-    .first()
-    .waitFor();
+    .getByRole("radio", { name: /#readings/ })
+    .first();
+  await connection.check();
+  assert.ok(await connection.isChecked());
+  await page.getByRole("button", { name: "All connections", exact: true }).click();
+  assert.equal(await connection.isChecked(), false);
   await page.getByRole("radio", { name: "All connections", exact: true }).click();
   await communication.click();
 }
