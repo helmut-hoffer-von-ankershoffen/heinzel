@@ -1,5 +1,5 @@
 // Settings that need a restart wait here until one "Restart and apply" writes them all in one request and restarts
-// once. The list outlives a settings page and the dialog itself ("Keep for later"), and a reload of the page (hz's own
+// once. The list outlives a settings page and the dialog itself ("Use at next restart"), and a reload of the page (hz's own
 // update, the person's, a restart of the Mac app): it is kept in the tab's session storage, as the composer's text
 // is, with the same limits. A secret is never stored: while one waits, the page holds its reload instead.
 import { useSyncExternalStore } from "react";
@@ -11,6 +11,7 @@ export type PendingSetting = {
   /** `section.key`, as `hz system config set` names it. */
   key: string;
   title: string;
+  destination?: string;
   /** The chosen value as its control holds it; null resets it to its default. */
   value: unknown;
   /** What the batch write sends: TOML text, or null to remove the user's value. */
@@ -54,6 +55,7 @@ function isSetting(value: unknown): value is PendingSetting {
     /^[A-Za-z0-9_.-]{1,200}$/.test(item.key) &&
     typeof item.title === "string" &&
     item.title.length <= 200 &&
+    (item.destination === undefined || (typeof item.destination === "string" && item.destination.length <= 200)) &&
     (item.text === null || (typeof item.text === "string" && item.text.length <= MAX_TEXT)) &&
     typeof item.over === "string" &&
     item.over.length <= MAX_TEXT &&
@@ -195,14 +197,17 @@ export function batchOf(changes: PendingSetting[]): { assign: string[]; unset: s
   };
 }
 
-// A restart asked for elsewhere (plugins, an install, an update) writes the waiting changes first, so none is lost.
+/** Save the waiting batch once, whether the requested restart came from Settings or another control. */
+export async function savePendingSettings() {
+  if (state.saved) return;
+  await pendingSettings.save((changes) =>
+    unwrap(api.POST("/system/config/set-many", { params: { query: { ...batchOf(changes), scope: "user" } } })),
+  );
+}
+
+// A restart asked for elsewhere (plugins, an install, an update) writes the waiting changes first.
 carryAcrossRestarts({
-  async save() {
-    if (state.saved) return;
-    await pendingSettings.save((changes) =>
-      unwrap(api.POST("/system/config/set-many", { params: { query: { ...batchOf(changes), scope: "user" } } })),
-    );
-  },
+  save: savePendingSettings,
   done() {
     // A change staged after the write still waits.
     if (state.saved) pendingSettings.applied();

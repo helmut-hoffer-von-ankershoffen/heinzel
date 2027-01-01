@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { onMenuAction } from "@/about/menu";
 import type { SchemaUpdatePlan } from "@/api/client";
 import { useConfig } from "@/api/queries";
@@ -94,7 +94,7 @@ function checkOutcome(result: AutoUpdateStatus, lookedBefore: string | null | un
 }
 
 /** Inspect the pane first; its update button uses the existing installer and verified lifecycle. */
-export function UpdateStatus() {
+export function UpdateStatus({ restartPreview }: { restartPreview?: ReactNode }) {
   const planQuery = useAutoUpdateStatus();
   const plan = planQuery.data;
   const watchDesktop = Boolean(plan?.enabled && localMacClient());
@@ -320,6 +320,7 @@ export function UpdateStatus() {
           ]
         : [],
       action: unchecked ? t("updates.unchecked.action", { version: unchecked }) : aim.label,
+      details: unchecked ? restartPreview : undefined,
       runningTitle: t("updates.dialogTitle"),
       doneTitle: t("updates.confirm.done"),
       running: t("updates.confirm.running"),
@@ -675,6 +676,7 @@ export function UpdateStatus() {
             )}
           </div>
         )}
+        {(canLoad || offersUpdate) && restartPreview}
         {check.isError && (
           <p role="alert" className="text-bad">
             {t("updates.checkFailed")} {check.error.message}

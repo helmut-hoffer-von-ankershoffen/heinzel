@@ -22,6 +22,7 @@ import {
 } from "@/features/runtime/updates/channel";
 import { t } from "@/i18n";
 import { usePaneFocus } from "@/lib/paneFocus";
+import { type Location, SettingLocation } from "./SettingsNavigation";
 import { type JsonSchema, unwrap } from "./settingSchema";
 
 /** What updates by itself on the channels that take releases before Stable. */
@@ -30,7 +31,7 @@ const updatesOf = (channel: Channel | null): string | null =>
 
 const ICONS = { stable: ShieldCheck, beta: FlaskConical, dev: Hammer, main: GitBranch } as const;
 
-export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
+export function UpdateChannelRow({ setting, location }: { setting: SchemaSettingInfo; location?: Location }) {
   const save = useSetSetting();
   const titleId = useId();
   const raw = setting.value ?? setting.default;
@@ -65,12 +66,17 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
   const updates = updatesOf(current);
   const stays = staysLine(current, report.data);
   return (
-    <li className="border-b border-border/70 py-4 last:border-b-0" data-setting={CHANNEL_KEY}>
+    <li
+      className="rounded-sm border-b border-border/70 py-4 last:border-b-0 focus:bg-accent/40"
+      data-setting={CHANNEL_KEY}
+      tabIndex={-1}
+    >
       <div className="flex flex-wrap items-start gap-x-6 gap-y-2 max-sm:flex-col">
         <div className="min-w-0 flex-[1_1_16rem] max-sm:flex-auto">
           <p id={titleId} className="text-ui">
             {t("channel.title")}
           </p>
+          {location && <SettingLocation title={t("channel.title")} location={location} />}
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.stableWhat")}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.betaWhat")}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.devWhat")}</p>

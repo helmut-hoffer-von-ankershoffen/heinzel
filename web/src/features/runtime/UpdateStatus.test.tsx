@@ -70,6 +70,19 @@ it("opens the update details without installing until the button is chosen", asy
   await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));
 });
 
+it("shows the supplied restart preview before an available update can restart the server", async () => {
+  mockApi({ ...shell, "/api/update-status": status });
+  const user = userEvent.setup();
+  render(
+    <Providers client={queryClient()}>
+      <UpdateStatus restartPreview={<p>Changes for Lisbon Studio if Heinzel restarts</p>} />
+    </Providers>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Heinzelmännchen 0.2.0 is available, warning" }));
+  expect(await screen.findByText("Changes for Lisbon Studio if Heinzel restarts")).toBeVisible();
+  expect(startUpdate).not.toHaveBeenCalled();
+});
+
 it("shows inspection guidance without an unusable verify action after a lost acknowledgement", async () => {
   mockApi({ ...shell, "/api/update-status": status });
   sessionStorage.setItem("hz.update.receipt", JSON.stringify({ stage: "uncertain" }));

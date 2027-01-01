@@ -30,6 +30,7 @@ import { openText } from "./calendarModel";
 import { DurableHeinzelStatus } from "./DurableHeinzelStatus";
 import { HealthStatus } from "./HealthStatus";
 import { PluginsPending } from "./PluginsPending";
+import { PendingRestartPreview } from "./SettingsRestartBar";
 import { WorkspacesButton } from "./WorkspacesButton";
 
 function useNow(): Date {
@@ -284,7 +285,7 @@ export function StatusBar({
             <PluginsPending />
           </FooterPart>
           <FooterPart id="@updates" priority={100} label={t("updates.title")}>
-            <UpdateStatus />
+            <UpdateStatus restartPreview={<PendingRestartPreview conditional />} />
           </FooterPart>
           <FooterPart id="@heinzels" priority={70} label={t("nav.heinzelmaennchen")}>
             <DurableHeinzelStatus />

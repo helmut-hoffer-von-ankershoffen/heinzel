@@ -1,5 +1,5 @@
 import { RotateCw, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -22,6 +22,9 @@ type Props = {
   appliedMessage?: string;
   version?: string;
   settings?: ExpectedSetting[];
+  /** Other settings this workspace will take along with the requested restart. */
+  preview?: ReactNode;
+  onWorkingChange?: (working: boolean) => void;
   /** Return false when applying the change does not require replacing the running server. */
   preserve?: (signal: AbortSignal) => Promise<boolean | undefined>;
   onApplied?: (running: Lifecycle) => Promise<void> | void;
@@ -53,6 +56,8 @@ export function RestartAndApply({
   appliedMessage,
   version,
   settings,
+  preview,
+  onWorkingChange,
   preserve,
   onApplied,
   onUnsupported,
@@ -161,15 +166,21 @@ export function RestartAndApply({
     void latest.current();
   }, [start]);
 
+  const working = confirming || pending;
+  useLayoutEffect(() => {
+    onWorkingChange?.(working);
+    return () => onWorkingChange?.(false);
+  }, [onWorkingChange, working]);
   const question = useRef<HTMLDivElement>(null);
-  usePaneFocus({ open: confirming, pane: question, onClose: () => setConfirming(false) });
+  const opener = useRef<HTMLButtonElement>(null);
+  usePaneFocus({ open: confirming, pane: question, opener, onClose: () => setConfirming(false) });
   const apply = () => (direct ? void run() : setConfirming(true));
   // After a click on a direct button only "Restarting…" is left.
   const busy = direct && pending;
 
   return (
     <div className="space-y-2 text-sm">
-      {busy ? null : cancel ? (
+      {busy || (confirming && cancel) ? null : cancel ? (
         <PaneActions align="end" words="all" className={bare ? "mt-0 border-t-0 pt-0 pb-0" : undefined}>
           {!cancel.hidden && (
             <PaneAction key="cancel" icon={X} disabled={cancel.disabled} onClick={cancel.onClick}>
@@ -192,7 +203,7 @@ export function RestartAndApply({
       ) : (
         !deferred &&
         !observation && (
-          <Button size="sm" variant="outline" disabled={pending} onClick={apply}>
+          <Button ref={opener} hidden={confirming} size="sm" variant="outline" disabled={pending} onClick={apply}>
             {actionLabel ?? t("lifecycle.action")}
           </Button>
         )
@@ -211,6 +222,7 @@ export function RestartAndApply({
               <li key={change}>{change}</li>
             ))}
           </ul>
+          {preview}
           <p className="text-muted-foreground">{t("lifecycle.pageStays")}</p>
           <PaneActions align="end" words="all">
             <PaneAction key="cancel" icon={X} onClick={() => setConfirming(false)}>
