@@ -2166,7 +2166,7 @@ struct ConnectionView: View {
                 if scope == widgetWorkspaceScope, sheetComposer.accepted || sheetComposer.delivered { sheetComposer.handOver() }
             } else {
                 tappedRecipient = nil
-                if let last = lastCorrespondent { promptComposer.address(last) }
+                promptComposer.openGenericWrite(lastCorrespondent: lastCorrespondent)
             }
             refreshPromptSheet()
             showPromptComposer = true

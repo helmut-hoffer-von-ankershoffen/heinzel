@@ -69,7 +69,18 @@ enum NativeRoute {
         composer.prepareCatalog(scope: scope, snapshot: snapshot)
         precondition(composer.roster.first?.id == "heinzel" && composer.pageCount == 1)
         precondition(!drafts.unsent)
-        composer.recipientID = "heinzel"
+        composer.openGenericWrite(lastCorrespondent: "heinzel")
+        precondition(composer.recipientID == "heinzel")
+        // A widget can reopen a Quick Chat draft, but must never transfer it or its attachment.
+        composer.pictureSupport = { _, _ in PromptPictureTarget("Local", "v1-" + String(repeating: "a", count: 64)) }
+        let supportsPicture = await composer.checkScreenshots()
+        precondition(supportsPicture)
+        let picture = Data([137, 80, 78, 71, 13, 10, 26, 10, 0])
+        precondition(composer.attachScreenshot(picture))
+        composer.openGenericWrite(lastCorrespondent: "another")
+        precondition(composer.recipientID == "heinzel" && composer.screenshotData == picture)
+        composer.removeScreenshot()
+        composer.pictureSupport = nil
         composer.text = "Hello"
         precondition(composer.canSend)
         precondition(drafts.unsent, "A restart of the app would lose this text, also with Quick Chat closed")
@@ -85,6 +96,10 @@ enum NativeRoute {
         composer.prepareCatalog(scope: scope, snapshot: snapshot)
         composer.recipientID = "heinzel"
         composer.text = "Hello"
+        composer.openGenericWrite(lastCorrespondent: "another")
+        composer.prepareCatalog(scope: scope, snapshot: snapshot)
+        composer.addressIfOpen("another")
+        precondition(composer.recipientID == "heinzel" && composer.text == "Hello" && composer.canSend)
         // The presenting task may be cancelled when its sheet disappears.
         let presentingTask = Task { @MainActor in
             composer.startSend()
@@ -95,6 +110,7 @@ enum NativeRoute {
         await presentingTask.value
         precondition(composer.sending && !composer.canSend && composer.pending != nil && drafts.unsent)
         let request = composer.pending!
+        precondition(request.recipientID == "heinzel" && request.text == "Hello")
         composer.startSend()
         composer.discardPending()
         precondition(navigation.calls == [request] && composer.pending == request)
@@ -124,7 +140,7 @@ enum NativeRoute {
         recovered.prepare(scope: scope, roster: roster)
         precondition(recovered.pending == nil)
         // A widget names the Heinzel; the sheet opens again on a new message, not on the last one's receipt.
-        composer.address("heinzel")
+        composer.openGenericWrite(lastCorrespondent: "heinzel")
         precondition(!composer.accepted && composer.pending == nil && composer.recipientID == "heinzel" && composer.text.isEmpty)
         composer.text = "Half a sentence"
         composer.addressIfOpen("other")

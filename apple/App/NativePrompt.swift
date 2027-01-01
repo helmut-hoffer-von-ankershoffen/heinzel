@@ -280,8 +280,13 @@ final class NativePromptComposer {
         catalogAvailable = true
     }
 
-    /// Whom the next message goes to, for the sheet a widget opens. A message that arrived is done with; a text not sent
-    /// yet stays, and one that waits for its confirmation keeps its Heinzel.
+    /// A generic widget opens the same draft as Quick Chat. Only a fresh message takes a default recipient.
+    func openGenericWrite(lastCorrespondent: String?) {
+        if accepted || delivered { handOver() }
+        addressIfOpen(lastCorrespondent)
+    }
+
+    /// The person chose a recipient explicitly, or a stale selection needs a new choice.
     func address(_ id: String?) {
         if accepted || delivered { handOver() }
         guard pending == nil, !sending else { return }
@@ -291,7 +296,8 @@ final class NativePromptComposer {
 
     /// The Heinzel written to last, until the person or a link names one.
     func addressIfOpen(_ id: String?) {
-        guard recipientID.isEmpty, !mustChoose, pending == nil, !sending, let id else { return }
+        guard recipientID.isEmpty, text.isEmpty, screenshotData == nil, !mustChoose,
+              pending == nil, !sending, let id else { return }
         recipientID = id
     }
 
