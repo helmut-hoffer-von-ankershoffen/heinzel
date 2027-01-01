@@ -26,7 +26,7 @@ Many websites also refuse embedding in another web page. A fetching proxy would 
 
 Use an Electron WebContentsView with its own website session, sandbox, context isolation and no preload or
 Node integration. The authenticated product main frame controls this surface through narrowly validated commands.
-Do not grant guest permissions, popups or external protocol dispatch. Keep ordinary certificate checks.
+Do not grant guest permissions, automatic popups or external protocol dispatch. Keep ordinary certificate checks.
 
 Downloads (an owner decision that supersedes the earlier refusal): a page's download saves to the person's Downloads folder under a unique name, shows as a row in the Browser panel (progress, Show in Finder, failure reason, cancel), is never opened by the app, and is never silent. A file is saved only from a tab of the person (or an agent tab the person took over, [ADR 0162](0162-agents-control-the-built-in-browser.md)), after their own input there, one file per input, while the panel is shown; any other download is refused. On macOS the saved file carries the quarantine flag.
 
@@ -174,8 +174,16 @@ the bookmark operations.
 
 ### Consequences
 
-The desktop gets genuine browsing without using the workspace's authenticated session. Popups and platform
-passkeys are unavailable; downloads save to Downloads and are never opened; other sign-ins persist until the person clears browsing data. Browser-hosted workspaces
+The desktop gets genuine browsing without using the workspace's authenticated session.
+Native WebKit may open a child tab from a gesture in the visible personal tab. The child keeps
+WebKit's opener and the isolated guest configuration, including its network policy. A site can
+close its own child and return to the opener. At the tab limit the opener stays intact. Agent tabs
+cannot open windows. Automatic popups stay disabled.
+
+Platform passkey support depends on the site and host. On iPhone and iPad a person may open
+the current public HTTPS page in a Safari view. Sign-in there remains separate from the pane.
+No browser credentials or sessions are copied. Downloads save to Downloads and are never
+opened. Other sign-ins persist until the person clears browsing data. Browser-hosted workspaces
 retain an external-tab workflow rather than an unreliable frame. Native geometry, overlays and session cleanup need real desktop tests.
 
 ### Confirmation
