@@ -34,12 +34,13 @@ from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._came_through import ELSEWHERE
 from heinzel.modules.heinzel._data_journal import note_heard, note_stranger
 from heinzel.modules.heinzel._job_tools import JobTools
-from heinzel.modules.heinzel._message_journal import MessageFacts, MessageJournal, Written
+from heinzel.modules.heinzel._message_journal import EXPIRED, MessageFacts, MessageJournal, Written
 from heinzel.modules.heinzel._message_models import A_TURN, MAX_TEXT, STEPS, WAIT, Address, HeinzelMessage
 from heinzel.modules.heinzel._message_names import Names, and_so_on
 from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._message_told import (
     before_it,
+    expired,
     from_a_connector,
     heard_outside,
     mark_of,
@@ -491,7 +492,9 @@ class TalkTools(JobTools):
         return [
             {
                 "to": self.others.of(each.to),
-                "state": said.get(each.state, each.state),
+                "state": "delivery stopped"
+                if each.over and each.state == "not-delivered-yet"
+                else said.get(each.state, each.state),
                 **({"why": each.why} if each.why else {}),
                 **({"but": _NO_WORD} if each.over and not each.why else {}),
             }
@@ -540,9 +543,20 @@ class TalkTools(JobTools):
     def _hear(self, messages: list[HeinzelMessage]) -> str:
         """Hand messages to the model: they are read then, and what may be in them counts for this turn."""
         company = self._wakes().company(self._session)
-        mine = [each for each in messages if any(to.place == ("", self._session) for to in each.to)]
-        self._messages.read(self._session, [each.message_id for each in mine], self._turn)
-        self._note([each for each in messages if may_read(each, company)])
+        active = []
+        place = ("", self._session)
+        for each in messages:
+            mine = any(to.place == place for to in each.to)
+            if expired(each):
+                if mine:
+                    self._messages.reach(each.message_id, place, "not-delivered", EXPIRED, over=True)
+                continue
+            if mine:
+                self._messages.read(self._session, [each.message_id], self._turn)
+            if may_read(each, company):
+                active.append(each)
+        if active:
+            self._note(active)
         return self._how_to_say_it() + told([row(each, self.others, company=company) for each in messages])
 
     def _how_to_say_it(self) -> str:
@@ -643,7 +657,9 @@ class TalkTools(JobTools):
         return [
             each
             for each, message in read
-            if may_read(message, company) and all(word in message.text.casefold() for word in wanted)
+            if not expired(message)
+            and may_read(message, company)
+            and all(word in message.text.casefold() for word in wanted)
         ]
 
 

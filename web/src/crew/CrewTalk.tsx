@@ -91,6 +91,8 @@ function stateOf({ state, why, over, to }: Reached): { words: string; bad?: bool
       if (why === "Further delivery stopped") return { words: t("crew.delivery.stopped") };
       return { words: why ? t("crew.state.failedWhy", { why: sentence(why) }) : t("crew.state.failed"), bad: true };
     case "not-delivered-yet":
+      if (over)
+        return { words: t(why === "Further delivery stopped" ? "crew.delivery.stopped" : "crew.delivery.expired") };
       return { words: sentence(why) || t("crew.state.waits", { place: to.workspace_name }) };
     case "sent":
       return { words: t("crew.state.sent", { place: to.workspace_name || t("crew.elsewhere") }) };
@@ -158,7 +160,7 @@ function Line({ message, sessionId, known, zone }: Readonly<Shared & { message: 
   const topics = topicsOf(message);
   const waiting = new Map(
     (own && topics.length === 0 && !message.written_in ? (message.reached ?? []) : [])
-      .filter(({ state, to }) => to.workspace && (state === "sent" || state === "not-delivered-yet"))
+      .filter(({ state, to, over }) => !over && to.workspace && (state === "sent" || state === "not-delivered-yet"))
       .map(({ to }) => [to.workspace, to] as const),
   );
   // Written into a topic it is for whoever follows that: the topic is named, not everybody who did.

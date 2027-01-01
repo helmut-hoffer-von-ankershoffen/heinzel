@@ -340,7 +340,7 @@ class MessageFacts:
 
     def _leaves(self, key: str) -> None:
         """Whether it still has to go to a reader elsewhere."""
-        if any(not each.to.here and FAR[each.state] == 0 for each in self.reached[key].values()):
+        if any(not each.to.here and not each.over and FAR[each.state] == 0 for each in self.reached[key].values()):
             self.leaving[key] = None
         else:
             self.leaving.pop(key, None)
@@ -392,7 +392,8 @@ class MessageFacts:
             return
         if event.turn is not None and state == "read":
             self._hears(event.turn, [message])
-        over = before.over or data.get("over") is True
+        # Stopping retries does not end a turn on another Mac. Its receipt supersedes that local status.
+        over = (before.over and FAR[before.state] > 0) or data.get("over") is True
         now = Reached(to=before.to, state=state, at=event.ts, why=str(data.get("why", "")), over=over)
         self.reached[message] = {**readers, place: now}
         if before.to.here and state != "arrived":

@@ -381,7 +381,11 @@ class MessageJournal:
         """
         with self._writer() as writer:
             before = self.facts().reached.get(message, {}).get(place)
-            if before is None or FAR[state] < FAR[before.state] or before.over > over:
+            if before is None or FAR[state] < FAR[before.state]:
+                return
+            if before.over and not over and (FAR[before.state] > 0 or FAR[state] == 0):
+                return
+            if state == "not-delivered" and why == EXPIRED and before.state == "read":
                 return
             if (before.state, before.why, before.over) == (state, why, over):
                 return

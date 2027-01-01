@@ -11,6 +11,7 @@ __lazy_modules__ = [
 ]
 
 from collections.abc import Iterable, Sequence
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from heinzel import HeinzelError
@@ -36,6 +37,11 @@ LOST: Final = "Its words are lost."
 CLOSED: Final = "Not for you to read: it may repeat private data, and your AI is another company's than the writer's."
 
 
+def expired(message: HeinzelMessage) -> bool:
+    """A previous request can also reach the model as context for a later reply."""
+    return message.deadline is not None and message.deadline <= datetime.now(UTC)
+
+
 def may_read(message: HeinzelMessage, company: str | None) -> bool:
     """Whether the `company` of the reader's AI may get these words; private data stays with the one that has them."""
     return message.mark is None or (bool(company) and message.mark.company == company)
@@ -45,6 +51,10 @@ def row(message: HeinzelMessage, names: Names, *, company: str | None) -> dict[s
     """One message as the model hears it."""
     text = (message.text or LOST) if may_read(message, company) else CLOSED
     said: dict[str, Any] = {"id": message.message_id, "from": names.wrote(message)}
+    if message.deadline is not None:
+        said["deadline"] = message.deadline.isoformat()
+        if expired(message):
+            return said | {"status": "Expired. Do not start this task."}
     if message.kind == "update":
         return said | {"news": text, "at": when(message)}
     if message.kind == "ended":

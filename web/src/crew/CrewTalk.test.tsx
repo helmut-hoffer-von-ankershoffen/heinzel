@@ -86,3 +86,13 @@ it("does not offer to recall a message another Mac already received", () => {
   );
   expect(screen.queryByRole("button", { name: /Cancel delivery/ })).toBeNull();
 });
+
+it("distinguishes a stopped retry from a confirmed refusal after refresh", () => {
+  const text = show(
+    message(helmi, [ada], {
+      reached: [{ to: ada, state: "not-delivered-yet", why: "Deadline", at: "2027-01-03T08:00:00Z", over: true }],
+    }),
+  );
+  expect(text).toContain("may already have received");
+  expect(screen.queryByRole("button", { name: /Cancel delivery/ })).toBeNull();
+});

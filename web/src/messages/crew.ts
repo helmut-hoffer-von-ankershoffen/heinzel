@@ -23,6 +23,7 @@ export const crew = {
   "crew.state.arrived": "Not read yet.",
   "crew.delivery.deadline": "Start by {when}",
   "crew.delivery.stop": "Cancel delivery to {place}",
+  "crew.delivery.expired": "Delivery stopped at the deadline. The other Mac may already have received it.",
   "crew.delivery.stopped": "Further delivery stopped. This cannot recall a copy already received.",
   "crew.delivery.changed": "Delivery may already have started. Check the latest status.",
   "crew.state.sent": "On its way to {place}.",

@@ -30,7 +30,15 @@ from heinzel.modules.heinzel._between_neighbours import only_a_name
 from heinzel.modules.heinzel._between_rounds import delivery_lock
 from heinzel.modules.heinzel._between_store import Connection
 from heinzel.modules.heinzel._message_journal import EXPIRED, MessageJournal
-from heinzel.modules.heinzel._message_models import MAX_TEXT, Address, HeinzelMessage, Mark, MessageChain, Reached
+from heinzel.modules.heinzel._message_models import (
+    MAX_TEXT,
+    Address,
+    HeinzelMessage,
+    Mark,
+    MessageChain,
+    Reached,
+    State,
+)
 from heinzel.modules.heinzel._message_road import MessageRoad
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.spec._model import BaseModel
@@ -42,6 +50,7 @@ WRITTEN: Final = "message"
 """A record that is a message; its id is the message's own."""
 REACHED: Final = "reached"
 """A record that says how far a message has come with one of its readers."""
+DEADLINE_STOP: Final = "Delivery stopped at the deadline. The other Mac may already have received it."
 GIVES_UP: Final = timedelta(days=14)
 NEW: Final = timedelta(minutes=10)
 """So long what was written into a topic elsewhere is news for whoever follows it here."""
@@ -146,7 +155,7 @@ class MessageCargo:
             for each in journal.outbox():
                 if each.deadline is not None and each.deadline <= now:
                     for reader in _open(each, connection):
-                        journal.reach(each.message_id, reader.place, "not-delivered", EXPIRED, over=True)
+                        journal.reach(each.message_id, reader.place, "not-delivered-yet", DEADLINE_STOP, over=True)
                 else:
                     waits[each.message_id] = each
             carry = {each.message_id: each for each in self._to_carry(journal, connection)}
@@ -242,7 +251,7 @@ class MessageCargo:
         self._each(
             connection,
             lambda message: (
-                EXPIRED
+                DEADLINE_STOP
                 if message.deadline is not None and now >= message.deadline
                 else f"{connection.name} was not there for {GIVES_UP.days} days"
                 if now - message.at > GIVES_UP
@@ -263,7 +272,8 @@ class MessageCargo:
                 never = over(message)
                 for each in _open(message, connection):
                     if never is not None:
-                        journal.reach(message.message_id, each.place, "not-delivered", never, over=True)
+                        state: State = "not-delivered-yet" if never == DEADLINE_STOP else "not-delivered"
+                        journal.reach(message.message_id, each.place, state, never, over=True)
                     else:
                         journal.reach(message.message_id, each.place, "not-delivered-yet", why)
 
@@ -401,7 +411,7 @@ def cancel_delivery(between: Between, connection: str, message: str) -> None:
                 if not pending:
                     break
                 for reader in pending:
-                    journal.reach(message, reader.place, "not-delivered", "Further delivery stopped", over=True)
+                    journal.reach(message, reader.place, "not-delivered-yet", "Further delivery stopped", over=True)
                 return
     msg = "This message is no longer waiting for that Mac"
     raise HeinzelError(msg)
@@ -435,7 +445,7 @@ def _open(message: HeinzelMessage, connection: Connection) -> list[Address]:
     return [
         each.to
         for each in message.reached
-        if each.to.workspace == connection.id and each.state in {"sent", "not-delivered-yet"}
+        if not each.over and each.to.workspace == connection.id and each.state in {"sent", "not-delivered-yet"}
     ]
 
 
