@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 
-it("coalesces trusted clicks until the native handoff finishes", async () => {
+it.each([
+  { supportsGuestSafari: false, button: "external", message: "browser-external" },
+  { supportsGuestSafari: true, button: "fallback", message: "browser-external" },
+  { supportsGuestSafari: true, button: "safari", message: "browser-safari" },
+  { supportsGuestSafari: false, button: "safari", message: null },
+])("routes trusted $button clicks once with Safari support $supportsGuestSafari", async ({ supportsGuestSafari, button, message }) => {
   const source = ["WorkspaceView", "NativePrompt", "TitleBarDragLayout", "Navigation"]
     .map((name) => readFileSync(`../apple/App/${name}.swift`, "utf8"))
     .join("\n");
@@ -17,8 +22,12 @@ it("coalesces trusted clicks until the native handoff finishes", async () => {
   const postMessage = vi.fn(() => pending);
   const dispatchEvent = vi.fn((_event: { type: string }) => undefined);
   class Element {
-    closest() {
-      return this;
+    readonly attribute = `data-heinzel-browser-${button}`;
+    closest(selectors: string) {
+      return selectors.split(", ").includes(`button[${this.attribute}]`) ? this : null;
+    }
+    hasAttribute(name: string) {
+      return name === this.attribute;
     }
   }
   class HTMLButtonElement extends Element {
@@ -28,6 +37,7 @@ it("coalesces trusted clicks until the native handoff finishes", async () => {
     constructor(public type: string) {}
   }
   const context = {
+    supportsGuestSafari,
     Element,
     HTMLButtonElement,
     Event,
@@ -47,7 +57,13 @@ it("coalesces trusted clicks until the native handoff finishes", async () => {
   const first = click();
   const duplicate = click();
   openGuest(first);
+  if (message === null) {
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(first.preventDefault).not.toHaveBeenCalled();
+    return;
+  }
   openGuest(duplicate);
+  expect(postMessage).toHaveBeenCalledWith(message);
   expect(postMessage).toHaveBeenCalledTimes(1);
   expect(duplicate.stopImmediatePropagation).toHaveBeenCalledOnce();
   expect(dispatchEvent.mock.calls.map(([event]) => event.type)).toEqual(["heinzel-guest-external-started"]);
