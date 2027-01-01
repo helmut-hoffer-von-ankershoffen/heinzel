@@ -7,6 +7,7 @@ import SwiftUI
 /// One alert as `hz heinzel alerts` names it (ADR 0245).
 struct AlertItem: Decodable, Equatable, Identifiable {
     struct Screen: Decodable, Equatable {
+        let html: String?
         let detail: String
         let show_open: Bool
         let choose_snooze: Bool
@@ -349,6 +350,10 @@ struct AlertView: View {
                 }
                 if let detail = alert.screen?.detail, !detail.isEmpty {
                     Text(verbatim: detail).font(.system(size: 13))
+                }
+                if let html = alert.screen?.html, !html.isEmpty {
+                    AlertMarkup(html: html).id(alert.id).frame(height: 180)
+                        .accessibilityLabel(Text(verbatim: alert.title))
                 }
                 small(alone ? alert.moment : "\(alert.name), \(alert.moment)")
                 if alert.screen?.choose_snooze == true {

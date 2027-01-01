@@ -2251,6 +2251,12 @@
             "title": "Detail",
             "type": "string"
           },
+          "html": {
+            "default": "",
+            "maxLength": 65536,
+            "title": "Html",
+            "type": "string"
+          },
           "show_open": {
             "default": true,
             "title": "Show Open",

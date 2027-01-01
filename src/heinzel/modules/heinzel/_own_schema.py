@@ -15,6 +15,7 @@ __lazy_modules__ = [
 
 from typing import TYPE_CHECKING, Final, get_args
 
+from heinzel.modules.heinzel._alert_html import MAX_HTML
 from heinzel.modules.heinzel._job_models import Tell, Weekday
 from heinzel.modules.heinzel._one_day import ONE_DAY
 from heinzel.modules.heinzel._own_models import MAX_PROMPT, MAX_WHAT, Where
@@ -60,6 +61,12 @@ def schema(runs: "dict[str, JsonValue]") -> "dict[str, JsonValue]":
             "screen to list their IDs. Then do screen with entry and the complete screen. {} restores defaults.",
             "properties": {
                 "detail": text("Optional extra line shown in the alert.", maxLength=160),
+                "html": text(
+                    "Optional static HTML fragment: tables, sections, inline SVG charts and base64 PNG/JPEG images. "
+                    "Use balanced tags and plain CSS properties in style attributes or a style block. "
+                    "Keep a plain summary in detail. No links, scripts, forms, CSS functions or resource URLs.",
+                    maxLength=MAX_HTML,
+                ),
                 "show_open": {"type": "boolean", "description": "Show Open (default true)."},
                 "choose_snooze": {"type": "boolean", "description": "Offer 5, 10, 15 or 30 minutes (default false)."},
             },

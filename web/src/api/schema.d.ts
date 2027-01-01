@@ -11727,6 +11727,11 @@ export interface components {
              */
             detail: string;
             /**
+             * Html
+             * @default
+             */
+            html: string;
+            /**
              * Show Open
              * @default true
              */

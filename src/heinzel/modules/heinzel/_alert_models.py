@@ -6,8 +6,9 @@ Records only, no effects. A file of its own, which no published hz has loaded (A
 from datetime import datetime
 from typing import Annotated, Final, Literal, cast
 
-from pydantic import AwareDatetime, ConfigDict, Field, StrictBool, StringConstraints, field_validator
+from pydantic import AfterValidator, AwareDatetime, ConfigDict, Field, StrictBool, StringConstraints, field_validator
 
+from heinzel.modules.heinzel._alert_html import MAX_HTML, alert_html
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionId
 from heinzel.spec._model import BaseModel
 from heinzel.spec._unseen import without_unseen
@@ -50,6 +51,7 @@ class AlertScreenOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     detail: str = Field(default="", max_length=MAX_LINE)
+    html: Annotated[str, Field(max_length=MAX_HTML), AfterValidator(alert_html)] = ""
     show_open: StrictBool = True
     choose_snooze: StrictBool = False
 

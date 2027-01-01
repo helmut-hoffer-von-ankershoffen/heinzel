@@ -2,12 +2,14 @@
 
 import json
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, Notifications, SessionEvent
 from heinzel.modules.heinzel import _alert_timer
+from heinzel.modules.heinzel._alert_models import AlertScreenOptions
 from heinzel.modules.heinzel._alert_timer import timer_reply
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._own_tools import OwnTools
@@ -334,3 +336,68 @@ def test_open_checks_its_target_and_displayed_siblings_before_acting(desk, chang
     assert not desk.alerts.answer([after["topic:focus"]], "open", also_later=[after["topic:other"]]).up
     desk.later(minutes=10)
     assert [item.key for item in desk.alerts.up().up] == ["topic:other"]
+
+
+def test_html_report_from_chat_appears_at_the_timer_deadline(world, desk, monkeypatch):
+    world.services[Notifications] = desk.notices
+    writes(world, "Hello")
+
+    class Clock(_alert_timer.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return world.now.astimezone(tz)
+
+    monkeypatch.setattr(_alert_timer, "datetime", Clock)
+    writes(world, FOCUS)
+    alerts = Alerts(world.kernel, world.crud, clock=lambda: world.now)
+    deadline = alerts.up().next
+    assert deadline == world.now + timedelta(minutes=90)
+    entry = alerts.screen_entries(world.session)[0].split()[0]
+    html = (Path(__file__).parents[3] / "apple/tests/fixtures/alert-report.html").read_text()
+    world.steps = [
+        ("wake_me", {"do": "screen", "entry": entry, "screen": {"html": html, "detail": "45 focus minutes"}})
+    ]
+    writes(world, "Add my focus chart, picture and totals to the timer.")
+    assert "Alert screen updated" in world.heard
+    assert not alerts.up().up
+    world.now = desk.now = deadline
+    assert alerts.come_back() == 1
+    [view] = alerts.up().up
+    assert view.screen.detail == "45 focus minutes"
+    assert all(part in view.screen.html for part in ("<table>", "<svg", "<img", "data:image/png;base64,"))
+    [notice] = desk.notices.recent()
+    assert "Session totals" not in notice.model_dump_json()
+    assert "Session totals" not in str(payload(notice, view.route, deadline))
+    assert "Session totals" not in str([e.data for e in world.crud.repository.control_read(world.session).events])
+    alerts.answer([view.alert_id], "got-it")
+    assert not alerts.up().up
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<script></script>",
+        "<form></form>",
+        "<meta>",
+        "<iframe></iframe>",
+        '<a href="https://example.invalid">Go</a>',
+        '<img src="https://example.invalid/photo.png">',
+        '<img src="file:///example.png">',
+        '<img src="data:image/svg+xml;base64,AA==">',
+        '<div style="background:url(example.png)">note</div>',
+        '<style>@import "example.css";</style>',
+        '<div onload="unused">note</div>',
+        "<section>" * 33,
+        "é" * 32769,
+    ],
+)
+def test_alert_html_rejects_non_display_content(html):
+    with pytest.raises(ValidationError):
+        AlertScreenOptions(html=html)
+
+
+def test_full_alert_document_has_the_same_safe_fragment_after_reload():
+    source = '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><p>Hi</p></body></html>'
+    canonical = AlertScreenOptions(html=source).html
+    assert canonical == "<div><p>Hi</p></div>"
+    assert AlertScreenOptions(html=canonical).html == canonical

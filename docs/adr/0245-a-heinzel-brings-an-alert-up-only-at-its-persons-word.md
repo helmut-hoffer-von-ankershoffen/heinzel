@@ -57,6 +57,13 @@ decides who may interrupt, and whoever watches something only says what happened
   hides Open and offers a duration picker. The person selects 5, 10, 15 or 30 minutes and presses Snooze.
   An empty object restores the default screen. Escape still means ten minutes. Custom controls and detail stay
   off shared or veiled screens and out of notifications. Selecting a duration never sends a chat message.
+- **Rich alert content.** The same screen object accepts an optional `html` fragment up to 64 KiB with a plain
+  summary in `detail`. It can include headings, lists, tables, styled sections, inline SVG charts and embedded
+  PNG or JPEG images. For example, `<table><tr><th>Focus</th><td>45 min</td></tr></table>` is a complete fragment.
+  Use balanced tags and literal CSS values in inline styles or simple style rules. The host checks and rebuilds
+  display markup and strips image metadata. The web app shows it in a scrollable, scriptless sandbox. The Mac uses
+  a separate ephemeral WebKit view. Navigation, forms, scripts and external resources are unavailable. The title,
+  summary and answer buttons belong to the enclosing alert, and notifications contain no markup.
 - **A press belongs to the displayed version.** Every answer checks the alert content, right revision and snooze round.
   Open validates the target and displayed siblings together before opening one and snoozing the others.
 - **No wrong press.** It opens with no button chosen. Its buttons do nothing for 700 ms, and neither does what lies
