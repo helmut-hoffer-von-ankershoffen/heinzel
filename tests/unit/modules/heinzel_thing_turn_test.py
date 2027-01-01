@@ -12,14 +12,16 @@ import pytest
 from pydantic_ai.messages import BinaryContent, ModelResponse, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
-from heinzel import CurrentUser, ModelOffer, SessionEvent
-from heinzel.modules.heinzel import _context, _thing_folder, _thing_models, _thing_tools
+from heinzel import CurrentUser, HeinzelError, ModelOffer, SessionEvent
+from heinzel.modules.heinzel import _context, _thing_fence, _thing_folder, _thing_models, _thing_tools
 from heinzel.modules.heinzel._context_kept import Measured, files_again, goes_along_for
 from heinzel.modules.heinzel._data_journal import turns_that_heard_a_stranger, turns_that_read
 from heinzel.modules.heinzel._data_rights import TurnDataRights
 from heinzel.modules.heinzel._engine import TurnLimits
 from heinzel.modules.heinzel._interactive_turn import InteractiveTurn, interactive_turn_id
+from heinzel.modules.heinzel._made_files import MadeThings
 from heinzel.modules.heinzel._own_sums import OWN_SUMS
+from heinzel.modules.heinzel._picture_destination import PictureDestination
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._thing_journal import ThingJournal
@@ -35,6 +37,7 @@ COSTS = b"what;euro\noil;1.120,50\nsoap;3,00\nbread;4,50\n"
 class Chat:
     """One chat whose AI does what the test says, and remembers all it was told."""
 
+    destination = ""
     kernel: Any = None
     """The hz of the turn, for what needs more than the chat's own files."""
 
@@ -73,6 +76,7 @@ class Chat:
                     FunctionModel(answer),
                     limits=TurnLimits(total_tokens=None),  # the scripted AI counts a picture by its bytes
                     user_proposal_policy=lambda: True,
+                    file_destination=self.destination,
                     pace=self.pace,
                     rights=rights,
                     playbook_kernel=self.kernel,
@@ -351,6 +355,30 @@ def test_a_folder_is_listed_searched_and_read_and_nothing_beside_it(chat, folder
     assert all(each.startswith("Not done: ") for each in refused)
     assert "somebody else" not in str(chat.asked)
     assert "marzipan" not in str(chat.asked)
+
+
+@pytest.mark.parametrize("destination", ["v1-" + "b" * 64, ""])
+def test_only_the_named_ai_gets_a_queued_picture_its_history_and_file_tools(chat, monkeypatch, destination):
+    photo = b"\xff\xd8\xffsample"
+    monkeypatch.setattr(_thing_fence, "picture", lambda *_: _thing_fence.Picture(photo, 1, 1))
+    original = PictureDestination("First AI", "v1-" + "a" * 64)
+    with chat.user.local("web-session"):
+        thing = chat.files.take(photo, "screenshot.jpg", "chat", destination=original)
+        old = thing.model_copy(update={"expected_destination_id": None})
+        with pytest.raises(HeinzelError, match="different AI destination"):
+            ThingJournal(chat.crud, chat.session, file_destination=original.id).raw(old)
+        with pytest.raises(HeinzelError, match="cannot be copied"):
+            MadeThings(chat.crud, chat.session).for_work(thing)
+    chat.destination = original.id
+    assert pictures(chat.says("Describe this", thing.file)[0])[0].data == photo
+    other = chat.add("notes.txt", b"Keep the file tool available")
+    chat.destination = destination
+    asked = chat.says("Look again", other, calls=[("file_read", {"file": thing.file})])
+    assert not any(pictures(parts) for parts in asked)
+    assert "no file" in results(asked)[0]
+    with pytest.raises(HeinzelError, match="shared only with First AI"):
+        chat.says("Queued picture", thing.file)
+    assert chat.asked == []
 
 
 @on_a_mac

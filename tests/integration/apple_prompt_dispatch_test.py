@@ -40,20 +40,25 @@ def test_quick_chat_screenshot_is_in_the_same_chat_and_sent_only_with_a_receipt(
 const assert = require("node:assert/strict");
 const [upload, chat] = JSON.parse(process.argv[1]);
 const Async = Object.getPrototypeOf(async function(){}).constructor;
-const add = new Async("sessionID","content","options","fetch", upload);
+const add = new Async("sessionID","content","options","fetch","destination","destinationID", upload);
 const post = new Async("sessionID","requestID","prompt","device","options","fetch","screenshotID",chat);
 const cfg = {headers:{}, redirect:"error"};
 async function check() {
   const picture = "iVBORw0KGgo=";
+  const target = "v1-" + "a".repeat(64);
   const id = await add("pip", picture, cfg, async (url, opts) => {
     assert.equal(url, "/api/heinzel/file-add");
-    assert.deepEqual(JSON.parse(opts.body), {name:"Screenshot.png",content:picture,session_id:"pip"});
+    assert.deepEqual(JSON.parse(opts.body), {name:"Screenshot.png",content:picture,session_id:"pip",
+      expected_goes_to:"A",expected_destination_id:target});
     assert.equal(opts.redirect, "error");
-    return Response.json({id:"f-abcd23",kind:"picture"});
-  });
+    return Response.json({id:"f-abcd23",kind:"picture",expected_goes_to:"A",expected_destination_id:target});
+  },"A",target);
   assert.equal(id,"f-abcd23");
-  for (const answer of [new Response("",{status:403}),Response.json({id:"f-abcd23",kind:"text"})])
-    assert.equal(await add("pip", picture, cfg, async () => answer), null);
+  for (const answer of [new Response("",{status:403}),Response.json({id:"f-abcd23",kind:"text"}),
+    Response.json({id:"f-abcd23",kind:"picture"}),Response.json({id:"f-abcd23",kind:"picture",expected_goes_to:"B",expected_destination_id:target}),
+    Response.json({id:"f-abcd23",kind:"picture",expected_goes_to:"A"}),
+    Response.json({id:"f-abcd23",kind:"picture",expected_goes_to:"A",expected_destination_id:"v1-"+"b".repeat(64)})])
+    assert.equal(await add("pip", picture, cfg, async () => answer, "A", target), null);
   const result = await post("pip","same","","",cfg,async (url, opts) => {
     assert.equal(url,"/api/heinzel/chat");
     assert.deepEqual(JSON.parse(opts.body), {session_id:"pip", request_id:"same", message:"",
@@ -65,6 +70,93 @@ async function check() {
 check().catch(error => {console.error(error);process.exitCode=1;});
 """
     subprocess.run(["node", "-e", script, json.dumps([body, inbox_script(source)])], check=True, timeout=process_hang())
+
+
+def test_live_work_checks_the_exact_accepted_request(make_kernel, tmp_path):
+    """The isolated page check reads a real receipt and rejects another message or a different chat."""
+    kernel = make_kernel(builtins=True)
+    executable = fake_claude(tmp_path)
+    kernel.bind(
+        UserChatService,
+        UserChatService(
+            kernel.resolve(SessionCrud),
+            kernel.resolve(CurrentUser),
+            RunnerSnapshotService(),
+            load=lambda: FixtureConfig(executable),
+        ),
+    )
+    client = web_client(kernel, tmp_path)
+    session = client.post("/api/heinzel/new-chat", headers=AUTH, json={"request_id": "new"}).json()["session_id"]
+    query = {"session_id": session, "request_id": "one"}
+    accepted = client.post(
+        "/api/heinzel/chat", headers=AUTH, json={**query, "message": "Hello", "when_busy": "follow_up"}
+    )
+    assert accepted.status_code == 200
+    response = client.get("/api/heinzel/chat-turn-state", headers=AUTH, params=query)
+    assert response.status_code == 200
+    source = Path("apple/App/Navigation.swift").read_text(encoding="utf-8")
+    check = source.split("private func checkTurn(", 1)[1].split("\n    }\n", 1)[0]
+    before, after = check.split("try? await inspectWorkspace", 1)
+    assert "verifiedWorkspace(for: message)" in before
+    assert "verifiedWorkspace(for: message)" in after
+    assert "revision == documentRevision" in after
+    assert "renewedActivation == activation" in after
+    verified = source.split("private func verifiedWorkspace(", 1)[1].split("\n    }\n", 1)[0]
+    assert "message.frameInfo.isMainFrame" in verified
+    assert "message.webView === workspace" in verified
+    assert "message.frameInfo.request.url.map(endpoint.owns)" in verified
+    body = after.split('body: """', 1)[1].split('""") as? String', 1)[0]
+    script = """
+const assert = require("node:assert/strict");
+const [receipt, body] = JSON.parse(process.argv[1]);
+const check = new (Object.getPrototypeOf(async function(){}).constructor)(
+  "session", "request", "options", "fetch", body);
+const read = (change = {}, status = 200) =>
+  check(receipt.session_id, receipt.request_id, {}, async path => {
+    assert.equal(path, "/api/heinzel/chat-turn-state?session_id=" + receipt.session_id + "&request_id=one");
+    return { status, ok: status === 200, json: async () => ({ ...receipt, ...change }) };
+  });
+(async () => {
+  assert.equal(await read(), "received");
+  assert.equal(await read({ session_id: "other" }), null);
+  assert.equal(await read({ request_id: "older" }), null);
+  assert.equal(await read({ status: "unresolved", running: true }), "working");
+  assert.equal(await read({ status: "completed" }), "finished");
+  assert.equal(await read({}, 403), "refused");
+  assert.equal(await read({}, 503), null);
+})();
+"""
+    subprocess.run(["node", "-e", script, json.dumps([response.json(), body])], check=True, timeout=process_hang())
+
+
+def test_live_work_can_reach_a_new_chat_before_the_first_widget_refresh():
+    """Keep the sealed receipt path independent of catalog publication and ordinary widget links fenced."""
+    app = Path("apple/App")
+    controller = (app / "LiveActivityController.swift").read_text(encoding="utf-8")
+    turn = controller.split("func turn(_ state: WorkWatch.Turn", 1)[1].split("\n    }\n", 1)[0]
+    assert "activation == capture.activation" in turn
+    assert "watch.turn(" in turn
+    assert "ActivityWidgetData.find(" not in turn
+    destination = controller.split("func destination(_ ticket: UUID)", 1)[1].split("\n    }\n", 1)[0]
+    assert "current.attributes.open(current.content.state)" in destination
+    assert "current.activityState == .active" in destination
+    assert "content.destination(ticket: ticket" in destination
+    assert "ActivityWidgetData.find(" not in destination
+    source = (app / "HeinzelApp.swift").read_text(encoding="utf-8")
+    assert "queueShortcut(route, workTicket: ticket)" in source
+    assert "openShortcut(request.route, workTicket: request.workTicket)" in source
+    check = source.split("private func canOpenChat(", 1)[1].split("\n    }\n", 1)[0]
+    ticket, regular = check.split("#endif", 1)
+    assert "HeinzelChatRequest(id: id, workspaceScope: scope, workTicket: workTicket)" in source
+    navigation = (app / "Navigation.swift").read_text(encoding="utf-8")
+    dispatch = navigation.split("private func openInPlace(", 1)[1].split("let answer = try?", 1)[0]
+    assert "permitsChat(request)" in dispatch.split("for _ in 0..<15", 1)[1]
+    fallback = navigation.split("if await openInPlace(", 1)[1].split("workspace.load(URLRequest", 1)[0]
+    assert "permitsChat(request)" in fallback
+    assert "widgetWorkspaceScope == scope" in ticket
+    assert "PhoneWork.shared.destination(workTicket)" in ticket
+    assert "ActivityWidgetData.find(" not in ticket
+    assert "ActivityWidgetData.find(scope: scope, id: id) != nil" in regular
 
 
 def native_outcome(status: int, answer: dict, session: str, request_id: str) -> str:

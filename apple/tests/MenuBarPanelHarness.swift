@@ -281,7 +281,7 @@ struct StaticPage: View {
         let transport = Transport()
         func fresh() -> NativePromptComposer { composer("w", transport) }
         let draft = fresh()
-        draft.pictureSupport = { _, _ in "Example AI" }
+        draft.pictureSupport = { _, _ in PromptPictureTarget("Example AI", "v1-" + String(repeating: "a", count: 64)) }
         let quick = QuickChatLayout(workspace: "Example workspace") {
             MenuBarChatColumn(composer: draft, scope: scope, roster: roster, awake: 2,
                               showNeeds: false, showRoster: false, actions: MenuBarNeedActions(),

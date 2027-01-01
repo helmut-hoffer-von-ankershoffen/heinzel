@@ -13,9 +13,10 @@ import pytest
 from heinzel import CallIdentity, CurrentUser, HeinzelError
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel import _context, _thing_folder, _thing_models, _thing_text
+from heinzel.modules.heinzel import _context, _thing_fence, _thing_folder, _thing_models, _thing_text
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._context_kept import Measured
+from heinzel.modules.heinzel._picture_destination import CLAUDE_FILES, PictureDestination
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._thing_fence import can_open
 from heinzel.modules.heinzel._thing_journal import CAME, ThingJournal, goes_at, tidy_all
@@ -100,6 +101,42 @@ def test_a_text_is_added_seen_and_taken_away(through, add):
     assert through("file-drop", file=one.id).files == []
     with pytest.raises(HeinzelError):
         through("file-view", file=one.id)
+
+
+def test_bound_uploads_keep_their_destination_after_reload_and_have_separate_ids(through, files, monkeypatch):
+    photo = b"\xff\xd8\xffsample"
+    monkeypatch.setattr(_thing_fence, "picture", lambda *_: _thing_fence.Picture(photo, 1, 1))
+    upload = {"name": "screenshot.jpg", "content": base64.b64encode(photo).decode()}
+    ordinary = through("file-add", **upload)
+    plugin = SimpleNamespace(destination=PictureDestination("Example AI", "v1-" + "a" * 64))
+    monkeypatch.setattr(UserChatService, "plugin_selected", lambda *_: plugin)
+    receipts = []
+    for key in ("a", "b"):
+        plugin.destination = PictureDestination("Example AI", "v1-" + key * 64)
+        menu = through("adding")
+        approval = {"expected_goes_to": menu.goes_to, "expected_destination_id": menu.destination_id}
+        receipt = through("file-add", **upload, **approval)
+        assert (receipt.expected_goes_to, receipt.expected_destination_id) == plugin.destination
+        assert through("file-add", **upload, **approval).id == receipt.id
+        receipts.append(receipt)
+    first, second = receipts
+    assert len({ordinary.id, first.id, second.id}) == 3
+    assert {each.id: each.expected_destination_id for each in through("files").files} == {
+        first.id: first.expected_destination_id,
+        second.id: second.expected_destination_id,
+        ordinary.id: None,
+    }
+    assert files.raw(files.get(first.id)) == photo
+    legacy = files.get(first.id).model_copy(update={"expected_destination_id": None})
+    assert not files._path(legacy).exists()
+    assert not files._path(legacy.model_copy(update={"expected_goes_to": None})).exists()
+    for incomplete in ({}, {"expected_destination_id": first.expected_destination_id}):
+        with pytest.raises(HeinzelError, match="destination changed"):
+            through("file-add", **upload, expected_goes_to="Example AI", **incomplete)
+    with pytest.raises(HeinzelError, match="destination changed"):
+        through("file-add", **upload, expected_destination_id=second.expected_destination_id)
+    with pytest.raises(HeinzelError, match="Only a picture"):
+        through("file-add", name="words.txt", content="d29yZHM=", **approval)
 
 
 def test_a_message_takes_it_along_and_still_shows_it_later(through, add):
@@ -226,9 +263,16 @@ def test_the_menu_says_which_company_reads_what_is_sent(monkeypatch, through):
     monkeypatch.setattr(UserChatService, "claude_level", lambda *_: "medium")
     said = through("adding")
     assert (said.pictures, said.folders, said.goes_to) == (can_open(), True, "Claude")
-    plugin = SimpleNamespace(source=SimpleNamespace(goes_to="Example AI", name="example"))
+    assert said.destination_id == CLAUDE_FILES.id
+    plugin = SimpleNamespace(destination=PictureDestination("Example AI", "v1-" + "a" * 64))
     monkeypatch.setattr(UserChatService, "plugin_selected", lambda *_: plugin)
-    assert through("adding").goes_to == "Example AI"
+    assert (through("adding").goes_to, through("adding").binds_goes_to) == ("Example AI", True)
+    plugin.destination = PictureDestination("example", "")
+    assert (through("adding").goes_to, through("adding").binds_goes_to, through("adding").destination_id) == (
+        "example",
+        False,
+        None,
+    )
 
     monkeypatch.setattr(UserChatService, "plugin_selected", Mock(side_effect=HeinzelError("Choose another model")))
     assert (through("adding").folders, through("adding").folders_why) == (False, "Choose another model")

@@ -273,33 +273,61 @@ private struct HeinzelFace: View {
 }
 
 struct WorkLiveActivity: Widget {
+    /// Local work deliberately uses only the crew mark. A portrait, a name or even a personalized question
+    /// could identify the chat to a bystander. A missing or revoked pairing must not route to the current chat.
+    private struct Display {
+        let content: WorkContent?
+        let workspace: String?
+        let work: WorkPresentation
+        let link: URL
+
+        init(_ context: ActivityViewContext<WorkActivity>) {
+            let local = context.attributes.id.hasPrefix("work-")
+            let scope = context.attributes.workspace
+            let activation = ActivityWidgetData.currentActivation()
+            let allowed = !local || (scope != nil && activation?.scope == scope &&
+                activation.map { !ActivityWidgetData.wasRefused($0.id) } == true)
+            let opened = allowed ? context.attributes.open(context.state) : nil
+            let valid = opened?.receipt?.activation == activation?.id && opened?.receipt?.workspace == scope
+            let shown = local && !valid ? nil : opened
+            work = WorkPresentation(shown, stale: context.isStale || (local && shown == nil))
+            if local {
+                link = context.isStale ? NativeRoute.workspaces.url
+                    : shown?.receipt.map { LiveRoute.localWork($0.ticket) } ?? NativeRoute.workspaces.url
+            } else {
+                link = LiveRoute.work(shown, workspace: scope)
+            }
+            content = local ? nil : shown
+            workspace = scope
+        }
+
+        @MainActor func portrait(_ size: CGFloat) -> LivePortrait { LivePortrait(content, workspace: workspace, size: size) }
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkActivity.self) { context in
-            let content = context.attributes.open(context.state)
-            let work = WorkPresentation(content, stale: context.isStale)
-            let workspace = context.attributes.workspace
-            WorkBanner(work: work, portrait: LivePortrait(content, workspace: workspace, size: 40))
+            let display = Display(context)
+            WorkBanner(work: display.work, portrait: display.portrait(40))
                 .liveBanner()
-                .widgetURL(LiveRoute.work(content, workspace: workspace))
+                .widgetURL(display.link)
         } dynamicIsland: { context in
-            let content = context.attributes.open(context.state)
-            let work = WorkPresentation(content, stale: context.isStale)
-            let workspace = context.attributes.workspace
+            let display = Display(context)
+            let work = display.work
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { LivePortrait(content, workspace: workspace, size: 40) }
+                DynamicIslandExpandedRegion(.leading) { display.portrait(40) }
                 DynamicIslandExpandedRegion(.trailing) { WorkClock(work: work).font(.title3.weight(.semibold)) }
                 DynamicIslandExpandedRegion(.bottom) {
                     WorkText(work: work).frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
-                SpokenPortrait(portrait: LivePortrait(content, workspace: workspace, size: 22), spoken: work.spoken)
+                SpokenPortrait(portrait: display.portrait(22), spoken: work.spoken)
             } compactTrailing: {
                 WorkClock(work: work).frame(maxWidth: 52)
             } minimal: {
-                SpokenPortrait(portrait: LivePortrait(content, workspace: workspace, size: 22), spoken: work.spoken)
+                SpokenPortrait(portrait: display.portrait(22), spoken: work.spoken)
             }
             .keylineTint(LivePalette.accent)
-            .widgetURL(LiveRoute.work(content, workspace: workspace))
+            .widgetURL(display.link)
         }
     }
 }
@@ -436,6 +464,10 @@ private struct WorkClock: View {
             Image(systemName: "checkmark.circle.fill").accessibilityLabel("Done")
         } else if work.phase == .waiting {
             Image(systemName: "exclamationmark.circle.fill").accessibilityLabel("Waiting for you")
+        } else if work.phase == .received {
+            Image(systemName: "envelope.fill").accessibilityLabel("Message received")
+        } else if work.phase == nil {
+            Image(systemName: "arrow.clockwise").accessibilityLabel(work.status)
         }
     }
 }

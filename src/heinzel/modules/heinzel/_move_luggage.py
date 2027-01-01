@@ -23,6 +23,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._move_models import MOST_LUGGAGE
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.spec._model import BaseModel
+from heinzel.spec._outside_files import LETTERS
 
 Place = Literal["main", "main-text", "control", "control-text", "thing", "note", "version", "message"]
 HEAD: Final = "head.json"
@@ -35,7 +36,7 @@ _NAMES: Final[dict[Place, re.Pattern[str]]] = {
     "control": re.compile(r"session\.jsonl"),
     "main-text": re.compile(rf"{_ID}\.jsonl"),
     "control-text": re.compile(rf"{_ID}\.jsonl"),
-    "thing": re.compile(rf"{_ID}\.(?:pdf|jpg|txt|csv|words|whole)"),
+    "thing": re.compile(rf"{_ID}\.(?:pdf|jpg|txt|csv|words|whole)|f-[{LETTERS}]{{6}}\.[0-9a-f]{{64}}\.jpg"),
     "note": re.compile(r"n-[0-9a-z]{10}\.md"),
     "version": re.compile(r"n-[0-9a-z]{10}\.[0-9]{6}\.json"),
     "message": re.compile(rf"{_ID}\.json"),

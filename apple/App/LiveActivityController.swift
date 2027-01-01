@@ -6,8 +6,7 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-/// The app's side of Live Activities (ADR 0182). The meeting countdown starts one locally through `AttentionPhone`;
-/// nothing else in a release build does: the feature `live_activities` is dark.
+/// The app's side of Live Activities (ADR 0182). Local starts require a foreground app. Neither uses a push token.
 @MainActor
 enum LiveActivityController {
     /// The address behind a Join tap, read from the sealed state of the activity it names.
@@ -320,6 +319,254 @@ enum LiveActivityController {
         }
     }
     #endif
+}
+
+/// One local work activity across all windows. Only a verified turn, an authenticated foreground read or a
+/// fresh, scoped answer from the widget endpoint can change it. Background work can never start a card.
+@MainActor
+final class PhoneWork {
+    static let shared = PhoneWork()
+    static let preference = "showWorkLiveActivity"
+    private var watch = WorkWatch()
+    private var workspace: String?
+    private var running: String?
+    private var expiry: Date?
+    private var expire: Task<Void, Never>?
+    private var pending: Task<Void, Never>?
+    private var waitingUntil: Date?
+    private var refreshing = false
+    private var receipt: WorkContent.Receipt?
+    private var mayResume = true
+
+    private var local: [Activity<WorkActivity>] {
+        Activity<WorkActivity>.activities.filter { $0.attributes.id.hasPrefix("work-") }
+    }
+
+    private var pairing: WidgetCredentialCapture? {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: Self.preference) as? Bool != false,
+              ActivityAuthorizationInfo().areActivitiesEnabled,
+              let capture = WidgetCredentialStore.configured()?.capture(),
+              capture.activation.endpoint == defaults.string(forKey: "serverOrigin"),
+              !ActivityWidgetData.wasRefused(capture.activation.id) else { return nil }
+        return capture
+    }
+
+    func revalidate() {
+        resumeIfNeeded()
+        guard let workspace, let capture = pairing, capture.activation.scope == workspace,
+              receipt == nil || receipt?.activation == capture.activation.id else { return forget() }
+        if let expiry, expiry <= .now { forget() }
+    }
+
+    /// A notification or a tap can relaunch the process while the system still has the activity. Recover
+    /// only from its sealed, fresh receipt, once. Never resurrect a card while an earlier removal is in flight.
+    private func resumeIfNeeded() {
+        guard mayResume else { return }
+        mayResume = false
+        let activities = local
+        guard let capture = pairing, let scope = capture.activation.scope else { return forget() }
+        for activity in activities where activity.activityState == .active && activity.attributes.workspace == scope {
+            guard let content = activity.attributes.open(activity.content.state), let saved = content.receipt,
+                  let stale = activity.content.staleDate, stale > .now,
+                  watch.restore(content, workspace: scope, activation: capture.activation.id, now: .now) else { continue }
+            workspace = scope
+            running = activity.id
+            receipt = saved
+            waitingUntil = saved.waitingUntil
+            expireAt(min(saved.expires, stale, capture.credential.expiresAt))
+            break
+        }
+        change(Set(activities.filter { $0.id != running }.map(\.id)), content: nil)
+    }
+
+    func destination(_ ticket: UUID) -> NativeRoute? {
+        resumeIfNeeded()
+        guard let capture = pairing, let scope = capture.activation.scope, workspace == scope,
+              let current, current.activityState == .active, current.attributes.workspace == scope,
+              receipt?.ticket == ticket, let expiry, expiry > .now,
+              let content = current.attributes.open(current.content.state), content.session == watch.shown?.session
+        else { return nil }
+        return content.destination(ticket: ticket, workspace: scope, activation: capture.activation.id, now: .now)
+    }
+
+    private var current: Activity<WorkActivity>? {
+        local.first { $0.id == running && ($0.activityState == .active || $0.activityState == .stale) }
+    }
+
+    func permits(_ activation: ActivityCatalog.Activation) -> Bool {
+        activation.scope != nil && pairing?.activation == activation
+    }
+
+    func turn(_ state: WorkWatch.Turn, session: String, request: String,
+              activation: ActivityCatalog.Activation, requested: Date) {
+        guard let capture = pairing, activation == capture.activation, let scope = activation.scope else { return }
+        resumeIfNeeded()
+        if state != .finished {
+            guard UIApplication.shared.applicationState == .active else { return }
+            if workspace != scope || (receipt != nil && receipt?.activation != activation.id) { forget() }
+            if running != nil && current == nil { watch.dismiss(); removeCards() }
+        }
+        let previous = watch.shown
+        guard watch.turn(state, session: session, request: request, workspace: scope, requested: requested, now: .now)
+        else { return }
+        workspace = scope
+        display(capture, previous: previous, requested: requested)
+    }
+
+    func observe(_ rows: [WorkWatch.Row], scope: String, activation: ActivityCatalog.Activation?,
+                 requested: Date, background: Bool = false) {
+        guard let capture = pairing else { return forget() }
+        guard capture.activation == activation, capture.activation.scope == scope else { return }
+        resumeIfNeeded()
+        if background {
+            guard running != nil, workspace == scope else { return }
+        } else if UIApplication.shared.applicationState != .active { return }
+        if workspace != scope || (receipt != nil && receipt?.activation != capture.activation.id) { forget() }
+        guard watch.isNewer(requested) else { return }
+        if current != nil && watch.keepsReceipt(rows) { return }
+        workspace = scope
+        let previous = watch.shown
+        _ = watch.observe(rows, workspace: scope, requested: requested, now: .now, swiped: running != nil && current == nil)
+        display(capture, previous: previous, requested: requested, background: background)
+    }
+
+    private func display(_ capture: WidgetCredentialCapture, previous: WorkContent?, requested: Date,
+                         background: Bool = false) {
+        let current = self.current, now = Date.now
+        guard let scope = workspace, var next = background ? watch.snapshot(now: now) : watch.shown else { return removeCards() }
+        guard let entry = LiveDisplayKeyStore.current?.loadOrCreate(workspace: scope) else { return forget() }
+        let attributes = current?.attributes ?? WorkActivity(id: "work-" + UUID().uuidString, scope: entry.scope)
+        // Waiting remains retractable on sign-out, on an answer or on a new turn. Its limit never rolls forward.
+        if next.phase != .waiting { waitingUntil = nil }
+        else if waitingUntil == nil { waitingUntil = requested.addingTimeInterval(WorkWatch.waitingGrace) }
+        let until = min(requested.addingTimeInterval(WorkWatch.freshness), capture.credential.expiresAt,
+                        waitingUntil ?? .distantFuture)
+        guard now < until else { return forget() }
+        // A foreground transition can restart polling before its normal 45 seconds. Never spend an update
+        // on a duplicate observation in the same 15-second window.
+        if current != nil, !background, next == previous, let expiry, until >= expiry, until.timeIntervalSince(expiry) < 15 { return }
+        // A redrawn card for a different chat gets a new ticket. A link from its previous drawing cannot follow it.
+        let ticket = previous?.session == next.session ? receipt?.ticket : nil
+        let binding = WorkContent.Receipt(ticket: ticket ?? UUID(), workspace: scope, activation: capture.activation.id,
+                                          checked: requested, expires: until, waitingUntil: waitingUntil)
+        next.receipt = binding
+        guard attributes.scope == entry.scope,
+              let state = try? LiveSeal.seal(next, for: attributes.identity, key: entry.key) else { return forget() }
+        let content = ActivityContent(state: state, staleDate: until)
+        if let current {
+            change([current.id], content: content)
+        } else {
+            guard !background, UIApplication.shared.applicationState == .active, next.phase != .waiting else { return }
+            removeCards()
+            do {
+                running = try Activity.request(attributes: attributes, content: content, pushType: nil).id
+            } catch {
+                // Retry only on another confirmed observation. Never log a workspace or a chat.
+                NSLog("Heinzel: work Live Activity unavailable")
+                return
+            }
+        }
+        receipt = binding
+        expireAt(until)
+    }
+
+    private func expireAt(_ until: Date) {
+        expiry = until
+        expire?.cancel()
+        expire = Task {
+            do { try await Task.sleep(for: .seconds(until.timeIntervalSinceNow)) } catch { return }
+            if expiry == until { forget() }
+        }
+    }
+
+    /// Keep a single updateable activity when the whole application leaves the screen. Replace the timer before
+    /// asking for the final observation. A failed read must never move the stale date into the future.
+    func background() {
+        guard let running else { return }
+        guard let current else { watch.dismiss(); removeCards(); return }
+        let attributes = current.attributes
+        guard let workspace, let capture = pairing, capture.activation.scope == workspace,
+              let receipt, receipt.activation == capture.activation.id,
+              let expiry, expiry > .now, var last = watch.snapshot(now: .now),
+              let entry = LiveDisplayKeyStore.current?.load(scope: attributes.scope), entry.workspace == workspace
+        else { return forget() }
+        last.receipt = receipt
+        guard let state = try? LiveSeal.seal(last, for: attributes.identity, key: entry.key) else { return forget() }
+        change([running], content: ActivityContent(state: state, staleDate: expiry))
+        let task = UIApplication.shared.beginBackgroundTask()
+        Task {
+            defer { UIApplication.shared.endBackgroundTask(task) }
+            await refresh()
+        }
+    }
+
+    /// A signed background push for the same workspace is another opportunity. The payload is never trusted as
+    /// a turn state. A truncated roster may omit this chat, so absence there proves nothing.
+    func refresh(origin: String? = nil) async {
+        resumeIfNeeded()
+        guard !refreshing, let running, let session = watch.shown?.session,
+              let capture = pairing, let scope = capture.activation.scope, scope == workspace,
+              origin == nil || origin == capture.activation.endpoint,
+              let store = WidgetCredentialStore.configured() else { return }
+        let requested = Date.now
+        refreshing = true
+        defer { refreshing = false }
+        let outcome = await WidgetSnapshotClient(store: store).fetch(captured: capture)
+        guard self.running == running, workspace == scope, watch.shown?.session == session else { return }
+        switch outcome {
+        case .unavailable: return
+        case .rejected(_, let result):
+            if result.revoked { ActivityWidgetData.didInvalidate(); ActivityWidgetData.reload() }
+            if !result.stale { forget() }
+        case .received(let snapshot, _):
+            guard let at = snapshot.timestamp, at >= requested.addingTimeInterval(-5),
+                  snapshot.roster.contains(where: { $0.id == session }) || snapshot.rosterCount == snapshot.roster.count
+            else { return }
+            let rows = snapshot.roster.map { WorkWatch.Row(id: $0.id, state: $0.state, activity: $0.activity) }
+            observe(rows, scope: scope, activation: capture.activation, requested: requested, background: true)
+        }
+    }
+
+    func forget() {
+        mayResume = false
+        watch = WorkWatch()
+        workspace = nil
+        removeCards()
+    }
+
+    private func removeCards() {
+        expire?.cancel()
+        expiry = nil
+        let ids = Set(local.map(\.id) + [running].compactMap { $0 })
+        running = nil
+        waitingUntil = nil
+        receipt = nil
+        change(ids, content: nil)
+    }
+
+    /// Apply changes in order, and only to the system ids captured before suspension. In particular a late
+    /// sign-out cleanup cannot end the next workspace's activity.
+    private func change(_ ids: Set<String>, content: ActivityContent<LiveSealedState>?) {
+        guard !ids.isEmpty else { return }
+        let previous = pending
+        let task = UIApplication.shared.beginBackgroundTask()
+        pending = Task {
+            defer { UIApplication.shared.endBackgroundTask(task) }
+            await previous?.value
+            await Self.apply(ids, content: content)
+        }
+    }
+
+    private nonisolated static func apply(_ ids: Set<String>, content: ActivityContent<LiveSealedState>?) async {
+        for activity in Activity<WorkActivity>.activities where ids.contains(activity.id) {
+            if let content {
+                await activity.update(content)
+            } else {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+    }
 }
 
 /// The iPhone's countdown: reads the object, keeps the Live Activity and the scheduled notifications matching it and

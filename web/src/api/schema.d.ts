@@ -2046,6 +2046,9 @@ export interface paths {
         /**
          * Add one file or photo to the next message of this chat; the AI gets it when you send.
          * @description Add one file or photo to the next message of this chat; the AI gets it when you send.
+         *
+         *     Raises:
+         *         HeinzelError: If the recipient the person chose is missing or has changed.
          */
         post: operations["heinzel_file_add"];
         delete?: never;
@@ -11262,6 +11265,16 @@ export interface components {
              */
             change: boolean;
             /**
+             * Expected Destination Id
+             * @description Opaque identity of the provider and its exact recipient.
+             */
+            expected_destination_id?: string | null;
+            /**
+             * Expected Goes To
+             * @description The only AI destination allowed to see this picture.
+             */
+            expected_goes_to?: string | null;
+            /**
              * Files
              * @description How many files the folder holds that can be read.
              */
@@ -11344,6 +11357,16 @@ export interface components {
              * @description The media types that can be opened.
              */
             accept: string[];
+            /**
+             * Binds Goes To
+             * @description Whether file-add can bind a picture to this named AI destination.
+             */
+            binds_goes_to?: boolean | null;
+            /**
+             * Destination Id
+             * @description Opaque identity of the provider and its exact recipient.
+             */
+            destination_id?: string | null;
             /**
              * Endings
              * @description The endings of files that can be opened, such as `.pdf`.
@@ -40791,6 +40814,16 @@ export interface components {
              * @description The file in base64.
              */
             content: string;
+            /**
+             * Expected Destination Id
+             * @description Opaque identity of the provider and its exact recipient.
+             */
+            expected_destination_id?: string | null;
+            /**
+             * Expected Goes To
+             * @description The only AI destination allowed to see this picture.
+             */
+            expected_goes_to?: string | null;
             /**
              * Name
              * @description What the file is called.

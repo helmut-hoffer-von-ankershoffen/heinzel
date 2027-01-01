@@ -8,6 +8,7 @@ import OSLog
 struct HeinzelChatRequest: Equatable {
     let id: String
     let workspaceScope: String
+    var workTicket: UUID? = nil
     let request = UUID()
 }
 
@@ -18,7 +19,9 @@ struct ChatDeepLink {
     private var opened: HeinzelChatRequest?
 
     /// The request to open now; nil when it was opened already or waits for `ready`.
-    mutating func offer(_ request: HeinzelChatRequest, ready: Bool) -> HeinzelChatRequest? {
+    mutating func offer(_ request: HeinzelChatRequest, ready: Bool,
+                        permits: (HeinzelChatRequest) -> Bool = { $0.workTicket == nil }) -> HeinzelChatRequest? {
+        guard permits(request) else { queued = nil; return nil }
         guard opened != request else { return nil }
         guard ready else {
             queued = request
@@ -30,9 +33,24 @@ struct ChatDeepLink {
     }
 
     /// The waiting request, once its page is ready.
-    mutating func retry(ready: Bool) -> HeinzelChatRequest? {
+    mutating func retry(ready: Bool,
+                        permits: (HeinzelChatRequest) -> Bool = { $0.workTicket == nil }) -> HeinzelChatRequest? {
         guard let queued else { return nil }
-        return offer(queued, ready: ready)
+        return offer(queued, ready: ready, permits: permits)
+    }
+}
+
+/// The name is for the person. The opaque ID separates adapters and unabridged destinations.
+struct PromptPictureTarget: Equatable {
+    let name: String
+    let id: String
+
+    init?(_ name: String?, _ id: String?) {
+        guard let name, !name.isEmpty, name.count <= 120,
+              name.trimmingCharacters(in: .whitespacesAndNewlines) == name,
+              let id, id.wholeMatch(of: /v1-[0-9a-f]{64}/) != nil else { return nil }
+        self.name = name
+        self.id = id
     }
 }
 
@@ -45,8 +63,19 @@ struct NativePromptRequest: Codable, Equatable {
     // The host's chat-scoped receipt, never the pixels. Older drafts decode with no attachment.
     var screenshotID: String? = nil
 
+    var screenshotDestination: String? = nil
+    var screenshotDestinationID: String? = nil
+    var pictureTarget: PromptPictureTarget? { PromptPictureTarget(screenshotDestination, screenshotDestinationID) }
+
     static func validScreenshotID(_ id: String) -> Bool {
         id.wholeMatch(of: /f-[abcdefghjkmnpqrstvwxyz23456789]{6}/) != nil
+    }
+
+    @MainActor
+    func confirmsScreenshot(using lookup: (@MainActor (String, String) async -> PromptPictureTarget?)?) async -> Bool {
+        guard screenshotID != nil else { return true }
+        guard let expected = pictureTarget else { return false }
+        return await lookup?(workspaceScope, recipientID) == expected
     }
 
     var isValid: Bool {
@@ -62,6 +91,7 @@ enum NativePromptOutcome: Equatable {
     /// hz has the message and still works on the answer, longer than the app waits for it.
     case working
     case unavailable
+    case destinationUnconfirmed
     case signIn
     case unconfirmed
     case rejected
@@ -73,7 +103,7 @@ final class NativePromptComposer {
     var recipientID = "" {
         didSet {
             if oldValue != recipientID {
-                screenshotDestination = nil
+                screenshotTarget = nil
                 if screenshotData != nil, pending == nil, !sending {
                     screenshotData = nil
                     message = "Screenshot removed because the recipient changed."
@@ -83,10 +113,11 @@ final class NativePromptComposer {
     }
     var text = ""
     private(set) var screenshotData: Data?
-    private(set) var screenshotDestination: String?
-    @ObservationIgnored var pictureSupport: (@MainActor (String, String) async -> String?)?
+    private var screenshotTarget: PromptPictureTarget?
+    var screenshotDestination: String? { screenshotTarget?.name }
+    @ObservationIgnored var pictureSupport: (@MainActor (String, String) async -> PromptPictureTarget?)?
     @ObservationIgnored var onDelivery: (@MainActor (String, String) -> Void)?
-    @ObservationIgnored var uploadScreenshot: (@MainActor (String, String, Data) async -> String?)?
+    @ObservationIgnored var uploadScreenshot: (@MainActor (String, String, Data, PromptPictureTarget) async -> String?)?
 
     @discardableResult
     func checkScreenshots() async -> Bool {
@@ -95,8 +126,8 @@ final class NativePromptComposer {
               pending == nil, !sending else { return false }
         let target = await pictureSupport?(scope, chat)
         guard self.scope == scope, recipientID == chat, !Task.isCancelled, !sending, pending == nil else { return false }
-        if screenshotData != nil { return target != nil && screenshotDestination == target }
-        screenshotDestination = target
+        if screenshotData != nil { return target != nil && screenshotTarget == target }
+        screenshotTarget = target
         return target != nil
     }
 
@@ -168,7 +199,7 @@ final class NativePromptComposer {
         guard scope != newScope else { return }
         scope = newScope
         screenshotData = nil
-        screenshotDestination = nil
+        screenshotTarget = nil
         pending = nil
         recipientID = ""
         mustChoose = false
@@ -188,6 +219,7 @@ final class NativePromptComposer {
                   url.deletingPathExtension().lastPathComponent == saved.requestID else { throw CocoaError(.fileReadCorruptFile) }
             pending = saved
             recipientID = saved.recipientID
+            screenshotTarget = saved.pictureTarget
             text = saved.text
             message = "Delivery wasn’t confirmed. Retry this saved prompt safely, or check the chat."
         } catch {
@@ -266,13 +298,13 @@ final class NativePromptComposer {
         if pending == nil, let png = screenshotData {
             // A retry reuses the saved receipt and request ID. Never downgrade a failed upload to a text-only send.
             sending = true
-            guard let target = screenshotDestination, let checked = await pictureSupport?(scope, request.recipientID),
+            guard let target = screenshotTarget, let checked = await pictureSupport?(scope, request.recipientID),
                   target == checked, self.scope == scope, recipientID == request.recipientID else {
                 sending = false
                 message = "Can’t confirm the original destination. Retry, or remove the screenshot before sending."
                 return
             }
-            let receipt = await uploadScreenshot?(scope, request.recipientID, png)
+            let receipt = await uploadScreenshot?(scope, request.recipientID, png, target)
             sending = false
             guard let receipt, NativePromptRequest.validScreenshotID(receipt),
                   self.scope == scope, recipientID == request.recipientID, text == request.text else {
@@ -280,6 +312,8 @@ final class NativePromptComposer {
                 return
             }
             request.screenshotID = receipt
+            request.screenshotDestination = target.name
+            request.screenshotDestinationID = target.id
         }
         guard request.isValid else { return }
         // Retain the identity even if an atomic write succeeds but a later file operation fails.
@@ -308,8 +342,9 @@ final class NativePromptComposer {
             self.onDelivery?(request.workspaceScope, request.recipientID)
         }
         let outcome: NativePromptOutcome
-        if let deliver { outcome = await deliver(request, inbox) }
-        else { outcome = await sendOnceReady(request, onDelivered: inbox) }
+        if let deliver {
+            outcome = await request.confirmsScreenshot(using: pictureSupport) ? await deliver(request, inbox) : .destinationUnconfirmed
+        } else { outcome = await sendOnceReady(request, onDelivered: inbox) }
         // A delayed transport result must only finish the request it started.
         guard self.scope == request.workspaceScope, pending == request else { return }
         sending = false
@@ -324,6 +359,8 @@ final class NativePromptComposer {
             if let directory = try? draftDirectory(scope: scope) {
                 try? FileManager.default.removeItem(at: directory.appendingPathComponent(request.requestID + ".json"))
             }
+        case .destinationUnconfirmed:
+            message = "Can’t confirm the original screenshot destination. The prompt is saved. Check the chat or retry."
         case .unavailable:
             message = "The workspace isn’t ready. Open it, then retry this saved prompt."
         case .signIn:

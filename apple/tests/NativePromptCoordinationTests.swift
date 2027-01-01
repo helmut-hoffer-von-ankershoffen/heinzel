@@ -136,7 +136,13 @@ enum NativeRoute {
         quick.recipientID = "example"
         let unsupported = await quick.checkScreenshots()
         precondition(!unsupported && !quick.attachScreenshot(png))
-        quick.pictureSupport = { _, _ in "Sample provider" }
+        let first = "v1-" + String(repeating: "a", count: 64)
+        let second = "v1-" + String(repeating: "b", count: 64)
+        precondition(PromptPictureTarget("Sample provider", nil) == nil)
+        precondition(PromptPictureTarget("Sample provider", first + "a") == nil)
+        precondition(PromptPictureTarget("Sample provider", "v1-") == nil)
+        precondition(PromptPictureTarget(" ", first) == nil)
+        quick.pictureSupport = { _, _ in PromptPictureTarget("Sample provider", first) }
         let supported = await quick.checkScreenshots()
         precondition(supported)
         precondition(!quick.attachScreenshot(Data()))
@@ -162,9 +168,11 @@ enum NativeRoute {
         quick.text = "Read it"
         precondition(quick.attachScreenshot(png))
         var uploads = 0
-        quick.uploadScreenshot = { scope, chat, picture in
+        quick.uploadScreenshot = { scope, chat, picture, destination in
+            precondition(destination == PromptPictureTarget(uploads < 2 ? "Sample provider" : "Provider A", first))
             precondition(scope == a && chat == "example" && picture == png)
             uploads += 1
+            if uploads == 2 { quick.pictureSupport = { _, _ in PromptPictureTarget("Provider B", second) } }
             return uploads == 1 ? "invalid" : "f-abcd23"
         }
         quick.startSend()
@@ -172,8 +180,13 @@ enum NativeRoute {
         precondition(transport.requests.count == 6 && quick.pending == nil && quick.screenshotData == png)
         quick.text = ""
         quick.startSend()
+        await until { uploads == 2 && !quick.sending }
+        guard let original = quick.pending else { preconditionFailure("An upload keeps its receipt") }
+        precondition(transport.requests.count == 6 && original.screenshotDestination == "Sample provider")
+        quick.pictureSupport = { _, _ in PromptPictureTarget("Sample provider", first) }
+        quick.startSend()
         await until { transport.requests.count == 7 }
-        let original = transport.requests[6]
+        precondition(transport.requests[6] == original)
         precondition(original.screenshotID == "f-abcd23" && original.text.isEmpty)
         precondition(!quick.attachScreenshot(png))
         transport.finish(6, .unconfirmed)
@@ -181,6 +194,21 @@ enum NativeRoute {
         let copy = store().composer(for: a)
         copy.prepareCatalog(scope: a, snapshot: ActivityWidgetData(workspaceScope: a))
         precondition(copy.screenshotData == nil && copy.canSend && copy.pending == original)
+        precondition(copy.screenshotDestination == "Sample provider" && original.screenshotDestinationID == first)
+        var labelOnly = original
+        labelOnly.screenshotDestinationID = nil
+        let trustsNameAlone = await labelOnly.confirmsScreenshot(using: quick.pictureSupport)
+        precondition(!trustsNameAlone)
+        var rechecked = false
+        copy.pictureSupport = { scope, chat in
+            precondition(scope == original.workspaceScope && chat == original.recipientID)
+            rechecked = true
+            return PromptPictureTarget("Sample provider", second) // Same display label, different service.
+        }
+        copy.startSend()
+        await until { rechecked && !copy.sending }
+        precondition(transport.requests.count == 7 && uploads == 2 && copy.pending == original)
+        copy.pictureSupport = { _, _ in PromptPictureTarget("Sample provider", first) }
         copy.startSend()
         await until { transport.requests.count == 8 }
         precondition(uploads == 2 && transport.requests[7] == original)
@@ -188,10 +216,10 @@ enum NativeRoute {
         await until { copy.accepted }
         quick.discardPending()
         quick.recipientID = "example"
-        quick.pictureSupport = { _, _ in "Provider A" }
+        quick.pictureSupport = { _, _ in PromptPictureTarget("Provider A", first) }
         await quick.checkScreenshots()
         precondition(quick.attachScreenshot(png))
-        quick.pictureSupport = { _, _ in "Provider B" }
+        quick.pictureSupport = { _, _ in PromptPictureTarget("Provider B", second) }
         quick.startSend()
         await until { quick.message != nil && !quick.sending }
         precondition(quick.screenshotData == png && quick.screenshotDestination == "Provider A")
@@ -204,7 +232,7 @@ enum NativeRoute {
             precondition(quick.text == "Never without the picture" && quick.screenshotData == png)
         }
         precondition(uploads == 2 && transport.requests.count == 8)
-        quick.pictureSupport = { _, _ in "Provider A" }
+        quick.pictureSupport = { _, _ in PromptPictureTarget("Provider A", first) }
         quick.startSend()
         await until { transport.requests.count == 9 }
         precondition(uploads == 3 && transport.requests[8].screenshotID == "f-abcd23")

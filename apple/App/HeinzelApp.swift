@@ -336,6 +336,7 @@ struct HeinzelApp: App {
         AttentionPhone.install(links: { PhoneCountdown.links() }, gone: { PhoneCountdown.gone() },
                                signer: { PhoneCountdown.signer() })
         PushNotifications.shared.endCountdown(of: { UserDefaults.standard.string(forKey: "serverOrigin") }) {
+            PhoneWork.shared.forget()
             AttentionPhone.shared?.forget()
         }
         #endif
@@ -1422,6 +1423,7 @@ struct ConnectionView: View {
     /// Words beside the launch picture, once it takes longer than a moment.
     @State private var startupSpeaks = false
     @AppStorage(WorkspaceLeft.key) private var workspaceLeft = Data()
+    @AppStorage(PhoneWork.preference) private var showWorkLiveActivity = true
     #endif
     @State private var startupStage = "Preparing Heinzelmännchen…"
     @State private var startupIsSlow = false
@@ -2059,9 +2061,10 @@ struct ConnectionView: View {
             (sharedWorkspace == nil || endpoint == nil)
     }
 
-    private func queueShortcut(_ route: NativeRoute) {
+    private func queueShortcut(_ route: NativeRoute, workTicket: UUID? = nil) {
         endConnectionAttempt()
-        pendingShortcut = ShortcutRequest(route: route, origin: endpoint?.origin ?? Endpoint(serverOrigin)?.origin)
+        pendingShortcut = ShortcutRequest(route: route, origin: endpoint?.origin ?? Endpoint(serverOrigin)?.origin,
+                                          workTicket: workTicket)
         advanceShortcutDismissal()
     }
 
@@ -2103,11 +2106,22 @@ struct ConnectionView: View {
     }
     #endif
 
-    private func openShortcut(_ shortcut: NativeRoute) {
+    private func canOpenChat(scope: String, id: String, workTicket: UUID?) -> Bool {
+        #if os(iOS)
+        if let workTicket {
+            // A newly created chat can be verified before the widget catalog catches up. Recheck the
+            // still-visible card after a cold launch, a workspace restore or the dismissal of a sheet.
+            return widgetWorkspaceScope == scope && PhoneWork.shared.destination(workTicket) == .chat(workspace: scope, id: id)
+        }
+        #endif
+        return currentWidgetSnapshot?.workspaceScope == scope && ActivityWidgetData.find(scope: scope, id: id) != nil
+    }
+
+    private func openShortcut(_ shortcut: NativeRoute, workTicket: UUID? = nil) {
         endConnectionAttempt()
         editingLink = false
         if showPromptComposer && !shortcut.writes {
-            queueShortcut(shortcut)
+            queueShortcut(shortcut, workTicket: workTicket)
             dismissingPromptComposer = true
             showPromptComposer = false
             return
@@ -2155,12 +2169,12 @@ struct ConnectionView: View {
             }
             showPromptComposer = true
         case .chat(let scope, let id):
-            if currentWidgetSnapshot?.workspaceScope == scope, ActivityWidgetData.find(scope: scope, id: id) != nil {
+            if canOpenChat(scope: scope, id: id, workTicket: workTicket) {
                 showConnection = false
                 showConnectionHelp = false
                 showHeinzelPicker = false
                 if endpoint != nil { choosingWorkspace = false }
-                chatRequest = HeinzelChatRequest(id: id, workspaceScope: scope)
+                chatRequest = HeinzelChatRequest(id: id, workspaceScope: scope, workTicket: workTicket)
             } else {
                 showHeinzelPicker = true
             }
@@ -2570,6 +2584,7 @@ struct ConnectionView: View {
         #endif
         .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.activationChanged).receive(on: RunLoop.main)) { notification in
             #if os(iOS)
+            PhoneWork.shared.revalidate()
             ActivityWidgetData.updateWorkspaceNames(widgetWorkspaceNames, activation: ActivityWidgetData.currentActivation())
             // The countdown can be read from now on, not only at the next poll.
             Task { await AttentionPhone.shared?.refresh() }
@@ -2684,7 +2699,7 @@ struct ConnectionView: View {
             #else
             pendingShortcut = nil
             #endif
-            openShortcut(request.route)
+            openShortcut(request.route, workTicket: request.workTicket)
         }
         #if os(iOS)
         .task(id: shortcutRouter.pending) { @MainActor in
@@ -2699,6 +2714,18 @@ struct ConnectionView: View {
         #endif
         #if os(iOS)
         .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!, workspace: confirmedOrigin))
+        .onReceive(NotificationCenter.default.publisher(for: ActivityWidgetData.invalidated)) { _ in
+            PhoneWork.shared.forget()
+        }
+        .onChange(of: showWorkLiveActivity) { _, enabled in
+            if !enabled { PhoneWork.shared.forget() }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { PhoneWork.shared.revalidate() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            PhoneWork.shared.background()
+        }
         .onReceive(NotificationCenter.default.publisher(for: WorkspaceNotifications.opened)) { _ in openNoticeWorkspace() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { NotificationCenter.default.post(name: WidgetCredentialStore.resumeRenewal, object: nil) }
@@ -2708,6 +2735,10 @@ struct ConnectionView: View {
         .onOpenURL { url in
             #if os(iOS)
             if AttentionPhone.shared?.open(url) == true { return }
+            if let ticket = LiveRoute.workTicket(url) {
+                if let route = PhoneWork.shared.destination(ticket) { queueShortcut(route, workTicket: ticket) }
+                return
+            }
             if let id = LiveRoute.joinID(url) {
                 if let join = LiveActivityController.joinURL(id) { openURL(join) }
                 return
@@ -3219,6 +3250,14 @@ struct ConnectionView: View {
                 workspaceDirectoryHeading
                 #if os(iOS)
                 workspaceDirectoryRows(widgetNotice: widgetNotice(for: endpoint))
+                Toggle(isOn: $showWorkLiveActivity) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Live Activities for work")
+                        Text("Show longer work on the Lock Screen without names or messages. Updates pause when you leave the app.")
+                            .font(.footnote).foregroundStyle(ConnectionPalette.muted)
+                    }
+                }
+                .connectionPanel()
                 #else
                 workspaceDirectoryRows()
                 if showsWidgetBackendNotice(endpoint, revision: loadRevision) {
@@ -4451,6 +4490,9 @@ struct ConnectionView: View {
     }
 
     private func clearWidgetActivity() {
+        #if os(iOS)
+        PhoneWork.shared.forget()
+        #endif
         _ = WidgetCredentialStore.clearShared()
         ActivityWidgetData.reload()
     }

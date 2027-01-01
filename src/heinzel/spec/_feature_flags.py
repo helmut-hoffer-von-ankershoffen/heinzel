@@ -20,8 +20,8 @@ _PUBLISHED_MODULE = "heinzel.kernel.ai._features"
 FEATURES: dict[str, str] = {
     "push_notices": "Notices also pushed to the iPhone, iPad and Mac apps, end-to-end encrypted through the Heinzel "
     "push relay (ADR 0176); a project's hz.toml can't switch it.",
-    "live_activities": "Live Activities on the iPhone and iPad for the next meeting and a Heinzel at work (ADR 0182); "
-    "nothing starts one yet.",
+    "live_activities": "Reserved for starting and updating Live Activities through the relay (ADR 0182). "
+    "Local meeting and work activities use the device's settings.",
     "working_location_edit": "Doctor also checks that your calendar connector may write, which setting a day's "
     "working location needs. Off, the edit is still offered whenever the connector can write; a read-only calendar is "
     "then no finding.",

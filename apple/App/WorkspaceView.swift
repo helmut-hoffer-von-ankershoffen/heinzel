@@ -170,10 +170,14 @@ struct WorkspaceView: WebRepresentable {
         #else
         #if HEINZEL_APP_INTENTS
         // The page reports its own player (YouTube) so iOS shows it in Now Playing and the Dynamic Island.
-        let chrome = "mobileWorkspace: true, albumRelease: true, nowPlaying: state => window.webkit.messageHandlers.heinzelNowPlaying.postMessage(state),"
+        let player = "nowPlaying: state => window.webkit.messageHandlers.heinzelNowPlaying.postMessage(state),"
         #else
-        let chrome = "mobileWorkspace: true, albumRelease: true,"
+        let player = ""
         #endif
+        let chrome = """
+            mobileWorkspace: true, albumRelease: true, \(player)
+            checkTurn: (session, request) => window.webkit.messageHandlers.heinzelWorkspaces.postMessage({ action: 'turn', session, request }),
+            """
         #endif
         // The bridge is there with the push keychain alone: the action key needs no push build (ADR 0181).
         let pushMember = PushKeyStore.current != nil ? "push," : ""
@@ -437,8 +441,8 @@ struct WorkspaceView: WebRepresentable {
             await coordinator?.pictureDestination(scope: scope, chat: chat)
         }
         promptComposer?.onDelivery = { scope, chat in QuickEntryRecents.shared.remember(chat, scope: scope) }
-        promptComposer?.uploadScreenshot = { [weak coordinator] scope, chat, png in
-            await coordinator?.addPromptScreenshot(png, scope: scope, chat: chat)
+        promptComposer?.uploadScreenshot = { [weak coordinator] scope, chat, png, destination in
+            await coordinator?.addPromptScreenshot(png, scope: scope, chat: chat, destination: destination)
         }
         MenuBarWorkspaceLink.shared.navigation = coordinator
         #endif

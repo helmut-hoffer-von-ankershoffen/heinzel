@@ -562,6 +562,9 @@ struct LiveActivityTests {
         try theDisplayKeyIsAFileMadeOnce()
         meetingWords(fixture.content)
         workWords()
+        immediateWork()
+        try firstChatBeforeCatalog()
+        try observedWork()
         tapRoutes(fixture)
         try countdownViews()
         try whichOne()
@@ -659,6 +662,152 @@ struct LiveActivityTests {
         precondition(WorkPresentation(content, stale: false).spoken == "Ada, waiting for you")
         let generic = WorkPresentation(nil, stale: false)
         precondition(generic.status == "Heinzel at work" && generic.spoken == "A Heinzel is at work")
+    }
+
+    static func immediateWork() {
+        let scope = String(repeating: "a", count: 64)
+        let other = String(repeating: "b", count: 64)
+        let id = "hz-01J00000000000000000000000"
+        var watch = WorkWatch()
+        func at(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
+        func turn(_ state: WorkWatch.Turn, _ request: String, _ seconds: Double, in workspace: String? = nil) -> Bool {
+            watch.turn(state, session: id, request: request, workspace: workspace ?? scope,
+                       requested: at(seconds), now: at(seconds))
+        }
+        func observed(_ activity: String, _ seconds: Double) -> WorkContent? {
+            watch.observe([.init(id: id, state: "proposed", activity: activity)], workspace: scope,
+                          requested: at(seconds), now: at(seconds), swiped: false)
+        }
+        precondition(!turn(.received, "../message", 1))
+        precondition(!watch.turn(.working, session: "bad", request: "one", workspace: scope, requested: at(1), now: at(1)))
+        precondition(!watch.turn(.working, session: id, request: "one", workspace: scope, requested: at(1), now: at(91)))
+        precondition(turn(.received, "one", 10))
+        let immediate = WorkPresentation(watch.snapshot(now: at(11)), stale: false)
+        precondition(immediate.status == "Message received" && immediate.since == nil)
+        precondition(watch.keepsReceipt([.init(id: id, state: "proposed", activity: "idle")]))
+        precondition(!watch.keepsReceipt([.init(id: id, state: "retired", activity: "idle")]))
+        precondition(!watch.keepsReceipt([.init(id: id, state: "proposed", activity: "working")]))
+        precondition(!watch.isNewer(at(9)))
+        precondition(!turn(.received, "one", 11))
+        precondition(observed("working", 12)?.since == 12)
+        let locked = watch.snapshot(now: at(13))!
+        precondition(locked.session == id && locked.phase == .working && locked.observedAt == 12)
+        let old = WorkPresentation(locked, stale: true)
+        precondition(old.status == "Open to refresh" && old.since == nil && old.phase == nil)
+        precondition(!turn(.finished, "one", 14, in: other))
+        precondition(!turn(.finished, "old", 15))
+        precondition(observed("waiting_for_you", 16)?.phase == .waiting)
+        precondition(!turn(.finished, "one", 17))
+        let waiting = WorkPresentation(watch.snapshot(now: at(18)), stale: true)
+        precondition(waiting.phase == nil && waiting.status == "Open to refresh")
+        precondition(observed("idle", 19) == nil)
+        precondition(turn(.working, "two", 20))
+        precondition(watch.shown?.phase == .working)
+        precondition(turn(.received, "three", 21))
+        precondition(!turn(.finished, "two", 22))
+        precondition(turn(.finished, "three", 23) && watch.shown == nil)
+        precondition(!turn(.received, "three", 22))
+    }
+
+    static func firstChatBeforeCatalog() throws {
+        let scope = String(repeating: "a", count: 64)
+        let other = String(repeating: "b", count: 64)
+        let session = "hz-01J00000000000000000000000"
+        let ticket = UUID(), activation = UUID().uuidString
+        let identity = LiveIdentity(kind: .work, id: "work-" + UUID().uuidString, scope: other)
+        let key = SymmetricKey(size: .bits256)
+        func at(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
+        var watch = WorkWatch()
+        precondition(watch.observe([], workspace: scope, requested: at(1), now: at(2), swiped: false) == nil)
+        precondition(watch.turn(.received, session: session, request: "one", workspace: scope, requested: at(3), now: at(4)))
+        var card = watch.snapshot(now: at(5))!
+        card.receipt = .init(ticket: ticket, workspace: scope, activation: activation,
+                             checked: at(3), expires: at(93), waitingUntil: nil)
+        let sealed = try LiveSeal.seal(card, for: identity, key: key)
+        let restored = LiveSeal.open(WorkContent.self, sealed, for: identity, key: key)!
+        let link = LiveRoute.localWork(ticket)
+        precondition(!link.absoluteString.contains(session) && !link.absoluteString.contains(scope))
+        precondition(LiveRoute.workTicket(link) == ticket)
+        precondition(LiveRoute.workTicket(URL(string: link.absoluteString + "?chat=other")!) == nil)
+        precondition(LiveRoute.workTicket(URL(string: "https://app/work/" + ticket.uuidString)!) == nil)
+        func opens(_ token: UUID, _ workspace: String, _ pairing: String, _ time: Double) -> NativeRoute? {
+            restored.destination(ticket: token, workspace: workspace, activation: pairing, now: at(time))
+        }
+        precondition(opens(ticket, scope, activation, 6) == .chat(workspace: scope, id: session))
+        precondition(opens(ticket, scope, activation, 93) == nil)
+        precondition(opens(ticket, scope, "replaced", 6) == nil)
+        precondition(opens(ticket, other, activation, 6) == nil)
+        precondition(opens(UUID(), scope, activation, 6) == nil)
+        var relaunched = WorkWatch()
+        precondition(!relaunched.restore(restored, workspace: scope, activation: activation, now: at(94)))
+        precondition(!relaunched.restore(restored, workspace: scope, activation: "replaced", now: at(7)))
+        precondition(relaunched.restore(restored, workspace: scope, activation: activation, now: at(7)))
+        let row = WorkWatch.Row(id: session, state: "proposed", activity: "working")
+        precondition(relaunched.observe([row], workspace: scope, requested: at(8), now: at(9), swiped: false)?.phase == .working)
+        watch.dismiss()
+        precondition(!watch.turn(.working, session: session, request: "one", workspace: scope, requested: at(8), now: at(9)))
+        precondition(watch.turn(.received, session: session, request: "two", workspace: scope, requested: at(10), now: at(11)))
+    }
+
+    static func observedWork() throws {
+        let scope = String(repeating: "a", count: 64)
+        let other = String(repeating: "b", count: 64)
+        let a = "hz-01J00000000000000000000000"
+        let b = "hz-01J00000000000000000000001"
+        func at(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
+        func row(_ id: String, _ activity: String, _ state: String = "proposed") -> WorkWatch.Row {
+            WorkWatch.Row(id: id, state: state, activity: activity)
+        }
+        var watch = WorkWatch()
+        func read(_ rows: [WorkWatch.Row], _ seconds: Double, in workspace: String? = nil,
+                  delay: Double = 0, swiped: Bool = false) -> WorkContent? {
+            watch.observe(rows, workspace: workspace ?? scope, requested: at(seconds), now: at(seconds + delay), swiped: swiped)
+        }
+        let one = row(a, "working"), two = row(b, "working", "awake")
+        precondition(read([one], 0) == nil)
+        precondition(read([one], 19) == nil)
+        // A replay, even after 20 seconds, supplies no new evidence.
+        precondition(read([one], 19, delay: 2) == nil)
+        let first = read([one, two], 20)!
+        precondition(first.phase == .working && first.since == 0 && first.session == a && first.others == 1)
+        precondition(first.name == "Heinzel" && first.result == nil && first.doing == "Tap to open the chat")
+        precondition(read([two, one], 65) == first)
+        let snapshot = watch.snapshot(now: at(70))!
+        precondition(snapshot.observedAt == 65 && snapshot.session == a)
+        let dated = WorkPresentation(snapshot, stale: false)
+        precondition(dated.since == nil && dated.status.hasPrefix("Working at ") && dated.detail == "Tap for the latest")
+        precondition(watch.snapshot(now: at(155)) == nil)
+        let identity = LiveIdentity(kind: .work, id: "work-" + UUID().uuidString, scope: other)
+        let key = SymmetricKey(size: .bits256)
+        let state = try LiveSeal.seal(snapshot, for: identity, key: key)
+        precondition(LiveSeal.open(WorkContent.self, state, for: identity, key: key) == snapshot)
+        let wrong = LiveIdentity(kind: .work, id: identity.id, scope: scope)
+        precondition(LiveSeal.open(WorkContent.self, state, for: wrong, key: key) == nil)
+        let keys = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as! [String: String]
+        precondition(Set(keys.keys) == ["e", "k"] && state.e.count <= 3000)
+        precondition(read([two], 110)?.session == b)
+        precondition(read([row(b, "waiting_for_you")], 155)?.phase == .waiting)
+        precondition(watch.snapshot(now: at(155))?.phase == .waiting)
+        precondition(read([row(b, "idle")], 200) == nil)
+        precondition(read([one], 245) == nil)
+        precondition(read([one], 290, in: other) == nil)
+        precondition(read([one], 335, in: other)?.since == 290)
+        precondition(read([one], 425, in: other) == nil)
+        precondition(read([one], 470, in: other, delay: 90) == nil)
+        for invalid in [[], [row(a, "proud")], [row(a, "idle")], [row(a, "stuck")],
+                        [row(a, "working", "retired")], [row(a, "working", "paused")],
+                        [row("../bad", "working")], [one, one]] {
+            watch = WorkWatch()
+            precondition(read([one], 0) == nil && read([one], 45) != nil)
+            precondition(read(invalid, 90) == nil)
+            precondition(read([one], 135) == nil)
+        }
+        precondition(read([one], 180) != nil)
+        precondition(read([one], 225, swiped: true) == nil)
+        precondition(read([one], 270) == nil)
+        precondition(read([], 315) == nil)
+        precondition(read([one], 360) == nil && read([one], 405) != nil)
+        precondition(LiveRoute.work(first, workspace: "../bad") == NativeRoute.workspaces.url)
     }
 
     static func tapRoutes(_ fixture: Fixture) {
