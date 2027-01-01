@@ -103,6 +103,19 @@ const address = server.httpServer.address();
 assert(address && typeof address !== "string");
 const results = [];
 const failures = [];
+async function checkLayout(page, where, surface) {
+  await page.evaluate(axe);
+  const report = await page.evaluate(() =>
+    window.axe.run(document.body, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+    }),
+  );
+  const ids = report.violations.map((item) => `${item.id}: ${item.nodes[0]?.html.slice(0, 120)}`);
+  if (ids.length) failures.push(`${where}: ${ids.join(" | ")}`);
+  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  if (!fits && surface !== "window") failures.push(`${where}: horizontal overflow`);
+}
+
 try {
   for (const [engineName, engine] of [
     ["chromium", chromium],
@@ -145,16 +158,40 @@ try {
               );
               await page.waitForLoadState("networkidle");
               await page.waitForTimeout(250);
-              await page.evaluate(axe);
-              const report = await page.evaluate(() =>
-                window.axe.run(document.body, {
-                  runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-                }),
-              );
-              const ids = report.violations.map((item) => `${item.id}: ${item.nodes[0]?.html.slice(0, 120)}`);
-              if (ids.length) failures.push(`${where}: ${ids.join(" | ")}`);
-              const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
-              if (!fits && surface !== "window") failures.push(`${where}: horizontal overflow`);
+              if (surface === "tile" && name === "next") {
+                const tile = page.locator('[data-widget="meeting-tile"]');
+                const control = tile.getByRole("button", { name: "Use two columns for Calendar" });
+                if (mobile) {
+                  assert.equal(await control.isVisible(), false, where);
+                  assert.equal(await tile.evaluate((node) => getComputedStyle(node).gridColumnStart), "auto", where);
+                } else {
+                  await control.click();
+                  assert.equal(await tile.evaluate((node) => getComputedStyle(node).gridColumnStart), "span 2", where);
+                  // The size preference survives refresh and fits one column under the desktop breakpoint.
+                  await page.reload();
+                  await control.waitFor();
+                  assert.equal(await control.getAttribute("aria-pressed"), "true", where);
+                  await page.waitForLoadState("networkidle");
+                  await checkLayout(page, `${where} wide`, surface);
+                  const expanded = await tile.boundingBox();
+                  const neighbour = await page.locator("[data-neighbour]").boundingBox();
+                  assert(expanded && neighbour, where);
+                  assert(expanded.width > 2 * neighbour.width - 1, where);
+                  assert(
+                    neighbour.x >= expanded.x + expanded.width || neighbour.y >= expanded.y + expanded.height,
+                    where,
+                  );
+                  if (shots)
+                    await page.screenshot({ path: `${shots}/${engineName}-${mode}-wide-calendar.png`, fullPage: true });
+                  await page.setViewportSize({ width: 470, height: viewport.height });
+                  assert.equal(await control.isVisible(), false, where);
+                  assert.equal(await tile.evaluate((node) => getComputedStyle(node).gridColumnStart), "auto", where);
+                  await page.setViewportSize(viewport);
+                  await control.click();
+                  assert.equal(await tile.evaluate((node) => getComputedStyle(node).gridColumnStart), "auto", where);
+                }
+              }
+              await checkLayout(page, where, surface);
               if (pageErrors.length) failures.push(`${where}: page errors ${pageErrors.join(";")}`);
               if (shots) {
                 const tag = `${engineName}-${viewName}-${mode}-${name}-${surface}${extra.replace(/\D/g, "")}`;
