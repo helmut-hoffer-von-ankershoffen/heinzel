@@ -368,7 +368,8 @@ final class NativePromptComposer {
         let inbox: @MainActor () -> Void = { [weak self] in
             guard let self, self.pending == request, self.sending else { return }
             self.delivered = true
-            self.onDelivery?(request.workspaceScope, request.recipientID)
+            let onDelivery = self.onDelivery ?? self.workspaceComposer?.onDelivery
+            onDelivery?(request.workspaceScope, request.recipientID)
         }
         let outcome: NativePromptOutcome
         if let deliver {

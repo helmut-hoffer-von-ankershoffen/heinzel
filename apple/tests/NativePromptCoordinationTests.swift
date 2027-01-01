@@ -5,7 +5,6 @@ struct WidgetHeinzel {
     var state = "active"
     let id: String
     let name: String
-    var state = "active"
     var widgetHeinzel: Self { self }
 }
 struct ActivityWidgetData {

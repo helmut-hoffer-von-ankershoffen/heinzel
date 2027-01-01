@@ -171,6 +171,8 @@ enum NativeRoute {
         precondition(pinned.canSend && pinned.recipientID == target.id && second.text.isEmpty)
         let directory = root.appendingPathComponent("HeinzelPromptDrafts/").appendingPathComponent(scope).appendingPathComponent(target.id)
         precondition(!FileManager.default.fileExists(atPath: directory.path))
+        var recent: WidgetPromptTarget?
+        composer.onDelivery = { recent = WidgetPromptTarget(scope: $0, id: $1) }
         let before = navigation.calls
         pinned.prepareCatalog(scope: otherScope, snapshot: nil)
         pinned.startSend()
@@ -185,11 +187,18 @@ enum NativeRoute {
         let sent = navigation.calls.last!
         precondition(navigation.calls.count == before.count + 1 && sent.workspaceScope == scope && sent.recipientID == target.id)
         precondition(sent.text == "For the selected Heinzel only" && composer.text == "And one more")
+        precondition(recent == nil)
+        navigation.delivered?()
+        precondition(recent == target, "A delivered widget prompt updates the workspace’s recent recipient")
         navigation.continuation!.resume(returning: .unconfirmed)
         while pinned.sending { await Task.yield() }
         let restored = NativePromptComposer(storageRoot: root, widgetTarget: target)
         restored.prepareCatalog(scope: scope, snapshot: snapshot)
         precondition(restored.pending == sent && restored.canSend)
+        restored.prepare(scope: scope, roster: [WidgetHeinzel(id: target.id, name: "Former recipient", state: "retired")])
+        precondition(!restored.canSend && restored.pending == sent)
+        restored.prepareCatalog(scope: scope, snapshot: snapshot)
+        precondition(restored.canSend)
         navigation.continuation = nil
         restored.navigation = navigation
         restored.startSend()
