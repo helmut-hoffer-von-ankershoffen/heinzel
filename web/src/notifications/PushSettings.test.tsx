@@ -125,13 +125,13 @@ describe("PushSettings", () => {
     );
     expect(screen.queryByRole("switch", { name: "Failed runs" })).toBeNull();
     expect(screen.getByText(/Nothing is sent to the push relay/)).toBeInTheDocument();
-    expect(screen.queryByText(/the device registers automatically/)).toBeNull();
+    expect(screen.queryByText(/opening your own workspace registers this device/)).toBeNull();
   });
 
   it("says what a connected phone must do to be listed", async () => {
     show();
     expect(await screen.findByText("No device gets pushes yet.")).toBeInTheDocument();
-    expect(screen.getByText(/the device registers automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/opening your own workspace registers this device/)).toBeInTheDocument();
     expect(screen.getByText("Devices").compareDocumentPosition(screen.getByText("Heinzel notifications"))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
@@ -307,7 +307,7 @@ describe("PushSettings", () => {
     const retry = await screen.findByRole("button", { name: "Retry push setup" });
     await waitFor(() => expect(retry).toBeEnabled());
     expect(screen.getByText("Push setup is unfinished on this device.")).toBeInTheDocument();
-    expect(screen.queryByText(/the device registers automatically/)).toBeNull();
+    expect(screen.queryByText(/opening your own workspace registers this device/)).toBeNull();
     await user.click(retry);
     expect(await screen.findByRole("button", { name: "Stop pushing to this device" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();

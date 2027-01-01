@@ -192,6 +192,7 @@ function Screen({ up, veiled }: { up: AlertView[]; veiled: boolean }) {
   const alone = up.length === 1;
   const chooseSnooze = alone && !veiled && first.screen?.choose_snooze;
   const timer = alone && !veiled && first.key.startsWith("timer:");
+  const rich = alone && !veiled && !!(first.screen?.html || first.counts);
   return createPortal(
     <dialog
       ref={dialog}
@@ -214,12 +215,19 @@ function Screen({ up, veiled }: { up: AlertView[]; veiled: boolean }) {
     >
       <div
         data-ready={ready}
-        className="flex max-h-full w-[min(25rem,100%)] flex-col gap-4 rounded-2xl border-2 border-warn bg-popover p-5 shadow-2xl"
+        data-report={rich}
+        className="flex max-h-full w-[min(25rem,100%)] flex-col gap-4 rounded-2xl border-2 border-warn bg-popover p-5 shadow-2xl data-[report=true]:gap-1 data-[report=true]:p-3 sm:data-[report=true]:w-[min(40rem,100%)]"
       >
-        <div className="flex flex-col items-center gap-2 text-center">
+        <div
+          className={
+            rich
+              ? "flex shrink-0 items-center justify-center gap-2 text-center"
+              : "flex flex-col items-center gap-2 text-center"
+          }
+        >
           <HeinzelAvatar
             {...appearanceLook(look)}
-            className={alone ? "h-36 w-auto shrink-0" : "h-20 w-auto shrink-0"}
+            className={rich ? "h-8 w-auto shrink-0" : alone ? "h-36 w-auto shrink-0" : "h-20 w-auto shrink-0"}
           />
           <h2 id={title} className="text-ui font-medium">
             {alone
@@ -385,7 +393,14 @@ function Row({
   const end = useEndAlertRight(alert.session_id);
   const line = seen(alert.line);
   return (
-    <li className={alone ? "flex flex-col items-center gap-1 text-center" : "flex flex-col gap-1 py-3"}>
+    <li
+      data-report={alone && !!alert.screen?.html && !!alert.counts}
+      className={
+        alone
+          ? "flex flex-col items-center gap-1 text-center sm:data-[report=true]:grid sm:data-[report=true]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] sm:data-[report=true]:gap-x-4"
+          : "flex flex-col gap-1 py-3"
+      }
+    >
       <div className={alone ? "contents" : "flex items-start gap-3"}>
         <div className="w-full min-w-0 flex-1 [overflow-wrap:anywhere]">
           <p className={alone ? "text-xl font-semibold" : "font-semibold"}>{seen(alert.title)}</p>
@@ -417,7 +432,11 @@ function Row({
           </Button>
         )}
       </div>
-      {alert.counts && <Counters alert={alert} ready={ready} onCount={onCount} />}
+      {alert.counts && (
+        <div className="min-w-0 max-w-full">
+          <Counters alert={alert} ready={ready} onCount={onCount} />
+        </div>
+      )}
       {!alone && alert.screen?.choose_snooze && <Snooze ready={ready} onSnooze={onSnooze} />}
       {!alert.key.startsWith("timer:") && (
         <Button

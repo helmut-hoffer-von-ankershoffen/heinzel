@@ -188,7 +188,7 @@ export const notify = {
   "push.devices": "Devices",
   "push.none": "No device gets pushes yet.",
   "push.noneHelp":
-    "Open the workspace in the paired Heinzel app. When Heinzel recognizes it as yours, including through iCloud, and Apple allows notifications, the device registers automatically. For a direct pairing Heinzel hasn’t recognized, choose Push to this device in Settings → Notifications.",
+    "Open the workspace in the paired Heinzel app. If Apple allows notifications, opening your own workspace registers this device, including through iCloud. For an unrecognized pairing, choose Push to this device in Settings → Notifications.",
   "push.platform.ios": "iPhone or iPad",
   "push.platform.macos": "Mac",
   "push.forget": "Stop pushing to {name}",
