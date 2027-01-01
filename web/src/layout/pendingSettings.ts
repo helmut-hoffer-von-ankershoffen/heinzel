@@ -1,5 +1,5 @@
 // Settings that need a restart wait here until one "Restart and apply" writes them all in one request and restarts
-// once. The list outlives a settings page and the dialog itself ("Apply at next restart"), and a reload of the page (hz's own
+// once. The list outlives a settings page and the dialog itself ("Use at next restart"), and a reload of the page (hz's own
 // update, the person's, a restart of the Mac app): it is kept in the tab's session storage, as the composer's text
 // is, with the same limits. A secret is never stored: while one waits, the page holds its reload instead.
 import { useSyncExternalStore } from "react";

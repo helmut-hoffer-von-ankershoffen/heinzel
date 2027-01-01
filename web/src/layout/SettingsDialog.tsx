@@ -85,7 +85,7 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
   const titleId = useId();
   const promptId = useId();
   const pending = usePendingSettings();
-  // Closing with changes that wait for a restart asks first: restart now, apply at next restart, or discard.
+  // Closing with changes that wait for a restart asks first: restart now, use at next restart, or discard.
   const [asking, setAsking] = useState(false);
   const [start, setStart] = useState(0);
   const [serverWorking, setServerWorking] = useState(false);

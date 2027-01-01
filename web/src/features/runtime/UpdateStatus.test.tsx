@@ -5,7 +5,6 @@ import { requestMenuAction } from "@/about/menu";
 import { Providers, queryClient } from "@/app/providers";
 import { KEY } from "@/features/runtime/updates/autoUpdateApi";
 import { PlanChanged, readUpdatePlan, startUpdate, updateDesktopApp } from "@/features/runtime/updates/controller";
-import { pendingSettings } from "@/layout/pendingSettings";
 import { type Phase, type PhaseState, resetOperationRun } from "@/lib/operationRun";
 import { zoneDateTime } from "@/lib/zoneTime";
 import { shell } from "@/test/fixtures";
@@ -71,29 +70,16 @@ it("opens the update details without installing until the button is chosen", asy
   await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(1));
 });
 
-it("names the waiting workspace changes before an update can restart the server", async () => {
-  mockApi({
-    ...shell,
-    "/api/update-status": status,
-    "/api/heinzel/workspaces": { name: "Lisbon Studio", connections: [] },
-  });
-  pendingSettings.stage(
-    {
-      key: "system.notify.draft",
-      title: "Drafts",
-      value: false,
-      text: "false",
-      over: "true",
-      expected: { section: "system.notify", key: "draft", value: false },
-    },
-    true,
-  );
+it("shows the supplied restart preview before an available update can restart the server", async () => {
+  mockApi({ ...shell, "/api/update-status": status });
   const user = userEvent.setup();
-  renderAt("/");
+  render(
+    <Providers client={queryClient()}>
+      <UpdateStatus restartPreview={<p>Changes for Lisbon Studio if Heinzel restarts</p>} />
+    </Providers>,
+  );
   await user.click(await screen.findByRole("button", { name: "Heinzelmännchen 0.2.0 is available, warning" }));
-  const preview = await screen.findByText("Changes for Lisbon Studio if Heinzel restarts");
-  expect(preview.parentElement).toHaveTextContent("Drafts");
-  expect(preview.parentElement).toHaveTextContent("Notifications · Turn off");
+  expect(await screen.findByText("Changes for Lisbon Studio if Heinzel restarts")).toBeVisible();
   expect(startUpdate).not.toHaveBeenCalled();
 });
 

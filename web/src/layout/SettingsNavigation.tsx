@@ -1,4 +1,5 @@
 import { ArrowUpRight, ChevronRight, SlidersHorizontal } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { type Page, SETTINGS_GROUPS } from "./settingsSections";
@@ -21,7 +22,7 @@ export function ScopeHeading({ title, className }: { title: string; className?: 
 }
 
 const row =
-  "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-ui hover:bg-accent/70 pointer-coarse:min-h-11 [&_svg]:size-(--icon) [&_svg]:shrink-0 [&_svg]:text-icon";
+  "flex h-auto min-h-9 w-full items-center justify-start gap-2.5 whitespace-normal rounded-lg px-2.5 py-1.5 text-left text-ui hover:bg-accent/70 pointer-coarse:min-h-11 [&_svg]:size-(--icon) [&_svg]:shrink-0 [&_svg]:text-icon";
 
 export function SettingsNavigation({
   current,
@@ -64,21 +65,22 @@ export function SettingsNavigation({
         </select>
       </label>
       <div className="space-y-3 px-2 py-3 max-sm:hidden">
-        <button type="button" className={row} onClick={() => onOpen("")}>
+        <Button type="button" variant="ghost" className={row} onClick={() => onOpen("")}>
           <SlidersHorizontal aria-hidden />
           {t("settings.allPages")}
-        </button>
+        </Button>
         {SETTINGS_GROUPS.map(([id, label]) => (
-          <div key={id}>
+          <section key={id} aria-label={t(label)}>
             <p className="mb-1 px-2.5 text-ui-sm font-medium text-muted-foreground">{t(label)}</p>
             {pages
               .filter((page) => page.heading === id)
               .map((page) => {
                 const active = page.id === current && !searching;
                 return (
-                  <button
+                  <Button
                     key={page.id}
                     type="button"
+                    variant="ghost"
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       row,
@@ -88,10 +90,10 @@ export function SettingsNavigation({
                   >
                     <page.icon aria-hidden />
                     {page.title}
-                  </button>
+                  </Button>
                 );
               })}
-          </div>
+          </section>
         ))}
       </div>
     </nav>
@@ -109,11 +111,11 @@ export function SettingsOverview({ pages, onOpen }: Pages) {
               .filter((page) => page.heading === id)
               .map((page) => (
                 <li key={page.id}>
-                  <button type="button" className={row} onClick={() => onOpen(page.id)}>
+                  <Button type="button" variant="ghost" className={row} onClick={() => onOpen(page.id)}>
                     <page.icon aria-hidden />
                     <span className="min-w-0 flex-1">{page.title}</span>
                     <ChevronRight aria-hidden className="ml-auto" />
-                  </button>
+                  </Button>
                 </li>
               ))}
           </ul>
@@ -125,14 +127,15 @@ export function SettingsOverview({ pages, onOpen }: Pages) {
 
 export function SettingLocation({ title, location }: { title: string; location: Location }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
       aria-label={t("settings.openSetting", { setting: title, page: location.title })}
       className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground pointer-coarse:min-h-11"
       onClick={location.open}
     >
       {location.title}
       <ArrowUpRight aria-hidden className="size-3" />
-    </button>
+    </Button>
   );
 }

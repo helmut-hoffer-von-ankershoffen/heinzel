@@ -180,7 +180,7 @@ describe("Settings that need a restart", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog", { name: "Restart for your changes?" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Close settings" }));
-    await user.click(screen.getByRole("button", { name: "Apply at next restart" }));
+    await user.click(screen.getByRole("button", { name: "Use at next restart" }));
     expect(view.onClose).toHaveBeenCalledOnce();
     view.unmount();
 

@@ -241,7 +241,7 @@ try {
         await fits(page, ask, "the close question");
         assert.deepEqual(await audit(page, '[role="dialog"]'), []);
         await shot("close-question");
-        await ask.getByRole("button", { name: "Apply at next restart" }).click();
+        await ask.getByRole("button", { name: "Use at next restart" }).click();
         await page.getByRole("button", { name: "Open settings" }).click();
         await dialog
           .getByRole("region", { name: "Drafts ready for review and Failed runs waiting for restart." })

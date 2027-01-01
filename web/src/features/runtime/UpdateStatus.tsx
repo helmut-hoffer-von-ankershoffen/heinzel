@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, LoaderCircle, RefreshCw, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { onMenuAction } from "@/about/menu";
 import type { SchemaUpdatePlan } from "@/api/client";
 import { useConfig } from "@/api/queries";
@@ -41,7 +41,6 @@ import { type Checked, describe, partSegments, whenText } from "@/features/runti
 import { type Mode, target } from "@/features/runtime/updates/updateTarget";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
-import { PendingRestartPreview } from "@/layout/SettingsRestartBar";
 import { useNoticePlace } from "@/lib/noticePlace";
 import { type Phase, requestDrivenOperation, startOperation, useOperationRun } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
@@ -95,7 +94,7 @@ function checkOutcome(result: AutoUpdateStatus, lookedBefore: string | null | un
 }
 
 /** Inspect the pane first; its update button uses the existing installer and verified lifecycle. */
-export function UpdateStatus() {
+export function UpdateStatus({ restartPreview }: { restartPreview?: ReactNode }) {
   const planQuery = useAutoUpdateStatus();
   const plan = planQuery.data;
   const watchDesktop = Boolean(plan?.enabled && localMacClient());
@@ -321,7 +320,7 @@ export function UpdateStatus() {
           ]
         : [],
       action: unchecked ? t("updates.unchecked.action", { version: unchecked }) : aim.label,
-      details: unchecked ? <PendingRestartPreview conditional /> : undefined,
+      details: unchecked ? restartPreview : undefined,
       runningTitle: t("updates.dialogTitle"),
       doneTitle: t("updates.confirm.done"),
       running: t("updates.confirm.running"),
@@ -677,7 +676,7 @@ export function UpdateStatus() {
             )}
           </div>
         )}
-        {(canLoad || offersUpdate) && <PendingRestartPreview conditional={offersUpdate && !canLoad} />}
+        {(canLoad || offersUpdate) && restartPreview}
         {check.isError && (
           <p role="alert" className="text-bad">
             {t("updates.checkFailed")} {check.error.message}

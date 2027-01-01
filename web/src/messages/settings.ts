@@ -194,7 +194,7 @@ export const settings = {
   "settings.pending.closeTitle": "Restart for your changes?",
   "settings.pending.continueEditing": "Continue editing",
   "settings.pending.restartNow": "Restart now",
-  "settings.pending.keep": "Apply at next restart",
+  "settings.pending.keep": "Use at next restart",
   "settings.pending.target": "Changes for {workspace}",
   "settings.pending.ifRestarted": "Changes for {workspace} if Heinzel restarts",
   "settings.pending.restartTarget": "Restarts {workspace}",
@@ -208,7 +208,7 @@ export const settings = {
   "settings.live.saved": "Saved",
   "settings.pending.waiting.one": "1 setting waits for a restart",
   "settings.pending.waiting.many": "{count} settings wait for a restart",
-  "settings.pending.waitingDetail": "Restart to apply these settings for {workspace}.",
+  "settings.pending.waitingDetail": "Restart to use these settings in {workspace}.",
   "settings.stagedDropped": "Changed elsewhere: your unsaved change was dropped.",
   "settings.severalOn":
     "Links open in the connector they belong to, and a search asks each one. {adapter}, the first, is the default.",
