@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
@@ -21,6 +22,21 @@ from heinzel.testing import process_hang, scaled
 from tests.unit.modules.claude_subscription_model_test import FixtureVerifier, admission, fake_cli, parameters
 
 pytestmark = pytest.mark.unit
+
+
+def _launched(marker: Path) -> bool:
+    # Opening for append creates an empty file. Stopping the child at that point can lose its first write.
+    return marker.exists() and marker.stat().st_size > 0
+
+
+def test_launch_waits_for_the_first_write(tmp_path):
+    marker = tmp_path / "launched"
+    assert not _launched(marker)
+    with marker.open("a") as output:
+        assert not _launched(marker)
+        output.write("x")
+        output.flush()
+        assert _launched(marker)
 
 
 class _Limit:
@@ -141,10 +157,10 @@ def test_cancelled_fake_cli_keeps_slot_and_never_replays(tmp_path):
         async def cancel():
             task = asyncio.create_task(model().request(first, None, parameters()))
             for _ in range(5000):  # it starts a process: a busy machine takes seconds
-                if marker.exists():
+                if _launched(marker):
                     break
                 await asyncio.sleep(0.01)
-            assert marker.exists()
+            assert _launched(marker)
             start = time.monotonic()
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -197,7 +213,7 @@ def test_timed_out_fake_cli_keeps_slot(tmp_path):
                 lambda: policy,
                 slots=SubscriptionSlots(PersonalSessionRepository(current)),
                 turn_id="turn",
-                execute=patient(over=marker.exists, limits=limits),
+                execute=patient(over=lambda: _launched(marker), limits=limits),
             )
 
         with pytest.raises(HeinzelError):
