@@ -59,7 +59,7 @@ it("distinguishes direct exchanges, topic posts and subscriptions using only the
   fireEvent.click(rows.getByRole("radio", { name: /Moss on Studio/ }));
   expect(rows.getAllByRole("radio")).toHaveLength(1);
   expect(rows.getByRole("radio", { name: /Moss on Studio in #weather/, checked: true })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "All connections", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^All connections$/ }));
   expect(rows.getAllByRole("radio", { checked: false })).toHaveLength(2);
   expect(calls.map((call) => new URL(call.url).pathname)).toEqual(["/api/heinzel/crew-net"]);
 });
