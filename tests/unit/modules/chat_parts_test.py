@@ -124,6 +124,7 @@ NOTHING: Final = {
     "modules/heinzel/_skill_states.py": "stamps of the skills, which are everybody's and stay",
     "modules/heinzel/_thing_reader.py": "the pipe to the process that asked",
     "modules/heinzel/_this_workspace.py": "what this workspace is called",
+    "modules/heinzel/_workflow.py": "an existing file journal is opened in SQLite read-only mode; nothing is stored",
     "modules/heinzel/_topic_alert.py": "ids of those that alert to topics; one that is gone is passed over",
     "modules/heinzel/_topics.py": "the topics the person follows",
     "modules/heinzel/_transcript.py": "only in memory, which is emptied; it reads the store of the messages",

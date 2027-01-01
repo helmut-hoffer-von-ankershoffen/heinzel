@@ -68,9 +68,10 @@ export const keys = {
     artifacts: ["heinzel", "artifacts"],
     /** Only what one of them made; without one it is the key above. */
     artifactsOf: (session?: string) => ["heinzel", "artifacts", ...(session ? ["of", session] : [])],
-    artifactValue: (artifact: string, version: string) => ["heinzel", "artifacts", artifact, version] as const,
-    devicePreview: (artifact: string, version: string) =>
-      ["heinzel", "artifacts", artifact, version, "devices"] as const,
+    artifactValue: (maker: string, artifact: string, version: string) =>
+      ["heinzel", "artifacts", maker, artifact, version] as const,
+    devicePreview: (maker: string, artifact: string, version: string) =>
+      ["heinzel", "artifacts", maker, artifact, version, "devices"] as const,
     /** What it did in its person's calendar and files. */
     hands: (session: string) => ["heinzel", "hands", session] as const,
     calendarSuggestions: ["heinzel", "calendar-suggestions"],
@@ -270,6 +271,7 @@ export const keys = {
     session: (session: string, ...page: string[]) => ["heinzel", "session", session, ...page] as const,
     sessions: ["heinzel", "sessions"],
     neighbours: ["heinzel", "neighbours"],
+    workflow: (connection: string | null, session: string) => ["heinzel", "workflow", connection, session] as const,
     /** Every message that waits for another workspace. */
     allKept: ["heinzel", "kept"],
     kept: (connection: string, heinzel: string) => ["heinzel", "kept", connection, heinzel] as const,
