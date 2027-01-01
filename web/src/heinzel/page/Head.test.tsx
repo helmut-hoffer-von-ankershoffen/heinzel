@@ -373,6 +373,48 @@ describe("saving a look", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
+  it("keeps the saved blue hat and Undo while the page still has the rust one", async () => {
+    const hz = oneHeinzel();
+    let answerBlue: () => void = () => {};
+    const blue = new Promise<void>((ready) => {
+      answerBlue = ready;
+    });
+    mockApi({
+      "/api/heinzel/profile": async (request: Request) => {
+        const body = (await request.json()) as Sent;
+        if (body.appearance.hat === "blue") await blue;
+        return hz.save(body);
+      },
+    });
+    let deliver: (next: typeof snapshot) => void = () => {};
+    const { container } = renderPage(
+      <LaggingPage
+        bind={(send) => {
+          deliver = send;
+        }}
+      />,
+    );
+    const { panel } = await editor();
+    const radio = (name: string) => panel.getByRole("radio", { name });
+    const figure = () => container.querySelector('svg[data-view="full"]');
+    await user.click(radio("Rust"));
+    await waitFor(() => expect(hz.now.appearance?.hat).toBe("rust"));
+    act(() => deliver(hz.now));
+    await user.click(radio("Blue"));
+    expect(radio("Blue")).toBeChecked();
+    await act(async () => answerBlue());
+    await waitFor(() => expect(reloadHeld()).toBe(false));
+    expect(hz.now.appearance?.hat).toBe("blue");
+    expect(figure()).toHaveAttribute("data-hat", "blue");
+    expect(radio("Blue")).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(hz.now.appearance?.hat).toBe("rust"));
+    hz.elsewhere({ hat: "green" });
+    act(() => deliver(hz.now));
+    expect(figure()).toHaveAttribute("data-hat", "green");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
   it("keeps Young in Undo when the older Baby snapshot arrives before the next press", async () => {
     let resolve: () => void = () => {};
     const promise = new Promise<void>((ready) => {
