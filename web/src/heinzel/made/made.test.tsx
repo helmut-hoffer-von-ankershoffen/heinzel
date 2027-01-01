@@ -58,14 +58,56 @@ beforeEach(() => {
   });
 });
 
-const show = (what: React.ReactNode) =>
+const show = (what: React.ReactNode, address = "/") =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>{what}</MemoryRouter>
+      <MemoryRouter initialEntries={[address]}>{what}</MemoryRouter>
     </QueryClientProvider>,
   );
 
 describe("a widget a Heinzel made", () => {
+  it("focuses the matching maker’s widget and reads each maker’s own report", async () => {
+    const mine = { ...card("00000001", { title: "Daily report", shows: { kind: "report" } }), makes_itself: false };
+    const other = { ...mine, session_id: "hz-01ARZ3NDEKTSV4RRFFQ69G5FAW" };
+    made = [other, mine];
+    const { calls } = mockApi({
+      "/api/heinzel/artifacts": () => ({ artifacts: made }),
+      "/api/heinzel/artifact-value": (request: Request) => ({
+        ...value,
+        widget: {
+          kind: "metric",
+          label: "Daily report",
+          tone: "neutral",
+          value:
+            new URL(request.url).searchParams.get("session_id") === mine.session_id ? "My figures" : "Other figures",
+        },
+      }),
+    });
+    const { container } = show(<MadeCards />, `/?maker=${mine.session_id}&widget=art-00000001`);
+    await waitFor(() => expect(container.querySelectorAll("[data-made]")).toHaveLength(2));
+    const rows = container.querySelectorAll("[data-made]");
+    await waitFor(() => {
+      expect(rows[0]).toHaveTextContent("Other figures");
+      expect(rows[1]).toHaveTextContent("My figures");
+    });
+    expect(
+      calls
+        .filter((call) => new URL(call.url).pathname.endsWith("/artifact-value"))
+        .map((call) => new URL(call.url).searchParams.get("session_id"))
+        .sort(),
+    ).toEqual([mine.session_id, other.session_id].sort());
+    expect(rows[0]).not.toHaveAttribute("aria-current");
+    expect(rows[1]).toHaveFocus();
+    expect(rows[1]).toHaveAttribute("aria-current", "true");
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  it("reports a missing widget without matching another Heinzel by ID alone", async () => {
+    const { container } = show(<MadeCards />, "/?maker=another&widget=art-00000001");
+    expect(await screen.findByText("This widget is unavailable on Today.")).toBeVisible();
+    expect(container.querySelector("[aria-current]")).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
   it("shows a number, and another one at a press", async () => {
     show(<MadeCards />);
     const number = await screen.findByRole("button", { name: /Press for another number/ });
