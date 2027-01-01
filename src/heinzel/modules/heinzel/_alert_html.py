@@ -9,7 +9,7 @@ from typing import Final, override
 MAX_HTML: Final = 64 * 1024
 _MAX_ELEMENTS: Final = 600
 _MAX_DEPTH: Final = 32
-_MAX_EDGE: Final = 2048
+_MAX_IMAGE_DIMENSION: Final = 2048
 
 
 def _names(words: str) -> frozenset[str]:
@@ -80,7 +80,7 @@ def _image(value: str) -> tuple[str, int]:
     if prefix not in formats:
         raise ValueError(_ERROR)
     plain, width, height = formats[prefix](base64.b64decode(data, validate=True))
-    if not (0 < width <= _MAX_EDGE and 0 < height <= _MAX_EDGE):
+    if not (0 < width <= _MAX_IMAGE_DIMENSION and 0 < height <= _MAX_IMAGE_DIMENSION):
         raise ValueError(_ERROR)
     return prefix + "," + base64.b64encode(plain).decode("ascii"), width * height
 
@@ -118,7 +118,7 @@ class _Fragment(HTMLParser):
             if tag == "img" and name == "src":
                 source, pixels = _image(value or "")
                 self.pixels += pixels
-                if self.pixels > _MAX_EDGE**2:
+                if self.pixels > _MAX_IMAGE_DIMENSION**2:
                     raise ValueError(_ERROR)
                 fields += f' src="{source}"'
             else:

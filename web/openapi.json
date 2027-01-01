@@ -2217,6 +2217,7 @@
         "description": "One number the person can change while the alert is up.",
         "properties": {
           "buttons": {
+            "description": "The buttons that change this counter.",
             "items": {
               "$ref": "#/components/schemas/CounterButton"
             },
@@ -2226,6 +2227,7 @@
             "type": "array"
           },
           "label": {
+            "description": "The words shown on the counter or button.",
             "maxLength": 36,
             "minLength": 1,
             "title": "Label",
@@ -2233,6 +2235,7 @@
           },
           "start": {
             "default": 0,
+            "description": "The value when the alert first comes up.",
             "maximum": 1000000.0,
             "minimum": -1000000.0,
             "title": "Start",
@@ -2250,6 +2253,7 @@
         "description": "The numbers for one presentation of the alert, including any snoozes.",
         "properties": {
           "values": {
+            "description": "Current values in the order of the counters on the alert.",
             "items": {
               "type": "integer"
             },
@@ -2258,6 +2262,7 @@
           },
           "version": {
             "default": 0,
+            "description": "The current version to send when pressing a counter button.",
             "title": "Version",
             "type": "integer"
           }
@@ -2298,10 +2303,12 @@
         "properties": {
           "choose_snooze": {
             "default": false,
+            "description": "Whether the person can choose a snooze duration.",
             "title": "Choose Snooze",
             "type": "boolean"
           },
           "counters": {
+            "description": "The counters to show, in display order.",
             "items": {
               "$ref": "#/components/schemas/AlertCounter"
             },
@@ -2311,18 +2318,21 @@
           },
           "detail": {
             "default": "",
+            "description": "A line of plain text below the alert title.",
             "maxLength": 160,
             "title": "Detail",
             "type": "string"
           },
           "html": {
             "default": "",
+            "description": "A private report in sanitized HTML.",
             "maxLength": 65536,
             "title": "Html",
             "type": "string"
           },
           "show_open": {
             "default": true,
+            "description": "Whether to show the Open button.",
             "title": "Show Open",
             "type": "boolean"
           }
@@ -2364,7 +2374,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The current values if the alert has counters."
           },
           "key": {
             "description": "What it is about; another one with this key joins it.",
@@ -2430,7 +2441,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The report and controls to show on this alert."
           },
           "session_id": {
             "description": "The Heinzel that brings it up.",
@@ -11861,12 +11873,14 @@
         "description": "A local change of a number, never a command, callback or approval.",
         "properties": {
           "by": {
+            "description": "The amount to add or the value to set.",
             "maximum": 10000.0,
             "minimum": -10000.0,
             "title": "By",
             "type": "integer"
           },
           "label": {
+            "description": "The words shown on the counter or button.",
             "maxLength": 36,
             "minLength": 1,
             "title": "Label",
@@ -11874,6 +11888,7 @@
           },
           "mode": {
             "default": "add",
+            "description": "Whether to add to or replace the current value.",
             "enum": [
               "add",
               "set"
@@ -41466,7 +41481,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The saved report and controls for this right."
           },
           "since": {
             "description": "When its person said so.",

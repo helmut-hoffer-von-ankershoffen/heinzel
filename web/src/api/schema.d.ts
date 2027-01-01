@@ -11720,12 +11720,19 @@ export interface components {
          * @description One number the person can change while the alert is up.
          */
         AlertCounter: {
-            /** Buttons */
+            /**
+             * Buttons
+             * @description The buttons that change this counter.
+             */
             buttons: components["schemas"]["CounterButton"][];
-            /** Label */
+            /**
+             * Label
+             * @description The words shown on the counter or button.
+             */
             label: string;
             /**
              * Start
+             * @description The value when the alert first comes up.
              * @default 0
              */
             start: number;
@@ -11735,10 +11742,14 @@ export interface components {
          * @description The numbers for one presentation of the alert, including any snoozes.
          */
         AlertCounts: {
-            /** Values */
+            /**
+             * Values
+             * @description Current values in the order of the counters on the alert.
+             */
             values: number[];
             /**
              * Version
+             * @description The current version to send when pressing a counter button.
              * @default 0
              */
             version: number;
@@ -11766,23 +11777,30 @@ export interface components {
         AlertScreenOptions: {
             /**
              * Choose Snooze
+             * @description Whether the person can choose a snooze duration.
              * @default false
              */
             choose_snooze: boolean;
-            /** Counters */
+            /**
+             * Counters
+             * @description The counters to show, in display order.
+             */
             counters?: components["schemas"]["AlertCounter"][];
             /**
              * Detail
+             * @description A line of plain text below the alert title.
              * @default
              */
             detail: string;
             /**
              * Html
+             * @description A private report in sanitized HTML.
              * @default
              */
             html: string;
             /**
              * Show Open
+             * @description Whether to show the Open button.
              * @default true
              */
             show_open: boolean;
@@ -11810,6 +11828,7 @@ export interface components {
              * @description With a `writer`: what came before under this key, newest first.
              */
             before?: components["schemas"]["Piece"][];
+            /** @description The current values if the alert has counters. */
             counts?: components["schemas"]["AlertCounts"] | null;
             /**
              * Key
@@ -11853,6 +11872,7 @@ export interface components {
              * @description Where Open leads in the app, a path that hz made.
              */
             route: string;
+            /** @description The report and controls to show on this alert. */
             screen?: components["schemas"]["AlertScreenOptions"] | null;
             /**
              * Session Id
@@ -17446,12 +17466,19 @@ export interface components {
          * @description A local change of a number, never a command, callback or approval.
          */
         CounterButton: {
-            /** By */
+            /**
+             * By
+             * @description The amount to add or the value to set.
+             */
             by: number;
-            /** Label */
+            /**
+             * Label
+             * @description The words shown on the counter or button.
+             */
             label: string;
             /**
              * Mode
+             * @description Whether to add to or replace the current value.
              * @default add
              * @enum {string}
              */
@@ -35092,6 +35119,7 @@ export interface components {
              * @description The right, to take it back.
              */
             right_id: string;
+            /** @description The saved report and controls for this right. */
             screen?: components["schemas"]["AlertScreenOptions"] | null;
             /**
              * Since
