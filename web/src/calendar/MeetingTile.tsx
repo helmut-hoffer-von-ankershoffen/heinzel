@@ -14,31 +14,31 @@ import { MeetingCards } from "./MeetingCards";
 import { notConnected, useMeetings } from "./meetings";
 
 const SIZE_KEY = "hz.calendar.today.size";
-type Size = "small" | "medium";
 
-function keptSize(): Size {
+function keptWide(): boolean {
   try {
-    return localStorage.getItem(SIZE_KEY) === "medium" ? "medium" : "small";
+    return localStorage.getItem(SIZE_KEY) === "medium";
   } catch {
-    return "small";
+    return false;
   }
 }
 
 function TileFrame({
   heading,
-  size,
+  wide,
   onResize,
   onOpen,
   unread,
   children,
 }: {
   heading: string;
-  size: Size;
+  wide: boolean;
   onResize: () => void;
   onOpen?: () => void;
   unread?: boolean;
   children: ReactNode;
 }) {
+  const size = wide ? "medium" : "small";
   return (
     <li
       ref={useFollows()}
@@ -55,7 +55,7 @@ function TileFrame({
           <PaneAction
             ghost
             icon={Columns2}
-            aria-pressed={size === "medium"}
+            aria-pressed={wide}
             className="hidden aria-pressed:bg-muted @[31rem]:inline-flex"
             onClick={onResize}
           >
@@ -82,12 +82,11 @@ function TileFrame({
 export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
   const cards = useMeetings();
   const signedIn = useSignedIn();
-  const [size, setSize] = useState<Size>(keptSize);
+  const [wide, setWide] = useState(keptWide);
   const resize = () => {
-    const next = size === "small" ? "medium" : "small";
-    setSize(next);
+    setWide(!wide);
     try {
-      localStorage.setItem(SIZE_KEY, next);
+      localStorage.setItem(SIZE_KEY, wide ? "small" : "medium");
     } catch {
       // The control still works in this view when storage is unavailable.
     }
@@ -97,7 +96,7 @@ export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
   const problem = cards.data?.problem;
   if (problem)
     return notConnected(problem) ? null : (
-      <TileFrame heading={t("calendar.tile.unread")} size={size} onResize={resize} onOpen={onOpen} unread>
+      <TileFrame heading={t("calendar.tile.unread")} wide={wide} onResize={resize} onOpen={onOpen} unread>
         {isExpiredSignIn(problem) ? (
           <SignInProblem problem={problem} />
         ) : (
@@ -116,7 +115,7 @@ export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
     ) : null;
 
   return (
-    <TileFrame heading={t("calendar.title")} size={size} onResize={resize} onOpen={onOpen}>
+    <TileFrame heading={t("calendar.title")} wide={wide} onResize={resize} onOpen={onOpen}>
       {signedIn && (
         <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
           {signedIn}
