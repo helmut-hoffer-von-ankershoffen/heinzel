@@ -7,7 +7,7 @@ it.each([
   { supportsGuestSafari: true, button: "fallback", message: "browser-external" },
   { supportsGuestSafari: true, button: "safari", message: "browser-safari" },
   { supportsGuestSafari: false, button: "safari", message: null },
-])("routes trusted $button clicks once with Safari support $supportsGuestSafari", async ({ supportsGuestSafari, button, message }) => {
+])("routes $button with Safari support $supportsGuestSafari", async ({ supportsGuestSafari, button, message }) => {
   const source = ["WorkspaceView", "NativePrompt", "TitleBarDragLayout", "Navigation"]
     .map((name) => readFileSync(`../apple/App/${name}.swift`, "utf8"))
     .join("\n");
