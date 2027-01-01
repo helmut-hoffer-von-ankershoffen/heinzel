@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { expectAccessible, mockApi } from "@/test/render";
 import { FIXTURES } from "./fixtures";
 import { MeetingCards } from "./MeetingCards";
+import { MeetingTile } from "./MeetingTile";
 
 const NEXT = FIXTURES.next as unknown as { now: string };
 const NOW = Date.parse(NEXT.now) / 1000;
@@ -56,7 +57,11 @@ const decided = {
   options: [{ ...one, chosen: true, why: null, choices: [] }, aside],
 };
 
-function show(extra: Record<string, unknown>, answer: unknown = { status: 200, body: { object: null } }) {
+function show(
+  extra: Record<string, unknown>,
+  answer: unknown = { status: 200, body: { object: null } },
+  today = false,
+) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(NEXT.now));
   const api = mockApi({
@@ -65,11 +70,32 @@ function show(extra: Record<string, unknown>, answer: unknown = { status: 200, b
   });
   const view = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MeetingCards variant="window" />
+      {today ? (
+        <ul>
+          <MeetingTile onOpen={() => undefined} />
+        </ul>
+      ) : (
+        <MeetingCards variant="window" />
+      )}
     </QueryClientProvider>,
   );
   return { ...api, ...view };
 }
+
+it("keeps the same overlapping meetings and choices when the Today tile widens", async () => {
+  const { calls } = show({ overlap: asks }, undefined, true);
+  const card = await screen.findByRole("region", { name: "Which one do you go to?" });
+  const tile = card.closest("li") as HTMLElement;
+  const control = within(tile).getByRole("button", { name: "Use two columns for Calendar" });
+  expect(tile).toHaveAttribute("data-size", "small");
+  const count = calls.length;
+  await userEvent.setup().click(control);
+  expect(tile).toHaveAttribute("data-size", "medium");
+  expect(screen.getByRole("region", { name: "Which one do you go to?" })).toBe(card);
+  expect(within(card).getByRole("button", { name: "Join Roadmap sync" })).toBeInTheDocument();
+  expect(within(card).getByRole("button", { name: "Join Budget round" })).toBeInTheDocument();
+  expect(calls).toHaveLength(count);
+});
 
 const sent = async (api: ReturnType<typeof show>) => {
   const calls = api.calls.filter((request: Request) => request.url.includes("attention-web-act"));

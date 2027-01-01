@@ -784,20 +784,39 @@ describe("a stream's fades", () => {
       );
     });
     expect(post).not.toHaveBeenCalled(); // another origin is not our player
-    await act(async () => {
-      window.dispatchEvent(
-        new MessageEvent("message", { data: '{"event":"onReady"}', origin: ORIGIN, source: frame.contentWindow }),
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"], shouldClearNativeTimers: true });
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    const tickAt = (elapsed: number) => {
+      clock.mockReturnValue(elapsed);
+      act(() => vi.advanceTimersByTime(100));
+    };
+    try {
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", { data: '{"event":"onReady"}', origin: ORIGIN, source: frame.contentWindow }),
+        );
+      });
+      expect(sent()[0]).toEqual(["setVolume", ORIGIN]);
+      expect(JSON.parse(String(post.mock.calls[0]?.[0])).args).toEqual([0]);
+      expect(sent()[1]).toEqual(["playVideo", ORIGIN]);
+      // The next timer callback may come late, especially when the page is in the background.
+      tickAt(2_000);
+      expect(JSON.parse(String(post.mock.calls.at(-1)?.[0])).args).toEqual([25]);
+      tickAt(4_000);
+      expect(JSON.parse(String(post.mock.calls.at(-1)?.[0])).args).toEqual([50]);
+      await user.click(
+        within(screen.getByRole("dialog", { name: "Sound" })).getByRole("button", { name: "Pause Fixture radio" }),
       );
-    });
-    expect(sent()[0]).toEqual(["setVolume", ORIGIN]);
-    expect(JSON.parse(String(post.mock.calls[0]?.[0])).args).toEqual([0]);
-    expect(sent()[1]).toEqual(["playVideo", ORIGIN]);
-    await waitFor(() => expect(JSON.parse(String(post.mock.calls.at(-1)?.[0])).args).toEqual([50]), { timeout: 6000 });
-    await user.click(
-      within(await screen.findByRole("dialog", { name: "Sound" })).getByRole("button", { name: "Pause Fixture radio" }),
-    );
-    await waitFor(() => expect(sent().at(-1)).toEqual(["pauseVideo", ORIGIN]), { timeout: 6000 });
-    expect(post.mock.calls.every((call) => (call as unknown[])[1] === ORIGIN)).toBe(true);
+      tickAt(6_000);
+      expect(JSON.parse(String(post.mock.calls.at(-1)?.[0])).args).toEqual([25]);
+      tickAt(8_000);
+      expect(JSON.parse(String(post.mock.calls.at(-2)?.[0])).args).toEqual([0]);
+      expect(sent().at(-1)).toEqual(["pauseVideo", ORIGIN]);
+      expect(post.mock.calls.every((call) => (call as unknown[])[1] === ORIGIN)).toBe(true);
+    } finally {
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
   }, 20_000);
 
   it("offers a reload when the page's CSP blocks the player", async () => {

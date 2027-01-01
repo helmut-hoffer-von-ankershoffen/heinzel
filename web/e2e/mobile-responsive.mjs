@@ -10,6 +10,7 @@ import { chromium, webkit } from "playwright-core";
 import ts from "typescript";
 import { backToPage, openDetails, toChat, toPage } from "./chat-ready.mjs";
 import { contributePanel } from "./contributed-panel.mjs";
+import { installCrew, showCrew } from "./crew-mobile.mjs";
 import { dismissFooterPanes } from "./dismiss-panes.mjs";
 import { fetchOnce, ONE_CONNECTION } from "./fetch-once.mjs";
 import { openFooterPane } from "./footer-pane.mjs";
@@ -1104,9 +1105,14 @@ try {
     const visitedRoutes = new Set([...destinations, ...routePaths]);
     stage(`viewport-${spec.name}-routes`);
     for (const destination of visitedRoutes) {
+      const clearCrew = destination === "/contracts" ? await installCrew(page) : null;
       await page.goto(`${new URL(destination, url).href}${new URL(url).hash}`);
       await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
       await page.locator("main").waitFor();
+      if (clearCrew) {
+        await showCrew(page);
+        await clearCrew();
+      }
       for (const detail of await page
         .locator('main a[href^="/contracts/"]')
         .evaluateAll((links) => links.map((link) => link.getAttribute("href"))))
