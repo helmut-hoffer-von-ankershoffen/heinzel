@@ -135,11 +135,18 @@ it("keeps the page under it from the presses right after it closed", async () =>
   press("Later");
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(screen.getByTestId("alert-shield")).toBeInTheDocument();
-  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-  screen.getByText("Under it").dispatchEvent(enter);
-  expect(enter.defaultPrevented).toBe(true);
+  const under = screen.getByText("Under it");
+  const swallowed = (key: string) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    under.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(swallowed("Enter")).toBe(true);
+  expect(swallowed(" ")).toBe(true);
+  expect(swallowed("Tab")).toBe(false);
   await wait(SHIELD_MS);
   expect(screen.queryByTestId("alert-shield")).toBeNull();
+  expect(swallowed("Enter")).toBe(false);
 });
 
 it("opens the place of one and puts the others off, so that they do not cover it", async () => {

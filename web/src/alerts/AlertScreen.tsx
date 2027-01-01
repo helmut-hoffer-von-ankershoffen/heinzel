@@ -80,7 +80,8 @@ function PageScreen() {
   const stands = useMayStand(up.length > 0);
   const [closing, setClosing] = useState(false);
   const was = useRef(false);
-  useEffect(() => {
+  // Put the shield and its keyboard handler in place before the next paint or key press.
+  useLayoutEffect(() => {
     if (was.current && !stands) setClosing(true);
     was.current = stands;
   }, [stands]);
@@ -95,7 +96,7 @@ function PageScreen() {
 
 /** What catches the presses right after the screen closed, also those of the keyboard. */
 function Shield() {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const swallow = (event: KeyboardEvent) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
