@@ -1,7 +1,7 @@
 """What a person looks back on: files, ended work and every call, told as it was and without a key (ADR 0242)."""
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -18,13 +18,21 @@ from heinzel.modules.heinzel._done_calls import Calls
 from heinzel.modules.heinzel._done_files import Files
 from heinzel.modules.heinzel._done_hidden import hidden
 from heinzel.modules.heinzel._done_work import Works, last_lines
+from heinzel.modules.heinzel._file_hands import FileDone
+from heinzel.modules.heinzel._hands_journal import HandsJournal
+from heinzel.modules.heinzel._job_journal import JobJournal
+from heinzel.modules.heinzel._job_models import HeinzelJob, JobRun, JobWhen
 from heinzel.modules.heinzel._made_files import MadeThings
+from heinzel.modules.heinzel._own_journal import OwnJournal
+from heinzel.modules.heinzel._own_models import OwnEntry, OwnWhen
+from heinzel.modules.heinzel._rule_models import Rule, RuleWords
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._shared_space import FILES, NOTES, shared_folder
 from heinzel.modules.heinzel._space_record import Whose
 from heinzel.modules.heinzel._step_ends import commands_as
 from heinzel.modules.heinzel._turn_progress import Titles
 from heinzel.modules.heinzel._web_tools import SEARCH
+from heinzel.spec._files import StoredFile
 from tests.unit.modules import heinzel_helper_test as bench
 from tests.unit.modules.heinzel_data_operations_test import at_the_app, run
 from tests.unit.modules.heinzel_make_file_test import Maker
@@ -699,7 +707,115 @@ def through(make_kernel):
     return ask
 
 
-LISTS = ["done-files", "done-work", "done-calls"]
+LISTS = ["done-files", "done-work", "done-calls", "workflow"]
+
+
+def test_workflow_uses_real_rules_and_runs_never_the_words_in_a_prompt(make_kernel):
+    kernel = make_kernel(builtins=True)
+    user, crud = kernel.resolve(CurrentUser), kernel.resolve(SessionCrud)
+    with user.using(at_the_app(user)), calling(Caller("person", "web-session")):
+        session = crud.new_chat("create", "Pip").session_id
+        journal = JobJournal(crud)
+        watch = {"file": "Files/trip.md", "take": "open"}
+        rule = Rule(
+            when={
+                "any": [
+                    {"of": watch, "more": 0},
+                    {"of": {**watch, "take": "done"}, "more": 2},
+                    {"of": {"file": "/private/sensitive.md", "take": "open"}, "more": 1},
+                ]
+            },
+            said=RuleWords(en="private rule wording", de="private rule wording"),
+        )
+        job = HeinzelJob(job_id="trip", title="Travel", task="Read secret.txt", when=JobWhen(rule=rule))
+        journal.save(session, job)
+        journal.save(session, HeinzelJob(job_id="wait", title="Wait", task="Watch secret.txt"))
+        start = datetime.now(UTC)
+        began = JobRun(run_id="one", job_id="trip", started_at=start, outcome="running")
+        journal.start_run(session, began, timedelta(minutes=5))
+        journal.end_run(session, began.model_copy(update={"outcome": "failed", "report": "Private report"}))
+        evidence = run(kernel, "workflow", session_id=session)
+        trip, wait = evidence.jobs
+        assert trip.watches == ["Files/trip.md"]
+        assert (trip.last_run, trip.outcome) == (start, "failed")
+        assert (wait.last_run, wait.outcome, wait.watches) == (None, None, [])
+        assert "private rule wording" not in evidence.model_dump_json()
+        assert "sensitive.md" not in evidence.model_dump_json()
+        assert "Private report" not in evidence.model_dump_json()
+        assert "secret.txt" not in evidence.model_dump_json()
+
+
+def test_reading_workflow_creates_no_files_and_refuses_a_retired_heinzel(make_kernel):
+    kernel = make_kernel(builtins=True)
+    user, crud = kernel.resolve(CurrentUser), kernel.resolve(SessionCrud)
+    with user.using(at_the_app(user)), calling(Caller("person", "web-session")):
+        session = crud.new_chat("create", "Pip").session_id
+        files = shared_folder(kernel.settings) / FILES
+        journal = Commands(kernel, crud, session).record_list(None)
+        assert not files.exists()
+        assert not journal.exists()
+        assert not run(kernel, "workflow", session_id=session).changes
+        assert not files.exists()
+        assert not journal.exists()
+        crud.retire(session, "ended")
+        with pytest.raises(HeinzelError, match="retired"):
+            run(kernel, "workflow", session_id=session)
+
+
+def test_workflow_shows_a_shared_change_without_assigning_it_to_one_heinzel(pip):
+    record = pip.hands.record()
+    record.look()
+    (pip.space / "plan.txt").write_text("never returned")
+    record.look([Whose(pip.session, "a", "One"), Whose("hz-other", "b", "Two")])
+    with pip.user.using(at_the_app(pip.user)), calling(Caller("person", "web-session")):
+        graph = run(pip.kernel, "workflow", session_id=pip.session)
+    [change] = graph.changes
+    assert (change.path, change.uncertain, change.connected) == ("Files/plan.txt", True, False)
+    assert "never returned" not in graph.model_dump_json()
+
+
+def test_workflow_keeps_active_own_entries_and_only_recent_connected_file_metadata(make_kernel):
+    kernel = make_kernel(builtins=True)
+    user, crud = kernel.resolve(CurrentUser), kernel.resolve(SessionCrud)
+    with user.using(at_the_app(user)), calling(Caller("person", "web-session")):
+        session = crud.new_chat("create", "Pip").session_id
+        entry = OwnEntry(
+            entry_id="own-check", what="Review stock", prompt="Private task", when=OwnWhen(times=["12:00"])
+        )
+        OwnJournal(crud).save_entry(session, entry)
+        hands = HandsJournal(crud)
+        for index in range(22):
+            doc = StoredFile(
+                ref=f"opaque-{index}", title=f"Report {index}", url="https://example.test/private", kind="text"
+            )
+            hands.did(session, "", FileDone(did="make", after=doc), "Private record")
+        doc = doc.model_copy(update={"title": "Latest report"})
+        hands.did(session, "", FileDone(did="change", after=doc), "Private update")
+        gone = hands.did(session, "", FileDone(did="trash", after=doc), "Private removal")
+        hands.end(session, gone)
+        graph = run(kernel, "workflow", session_id=session)
+        [own] = graph.jobs
+        assert own.title == "Review stock"
+        assert own.last_run is None
+        assert graph.more
+        assert len(graph.changes) == 20
+        first = graph.changes[0]
+        assert (first.path, first.what, first.connected, first.uncertain) == ("Latest report", "changed", True, False)
+        assert all(item.path != "Report 21" for item in graph.changes)
+        assert all(word not in graph.model_dump_json() for word in ("Private", "opaque-", "example.test"))
+
+
+@on_a_mac
+def test_workflow_distinguishes_a_watched_file_from_evidence_of_a_change(maker):
+    with maker.user.using(at_the_app(maker.user)), calling(Caller("person", "web-session")):
+        [file] = maker.makes("Pack", {"name": "packing.txt", "content": "tent"})
+        maker.makes("Check", {"file": file["file"], "content": "sleeping bag"})
+        [change] = run(maker.kernel, "done-files", session_id=maker.session).files
+        evidence = run(maker.kernel, "workflow", session_id=maker.session)
+        [record] = evidence.changes
+        assert (record.path, record.what, record.at) == (f"{change.where}/packing.txt", "changed", change.at)
+        assert not record.uncertain
+        assert "sleeping bag" not in evidence.model_dump_json()
 
 
 @pytest.mark.parametrize("name", LISTS)

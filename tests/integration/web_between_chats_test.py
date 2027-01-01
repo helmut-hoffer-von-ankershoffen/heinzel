@@ -47,7 +47,22 @@ def test_without_the_press_no_chat_opens_and_there_is_no_door(apart):
     [neighbour] = apart.larch.get("neighbours")["heinzels"]
     assert neighbour["chats"] is False
     assert apart.get("heinzel/session").json()["code"] == "chats-closed"
+    assert apart.get("heinzel/workflow").json()["code"] == "chats-closed"
     assert apart.birch.http.post("/api/_web/between/chat", content=b"{}").status_code == 404
+
+
+def test_only_the_person_sees_the_current_jobs_through_the_existing_chat_connection(two):
+    with two.home.resolve(CurrentUser).local("web-session"):
+        journal = JobJournal(two.home.resolve(SessionCrud))
+        journal.save(two.heinzel, HeinzelJob(job_id="job-list", title="List", task="Private instructions"))
+    response = two.get("heinzel/workflow")
+    assert response.status_code == 200, response.text
+    assert response.json()["session_id"] == two.heinzel
+    assert "List" in [job["title"] for job in response.json()["jobs"]]
+    assert "Private instructions" not in response.text
+    assert two.get("heinzel/workflow", open="any").status_code != 200
+    two.let(on=False)
+    assert two.get("heinzel/workflow").status_code != 200
 
 
 def test_the_chat_streams_here_and_stands_there(two):

@@ -30530,6 +30530,45 @@
         "title": "PersonalArtifacts",
         "type": "object"
       },
+      "PersonalWorkflow": {
+        "description": "The parts of the graph that belong to one personal Heinzel.",
+        "properties": {
+          "changes": {
+            "description": "Recently changed files, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "jobs": {
+            "description": "Current jobs and tasks.",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "more": {
+            "description": "Whether the history has earlier files as well.",
+            "title": "More",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "The Heinzel.",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "jobs",
+          "changes",
+          "more"
+        ],
+        "title": "PersonalWorkflow",
+        "type": "object"
+      },
       "PictureView": {
         "description": "A picture of an answer, for its person.",
         "properties": {
@@ -48482,6 +48521,133 @@
           "since"
         ],
         "title": "WorkItems",
+        "type": "object"
+      },
+      "WorkflowChange": {
+        "description": "The latest recorded change to one file by this Heinzel, or while it was working.",
+        "properties": {
+          "at": {
+            "description": "When this change was recorded.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "connected": {
+            "description": "Whether a connector recorded it instead of the local file history.",
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The record of this change.",
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "description": "A name relative to a folder, or a connected document's title.",
+            "title": "Path",
+            "type": "string"
+          },
+          "uncertain": {
+            "description": "Several possible authors worked at the same time.",
+            "title": "Uncertain",
+            "type": "boolean"
+          },
+          "what": {
+            "description": "What happened.",
+            "enum": [
+              "made",
+              "changed",
+              "removed"
+            ],
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "at",
+          "what",
+          "connected",
+          "uncertain"
+        ],
+        "title": "WorkflowChange",
+        "type": "object"
+      },
+      "WorkflowJob": {
+        "description": "What was assigned, including a task the Heinzel set itself, and evidence of the latest run.",
+        "properties": {
+          "id": {
+            "description": "The job or schedule entry.",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its last run began, if one is recorded.",
+            "title": "Last Run"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "done",
+                  "partly",
+                  "failed",
+                  "skipped"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How that run stands, if any.",
+            "title": "Outcome"
+          },
+          "paused": {
+            "description": "Whether the job is paused.",
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "runs": {
+            "description": "The schedule or trigger in words.",
+            "title": "Runs",
+            "type": "string"
+          },
+          "title": {
+            "description": "The job's name.",
+            "title": "Title",
+            "type": "string"
+          },
+          "watches": {
+            "description": "Files named by the current trigger, even while paused.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Watches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "runs",
+          "paused",
+          "watches",
+          "last_run",
+          "outcome"
+        ],
+        "title": "WorkflowJob",
         "type": "object"
       },
       "WorkingLocation": {
@@ -71071,6 +71237,49 @@
           }
         },
         "summary": "Show what this Heinzel looked up in the web, and the search or the page it asks you to allow.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/workflow": {
+      "get": {
+        "description": "Show the jobs, watched files, latest runs and recent file changes of one personal Heinzel.",
+        "operationId": "heinzel_workflow",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalWorkflow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show the jobs, watched files, latest runs and recent file changes of one personal Heinzel.",
         "tags": [
           "heinzel"
         ]

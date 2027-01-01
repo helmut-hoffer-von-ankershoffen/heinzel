@@ -6127,6 +6127,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the jobs, watched files, latest runs and recent file changes of one personal Heinzel.
+         * @description Show the jobs, watched files, latest runs and recent file changes of one personal Heinzel.
+         */
+        get: operations["heinzel_workflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/workspace-accept": {
         parameters: {
             query?: never;
@@ -28314,6 +28334,32 @@ export interface components {
             session_id: string;
         };
         /**
+         * PersonalWorkflow
+         * @description The parts of the graph that belong to one personal Heinzel.
+         */
+        PersonalWorkflow: {
+            /**
+             * Changes
+             * @description Recently changed files, newest first.
+             */
+            changes: components["schemas"]["WorkflowChange"][];
+            /**
+             * Jobs
+             * @description Current jobs and tasks.
+             */
+            jobs: components["schemas"]["WorkflowJob"][];
+            /**
+             * More
+             * @description Whether the history has earlier files as well.
+             */
+            more: boolean;
+            /**
+             * Session Id
+             * @description The Heinzel.
+             */
+            session_id: string;
+        };
+        /**
          * PictureView
          * @description A picture of an answer, for its person.
          */
@@ -39019,6 +39065,85 @@ export interface components {
             unread?: components["schemas"]["heinzel__modules__tracker___models__Unread"][];
         };
         /**
+         * WorkflowChange
+         * @description The latest recorded change to one file by this Heinzel, or while it was working.
+         */
+        WorkflowChange: {
+            /**
+             * At
+             * Format: date-time
+             * @description When this change was recorded.
+             */
+            at: string;
+            /**
+             * Connected
+             * @description Whether a connector recorded it instead of the local file history.
+             */
+            connected: boolean;
+            /**
+             * Id
+             * @description The record of this change.
+             */
+            id: string;
+            /**
+             * Path
+             * @description A name relative to a folder, or a connected document's title.
+             */
+            path: string;
+            /**
+             * Uncertain
+             * @description Several possible authors worked at the same time.
+             */
+            uncertain: boolean;
+            /**
+             * What
+             * @description What happened.
+             * @enum {string}
+             */
+            what: "made" | "changed" | "removed";
+        };
+        /**
+         * WorkflowJob
+         * @description What was assigned, including a task the Heinzel set itself, and evidence of the latest run.
+         */
+        WorkflowJob: {
+            /**
+             * Id
+             * @description The job or schedule entry.
+             */
+            id: string;
+            /**
+             * Last Run
+             * @description When its last run began, if one is recorded.
+             */
+            last_run: string | null;
+            /**
+             * Outcome
+             * @description How that run stands, if any.
+             */
+            outcome: ("running" | "done" | "partly" | "failed" | "skipped") | null;
+            /**
+             * Paused
+             * @description Whether the job is paused.
+             */
+            paused: boolean;
+            /**
+             * Runs
+             * @description The schedule or trigger in words.
+             */
+            runs: string;
+            /**
+             * Title
+             * @description The job's name.
+             */
+            title: string;
+            /**
+             * Watches
+             * @description Files named by the current trigger, even while paused.
+             */
+            watches: string[];
+        };
+        /**
          * WorkingLocation
          * @description Where the user works for a span of time: at home, in an office, or somewhere else they name.
          *
@@ -44097,6 +44222,7 @@ export type SchemaParameterDoc = components['schemas']['ParameterDoc'];
 export type SchemaParticipant = components['schemas']['Participant'];
 export type SchemaPersonalArtifact = components['schemas']['PersonalArtifact'];
 export type SchemaPersonalArtifacts = components['schemas']['PersonalArtifacts'];
+export type SchemaPersonalWorkflow = components['schemas']['PersonalWorkflow'];
 export type SchemaPictureView = components['schemas']['PictureView'];
 export type SchemaPiece = components['schemas']['Piece'];
 export type SchemaPlace = components['schemas']['Place'];
@@ -44389,6 +44515,8 @@ export type SchemaWidgetView = components['schemas']['WidgetView'];
 export type SchemaWords = components['schemas']['Words'];
 export type SchemaWorkItem = components['schemas']['WorkItem'];
 export type SchemaWorkItems = components['schemas']['WorkItems'];
+export type SchemaWorkflowChange = components['schemas']['WorkflowChange'];
+export type SchemaWorkflowJob = components['schemas']['WorkflowJob'];
 export type SchemaWorkingLocation = components['schemas']['WorkingLocation'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
 export type SchemaWorkspaceFacts = components['schemas']['WorkspaceFacts'];
@@ -54133,6 +54261,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeinzelSearches"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_workflow: {
+        parameters: {
+            query: {
+                session_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalWorkflow"];
                 };
             };
             /** @description Validation Error */
