@@ -315,6 +315,29 @@ private struct ActivityEntry: TimelineEntry {
     var loading = false
     /// No workspace credential is installed for the widgets, so there is nothing to show until sign-in.
     var signedOut = false
+
+    var waiting: [WidgetHeinzel] { (activity?.roster ?? []).filter { $0.waits(at: date) } }
+    var waitingCount: Int {
+        let known = waiting
+        // The workspace counts Heinzels with open asks. A chat question or a stuck Heinzel can need help separately.
+        let otherReasons = known.filter { $0.asks == 0 }.count
+        return max(known.count, (activity?.waiting ?? 0) + otherReasons)
+    }
+    var hasCompleteRoster: Bool {
+        guard let activity, let roster = activity.heinzels else { return false }
+        // An older snapshot caps the projection at 40 and carries no total.
+        return activity.rosterCount.map { roster.count >= $0 } ?? (roster.count < 40)
+    }
+
+    var knowsChatQuestions: Bool {
+        hasCompleteRoster && activity?.roster.allSatisfy { $0.question != nil } == true
+    }
+
+    func chat(_ item: WidgetHeinzel?) -> URL {
+        guard let item, let scope = activity?.workspaceScope,
+              let link = NativeRoute.chatLink(workspace: scope, id: item.id) else { return NativeRoute.chooseHeinzel.url }
+        return link
+    }
 }
 
 private struct ActivityProvider: TimelineProvider, Sendable {
@@ -398,17 +421,17 @@ private struct ActivityWidgetView: View {
         #if os(iOS)
         switch family {
         case .accessoryCircular, .accessoryRectangular, .accessoryInline: WaitingOnLockScreen(entry: entry)
-        default: HeinzelRosterView(entry: entry).paperWidget()
+        default: AttentionCard(entry: entry).paperWidget()
         }
         #else
-        HeinzelRosterView(entry: entry).paperWidget()
+        AttentionCard(entry: entry).paperWidget()
         #endif
     }
 }
 
 /// The card's two inks beside the text: what calls for the person, and what stands back but stays readable.
 private enum PaperInk {
-    static let call = Color(red: 0.76, green: 0.33, blue: 0.15)
+    static let call = Color(red: 0.70, green: 0.28, blue: 0.13)
     static let callDark = Color(red: 0.97, green: 0.62, blue: 0.42)
 }
 
@@ -480,15 +503,16 @@ private struct HeinzelLine: View {
     let lines: Int
     /// False on a locked screen: then only the state, never a word of the chat.
     var words = true
+    var showsSymbol = true
 
     private var busy: Bool { item.widgetPriority < 2 || item.state == "retired" || item.activity == "paused" }
 
     var body: some View {
         Group {
-            if words, let wants = item.wants, !wants.isEmpty {
+            if words, item.state != "retired", let wants = item.wants, !wants.isEmpty {
                 mark("bell.badge.fill", wants).calling()
             } else if item.waits(at: now), !item.troubled {
-                mark("bell.badge.fill", words ? item.says.flatMap { $0.isEmpty || item.saidBy == "you" ? nil : $0 } ?? "Waits for you" : "Waits for you").calling()
+                mark("bell.badge.fill", words ? item.recentQuestion(at: now) ?? "Waits for you" : "Waits for you").calling()
             } else if item.waits(at: now) {
                 mark("exclamationmark.triangle.fill", item.activity == "stuck" ? "Stuck. Tap to help." : "Has too much to do").calling()
             } else if busy {
@@ -510,7 +534,7 @@ private struct HeinzelLine: View {
     }
 
     private func mark(_ symbol: String, _ text: String) -> Text {
-        Text("\(Image(systemName: symbol)) \(text)")
+        showsSymbol ? Text("\(Image(systemName: symbol)) \(text)") : Text(text)
     }
 }
 
@@ -520,6 +544,8 @@ private struct HeinzelRow: View {
     let entry: ActivityEntry
     var lines = 1
     var face: CGFloat = 34
+
+    @Environment(\.showsWidgetContainerBackground) private var background
 
     private var destination: URL? {
         entry.activity?.workspaceScope.flatMap { NativeRoute.chatLink(workspace: $0, id: item.id) }
@@ -533,15 +559,15 @@ private struct HeinzelRow: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                         Spacer(minLength: 0)
-                        SaidAt(item: item, now: entry.date).layoutPriority(1)
+                        if background, !item.waits(at: entry.date) { SaidAt(item: item, now: entry.date).layoutPriority(1) }
                     }
-                    HeinzelLine(item: item, now: entry.date, lines: lines).font(.footnote)
+                    HeinzelLine(item: item, now: entry.date, lines: lines, words: background).font(.footnote)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(WidgetChatPanel.accessibilityLabel(item, fresh: entry.fresh))
+            .accessibilityLabel(WidgetChatPanel.accessibilityLabel(item, fresh: entry.fresh, includeWords: background, now: entry.date))
             .accessibilityHint(destination == nil ? "Opens the Heinzel picker" : "Opens this Heinzel’s chat")
         }
         .privacySensitive()
@@ -576,7 +602,11 @@ private struct OneHeinzelCard: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(item.name).font(small ? .subheadline.weight(.semibold) : large ? .title2.weight(.semibold) : .headline)
                         .lineLimit(small ? 2 : 1).minimumScaleFactor(0.85)
-                    SaidAt(item: item, now: entry.date)
+                    if let wake {
+                        Text(WidgetHeinzel.scheduleText(wake, now: entry.date)).font(.caption).quiet().lineLimit(1)
+                    } else if !item.waits(at: entry.date) {
+                        SaidAt(item: item, now: entry.date)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -593,7 +623,6 @@ private struct OneHeinzelCard: View {
             }
             HStack(alignment: .lastTextBaseline, spacing: 8) {
                 if others > 0 { Text("+\(others) more").font(.caption.weight(.semibold)).quiet() }
-                if let wake { Text(WidgetHeinzel.scheduleText(wake, now: entry.date)).font(.caption).quiet().lineLimit(1) }
                 Spacer(minLength: 0)
                 AsOf(entry: entry)
                 if !small, let scope = entry.activity?.workspaceScope,
@@ -674,66 +703,198 @@ private struct EmptyCard: View {
     }
 }
 
+/// The first answer to give. The list of every Heinzel has its own widget.
+private struct AttentionCard: View {
+    let entry: ActivityEntry
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.redactionReasons) private var redaction
+    @Environment(\.showsWidgetContainerBackground) private var background
+    @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.isLuminanceReduced) private var dimmed
+
+    private var compact: Bool { family == .systemSmall }
+    private var focus: WidgetHeinzel? {
+        if entry.waitingCount > 0 { return entry.waiting.first }
+        return entry.activity?.roster.first { $0.state != "retired" && $0.activity == "working" }
+    }
+    private var heading: String {
+        if entry.waitingCount == 1 { return "Needs you" }
+        if entry.waitingCount > 1 { return "\(entry.waitingCount) waiting" }
+        return entry.knowsChatQuestions ? "Nobody waiting" : "No open asks"
+    }
+
+    var body: some View {
+        if let reason = EmptyCard.reason(entry, redacted: !redaction.isEmpty || dimmed),
+           reason == .loading || reason == .locked || entry.waitingCount == 0 {
+            EmptyCard(reason: reason)
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                if !compact || focus == nil {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Label(heading, systemImage: entry.waitingCount > 0 ? "bell.badge.fill" : "checkmark.circle")
+                            .font(.subheadline.weight(.semibold)).lineLimit(1).widgetAccentable()
+                        Spacer(minLength: 0)
+                        if !compact { AsOf(entry: entry) }
+                    }
+                }
+                if let item = focus {
+                    if compact {
+                        HStack(spacing: 7) {
+                            HeinzelPortrait(item: item, size: 33)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(item.name).font(.headline).lineLimit(1)
+                                Text(heading).font(.caption).lineLimit(1).quiet()
+                            }
+                        }
+                        focusLine(item)
+                    } else {
+                        HStack(spacing: 12) {
+                            HeinzelPortrait(item: item, size: 60)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.name).font(.title3.weight(.semibold)).lineLimit(1)
+                                focusLine(item)
+                            }
+                        }
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        CrewMark(width: compact ? 40 : 54, height: compact ? 40 : 54)
+                        if !compact { Text("Open chats").font(.headline) }
+                    }
+                }
+                Spacer(minLength: 0)
+                if compact {
+                    AsOf(entry: entry)
+                } else {
+                    HStack(spacing: 6) {
+                        if let next = entry.waiting.dropFirst().first {
+                            let destination = entry.chat(next)
+                            Link(destination: destination) {
+                                Text("Also waiting · \(next.name)").font(.footnote.weight(.semibold)).lineLimit(1)
+                                    .frame(minHeight: 32, alignment: .leading).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel(destination == NativeRoute.chooseHeinzel.url ? "Open the Heinzel picker" : "Open chat with \(next.name), also waiting")
+                        }
+                        Spacer(minLength: 0)
+                        if background, mode == .fullColor, !dimmed, let scope = entry.activity?.workspaceScope,
+                           let name = ActivityWidgetData.workspaceName(for: scope) {
+                            Text(name).font(.caption).quiet().lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .privacySensitive()
+            .widgetURL(entry.chat(focus))
+        }
+    }
+
+    private func focusLine(_ item: WidgetHeinzel) -> some View {
+        HeinzelLine(item: item, now: entry.date, lines: compact ? 3 : 2, words: background, showsSymbol: false)
+            .font(compact ? .footnote : .subheadline)
+    }
+}
+
 #if os(iOS)
 /// The Lock Screen: how many wait and their names, never a word of a chat (ADR 0194).
 private struct WaitingOnLockScreen: View {
     let entry: ActivityEntry
     @Environment(\.widgetFamily) private var family
+    @Environment(\.redactionReasons) private var redaction
 
-    private var waiting: [WidgetHeinzel] { (entry.activity?.roster ?? []).filter { $0.waits(at: entry.date) } }
-    private var known: Bool { entry.activity?.heinzels != nil }
-    private var address: URL {
-        guard let scope = entry.activity?.workspaceScope, let first = waiting.first,
-              let link = NativeRoute.chatLink(workspace: scope, id: first.id) else { return NativeRoute.chooseHeinzel.url }
-        return link
-    }
-    private var symbol: String { !waiting.isEmpty ? "bell.badge.fill" : known ? "checkmark.circle" : "arrow.up.right" }
+    @Environment(\.isLuminanceReduced) private var dimmed
+
+    private var locked: Bool { dimmed || redaction.contains(.privacy) }
+    private var privateContent: Bool { !dimmed && redaction.isEmpty && !entry.loading }
+    private var waiting: [WidgetHeinzel] { privateContent ? entry.waiting : [] }
+    private var count: Int { privateContent ? entry.waitingCount : 0 }
+    private var known: Bool { privateContent && entry.knowsChatQuestions }
+    private var symbol: String { count > 0 ? "bell.badge.fill" : known ? "checkmark.circle" : "bubble.left.and.bubble.right" }
     private var sentence: String {
-        guard known else { return "Open Heinzel once" }
-        return ActivityWidgetData.waitingSummary(waiting.map(\.name)) ?? "Nobody waits for you"
+        if !privateContent { return locked ? "Unlock for chats" : "Your Heinzels" }
+        if let summary = ActivityWidgetData.waitingSummary(waiting.map(\.name), atLeast: count) { return summary }
+        return known ? "Nobody waits for you" : entry.activity == nil ? "Open Heinzel once" : "No open asks"
+    }
+
+    private var spoken: String {
+        guard privateContent else { return sentence }
+        var label = sentence
+        if count > 1, let first = waiting.first { label += ". Open chat with \(first.name)" }
+        if let time = AsOf.time(entry) { label += ", as of \(time)" }
+        return label
     }
 
     var body: some View {
-        content
-            .widgetURL(address)
-            .containerBackground(for: .widget) { Color.clear }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(AsOf.time(entry).map { "\(sentence), as of \($0)" } ?? sentence)
+        Group {
+            if privateContent {
+                content.privacySensitive()
+            } else {
+                // Only fixed words and an SF Symbol are ever passed into this public fallback.
+                LockChatFallback(family: family, locked: locked).unredacted()
+            }
+        }
+        .widgetURL(privateContent ? entry.chat(waiting.first) : NativeRoute.chooseHeinzel.url)
+        .containerBackground(for: .widget) { Color.clear }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
     }
 
     @ViewBuilder private var content: some View {
         switch family {
         case .accessoryInline:
-            // The time first: a long name is cut at its end.
-            Label(AsOf.time(entry).map { "\($0) · \(sentence)" } ?? sentence, systemImage: symbol).privacySensitive()
+            let time = privateContent ? AsOf.time(entry) : nil
+            Label(time.map { "\($0) · \(sentence)" } ?? sentence, systemImage: symbol).privacySensitive()
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
                 VStack(spacing: -1) {
-                    if waiting.isEmpty {
-                        // Smaller once it has to say its time below.
-                        CrewMark(width: AsOf.time(entry) == nil ? 40 : 30, height: AsOf.time(entry) == nil ? 40 : 30)
-                    } else {
-                        Image(systemName: "bell.fill").font(.caption)
-                        Text("\(waiting.count)").font(.title2.weight(.semibold)).monospacedDigit()
+                    Image(systemName: symbol).font(count > 0 ? .caption : .title2)
+                    if count > 0 {
+                        Text("\(count)").font(.title2.weight(.semibold)).monospacedDigit()
                     }
-                    if let time = AsOf.time(entry) {
+                    if privateContent, let time = AsOf.time(entry) {
                         Text(time).font(.caption2).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 8)
                     }
                 }
                 .widgetAccentable()
             }
+            .privacySensitive()
         default:
-            VStack(alignment: .leading, spacing: 1) {
-                Label(waiting.count == 1 ? "Waits for you" : waiting.isEmpty && known ? "Nobody waits" : sentence, systemImage: symbol)
-                    .font(.headline).minimumScaleFactor(0.8).widgetAccentable()
-                if !waiting.isEmpty {
-                    Text(waiting.map(\.name).formatted(.list(type: .and, width: .narrow))).lineLimit(1).privacySensitive()
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.title3).widgetAccentable().accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(waiting.first?.name ?? sentence).font(.headline).lineLimit(1)
+                    if let first = waiting.first {
+                        Text(count > 1 ? "\(count) waiting" : first.troubled ? "Needs help" : "Needs your attention")
+                            .font(.caption).lineLimit(1)
+                    }
+                    if privateContent { AsOf(entry: entry) }
                 }
-                AsOf(entry: entry)
             }
-            .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .privacySensitive()
+        }
+    }
+}
+
+private struct LockChatFallback: View {
+    let family: WidgetFamily
+    let locked: Bool
+
+    var body: some View {
+        let title = locked ? "Unlock for chats" : "Your Heinzels"
+        let symbol = locked ? "lock.fill" : "bubble.left.and.bubble.right"
+        switch family {
+        case .accessoryCircular:
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: symbol).font(.title2)
+            }
+        case .accessoryInline:
+            Label(title, systemImage: symbol)
+        default:
+            Label(title, systemImage: symbol).font(.headline).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -912,7 +1073,7 @@ private struct PinnedHeinzelView: View {
     }
 
     var body: some View {
-        if let reason = EmptyCard.reason(one, redacted: !redaction.isEmpty) {
+        if let reason = EmptyCard.reason(one, redacted: !redaction.isEmpty || dimmed) {
             if let source = entry.otherWorkspace {
                 let hideName = !redaction.isEmpty || mode == .vibrant || dimmed || (mode == .fullColor && !hasGround)
                 if !hideName, let name = ActivityWidgetData.workspaceName(for: source) {
@@ -1031,12 +1192,14 @@ private struct HeinzelRosterView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.redactionReasons) private var redaction
 
+    @Environment(\.isLuminanceReduced) private var dimmed
+
     // Who waits comes first; the server's order stays within each group, so rows do not shuffle.
     private var items: [WidgetHeinzel] { WidgetChatPanel.prioritized(entry.activity?.roster ?? [], now: entry.date) }
     private var all: Int { max(items.count, entry.activity?.rosterCount ?? 0) }
 
     var body: some View {
-        if let reason = EmptyCard.reason(entry, redacted: !redaction.isEmpty) {
+        if let reason = EmptyCard.reason(entry, redacted: !redaction.isEmpty || dimmed) {
             EmptyCard(reason: reason)
         } else if family == .systemSmall || items.count == 1 {
             OneHeinzelCard(item: items[0], entry: entry, others: all - 1)
@@ -1101,9 +1264,8 @@ private struct HeinzelRosterView: View {
     }
 
     private var summary: String {
-        let waiting = items.filter { $0.waits(at: entry.date) }.map(\.name)
-        if let summary = ActivityWidgetData.waitingSummary(waiting) { return summary }
-        let working = items.filter { $0.activity == "working" }
+        if let summary = ActivityWidgetData.waitingSummary(entry.waiting.map(\.name), atLeast: entry.waitingCount) { return summary }
+        let working = items.filter { $0.state != "retired" && $0.activity == "working" }
         guard let first = working.first else { return "Your Heinzels" }
         return working.count == 1 ? "\(first.name) is at work" : "\(working.count) are at work"
     }
@@ -1141,8 +1303,10 @@ private struct HeinzelRosterView: View {
             Spacer(minLength: 0)
             HStack(alignment: .lastTextBaseline, spacing: 8) {
                 if more > 0 {
-                    Text("+\(more) more").font(.caption.weight(.semibold)).quiet()
-                        .accessibilityLabel("View all \(all) Heinzels")
+                    Link(destination: NativeRoute.chooseHeinzel.url) {
+                        Text("View all \(all)").font(.caption.weight(.semibold))
+                    }
+                    .accessibilityLabel("View all \(all) Heinzels")
                 }
                 Spacer(minLength: 0)
                 AsOf(entry: entry)
@@ -1832,10 +1996,12 @@ private struct ChatColumn: View {
     let wide: Bool
     @Environment(\.redactionReasons) private var redaction
 
+    @Environment(\.isLuminanceReduced) private var dimmed
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
-            if entry.loading || !redaction.isEmpty {
+            if entry.loading || !redaction.isEmpty || dimmed {
                 Text(entry.loading ? "One moment" : "Unlock to see who needs you.").font(.subheadline).quiet().unredacted()
             } else {
                 ViewThatFits(in: .vertical) {
