@@ -45,6 +45,7 @@ SOURCES = (
 )  # fmt: skip
 SESSION = "s" * 43
 MAIL, FORM, CARD, LONG, AWAY = (f"https://{host}.fixture.example/" for host in ("mail", "form", "card", "long", "away"))
+PERSON = "https://person.fixture.example/"
 SECRETS = (
     "hunter2-secret", "shown-as-text", "482913", "5550", "-wren", "dots-only", "4111 1111 1111 1111", "4000 0000",
     "770042", "661177", "884422", "314159",
@@ -173,6 +174,7 @@ SITE = {
         for name, field in DOUBTS.items()
     },
     "/more": _page("More", "<button>Archive</button>"),
+    PERSON: _page("Personal tab", ""),
     FORM: (200, {}, FIELDS),
     CARD: _page(
         "Pay", '<input name=cardnumber value="4111 1111 1111 1111"><input aria-label=Name value="Wren on a card">'
@@ -201,7 +203,7 @@ def probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
     subprocess.run(
         [
             "xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-warnings-as-errors",
-            "-target", f"{platform.machine()}-apple-macosx15.0",
+            "-D", "HZ_BROWSER_AGENT_PROBE", "-target", f"{platform.machine()}-apple-macosx15.0",
             *(str(ROOT / "apple/App" / f"{name}.swift") for name in SOURCES),
             str(ROOT / "apple/tests/BrowserAgentTests.swift"), "-o", str(built),
         ],
@@ -263,7 +265,7 @@ def app(probe: Path, kernel, tmp_path: Path) -> Iterator[App]:
     _until(lambda: server.started)
     bridge = _browser_bridge.kernel_bridge(kernel)
     assert bridge is not None
-    with website(_pages, tmp_path) as (proxy, _asked):
+    with website(_pages, tmp_path) as (proxy, asked):
         process = subprocess.Popen(
             [str(probe), f"http://127.0.0.1:{port}", SESSION, str(proxy)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
@@ -274,9 +276,12 @@ def app(probe: Path, kernel, tmp_path: Path) -> Iterator[App]:
             token = process.stdout.readline().strip()
             assert slots.register(f"app-tabs:{token}") is True
             application = App(process, bridge)
-            # The person has a page open; it brings up the pane's proxy, which the test's own then replaces.
-            application.person(action="navigate", url="https://person.fixture.example/")
-            application.person(probe="website")
+            # The very first guest load must already go through this test's proxy.
+            application.person(action="navigate", url=PERSON)
+            _until(lambda: application.person(action="tabs")["tabs"][0]["status"] != "loading")
+            personal = application.person(action="tabs")["tabs"][0]
+            assert (personal["url"], personal["title"], personal["status"]) == (PERSON, "Personal tab", "ready"), asked
+            assert "person.fixture.example:443" in asked
             assert application.person(probe="connect") == {"open": True}
             _until(lambda: bridge.available)
             yield application
