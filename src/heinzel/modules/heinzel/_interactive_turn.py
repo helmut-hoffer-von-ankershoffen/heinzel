@@ -6,6 +6,7 @@ Only the deterministic local tool below can execute. Other requests become priva
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._about_itself",
+    "heinzel.modules.heinzel._alert_timer",
     "heinzel.modules.heinzel._answer_said",
     "heinzel.modules.heinzel._artifact_told",
     "heinzel.modules.heinzel._budget_reservation",
@@ -75,6 +76,7 @@ from pydantic_ai.models import Model
 
 from heinzel import ConfiguredApiAccess, CurrentUser, HeinzelError, Kernel, __version__
 from heinzel.modules.heinzel._about_itself import about_itself
+from heinzel.modules.heinzel._alert_timer import timer_reply
 from heinzel.modules.heinzel._answer_said import answer_of
 from heinzel.modules.heinzel._artifact_told import pages_here
 from heinzel.modules.heinzel._budget_reservation import initialize_budget
@@ -586,7 +588,20 @@ class InteractiveTurn(TurnRecords):
                 + through_use_tool(own.offered)
             )
             end: dict[str, Any] = {"status": "completed"}
-            if pace is None:
+            timer = None
+            if wakes and not message.things:
+                timer = timer_reply(
+                    playbook_kernel,
+                    self._crud,
+                    session_id,
+                    turn,
+                    accepted=accepted,
+                    text=message.text,
+                    stopped=lambda: StopWatch(repo, session_id, turn).wanted(),
+                )
+            if timer is not None:
+                text, waiting = timer, False
+            elif pace is None:
                 result = await run_turn(
                     model,
                     deps,

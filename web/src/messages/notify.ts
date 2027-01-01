@@ -194,6 +194,9 @@ export const notify = {
   "push.allow": "Allow {name} again",
   "push.allowShort": "Allow again",
   "push.register": "Push to this device",
+  "push.retry": "Retry push setup",
+  "push.cancel": "Cancel push setup",
+  "push.registerFailed": "Couldn't set up push. Try again.",
   "push.unregister": "Stop pushing to this device",
   "push.useApp": "Turn on push in the Heinzel app on your iPhone, iPad or Mac. TestFlight and App Store builds only.",
 } as const;

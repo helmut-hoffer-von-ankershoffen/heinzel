@@ -33,6 +33,8 @@ _DESCRIPTION: Final = (
     "every hour until six”, “remind me tomorrow at 9” or “ask me every morning”, or as soon as a web page changes, "
     "says something or is down (page). Do it even if you can't see the thing yourself, like a washing machine: ask "
     "your person each time, with tell every-time, and say so. It counts at once. "
+    "For an hourly push with a joke (stündlich eine Push-Nachricht mit einem Witz), add every_minutes 60, tell "
+    "every-time, where phone. In prompt ask yourself to write a fresh joke as the report each time. hz sends it. "
     "Before you speak of your schedule, list it. “Just tomorrow at 8 instead” is change with one_day: every other day "
     "stays. The times of a job you have are heinzel_change."
 )
@@ -129,8 +131,8 @@ def schema(runs: "dict[str, JsonValue]") -> "dict[str, JsonValue]":
         "where": {
             "type": "string",
             "enum": list(get_args(Where)),
-            "description": "Where that notification comes, only when your person said so: “on my phone” is phone. "
-            "Otherwise leave it out, and hz picks the place where they are.",
+            "description": "Where that notification comes, only when your person said so: “push notification”, "
+            "“Push-Nachricht” or “on my phone” is phone. Otherwise leave it out and hz picks where it comes.",
         },
         "with_sound": SOUND,
         "skill": text(

@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { keys } from "@/api/keys";
 import { Providers, queryClient } from "@/app/providers";
@@ -23,16 +23,17 @@ function Probe() {
   return null;
 }
 
-function mount(status: unknown) {
-  const push = vi.fn(async () => status);
+function mount(status: unknown, register = vi.fn<() => unknown>(() => ({ devices: [] }))) {
+  const push = vi.fn(async (_request: { action: string }) => status);
   Object.assign(window, { heinzelDesktop: { push } });
-  const { calls } = mockApi({ "/api/system/notify/push-register": () => ({ devices: [] }) });
-  render(
-    <Providers client={queryClient()}>
+  const { calls } = mockApi({ "/api/system/notify/push-register": register });
+  const client = queryClient();
+  const view = render(
+    <Providers client={client}>
       <Probe />
     </Providers>,
   );
-  return { push, calls };
+  return { ...view, client, push, calls };
 }
 
 const registers = (calls: Request[]) =>
@@ -89,6 +90,63 @@ describe("usePushRegistration", () => {
     await waitFor(() => expect(push).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(registers(calls)).toHaveLength(0);
+  });
+
+  it.each(["visibilitychange", "online", "hz:workspace-restored"])(
+    "retries a transient failure on %s using the existing opt-in",
+    async (event) => {
+      const registered = { devices: [{ device: REGISTRATION.device }] };
+      const register = vi
+        .fn<() => unknown>(() => registered)
+        .mockReturnValueOnce({ status: 503, body: { error: "Push relay unavailable" } });
+      const { calls, client, push } = mount(REGISTRATION, register);
+      await waitFor(() => expect(registers(calls)).toHaveLength(1));
+      const target = event === "visibilitychange" ? document : window;
+      act(() => void target.dispatchEvent(new Event(event)));
+      await waitFor(() => expect(client.getQueryData(keys.system.notify.push)).toEqual(registered));
+      expect(registers(calls)).toHaveLength(2);
+      expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "enable" }));
+      act(() => void target.dispatchEvent(new Event(event)));
+      await waitFor(() => expect(push.mock.calls.filter(([request]) => request.action === "status")).toHaveLength(3));
+      expect(registers(calls)).toHaveLength(2);
+    },
+  );
+
+  it("keeps an opted-out device off on reconnect", async () => {
+    const { push, calls } = mount(null);
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
+    expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "enable" }));
+    expect(registers(calls)).toHaveLength(0);
+  });
+
+  it("does not retry a device known to be removed", async () => {
+    const { calls, client, push } = mount(REGISTRATION);
+    client.setQueryData(keys.system.notify.push, { devices: [], removed: [{ device: REGISTRATION.device }] });
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
+    expect(registers(calls)).toHaveLength(0);
+  });
+
+  it("cancels queued recovery on unmount", async () => {
+    let complete!: (answer: unknown) => void;
+    const waiting = new Promise((resolve) => {
+      complete = resolve;
+    });
+    const register = vi.fn(() => waiting);
+    const { calls, client, unmount } = mount(REGISTRATION, register);
+    await waitFor(() => expect(registers(calls)).toHaveLength(1));
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+      window.dispatchEvent(new Event("hz:workspace-restored"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    unmount();
+    await act(async () => complete({ devices: [{ device: REGISTRATION.device }] }));
+    expect(client.getQueryData(keys.system.notify.push)).toBeUndefined();
+    expect(registers(calls)).toHaveLength(1);
   });
 
   describe("without push, the action key alone (ADR 0181)", () => {

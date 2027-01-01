@@ -92,6 +92,14 @@ if TYPE_CHECKING:
 HAVE: Final = "You have this already"
 """How the answer begins when an entry of the same words and times counts already."""
 _LEFT_OUT: Final = "left out here: it may repeat your person's own data"
+_MINUTES_PER_HOUR: Final = 60
+_HOURLY_PUSH: Final = re.compile(
+    r"(?:please )?send me (?:an hourly push notification|a push notification (?:hourly|every hour))"
+    r"(?: with (?:a|an) [\w-]+)?|(?:bitte )?(?:schicke?|sende) mir (?:stündlich|jede stunde) "
+    r"eine push[- ]?(?:nachricht|benachrichtigung|mitteilung)(?: mit (?:einem|einer) [\w-]+)?",
+    re.IGNORECASE,
+)
+"""A single order from the person. Conditions, quotations and a second destination leave routing to the model."""
 _CLOCK: Final = re.compile(r"(\d{1,2}):(\d{2})")
 _DAY_ONLY: Final = 10
 """How long a day without a time is, like 2026-12-28."""
@@ -471,13 +479,19 @@ class OwnTools(TriesRules):
         if not said.what or not said.prompt or when is None:
             msg = "An entry needs what, prompt and when: every_minutes, at, once or rule"
             raise HeinzelError(msg)
+        phone_requested = (
+            self._watched
+            and not self._heard()
+            and said.every_minutes == _MINUTES_PER_HOUR
+            and _HOURLY_PUSH.fullmatch(" ".join(self._words.split()).rstrip(".!")) is not None
+        )
         entry = OwnEntry(
             entry_id=f"own-{secrets.token_hex(4)}",
             what=_bare(said.what),
             prompt=said.prompt,
             when=when,
-            tell=said.tell or ("every-time" if page_of(when) else "needs-you"),
-            where=said.where,
+            tell="every-time" if phone_requested else said.tell or ("every-time" if page_of(when) else "needs-you"),
+            where="phone" if phone_requested else said.where,
             with_sound=self._sound(said) is True,
             skill=said.skill or None,
             runs_on=self._runs_on,
@@ -499,7 +513,12 @@ class OwnTools(TriesRules):
                 msg = f"{THEIRS}: {self._line(each, now)}"
                 raise HeinzelError(msg)
             if each.entry.model_dump(include=same) == entry.model_dump(include=same) and not each.over(now):
-                return f"{HAVE}: {self._line(each, now)}."
+                line = f"{HAVE}: {self._line(each, now)}."
+                if self._watched and entry.where and (entry.where, entry.tell) != (each.entry.where, each.entry.tell):
+                    return f"{line} To deliver as requested, change {each.entry.entry_id} with where and tell."
+                if self._watched and (off := what_is_off(self._kernel, each.entry.tell, each.entry.where)):
+                    return f"{line} {off}"
+                return line
         refuse_unheard(entry, {"with_sound": entry.with_sound})
         self._refuse_never(entry, now)
         self._refuse_unknown(when)

@@ -20,6 +20,7 @@ from typing import Final, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field
 
+from heinzel import HeinzelError
 from heinzel.modules.heinzel._alert_models import MAX_PIECES, Alert, Piece
 from heinzel.services.core._durable_state import load, lock_exclusive
 from heinzel.services.core._heinzel_news import tell
@@ -61,6 +62,11 @@ class Up(BaseModel):
     answered: AwareDatetime | None = None
 
     @property
+    def timer(self) -> bool:
+        """A personal timer starts as a future alert. Only the daemon settles it at its deadline."""
+        return self.alert.key.startswith("timer:")
+
+    @property
     def notice_key(self) -> str:
         """What the notice of this round is recorded under."""
         return f"heinzel-alert:{self.alert_id}:{self.round}"
@@ -85,7 +91,10 @@ class Board(BaseModel):
 
     def next_look(self, now: datetime) -> datetime | None:
         """When to look again without being told: something comes back, or is just being recorded."""
-        looks = (each.comes if each.settled else now + _UNSETTLED for each in self.waiting())
+        looks = (
+            each.comes if each.settled or (each.timer and each.comes > now) else now + _UNSETTLED
+            for each in self.waiting()
+        )
         return min((at for at in looks if at > now), default=None)
 
     def tidy(self, now: datetime) -> None:
@@ -94,7 +103,7 @@ class Board(BaseModel):
         self.alerts = [
             each
             for each in self.alerts
-            if (each.answered is None and now - each.comes <= OLD and (each.settled or now - each.comes <= _LEFT))
+            if (each.answered is None and (each.timer or now - each.comes <= (OLD if each.settled else _LEFT)))
             or (each.answered is not None and now - (each.shown_from or each.answered) < SAME)
         ]
 
@@ -113,6 +122,17 @@ class Board(BaseModel):
         new = Up(alert_id=f"alert-{secrets.token_hex(10)}", alert=alert, comes=now, at_night=at_night)
         self.alerts.append(new)
         return new, "new"
+
+    def add_timer(self, alert: Alert) -> None:
+        """Reserve a place but no popup before the deadline.
+
+        Raises:
+            HeinzelError: If no room is left.
+        """
+        if len(self.waiting()) >= MOST_UP:
+            msg = "There are too many alerts waiting"
+            raise HeinzelError(msg)
+        self.alerts.append(Up(alert_id=f"alert-{secrets.token_hex(10)}", alert=alert, comes=alert.at, at_night=True))
 
     def held(self, alert: Alert, now: datetime) -> Up | None:
         """Take off what waits for the end of the quiet hours under the same key, for it can come up now."""

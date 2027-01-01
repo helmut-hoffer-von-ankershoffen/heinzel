@@ -20,6 +20,8 @@ import {
   sharesFromDevice,
 } from "./noticeAnswers";
 
+const REGISTER_DEADLINE_MS = 30_000;
+
 const KINDS = ["draft", "heinzel", "failed", "doctor", "release", "plugin", "calendar"] as const;
 type Kind = (typeof KINDS)[number];
 
@@ -86,7 +88,13 @@ export async function registerPush(body: Registration | KeyRegistration) {
     },
   };
   const register = (chosen: ReturnType<typeof chosenScopes<typeof body>> & { places?: boolean }) =>
-    unwrap(api.POST("/system/notify/push-register", { body: chosen, ...(device && { middleware: [asPaired] }) }));
+    unwrap(
+      api.POST("/system/notify/push-register", {
+        body: chosen,
+        signal: AbortSignal.timeout(REGISTER_DEADLINE_MS),
+        ...(device && { middleware: [asPaired] }),
+      }),
+    );
   const chosen = chosenScopes(body);
   const places = chosen.action_key ? await wantsPlaces() : undefined;
   if (places === undefined) return register(chosen);
@@ -127,6 +135,21 @@ export function nativePush(): PushBridge | undefined {
   return typeof push === "function" ? push : undefined;
 }
 
+/** Order registrations and removal on this page so a late registration cannot undo turning push off. */
+let pushChange: Promise<unknown> = Promise.resolve();
+export function changePush<T>(work: () => Promise<T>): Promise<T> {
+  const next = pushChange.then(work);
+  pushChange = next.catch(() => undefined);
+  return next;
+}
+
+export function pushDevice(answer: unknown) {
+  if (!isRegistration(answer)) return null;
+  const answers = Boolean(answer.action_key && answer.action_scopes?.some(isNoticeScope));
+  const shares = Boolean(answer.action_key && answer.action_scopes?.includes("share.send"));
+  return { device: answer.device, answers, shares };
+}
+
 export const usePushStatus = () =>
   useQuery({ queryKey: keys.system.notify.push, queryFn: () => unwrap(api.GET("/system/notify/push")) });
 
@@ -139,19 +162,26 @@ export function PushSettings() {
   const [problem, setProblem] = useState("");
   const update = (next: SchemaPushStatus) => client.setQueryData(keys.system.notify.push, next);
   const register = useMutation({
-    mutationFn: async () => {
-      const bridge = nativePush();
-      if (!bridge) throw new Error(t("push.useApp"));
-      const answer = await askPush(bridge, "enable");
-      if (!isRegistration(answer)) throw new Error(problemOf(answer) || t("push.useApp"));
-      return registerPush(answer);
-    },
+    mutationFn: () =>
+      changePush(async () => {
+        const bridge = nativePush();
+        if (!bridge) throw new Error(t("push.useApp"));
+        const existing = await askPush(bridge, "status");
+        const answer = isRegistration(existing) ? existing : await askPush(bridge, "enable");
+        const problem = problemOf(answer);
+        if (problem) throw new Error(problem);
+        if (!isRegistration(answer)) return;
+        const next = await registerPush(answer).catch(() => {
+          throw new Error(t("push.registerFailed"));
+        });
+        if (Array.isArray(next.devices)) {
+          update(next);
+          if (next.devices.some(({ device }) => device === answer.device)) return;
+        }
+        throw new Error(t("push.registerFailed"));
+      }),
     onMutate: () => setProblem(""),
-    onSuccess: (next) => {
-      update(next);
-      void client.invalidateQueries({ queryKey: keys.system.notify.thisDevice });
-    },
-    onError: (error) => setProblem(error.message),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.thisDevice }),
   });
   // This device's own id while push is on here (removing it also forgets its key in the app), and whether the app
   // offers to answer from notifications: only with an action key, which it gives a paired page alone.
@@ -159,50 +189,56 @@ export function PushSettings() {
     queryKey: keys.system.notify.thisDevice,
     queryFn: async () => {
       const bridge = nativePush();
-      const answer = bridge && (await askPush(bridge, "status"));
-      if (!isRegistration(answer)) return null;
-      const answers = Boolean(answer.action_key && answer.action_scopes?.some(isNoticeScope));
-      const shares = Boolean(answer.action_key && answer.action_scopes?.includes("share.send"));
-      return { device: answer.device, answers, shares };
+      return pushDevice(bridge && (await askPush(bridge, "status")));
     },
     enabled: nativePush() !== undefined,
   });
   const forget = useMutation({
-    mutationFn: async (device: string | null) => {
-      let target = device;
-      // This device switching itself off: its app drops the id, so hz doesn't refuse it later.
-      const self = device === null || device === own.data?.device;
-      if (self) {
-        const answer = await nativePush()?.({ action: "disable" });
-        const problem = problemOf(answer);
-        if (problem) throw new Error(problem);
-        target = (answer as { device?: string } | undefined)?.device ?? device;
-      }
-      if (!target) throw new Error(t("push.none"));
-      const query = self ? { device: target, own: true } : { device: target };
-      return unwrap(api.POST("/system/notify/push-unregister", { params: { query } }));
+    mutationFn: (device: string | null) =>
+      changePush(async () => {
+        let target = device;
+        // This device switching itself off: its app drops the id, so hz doesn't refuse it later.
+        const self = device === null || device === own.data?.device;
+        if (self) {
+          const answer = await nativePush()?.({ action: "disable" });
+          const problem = problemOf(answer);
+          if (problem) throw new Error(problem);
+          target = (answer as { device?: string } | undefined)?.device ?? device;
+        }
+        if (!target) throw new Error(t("push.none"));
+        const query = self ? { device: target, own: true } : { device: target };
+        update(await unwrap(api.POST("/system/notify/push-unregister", { params: { query } })));
+      }),
+    onMutate: () => {
+      register.reset();
+      setProblem("");
     },
     onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.thisDevice }),
-    onSuccess: update,
     onError: (error) => setProblem(error.message),
   });
   const allow = useMutation({
-    mutationFn: (device: string) => unwrap(api.POST("/system/notify/push-allow", { params: { query: { device } } })),
-    onMutate: () => setProblem(""),
-    onSuccess: update,
+    mutationFn: (device: string) =>
+      changePush(async () => {
+        update(await unwrap(api.POST("/system/notify/push-allow", { params: { query: { device } } })));
+      }),
+    onMutate: () => {
+      register.reset();
+      setProblem("");
+    },
     onError: (error) => setProblem(error.message),
   });
   const [answers, setAnswers] = useState(answersFromNotifications);
   const answer = useMutation({
-    mutationFn: async (on: boolean) => {
-      const bridge = nativePush();
-      if (!bridge) throw new Error(t("push.useApp"));
-      setAnswersFromNotifications(on);
-      setAnswers(on);
-      const registration = await askPush(bridge, "status");
-      if (!isRegistration(registration)) throw new Error(problemOf(registration) || t("push.useApp"));
-      return registerPush(registration);
-    },
+    mutationFn: (on: boolean) =>
+      changePush(async () => {
+        const bridge = nativePush();
+        if (!bridge) throw new Error(t("push.useApp"));
+        setAnswersFromNotifications(on);
+        setAnswers(on);
+        const registration = await askPush(bridge, "status");
+        if (!isRegistration(registration)) throw new Error(problemOf(registration) || t("push.useApp"));
+        return registerPush(registration);
+      }),
     onMutate: () => setProblem(""),
     onSuccess: update,
     // hz still holds what it had: show that.
@@ -214,15 +250,16 @@ export function PushSettings() {
   });
   const [shares, setShares] = useState(sharesFromDevice);
   const share = useMutation({
-    mutationFn: async (on: boolean) => {
-      const bridge = nativePush();
-      if (!bridge) throw new Error(t("push.useApp"));
-      setSharesFromDevice(on);
-      setShares(on);
-      const registration = await askPush(bridge, "status");
-      if (!isRegistration(registration)) throw new Error(problemOf(registration) || t("push.useApp"));
-      return registerPush(registration);
-    },
+    mutationFn: (on: boolean) =>
+      changePush(async () => {
+        const bridge = nativePush();
+        if (!bridge) throw new Error(t("push.useApp"));
+        setSharesFromDevice(on);
+        setShares(on);
+        const registration = await askPush(bridge, "status");
+        if (!isRegistration(registration)) throw new Error(problemOf(registration) || t("push.useApp"));
+        return registerPush(registration);
+      }),
     onMutate: () => setProblem(""),
     onSuccess: update,
     onError: (error, on) => {
@@ -233,6 +270,9 @@ export function PushSettings() {
   });
   const data = status.data;
   if (!data?.feature) return null;
+  const registered = data.devices.some(({ device }) => device === own.data?.device);
+  const removed = data.removed?.some(({ device }) => device === own.data?.device);
+  const registrationProblem = !registered && !removed ? register.error?.message : undefined;
   const toggle = (key: string, on: boolean) =>
     save.mutate(
       { key: `system.notify.${key}`, value: on ? "true" : "false" },
@@ -347,21 +387,33 @@ export function PushSettings() {
         </>
       )}
       {nativePush() ? (
-        own.data ? (
-          <Button className="mt-3" size="sm" variant="outline" disabled={busy} onClick={() => forget.mutate(null)}>
-            {t("push.unregister")}
-          </Button>
-        ) : (
-          <Button className="mt-3" size="sm" disabled={busy} onClick={() => register.mutate()}>
-            {t("push.register")}
-          </Button>
+        !own.isPending &&
+        !removed && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {registered ? (
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => forget.mutate(null)}>
+                {t("push.unregister")}
+              </Button>
+            ) : (
+              <>
+                <Button size="sm" disabled={busy} onClick={() => register.mutate()}>
+                  {t(own.data ? "push.retry" : "push.register")}
+                </Button>
+                {own.data && (
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => forget.mutate(null)}>
+                    {t("push.cancel")}
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
         )
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">{t("push.useApp")}</p>
       )}
-      {(problem || save.error) && (
+      {(problem || registrationProblem || save.error) && (
         <p role="alert" className="mt-1 text-xs text-bad">
-          {problem || save.error?.message}
+          {problem || registrationProblem || save.error?.message}
         </p>
       )}
     </section>

@@ -33,6 +33,13 @@ class Consent:
             logger.warning("notification settings unavailable")
             return False
 
+    def quiet_now(self) -> bool | None:
+        """Whether the person silenced popups, or None when their settings are unreadable."""
+        try:
+            return self._refresh_settings().quiet
+        except Exception:  # noqa: BLE001 - unreadable consent makes no promise
+            return None
+
     def switched_off(self, kind: "NoticeKind") -> bool:
         """As `Notifications.switched_off`: settings that can't be read now may say yes once they can."""
         try:
