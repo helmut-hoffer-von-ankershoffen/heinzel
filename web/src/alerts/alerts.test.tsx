@@ -128,6 +128,20 @@ it("chooses no button and takes no press for the first 700 ms", async () => {
   await waitFor(() => expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "got-it" }]));
 });
 
+it("offers a ten-minute snooze and no subscription controls on a one-off timer", async () => {
+  const { answers } = show(alert({ key: "timer:focus", title: "Time’s up", line: "Focus time is up", writer: null }));
+  const up = await screenUp();
+  expect(up).toHaveTextContent("Focus time is up");
+  expect(
+    within(up)
+      .getAllByRole("button")
+      .map((each) => each.textContent),
+  ).toEqual(["+10 min", "Got it", "Open"]);
+  await wait(SHIELD_MS);
+  press("+10 min");
+  await waitFor(() => expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "later" }]));
+});
+
 it("keeps the page under it from the presses right after it closed", async () => {
   show(alert());
   await screenUp();

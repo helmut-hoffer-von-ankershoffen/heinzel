@@ -3,7 +3,7 @@
 __lazy_modules__ = [
     "heinzel.modules.heinzel._alerts",
     "heinzel.modules.heinzel._came_through",
-    "heinzel.modules.heinzel._crew_asked",
+    "heinzel.modules.heinzel._crew_tools",
     "heinzel.modules.heinzel._job_records",
     "heinzel.modules.heinzel._older_in_memory",
     "heinzel.modules.heinzel._own_reach",
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Final
 from heinzel import HeinzelError, NoticeKind, Notifications
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._came_through import came_through
-from heinzel.modules.heinzel._crew_asked import own_words
+from heinzel.modules.heinzel._crew_tools import own_words
 from heinzel.modules.heinzel._job_records import PRESSES
 from heinzel.modules.heinzel._older_in_memory import refuse_until_restarted
 from heinzel.modules.heinzel._own_reach import service_runs

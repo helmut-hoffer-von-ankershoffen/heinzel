@@ -252,7 +252,8 @@ struct WorkspaceView: WebRepresentable {
                     } catch {}
                     const share = typeof request.share === "boolean" ? { share: request.share } : {};
                     const widgets = Array.isArray(request.widgets) ? { widgets: request.widgets.map(String) } : {};
-                    return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share, ...widgets });
+                    const device = typeof request.device === "string" ? { device: request.device } : {};
+                    return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share, ...widgets, ...device });
                 };
                 // `addFiles`: this app opens its file panel for the page. `camera`: it may use the camera.
                 Object.defineProperty(window, "heinzelDesktop", {

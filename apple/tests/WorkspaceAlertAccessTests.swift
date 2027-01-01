@@ -71,6 +71,25 @@ import UserNotifications
     }
 
     @MainActor static func main() async {
+        let decide = PushNotifications.retirement
+        precondition(decide("a", nil, true, false) == .unknown)
+        precondition(decide("a", nil, false, true) == .unknown)
+        precondition(decide("a", "a", true, false) == .disable)
+        precondition(decide("a", "b", true, false) == .alreadyOff)
+        precondition(decide("a", nil, false, false) == .alreadyOff)
+        for permission in [UNAuthorizationStatus.denied, .notDetermined, .authorized, .provisional] {
+            var registered = false
+            let status = PushNotifications.status(authorization: permission, device: "phone") {
+                registered = true
+                return "registration"
+            }
+            if permission == .authorized || permission == .provisional {
+                precondition(registered && status as? String == "registration")
+            } else {
+                let blocked = status as? [String: Any]
+                precondition(!registered && blocked?["device"] as? String == "phone" && blocked?["permissionNeeded"] as? Bool == true)
+            }
+        }
         placesAreKept()
         onlyWhatThePageAskedForSoundsInFront()
         await aRefusalHeardElsewhereEndsTheCountdown()

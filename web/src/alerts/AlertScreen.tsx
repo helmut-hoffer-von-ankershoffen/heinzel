@@ -171,6 +171,7 @@ function Screen({ up }: { up: AlertView[] }) {
   const { name, look } = useNow(first?.session_id, { name: first?.name, look: first?.appearance });
   if (!first) return null;
   const alone = up.length === 1;
+  const timer = alone && first.key.startsWith("timer:");
   return createPortal(
     <dialog
       ref={dialog}
@@ -220,16 +221,22 @@ function Screen({ up }: { up: AlertView[] }) {
             onClick={() => say("later")}
           >
             <AlarmClock aria-hidden />
-            {t("alerts.later")}
+            {timer ? t("alerts.snooze") : t("alerts.later")}
           </Button>
-          <Button type="button" className="min-h-11" aria-disabled={!ready} onClick={() => say("got-it")}>
+          <Button
+            type="button"
+            variant={timer ? "solid" : undefined}
+            className="min-h-11"
+            aria-disabled={!ready}
+            onClick={() => say("got-it")}
+          >
             <Check aria-hidden />
             {t("alerts.gotIt")}
           </Button>
           {alone && (
             <Button
               type="button"
-              variant="solid"
+              variant={timer ? undefined : "solid"}
               className="min-h-11"
               aria-disabled={!ready}
               onClick={() => open(first)}
@@ -307,19 +314,21 @@ function Row({
           </Button>
         )}
       </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="min-h-11 self-start text-muted-foreground data-[alone=true]:self-center"
-        data-alone={alone}
-        aria-disabled={!ready || end.isPending}
-        aria-label={t("alerts.stopLabel", { what: seen(alert.what) })}
-        onClick={() => ready && !end.isPending && end.mutate(alert.right_id)}
-      >
-        <BellOff aria-hidden />
-        {t("alerts.stop")}
-      </Button>
+      {!alert.key.startsWith("timer:") && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="min-h-11 self-start text-muted-foreground data-[alone=true]:self-center"
+          data-alone={alone}
+          aria-disabled={!ready || end.isPending}
+          aria-label={t("alerts.stopLabel", { what: seen(alert.what) })}
+          onClick={() => ready && !end.isPending && end.mutate(alert.right_id)}
+        >
+          <BellOff aria-hidden />
+          {t("alerts.stop")}
+        </Button>
+      )}
     </li>
   );
 }

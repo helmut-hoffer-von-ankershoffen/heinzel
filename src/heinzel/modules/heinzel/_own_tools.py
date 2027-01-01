@@ -92,14 +92,15 @@ if TYPE_CHECKING:
 HAVE: Final = "You have this already"
 """How the answer begins when an entry of the same words and times counts already."""
 _LEFT_OUT: Final = "left out here: it may repeat your person's own data"
-_MINUTES_PER_HOUR: Final = 60
+_EN_CONTENT: Final = r"with (?:a|an) (?:short )?[\w-]+"
+_DE_PUSH: Final = r"eine push[- ]?(?:nachricht|benachrichtigung|mitteilung)(?: mit (?:einem|einer) (?:kurzen )?[\w-]+)?"
 _HOURLY_PUSH: Final = re.compile(
-    r"(?:please )?send me (?:an hourly push notification|a push notification (?:hourly|every hour))"
-    r"(?: with (?:a|an) [\w-]+)?|(?:bitte )?(?:schicke?|sende) mir (?:stündlich|jede stunde) "
-    r"eine push[- ]?(?:nachricht|benachrichtigung|mitteilung)(?: mit (?:einem|einer) [\w-]+)?",
-    re.IGNORECASE,
+    rf"(?:please )?send me (?:an hourly push notification(?: {_EN_CONTENT})?|a push notification "
+    rf"(?:(?:hourly|every hour)(?: {_EN_CONTENT})?|{_EN_CONTENT} (?:hourly|every hour)))|"
+    rf"(?:bitte )?(?:schicke?|sende) mir "
+    rf"(?:(?:stündlich|jede stunde) {_DE_PUSH}|{_DE_PUSH} (?:stündlich|jede stunde))",
+    re.IGNORECASE,  # Match one direct order in full so conditions and quotations use the ordinary tool path.
 )
-"""A single order from the person. Conditions, quotations and a second destination leave routing to the model."""
 _CLOCK: Final = re.compile(r"(\d{1,2}):(\d{2})")
 _DAY_ONLY: Final = 10
 """How long a day without a time is, like 2026-12-28."""
@@ -374,6 +375,15 @@ class OwnTools(TriesRules):
             HeinzelError: If it can't be done; the text is for the model.
         """
         rest = dict(arguments)
+        if (
+            rest.get("do") == "add"
+            and self._watched
+            and not self._heard()
+            and _HOURLY_PUSH.fullmatch(" ".join(self._words.split()).rstrip(".!"))
+        ):
+            for name in _TIMES | _ENDS | {"rule", "ends_when", "skill", "with_sound"}:
+                rest.pop(name, None)
+            rest.update(every_minutes=60, tell="every-time", where="phone")
         self._runs_on = None
         if rest.get("do") == "add" or (rest.get("do") == "change" and JUDGED & set(rest)):
             self._runs_on = self._judged.take(rest, self._session)
@@ -479,19 +489,13 @@ class OwnTools(TriesRules):
         if not said.what or not said.prompt or when is None:
             msg = "An entry needs what, prompt and when: every_minutes, at, once or rule"
             raise HeinzelError(msg)
-        phone_requested = (
-            self._watched
-            and not self._heard()
-            and said.every_minutes == _MINUTES_PER_HOUR
-            and _HOURLY_PUSH.fullmatch(" ".join(self._words.split()).rstrip(".!")) is not None
-        )
         entry = OwnEntry(
             entry_id=f"own-{secrets.token_hex(4)}",
             what=_bare(said.what),
             prompt=said.prompt,
             when=when,
-            tell="every-time" if phone_requested else said.tell or ("every-time" if page_of(when) else "needs-you"),
-            where="phone" if phone_requested else said.where,
+            tell=said.tell or ("every-time" if page_of(when) else "needs-you"),
+            where=said.where,
             with_sound=self._sound(said) is True,
             skill=said.skill or None,
             runs_on=self._runs_on,

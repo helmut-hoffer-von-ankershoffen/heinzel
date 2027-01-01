@@ -175,16 +175,51 @@ final class PushNotifications {
     func takesShares(scope: String) -> Bool { defaults.stringArray(forKey: shareKey)?.contains(scope) == true }
 
     /// What the page registers again while this workspace is on (each load, a new token); NSNull when it is off.
-    func status(scope: String, paired: Bool = false, widgets: [String] = []) -> Any {
-        guard Self.enabledInBuild, scopes.contains(scope), let token,
+    func status(scope: String, paired: Bool = false, widgets: [String] = []) async -> Any {
+        guard Self.enabledInBuild, scopes.contains(scope) else { return NSNull() }
+        let authorization = await center.notificationSettings().authorizationStatus
+        guard scopes.contains(scope),
               let identity = PushKeyStore.current?.load(workspace: scope) else { return NSNull() }
-        return registration(for: identity, token: token, paired: paired, widgets: widgets)
+        return Self.status(authorization: authorization, device: identity.device) {
+            guard let token else { return NSNull() }
+            return registration(for: identity, token: token, paired: paired, widgets: widgets)
+        }
+    }
+
+    static func status(authorization: UNAuthorizationStatus, device: String, registration: () -> Any) -> Any {
+        switch authorization {
+        case .authorized, .provisional: return registration()
+        #if os(iOS)
+        case .ephemeral: return registration()
+        #endif
+        default: return ["device": device, "permissionNeeded": true] as [String: Any]
+        }
+    }
+
+    enum Retirement { case disable, alreadyOff, unknown }
+
+    /// A missing APNs token says nothing about consent. Decide using the workspace's actual local preference
+    /// and identity, synchronously with disabling it. A retry for an old device must leave a replacement alone.
+    static func retirement(target: String, device: String?, enabled: Bool, resting: Bool) -> Retirement {
+        if resting || target.isEmpty { return .unknown }
+        if !enabled { return .alreadyOff }
+        guard let device else { return .unknown }
+        return target == device ? .disable : .alreadyOff
     }
 
     /// Turn push off for this workspace: its key is forgotten here, and the page unregisters the device id at hz.
-    func disable(scope: String) -> [String: Any] {
-        let device = PushKeyStore.current?.load(workspace: scope)?.device
-        PushKeyStore.current?.delete(workspace: scope)
+    func disable(scope: String, target: String? = nil) -> [String: Any] {
+        let store = PushKeyStore.current
+        let device = store?.load(workspace: scope)?.device
+        if let target {
+            let resting = defaults.stringArray(forKey: restingKey) ?? []
+            switch Self.retirement(target: target, device: device, enabled: scopes.contains(scope), resting: resting.contains(scope)) {
+            case .alreadyOff: return ["device": target]
+            case .unknown: return [:]
+            case .disable: break
+            }
+        }
+        store?.delete(workspace: scope)
         scopes.remove(scope)
         if scopes.isEmpty {
             #if os(macOS)

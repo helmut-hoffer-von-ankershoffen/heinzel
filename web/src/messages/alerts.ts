@@ -5,6 +5,7 @@ export const alerts = {
   "alerts.open": "Open",
   "alerts.openLabel": "Open: {title}",
   "alerts.later": "Later",
+  "alerts.snooze": "+10 min",
   "alerts.laterHelp": "It comes back in 10 minutes",
   "alerts.gotIt": "Got it",
   "alerts.stop": "Stop these alerts",

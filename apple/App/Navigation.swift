@@ -1425,14 +1425,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
                 scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true, widgets: widgets)
         case "push-status":
             if let on = request["share"] as? Bool { PushNotifications.shared.setShares(on, scope: notices.scope(for: endpoint)) }
-            return PushNotifications.shared.status(
+            return await PushNotifications.shared.status(
                 scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true, widgets: widgets)
         case "push-key":
             return PushNotifications.shared.keyOnly(
                 scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true, widgets: widgets)
-        case "push-disable":
+        case "push-disable", "push-retire":
             guard current() else { return ["problem": "Open this workspace first."] }
-            return PushNotifications.shared.disable(scope: notices.scope(for: endpoint))
+            let target = request["device"] as? String
+            if request["action"] as? String == "push-retire", target == nil { return nil }
+            return PushNotifications.shared.disable(scope: notices.scope(for: endpoint), target: target)
         default: return nil
         }
     }

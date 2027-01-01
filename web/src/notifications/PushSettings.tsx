@@ -21,6 +21,15 @@ import {
 } from "./noticeAnswers";
 
 const REGISTER_DEADLINE_MS = 30_000;
+const REMOVE_KEY = "hz.push.pendingRemoval";
+const STOPPED_KEY = "hz.push.stopped";
+export function pendingPushRemoval() {
+  try {
+    return localStorage.getItem(REMOVE_KEY);
+  } catch {
+    return null;
+  }
+}
 
 const KINDS = ["draft", "heinzel", "failed", "doctor", "release", "plugin", "calendar"] as const;
 type Kind = (typeof KINDS)[number];
@@ -47,7 +56,8 @@ type Registration = {
 /** A key-only registration (ADR 0181): the action key for the countdown, no push token, nothing for the relay. */
 export type KeyRegistration = Pick<Registration, "device" | "name" | "platform" | "action_key" | "action_scopes">;
 type PushBridge = (request: {
-  action: "enable" | "disable" | "status" | "key";
+  action: "enable" | "disable" | "status" | "key" | "retire";
+  device?: string;
   paired?: true;
   share?: boolean;
   widgets?: WidgetScope[];
@@ -144,10 +154,20 @@ export function changePush<T>(work: () => Promise<T>): Promise<T> {
 }
 
 export function pushDevice(answer: unknown) {
+  if (
+    answer &&
+    typeof answer === "object" &&
+    "permissionNeeded" in answer &&
+    answer.permissionNeeded === true &&
+    "device" in answer &&
+    typeof answer.device === "string"
+  ) {
+    return { device: answer.device, permissionNeeded: true, answers: false, shares: false };
+  }
   if (!isRegistration(answer)) return null;
   const answers = Boolean(answer.action_key && answer.action_scopes?.some(isNoticeScope));
   const shares = Boolean(answer.action_key && answer.action_scopes?.includes("share.send"));
-  return { device: answer.device, answers, shares };
+  return { device: answer.device, permissionNeeded: false, answers, shares };
 }
 
 export const usePushStatus = () =>
@@ -160,6 +180,7 @@ export function PushSettings() {
   const headingId = useId();
   const switchId = useId();
   const [problem, setProblem] = useState("");
+  const [pendingRemoval, setPendingRemoval] = useState(() => nativePush() && pendingPushRemoval());
   const update = (next: SchemaPushStatus) => client.setQueryData(keys.system.notify.push, next);
   const register = useMutation({
     mutationFn: () =>
@@ -196,18 +217,47 @@ export function PushSettings() {
   const forget = useMutation({
     mutationFn: (device: string | null) =>
       changePush(async () => {
-        let target = device;
-        // This device switching itself off: its app drops the id, so hz doesn't refuse it later.
-        const self = device === null || device === own.data?.device;
-        if (self) {
-          const answer = await nativePush()?.({ action: "disable" });
-          const problem = problemOf(answer);
-          if (problem) throw new Error(problem);
-          target = (answer as { device?: string } | undefined)?.device ?? device;
-        }
+        const pending = pendingPushRemoval();
+        const target = device ?? pending ?? own.data?.device;
         if (!target) throw new Error(t("push.none"));
+        const self = device === null || target === own.data?.device || target === pending;
+        if (self) {
+          const bridge = nativePush();
+          if (!bridge) throw new Error(t("push.useApp"));
+          // Keep the address before dropping the key, even if the page closes during either request.
+          localStorage.setItem(REMOVE_KEY, target);
+          setPendingRemoval(target);
+          const current = pushDevice(await askPush(bridge, "status"));
+          // A null status may mean a missing APNs token, locked keychain or a completed local removal.
+          // Only the app can distinguish them. Old apps support disable for a known matching identity.
+          if (current?.device === target || (!current && localStorage.getItem(STOPPED_KEY) !== target)) {
+            const answer = await bridge({ action: current ? "disable" : "retire", device: target });
+            const problem = problemOf(answer);
+            if (problem) throw new Error(problem);
+            if (!answer || typeof answer !== "object" || !("device" in answer) || answer.device !== target) {
+              throw new Error(t("push.stopFailed"));
+            }
+            // Keep the app's receipt through a failed server request, including on earlier app versions.
+            localStorage.setItem(STOPPED_KEY, target);
+          }
+        }
         const query = self ? { device: target, own: true } : { device: target };
-        update(await unwrap(api.POST("/system/notify/push-unregister", { params: { query } })));
+        const next = await unwrap(
+          api.POST("/system/notify/push-unregister", {
+            params: { query },
+            signal: AbortSignal.timeout(REGISTER_DEADLINE_MS),
+          }),
+        );
+        // A 503 may carry a result. Only the device list can confirm that this removal reached the workspace.
+        if (!Array.isArray(next?.devices) || next.devices.some(({ device }) => device === target)) {
+          throw new Error(t("push.removalFailed"));
+        }
+        update(next);
+        if (target === pendingPushRemoval()) {
+          localStorage.removeItem(STOPPED_KEY);
+          localStorage.removeItem(REMOVE_KEY);
+          setPendingRemoval(null);
+        }
       }),
     onMutate: () => {
       register.reset();
@@ -272,6 +322,7 @@ export function PushSettings() {
   if (!data?.feature) return null;
   const registered = data.devices.some(({ device }) => device === own.data?.device);
   const removed = data.removed?.some(({ device }) => device === own.data?.device);
+  const setupUnfinished = Boolean(own.data && !registered && !removed);
   const registrationProblem = !registered && !removed ? register.error?.message : undefined;
   const toggle = (key: string, on: boolean) =>
     save.mutate(
@@ -290,12 +341,125 @@ export function PushSettings() {
           <p id={switchId} className="text-ui">
             {t("push.toggle")}
           </p>
-          <p className="mt-0.5 text-sm text-muted-foreground">{t("push.help")}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{t(data.on ? "push.help" : "push.off")}</p>
         </div>
         <Switch labelledBy={switchId} on={data.on} disabled={busy} onToggle={() => toggle("push", !data.on)} />
       </div>
+      <h5 className="mt-4 text-ui-sm text-muted-foreground">{t("push.devices")}</h5>
+      {data.devices.length === 0 ? (
+        <div className="text-sm text-muted-foreground">
+          {!setupUnfinished && <p>{t("push.none")}</p>}
+          {!setupUnfinished && !removed && !pendingRemoval && data.on && (
+            <p className="mt-1">{t(nativePush() ? "push.here" : "push.noneHelp")}</p>
+          )}
+        </div>
+      ) : (
+        <ul>
+          {data.devices.map((device) => (
+            <li
+              key={device.device}
+              className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/70 py-2"
+            >
+              <span className="min-w-0 flex-1 break-words text-ui">
+                {device.name}
+                {device.linked === false && (
+                  <span className="block text-sm text-muted-foreground">{t("push.unlinked")}</span>
+                )}
+                {device.actions?.some(isNoticeScope) && (
+                  <span className="block text-sm text-muted-foreground">{t("push.answers")}</span>
+                )}
+              </span>
+              <span className="text-sm text-muted-foreground">{t(`push.platform.${device.platform}`)}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-pane-action
+                disabled={busy}
+                aria-label={t("push.forget", { name: device.name })}
+                onClick={() => forget.mutate(device.device)}
+              >
+                {t("push.forgetShort")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(data.removed?.length ?? 0) > 0 && (
+        <>
+          <h5 className="mt-4 text-ui-sm text-muted-foreground">{t("push.removed")}</h5>
+          <ul>
+            {data.removed?.map((device) => (
+              <li
+                key={device.device}
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/70 py-2"
+              >
+                <span className="min-w-0 flex-1 break-words text-ui">{device.name}</span>
+                <span className="text-sm text-muted-foreground">{t(`push.platform.${device.platform}`)}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-pane-action
+                  disabled={busy}
+                  aria-label={t("push.allow", { name: device.name })}
+                  onClick={() => allow.mutate(device.device)}
+                >
+                  {t("push.allowShort")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {pendingRemoval ? (
+        <div className="mt-3">
+          <p className="text-sm text-muted-foreground">{t("push.removalPending")}</p>
+          <Button size="sm" variant="outline" data-pane-action disabled={busy} onClick={() => forget.mutate(null)}>
+            {t("push.retryRemoval")}
+          </Button>
+        </div>
+      ) : nativePush() ? (
+        !own.isPending &&
+        !removed && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {(own.data?.permissionNeeded || setupUnfinished) && (
+              <p className="w-full text-sm text-muted-foreground">
+                {t(own.data?.permissionNeeded ? "push.permissionNeeded" : "push.setupUnfinished")}
+              </p>
+            )}
+            {registered ? (
+              <Button size="sm" variant="outline" data-pane-action disabled={busy} onClick={() => forget.mutate(null)}>
+                {t("push.unregister")}
+              </Button>
+            ) : (
+              <>
+                <Button size="sm" data-pane-action disabled={busy} onClick={() => register.mutate()}>
+                  {t(own.data ? "push.retry" : "push.register")}
+                </Button>
+                {own.data && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-pane-action
+                    disabled={busy}
+                    onClick={() => forget.mutate(null)}
+                  >
+                    {t("push.cancel")}
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        )
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground">{t("push.useApp")}</p>
+      )}
+      {(problem || registrationProblem || save.error) && (
+        <p role="alert" className="mt-1 text-xs text-bad">
+          {problem || registrationProblem || save.error?.message}
+        </p>
+      )}
       {data.on && (
-        <ul aria-label={t("push.kinds")}>
+        <ul aria-label={t("push.kinds")} className="mt-4">
           {KINDS.map((kind) => (
             <KindRow
               key={kind}
@@ -324,97 +488,6 @@ export function PushSettings() {
           disabled={busy}
           onToggle={(on) => share.mutate(on)}
         />
-      )}
-      <h5 className="mt-4 text-ui-sm text-muted-foreground">{t("push.devices")}</h5>
-      {data.devices.length === 0 ? (
-        <div className="text-sm text-muted-foreground">
-          <p>{t("push.none")}</p>
-          <p className="mt-1">{t("push.noneHelp")}</p>
-        </div>
-      ) : (
-        <ul>
-          {data.devices.map((device) => (
-            <li
-              key={device.device}
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/70 py-2"
-            >
-              <span className="min-w-0 flex-1 break-words text-ui">
-                {device.name}
-                {device.linked === false && (
-                  <span className="block text-sm text-muted-foreground">{t("push.unlinked")}</span>
-                )}
-                {device.actions?.some(isNoticeScope) && (
-                  <span className="block text-sm text-muted-foreground">{t("push.answers")}</span>
-                )}
-              </span>
-              <span className="text-sm text-muted-foreground">{t(`push.platform.${device.platform}`)}</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                aria-label={t("push.forget", { name: device.name })}
-                onClick={() => forget.mutate(device.device)}
-              >
-                {t("push.forgetShort")}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {(data.removed?.length ?? 0) > 0 && (
-        <>
-          <h5 className="mt-4 text-ui-sm text-muted-foreground">{t("push.removed")}</h5>
-          <ul>
-            {data.removed?.map((device) => (
-              <li
-                key={device.device}
-                className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/70 py-2"
-              >
-                <span className="min-w-0 flex-1 break-words text-ui">{device.name}</span>
-                <span className="text-sm text-muted-foreground">{t(`push.platform.${device.platform}`)}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  aria-label={t("push.allow", { name: device.name })}
-                  onClick={() => allow.mutate(device.device)}
-                >
-                  {t("push.allowShort")}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {nativePush() ? (
-        !own.isPending &&
-        !removed && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {registered ? (
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => forget.mutate(null)}>
-                {t("push.unregister")}
-              </Button>
-            ) : (
-              <>
-                <Button size="sm" disabled={busy} onClick={() => register.mutate()}>
-                  {t(own.data ? "push.retry" : "push.register")}
-                </Button>
-                {own.data && (
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => forget.mutate(null)}>
-                    {t("push.cancel")}
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
-        )
-      ) : (
-        <p className="mt-2 text-sm text-muted-foreground">{t("push.useApp")}</p>
-      )}
-      {(problem || registrationProblem || save.error) && (
-        <p role="alert" className="mt-1 text-xs text-bad">
-          {problem || registrationProblem || save.error?.message}
-        </p>
       )}
     </section>
   );

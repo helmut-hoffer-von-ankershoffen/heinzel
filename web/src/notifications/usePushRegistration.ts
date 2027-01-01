@@ -18,6 +18,7 @@ import {
   isKeyRegistration,
   isRegistration,
   nativePush,
+  pendingPushRemoval,
   pushDevice,
   registerPush,
   tellShares,
@@ -45,7 +46,7 @@ export function usePushRegistration() {
     let resumePending = false;
     const refresh = (withKey: boolean) =>
       changePush(async () => {
-        if (!active) return;
+        if (!active || pendingPushRemoval()) return;
         try {
           if (withKey) places = await wantsPlaces();
           if (!active) return;
@@ -55,6 +56,7 @@ export function usePushRegistration() {
           const cached = client.getQueryData<SchemaPushStatus>(keys.system.notify.push);
           const removed = (id: string) => cached?.removed?.some(({ device }) => device === id);
           if (!isRegistration(answer)) {
+            needsRetry = true;
             // On load and explicit app refresh, a paired page still registers its action key (ADR 0181).
             if (withKey && deviceToken()) {
               const key = await bridge({ action: "key", paired: true, widgets: WIDGET_SCOPES });

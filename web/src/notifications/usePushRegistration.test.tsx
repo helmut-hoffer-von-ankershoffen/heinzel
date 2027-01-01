@@ -112,6 +112,25 @@ describe("usePushRegistration", () => {
     },
   );
 
+  it("rechecks a registered phone after permission is revoked and restored", async () => {
+    const registered = { devices: [{ device: REGISTRATION.device }] };
+    const { client, calls, push } = mount(
+      REGISTRATION,
+      vi.fn(() => registered),
+    );
+    await waitFor(() => expect(client.getQueryData(keys.system.notify.push)).toEqual(registered));
+    push.mockResolvedValue({ device: REGISTRATION.device, permissionNeeded: true });
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() =>
+      expect(client.getQueryData(keys.system.notify.thisDevice)).toMatchObject({ permissionNeeded: true }),
+    );
+    expect(registers(calls)).toHaveLength(1);
+    push.mockResolvedValue(REGISTRATION);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(registers(calls)).toHaveLength(2));
+    expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "enable" }));
+  });
+
   it("keeps an opted-out device off on reconnect", async () => {
     const { push, calls } = mount(null);
     await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
