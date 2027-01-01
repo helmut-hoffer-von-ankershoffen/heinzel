@@ -65,9 +65,11 @@ const handler = (req, res, next) => {
   };
   const path = url.pathname;
   if (path === "/api/system/config/show") return send(report);
+  if (path === "/api/heinzel/workspaces") return send({ name: "Lisbon Studio", connections: [] });
   if (path === "/api/system/expert") return send({ expert: false, operations: {}, next: [] });
   if (path === "/api/system/ui/views" || path === "/api/system/ui/navigation") return send([]);
   if (path === "/api/system/plugin/list") return send([]);
+  if (path === "/api/heinzel/tool-places") return send({ places: [], hidden: [] });
   if (path === "/api/system/config/set-many") {
     writes.push(url.searchParams.getAll("assign"));
     return send("/home/fixture/.config/hz/config.toml");
@@ -129,6 +131,8 @@ try {
     for (const [size, options] of [
       ["desktop", { viewport: { width: 1280, height: 800 } }],
       ["phone", { viewport: { width: 390, height: 844 }, isMobile: name === "chromium", hasTouch: true }],
+      ["ipad-split", { viewport: { width: 507, height: 768 }, isMobile: name === "chromium", hasTouch: true }],
+      ["ipad", { viewport: { width: 768, height: 1024 }, isMobile: name === "chromium", hasTouch: true }],
       ["phone-landscape", { viewport: { width: 844, height: 390 }, isMobile: name === "chromium", hasTouch: true }],
     ]) {
       instance = "first";
@@ -145,19 +149,55 @@ try {
         await page.addInitScript(() => sessionStorage.setItem("hz.token", "fixture-token"));
         await page.goto(`${origin}/e2e/settings-restart-batch.html`);
         const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+        const search = dialog.getByRole("searchbox", { name: "Filter settings" });
+        await dialog.getByText("Workspace · Lisbon Studio", { exact: true }).waitFor();
+        await dialog.getByRole("region", { name: "Preferences", exact: true }).waitFor();
+        await shot("overview");
+        const picker = dialog.getByRole("combobox", { name: "Settings page" });
+        const nav = dialog.getByRole("navigation", { name: "Settings" });
+        const open = async (id, name) => {
+          if (await picker.isVisible()) await picker.selectOption(id);
+          else if (await nav.isVisible()) await nav.getByRole("button", { name, exact: true }).click();
+          else await dialog.getByRole("button", { name, exact: true }).click();
+        };
+        await open("connectors", "Connectors");
+        await dialog.getByRole("heading", { name: "Connectors", exact: true }).waitFor();
+        assert.equal(await search.isVisible(), true);
+        await shot("connectors");
+        if (await picker.isVisible()) assert.equal(await picker.locator("optgroup").count(), 4);
+        await search.fill("level log");
+        assert.equal(await picker.isVisible(), false);
+        const result = dialog.getByRole("button", { name: "Open Log level in Configuration files", exact: true });
+        await result.waitFor();
+        await shot("search");
+        await result.click();
+        assert.equal(await dialog.getByLabel("Log level", { exact: true }).count(), 1);
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-setting")), "hz.log_level");
+        await open("appearance", "Appearance");
+        const system = dialog.getByRole("radio", { name: "Match the system", exact: true });
+        await system.focus();
+        await page.keyboard.press("ArrowRight");
+        const light = dialog.getByRole("radio", { name: "Light", exact: true });
+        assert.equal(await light.getAttribute("aria-checked"), "true");
+        if (options.hasTouch) {
+          const target = await light.boundingBox();
+          assert.ok(target.width >= 44 && target.height >= 44);
+        }
+        await shot("appearance");
+        await open("notifications", "Notifications");
         const drafts = dialog.getByRole("switch", { name: "Drafts ready for review" });
         await drafts.waitFor({ timeout: 20000 });
         await drafts.click();
         await dialog.getByRole("switch", { name: "Failed runs" }).click();
         const bar = dialog.getByRole("region", {
-          name: "Drafts ready for review and Failed runs changed. Restart to finish.",
+          name: "Drafts ready for review and Failed runs waiting for restart.",
         });
         await bar.waitFor();
         assert.equal(await drafts.getAttribute("aria-checked"), "false");
         assert.equal(await dialog.getByText("Applies after restart").count(), 2);
         assert.equal(
           await page.locator("[data-settings-restart-live]").textContent(),
-          "Drafts ready for review and Failed runs changed. Restart to finish.",
+          "Drafts ready for review and Failed runs waiting for restart.",
         );
         await fits(page, bar, "the restart bar");
         // The bar stays in view while the settings scroll under it.
@@ -169,34 +209,65 @@ try {
         assert.deepEqual(await audit(page, '[role="dialog"]'), []);
 
         // A change on another page joins the same bar.
-        if (size !== "phone") await dialog.getByRole("button", { name: "Configuration files" }).click();
-        else await dialog.getByRole("combobox", { name: "Settings page" }).selectOption("files");
+        await open("files", "Configuration files");
         await dialog.getByRole("combobox", { name: "Log level" }).selectOption("DEBUG");
-        await dialog.getByRole("region", { name: /^Drafts.*and Log level changed/ }).waitFor();
+        await dialog.getByRole("region", { name: /^Drafts.*and Log level waiting/ }).waitFor();
         await dialog.getByRole("combobox", { name: "Log level" }).selectOption("INFO");
         await dialog
-          .getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." })
+          .getByRole("region", { name: "Drafts ready for review and Failed runs waiting for restart." })
           .waitFor();
+        await bar.getByText("Review changes").click();
+        const discardOne = bar.getByRole("button", { name: "Discard change to Failed runs" });
+        await discardOne.waitFor();
+        if (options.hasTouch) {
+          for (const control of [bar.getByText("Review changes"), discardOne]) {
+            const target = await control.boundingBox();
+            assert.ok(target.width >= 44 && target.height >= 44);
+          }
+        }
         await shot("joined");
+        await bar.getByText("Review changes").click();
 
-        // Closing asks; Keep for later keeps them for when Settings opens again.
+        // Closing asks; Choosing the next restart leaves them waiting when Settings opens again.
         await dialog.getByRole("button", { name: "Close settings" }).click();
         const ask = dialog.getByRole("alertdialog", { name: "Restart for your changes?" });
         await ask.waitFor();
+        assert.equal(await ask.getByText("Changes for Lisbon Studio").count(), 1);
+        assert.equal(await ask.getByRole("listitem").count(), 2);
+        for (const setting of ["Drafts ready for review", "Failed runs"]) {
+          assert.equal(await ask.getByText(setting, { exact: true }).count(), 1);
+        }
+        assert.equal(await ask.getByText("Notifications · Turn off").count(), 2);
         await fits(page, ask, "the close question");
         assert.deepEqual(await audit(page, '[role="dialog"]'), []);
         await shot("close-question");
-        await ask.getByRole("button", { name: "Keep for later" }).click();
+        await ask.getByRole("button", { name: "Apply at next restart" }).click();
         await page.getByRole("button", { name: "Open settings" }).click();
         await dialog
-          .getByRole("region", { name: "Drafts ready for review and Failed runs changed. Restart to finish." })
+          .getByRole("region", { name: "Drafts ready for review and Failed runs waiting for restart." })
           .waitFor();
         assert.equal(writes.length, 0);
         assert.equal(restarts, 0);
 
+        // A restart from Web server includes the same retained changes in its confirmation.
+        await open("web-server", "Web server");
+        await dialog.getByRole("button", { name: "Restart web server", exact: true }).click();
+        const restartQuestion = dialog.getByRole("alertdialog", { name: "Restart web server" });
+        await restartQuestion.getByText("Changes for Lisbon Studio").waitFor();
+        for (const setting of ["Drafts ready for review", "Failed runs"]) {
+          assert.equal(await restartQuestion.getByText(setting, { exact: true }).count(), 1);
+        }
+        assert.equal(writes.length, 0);
+        assert.equal(restarts, 0);
+        assert.equal(await dialog.getByRole("button", { name: "Restart web server", exact: true }).count(), 1);
+        await dialog.getByRole("button", { name: "Restart now", exact: true }).waitFor({ state: "hidden" });
+        assert.equal(await restartQuestion.getByText("Notifications · Turn off").count(), 2);
+        await shot("web-server-confirmation");
+        await restartQuestion.getByRole("button", { name: "Cancel", exact: true }).click();
+
         // One write with both changes, then one restart.
         const again = dialog.getByRole("region", {
-          name: "Drafts ready for review and Failed runs changed. Restart to finish.",
+          name: "Drafts ready for review and Failed runs waiting for restart.",
         });
         await again.getByRole("button", { name: "Restart now", exact: true }).click();
         assert.equal(await dialog.getByRole("alertdialog").count(), 0);
@@ -204,7 +275,7 @@ try {
           .locator("[data-settings-restart-live]")
           .filter({ hasText: "Done. Your changes are in effect." })
           .waitFor({ timeout: 30000 });
-        assert.equal(await dialog.getByRole("region", { name: /Restart to finish\.$/ }).count(), 0);
+        assert.equal(await dialog.getByRole("region", { name: /waiting for restart\.$/ }).count(), 0);
         assert.deepEqual(writes, [["system.notify.draft=false", "system.notify.failed=false"]]);
         assert.equal(restarts, 1);
         await shot("applied");

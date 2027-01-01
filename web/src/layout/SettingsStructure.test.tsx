@@ -332,7 +332,7 @@ describe("Settings: Preferences, What Heinzels use, This computer", () => {
     const names = within(nav)
       .getAllByRole("button")
       .map((button) => button.textContent);
-    expect(names.slice(0, 3)).toEqual(["Appearance", "Browser", "Notifications"]);
+    expect(names.slice(0, 4)).toEqual(["All settings", "Appearance", "Browser", "Notifications"]);
     // Every entry has its own icon, never a shared generic one, and AI is only under What Heinzels use.
     expect(names.filter((name) => name === "AI")).toHaveLength(1);
     expect(within(nav).queryByRole("button", { name: "General" })).not.toBeInTheDocument();

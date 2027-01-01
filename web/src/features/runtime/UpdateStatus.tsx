@@ -41,6 +41,7 @@ import { type Checked, describe, partSegments, whenText } from "@/features/runti
 import { type Mode, target } from "@/features/runtime/updates/updateTarget";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
+import { PendingRestartPreview } from "@/layout/SettingsRestartBar";
 import { useNoticePlace } from "@/lib/noticePlace";
 import { type Phase, requestDrivenOperation, startOperation, useOperationRun } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
@@ -320,6 +321,7 @@ export function UpdateStatus() {
           ]
         : [],
       action: unchecked ? t("updates.unchecked.action", { version: unchecked }) : aim.label,
+      details: unchecked ? <PendingRestartPreview conditional /> : undefined,
       runningTitle: t("updates.dialogTitle"),
       doneTitle: t("updates.confirm.done"),
       running: t("updates.confirm.running"),
@@ -675,6 +677,7 @@ export function UpdateStatus() {
             )}
           </div>
         )}
+        {(canLoad || offersUpdate) && <PendingRestartPreview conditional={offersUpdate && !canLoad} />}
         {check.isError && (
           <p role="alert" className="text-bad">
             {t("updates.checkFailed")} {check.error.message}

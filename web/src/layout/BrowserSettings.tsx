@@ -64,7 +64,10 @@ export function BrowserSettings() {
   }, [available]);
   return (
     <div className="flex flex-col gap-3">
-      <h2 className="text-lg font-medium">{t("settings.browserTitle")}</h2>
+      <div>
+        <h2 className="text-lg font-medium">{t("settings.browserTitle")}</h2>
+        <p className="mt-1 text-ui-sm text-muted-foreground">{t("settings.scope.device")}</p>
+      </div>
       {available ? (
         <div className="flex flex-col gap-1">
           <label htmlFor={id} className="flex items-center gap-2 text-sm">

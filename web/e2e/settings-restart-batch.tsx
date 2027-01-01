@@ -8,7 +8,7 @@ import "../src/index.css";
 /** The real Settings dialog; closing it leaves a button that opens it again, as the app's shell does. */
 function Fixture() {
   const [open, setOpen] = useState(true);
-  const [section, setSection] = useState("notifications");
+  const [section, setSection] = useState<string | null>(null);
   return open ? (
     <SettingsDialog section={section} initialQuery="" onSection={setSection} onClose={() => setOpen(false)} />
   ) : (

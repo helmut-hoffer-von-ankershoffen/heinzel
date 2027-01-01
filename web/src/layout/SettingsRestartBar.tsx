@@ -2,9 +2,12 @@
 // naming them, Restart now (one batch write, then one restart) and Discard.
 import { useEffect, useState } from "react";
 import { useConfig, usePluginsPending, useSetSettings } from "@/api/queries";
+import { Button } from "@/components/ui/button";
 import { RestartAndApply } from "@/features/runtime/lifecycle/RestartAndApply";
 import { t } from "@/i18n";
+import { useWorkspaces } from "@/workspaces/workspaces";
 import { batchOf, type PendingSetting, pendingSettings, usePendingSettings } from "./pendingSettings";
+import { inWords, PAGES, settingPage } from "./settingsSections";
 
 const names = new Intl.ListFormat("en");
 
@@ -17,7 +20,83 @@ export const pendingSentence = (changes: PendingSetting[], plugins = false) =>
     ]),
   });
 
+function PendingSettingLine({ change }: { change: PendingSetting }) {
+  const split = change.key.lastIndexOf(".");
+  const section = change.key.slice(0, split);
+  const key = change.key.slice(split + 1);
+  const destination = change.destination || settingPage(section, key, PAGES)?.title || inWords(section);
+  const expected = change.expected?.value;
+  const direction =
+    change.text === null
+      ? t("settings.pending.reset")
+      : typeof expected === "boolean"
+        ? t(expected ? "settings.pending.turnOn" : "settings.pending.turnOff")
+        : null;
+  return (
+    <div className="min-w-0">
+      <p>{change.title}</p>
+      <p className="text-xs text-muted-foreground">{direction ? `${destination} · ${direction}` : destination}</p>
+    </div>
+  );
+}
+
+export function PendingSettingNames({
+  changes,
+  removable = false,
+  saving = false,
+}: {
+  changes: readonly PendingSetting[];
+  removable?: boolean;
+  saving?: boolean;
+}) {
+  return (
+    <ul className="divide-y divide-border">
+      {changes.map((change) => (
+        <li key={change.key} className="flex items-center justify-between gap-2 py-1.5">
+          <PendingSettingLine change={change} />
+          {removable && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              disabled={saving}
+              aria-label={t("settings.pending.remove", { title: change.title })}
+              onClick={() => pendingSettings.unstage(change.key)}
+            >
+              {t("settings.pending.discard")}
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A restart requested from an update, plugin operation or the Web server can carry the same pending batch. */
+export function PendingRestartPreview({
+  workspace,
+  conditional = false,
+}: {
+  workspace?: string;
+  conditional?: boolean;
+}) {
+  const { changes } = usePendingSettings();
+  const data = useWorkspaces({ follow: false, enabled: !workspace && changes.length > 0 }).data;
+  if (changes.length === 0) return null;
+  const target = workspace || data?.name?.trim() || t("settings.scope.workspace");
+  return (
+    <div className="rounded-lg bg-muted p-3">
+      <p className="font-medium">
+        {t(conditional ? "settings.pending.ifRestarted" : "settings.pending.target", { workspace: target })}
+      </p>
+      <PendingSettingNames changes={changes} />
+    </div>
+  );
+}
+
 type Props = {
+  workspace?: string;
   /** Each new number restarts at once (Restart now when closing). */
   start?: number;
   onApplied?: () => void;
@@ -28,6 +107,7 @@ type Props = {
 };
 
 export function SettingsRestartBar({
+  workspace = t("settings.scope.workspace"),
   start,
   onApplied,
   hidden = false,
@@ -51,7 +131,7 @@ export function SettingsRestartBar({
   }, [changes.length]);
   const save = () => pendingSettings.save((all) => write.mutateAsync(batchOf(all)));
   const count = changes.length;
-  const sentence = count > 0 ? `${pendingSentence(changes, plugins)} ${t("settings.pending.restartToApply")}` : "";
+  const sentence = count > 0 ? pendingSentence(changes, plugins) : "";
   const applied = count === 0 && done;
   return (
     <>
@@ -74,9 +154,20 @@ export function SettingsRestartBar({
           className="max-h-[50%] shrink-0 overflow-y-auto bg-popover px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:px-4"
         >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <p className="min-w-0 text-ui font-medium" aria-hidden>
-              {sentence}
-            </p>
+            <div className="min-w-0">
+              <p className="text-ui font-medium" aria-hidden>
+                {sentence}
+              </p>
+              <p className="text-ui-sm text-muted-foreground">{t("settings.pending.restartTarget", { workspace })}</p>
+              {!saved && (
+                <details className="mt-1 text-ui-sm">
+                  <summary className="cursor-pointer font-medium pointer-coarse:min-h-11 pointer-coarse:py-3">
+                    {t("settings.pending.review")}
+                  </summary>
+                  <PendingSettingNames changes={changes} removable saving={saving} />
+                </details>
+              )}
+            </div>
             <div className="ml-auto min-w-0 max-sm:ml-0 max-sm:w-full">
               <RestartAndApply
                 changes={changes.map((change) => change.title)}

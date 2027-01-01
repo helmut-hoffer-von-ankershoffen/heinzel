@@ -4,6 +4,7 @@ import { pluginChangeKey, usePluginsPending } from "@/api/queries";
 import { FooterItem } from "@/components/FooterItem";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
+import { useWorkspaces } from "@/workspaces/workspaces";
 import { usePendingSettings } from "./pendingSettings";
 import {
   activatePlugins,
@@ -11,6 +12,7 @@ import {
   stopPluginActivation,
   usePluginActivation,
 } from "./pluginActivation";
+import { PendingSettingNames } from "./SettingsRestartBar";
 
 /**
  * Installed plugins differ from what this server loaded, however they changed (`hz system plugin add` in a terminal,
@@ -33,7 +35,9 @@ export function PluginsPending({
   const changes = pending.data?.changes ?? [];
   // Settings kept for later wait here too, outside Settings, also after the page was loaded again (a restart by hz's own
   // update): it says so and offers Restart and apply, which writes them first.
-  const kept = inline || waiting.saved ? 0 : waiting.changes.length;
+  const kept = inline ? 0 : waiting.changes.length;
+  const workspace =
+    useWorkspaces({ follow: false, enabled: kept > 0 }).data?.name?.trim() || t("settings.scope.workspace");
   // In Settings the bottom bar is then the one banner: it names the plugins too and restarts once for both.
   if (inline && staged && !activation.pending && !activation.observation && !activation.blocked && !activation.error)
     return null;
@@ -59,9 +63,10 @@ export function PluginsPending({
   const details = (
     <>
       {kept > 0 && (
-        <p>
-          {t("settings.pending.waitingDetail", { names: waiting.changes.map((change) => change.title).join(", ") })}
-        </p>
+        <>
+          <p>{t("settings.pending.waitingDetail", { workspace })}</p>
+          <PendingSettingNames changes={waiting.changes} />
+        </>
       )}
       {changes.length > 0 && <p>{t("pluginsPending.intro")}</p>}
       <ul className="list-inside list-disc">

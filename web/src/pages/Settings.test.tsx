@@ -44,7 +44,7 @@ describe("Settings dialog", () => {
   it("switches expert mode with the same operations as the CLI, and the navigation follows", async () => {
     const { calls } = mockApi({ ...shell, "/api/system/expert/on": expert });
     const user = userEvent.setup();
-    const { container } = renderAt("/?settings=hz");
+    const { container } = renderAt("/?settings=system");
     const toggle = await screen.findByRole("switch", { name: "Expert mode" });
     await waitFor(() => expect(toggle).toBeEnabled());
     expect(toggle).toHaveAttribute("aria-checked", "false");
@@ -54,7 +54,7 @@ describe("Settings dialog", () => {
     await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/api/system/expert/on"))).toBe(true);
     expect(within(navigation).getByRole("link", { name: "Workflow" })).toBeInTheDocument();
-    expect(screen.getByText(/^On: the navigation/)).toBeInTheDocument();
+    expect(screen.getByText(/^On for this workspace/)).toBeInTheDocument();
     await expectAccessible(container);
   });
 
