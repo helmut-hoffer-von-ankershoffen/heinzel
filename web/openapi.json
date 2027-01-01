@@ -2236,6 +2236,30 @@
         "title": "AlertRights",
         "type": "object"
       },
+      "AlertScreenOptions": {
+        "additionalProperties": false,
+        "description": "Plain information and optional controls on an already authorized alert.",
+        "properties": {
+          "choose_snooze": {
+            "default": false,
+            "title": "Choose Snooze",
+            "type": "boolean"
+          },
+          "detail": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Detail",
+            "type": "string"
+          },
+          "show_open": {
+            "default": true,
+            "title": "Show Open",
+            "type": "boolean"
+          }
+        },
+        "title": "AlertScreenOptions",
+        "type": "object"
+      },
       "AlertView": {
         "description": "One alert, as the screen shows it.",
         "properties": {
@@ -2317,6 +2341,16 @@
             "description": "Where Open leads in the app, a path that hz made.",
             "title": "Route",
             "type": "string"
+          },
+          "screen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertScreenOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "session_id": {
             "description": "The Heinzel that brings it up.",
@@ -41311,6 +41345,16 @@
             "title": "Right Id",
             "type": "string"
           },
+          "screen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertScreenOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "since": {
             "description": "When its person said so.",
             "format": "date-time",
@@ -50803,8 +50847,24 @@
             "title": "Alert Ids",
             "type": "array"
           },
+          "also_later": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Displayed siblings to snooze with Open.",
+            "title": "Also Later"
+          },
           "answer": {
-            "description": "`later` brings them back in ten minutes.",
+            "description": "`later` brings them back in ten minutes by default.",
             "enum": [
               "open",
               "later",
@@ -50812,6 +50872,24 @@
             ],
             "title": "Answer",
             "type": "string"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "enum": [
+                  5,
+                  10,
+                  15,
+                  30
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The snooze selected on one alert.",
+            "title": "Minutes"
           }
         },
         "required": [
@@ -58295,7 +58373,7 @@
     },
     "/heinzel/answer-alerts": {
       "post": {
-        "description": "Take alerts off your screen, or put them off for ten minutes.",
+        "description": "Dismiss alerts or snooze them for ten minutes or the duration you selected.",
         "operationId": "heinzel_answer_alerts",
         "requestBody": {
           "content": {
@@ -58329,7 +58407,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Take alerts off your screen, or put them off for ten minutes.",
+        "summary": "Dismiss alerts or snooze them for ten minutes or the duration you selected.",
         "tags": [
           "heinzel"
         ]

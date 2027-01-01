@@ -4,11 +4,13 @@ import json
 from datetime import timedelta
 
 import pytest
+from pydantic import ValidationError
 
-from heinzel import Notifications, SessionEvent
+from heinzel import HeinzelError, Notifications, SessionEvent
 from heinzel.modules.heinzel import _alert_timer
 from heinzel.modules.heinzel._alert_timer import timer_reply
 from heinzel.modules.heinzel._alerts import Alerts
+from heinzel.modules.heinzel._own_tools import OwnTools
 from heinzel.modules.system.notify import NotifySettings
 from heinzel.modules.system.notify._push_payload import payload
 from tests.unit.modules.heinzel_alert_test import NOON, desk
@@ -59,7 +61,14 @@ def test_one_focus_timer_for_one_request_restarts_and_snoozes(desk):
     desk.later(minutes=1)
     assert desk.alerts.come_back() == 1
     assert desk.lines() == ["my focus time is up"]
-    desk.alerts.answer([alert.alert_id], "got-it")
+    [back] = desk.alerts.up().up
+    assert back.alert_id != alert.alert_id
+    with pytest.raises(HeinzelError, match="changed"):
+        desk.alerts.answer([alert.alert_id], "got-it")
+    assert desk.alerts.up().up == [back]
+    desk.alerts.answer([back.alert_id], "got-it")
+    with pytest.raises(HeinzelError, match="changed"):
+        desk.alerts.answer([back.alert_id], "open")
     assert not desk.alerts.allowed(desk.helmi)
     assert not desk.lines()
 
@@ -215,3 +224,113 @@ def test_cancel_between_retry_and_grant_cannot_be_overwritten(desk, monkeypatch)
     assert desk.alerts.come_back() == 0
     assert not desk.alerts.allowed(desk.helmi)
     assert not desk.notices.recent()
+
+
+def test_heinzel_configures_an_authorized_timer_only_in_its_chat(desk):
+    assert "alert at" in say(desk)
+    args = (desk.house.crud, desk.helmi, desk.house.kernel)
+    tools = OwnTools(*args, words="Customize my timer")
+    list_screens = {"do": "screen"}
+    entry, kind, *_ = tools.dispatch("wake_me", list_screens).split()
+    assert kind == "Timer"
+    select = {
+        "do": "screen",
+        "entry": entry,
+        "screen": {"detail": "Stretch\u202e now", "show_open": False, "choose_snooze": True},
+    }
+    for other in (
+        OwnTools(*args),
+        OwnTools(*args, words="change", heard=lambda: True),
+        OwnTools(*args, words="change", of="own-run"),
+    ):
+        with pytest.raises(HeinzelError):
+            other.dispatch("wake_me", select)
+    for bad in ({"action": "open-url"}, {"detail": "x" * 161}, {"show_open": "true"}):
+        with pytest.raises(ValidationError):
+            tools.dispatch("wake_me", select | {"screen": bad})
+    with pytest.raises(HeinzelError):
+        tools.dispatch("wake_me", select | {"entry": "another-right"})
+    assert tools.dispatch("wake_me", select) == "Alert screen updated."
+    with pytest.raises(HeinzelError):
+        tools.dispatch("wake_me", select | {"screen": {}})
+    desk.later(minutes=90)
+    desk.alerts.come_back()
+    [view] = desk.alerts.up().up
+    assert view.screen.detail == "Stretch now"
+    assert not view.screen.show_open
+    assert view.screen.choose_snooze
+    assert "Stretch" not in str(payload(desk.notices.recent()[0], view.route, desk.now))
+    desk.alerts.answer([view.alert_id], "later", 5)
+    assert desk.alerts.up().next == desk.now + timedelta(minutes=5)
+    desk.later(minutes=5)
+    desk.alerts.come_back()
+    [again] = desk.alerts.up().up
+    assert again.alert_id != view.alert_id
+    with pytest.raises(HeinzelError):
+        desk.alerts.answer([view.alert_id], "later", 30)
+    for answer, minutes in (("got-it", 5), ("later", 180)):
+        with pytest.raises(HeinzelError):
+            desk.alerts.answer([again.alert_id], answer, minutes)
+    assert desk.alerts.up().up == [again]
+    desk.alerts.answer([again.alert_id], "got-it")
+    assert not desk.alerts.allowed(desk.helmi)
+    assert tools.dispatch("wake_me", list_screens) == "No authorized alerts or timers."
+
+
+def test_custom_alert_cannot_snooze_a_replacement_or_change_what_was_granted(desk):
+    desk.allow(at_night=False, with_sound=False)
+    desk.alert()
+    [original] = desk.alerts.up().up
+    tools = OwnTools(desk.house.crud, desk.helmi, desk.house.kernel, words="Customize my alert")
+    listed = tools.dispatch("wake_me", {"do": "screen"}).split()[0]
+    tools.dispatch("wake_me", {"do": "screen", "entry": listed, "screen": {"detail": "A note"}})
+    [view] = desk.alerts.up().up
+    [right] = desk.alerts.allowed(desk.helmi)
+    assert right.awake_until is None
+    assert not right.at_night
+    assert not right.with_sound
+    with pytest.raises(HeinzelError):
+        desk.alerts.answer([original.alert_id], "got-it")
+    with pytest.raises(HeinzelError):
+        desk.alerts.answer([view.alert_id], "later", 15)
+    desk.alert(line="changed")
+    with pytest.raises(HeinzelError):
+        desk.alerts.answer([view.alert_id], "open")
+    assert desk.lines() == ["changed"]
+    desk.alerts.end(desk.helmi, original.key)
+    desk.allow()
+    with pytest.raises(HeinzelError):
+        tools.dispatch("wake_me", {"do": "screen", "entry": listed, "screen": {"choose_snooze": True}})
+    assert desk.alerts.allowed(desk.helmi)[0].screen is None
+
+
+def test_the_model_can_find_and_customize_an_existing_alert_in_a_chat(world):
+    writes(world, "Hello")
+    alerts = Alerts(world.kernel, world.crud, clock=lambda: world.now)
+    alerts.allow(world.session, "topic:focus", "Focus", watched=True, stranger=False)
+    world.steps = [("wake_me", {"do": "screen"})]
+    writes(world, "Which of my alerts can you customize?")
+    [listing] = alerts.screen_entries(world.session)
+    assert listing in world.heard
+    entry = listing.split()[0]
+    world.steps = [("wake_me", {"do": "screen", "entry": entry, "screen": {"detail": "Stretch now"}})]
+    writes(world, "Show Stretch now on my alert.")
+    assert "Alert screen updated" in world.heard
+    assert alerts.allowed(world.session)[0].screen.detail == "Stretch now"
+
+
+@pytest.mark.parametrize("changed", ["topic:focus", "topic:other"])
+def test_open_checks_its_target_and_displayed_siblings_before_acting(desk, changed):
+    for key in ("topic:focus", "topic:other"):
+        desk.allow(key)
+        desk.alert(key)
+    before = {item.key: item.alert_id for item in desk.alerts.up().up}
+    desk.alert(changed, line="Updated")
+    with pytest.raises(HeinzelError, match="changed"):
+        desk.alerts.answer([before["topic:focus"]], "open", also_later=[before["topic:other"]])
+    after = {item.key: item.alert_id for item in desk.alerts.up().up}
+    assert after.keys() == before.keys()
+    assert after[changed] != before[changed]
+    assert not desk.alerts.answer([after["topic:focus"]], "open", also_later=[after["topic:other"]]).up
+    desk.later(minutes=10)
+    assert [item.key for item in desk.alerts.up().up] == ["topic:other"]

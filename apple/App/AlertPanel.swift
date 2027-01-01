@@ -6,6 +6,13 @@ import SwiftUI
 
 /// One alert as `hz heinzel alerts` names it (ADR 0245).
 struct AlertItem: Decodable, Equatable, Identifiable {
+    struct Screen: Decodable, Equatable {
+        let detail: String
+        let show_open: Bool
+        let choose_snooze: Bool
+    }
+
+    var screen: Screen?
     struct Piece: Decodable, Equatable {
         let writer: String
         let line: String
@@ -138,7 +145,9 @@ final class AlertModel {
     var windowShown: Bool { !up.isEmpty && !locked && !waiting }
 
     func tick() {
-        veiled = hides || wiring.veiled()
+        let privateScreen = hides || wiring.veiled()
+        if privateScreen != veiled { rest() }
+        veiled = privateScreen
         let held = wiring.waits()
         if waiting && !held { rest() }  // it comes back: its buttons rest again
         waiting = held
@@ -174,7 +183,7 @@ final class AlertModel {
     /// Whether others may read it is settled before the words are taken.
     private func keep(_ now: AlertsAnswer) {
         hides = now.hide_titles ?? false
-        veiled = hides || wiring.veiled()
+        tick()
         apply(now.up)
     }
 
@@ -194,8 +203,11 @@ final class AlertModel {
         _ = await wiring.request("/api/system/notify/ack?ids=" + ids.joined(separator: ","), nil, true)
     }
 
-    private func answer(_ ids: [String], _ press: AlertPress) async -> Bool {
-        let body = try? JSONSerialization.data(withJSONObject: ["alert_ids": ids, "answer": press.rawValue])
+    private func answer(_ ids: [String], _ press: AlertPress, minutes: Int? = nil, alsoLater: [String] = []) async -> Bool {
+        var request: [String: Any] = ["alert_ids": ids, "answer": press.rawValue]
+        if let minutes { request["minutes"] = minutes }
+        if !alsoLater.isEmpty { request["also_later"] = alsoLater }
+        let body = try? JSONSerialization.data(withJSONObject: request)
         guard let body, let data = await wiring.request("/api/heinzel/answer-alerts", String(decoding: body, as: UTF8.self), true),
               let now = try? JSONDecoder().decode(AlertsAnswer.self, from: data) else { return false }
         revision += 1
@@ -215,21 +227,30 @@ final class AlertModel {
         return "\(ListFormatter.localizedString(byJoining: names)) \(names.count == 1 ? "has" : "have") something for you"
     }
 
-    /// Later or Seen, for everything that is up. None of them is a yes to anything.
+    /// Later or Got it, for everything that is up. None of them is a yes to anything.
     func say(_ press: AlertPress) async {
-        guard ready, !busy, !up.isEmpty else { return }
+        guard ready, !busy, windowShown else { return }
         busy = true
         _ = await answer(up.map(\.id), press)
         busy = false
     }
 
+    /// The selection is only a draft until the person presses Snooze on that same visible alert.
+    func snooze(_ alert: AlertItem, minutes: Int) async {
+        tick()
+        guard ready, windowShown, !veiled, !busy, up.contains(alert), alert.screen?.choose_snooze == true,
+              [5, 10, 15, 30].contains(minutes) else { return }
+        busy = true
+        _ = await answer([alert.id], .later, minutes: minutes)
+        busy = false
+    }
+
     /// Goes to one alert's place; the others would cover it, so they are back in ten minutes.
     func open(_ alert: AlertItem) async {
-        guard ready, !busy else { return }
+        guard ready, windowShown, !busy, up.contains(alert), veiled || alert.screen?.show_open != false else { return }
         busy = true
         let others = up.map(\.id).filter { $0 != alert.id }
-        if !others.isEmpty { _ = await answer(others, .later) }
-        if await answer([alert.id], .open) { wiring.open(alert.route) }
+        if await answer([alert.id], .open, alsoLater: others) { wiring.open(alert.route) }
         busy = false
     }
 }
@@ -273,9 +294,13 @@ struct AlertView: View {
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 if !model.shown.isEmpty { list(alone: alone) }
                 HStack(spacing: 6) {
-                    button("Later") { await model.say(.later) }.help("It comes back in 10 minutes")
-                    button("Seen") { await model.say(.gotIt) }
-                    if alone { button(first.openWords, main: true) { await model.open(first) } }
+                    if !alone || model.veiled || first.screen?.choose_snooze != true {
+                        button("Later") { await model.say(.later) }.help("It comes back in 10 minutes")
+                    }
+                    button("Got it") { await model.say(.gotIt) }
+                    if alone && (model.veiled || first.screen?.show_open != false) {
+                        button(model.veiled ? "Open" : first.openWords, main: true) { await model.open(first) }
+                    }
                 }
             }
             .foregroundStyle(palette.ink)
@@ -322,12 +347,18 @@ struct AlertView: View {
                 } else if !alert.line.isEmpty {
                     Text(verbatim: alert.line).font(.system(size: 13))
                 }
+                if let detail = alert.screen?.detail, !detail.isEmpty {
+                    Text(verbatim: detail).font(.system(size: 13))
+                }
                 small(alone ? alert.moment : "\(alert.name), \(alert.moment)")
+                if alert.screen?.choose_snooze == true {
+                    AlertSnooze(model: model, alert: alert).id(alert.id)
+                }
             }
             .multilineTextAlignment(alone ? .center : .leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: side, vertical: .top))
-            if !alone { button(alert.openWords) { await model.open(alert) }.fixedSize() }
+            if !alone && alert.screen?.show_open != false { button(alert.openWords) { await model.open(alert) }.fixedSize() }
         }
     }
 
@@ -344,6 +375,24 @@ struct AlertView: View {
             .buttonStyle(CountdownButtonStyle(fill: main ? .countdownHat("") : palette.button,
                                               text: main ? .white : palette.ink))
             .disabled(!model.ready || model.busy)
+    }
+}
+
+private struct AlertSnooze: View {
+    let model: AlertModel
+    let alert: AlertItem
+    @State private var minutes = 10
+
+    var body: some View {
+        HStack {
+            Picker("Snooze duration", selection: $minutes) {
+                ForEach([5, 10, 15, 30], id: \.self) { Text("\($0) min").tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            Button("Snooze") { Task { await model.snooze(alert, minutes: minutes) } }
+        }
+        .disabled(!model.ready || model.busy)
     }
 }
 

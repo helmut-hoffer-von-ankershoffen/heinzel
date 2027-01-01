@@ -604,8 +604,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Take alerts off your screen, or put them off for ten minutes.
-         * @description Take alerts off your screen, or put them off for ten minutes.
+         * Dismiss alerts or snooze them for ten minutes or the duration you selected.
+         * @description Dismiss alerts or snooze them for ten minutes or the duration you selected.
          */
         post: operations["heinzel_answer_alerts"];
         delete?: never;
@@ -11712,6 +11712,27 @@ export interface components {
             session_id: string;
         };
         /**
+         * AlertScreenOptions
+         * @description Plain information and optional controls on an already authorized alert.
+         */
+        AlertScreenOptions: {
+            /**
+             * Choose Snooze
+             * @default false
+             */
+            choose_snooze: boolean;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Show Open
+             * @default true
+             */
+            show_open: boolean;
+        };
+        /**
          * AlertView
          * @description One alert, as the screen shows it.
          */
@@ -11776,6 +11797,7 @@ export interface components {
              * @description Where Open leads in the app, a path that hz made.
              */
             route: string;
+            screen?: components["schemas"]["AlertScreenOptions"] | null;
             /**
              * Session Id
              * @description The Heinzel that brings it up.
@@ -34998,6 +35020,7 @@ export interface components {
              * @description The right, to take it back.
              */
             right_id: string;
+            screen?: components["schemas"]["AlertScreenOptions"] | null;
             /**
              * Since
              * Format: date-time
@@ -40301,11 +40324,21 @@ export interface components {
              */
             alert_ids: string[];
             /**
+             * Also Later
+             * @description Displayed siblings to snooze with Open.
+             */
+            also_later?: string[] | null;
+            /**
              * Answer
-             * @description `later` brings them back in ten minutes.
+             * @description `later` brings them back in ten minutes by default.
              * @enum {string}
              */
             answer: "open" | "later" | "got-it";
+            /**
+             * Minutes
+             * @description The snooze selected on one alert.
+             */
+            minutes?: (5 | 10 | 15 | 30) | null;
         };
         /** heinzel_answer_artifact_Input */
         heinzel_answer_artifact_Input: {
@@ -43638,6 +43671,7 @@ export type SchemaAgentResult = components['schemas']['AgentResult'];
 export type SchemaAgentWrite = components['schemas']['AgentWrite'];
 export type SchemaAgentWrites = components['schemas']['AgentWrites'];
 export type SchemaAlertRights = components['schemas']['AlertRights'];
+export type SchemaAlertScreenOptions = components['schemas']['AlertScreenOptions'];
 export type SchemaAlertView = components['schemas']['AlertView'];
 export type SchemaAlertsUp = components['schemas']['AlertsUp'];
 export type SchemaAnswerContext = components['schemas']['AnswerContext'];

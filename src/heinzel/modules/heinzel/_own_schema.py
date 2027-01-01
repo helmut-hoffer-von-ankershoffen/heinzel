@@ -36,7 +36,8 @@ _DESCRIPTION: Final = (
     "For an hourly push with a joke (stündlich eine Push-Nachricht mit einem Witz), add every_minutes 60, tell "
     "every-time, where phone. In prompt ask yourself to write a fresh joke as the report each time. hz sends it. "
     "Before you speak of your schedule, list it. “Just tomorrow at 8 instead” is change with one_day: every other day "
-    "stays. The times of a job you have are heinzel_change."
+    "stays. The times of a job you have are heinzel_change. To customize an alert or timer your person has already "
+    "authorized, use do screen."
 )
 NOBODY_HOME: Final = "net away"
 """Without a network no wake-up reaches the AI, so the promise to say so could not be kept."""
@@ -49,10 +50,21 @@ def schema(runs: "dict[str, JsonValue]") -> "dict[str, JsonValue]":
         return {"type": "string", **more, "description": said}
 
     fields: dict[str, JsonValue] = {
-        "do": {"type": "string", "enum": ["add", "change", "pause", "resume", "drop", "list"]},
+        "do": {"type": "string", "enum": ["add", "change", "pause", "resume", "drop", "list", "screen"]},
         "entry": text(
             "Which one, by its id from list; not with add. What your person paused, resume only when they ask you to."
         ),
+        "screen": {
+            "type": "object",
+            "description": "Customize an alert or timer already authorized in this chat. Use do screen without "
+            "screen to list their IDs. Then do screen with entry and the complete screen. {} restores defaults.",
+            "properties": {
+                "detail": text("Optional extra line shown in the alert.", maxLength=160),
+                "show_open": {"type": "boolean", "description": "Show Open (default true)."},
+                "choose_snooze": {"type": "boolean", "description": "Offer 5, 10, 15 or 30 minutes (default false)."},
+            },
+            "additionalProperties": False,
+        },
         "what": text(
             f"With add: what you do then, in your person's language, 8 words, never over {MAX_WHAT} letters, without "
             "when, for hz adds that: “looks whether the washing is done”, “asks what you are grateful for”.",
