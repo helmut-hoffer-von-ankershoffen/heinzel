@@ -22,7 +22,7 @@ import { t } from "@/i18n";
 import { MadeBy } from "./MadeCards";
 import { MadeFigure, MadeValue } from "./MadeFigure";
 import { MadeGoesOn } from "./MadeGoesOn";
-import { type Made, madeId, useChangeMade, useMadeAt, useTellTheApp } from "./queries";
+import { type Made, useChangeMade, useMadeAt, useTellTheApp } from "./queries";
 
 const ICON: Record<Made["artifact"]["shows"]["kind"], LucideIcon> = {
   random: Dices,
@@ -89,7 +89,7 @@ export function MadeInBar() {
   useTellTheApp(); // this one is there on every page
   return useMadeAt("top")
     .slice(0, MOST)
-    .map((made) => <BarItem key={madeId(made)} made={made} />);
+    .map((made) => <BarItem key={made.artifact.artifact_id} made={made} />);
 }
 
 /** The same ones in the window of the Mac's menu bar: there is room for the whole of each. */
@@ -99,7 +99,7 @@ export function MadeInMenuBar() {
   return (
     <ul aria-label={t("made.yours")} className="space-y-2">
       {made.map((each) => (
-        <li key={madeId(each)} className="rounded-lg bg-card p-3 text-sm">
+        <li key={each.artifact.artifact_id} className="rounded-lg bg-card p-3 text-sm">
           {/* This window shows no frame, so of a page with a script only its name stands here. */}
           {each.artifact.shows.kind === "page" ? each.artifact.title : <MadeFigure made={each} />}
         </li>

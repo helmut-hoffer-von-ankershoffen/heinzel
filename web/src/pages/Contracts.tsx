@@ -18,7 +18,6 @@ import { EmptyWorkflow } from "./workflow/EmptyWorkflow";
 import { kindIcons, layoutWorkflow } from "./workflow/layout";
 import { buildWorkflow, isEmpty } from "./workflow/model";
 import { NodePanel } from "./workflow/NodePanel";
-import { PersonalWorkflow, useWorkspaceCrew } from "./workflow/PersonalWorkflow";
 
 /** `hz system capability list`: the systems you connected are the graph's sources, even before anything reads them. */
 const useCapabilities = () =>
@@ -42,7 +41,6 @@ const legend: LegendItem[] = [
 ];
 
 export function Contracts() {
-  const roster = useWorkspaceCrew();
   const graph = useGraph();
   const contracts = useContracts();
   const playbooks = usePlaybooks();
@@ -69,11 +67,9 @@ export function Contracts() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 pt-4 pb-16 sm:px-8">
-      <h1 className="sr-only">{t("contracts.title")}</h1>
-      <PersonalWorkflow roster={roster} />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">{t("workflow.crew.legacy")}</h2>
+          <h1 className="sr-only">{t("contracts.title")}</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{t("workflow.intro")}</p>
         </div>
         <Button variant="outline" onClick={discover} disabled={discovery.isFetching}>
@@ -103,9 +99,7 @@ export function Contracts() {
       <Loaded query={graph}>
         {(data) => (
           <>
-            {isEmpty(workflow) && !roster.workspaces.some((mac) => mac.members.length) && (
-              <EmptyWorkflow hasSources={workflow.nodes.length > 0} />
-            )}
+            {isEmpty(workflow) && <EmptyWorkflow hasSources={workflow.nodes.length > 0} />}
             {!isEmpty(workflow) && suggestions > 0 && (contracts.data?.heinzelmaennchen.length ?? 0) === 0 && (
               <p className="text-sm text-muted-foreground">{t("workflow.suggestionsHint", { count: suggestions })}</p>
             )}

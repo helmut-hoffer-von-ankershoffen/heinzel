@@ -109,8 +109,6 @@ async function whose(request: Request, url: URL): Promise<string | undefined> {
 async function onItsWay(request: Request): Promise<Request> {
   const url = new URL(request.url);
   if (url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) return request;
-  // The Contracts screen names the workspace as well as the Heinzel, even if an id appears on two Macs.
-  if (url.pathname === "/api/heinzel/workflow" || url.pathname.startsWith("/api/there/")) return request;
   const id = await whose(request, url);
   const there = id && known.get(id);
   if (!there) return request;

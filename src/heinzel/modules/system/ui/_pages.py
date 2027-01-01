@@ -34,16 +34,9 @@ CORE_PAGES = frozenset(
     }
 )
 """The web app's own fixed routes (`web/src/App.tsx`; a test keeps both in step)."""
-CORE_PAGE_PREFIXES = (
-    "/heinzel/",
-    "/heinzel/note/",
-    "/heinzel/topic/",
-    "/heinzel/skill/",
-    "/contracts/",
-    "/contracts/source/",
-)
+CORE_PAGE_PREFIXES = ("/heinzel/", "/heinzel/note/", "/heinzel/topic/", "/heinzel/skill/", "/contracts/")
 """The web app's routes with a parameter: `/heinzel/:id`, `/heinzel/note/:id`, `/heinzel/topic/:topic`,
-`/heinzel/skill/:name`, `/contracts/:name`, `/contracts/source/:workspace/:session/:kind/:record/:started?`."""
+`/heinzel/skill/:name`, `/contracts/:name`."""
 CORE_PANELS = frozenset({"notifications", "changelog", "help"})
 """The panels the shell opens from `/?panel=<id>` itself; a module's panel view is `<module>:<view>`."""
 

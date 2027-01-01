@@ -322,14 +322,14 @@ function Player({
       return;
     }
     if (level.playing) send("playVideo");
-    const duration = Math.max(STEP_MS, level.seconds * 1000);
+    const steps = Math.max(1, Math.round((level.seconds * 1000) / STEP_MS));
     const start = volume.current;
-    const began = performance.now();
+    let step = 0;
     const timer = setInterval(() => {
-      const progress = Math.min(1, (performance.now() - began) / duration);
-      volume.current = Math.round(start + (target - start) * progress);
+      step += 1;
+      volume.current = Math.round(start + ((target - start) * step) / steps);
       send("setVolume", [volume.current]);
-      if (progress === 1) {
+      if (step >= steps) {
         clearInterval(timer);
         if (!level.playing) send("pauseVideo");
       }

@@ -1,5 +1,5 @@
 // What Heinzels made for their person (`hz heinzel artifacts`, ADR 0238), and what the person's hand changes of it.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
@@ -10,9 +10,6 @@ import { HEARTBEAT } from "@/lib/refreshFeedback";
 export type Made = Full<components["schemas"]["ArtifactCard"]>;
 export type Place = Made["artifact"]["places"][number];
 export type Size = Made["artifact"]["size"];
-
-/** Cards with the same artifact id can belong to different Heinzels. */
-export const madeId = ({ session_id, artifact }: Made) => JSON.stringify([session_id, artifact.artifact_id]);
 
 /** What one press changes; what is left out stays. */
 export type Change = { title?: string; place?: "today" | "top" | "both"; size?: Size; order?: number };
@@ -37,7 +34,7 @@ const PAGE_SECONDS = 60;
 /** What one of them says now; hz reads it. A widget whose value the app makes itself is not asked for. */
 export function useMadeValue({ session_id, artifact, saved_at, makes_itself }: Made) {
   return useQuery({
-    queryKey: keys.heinzel.artifactValue(session_id, artifact.artifact_id, saved_at),
+    queryKey: keys.heinzel.artifactValue(artifact.artifact_id, saved_at),
     enabled: !makes_itself,
     queryFn: () =>
       unwrap(
@@ -46,8 +43,7 @@ export function useMadeValue({ session_id, artifact, saved_at, makes_itself }: M
         }),
       ),
     // A new version is on its way: what stood there stays until then.
-    placeholderData: (data, previous) =>
-      previous?.queryKey[2] === session_id && previous.queryKey[3] === artifact.artifact_id ? data : undefined,
+    placeholderData: keepPreviousData,
     retry: false,
     // Of a page hz keeps the values itself; to ask for them costs nothing, and a new one shows soon after its hour.
     refetchInterval: (artifact.shows.kind === "page" ? PAGE_SECONDS : (artifact.every ?? EVERY_SECONDS)) * 1000,
@@ -82,13 +78,12 @@ export function useAnswerMade({ session_id, artifact, version }: Made) {
 /** How it looks on the person's iPhone, iPad and Mac; hz makes the same tree for them (ADR 0249). */
 export const useDevicePreview = ({ session_id, artifact, saved_at }: Made) =>
   useQuery({
-    queryKey: keys.heinzel.devicePreview(session_id, artifact.artifact_id, saved_at),
+    queryKey: keys.heinzel.devicePreview(artifact.artifact_id, saved_at),
     queryFn: () =>
       unwrap(
         api.GET("/heinzel/device-preview", { params: { query: { session_id, artifact_id: artifact.artifact_id } } }),
       ),
-    placeholderData: (data, previous) =>
-      previous?.queryKey[2] === session_id && previous.queryKey[3] === artifact.artifact_id ? data : undefined,
+    placeholderData: keepPreviousData,
     retry: false,
     refetchInterval: PAGE_SECONDS * 1000,
     meta: HEARTBEAT,
@@ -105,7 +100,7 @@ export function usePutOnDevices({ session_id, artifact, saved_at }: Made) {
         }),
       ),
     onSuccess: (now) => {
-      client.setQueryData(keys.heinzel.devicePreview(session_id, artifact.artifact_id, saved_at), now);
+      client.setQueryData(keys.heinzel.devicePreview(artifact.artifact_id, saved_at), now);
       void client.invalidateQueries({ queryKey: keys.heinzel.changes(session_id) });
     },
     onSettled: () => client.invalidateQueries({ queryKey: keys.heinzel.artifacts }),

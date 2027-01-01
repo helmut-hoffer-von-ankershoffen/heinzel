@@ -181,7 +181,6 @@ export const calendar = {
   "calendar.yesterday": "Yesterday",
   "calendar.tomorrow": "Tomorrow",
   "calendar.dayHeader": "{relation} \u00b7 {date}",
-  "calendar.tile.twoColumns": "Use two columns for Calendar",
   "calendar.tile.unread": "Your calendar could not be read",
   "calendar.tile.unreadHint": "So Today can't show your meetings. Open the calendar for the reason and the fix.",
   "calendar.noEventsToday": "No events today",

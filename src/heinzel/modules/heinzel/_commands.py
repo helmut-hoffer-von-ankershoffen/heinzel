@@ -174,12 +174,8 @@ class Commands:
             found.append((self.record(), above))
         return [(record, str(file.relative_to(above))) for record, above in found]
 
-    def record_list(self, folder: Path | None) -> Path:
-        """The journal of a folder, without opening it or creating the shared Files directory."""
-        return self._kept_of(folder) / "space.sqlite"
-
     def _has_a_list(self, folder: Path | None) -> bool:
-        return self.record_list(folder).is_file()
+        return (self._kept_of(folder) / "space.sqlite").is_file()
 
     def _write_in(self, folder: Path) -> list[Runs]:
         """The commands of all Heinzels that may have written in there since hz looked last."""

@@ -76,16 +76,6 @@ class Files:
         """By the short name a page calls each by; hz makes no path from what a page sends."""
         self._crud, self._names = crud, dict[str, str]()
 
-    def record_lists(self) -> Iterator[tuple[str, str, Path]]:
-        """List the folders this Heinzel could have worked in.
-
-        Yields:
-            A folder's short id, display name and path to its journal.
-        """
-        for short, folder in self._folders.items():
-            path = Path(folder) if folder else None
-            yield short, path.name if path else FILES, self._hands.record_list(path)
-
     def _record(self, folder: str) -> "SpaceRecord":
         return self._hands.record(Path(folder) if folder else None)
 
