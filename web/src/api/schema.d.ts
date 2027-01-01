@@ -3095,6 +3095,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/message-cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop further attempts to deliver a message waiting for a Mac.
+         * @description Stop further attempts to deliver a message waiting for a Mac.
+         *
+         *     Raises:
+         *         HeinzelError: If it isn't your press, the message has left or a transfer is in progress.
+         */
+        post: operations["heinzel_message_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/messages": {
         parameters: {
             query?: never;
@@ -22253,6 +22276,11 @@ export interface components {
             /** @description What it goes back to. */
             chain: components["schemas"]["MessageChain"];
             /**
+             * Deadline
+             * @description Latest time to start work on this message. Empty for an ordinary message.
+             */
+            deadline?: string | null;
+            /**
              * Kind
              * @description A message, or news of hz's own.
              * @default message
@@ -41046,6 +41074,19 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_message_cancel_Input */
+        heinzel_message_cancel_Input: {
+            /**
+             * Connection
+             * @description The connection, as `workspaces` names it.
+             */
+            connection: string;
+            /**
+             * Message
+             * @description The message waiting for that workspace.
+             */
+            message: string;
+        };
         /** heinzel_new_chat_Input */
         heinzel_new_chat_Input: {
             /** @description The complete personal appearance overrides; null leaves the current look unchanged. */
@@ -44470,6 +44511,7 @@ export type SchemaHeinzelLetAgentInInput = components['schemas']['heinzel_let_ag
 export type SchemaHeinzelLimitJobsInput = components['schemas']['heinzel_limit_jobs_Input'];
 export type SchemaHeinzelMadeBackInput = components['schemas']['heinzel_made_back_Input'];
 export type SchemaHeinzelMadeUndoInput = components['schemas']['heinzel_made_undo_Input'];
+export type SchemaHeinzelMessageCancelInput = components['schemas']['heinzel_message_cancel_Input'];
 export type SchemaHeinzelNewChatInput = components['schemas']['heinzel_new_chat_Input'];
 export type SchemaHeinzelNoteBringBackInput = components['schemas']['heinzel_note_bring_back_Input'];
 export type SchemaHeinzelNoteDeleteInput = components['schemas']['heinzel_note_delete_Input'];
@@ -49328,6 +49370,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MadeFile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_message_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_message_cancel_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspaces"];
                 };
             };
             /** @description Validation Error */

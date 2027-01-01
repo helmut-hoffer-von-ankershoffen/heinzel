@@ -35,7 +35,7 @@ from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_crew import NotesCrew
 from heinzel.modules.heinzel._between_erased import NotesErasing
 from heinzel.modules.heinzel._between_keys import Keys, in_folder
-from heinzel.modules.heinzel._between_messages import BetweenRoad, MessageCargo
+from heinzel.modules.heinzel._between_messages import BetweenRoad, MessageCargo, cancel_delivery
 from heinzel.modules.heinzel._between_models import (
     ConnectionId,
     Handed,
@@ -267,6 +267,22 @@ def _connecting(module: Module) -> None:
 
 def _connected(module: Module) -> None:
     """What a person does with a connection that is there."""
+
+    @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
+    def message_cancel(
+        service: Between,
+        current: CurrentUser,
+        connection: Which,
+        message: Annotated[RequestId, Field(description="The message waiting for that workspace.")],
+    ) -> Workspaces:
+        """Stop further attempts to deliver a message waiting for a Mac.
+
+        Raises:
+            HeinzelError: If it isn't your press, the message has left or a transfer is in progress.
+        """
+        _pressed(current)
+        cancel_delivery(service, connection, message)
+        return service.view()
 
     @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")
     def workspace_cut(service: Between, current: CurrentUser, connection: Which) -> Workspaces:

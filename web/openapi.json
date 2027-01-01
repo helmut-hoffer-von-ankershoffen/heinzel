@@ -20230,6 +20230,19 @@
             "$ref": "#/components/schemas/MessageChain",
             "description": "What it goes back to."
           },
+          "deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest time to start work on this message. Empty for an ordinary message.",
+            "title": "Deadline"
+          },
           "kind": {
             "default": "message",
             "description": "A message, or news of hz's own.",
@@ -52142,6 +52155,29 @@
         "title": "heinzel_made_undo_Input",
         "type": "object"
       },
+      "heinzel_message_cancel_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "description": "The connection, as `workspaces` names it.",
+            "pattern": "^ws-[0-9a-f]{32}$",
+            "title": "Connection",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message waiting for that workspace.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection",
+          "message"
+        ],
+        "title": "heinzel_message_cancel_Input",
+        "type": "object"
+      },
       "heinzel_new_chat_Input": {
         "additionalProperties": false,
         "properties": {
@@ -64291,6 +64327,48 @@
           }
         },
         "summary": "Bring back what a file was before an answer changed or removed it; what is there now is kept too.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/message-cancel": {
+      "post": {
+        "description": "Stop further attempts to deliver a message waiting for a Mac.\n\nRaises:\n    HeinzelError: If it isn't your press, the message has left or a transfer is in progress.",
+        "operationId": "heinzel_message_cancel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_message_cancel_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workspaces"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop further attempts to deliver a message waiting for a Mac.",
         "tags": [
           "heinzel"
         ]

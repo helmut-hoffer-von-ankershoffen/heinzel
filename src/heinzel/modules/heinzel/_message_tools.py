@@ -27,7 +27,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, override
 
-from pydantic import BeforeValidator, ConfigDict, Field, JsonValue
+from pydantic import AwareDatetime, BeforeValidator, ConfigDict, Field, JsonValue
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
@@ -100,6 +100,7 @@ class _Send(_Words):
     to: Annotated[list[str], BeforeValidator(_several)] = Field(default_factory=list[str], max_length=40)
     text: Annotated[str, Field(min_length=1)]
     answers: RequestId | None = None
+    deadline: AwareDatetime | None = None
     answer_in: Annotated[str, Field(max_length=60)] = ""
 
 
@@ -149,6 +150,12 @@ def _schemas(names: Sequence[str], *, wait: bool) -> "list[dict[str, JsonValue]]
                     "description": "What you want to say, as you would to a colleague; its first sentence says what "
                     "it is about, without a subject line. They know nothing of this chat, so say that our person wants "
                     "it, if so, what they want done, and all that is needed for it.",
+                },
+                "deadline": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "For a time-sensitive task sent directly to one Heinzel on another Mac, "
+                    "the last time to start it, with date and UTC offset. It cannot grant permissions.",
                 },
                 "answers": {"type": "string", "description": "The id of the message you answer."},
                 "answer_in": {
@@ -351,6 +358,7 @@ class TalkTools(JobTools):
             to,
             asked.text,
             waits=self._awaits and not topics and not answer_in,
+            deadline=asked.deadline,
             topics=topics,
             answer_in=answer_in,
             own_word=self._own_word(),

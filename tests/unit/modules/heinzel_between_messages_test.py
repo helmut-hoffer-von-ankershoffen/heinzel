@@ -6,7 +6,7 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
-from heinzel.modules.heinzel._between_messages import BetweenRoad, MessageCargo
+from heinzel.modules.heinzel._between_messages import BetweenRoad, MessageCargo, cancel_delivery
 from heinzel.modules.heinzel._between_models import Record
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._message_models import Address, HeinzelMessage, Mark
@@ -483,3 +483,59 @@ def test_who_lives_here_is_what_the_list_of_all_says_and_only_that_one_is_read(t
         )
         assert here.between.lives_here(those["Helmi"])
         assert {*read} == {those["Helmi"]}
+
+
+def test_a_delegation_waiting_for_a_sleeping_mac_expires_before_it_goes(pair: Pair):
+    pair.two.off(pair.larch)
+    until = datetime.now(UTC) + timedelta(hours=1)
+    pair.nele_writes(deadline=until)
+    [queued] = pair.all(pair.birch)
+    assert queued.deadline == until
+    pair.birch.between._cargo._clock = until.timestamp
+    pair.two.on(pair.larch)
+    pair.two.rounds(4)
+    assert not pair.all(pair.larch)
+    assert pair.far(pair.birch)[0][0] == "not-delivered"
+    assert not pair.woken["larch"].asked
+
+
+def test_a_deadline_survives_the_journal_and_cannot_turn_into_an_ordinary_message(pair: Pair):
+    until = datetime.now(UTC) + timedelta(minutes=5)
+    pair.nele_writes(deadline=until)
+    [message] = pair.all(pair.larch)
+    assert message.deadline == until
+    assert not message.chain.own_word
+    with pair.larch.user.local("cli"):
+        journal = pair.journal(pair.larch)
+        assert not journal.woke(pair.helmi, "late-run", [message.message_id], now=until)
+        assert not journal.facts().news(pair.helmi)
+    pair.two.rounds(3)
+    assert pair.far(pair.birch)[0][0] == "not-delivered"
+
+
+def test_the_recipient_checks_its_own_clock_before_waking(pair: Pair):
+    until = datetime.now(UTC) + timedelta(minutes=5)
+    pair.larch.between._cargo._clock = until.timestamp
+    pair.nele_writes(deadline=until)
+    assert not pair.all(pair.larch)
+    assert not pair.woken["larch"].asked
+    assert pair.far(pair.birch)[0][0] == "not-delivered"
+
+
+def test_stopping_a_queued_delivery_survives_the_other_mac_returning(pair: Pair):
+    pair.two.off(pair.larch)
+    key = pair.nele_writes()
+    with pair.birch.user.local("cli"):
+        cancel_delivery(pair.birch.between, pair.birch.connection.id, key)
+    pair.two.on(pair.larch)
+    pair.two.rounds(4)
+    assert not pair.all(pair.larch)
+    assert not pair.woken["larch"].asked
+    assert pair.far(pair.birch)[0][0] == "not-delivered"
+
+
+def test_a_delivery_cannot_be_cancelled_after_it_arrived(pair: Pair):
+    key = pair.nele_writes()
+    with pair.birch.user.local("cli"), pytest.raises(HeinzelError):
+        cancel_delivery(pair.birch.between, pair.birch.connection.id, key)
+    assert pair.far(pair.birch)[0][0] == "arrived"

@@ -69,6 +69,23 @@ CARRIED: Final = "message.carried"
 _MONTHS: Final = 3
 
 
+EXPIRED: Final = "The deadline passed before work began"
+
+
+def _deadline(written: Written) -> datetime | None:
+    value = written.event.data.get("deadline")
+    return datetime.fromisoformat(value) if isinstance(value, str) else None
+
+
+def _check_deadline(until: datetime, now: datetime, to: Sequence[Address], *, direct: bool) -> None:
+    if not direct or len(to) != 1 or to[0].here:
+        msg = "Send a time-sensitive task directly to one Heinzel on another Mac"
+        raise HeinzelError(msg)
+    if until.utcoffset() is None or until <= now:
+        msg = "Choose a future deadline with its time zone"
+        raise HeinzelError(msg)
+
+
 def _nothing(_before: "dict[str, JsonValue]", _event: SessionEvent) -> "dict[str, JsonValue]":
     return {}
 
@@ -132,6 +149,7 @@ class MessageJournal:
             at=datetime.fromisoformat(str(data["at"])),
             answers=written.answers,
             waits=data.get("waits") is True,
+            deadline=_deadline(written),
             answer_in=written.answer_in,
             chain=written.chain,
             mark=written.mark,
@@ -195,6 +213,7 @@ class MessageJournal:
         *,
         kind: Kind = "message",
         waits: bool = False,
+        deadline: datetime | None = None,
         own_word: bool = False,
         outside: bool = False,
         answers: str | None = None,
@@ -219,6 +238,8 @@ class MessageJournal:
         if not text or not (to or topics):
             msg = "A message says something, and to somebody"
             raise HeinzelError(msg)
+        if deadline is not None:
+            _check_deadline(deadline, self.crud.clock(), to, direct=kind == "message" and not topics and not answer_in)
         if kind == "message" and len(text) > MAX_TEXT:
             msg = f"A message has {MAX_TEXT} characters at most; say it shorter"
             raise HeinzelError(msg)
@@ -248,6 +269,7 @@ class MessageJournal:
                     at=self.crud.clock(),
                     answers=answers,
                     waits=waits,
+                    deadline=deadline,
                     answer_in=answer_in,
                     chain=made,
                     mark=mark,
@@ -261,6 +283,8 @@ class MessageJournal:
         said = message.model_dump(
             mode="json", include={"kind", "by", "to", "at", "answers", "waits", "chain", "mark", "written_in"}
         )
+        if message.deadline is not None:
+            said["deadline"] = message.deadline.isoformat()
         if message.topics:
             said["topics"] = [*message.topics]
         if message.answer_in:
@@ -378,10 +402,27 @@ class MessageJournal:
 
     # Being woken ------------------------------------------------------------------------------------------------------
 
-    def woke(self, heinzel: str, run_id: str, messages: Sequence[str]) -> bool:
+    def woke(self, heinzel: str, run_id: str, messages: Sequence[str], *, now: datetime | None = None) -> bool:
         """A turn begins with these messages; False when one of them was read meanwhile, and then nothing is kept."""
         with self._writer() as writer:
-            if not {*messages} <= {each.key for each in self.facts().news(heinzel)}:
+            waiting = {each.key: each for each in self.facts().news(heinzel)}
+            if not waiting.keys() >= set(messages):
+                return False
+            at = now or self.crud.clock()
+            expired = [key for key in messages if (end := _deadline(waiting[key])) is not None and end <= at]
+            if expired:
+                for key in expired:
+                    writer.append(
+                        REACHED,
+                        data={
+                            "message": key,
+                            "workspace": "",
+                            "heinzel": heinzel,
+                            "state": "not-delivered",
+                            "why": EXPIRED,
+                            "over": True,
+                        },
+                    )
                 return False
             writer.append(WOKE, key=run_id, data={"heinzel": heinzel, "messages": [*messages]})
             return True

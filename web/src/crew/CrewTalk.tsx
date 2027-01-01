@@ -1,8 +1,11 @@
 // What Heinzels wrote to each other, in the chat of one of them: a line of its own with the other one's face and name,
 // never a bubble, so that nobody takes it for the person's words or for this Heinzel's answer. Several in a row are one
 // line that opens. A name leads into that Heinzel's chat; one that lives on another Mac says where.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Lightbulb, SquareTerminal } from "lucide-react";
 import { Fragment } from "react";
+import { api, unwrap } from "@/api/client";
+import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { MessageTime } from "@/chat/MessageTime";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -11,6 +14,7 @@ import { MoreLine } from "@/components/ui/nav-row";
 import { appearanceLook } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { useOpenChat } from "@/lib/chatIntent";
+import { fullMoment } from "@/lib/dayTime";
 import { cn } from "@/lib/utils";
 import { isBy } from "./place";
 import type { Address, CrewMessage, Reached } from "./types";
@@ -84,6 +88,7 @@ export function Who({ one, known }: Readonly<{ one: Address; known: Known }>) {
 function stateOf({ state, why, over, to }: Reached): { words: string; bad?: boolean } | null {
   switch (state) {
     case "not-delivered":
+      if (why === "Further delivery stopped") return { words: t("crew.delivery.stopped") };
       return { words: why ? t("crew.state.failedWhy", { why: sentence(why) }) : t("crew.state.failed"), bad: true };
     case "not-delivered-yet":
       return { words: sentence(why) || t("crew.state.waits", { place: to.workspace_name }) };
@@ -98,8 +103,48 @@ function stateOf({ state, why, over, to }: Reached): { words: string; bad?: bool
 
 const topicsOf = ({ topics }: CrewMessage) => (topics ?? []).map((topic) => `#${topic}`);
 
+/** Stop retries per destination. A lost acknowledgement can mean the first delivery already arrived. */
+function StopDelivery({ message, to }: Readonly<{ message: string; to: Address }>) {
+  const client = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: () => unwrap(api.POST("/heinzel/message-cancel", { body: { message, connection: to.workspace } })),
+    retry: false,
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.heinzel.allCrewMessages }),
+        client.invalidateQueries({ queryKey: keys.heinzel.workspaces }),
+      ]);
+    },
+  });
+  if (cancel.isSuccess)
+    return (
+      <p role="status" className="text-xs">
+        {t("crew.delivery.stopped")}
+      </p>
+    );
+  return (
+    <div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="pointer-coarse:min-h-11"
+        disabled={cancel.isPending}
+        onClick={() => cancel.mutate()}
+      >
+        {t("crew.delivery.stop", { place: to.workspace_name || t("crew.elsewhere") })}
+      </Button>
+      {cancel.isError && (
+        <p role="alert" className="text-xs text-warn">
+          {t("crew.delivery.changed")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** One message, or one line of hz's own news. */
-function Line({ message, sessionId, known }: Readonly<Shared & { message: CrewMessage }>) {
+function Line({ message, sessionId, known, zone }: Readonly<Shared & { message: CrewMessage }>) {
   if (message.kind !== "message") {
     const Icon = message.kind === "ended" ? SquareTerminal : Lightbulb;
     return (
@@ -111,6 +156,11 @@ function Line({ message, sessionId, known }: Readonly<Shared & { message: CrewMe
   }
   const own = isBy(message, sessionId);
   const topics = topicsOf(message);
+  const waiting = new Map(
+    (own && topics.length === 0 && !message.written_in ? (message.reached ?? []) : [])
+      .filter(({ state, to }) => to.workspace && (state === "sent" || state === "not-delivered-yet"))
+      .map(({ to }) => [to.workspace, to] as const),
+  );
   // Written into a topic it is for whoever follows that: the topic is named, not everybody who did.
   const others = own ? (topics.length > 0 ? [] : message.to) : message.by ? [message.by] : [];
   const also = own || topics.length > 0 ? [] : message.to.filter((one) => one.heinzel !== sessionId || one.workspace);
@@ -142,10 +192,18 @@ function Line({ message, sessionId, known }: Readonly<Shared & { message: CrewMe
         {also.length > 0 && <span>{t("crew.also", { names: namesOf(also.map((one) => fullName(one, known))) })}</span>}
       </div>
       <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{message.text || t("crew.lost")}</p>
+      {message.deadline && (
+        <time dateTime={message.deadline} className="text-xs text-muted-foreground">
+          {t("crew.delivery.deadline", { when: fullMoment(message.deadline, zone) })}
+        </time>
+      )}
       {told.map(({ key, name, words, bad }) => (
         <p key={key} className={cn("text-xs", bad ? "text-warn" : "text-muted-foreground")}>
           {told.length > 1 || message.to.length > 1 ? t("crew.state.of", { name, state: words }) : words}
         </p>
+      ))}
+      {Array.from(waiting, ([id, to]) => (
+        <StopDelivery key={id} message={message.message_id} to={to} />
       ))}
     </div>
   );

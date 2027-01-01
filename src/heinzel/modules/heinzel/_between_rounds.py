@@ -200,6 +200,27 @@ def _why(body: bytes) -> str:
     return "It said no"
 
 
+@contextlib.contextmanager
+def delivery_lock(store: Store, connection: str, *, wait: bool = True) -> Generator[None]:
+    """Serialize a visit and stopping a queued message across processes.
+
+    Yields:
+        Nothing.
+
+    Raises:
+        HeinzelError: If the message may already be on its way.
+    """
+    private_directory(store.folder)
+    path = store.lock(connection)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600), "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            msg = "This Mac is sending now. Check delivery again in a moment."
+            raise HeinzelError(msg) from exc
+        yield
+
+
 class Visits:
     """What one workspace does with each of the others."""
 
@@ -252,26 +273,13 @@ class Visits:
         self.skill_problems = dict[str, str]()
         """Which skills of it can't be brought here, and why."""
 
-    @contextlib.contextmanager
-    def _alone(self, connection: str) -> Generator[None]:
-        """One visit to a workspace at a time, whichever process makes it.
-
-        Yields:
-            Nothing.
-        """
-        private_directory(self._store.folder)
-        path = self._store.lock(connection)
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600), "w") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            yield
-
     def visit(self, connection: str, *, hello: bool = True) -> bool:
         """Do all there is to do with one workspace; whether it was there.
 
         `hello`: also say how this side stands and hear who is there. Without it this is the reaction to a hello from
         there, and must not be another one, or the two would greet each other for ever.
         """
-        with self._alone(connection):
+        with delivery_lock(self._store, connection):
             now = self._store.connection(connection)
             if now is None or now.state not in {"asked", "joined"}:
                 return False

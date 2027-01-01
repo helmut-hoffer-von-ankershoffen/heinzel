@@ -1,5 +1,5 @@
 // What a message between Heinzels says of itself in a chat: from whom, for whom, and into which topic.
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
@@ -30,7 +30,7 @@ const message = (by: Address | null, to: Address[], more: Partial<CrewMessage> =
   ...more,
 });
 function show(one: CrewMessage, folded = false) {
-  mockApi({});
+  mockApi({ "/api/heinzel/message-cancel": () => ({}) });
   render(
     <Providers client={queryClient()}>
       <MemoryRouter>
@@ -61,4 +61,28 @@ describe("a message between Heinzels", () => {
       "Nele in #choir: We practise at eight.",
     );
   });
+});
+
+it("offers one cancellation per waiting Mac and keeps the task deadline visible", async () => {
+  const away = { ...bruno, workspace: ada.workspace, workspace_name: ada.workspace_name };
+  const reached = [away, ada].map((to) => ({
+    to,
+    state: "not-delivered-yet" as const,
+    why: "",
+    at: "2027-01-03T08:00:00Z",
+    over: false,
+  }));
+  const shown = show(message(helmi, [ada, away], { reached, deadline: "2027-01-03T12:00:00Z" }));
+  expect(shown).toContain("Start by");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel delivery to birch" }));
+  expect(await screen.findByText(/Further delivery stopped/)).toBeInTheDocument();
+});
+
+it("does not offer to recall a message another Mac already received", () => {
+  show(
+    message(helmi, [ada], {
+      reached: [{ to: ada, state: "arrived", why: "", at: "2027-01-03T08:00:00Z", over: false }],
+    }),
+  );
+  expect(screen.queryByRole("button", { name: /Cancel delivery/ })).toBeNull();
 });
