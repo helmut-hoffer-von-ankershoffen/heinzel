@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { keys } from "@/api/keys";
 import { FIXTURES } from "@/calendar/fixtures";
 import { doctorCards, eventCards, jobCards, type TodayCard } from "@/chat/today";
 import { assertActionStructure } from "@/components/PaneActions";
@@ -113,6 +114,73 @@ describe("Home", () => {
     await user.click(open);
     expect(await screen.findByRole("region", { name: "Calendar" })).toBeInTheDocument();
     expect(document.querySelector('[data-widget="meeting-tile"]')).toBeNull();
+  });
+
+  it("remembers the meeting tile width without a second calendar read or changing private details", async () => {
+    const cards = FIXTURES["private-event"];
+    if (!cards?.first) throw new Error("Missing private meeting fixture");
+    const { calls } = mockApi({
+      ...base,
+      "/api/org/meetings": {
+        ...cards,
+        timezone: "America/New_York",
+        first: { ...cards.first, event: { ...cards.first.event, description: "Private fixture notes" } },
+      },
+    });
+    const first = renderAt("/");
+    const notice = await screen.findByRole("heading", { name: "Private appointment" });
+    const tile = notice.closest("li") as HTMLElement;
+    expect(tile).toHaveAttribute("data-size", "small");
+    expect(within(tile).getByText(/09:00 – 10:00/)).toBeInTheDocument();
+    expect(within(tile).getByText("Private")).toBeInTheDocument();
+    expect(within(tile).queryByText("Private fixture notes")).not.toBeInTheDocument();
+    const reads = () => calls.filter(({ url }) => new URL(url).pathname === "/api/org/meetings").length;
+    expect(reads()).toBe(1);
+
+    const user = userEvent.setup();
+    const width = within(tile).getByRole("button", { name: "Use two columns for Calendar" });
+    await user.click(width);
+    expect(width).toHaveAttribute("aria-pressed", "true");
+    expect(tile).toHaveAttribute("data-size", "medium");
+    expect(tile).toHaveClass("@[31rem]:col-span-2");
+    expect(document.querySelectorAll('[data-widget="meeting-tile"]')).toHaveLength(1);
+    expect(within(tile).getByRole("heading", { name: "Private appointment" })).toBe(notice);
+    expect(within(tile).queryByText("Private fixture notes")).not.toBeInTheDocument();
+    expect(reads()).toBe(1);
+
+    first.unmount();
+    renderAt("/");
+    const restored = (await screen.findByRole("heading", { name: "Private appointment" })).closest("li") as HTMLElement;
+    expect(restored).toHaveAttribute("data-size", "medium");
+    const control = within(restored).getByRole("button", { name: "Use two columns for Calendar" });
+    await user.click(control);
+    expect(control).toHaveAttribute("aria-pressed", "false");
+    expect(restored).toHaveAttribute("data-size", "small");
+  });
+
+  it("keeps a medium calendar marked offline and drops its titles once the read is refused", async () => {
+    let status = 200;
+    mockApi({
+      ...base,
+      "/api/org/meetings": () => (status === 200 ? FIXTURES.next : new Response(null, { status })),
+    });
+    const { client } = renderAt("/");
+    const tile = (await screen.findByRole("heading", { name: "Quarterly planning" })).closest("li") as HTMLElement;
+    await userEvent.setup().click(within(tile).getByRole("button", { name: "Use two columns for Calendar" }));
+    expect(within(tile).getAllByRole("button", { name: "Join" })).toHaveLength(2);
+    const refresh = () => act(() => client.refetchQueries({ queryKey: keys.org.meetings }));
+
+    status = 503;
+    await refresh();
+    expect(await within(tile).findByText(/^Offline · as of /)).toBeInTheDocument();
+    expect(within(tile).getByRole("heading", { name: "Quarterly planning" })).toBeInTheDocument();
+    expect(within(tile).queryByRole("button", { name: "Join" })).not.toBeInTheDocument();
+    expect(tile).toHaveAttribute("data-size", "medium");
+
+    status = 403;
+    await refresh();
+    await waitFor(() => expect(tile).not.toBeInTheDocument());
+    expect(screen.queryByRole("heading", { name: "Quarterly planning" })).not.toBeInTheDocument();
   });
 
   it("says that the calendar could not be read, and stays quiet when none is connected", async () => {
