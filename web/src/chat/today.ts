@@ -29,7 +29,7 @@ export type TodayCard = {
   signIn?: string;
   /** For a notice, what it is about (`failed`, `doctor`, `draft`), so the app doesn't say it twice. */
   kind?: string;
-  jobReport?: boolean;
+  jobNoticeAt?: string;
 };
 
 /** A Doctor finding that isn't in bad tone: setup can still fix it, so it waits behind the open wizard (c2s.4). */
@@ -128,7 +128,7 @@ export function eventCards(list: SchemaNoticeList | undefined, now = Date.now())
     .map((notice) => ({
       id: `event:${notice.id}`,
       kind: notice.kind,
-      jobReport: notice.kind === "heinzel" && notice.key.startsWith("heinzel-job:"),
+      jobNoticeAt: notice.kind === "heinzel" && notice.key.startsWith("heinzel-job:") ? notice.at : undefined,
       // A doctor notice's key says its status: `doctor:<status>:…`.
       tone: notice.kind === "doctor" && notice.key.startsWith("doctor:down:") ? "bad" : (TONE[notice.kind] ?? "info"),
       title: notice.title,

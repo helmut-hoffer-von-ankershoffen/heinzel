@@ -5,9 +5,11 @@ const number = String.raw`\d{1,6}(?:[.,]\d{1,2})?`;
 const unit = "(°C|°F|%|GB|MB|ms)";
 // Job notices flatten whitespace. A full stop or a line break separates the leading comparison from the report.
 const endOfLead = String.raw`\.? *(?:\r?\n|$)|\. +`;
-const header = new RegExp(
-  `^(CPU|GPU|Memory|RAM|Speicher|Fan|Lüfter|Temperature|Temperatur|Latency|Latenz) (${number}) *${unit} · (Limit|Threshold|Grenze|Grenzwert) (${number}) *${unit}(?:${endOfLead})`,
-);
+// Let the job name what it measured. Only the complete, labelled comparison at the start is a chart.
+const label = String.raw`([\p{L}][\p{L} -]{0,22})`;
+const target = "(Limit|Threshold|Target|Goal|Grenze|Grenzwert|Ziel)";
+const header = new RegExp(`^${label} (${number}) *${unit} · ${target} (${number}) *${unit}(?:${endOfLead})`, "u");
+const stale = /\b(?:yesterday|last|old|earlier|previous|missing|unavailable|no|gestern|früher|zuletzt|fehlt|kein)\b/iu;
 // The two older CPU notices state what was read at the time. Match their complete forms so a quote, missing
 // reading or correction can never be turned into a measurement by picking numbers out of a longer story.
 const processorReading = String.raw`(?:Your Mac[’']s processor is at|At \d\d:\d\d on [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} \d{4} the Mac[’']s processor reads)`;
@@ -29,7 +31,8 @@ export function reportComparison(text: string) {
   const fields = header.exec(text);
   if (fields) {
     const [, label, value, unit, limitLabel, threshold, otherUnit] = fields;
-    return label && value && unit && limitLabel && threshold && unit === otherUnit
+    if (!label || stale.test(label) || label === limitLabel) return null;
+    return value && unit && limitLabel && threshold && unit === otherUnit
       ? comparison(label, value, limitLabel, threshold, unit, text.slice(fields[0].length))
       : null;
   }
@@ -46,10 +49,10 @@ export function ReportComparison({ data }: { data: NonNullable<ReturnType<typeof
     { label: data.limitLabel, value: data.threshold, amount: data.limit, fill: "bg-muted-foreground" },
   ];
   return (
-    <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md bg-muted/50 px-3 py-2 text-xs">
+    <dl className="grid min-w-0 grid-cols-[fit-content(40%)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md bg-muted/50 px-3 py-2 text-xs">
       {rows.map(({ label, value, amount, fill }) => (
         <div className="contents" key={label}>
-          <dt className="font-medium">{label}</dt>
+          <dt className="min-w-0 font-medium [overflow-wrap:anywhere]">{label}</dt>
           <dd className="col-span-2 grid grid-cols-subgrid items-center">
             <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-muted">
               <span

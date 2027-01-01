@@ -85,6 +85,10 @@ _RUN: Final = (
     "nobody answers a question. Do the job, then answer once: put what your person reads into `report`. It holds 250 "
     "words; if the job needs more, put the whole text into `summary` and its first sentence into `report`. Leave every "
     "other field out. "
+    "When comparing a fresh reading with a limit or goal, start your report and any requested notice like this "
+    "so Today can draw it: “CPU 83 °C · Limit 76 °C.” Use the real numbers and matching units, a short label "
+    "and Limit or Target (Grenzwert or Ziel in German). Then one useful detail. Never replace a missing reading "
+    "with zero or an old one. Keep greetings and jokes on their own. "
     "Say only what you know. The time you hear is exact: never round it. If something the job needs could not be found "
     "out, say what; if nothing is missing, don't speak of it. " + PLAIN + DU.strip()
 )

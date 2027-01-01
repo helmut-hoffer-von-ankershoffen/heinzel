@@ -238,6 +238,14 @@ describe("the two measurements on a job report", () => {
   });
 
   it.each([
+    ["Pool temperature 22.5 °C · Target 24 °C.", "Pool temperature", 22.5, 24],
+    ["Memory usage 86% · Limit 80%.", "Memory usage", 86, 80],
+    ["Luftfeuchte 43 % · Ziel 50 %.", "Luftfeuchte", 43, 50],
+  ])("charts the label the job chose for its current reading", (text, label, reading, limit) => {
+    expect(reportComparison(text)).toMatchObject({ label, reading, limit });
+  });
+
+  it.each([
     "Latency 32 ms · Limit 50 ms.old reading",
     "No reading. The last report said 92 °C, above the 74 °C limit.",
     "CPU 92 °C · Limit 74 %",

@@ -24,6 +24,7 @@ import { useSearchParams } from "@/lib/address";
 import { holdCardPlace } from "@/lib/cardPlace";
 import { useFollows } from "@/lib/useFollows";
 import { cn } from "@/lib/utils";
+import { zoneTime } from "@/lib/zoneTime";
 import { TodayNotifications } from "@/notifications/TodayNotifications";
 import { useOnboardingOpen } from "@/onboarding/progress";
 
@@ -49,7 +50,8 @@ function Card({
     if (focused) ref.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [focused]);
   const follows = useFollows(onDismiss);
-  const comparison = card.jobReport ? reportComparison(card.detail) : null;
+  const notice = card.jobNoticeAt ? new Date(card.jobNoticeAt) : null;
+  const comparison = notice ? reportComparison(card.detail) : null;
   const body = comparison?.body ?? card.detail;
   const place = useCallback(
     (item: HTMLLIElement | null) => {
@@ -73,7 +75,21 @@ function Card({
           {t("today.dismiss", { title: card.title })}
         </PaneAction>
       </PaneChrome>
-      <h3 className="pr-10 font-semibold [overflow-wrap:anywhere]">{card.title}</h3>
+      <div className="flex flex-wrap items-baseline gap-x-3 pr-10">
+        <h3 className="min-w-0 font-semibold [overflow-wrap:anywhere]">{card.title}</h3>
+        {notice && (
+          <time
+            className="text-xs text-muted-foreground tabular-nums"
+            dateTime={card.jobNoticeAt}
+            title={notice.toLocaleString()}
+          >
+            {notice.toDateString() === new Date().toDateString()
+              ? ""
+              : `${notice.toLocaleDateString([], { weekday: "short" })} `}
+            {zoneTime(notice)}
+          </time>
+        )}
+      </div>
       {comparison && <ReportComparison data={comparison} />}
       {body && <p className="text-xs whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{body}</p>}
       {card.signIn && <SignInFor name={card.signIn} />}

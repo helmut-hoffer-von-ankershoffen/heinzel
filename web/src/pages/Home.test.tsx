@@ -82,6 +82,7 @@ describe("Home", () => {
       const heading = await screen.findByRole("heading", { name: `Report ${n}` });
       const card = within(heading.closest("li") as HTMLElement);
       if (n === 0) {
+        expect(card.getByRole("time")).toHaveAttribute("datetime", notices[n]?.at);
         expect(card.getAllByRole("definition").map((row) => row.textContent)).toEqual(["92 °C", "74 °C"]);
         expect(card.getByText("Fan at 64%.")).toBeVisible();
       } else {
