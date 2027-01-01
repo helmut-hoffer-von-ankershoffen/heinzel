@@ -2,12 +2,14 @@
 
 import json
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from heinzel import HeinzelError, Notifications, SessionEvent
 from heinzel.modules.heinzel import _alert_timer
+from heinzel.modules.heinzel._alert_controls import AlertScreenOptions
 from heinzel.modules.heinzel._alert_timer import timer_reply
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._own_tools import OwnTools
@@ -396,3 +398,82 @@ def test_press_a_custom_counter_without_ending_the_timer_or_replaying_a_press(de
     desk.alerts.answer([again.alert_id], "got-it")
     with pytest.raises(HeinzelError):
         press(again.alert_id, 0, 0, 4)
+
+
+def test_html_report_from_chat_appears_at_the_timer_deadline(world, desk, monkeypatch):
+    world.services[Notifications] = desk.notices
+    writes(world, "Hello")
+
+    class Clock(_alert_timer.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return world.now.astimezone(tz)
+
+    monkeypatch.setattr(_alert_timer, "datetime", Clock)
+    writes(world, FOCUS)
+    alerts = Alerts(world.kernel, world.crud, clock=lambda: world.now)
+    deadline = alerts.up().next
+    assert deadline == world.now + timedelta(minutes=90)
+    entry = alerts.screen_entries(world.session)[0].split()[0]
+    html = (Path(__file__).parents[3] / "apple/tests/fixtures/alert-report.html").read_text()
+    world.steps = [
+        (
+            "wake_me",
+            {
+                "do": "screen",
+                "entry": entry,
+                "screen": {
+                    "html": html,
+                    "detail": "45 focus minutes",
+                    "counters": [{"label": "Sessions", "buttons": [{"label": "Completed", "by": 1}]}],
+                },
+            },
+        )
+    ]
+    writes(world, "Add my focus chart, picture and totals to the timer.")
+    assert "Alert screen updated" in world.heard
+    assert not alerts.up().up
+    world.now = desk.now = deadline
+    assert alerts.come_back() == 1
+    [view] = alerts.up().up
+    assert view.screen.detail == "45 focus minutes"
+    [pressed] = alerts.press(view.alert_id, 0, 0, view.counts.version).up
+    assert pressed.counts.values == [1]
+    assert pressed.screen.html == view.screen.html
+    assert all(part in view.screen.html for part in ("<table>", "<svg", "<img", "data:image/png;base64,"))
+    [notice] = desk.notices.recent()
+    assert "Session totals" not in notice.model_dump_json()
+    assert "Session totals" not in str(payload(notice, view.route, deadline))
+    assert "Session totals" not in str([e.data for e in world.crud.repository.control_read(world.session).events])
+    alerts.answer([view.alert_id], "got-it")
+    assert not alerts.up().up
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<script></script>",
+        "<form></form>",
+        "<meta>",
+        "<iframe></iframe>",
+        '<a href="https://example.invalid">Go</a>',
+        '<img src="https://example.invalid/photo.png">',
+        '<img src="file:///example.png">',
+        '<img src="data:image/svg+xml;base64,AA==">',
+        '<div style="background:url(example.png)">note</div>',
+        '<style>@import "example.css";</style>',
+        '<div onload="unused">note</div>',
+        "<section>" * 33,
+        "é" * 32769,
+    ],
+)
+def test_alert_html_rejects_non_display_content(html):
+    with pytest.raises(ValidationError):
+        AlertScreenOptions(html=html)
+
+
+def test_full_alert_document_has_the_same_safe_fragment_after_reload():
+    source = '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><p>Hi</p></body></html>'
+    canonical = AlertScreenOptions(html=source).html
+    assert canonical == "<div><p>Hi</p></div>"
+    assert AlertScreenOptions(html=canonical).html == canonical

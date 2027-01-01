@@ -4,12 +4,13 @@
 //
 //   xcrun swiftc -parse-as-library -swift-version 6 apple/Shared/AttentionState.swift apple/Shared/AttentionClient.swift \
 //     apple/Shared/DeviceActionSigner.swift apple/Shared/PushPayload.swift apple/App/CountdownPanel.swift \
-//     apple/App/CountdownSound.swift apple/App/AlertPanel.swift apple/tests/AlertPanelTests.swift \
+//     apple/App/CountdownSound.swift apple/App/AlertMarkup.swift apple/App/AlertPanel.swift apple/tests/AlertPanelTests.swift \
 //     -o apple/.build/alert-panel-tests
 //   apple/.build/alert-panel-tests [snapshot-directory]
 #if os(macOS)
 import AppKit
 import SwiftUI
+import WebKit
 
 /// Answers as hz would, from memory.
 @MainActor
@@ -73,6 +74,7 @@ struct AlertPanelTests {
         await hiddenByTheSetting()
         await unseen()
         try await othersRead()
+        try await staticMarkup()
         await tallList()
         await lostHz()
         window()
@@ -360,6 +362,33 @@ struct AlertPanelTests {
         window.escape = { escapes += 1 }
         window.cancelOperation(nil)
         precondition(escapes == 1)
+    }
+
+    @MainActor static func staticMarkup() async throws {
+        let fixture = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "fixtures/alert-report.html")
+        let html = try String(contentsOf: fixture, encoding: .utf8)
+        let navigation = AlertMarkup.Navigation()
+        let view = AlertMarkup.makeView(navigation, html: html)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 180), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.contentView = view
+        precondition(!view.configuration.websiteDataStore.isPersistent)
+        precondition(!view.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+        let expected = "document.querySelector('img')?.naturalWidth === 64 && !!document.querySelector('svg polyline') && document.querySelectorAll('table tr').length === 3"
+        var ready = false
+        for _ in 0..<100 {
+            if (try? await view.evaluateJavaScript(expected)) as? Bool == true { ready = true; break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        precondition(ready, "The native report should display its image, chart and table")
+        if CommandLine.arguments.count > 1 {
+            let picture = try await view.takeSnapshot(configuration: nil)
+            let bitmap = NSBitmapImageRep(data: picture.tiffRepresentation!)!
+            let file = URL(filePath: CommandLine.arguments[1]).appending(path: "native-report.png")
+            try bitmap.representation(using: .png, properties: [:])!.write(to: file)
+        }
+        withExtendedLifetime(window) {}
+        withExtendedLifetime(navigation) {}
     }
 
     @MainActor static func pictures(_ directory: URL) async throws {

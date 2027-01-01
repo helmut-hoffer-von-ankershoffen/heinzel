@@ -21,7 +21,8 @@ from typing import Final, Literal
 from pydantic import AwareDatetime, ConfigDict, Field
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._alert_models import MAX_PIECES, Alert, AlertCounts, Piece
+from heinzel.modules.heinzel._alert_controls import AlertCounts
+from heinzel.modules.heinzel._alert_models import MAX_PIECES, Alert, Piece
 from heinzel.services.core._durable_state import load, lock_exclusive
 from heinzel.services.core._heinzel_news import tell
 from heinzel.spec._model import BaseModel

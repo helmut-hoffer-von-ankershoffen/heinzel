@@ -17,6 +17,7 @@ import { appearanceLook } from "@/heinzel/look";
 import { useNow } from "@/heinzel/news";
 import { t } from "@/i18n";
 import { viewportBounds } from "@/lib/viewport";
+import { AlertMarkup } from "./AlertMarkup";
 import {
   type AlertView,
   type Answer,
@@ -386,7 +387,7 @@ function Row({
   return (
     <li className={alone ? "flex flex-col items-center gap-1 text-center" : "flex flex-col gap-1 py-3"}>
       <div className={alone ? "contents" : "flex items-start gap-3"}>
-        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <div className="w-full min-w-0 flex-1 [overflow-wrap:anywhere]">
           <p className={alone ? "text-xl font-semibold" : "font-semibold"}>{seen(alert.title)}</p>
           {alert.writer !== null && alert.before.length > 0 && <Pieces alert={alert} writer={alert.writer} />}
           {line && alert.writer !== null && !alert.before.length && (
@@ -399,6 +400,7 @@ function Row({
           )}
           {line && alert.writer === null && <p className="text-sm">{line}</p>}
           {alert.screen?.detail && <p className="text-sm">{seen(alert.screen.detail)}</p>}
+          {alert.screen?.html && <AlertMarkup html={alert.screen.html} title={seen(alert.title)} />}
           <p className="text-xs text-muted-foreground">
             {alone ? momentWords(alert.at, undefined) : `${alert.name}, ${momentWords(alert.at, undefined)}`}
           </p>

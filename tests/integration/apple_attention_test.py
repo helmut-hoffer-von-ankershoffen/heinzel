@@ -31,7 +31,7 @@ PROBES = {
     ),
     "alerts": (
         ["Shared/AttentionState", "Shared/AttentionClient", "Shared/DeviceActionSigner", "Shared/PushPayload",
-         "App/CountdownPanel", "App/CountdownSound", "App/AlertPanel", "tests/AlertPanelTests"],
+         "App/CountdownPanel", "App/CountdownSound", "App/AlertMarkup", "App/AlertPanel", "tests/AlertPanelTests"],
         "alert panel probe passed",
     ),
 }  # fmt: skip

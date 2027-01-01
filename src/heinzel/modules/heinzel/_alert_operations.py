@@ -20,7 +20,8 @@ from pydantic import Field
 
 from heinzel import CurrentUser, Kernel, Module, NothingDue
 from heinzel.modules.heinzel._alert_board import FOLDER
-from heinzel.modules.heinzel._alert_models import AlertRights, AlertsUp, Answer, SnoozeMinutes
+from heinzel.modules.heinzel._alert_controls import SnoozeMinutes
+from heinzel.modules.heinzel._alert_models import AlertRights, AlertsUp, Answer
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._job_operations import Identity, owner_only
 from heinzel.modules.heinzel._session_crud import SessionCrud

@@ -158,7 +158,7 @@ it("offers a ten-minute snooze and no subscription controls on a one-off timer",
 });
 
 it("submits a selected snooze only on its own button and resets it with the alert", async () => {
-  const options = { detail: "<b>Stretch now</b>", choose_snooze: true, show_open: false, counters: [] };
+  const options = { html: "", detail: "<b>Stretch now</b>", choose_snooze: true, show_open: false, counters: [] };
   const page = show(alert({ alert_id: "one.version", screen: options }));
   const up = await screenUp();
   expect(within(up).getByText(options.detail).tagName).toBe("P");
@@ -180,8 +180,30 @@ it("submits a selected snooze only on its own button and resets it with the aler
   await waitFor(() => expect(page.answers).toEqual([{ alert_ids: ["two.version"], answer: "later", minutes: 5 }]));
 });
 
+it("contains the report in a scriptless opaque frame and removes it when veiled", async () => {
+  const html = "<table><tr><td>Private total</td></tr></table>";
+  const page = show(
+    alert({ screen: { html, counters: [], detail: "Read the totals", choose_snooze: false, show_open: true } }),
+  );
+  const up = await screenUp();
+  const frame = within(up).getByTitle("#mood");
+  expect(frame).toHaveAttribute("sandbox", "");
+  expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
+  expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
+  expect(frame.getAttribute("srcdoc")).toContain(html);
+  expect(within(up).getByText("Read the totals")).toBeVisible();
+  expect(within(up).getByRole("button", { name: "Got it" })).toBeVisible();
+  page.hideTitles();
+  await act(async () => {
+    window.dispatchEvent(new Event("hz:notices"));
+  });
+  await waitFor(() => expect(up.querySelector("iframe")).toBeNull());
+});
+
 it("veils the extra detail and selector when titles are hidden", async () => {
-  const page = show(alert({ screen: { detail: "Stretch now", choose_snooze: true, show_open: false, counters: [] } }));
+  const page = show(
+    alert({ screen: { html: "", detail: "Stretch now", choose_snooze: true, show_open: false, counters: [] } }),
+  );
   const up = await screenUp();
   expect(within(up).getByText("Stretch now")).toBeVisible();
   page.hideTitles();
@@ -461,6 +483,7 @@ it("adds one on the visible alert only after the shield, without dismissing or s
         detail: "",
         show_open: true,
         choose_snooze: false,
+        html: "",
         counters: [
           {
             label: "Glasses",

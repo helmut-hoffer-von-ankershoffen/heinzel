@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from pydantic import BeforeValidator, ConfigDict, Field
 
 from heinzel import HeinzelError, Kernel
-from heinzel.modules.heinzel._alert_models import AlertScreenOptions
+from heinzel.modules.heinzel._alert_controls import AlertScreenOptions
 from heinzel.modules.heinzel._alert_word import asks_sound
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._answer_said import is_stray
