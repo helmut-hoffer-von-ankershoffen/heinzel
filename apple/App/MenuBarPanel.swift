@@ -398,6 +398,7 @@ struct MenuBarCountdownLabel: View {
 /// "Chat with": the Heinzel the message goes to, with its portrait and state. A click opens the list.
 struct MenuBarRecipientPicker: View {
     @Bindable var composer: NativePromptComposer
+    var recent: [WidgetHeinzel] = []
     var choose: (String) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
 
@@ -422,14 +423,11 @@ struct MenuBarRecipientPicker: View {
                 .menuBarCard(palette)
             } else {
                 Menu {
-                    ForEach(choices) { item in
-                        Button {
-                            choose(item.id)
-                        } label: {
-                            let line = "\(item.name) · \(item.status)"
-                            if item.id == composer.recipientID { Label(line, systemImage: "checkmark") } else { Text(line) }
-                        }
+                    if !recent.isEmpty {
+                        Section("Recent chats") { recipientButtons(recent) }
+                        Divider()
                     }
+                    recipientButtons(choices.filter { item in !recent.contains { $0.id == item.id } })
                     if composer.pageCount >= 50 || composer.page > 0 {
                         Divider()
                         Button("Previous Heinzels") { composer.page -= 1 }.disabled(composer.page == 0)
@@ -444,6 +442,15 @@ struct MenuBarRecipientPicker: View {
                 .accessibilityLabel("Chat with")
                 .accessibilityValue(name)
                 .accessibilityIdentifier("menuBarQuickEntryRecipient")
+            }
+        }
+    }
+
+    private func recipientButtons(_ items: [WidgetHeinzel]) -> some View {
+        ForEach(items) { item in
+            Button { choose(item.id) } label: {
+                let line = "\(item.name) · \(item.status)"
+                if item.id == composer.recipientID { Label(line, systemImage: "checkmark") } else { Text(line) }
             }
         }
     }
@@ -467,6 +474,73 @@ struct MenuBarRecipientPicker: View {
     }
 }
 
+struct QuickChatLayout<Content: View>: View {
+    let workspace: String
+    @ViewBuilder let content: () -> Content
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = MenuBarPalette(scheme)
+        VStack(alignment: .leading, spacing: 12) {
+            Label(workspace, systemImage: "square.grid.2x2")
+                .font(.subheadline.weight(.medium)).foregroundStyle(palette.sub)
+                .accessibilityLabel("Workspace, \(workspace)")
+            content()
+        }
+        .padding(16)
+        .frame(width: 408)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(palette.surface)
+    }
+}
+
+enum QuickChatCapture {
+    case area, window
+    enum Result { case image(Data), cancelled, failed(String) }
+}
+
+/// The editor's own window is the only one hidden while selecting a screenshot.
+@MainActor
+private final class QuickChatEditorHost {
+    weak var anchor: NSView?
+}
+
+private struct QuickChatEditorAnchor: NSViewRepresentable {
+    let host: QuickChatEditorHost
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        host.anchor = view
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) { host.anchor = view }
+}
+
+struct QuickChatAttachment: View {
+    @Bindable var composer: NativePromptComposer
+
+    var body: some View {
+        if composer.screenshotData != nil || composer.pending?.screenshotID != nil {
+            HStack(spacing: 8) {
+                if let data = composer.screenshotData, let image = NSImage(data: data) {
+                    Image(nsImage: image).resizable().scaledToFit().frame(width: 72, height: 44)
+                        .accessibilityLabel("Screenshot preview")
+                }
+                VStack(alignment: .leading) {
+                    Text("Screenshot attached").font(.callout.weight(.medium))
+                    if let target = composer.screenshotDestination {
+                        Text("Included when you send to \(target).").font(.caption)
+                    }
+                }
+                Spacer(minLength: 0)
+                if composer.pending == nil && !composer.sending {
+                    Button { composer.removeScreenshot() } label: { Image(systemName: "xmark.circle") }
+                        .help("Remove screenshot").accessibilityLabel("Remove screenshot")
+                }
+            }
+        }
+    }
+}
+
 /// The message field: a text editor, Send and the line under it. The recipient is the picker's.
 struct MenuBarQuickEntry: View {
     @Bindable var composer: NativePromptComposer
@@ -476,6 +550,10 @@ struct MenuBarQuickEntry: View {
     var recents = QuickEntryRecents.shared
     /// A change asks for focus in the field (a roster row was clicked).
     var focusRequest = 0
+    var capture: ((QuickChatCapture, NSWindow) async -> QuickChatCapture.Result)?
+    @State private var host = QuickChatEditorHost()
+    @State private var takingPicture = false
+    @State private var toolMessage: String?
     @FocusState private var editing: Bool
     @Environment(\.colorScheme) private var scheme
     private var palette: MenuBarPalette { MenuBarPalette(scheme) }
@@ -493,7 +571,19 @@ struct MenuBarQuickEntry: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .trailing, spacing: 8) {
                 field
-                sendButton
+                QuickChatAttachment(composer: composer)
+                HStack(spacing: 10) {
+                    if let capture {
+                        if let target = composer.screenshotDestination {
+                            tool("Capture an area for \(target)", symbol: "viewfinder") { take(.area, with: capture) }
+                            tool("Capture a window for \(target)", symbol: "macwindow") { take(.window, with: capture) }
+                        }
+                        tool("How to dictate", symbol: "mic") { dictate() }
+                    }
+                    Spacer(minLength: 0)
+                    sendButton
+                }
+                if let toolMessage { Text(toolMessage).font(.caption).foregroundStyle(palette.warn) }
             }
             .menuBarCard(palette)
             status
@@ -504,8 +594,8 @@ struct MenuBarQuickEntry: View {
         }
         .onChange(of: focusRequest) { _, _ in editing = true }
         .onChange(of: composer.roster) { _, _ in chooseDefault() }
-        .onChange(of: composer.delivered) { _, delivered in
-            if delivered, let request = composer.pending { recents.remember(request.recipientID, scope: scope) }
+        .task(id: "\(composer.recipientID)-\(composer.screenshotData != nil)-\(composer.catalogAvailable)-\(focusRequest)") {
+            if capture != nil, composer.screenshotData == nil { await composer.checkScreenshots() }
         }
         .onChange(of: state) { _, next in
             if let text = next.announcement { AccessibilityNotification.Announcement(text).post() }
@@ -530,6 +620,7 @@ struct MenuBarQuickEntry: View {
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 96, maxHeight: 220)
                 .fixedSize(horizontal: false, vertical: true)
+                .background(QuickChatEditorAnchor(host: host))
                 .focused($editing)
                 .disabled(composer.pending != nil || composer.sending)
                 .accessibilityLabel("Message to a Heinzel")
@@ -540,12 +631,49 @@ struct MenuBarQuickEntry: View {
                     switch QuickEntryKey.action(shift: flags.contains(.shift), option: flags.contains(.option),
                                                 command: flags.contains(.command), control: flags.contains(.control)) {
                     case .send:
-                        composer.startSend()
+                        if !takingPicture { composer.startSend() }
                         return .handled
                     case .newline, .ignore:
                         return .ignored
                     }
                 }
+        }
+    }
+
+    private func tool(_ name: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).frame(width: 26, height: 26) }
+            .buttonStyle(.borderless)
+            .help(name).accessibilityLabel(name)
+            .disabled(takingPicture || composer.pending != nil || composer.sending)
+    }
+
+    private func dictate() {
+        editing = true
+        toolMessage = "Press the microphone key or your Mac’s Dictation shortcut. Review the words, then press Return."
+    }
+
+    private func take(_ kind: QuickChatCapture,
+                      with capture: @escaping (QuickChatCapture, NSWindow) async -> QuickChatCapture.Result) {
+        guard !takingPicture, let window = host.anchor?.window, window.isKeyWindow else { return }
+        let recipient = composer.recipientID
+        takingPicture = true
+        toolMessage = nil
+        Task { @MainActor in
+            defer { takingPicture = false }
+            guard await composer.checkScreenshots(), composer.recipientID == recipient else {
+                toolMessage = "This chat can’t accept screenshots right now."
+                return
+            }
+            let result = await capture(kind, window)
+            guard host.anchor?.window === window, composer.scope == scope, composer.recipientID == recipient,
+                  composer.pending == nil, !composer.sending else { return }
+            switch result {
+            case .image(let data):
+                if !composer.attachScreenshot(data) { toolMessage = "Choose a smaller screenshot (up to 20 MiB)." }
+            case .failed(let reason): toolMessage = reason
+            case .cancelled: break
+            }
+            editing = true
         }
     }
 
@@ -560,7 +688,7 @@ struct MenuBarQuickEntry: View {
             }
         }
         .buttonStyle(MenuBarFilledButtonStyle())
-        .disabled(!composer.canSend)
+        .disabled(takingPicture || !composer.canSend)
         .help("Send (Return)")
         .accessibilityLabel(composer.pending == nil ? "Send" : "Retry sending")
         .accessibilityIdentifier("menuBarQuickEntrySend")
@@ -626,9 +754,10 @@ struct MenuBarQuickEntry: View {
     }
 
     private func chooseDefault() {
-        guard composer.pending == nil, !choices.contains(where: { $0.id == composer.recipientID }) else { return }
+        guard composer.pending == nil, !composer.mustChoose, !choices.contains(where: { $0.id == composer.recipientID }) else { return }
+        if composer.screenshotData != nil { composer.address(nil); return }
         composer.recipientID = QuickEntryTarget.defaultRecipient(roster: composer.roster,
-                                                                remembered: recents.recent(scope: scope)) ?? ""
+                                                                remembered: recents.recipients(scope: scope, roster: choices).first?.id) ?? ""
     }
 }
 
@@ -837,20 +966,26 @@ struct MenuBarChatColumn: View {
     let openRoster: (String) -> Void
     let close: () -> Void
     var recents = QuickEntryRecents.shared
+    var capture: ((QuickChatCapture, NSWindow) async -> QuickChatCapture.Result)?
+    var reopenFocus = 0
     @State private var focus = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            MenuBarRecipientPicker(composer: composer) { composer.recipientID = $0; focus += 1 }
+            MenuBarRecipientPicker(composer: composer, recent: recents.recipients(scope: scope, roster: composer.roster)) {
+                composer.address($0)
+                focus += 1
+            }
+            .disabled(composer.sending)
             MenuBarQuickEntry(composer: composer, scope: scope, openChat: openChat, close: close, recents: recents,
-                              focusRequest: focus)
+                              focusRequest: focus + reopenFocus, capture: capture)
             if showNeeds {
                 MenuBarNeedsView(items: needs.items, more: needs.more, roster: roster, busy: busy, failures: failures,
                                  chooser: chooser, primary: primary, actions: actions)
             }
             if showRoster {
                 MenuBarRoster(roster: roster, awake: awake, selected: composer.recipientID,
-                              excluding: Set(needs.items.compactMap(\.session)), locked: composer.pending != nil,
+                              excluding: Set(needs.items.compactMap(\.session)), locked: composer.pending != nil || composer.sending,
                               pick: { composer.recipientID = $0; focus += 1 }, open: openRoster)
             }
         }

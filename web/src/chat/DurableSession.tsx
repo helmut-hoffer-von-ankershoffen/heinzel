@@ -94,6 +94,7 @@ import { useChatFollowsRuns } from "@/heinzel/jobs/queries";
 import { appearanceLook } from "@/heinzel/look";
 import { useWrongAi } from "@/heinzel/wrongAi";
 import { t } from "@/i18n";
+import { checkNativeTurn } from "@/layout/titlebar";
 import { useReviewLink, useSearchParams } from "@/lib/address";
 import { isDurableSession, useComposerFocus } from "@/lib/chatIntent";
 import { dayStarts } from "@/lib/dayTime";
@@ -909,6 +910,7 @@ function useDurableChat({
         setLive((work) => work && { ...work, title: "" });
       }
       if (!authorityCurrent()) return; // signed out meanwhile: hz has it, and nobody here may hear the answer
+      void checkNativeTurn(sessionId, request_id);
       // Streamed: the reply shows as the model writes it. The result is the same answer the plain call returns.
       const answered = await stream<SchemaUserChatAnswer>(
         "/heinzel/answer-chat",
@@ -986,6 +988,7 @@ function useDurableChat({
       await client.invalidateQueries({ queryKey: keys.heinzel.session(sessionId) });
     } finally {
       lands();
+      if (acceptedConfirmed && authorityCurrent()) void checkNativeTurn(sessionId, request_id);
       if (!sent.over) nothingRuns();
     }
   };

@@ -15,6 +15,7 @@ type Workspaces = {
 type Bridge = {
   titlebar?: Titlebar | null;
   mobileWorkspace?: boolean;
+  checkTurn?: (session: string, request: string) => Promise<void>;
   workspaces?: Workspaces;
   onFullscreen?: (callback: (full: boolean) => void) => (() => void) | undefined;
 };
@@ -25,6 +26,15 @@ function bridge(): Bridge | undefined {
 
 export function nativeMobileWorkspace(): boolean {
   return bridge()?.mobileWorkspace === true;
+}
+
+/** A hint to read the turn from the signed-in workspace. No message, result or display state crosses the bridge. */
+export async function checkNativeTurn(session: string, request: string): Promise<void> {
+  try {
+    if (nativeMobileWorkspace()) await bridge()?.checkTurn?.(session, request);
+  } catch {
+    // The page can outlive its native window. A missing Live Activity never interrupts a chat.
+  }
 }
 
 export function nativeWorkspaces(): Workspaces | undefined {

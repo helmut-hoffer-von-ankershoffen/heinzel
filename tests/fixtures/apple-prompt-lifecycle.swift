@@ -50,6 +50,14 @@ enum NativeRoute {
         precondition(link.offer(later, ready: false) == nil && link.queued == later)
         precondition(link.retry(ready: true) == later && link.queued == nil)
         print("PASS: a widget chat link waits for its workspace page and opens once")
+        let work = HeinzelChatRequest(id: "hz-first", workspaceScope: scope, workTicket: UUID())
+        var activeTicket = work.workTicket
+        let permits: (HeinzelChatRequest) -> Bool = { request in
+            request.workTicket == activeTicket && request.id == "hz-first" && request.workspaceScope == scope
+        }
+        precondition(link.offer(work, ready: false, permits: permits) == nil && link.queued == work)
+        activeTicket = nil // The card expired before the page became ready.
+        precondition(link.retry(ready: true, permits: permits) == nil && link.queued == nil)
         let navigation = Navigation()
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PROMPT_TEST_ROOT"]!)
         let drafts = NativePromptDrafts { NativePromptComposer(storageRoot: root, widgetTarget: $0) }

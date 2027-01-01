@@ -82,9 +82,11 @@ class ThingsAndNotes(PointedThings):
         model: "Model",
         rights: "TurnDataRights | None",
         room: int = FILES,
+        *,
+        file_destination: str = "",
     ) -> None:
         """Hold what the chat has and what this message says; nothing is looked up yet."""
-        super().__init__(crud, session, message, events, model, rights, room)
+        super().__init__(crud, session, message, events, model, rights, room, file_destination=file_destination)
         self.about = message.text
         self.kit: NoteKit | None = None
         """The notes, once this turn has the tools for them."""

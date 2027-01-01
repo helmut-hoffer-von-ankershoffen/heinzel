@@ -7,6 +7,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, Field
 
+from heinzel.modules.heinzel._picture_destination import DestinationId, ExpectedDestination
 from heinzel.services.core._user_features import users_feature_enabled
 from heinzel.spec._model import BaseModel
 from heinzel.spec._outside_files import ID
@@ -58,6 +59,8 @@ ThingId = Annotated[str, Field(pattern=ID, description="The file, as `files` nam
 class Thing(BaseModel):
     """One file of a Heinzel."""
 
+    expected_goes_to: ExpectedDestination = None
+    expected_destination_id: DestinationId = None
     file: str = Field(description="Its short id.", pattern=ID)
     name: str = Field(description="What it is called.")
     kind: Kind = Field(description="pdf, picture, text, table, folder, or file: one hz can't look into.")
@@ -94,6 +97,8 @@ class Shown(BaseModel):
 class Added(BaseModel):
     """A file, a photo or a folder in a chat, before it is sent or with its message."""
 
+    expected_goes_to: ExpectedDestination = None
+    expected_destination_id: DestinationId = None
     id: str = Field(description="Its short id; a message takes it along by this.", pattern=ID)
     kind: Kind = Field(description="picture, pdf, text, table, folder, or file: one hz can't look into.")
     name: str = Field(description="What it is called.")
@@ -180,6 +185,10 @@ class Adding(BaseModel):
     most_files: int = Field(description="How many things one message takes along.")
     accept: list[str] = Field(description="The media types that can be opened.")
     endings: list[str] = Field(description="The endings of files that can be opened, such as `.pdf`.")
+    destination_id: DestinationId = None
+    binds_goes_to: bool | None = Field(
+        default=None, description="Whether file-add can bind a picture to this named AI destination."
+    )
     goes_to: str = Field(description="The company whose AI reads what is sent; empty if none works here now.")
     machine: str = Field(description="What the computer is called whose folders are offered.")
 

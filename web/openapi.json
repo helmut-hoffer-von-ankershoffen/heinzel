@@ -1461,6 +1461,33 @@
             "title": "Change",
             "type": "boolean"
           },
+          "expected_destination_id": {
+            "anyOf": [
+              {
+                "pattern": "^v1-[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opaque identity of the provider and its exact recipient.",
+            "title": "Expected Destination Id"
+          },
+          "expected_goes_to": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The only AI destination allowed to see this picture.",
+            "title": "Expected Goes To"
+          },
           "files": {
             "anyOf": [
               {
@@ -1599,6 +1626,31 @@
             },
             "title": "Accept",
             "type": "array"
+          },
+          "binds_goes_to": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether file-add can bind a picture to this named AI destination.",
+            "title": "Binds Goes To"
+          },
+          "destination_id": {
+            "anyOf": [
+              {
+                "pattern": "^v1-[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opaque identity of the provider and its exact recipient.",
+            "title": "Destination Id"
           },
           "endings": {
             "description": "The endings of files that can be opened, such as `.pdf`.",
@@ -51680,6 +51732,33 @@
             "title": "Content",
             "type": "string"
           },
+          "expected_destination_id": {
+            "anyOf": [
+              {
+                "pattern": "^v1-[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opaque identity of the provider and its exact recipient.",
+            "title": "Expected Destination Id"
+          },
+          "expected_goes_to": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The only AI destination allowed to see this picture.",
+            "title": "Expected Goes To"
+          },
           "name": {
             "description": "What the file is called.",
             "maxLength": 300,
@@ -61811,7 +61890,7 @@
     },
     "/heinzel/file-add": {
       "post": {
-        "description": "Add one file or photo to the next message of this chat; the AI gets it when you send.",
+        "description": "Add one file or photo to the next message of this chat; the AI gets it when you send.\n\nRaises:\n    HeinzelError: If the recipient the person chose is missing or has changed.",
         "operationId": "heinzel_file_add",
         "requestBody": {
           "content": {

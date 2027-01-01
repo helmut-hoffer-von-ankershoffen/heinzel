@@ -273,33 +273,82 @@ private struct HeinzelFace: View {
 }
 
 struct WorkLiveActivity: Widget {
+    /// Local work deliberately uses only the crew mark. A portrait, a name or even a personalized question
+    /// could identify the chat to a bystander. A missing or revoked pairing must not route to the current chat.
+    private struct Display {
+        let content: WorkContent?
+        let workspace: String?
+        let work: WorkPresentation
+        let card: LocalWorkCard?
+        let link: URL
+
+        init(_ context: ActivityViewContext<WorkActivity>) {
+            let local = context.attributes.id.hasPrefix("work-")
+            let scope = context.attributes.workspace
+            let activation = ActivityWidgetData.currentActivation()
+            let allowed = !local || (scope != nil && activation?.scope == scope &&
+                activation.map { !ActivityWidgetData.wasRefused($0.id) } == true)
+            let opened = allowed ? context.attributes.open(context.state) : nil
+            if local {
+                let bound = opened?.receipt != nil && opened?.receipt?.activation == activation?.id &&
+                    opened?.receipt?.workspace == scope ? opened : nil
+                let ticket: UUID? = {
+                    guard !context.isStale, let bound, let receipt = bound.receipt, let activation, let scope,
+                          bound.destination(ticket: receipt.ticket, workspace: scope, activation: activation.id, now: .now) != nil
+                    else { return nil }
+                    return receipt.ticket
+                }()
+                card = LocalWorkCard(bound, available: ticket != nil)
+                link = ticket.map(LiveRoute.localWork) ?? NativeRoute.workspaces.url
+                content = nil
+            } else {
+                card = nil
+                link = LiveRoute.work(opened, workspace: scope)
+                content = opened
+            }
+            work = WorkPresentation(content, stale: context.isStale)
+            workspace = scope
+        }
+
+        @MainActor func portrait(_ size: CGFloat) -> LivePortrait { LivePortrait(content, workspace: workspace, size: size) }
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkActivity.self) { context in
-            let content = context.attributes.open(context.state)
-            let work = WorkPresentation(content, stale: context.isStale)
-            let workspace = context.attributes.workspace
-            WorkBanner(work: work, portrait: LivePortrait(content, workspace: workspace, size: 40))
-                .liveBanner()
-                .widgetURL(LiveRoute.work(content, workspace: workspace))
+            let display = Display(context)
+            Group {
+                if let card = display.card { LocalWorkCardView(card: card) }
+                else { WorkBanner(work: display.work, portrait: display.portrait(40)) }
+            }
+            .liveBanner()
+            .widgetURL(display.link)
         } dynamicIsland: { context in
-            let content = context.attributes.open(context.state)
-            let work = WorkPresentation(content, stale: context.isStale)
-            let workspace = context.attributes.workspace
+            let display = Display(context)
+            let work = display.work
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { LivePortrait(content, workspace: workspace, size: 40) }
-                DynamicIslandExpandedRegion(.trailing) { WorkClock(work: work).font(.title3.weight(.semibold)) }
+                DynamicIslandExpandedRegion(.leading) {
+                    if display.card == nil { display.portrait(40) }
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    if display.card == nil { WorkClock(work: work).font(.title3.weight(.semibold)) }
+                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    WorkText(work: work).frame(maxWidth: .infinity, alignment: .leading)
+                    if let card = display.card { LocalWorkCardView(card: card) }
+                    else { WorkText(work: work).frame(maxWidth: .infinity, alignment: .leading) }
                 }
             } compactLeading: {
-                SpokenPortrait(portrait: LivePortrait(content, workspace: workspace, size: 22), spoken: work.spoken)
+                SpokenPortrait(portrait: display.portrait(22), spoken: display.card?.spoken ?? work.spoken)
             } compactTrailing: {
-                WorkClock(work: work).frame(maxWidth: 52)
+                if let card = display.card {
+                    if let since = card.since {
+                        Text(timerInterval: since...Date.distantFuture, countsDown: false).monospacedDigit().frame(maxWidth: 52)
+                    } else { Image(systemName: card.symbol).accessibilityLabel(card.title) }
+                } else { WorkClock(work: work).frame(maxWidth: 52) }
             } minimal: {
-                SpokenPortrait(portrait: LivePortrait(content, workspace: workspace, size: 22), spoken: work.spoken)
+                SpokenPortrait(portrait: display.portrait(22), spoken: display.card?.spoken ?? work.spoken)
             }
             .keylineTint(LivePalette.accent)
-            .widgetURL(LiveRoute.work(content, workspace: workspace))
+            .widgetURL(display.link)
         }
     }
 }
@@ -436,6 +485,10 @@ private struct WorkClock: View {
             Image(systemName: "checkmark.circle.fill").accessibilityLabel("Done")
         } else if work.phase == .waiting {
             Image(systemName: "exclamationmark.circle.fill").accessibilityLabel("Waiting for you")
+        } else if work.phase == .received {
+            Image(systemName: "envelope.fill").accessibilityLabel("Message received")
+        } else if work.phase == nil {
+            Image(systemName: "arrow.clockwise").accessibilityLabel(work.status)
         }
     }
 }
@@ -496,3 +549,60 @@ private struct SpokenPortrait: View {
     }
 }
 #endif
+
+// The fixture renders this same native view offscreen, without opening a workspace or requesting an activity.
+import SwiftUI
+
+struct LocalWorkCardView: View {
+    let card: LocalWorkCard
+    @Environment(\.colorScheme) private var scheme
+
+    private var accent: Color {
+        if card.waiting {
+            return scheme == .dark ? Color(red: 1, green: 0.79, blue: 0.48) : Color(red: 0.50, green: 0.27, blue: 0.06)
+        }
+        return scheme == .dark ? Color(red: 0.61, green: 0.84, blue: 0.71) : Color(red: 0.12, green: 0.38, blue: 0.27)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: card.symbol).foregroundStyle(accent)
+                Text("Heinzel").font(.subheadline.weight(.semibold))
+                Spacer(minLength: 4)
+                if let since = card.since {
+                    Text(timerInterval: since...Date.distantFuture, countsDown: false)
+                        .font(.subheadline.monospacedDigit()).multilineTextAlignment(.trailing).frame(maxWidth: 76)
+                        .accessibilityLabel("Elapsed work time")
+                        .accessibilityValue(Text(timerInterval: since...Date.distantFuture, countsDown: false))
+                }
+            }
+            Text(card.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    detail.fixedSize()
+                    Spacer(minLength: 10)
+                    action.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) { detail; action }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isLink)
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let text = card.detail, !text.isEmpty {
+            Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var action: some View {
+        HStack(spacing: 4) {
+            Text(card.action)
+            Image(systemName: "chevron.forward").font(.caption2.weight(.bold)).accessibilityHidden(true)
+        }
+        .font(.caption.weight(.semibold)).foregroundStyle(accent)
+    }
+}

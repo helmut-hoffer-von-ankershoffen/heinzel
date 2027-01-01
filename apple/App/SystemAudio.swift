@@ -568,6 +568,7 @@ final class SystemAudio: NSObject, SCContentSharingPickerObserver, SCStreamDeleg
             if Self.owner?.tearingDown == true { Self.owner?.stop() }
             return false
         }
+        guard !picker.isActive else { return false } // A screenshot picker already owns this selection.
         used = true
         Self.owner = self
         return await withTaskCancellationHandler {

@@ -2,6 +2,7 @@
 import Foundation
 
 struct WidgetHeinzel {
+    var state = "active"
     let id: String
     let name: String
     var state = "active"
@@ -129,6 +130,118 @@ enum NativeRoute {
         precondition(legacy.pending?.requestID.hasSuffix("002") == true, "Next unresolved prompt must become visible")
         legacy.discardPending()
         precondition(legacy.pending == nil)
+        // A picture is private until Send. Failure cannot silently send the words alone.
+        let png = Data([137, 80, 78, 71, 13, 10, 26, 10, 0])
+        let quick = store().composer(for: a)
+        quick.prepareCatalog(scope: a, snapshot: ActivityWidgetData(workspaceScope: a))
+        quick.recipientID = "example"
+        let unsupported = await quick.checkScreenshots()
+        precondition(!unsupported && !quick.attachScreenshot(png))
+        let first = "v1-" + String(repeating: "a", count: 64)
+        let second = "v1-" + String(repeating: "b", count: 64)
+        precondition(PromptPictureTarget("Sample provider", nil) == nil)
+        precondition(PromptPictureTarget("Sample provider", first + "a") == nil)
+        precondition(PromptPictureTarget("Sample provider", "v1-") == nil)
+        precondition(PromptPictureTarget(" ", first) == nil)
+        quick.pictureSupport = { _, _ in PromptPictureTarget("Sample provider", first) }
+        let supported = await quick.checkScreenshots()
+        precondition(supported)
+        precondition(!quick.attachScreenshot(Data()))
+        precondition(quick.attachScreenshot(png) && quick.canSend)
+        quick.removeScreenshot()
+        precondition(!quick.canSend)
+        quick.prepare(scope: a, roster: [WidgetHeinzel(state: "retired", id: "example", name: "Example")])
+        quick.text = "Never for a retired recipient"
+        precondition(!quick.canSend)
+        quick.prepareCatalog(scope: a, snapshot: ActivityWidgetData(workspaceScope: a))
+        precondition(quick.attachScreenshot(png))
+        quick.address(nil)
+        precondition(!quick.canSend && quick.screenshotData == nil && quick.mustChoose)
+        quick.address("example")
+        await quick.checkScreenshots()
+        quick.text = "Read it"
+        precondition(quick.attachScreenshot(png))
+        quick.prepareCatalog(scope: b, snapshot: ActivityWidgetData(workspaceScope: b))
+        precondition(quick.screenshotData == nil && quick.text.isEmpty)
+        quick.prepareCatalog(scope: a, snapshot: ActivityWidgetData(workspaceScope: a))
+        quick.recipientID = "example"
+        await quick.checkScreenshots()
+        quick.text = "Read it"
+        precondition(quick.attachScreenshot(png))
+        var uploads = 0
+        quick.uploadScreenshot = { scope, chat, picture, destination in
+            precondition(destination == PromptPictureTarget(uploads < 2 ? "Sample provider" : "Provider A", first))
+            precondition(scope == a && chat == "example" && picture == png)
+            uploads += 1
+            if uploads == 2 { quick.pictureSupport = { _, _ in PromptPictureTarget("Provider B", second) } }
+            return uploads == 1 ? "invalid" : "f-abcd23"
+        }
+        quick.startSend()
+        await until { uploads == 1 && !quick.sending }
+        precondition(transport.requests.count == 6 && quick.pending == nil && quick.screenshotData == png)
+        quick.text = ""
+        quick.startSend()
+        await until { uploads == 2 && !quick.sending }
+        guard let original = quick.pending else { preconditionFailure("An upload keeps its receipt") }
+        precondition(transport.requests.count == 6 && original.screenshotDestination == "Sample provider")
+        quick.pictureSupport = { _, _ in PromptPictureTarget("Sample provider", first) }
+        quick.startSend()
+        await until { transport.requests.count == 7 }
+        precondition(transport.requests[6] == original)
+        precondition(original.screenshotID == "f-abcd23" && original.text.isEmpty)
+        precondition(!quick.attachScreenshot(png))
+        transport.finish(6, .unconfirmed)
+        await until { !quick.sending }
+        let copy = store().composer(for: a)
+        copy.prepareCatalog(scope: a, snapshot: ActivityWidgetData(workspaceScope: a))
+        precondition(copy.screenshotData == nil && copy.canSend && copy.pending == original)
+        precondition(copy.screenshotDestination == "Sample provider" && original.screenshotDestinationID == first)
+        var labelOnly = original
+        labelOnly.screenshotDestinationID = nil
+        let trustsNameAlone = await labelOnly.confirmsScreenshot(using: quick.pictureSupport)
+        precondition(!trustsNameAlone)
+        var rechecked = false
+        copy.pictureSupport = { scope, chat in
+            precondition(scope == original.workspaceScope && chat == original.recipientID)
+            rechecked = true
+            return PromptPictureTarget("Sample provider", second) // Same display label, different service.
+        }
+        copy.startSend()
+        await until { rechecked && !copy.sending }
+        precondition(transport.requests.count == 7 && uploads == 2 && copy.pending == original)
+        copy.pictureSupport = { _, _ in PromptPictureTarget("Sample provider", first) }
+        copy.startSend()
+        await until { transport.requests.count == 8 }
+        precondition(uploads == 2 && transport.requests[7] == original)
+        transport.finish(7, .accepted)
+        await until { copy.accepted }
+        quick.discardPending()
+        quick.recipientID = "example"
+        quick.pictureSupport = { _, _ in PromptPictureTarget("Provider A", first) }
+        await quick.checkScreenshots()
+        precondition(quick.attachScreenshot(png))
+        quick.pictureSupport = { _, _ in PromptPictureTarget("Provider B", second) }
+        quick.startSend()
+        await until { quick.message != nil && !quick.sending }
+        precondition(quick.screenshotData == png && quick.screenshotDestination == "Provider A")
+        var checks = 0
+        quick.pictureSupport = { _, _ in checks += 1; return nil }
+        quick.text = "Never without the picture"
+        for attempt in 1...2 {
+            quick.startSend()
+            await until { checks == attempt && !quick.sending }
+            precondition(quick.text == "Never without the picture" && quick.screenshotData == png)
+        }
+        precondition(uploads == 2 && transport.requests.count == 8)
+        quick.pictureSupport = { _, _ in PromptPictureTarget("Provider A", first) }
+        quick.startSend()
+        await until { transport.requests.count == 9 }
+        precondition(uploads == 3 && transport.requests[8].screenshotID == "f-abcd23")
+        precondition(transport.requests[8].text == "Never without the picture")
+        transport.finish(8, .accepted)
+        await until { quick.accepted }
+        precondition(quick.screenshotData == nil)
+        print("PASS: screenshots are scoped, removable, fail closed and retry with one stable receipt")
         print("PASS: shared surfaces, independent workspaces, retry, restart, discard, rejection, stale completion")
     }
 }
