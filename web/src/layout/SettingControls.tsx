@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { PlacesPane } from "@/place/Places";
 import { pendingSettings, usePendingSettings } from "./pendingSettings";
 import { SchemaValue } from "./SchemaValue";
+import { type Location, SettingLocation } from "./SettingsNavigation";
 import { controlFor, type JsonSchema, toToml, unwrap } from "./settingSchema";
 import { inWords } from "./settingsSections";
 import { UpdateChannelRow } from "./UpdateChannelRow";
@@ -30,36 +31,36 @@ function asConfig(value: unknown): string {
 const AUTO_UPDATE = "hz.auto_update";
 const PLACE = "system.place.workspace";
 
-export function Row({ setting }: { setting: SchemaSettingInfo }) {
+export function Row({ setting, location }: { setting: SchemaSettingInfo; location?: Location }) {
   const key = `${setting.section}.${setting.key}`;
-  if (key === AUTO_UPDATE) return <AutoUpdateRow setting={setting} />;
-  if (key === TEAM_SHORT_NAME_KEY) return <TeamShortNameRow setting={setting} />;
-  if (key === CHANNEL_KEY) return <UpdateChannelRow setting={setting} />;
-  if (key === PLACE) return <PlaceRow setting={setting} />;
-  return <SettingRowEditor setting={setting} managed={null} />;
+  if (key === AUTO_UPDATE) return <AutoUpdateRow setting={setting} location={location} />;
+  if (key === TEAM_SHORT_NAME_KEY) return <TeamShortNameRow setting={setting} location={location} />;
+  if (key === CHANNEL_KEY) return <UpdateChannelRow setting={setting} location={location} />;
+  if (key === PLACE) return <PlaceRow setting={setting} location={location} />;
+  return <SettingRowEditor setting={setting} managed={null} location={location} />;
 }
 
 /** The town of the workspace set by hand, under both places. Once saved it is looked up, and the pane says how it went. */
-function PlaceRow({ setting }: { setting: SchemaSettingInfo }) {
+function PlaceRow({ setting, location }: { setting: SchemaSettingInfo; location?: Location }) {
   const look = useLookUpTown();
   return (
     <>
       <li className="border-b border-border/70 py-4">
         <PlacesPane looking={look.isPending} />
       </li>
-      <SettingRowEditor setting={setting} managed={null} onSaved={() => look.mutate()} />
+      <SettingRowEditor setting={setting} location={location} managed={null} onSaved={() => look.mutate()} />
     </>
   );
 }
 
 /** Automatic updates never run while hz runs for development: its switch is off, disabled, and says why. */
-function AutoUpdateRow({ setting }: { setting: SchemaSettingInfo }) {
-  return <SettingRowEditor setting={setting} managed={useAutoUpdateHeld()} />;
+function AutoUpdateRow({ setting, location }: { setting: SchemaSettingInfo; location?: Location }) {
+  return <SettingRowEditor setting={setting} location={location} managed={useAutoUpdateHeld()} />;
 }
 
-function TeamShortNameRow({ setting }: { setting: SchemaSettingInfo }) {
+function TeamShortNameRow({ setting, location }: { setting: SchemaSettingInfo; location?: Location }) {
   const { suggestion } = useTeamShortName();
-  return <SettingRowEditor setting={setting} managed={null} suggestion={suggestion} />;
+  return <SettingRowEditor setting={setting} location={location} managed={null} suggestion={suggestion} />;
 }
 
 function SettingRowEditor({
@@ -67,11 +68,13 @@ function SettingRowEditor({
   managed,
   suggestion,
   onSaved,
+  location,
 }: {
   setting: SchemaSettingInfo;
   managed: string | null;
   suggestion?: string;
   onSaved?: () => void;
+  location?: Location;
 }) {
   const save = useSetSetting();
   const key = `${setting.section}.${setting.key}`;
@@ -120,6 +123,9 @@ function SettingRowEditor({
       {
         key,
         title,
+        destination:
+          location?.title ??
+          (setting.section_title?.startsWith("[") ? undefined : (setting.section_title ?? undefined)),
         value: next,
         text: next === null ? null : control.kind === "text" && typeof next === "string" ? next : toToml(next),
         over: serverValue,
@@ -216,7 +222,11 @@ function SettingRowEditor({
     </Button>
   );
   return (
-    <li className="border-b border-border/70 py-4 last:border-b-0">
+    <li
+      data-setting={key}
+      tabIndex={-1}
+      className="rounded-sm border-b border-border/70 py-4 last:border-b-0 focus:bg-accent/40"
+    >
       <div className="flex flex-wrap items-start gap-x-6 gap-y-2 max-sm:flex-col">
         <div className="min-w-0 flex-[1_1_16rem] max-sm:flex-auto">
           {wide ? (
@@ -229,12 +239,23 @@ function SettingRowEditor({
             </label>
           )}
           <p className="mt-0.5 text-sm text-muted-foreground">{managed ?? setting.description}</p>
+          {location && <SettingLocation title={title} location={location} />}
           {fromEnv && <p className="mt-1 text-xs text-warn">{t("settings.fromEnv", { env: setting.env })}</p>}
           {featureOverride && <p className="mt-1 text-xs text-warn">{t("settings.featureOverride")}</p>}
           {staged !== undefined && <p className="mt-1 text-xs text-warn">{t("settings.pending.mark")}</p>}
           {dropped && (
             <p role="status" className="mt-1 text-xs text-warn">
               {t("settings.stagedDropped")}
+            </p>
+          )}
+          {live && save.isPending && (
+            <p role="status" className="mt-1 text-xs text-muted-foreground">
+              {t("settings.live.saving")}
+            </p>
+          )}
+          {live && save.isSuccess && (
+            <p role="status" className="mt-1 text-xs text-ok">
+              {t("settings.live.saved")}
             </p>
           )}
           {save.error && (

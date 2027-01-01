@@ -38,7 +38,7 @@ export function WorkspacesSettings() {
   return (
     <section aria-label={t("workspaces.title")} className="space-y-6 text-sm">
       <div className="space-y-2">
-        <h3 className="text-ui font-medium">{t("workspaces.title")}</h3>
+        <h3 className="text-ui font-medium">{t("settings.sharing")}</h3>
         <p className="text-muted-foreground">{t("workspaces.description")}</p>
       </div>
       <Loaded query={state}>

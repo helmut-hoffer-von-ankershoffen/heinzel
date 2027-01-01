@@ -50,6 +50,8 @@ export class RestartApplyError extends Error {
 }
 
 export type ApplyOptions = {
+  /** The reviewed batch for this restart. False leaves unrelated waiting settings alone. */
+  carriedWork?: CarriedWork | false;
   transport?: LifecycleTransport;
   signal?: AbortSignal;
   timeout?: number;
@@ -274,9 +276,10 @@ export function resumeRestartAndApply(observation: RestartObservation, options: 
   ) {
     return Promise.reject(new RestartApplyError("configuration", t("lifecycle.missingIdentity")));
   }
+  const work = options.carriedWork === false ? undefined : (options.carriedWork ?? carried);
   return session(options, async (signal) => {
     const running = await observe(observation, options, signal);
-    carried?.done();
+    work?.done();
     return running;
   });
 }
@@ -293,6 +296,7 @@ export function restartAndApply(
   options: ApplyOptions = {},
 ): Promise<Lifecycle> {
   if (!request.confirmed) return Promise.reject(new RestartApplyError("confirmation", t("lifecycle.confirmFirst")));
+  const work = options.carriedWork === false ? undefined : (options.carriedWork ?? carried);
   const requestTimeout = options.requestTimeout ?? 4_000;
   const totalTimeout =
     (options.readinessTimeout ?? 15_000) +
@@ -320,8 +324,7 @@ export function restartAndApply(
         )) !== false;
     }
     if (!restartRequired) return before;
-    // Every restart takes the page's waiting settings with it, whichever button asked.
-    await bounded(async () => carried?.save(), signal, options.requestTimeout ?? 4_000);
+    await bounded(async () => work?.save(), signal, options.requestTimeout ?? 4_000);
     options.onObservation?.(observation);
     options.onPhase?.("restarting");
     let acknowledged = false;
@@ -352,7 +355,7 @@ export function restartAndApply(
       }
     }
     const running = await observe(observation, options, signal);
-    carried?.done();
+    work?.done();
     return running;
   });
 }

@@ -16,11 +16,15 @@ const SOON = 3_000;
 const LATER = 20_000;
 const open = (state: Workspace["state"]) => state === "invited" || state === "asks" || state === "asked";
 
-export const useWorkspaces = () =>
+export const useWorkspaces = ({ follow = true, enabled = true } = {}) =>
   useQuery({
     queryKey: keys.heinzel.workspaces,
     queryFn: () => unwrap(api.GET("/heinzel/workspaces")),
-    refetchInterval: ({ state }) => (state.data?.connections.some((each) => open(each.state)) ? SOON : LATER),
+    enabled,
+    refetchInterval: follow
+      ? ({ state }) => (state.data?.connections.some((each) => open(each.state)) ? SOON : LATER)
+      : false,
+    ...(follow ? {} : { retry: false }),
   });
 
 /** The Heinzels that live in the others; hz answers from what it heard last and waits for no network. */

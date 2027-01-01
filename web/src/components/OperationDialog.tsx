@@ -329,7 +329,8 @@ export function OperationDialog() {
   const pluginInstall = run.stage !== "idle" && run.call.path === "/system/plugin/add";
   const update = run.stage !== "idle" && run.call.path === "/system/update";
   const hidden = pluginInstall && isOperationProgressHidden(run);
-  const modal = primary && (pluginInstall || update) && !hidden;
+  const providerRestart = driven && run.call.path === "/restart";
+  const modal = primary && (pluginInstall || update || providerRestart) && !hidden;
   const showProgress = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const element = box.current;

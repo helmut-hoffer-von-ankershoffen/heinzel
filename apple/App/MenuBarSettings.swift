@@ -174,6 +174,15 @@ struct MenuBarSettingsView: View {
     var body: some View {
         let _ = refresh
         Form {
+            Section("Connected workspace") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Button("Open Workspace Settings…") { context.openWorkspaceSettings() }
+                        .disabled(!context.workspaceAvailable)
+                    caption(context.workspaceAvailable
+                            ? "Open settings for \(context.workspaceName). Menu bar, shortcut and login are set below for this Mac."
+                            : "The workspace is offline.")
+                }
+            }
             Section("Menu bar") {
                 if highlight && !MenuBarVisibility.shown {
                     HStack {
@@ -225,15 +234,6 @@ struct MenuBarSettingsView: View {
                 }
                 if let error = preferences.loginError {
                     Text(error).font(.callout).foregroundStyle(.orange)
-                }
-            }
-            Section("Workspace") {
-                VStack(alignment: .leading, spacing: 4) {
-                    Button("Open Workspace Settings…") { context.openWorkspaceSettings() }
-                        .disabled(!context.workspaceAvailable)
-                    caption(context.workspaceAvailable
-                            ? "Appearance, plugins and connections of \(context.workspaceName). They live in the workspace, not on this Mac."
-                            : "The workspace is offline.")
                 }
             }
         }

@@ -28,7 +28,7 @@ import {
 import type { SchemaNavEntry, SchemaPluginInfo } from "@/api/client";
 import { ICONS } from "@/components/Contributions";
 import { type AppIcon, ownIcon } from "@/components/PluginIcon";
-import type { MessageKey } from "@/i18n";
+import { type MessageKey, t } from "@/i18n";
 
 export const FILES = "files";
 export const FROM_CLAUDE_PAGE = "from-claude";
@@ -102,6 +102,13 @@ export type SettingsEntry = {
 };
 
 export type Heading = "preferences" | "customize" | "organisation" | "computer";
+
+export const SETTINGS_GROUPS = [
+  ["preferences", "settings.preferences"],
+  ["customize", "settings.heinzels"],
+  ["organisation", "settings.organisation"],
+  ["computer", "settings.workspaceComputer"],
+] as const satisfies readonly [Heading, MessageKey][];
 /** A page of Settings: its nav entry and the setting sections it owns (a prefix owns its sub-sections). */
 export type Page = {
   id: string;
@@ -145,7 +152,7 @@ export const PAGES: Page[] = [
     icon: Palette,
     heading: "preferences",
     owns: ["system.theme", "system.sound"],
-    keywords: "mode light dark system theme colours sound volume expert mode",
+    keywords: "mode light dark system theme colours sound volume",
   },
   {
     id: "notifications",
@@ -245,7 +252,9 @@ export const PAGES: Page[] = [
   },
   {
     id: "workspaces",
-    title: "Workspaces",
+    get title() {
+      return t("settings.sharing");
+    },
     icon: Link2,
     heading: "computer",
     owns: [],
@@ -313,7 +322,7 @@ export const PAGES: Page[] = [
     icon: Cpu,
     heading: "computer",
     owns: ["system", "suggest", "hz.point_at_it"],
-    keywords: "directory suggest a change wish bug idea feedback point tracker issues",
+    keywords: "directory suggest a change wish bug idea feedback point tracker issues advanced expert mode",
   },
 ];
 

@@ -90,6 +90,7 @@ const listed = (words: string[]) =>
 
 type Props = {
   connectors: Connector[];
+  workspace?: string;
   /** The installed plugins are still loading: say so, never "no connector installed". */
   loading?: boolean;
   open: Connector | undefined;
@@ -102,6 +103,7 @@ type Props = {
 
 export function ConnectorsSection({
   connectors,
+  workspace,
   loading = false,
   open,
   settings,
@@ -172,6 +174,7 @@ export function ConnectorsSection({
         {!searches && (providers.length === 0 || signIns.length > 0) && (
           <section className="mb-4 space-y-2 rounded-xl border border-border bg-card p-3 text-sm">
             <h3 className="font-medium">{t("connectors.signIn")}</h3>
+            <p className="text-muted-foreground">{t("settings.scope.connectorAccount")}</p>
             {providers.length === 0 ? (
               <p className="text-muted-foreground">
                 {t(report.isPending ? "connectors.signInLoading" : "connectors.signInUnknown")}
@@ -200,7 +203,12 @@ export function ConnectorsSection({
                 ))}
               </ul>
             )}
-            <ConnectorRestart title={open.title} serves={open.plugin.capabilities ?? []} settings={settings} />
+            <ConnectorRestart
+              title={open.title}
+              serves={open.plugin.capabilities ?? []}
+              settings={settings}
+              workspace={workspace}
+            />
           </section>
         )}
         {setUps.length > 0 && (
@@ -270,7 +278,7 @@ export function ConnectorsSection({
     <>
       <PluginsPending inline />
       <SignedInNotice />
-      <h3 className="mb-1 text-ui font-medium">{t("connectors.title")}</h3>
+      <h3 className="mb-1 text-ui font-medium max-sm:sr-only">{t("connectors.title")}</h3>
       <p className="mb-4 text-sm text-muted-foreground">{t("connectors.intro")}</p>
       <SearchField
         label={t("connectors.filter")}

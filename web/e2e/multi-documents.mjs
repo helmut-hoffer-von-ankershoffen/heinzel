@@ -30,7 +30,7 @@ try {
   await toggle("Wiki").check();
   await page.getByText("Drive, the first, is the default").waitFor();
   // A change that needs a restart waits in Settings' one bar until Restart now writes it and restarts once.
-  const bar = page.getByRole("region", { name: /Restart to finish\.$/ });
+  const bar = page.getByRole("region", { name: /waiting for restart\.$/ });
   await bar.getByRole("button", { name: "Restart now", exact: true }).click();
   // This isolated hz ui runs under no service manager, so it cannot restart itself: the change is saved for its next
   // start, which the reopened page below proves.

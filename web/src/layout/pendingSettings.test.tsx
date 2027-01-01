@@ -66,7 +66,8 @@ it("says that settings wait for a restart, outside Settings, and offers to apply
   const user = userEvent.setup();
   renderAt("/");
   await user.click(await screen.findByRole("button", { name: /1 setting waits for a restart/ }));
-  expect(await screen.findByText("Kept for later: Port. They take effect after a restart.")).toBeInTheDocument();
+  expect(await screen.findByText("Restart to use these settings in Connected workspace.")).toBeInTheDocument();
+  expect(screen.getByText("Port", { exact: true })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Restart now" })).toBeInTheDocument();
 });
 
