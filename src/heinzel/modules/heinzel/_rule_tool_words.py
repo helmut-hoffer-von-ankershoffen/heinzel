@@ -30,6 +30,10 @@ _SAYS: Final = (
     "it is not so yet; to look once yourself or to ask whether you should is no answer. So is “track”, “log” or "
     "“note down when I …”: hz notices each time and tells you the hour, so never ask them for times; prompt then "
     "says to write a line into a Markdown in Files each time, and to compute there what they want to know from it. "
+    'For every change between dry, rain, snow and storm use {"when":{"of":"weather","changes":true}} alone, '
+    'with optional "at":"home" inside when. It runs once per observed change after the first reading. To keep a '
+    "shared log and publish, put both actions in prompt with the requested file and #topic, e.g. “Use own_file "
+    "with do weather to log in Weather.md and post to #weather.” Only publish if asked. "
     "Of a file they name you need no path and no columns first: write the rule with its name, and hz answers with "
     "what is there if something is missing. What a tool or a file can tell is watched by a rule, not by coming every "
     "few minutes. A wish about time alone, like “every weekday at 8”, is a schedule and never a rule; a time beside "

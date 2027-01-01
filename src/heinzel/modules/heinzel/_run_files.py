@@ -50,7 +50,8 @@ _SHOWN: Final = 40_000
 class _Ask(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    do: Literal["read", "add", "replace"]
+    do: Literal["read", "add", "replace", "weather"]
+    topic: str = Field(default="", max_length=61)
     file: str = Field(min_length=1, max_length=300)
     text: str = Field(default="", max_length=100_000)
     old: str = Field(default="", max_length=100_000)
@@ -69,8 +70,14 @@ class RunFiles:
         heard: Callable[[], None],
         strangers: Callable[[], bool],
         private: Callable[[], bool],
+        observations: tuple[str, ...] = (),
+        check_topic: Callable[[str], None] | None = None,
+        post: Callable[[str, str], str] | None = None,
     ) -> None:
         """`heard`: told before the run sees a stranger's words. `strangers`, `private`: what is in this run by now."""
+        self.pending_weather = set[tuple[str, str]]()
+        self._check_topic = check_topic
+        self._observations, self._post = observations, post
         self._crud, self._session, self._turn = crud, session, turn
         self._hands, self._heard, self._strangers, self._private = (
             Commands(kernel, crud, session),
@@ -80,17 +87,22 @@ class RunFiles:
         )
 
     @staticmethod
-    def schema() -> dict[str, JsonValue]:
+    def schema(*, weather: bool = False) -> dict[str, JsonValue]:
         """How the model sees it."""
+        extra: dict[str, JsonValue] = {}
+        if weather:
+            extra["topic"] = {"type": "string", "description": "Only for weather, if asked: the task's #topic."}
         return {
             "name": NAME,
             "description": f"A text file in the shared `{FILES}`, such as commute.md, for a task that keeps one: read "
             "it, add text at its end, or replace words. A file that is not there yet begins with add. Read it before "
-            "you work something out of it or replace anything.",
+            "you work something out of it or replace anything."
+            + (" Use weather to append each observed change once, with time. Supply no text." if weather else ""),
             "schema": {
                 "type": "object",
                 "properties": {
-                    "do": {"type": "string", "enum": ["read", "add", "replace"]},
+                    **extra,
+                    "do": {"type": "string", "enum": ["read", "add", "replace", *(["weather"] if weather else [])]},
                     "file": {"type": "string", "description": f"Its name in `{FILES}`, like commute.md."},
                     "text": {"type": "string", "description": "With add: whole lines. With replace: the new words."},
                     "old": {"type": "string", "description": "With replace: the words as they stand there, once."},
@@ -107,15 +119,11 @@ class RunFiles:
             HeinzelError: If it can't be done; the text is for the model.
         """
         asked = _Ask.model_validate(arguments)
-        name = asked.file.strip().removeprefix("~/Heinzel/").strip("/").removeprefix(f"{FILES}/")
-        if ".." in name.split("/"):
-            msg = f"It works in `{FILES}` alone"
-            raise HeinzelError(msg)
-        path = "/".join(name_for(part) for part in name.split("/") if part)
-        if "." not in path.rpartition("/")[2]:
-            path = f"{path}.md"
-        if path.rpartition(".")[2].casefold() not in _ENDINGS:
-            msg = f"Here you work on plain text alone: {', '.join(sorted(_ENDINGS))}"
+        path = self._path(asked.file)
+        if asked.do == "weather":
+            return self._record(path, asked)
+        if asked.topic:
+            msg = "Only weather can post to a topic"
             raise HeinzelError(msg)
         there = self._read(path)
         if asked.do == "read":
@@ -132,6 +140,49 @@ class RunFiles:
         else:
             after = replaced(before, [Swap(old=asked.old, new=asked.text)])
         return self._write(there[1] if there is not None else path, after, before if there is not None else None)
+
+    @staticmethod
+    def _path(file: str) -> str:
+        name = file.strip().removeprefix("~/Heinzel/").strip("/").removeprefix(f"{FILES}/")
+        if ".." in name.split("/"):
+            msg = f"It works in `{FILES}` alone"
+            raise HeinzelError(msg)
+        path = "/".join(name_for(part) for part in name.split("/") if part)
+        if not path:
+            msg = "Give the file a name"
+            raise HeinzelError(msg)
+        if "." not in path.rpartition("/")[2]:
+            path = f"{path}.md"
+        if path.rpartition(".")[2].casefold() not in _ENDINGS:
+            msg = f"Here you work on plain text alone: {', '.join(sorted(_ENDINGS))}"
+            raise HeinzelError(msg)
+        return path
+
+    def _record(self, path: str, asked: _Ask) -> str:
+        if not self._observations or asked.text or asked.old or not path.casefold().endswith(".md"):
+            msg = "Log a weather change in a Markdown file during the triggered run, without text or old"
+            raise HeinzelError(msg)
+        post = self._post if asked.topic else None
+        if asked.topic:
+            if post is None or self._check_topic is None:
+                msg = "This task cannot post to a topic"
+                raise HeinzelError(msg)
+            self._check_topic(asked.topic)
+        self.pending_weather.add((path, asked.topic))
+        there = self._read(path)
+        before = there[0] if there is not None else ""
+        known = set(before.splitlines())
+        new = [line for line in self._observations if line not in known]
+        if new:
+            beginning = before + ("\n" if before and not before.endswith("\n") else "")
+            self._write(there[1] if there else path, beginning + "\n".join(new) + "\n", before if there else None)
+        said = f"Recorded {len(new)} new weather changes in {path}."
+        if post is not None:
+            for line in self._observations:
+                post(asked.topic, line)
+            said += f" Posted to {asked.topic}."
+        self.pending_weather.discard((path, asked.topic))
+        return said
 
     def _read(self, path: str) -> tuple[str, str] | None:
         """What stands in the file, and how its name is written there; None if there is none.

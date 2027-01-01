@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_now",
 ]
 
+import hashlib
 import json
 import re
 import time
@@ -220,6 +221,7 @@ class TalkTools(JobTools):
         self._hinted = False
         self.written_to: list[str] = []
         """Whom the last message went to, for the record of the turn."""
+        self.weather_task = ""
         self.about = ""
         """In a run: its job in the person's words. One that is about nobody else goes without these tools: they would
         cost more than the whole of a small job."""
@@ -333,11 +335,37 @@ class TalkTools(JobTools):
         named = list(dict.fromkeys(map(topics.named, into)))
         return [who for who, _ in topics.followers(named) if who.place != ("", self._session)], named
 
+    def check_observation_topic(self, topic: str) -> None:
+        """Check the requested weather topic against this task's own words.
+
+        Raises:
+            HeinzelError: If the task cannot write to this topic.
+        """
+        if (
+            not self._talks()
+            or not re.fullmatch(r"#[\w-]{1,60}", topic)
+            or not re.search(rf"(?<!\w){re.escape(topic)}(?![\w-])", self.weather_task)
+        ):
+            msg = "Use a #topic named in this task"
+            raise HeinzelError(msg)
+
+    def post_observation(self, topic: str, line: str) -> str:
+        """Publish the checked observation with a stable journal receipt."""
+        self.check_observation_topic(topic)
+        identity = json.dumps([self._session, topic.casefold(), line])
+        key = f"msg-{hashlib.sha256(identity.encode()).hexdigest()[:32]}"
+        return self._deliver(_Send(to=[topic], text=line), key=key)
+
     def _send(self, asked: _Send) -> str:
+        return self._deliver(asked, key="")
+
+    def _deliver(self, asked: _Send, *, key: str) -> str:
         if self._sent >= A_TURN:
             msg = f"You have written {A_TURN} messages in this answer; that is all for now"
             raise HeinzelError(msg)
         wakes, facts = self._wakes(), self._messages.facts()
+        if key and key in facts.written:
+            return "This observation is already in the topic."
         to, topics = self._to(asked, facts)
         answer_in = self._answer_in(asked, to, topics)
         paused = self.others.paused(to) if answer_in else []
@@ -350,6 +378,7 @@ class TalkTools(JobTools):
             self.others.me,
             to,
             asked.text,
+            key=key,
             waits=self._awaits and not topics and not answer_in,
             topics=topics,
             answer_in=answer_in,

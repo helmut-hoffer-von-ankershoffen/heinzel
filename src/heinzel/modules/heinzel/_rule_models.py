@@ -34,12 +34,12 @@ _SPEC: Final = 1500
 _WITHIN: Final = (10, 120)
 _EVERY: Final = (1, 1440)
 _GROUPS: Final[tuple[Literal["all", "any", "not"], ...]] = ("all", "any", "not")
-_WAYS: Final = ("more", "less", "is", "is_not")
+_WAYS: Final = ("more", "less", "is", "is_not", "changes")
 _BESIDE: Final = frozenset({"of", "at", "back", "unit", "within", "every", *_WAYS})
 _CLOCK: Final = re.compile(r"(?:[01]?\d|2[0-3]):[0-5]\d")
 _NUMBER: Final = re.compile(r"[+-]?\d{1,300}(?:\.\d{1,300})?", re.ASCII)
 
-type Way = Literal["more", "less", "is", "is_not"]
+type Way = Literal["more", "less", "is", "is_not", "changes"]
 type Literals = bool | float | str | tuple[str, ...]
 """What a value is compared with: yes or no, a number, a clock time or a text, or one of several texts."""
 type Part = Comparison | Group
@@ -123,6 +123,11 @@ class Rule(BaseModel):
         Raises:
             ValueError: If the rule wakes at its end, too, or `within` stands under a not.
         """
+        if any(each.way == "changes" for each in self.comparisons) and (
+            self.wake != "true" or set(self.when) - {"of", "at", "changes", "every"} or self.when.get("of") != "weather"
+        ):
+            msg = 'Use {"of": "weather", "changes": true} alone, with an optional place and the default wake'
+            raise ValueError(msg)
         if self.wake != "true" and any(each.within is not None for each in self.comparisons):
             msg = (
                 'within goes only with wake "true": such a thing always ends by itself after those minutes. For both, '
@@ -230,6 +235,9 @@ def _comparison(said: Mapping[str, object], *, turned: bool) -> Comparison:
     if within is not None and turned:
         opposite = '{"of": "near", "at": …, "is": false, "within": 15}'
         msg = f"within does not stand under a not: write the opposite, like {opposite}"
+        raise ValueError(msg)
+    if way == "changes" and (of != "weather" or said[way] is not True):
+        msg = 'Use "changes": true for the weather'
         raise ValueError(msg)
     value = _value(way, said[way])
     return Comparison(
@@ -351,6 +359,8 @@ def holds(each: Comparison, value: Literals, before: bool | None) -> bool | None
 
     `before`: what held at the last look. A number with a `back` stays as it was between the two.
     """
+    if each.way == "changes":
+        return False  # a trial has no previous observation to compare with
     if each.way in {"is", "is_not"}:
         wanted = each.value if isinstance(each.value, tuple) else (each.value,)
         so = any(_same(value, one) for one in wanted)
