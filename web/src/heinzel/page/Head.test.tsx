@@ -373,7 +373,7 @@ describe("saving a look", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
-  it("keeps the saved blue hat and Undo while the page still has the rust one", async () => {
+  async function blueWithLaggingPage(refuseGreen = false) {
     const hz = oneHeinzel();
     let answerBlue: () => void = () => {};
     const blue = new Promise<void>((ready) => {
@@ -383,6 +383,7 @@ describe("saving a look", () => {
       "/api/heinzel/profile": async (request: Request) => {
         const body = (await request.json()) as Sent;
         if (body.appearance.hat === "blue") await blue;
+        if (refuseGreen && body.appearance.hat === "green") return { status: 400, body: { error: "Refused" } };
         return hz.save(body);
       },
     });
@@ -407,12 +408,31 @@ describe("saving a look", () => {
     expect(hz.now.appearance?.hat).toBe("blue");
     expect(figure()).toHaveAttribute("data-hat", "blue");
     expect(radio("Blue")).toBeChecked();
+    return { hz, deliver, radio, figure };
+  }
+
+  it("keeps the saved blue hat and Undo while the page still has the rust one", async () => {
+    const { hz, deliver, figure } = await blueWithLaggingPage();
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(hz.now.appearance?.hat).toBe("rust"));
     hz.elsewhere({ hat: "green" });
     act(() => deliver(hz.now));
     expect(figure()).toHaveAttribute("data-hat", "green");
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("keeps last acknowledged blue after a later rejected change", async () => {
+    const { hz, deliver, radio, figure } = await blueWithLaggingPage(true);
+    await user.click(radio("Green"));
+    await screen.findByRole("alert");
+    expect(hz.now.appearance?.hat).toBe("blue");
+    expect(figure()).toHaveAttribute("data-hat", "blue");
+    expect(radio("Blue")).toBeChecked();
+    const other = { ...snapshot, session_id: "another-session", name: "Ada" };
+    act(() => deliver(other));
+    expect(screen.getByRole("heading", { name: "Ada" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(figure()).not.toHaveAttribute("data-hat", "blue");
   });
 
   it("keeps Young in Undo when the older Baby snapshot arrives before the next press", async () => {
