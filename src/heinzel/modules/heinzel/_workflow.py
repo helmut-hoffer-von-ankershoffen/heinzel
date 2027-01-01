@@ -5,6 +5,8 @@ called and no report, prompt, file content, absolute folder or connector link tr
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._artifact_journal",
+    "heinzel.modules.heinzel._artifact_models",
     "heinzel.modules.heinzel._commands",
     "heinzel.modules.heinzel._done_files",
     "heinzel.modules.heinzel._done_hidden",
@@ -19,14 +21,17 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._space_changes",
 ]
 
+import hashlib
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Literal
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, ValidationError
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel._artifact_journal import ARTIFACT_VALUE, standing_records, words_of_others
+from heinzel.modules.heinzel._artifact_models import Artifact, ArtifactId, Page, Report
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._done_files import Files
 from heinzel.modules.heinzel._done_hidden import hidden
@@ -57,6 +62,9 @@ class WorkflowJob(BaseModel):
     runs: str = Field(description="The schedule or trigger in words.")
     paused: bool = Field(description="Whether the job is paused.")
     watches: list[str] = Field(description="Files named by the current trigger, even while paused.")
+    watch_ids: list[str] = Field(
+        default_factory=list, description="Opaque link identifiers in the same order as watches."
+    )
     last_run: AwareDatetime | None = Field(description="When its last run began, if one is recorded.")
     outcome: Literal["running", "done", "partly", "failed", "skipped"] | None = Field(
         description="How that run stands, if any."
@@ -74,12 +82,26 @@ class WorkflowChange(BaseModel):
     uncertain: bool = Field(description="Several possible authors worked at the same time.")
 
 
+class WorkflowWidget(BaseModel):
+    """Placement and journal evidence for a widget managed by this Heinzel."""
+
+    id: ArtifactId
+    title: str = Field(description="The widget label, with private labels withheld.")
+    on_today: bool = Field(description="Whether Today has a card for this widget.")
+    on_top: bool = Field(description="Whether this widget is placed in the menu bar.")
+    on_device: bool = Field(default=False, description="Whether this widget is available in the device widget picker.")
+    status: Literal["placed", "hidden", "needs_approval"] = Field(description="Placement or a pending approval.")
+    updated_at: AwareDatetime = Field(description="When a widget version or value was last recorded.")
+    job_ids: list[str] = Field(description="Current jobs of this Heinzel whose reports this widget reads.")
+
+
 class PersonalWorkflow(BaseModel):
     """The parts of the graph that belong to one personal Heinzel."""
 
     session_id: str = Field(description="The Heinzel.")
     jobs: list[WorkflowJob] = Field(description="Current jobs and tasks.")
     changes: list[WorkflowChange] = Field(description="Recently changed files, newest first.")
+    widgets: list[WorkflowWidget] = Field(default_factory=list[WorkflowWidget], description="Managed widgets.")
     more: bool = Field(description="Whether the history has earlier files as well.")
 
 
@@ -89,7 +111,7 @@ def _watched(when: object) -> list[str]:
         return []
     return list(
         dict.fromkeys(
-            hidden(path)
+            path
             for part in rule.comparisons
             if isinstance(path := part.spec.get("file"), str)
             and not path.startswith(("/", "~"))
@@ -104,12 +126,14 @@ def _jobs(crud: "SessionCrud", session: str, events: "list[SessionEvent]") -> li
 
     def shown(task: str, title: str, when: object, schedule: str, *, paused: bool) -> WorkflowJob:
         last = next(iter(journal.runs(session, task, events=events)), None)
+        watches = _watched(when)
         return WorkflowJob(
             id=task,
             title=hidden(title),
             runs=hidden(schedule),
             paused=paused,
-            watches=_watched(when),
+            watches=[hidden(path) for path in watches],
+            watch_ids=[hashlib.sha256(f"{session}\0{task}\0{path}".encode()).hexdigest()[:24] for path in watches],
             last_run=last.started_at if last else None,
             outcome=last.outcome if last else None,
         )
@@ -132,6 +156,46 @@ def _jobs(crud: "SessionCrud", session: str, events: "list[SessionEvent]") -> li
             schedule = "on a trigger" if rule_in(task.when) or task.when.page else when_of(task.when, now)
             jobs.append(shown(task.entry_id, task.what, task.when, schedule, paused=task.rests(now)))
     return jobs
+
+
+def _widget(widget: Artifact, saved: "SessionEvent", updated: datetime, jobs: set[str]) -> WorkflowWidget:
+    shows = widget.shows
+    page = shows if isinstance(shows, Page) else None
+    sources = [each.own for each in page.data] if page else [shows]
+    reports = dict.fromkeys(source.job_id for source in sources if isinstance(source, Report) and source.job_id in jobs)
+    asks = page and (any(each.read and each.read.asks for each in page.data) or any(rule.asks for rule in page.rules))
+    title = hidden(widget.title)
+    if words_of_others(saved) or any(mark in title for mark in ("/", "\\", "@", "<", ">")):
+        title = ""
+    return WorkflowWidget(
+        id=widget.artifact_id,
+        title=title,
+        on_today="today" in widget.places,
+        on_top="top" in widget.places,
+        on_device="device" in widget.places,
+        status="needs_approval" if asks else "placed" if widget.places else "hidden",
+        updated_at=updated,
+        job_ids=list(reports),
+    )
+
+
+def _widgets(crud: "SessionCrud", session: str, events: "list[SessionEvent]", jobs: set[str]) -> list[WorkflowWidget]:
+    """Project the current saved definitions. Values and rendered cards are never opened."""
+    latest = {
+        artifact_id: event
+        for event in events
+        if event.kind == ARTIFACT_VALUE and isinstance(artifact_id := event.data.get("artifact_id"), str)
+    }
+    found: list[WorkflowWidget] = []
+    for identity, (saved, _) in standing_records(events).items():
+        try:
+            widget = Artifact.model_validate(crud.read_body(session, saved))
+        except (HeinzelError, OSError, ValidationError):
+            continue
+        if widget.artifact_id == identity:
+            last = latest.get(identity)
+            found.append(_widget(widget, saved, (last if last and last.seq > saved.seq else saved).ts, jobs))
+    return found
 
 
 def _connected(crud: "SessionCrud", session: str) -> list[WorkflowChange]:
@@ -211,9 +275,11 @@ def personal_workflow(kernel: "Kernel", crud: "SessionCrud", session: str) -> Pe
     changes = _recorded(files, session)
     changes.extend(_connected(crud, session))
     changes.sort(key=lambda change: change.at, reverse=True)
+    jobs = _jobs(crud, session, events)
     return PersonalWorkflow(
         session_id=session,
-        jobs=_jobs(crud, session, events),
+        jobs=jobs,
+        widgets=_widgets(crud, session, events, {job.id for job in jobs}),
         changes=changes[:_MOST],
         more=len(changes) > _MOST,
     )

@@ -68,9 +68,10 @@ export const keys = {
     artifacts: ["heinzel", "artifacts"],
     /** Only what one of them made; without one it is the key above. */
     artifactsOf: (session?: string) => ["heinzel", "artifacts", ...(session ? ["of", session] : [])],
-    artifactValue: (artifact: string, version: string) => ["heinzel", "artifacts", artifact, version] as const,
-    devicePreview: (artifact: string, version: string) =>
-      ["heinzel", "artifacts", artifact, version, "devices"] as const,
+    artifactValue: (maker: string, artifact: string, version: string) =>
+      ["heinzel", "artifacts", maker, artifact, version] as const,
+    devicePreview: (maker: string, artifact: string, version: string) =>
+      ["heinzel", "artifacts", maker, artifact, version, "devices"] as const,
     /** What it did in its person's calendar and files. */
     hands: (session: string) => ["heinzel", "hands", session] as const,
     calendarSuggestions: ["heinzel", "calendar-suggestions"],

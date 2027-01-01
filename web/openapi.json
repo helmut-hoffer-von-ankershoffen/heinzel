@@ -30558,6 +30558,14 @@
             "description": "The Heinzel.",
             "title": "Session Id",
             "type": "string"
+          },
+          "widgets": {
+            "description": "Managed widgets.",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowWidget"
+            },
+            "title": "Widgets",
+            "type": "array"
           }
         },
         "required": [
@@ -48629,6 +48637,14 @@
             "title": "Title",
             "type": "string"
           },
+          "watch_ids": {
+            "description": "Opaque link identifiers in the same order as watches.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Watch Ids",
+            "type": "array"
+          },
           "watches": {
             "description": "Files named by the current trigger, even while paused.",
             "items": {
@@ -48648,6 +48664,73 @@
           "outcome"
         ],
         "title": "WorkflowJob",
+        "type": "object"
+      },
+      "WorkflowWidget": {
+        "description": "Placement and journal evidence for a widget managed by this Heinzel.",
+        "properties": {
+          "id": {
+            "description": "The artifact, as `artifacts` names it.",
+            "pattern": "^art-[0-9a-f]{8}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "job_ids": {
+            "description": "Current jobs of this Heinzel whose reports this widget reads.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Job Ids",
+            "type": "array"
+          },
+          "on_device": {
+            "default": false,
+            "description": "Whether this widget is available in the device widget picker.",
+            "title": "On Device",
+            "type": "boolean"
+          },
+          "on_today": {
+            "description": "Whether Today has a card for this widget.",
+            "title": "On Today",
+            "type": "boolean"
+          },
+          "on_top": {
+            "description": "Whether this widget is placed in the menu bar.",
+            "title": "On Top",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "Placement or a pending approval.",
+            "enum": [
+              "placed",
+              "hidden",
+              "needs_approval"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "description": "The widget label, with private labels withheld.",
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "When a widget version or value was last recorded.",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "on_today",
+          "on_top",
+          "status",
+          "updated_at",
+          "job_ids"
+        ],
+        "title": "WorkflowWidget",
         "type": "object"
       },
       "WorkingLocation": {

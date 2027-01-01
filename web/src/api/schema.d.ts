@@ -28358,6 +28358,11 @@ export interface components {
              * @description The Heinzel.
              */
             session_id: string;
+            /**
+             * Widgets
+             * @description Managed widgets.
+             */
+            widgets?: components["schemas"]["WorkflowWidget"][];
         };
         /**
          * PictureView
@@ -39138,10 +39143,64 @@ export interface components {
              */
             title: string;
             /**
+             * Watch Ids
+             * @description Opaque link identifiers in the same order as watches.
+             */
+            watch_ids?: string[];
+            /**
              * Watches
              * @description Files named by the current trigger, even while paused.
              */
             watches: string[];
+        };
+        /**
+         * WorkflowWidget
+         * @description Placement and journal evidence for a widget managed by this Heinzel.
+         */
+        WorkflowWidget: {
+            /**
+             * Id
+             * @description The artifact, as `artifacts` names it.
+             */
+            id: string;
+            /**
+             * Job Ids
+             * @description Current jobs of this Heinzel whose reports this widget reads.
+             */
+            job_ids: string[];
+            /**
+             * On Device
+             * @description Whether this widget is available in the device widget picker.
+             * @default false
+             */
+            on_device: boolean;
+            /**
+             * On Today
+             * @description Whether Today has a card for this widget.
+             */
+            on_today: boolean;
+            /**
+             * On Top
+             * @description Whether this widget is placed in the menu bar.
+             */
+            on_top: boolean;
+            /**
+             * Status
+             * @description Placement or a pending approval.
+             * @enum {string}
+             */
+            status: "placed" | "hidden" | "needs_approval";
+            /**
+             * Title
+             * @description The widget label, with private labels withheld.
+             */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description When a widget version or value was last recorded.
+             */
+            updated_at: string;
         };
         /**
          * WorkingLocation
@@ -44517,6 +44576,7 @@ export type SchemaWorkItem = components['schemas']['WorkItem'];
 export type SchemaWorkItems = components['schemas']['WorkItems'];
 export type SchemaWorkflowChange = components['schemas']['WorkflowChange'];
 export type SchemaWorkflowJob = components['schemas']['WorkflowJob'];
+export type SchemaWorkflowWidget = components['schemas']['WorkflowWidget'];
 export type SchemaWorkingLocation = components['schemas']['WorkingLocation'];
 export type SchemaWorkspaceDaemonVersion = components['schemas']['WorkspaceDaemonVersion'];
 export type SchemaWorkspaceFacts = components['schemas']['WorkspaceFacts'];

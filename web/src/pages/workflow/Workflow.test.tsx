@@ -308,4 +308,135 @@ describe("personal work on the Contracts screen", () => {
     expect(within(getMac("Workshop")).queryByText("Files/readings.md")).toBeNull();
     expect(within(getMac("Workshop")).getByText("Run and file evidence unavailable.")).toBeInTheDocument();
   });
+  it("opens each source in its own workspace when the Heinzel and job IDs and titles are identical", async () => {
+    let open = true;
+    const remotePath = `/api/there/${north}/${local}/heinzel/workflow`;
+    const source = (mac: string, remote: boolean) => ({
+      widgets: [
+        {
+          id: "art-00000001",
+          title: `${mac} outlook`,
+          on_today: true,
+          on_top: !remote,
+          on_device: !remote,
+          status: remote ? "placed" : "needs_approval",
+          updated_at: when,
+          job_ids: ["shared-job", "removed"],
+        },
+      ],
+      jobs: [
+        {
+          id: "shared-job",
+          title: "Gather",
+          runs: `${mac} schedule`,
+          paused: false,
+          last_run: when,
+          outcome: remote ? "done" : "failed",
+          watches: [`Files/${mac}.md`, "Files/other.md"],
+          watch_ids: ["watch-first", "watch-other"],
+        },
+      ],
+      changes: [
+        {
+          id: "shared-change",
+          path: `Files/${mac}-result.md`,
+          at: when,
+          what: "changed",
+          connected: remote,
+          uncertain: false,
+        },
+      ],
+    });
+    let northEvidence = source("Workshop", true);
+    const { calls } = mockApi({
+      ...shell,
+      "/api/heinzel/list": noContracts,
+      "/api/heinzel/graph": emptyGraph,
+      "/api/heinzel/workspaces": () => links(open),
+      "/api/heinzel/neighbours": neighbours,
+      "/api/heinzel/sessions": {
+        sessions: [{ session_id: local, name: "Pip", state: "awake", activity: "idle", last_seq: 2, updated_at: when }],
+      },
+      "/api/heinzel/workflow": source("Studio", false),
+      [remotePath]: () => northEvidence,
+    });
+    const { client, router } = renderAt("/contracts");
+    for (const mac of ["Studio", "Workshop"]) {
+      for (const [label, heading, detail] of [
+        [`${mac} outlook`, `${mac} outlook`, "Uses reports from"],
+        [`${mac} schedule`, "Job declaration", `${mac} schedule`],
+        [`Watches Files/${mac}.md`, "Watch rule", `Watches Files/${mac}.md`],
+        [/Last run /, "Run record", mac === "Studio" ? "Failed" : "Completed"],
+        [
+          `Files/${mac}-result.md`,
+          mac === "Studio" ? "File history record" : "Connected file record",
+          `Files/${mac}-result.md`,
+        ],
+      ] as const) {
+        const card = await screen.findByRole("region", { name: mac });
+        const link = await within(card).findByRole("link", { name: label });
+        expect(link.getAttribute("href")).toContain(`/${mac === "Studio" ? "local" : north}/${local}/`);
+        await userEvent.click(link);
+        expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+        if (heading === `${mac} outlook`) {
+          if (mac === "Studio") {
+            expect(
+              screen.getByText(/Today and menu bar · Device widget picker · Waiting for approval/),
+            ).toBeInTheDocument();
+          }
+          expect(screen.getByRole("link", { name: "Gather" })).toHaveAttribute(
+            "href",
+            `/contracts/source/${mac === "Studio" ? "local" : north}/${local}/job/shared-job`,
+          );
+          const today = screen.queryByRole("link", { name: "Show on Today" });
+          if (mac === "Studio") expect(today).toHaveAttribute("href", `/?maker=${local}&widget=art-00000001`);
+          else expect(today).toBeNull();
+          expect(screen.queryByText("removed")).toBeNull();
+        }
+        expect(screen.getByText(detail)).toBeInTheDocument();
+        expect(screen.getByText(mac === "Studio" ? "Studio · Pip" : "Workshop · Fern")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("link", { name: "Back to workflow" }));
+      }
+    }
+    const card = await screen.findByRole("region", { name: "Workshop" });
+    const widgetPath = (await within(card).findByRole("link", { name: "Workshop outlook" })).getAttribute("href");
+    expect(widgetPath).toBeTruthy();
+    const watchLink = await within(card).findByRole("link", { name: "Watches Files/Workshop.md" });
+    const otherLink = await within(card).findByRole("link", { name: "Watches Files/other.md" });
+    expect(watchLink.getAttribute("href")).not.toBe(otherLink.getAttribute("href"));
+    await userEvent.click(watchLink);
+    await screen.findByRole("heading", { name: "Watch rule" });
+    expect(screen.queryByText("Watches Files/other.md")).toBeNull();
+    northEvidence = {
+      ...northEvidence,
+      jobs: northEvidence.jobs.map((job) => ({ ...job, watches: ["Files/other.md"], watch_ids: ["watch-other"] })),
+    };
+    await client.invalidateQueries({ queryKey: keys.heinzel.workflow(north, local) });
+    expect(await screen.findByText("This record is unavailable.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Back to workflow" }));
+    const current = await screen.findByRole("region", { name: "Workshop" });
+    await userEvent.click(await within(current).findByRole("link", { name: /Last run / }));
+    await screen.findByRole("heading", { name: "Run record" });
+    const deepLink = router.state.location.pathname;
+    northEvidence = {
+      ...northEvidence,
+      jobs: northEvidence.jobs.map((job) => ({ ...job, last_run: "2026-03-05T08:30:00Z" })),
+    };
+    await client.invalidateQueries({ queryKey: keys.heinzel.workflow(north, local) });
+    expect(await screen.findByText("This record is unavailable.")).toBeInTheDocument();
+    open = false;
+    await client.invalidateQueries({ queryKey: keys.heinzel.workspaces });
+    await userEvent.click(screen.getByRole("link", { name: "Back to workflow" }));
+    const denied = await screen.findByRole("region", { name: "Workshop" });
+    await within(denied).findByText("Reported job");
+    expect(within(denied).queryByRole("link")).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Travel Mac" })).queryByRole("link")).toBeNull();
+    const before = calls.filter((r) => r.url.includes(remotePath)).length;
+    await router.navigate(widgetPath ?? "/");
+    expect(await screen.findByText("This record is unavailable.")).toBeInTheDocument();
+    expect(screen.queryByText("Workshop outlook")).toBeNull();
+    await router.navigate(deepLink);
+    expect(await screen.findByText("This record is unavailable.")).toBeInTheDocument();
+    expect(calls.filter((r) => r.url.includes(remotePath))).toHaveLength(before);
+  });
 });

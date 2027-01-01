@@ -8,6 +8,7 @@ import { format, t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useNeighbours, useWorkspaces } from "@/workspaces/workspaces";
 import { PersonEvidence } from "./PersonEvidence";
+import { WorkflowCommunication } from "./WorkflowCommunication";
 import { type CrewMember, workspaceCrew } from "./workspaceCrew";
 
 function CrewBranch({ member, first }: Readonly<{ member: CrewMember; first: boolean }>) {
@@ -80,6 +81,7 @@ export function PersonalWorkflow({ roster }: Readonly<{ roster: ReturnType<typeo
           ))}
         </fieldset>
       )}
+      <WorkflowCommunication workspaces={workspaces} selected={selected} />
       <div className="grid items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))]">
         {visible.map((mac) => {
           const Icon = mac.local ? Laptop : Monitor;

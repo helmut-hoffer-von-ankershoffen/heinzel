@@ -7,11 +7,14 @@ from types import SimpleNamespace
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
-from heinzel import CurrentUser, HeinzelError, Principal
+from heinzel import CallIdentity, CurrentUser, HeinzelError, Principal
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
 from heinzel.modules.heinzel import _commands, _done_copies, _helper_run, _helper_tools, _thing_models
 from heinzel.modules.heinzel import _done_calls as done_calls
+from heinzel.modules.heinzel._artifact_journal import ArtifactJournal
+from heinzel.modules.heinzel._artifact_models import Artifact, GivenValue, Page, PageValue, Read, Report
+from heinzel.modules.heinzel._change_models import THE_PERSON, Author
 from heinzel.modules.heinzel._command_operations import given_place
 from heinzel.modules.heinzel._commands import Commands
 from heinzel.modules.heinzel._done_calls import Calls
@@ -737,12 +740,75 @@ def test_workflow_uses_real_rules_and_runs_never_the_words_in_a_prompt(make_kern
         evidence = run(kernel, "workflow", session_id=session)
         trip, wait = evidence.jobs
         assert trip.watches == ["Files/trip.md"]
+        assert len(trip.watch_ids) == 1
+        assert len(trip.watch_ids[0]) == 24
+        assert "trip" not in trip.watch_ids[0]
         assert (trip.last_run, trip.outcome) == (start, "failed")
         assert (wait.last_run, wait.outcome, wait.watches) == (None, None, [])
         assert "private rule wording" not in evidence.model_dump_json()
         assert "sensitive.md" not in evidence.model_dump_json()
         assert "Private report" not in evidence.model_dump_json()
         assert "secret.txt" not in evidence.model_dump_json()
+
+
+def test_workflow_widgets_follow_current_session_definitions_and_recorded_values(make_kernel):
+    kernel = make_kernel(builtins=True)
+    user, crud = kernel.resolve(CurrentUser), kernel.resolve(SessionCrud)
+    with user.using(at_the_app(user)), calling(Caller("person", "web-session")):
+        session = crud.new_chat("create", "Pip").session_id
+        other = crud.new_chat("another", "Bee").session_id
+        journal = ArtifactJournal(crud)
+        for who, name in ((session, "here"), (other, "away")):
+            JobJournal(crud).save(who, HeinzelJob(job_id=name, title="Same title", task="Private task"))
+        widget = Artifact(
+            artifact_id="art-01234567",
+            title="Same title",
+            places=["today", "top", "device"],
+            shows=Page(
+                script="private script",
+                data=[
+                    PageValue(name="current", own=Report(job_id="here")),
+                    PageValue(name="stale", own=Report(job_id="away")),
+                    PageValue(name="tool", read=Read(tool="private-tool", args={"account": "private"}, asks=True)),
+                ],
+            ),
+            made_at=datetime.now(UTC),
+        )
+        journal.make(session, widget)
+        journal.make(other, widget.model_copy(update={"title": "Private other title"}))
+        [item] = run(kernel, "workflow", session_id=session).widgets
+        assert (item.title, item.job_ids, item.status) == ("Same title", ["here"], "needs_approval")
+        assert item.id == widget.artifact_id
+        assert item.on_today
+        assert item.on_top
+        assert item.on_device
+        assert "private" not in item.model_dump_json().lower()
+        updated = widget.model_copy(update={"shows": GivenValue(value="Private reading"), "places": []})
+        journal.change(session, item.id, lambda _: updated, Author(after_reading=True))
+        journal.say(session, item.id, GivenValue(value="Private update"), THE_PERSON)
+        last = crud.repository.control_read(session).events[-1]
+        [item] = run(kernel, "workflow", session_id=session).widgets
+        assert (item.title, item.job_ids, item.status, item.updated_at) == ("", [], "hidden", last.ts)
+        assert not item.on_today
+        assert not item.on_top
+        journal.change(session, item.id, lambda old: old.model_copy(update={"shows": Report(job_id="here")}))
+        assert run(kernel, "workflow", session_id=session).widgets[0].job_ids == ["here"]
+        with crud.repository.control_writer(session) as writer:
+            writer.append("artifact.saved", data={"artifact_id": "art-ffffffff"})
+        assert [each.id for each in run(kernel, "workflow", session_id=session).widgets] == [item.id]
+        journal.remove(session, item.id)
+        assert not run(kernel, "workflow", session_id=session).widgets
+
+
+@pytest.mark.parametrize("permissions", [set(), {"private:read"}, {"private:write"}])
+def test_workflow_requires_both_scopes_at_a_remote_device(make_kernel, permissions):
+    kernel = make_kernel(builtins=True)
+    user = kernel.resolve(CurrentUser)
+    with user.local("cli"):
+        session = kernel.resolve(SessionCrud).new_chat("create", "Pip").session_id
+    identity = CallIdentity(user.owner(), "web-device", "device", "hz-web", frozenset(permissions))
+    with user.using(identity), calling(Caller("person", "web-device")), pytest.raises(HeinzelError):
+        run(kernel, "workflow", session_id=session)
 
 
 def test_reading_workflow_creates_no_files_and_refuses_a_retired_heinzel(make_kernel):
