@@ -110,10 +110,16 @@ export const calendar = {
   "browser.unavailable": "This site could not open here",
   "browser.surfaceFailed": "The desktop view could not be displayed. Try reopening the pane or restarting the app.",
   "browser.private":
-    "Websites get their own session, separate from your Heinzel. Sign-ins stay until you clear browsing data. A file downloads only after your own click or key press in that tab.",
+    "The built-in browser keeps website sign-ins separate from your default browser. A file downloads only after your own click or key press in that tab.",
   "browser.automationNote":
     "Some websites forbid automated use of an account: whether an agent may use a site with your sign-ins is your choice.",
+  "browser.signInHelp": "Signing in to websites",
+  "browser.signInAutoFill":
+    "On iPhone or iPad, tap a sign-in field and choose an AutoFill suggestion if one appears. To set up AutoFill, go to Settings → General → AutoFill & Passwords. Turn on AutoFill Passwords and Passkeys and choose your provider. Enable Chrome for Google Password Manager.",
+  "browser.signInFallback":
+    "If you can’t sign in here, go back to the original website. Use More browser actions to open it in your default browser.",
   "browser.openInBrowser": "Open in default browser",
+  "browser.openInSafariHere": "Open in Safari here",
   "browser.openInNamed": "Open in {name}",
   "browser.refusedNote":
     "This address can't open in the built-in browser: only public https websites work here, not local or private addresses.",
@@ -121,6 +127,9 @@ export const calendar = {
   "browser.clearDone": "Browsing data cleared.",
   "browser.clearDataHint":
     "Clears browsing history and site data, signs you out of websites, and forgets shared devices. A device without a serial number stays shared until unplugged or the app quits. Bookmarks are kept.",
+  "browser.clearDataAppleHint":
+    "Closes the built-in browser’s tabs on this device and clears its site data. This signs you out of websites. Bookmarks are kept.",
+  "browser.popupLimitNote": "Close a tab, then try again.",
   "browser.passkeyNote":
     "Passkeys may not work in the built-in browser. Choose another sign-in option, or open the page in your browser.",
   "browser.clearFailedNote": "Browsing data could not be cleared. Try again, or quit and reopen the app.",
