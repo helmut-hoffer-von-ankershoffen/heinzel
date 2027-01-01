@@ -36,7 +36,7 @@ const sent = (whole: WholeText) => ({
   whole,
 });
 
-function show(whole: WholeText, others: WholeText[] = [], ask?: AskHeinzel) {
+function show(whole: WholeText, others: WholeText[] = [], ask?: AskHeinzel, id = "acme:brief") {
   const views = [whole, ...others].map((one, index) => ({
     id: `job-${index}`,
     label: `${one.heinzel?.name}: ${one.title}`,
@@ -45,7 +45,7 @@ function show(whole: WholeText, others: WholeText[] = [], ask?: AskHeinzel) {
   mockApi({
     "/api/system/ui/widgets": [
       {
-        id: "acme:brief",
+        id,
         module: "acme",
         slots: { today: true },
         refresh: 60,
@@ -193,4 +193,19 @@ it("hands the whole text on, not the start an older app shows", () => {
   const card = { kind: "card" as const, title: whole.title, body: "Today", tone: "neutral" as const, whole };
   expect(widgetText(card)).toBe(`Morning brief: ${whole.text}`);
   expect(widgetText({ ...card, whole: null })).toBe("Morning brief: Today");
+});
+
+it("compares explicit readings only on job reports with no outstanding notes", async () => {
+  const text = "CPU 45 °C · Limit 70 °C\nAll clear.";
+  const view = show(brief({ text }), [], undefined, "heinzel:job-reports");
+  expect(await screen.findByText("All clear.")).toBeVisible();
+  expect(screen.getAllByRole("definition").map((row) => row.textContent)).toEqual(["45 °C", "70 °C"]);
+  view.unmount();
+  const older = show(brief({ text, notes: ["This is the report before it."] }), [], undefined, "heinzel:job-reports");
+  expect(await screen.findByText("This is the report before it.")).toBeVisible();
+  expect(screen.queryByRole("definition")).toBeNull();
+  older.unmount();
+  show(brief({ text }));
+  await screen.findByRole("heading", { name: "Morning brief" });
+  expect(screen.queryByRole("definition")).toBeNull();
 });

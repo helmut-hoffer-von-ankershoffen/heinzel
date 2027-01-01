@@ -8,6 +8,7 @@ import { AboutNumbers, CARD_HEAD, CARD_SIGN } from "@/components/AboutNumbers";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
+import { ReportComparison, reportComparison } from "@/heinzel/jobs/ReportComparison";
 import { momentWords } from "@/heinzel/jobs/when";
 import { appearanceLook } from "@/heinzel/look";
 import { useNow } from "@/heinzel/news";
@@ -124,18 +125,22 @@ export const Notes = ({ notes, calm = false }: { notes: readonly string[]; calm?
 
 export function TextCard({
   widget,
+  jobReport,
   active = true,
   onOpen,
 }: {
   widget: WholeText;
+  jobReport: boolean;
   /** False while another view of the card shows. */
   active?: boolean;
   onOpen: () => void;
 }) {
   const chat = chatOf(widget);
-  const text = (
+  const comparison = jobReport && !widget.notes?.length ? reportComparison(widget.text) : null;
+  const body = comparison?.body ?? widget.text;
+  const text = body && (
     <Prose small className="mt-2 text-sm">
-      {widget.text}
+      {body}
     </Prose>
   );
   return (
@@ -166,8 +171,13 @@ export function TextCard({
       </div>
       {/* A first report that is being written is nothing to worry about; whatever went wrong is. */}
       <Notes notes={widget.notes ?? []} calm={!widget.text.trim() && !widget.actions?.length} />
+      {comparison && (
+        <div className="mt-2">
+          <ReportComparison data={comparison} />
+        </div>
+      )}
       {/* What a button answers for is always read whole. A newer report starts folded again. */}
-      {!widget.text.trim() ? null : widget.actions?.length ? (
+      {!body.trim() ? null : widget.actions?.length ? (
         text
       ) : (
         <Fold key={widget.made_at?.at} active={active}>

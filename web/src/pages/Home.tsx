@@ -13,6 +13,7 @@ import { type TodayCard, useToday } from "@/chat/today";
 import { TodayWidgets } from "@/components/Contributions";
 import { HideToast, TodayHiddenWidgets } from "@/components/HiddenWidgets";
 import { PaneAction, PaneActions, PaneChrome } from "@/components/PaneActions";
+import { ReportComparison, reportComparison } from "@/heinzel/jobs/ReportComparison";
 import { useReportsFollowRuns } from "@/heinzel/jobs/todayReports";
 import { useWaitingAsks, WaitingAsks } from "@/heinzel/jobs/WaitingAsks";
 import { MadeCards } from "@/heinzel/made/MadeCards";
@@ -48,6 +49,8 @@ function Card({
     if (focused) ref.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [focused]);
   const follows = useFollows(onDismiss);
+  const comparison = card.jobReport ? reportComparison(card.detail) : null;
+  const body = comparison?.body ?? card.detail;
   const place = useCallback(
     (item: HTMLLIElement | null) => {
       ref.current = item;
@@ -71,9 +74,8 @@ function Card({
         </PaneAction>
       </PaneChrome>
       <h3 className="pr-10 font-semibold [overflow-wrap:anywhere]">{card.title}</h3>
-      {card.detail && (
-        <p className="text-xs whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{card.detail}</p>
-      )}
+      {comparison && <ReportComparison data={comparison} />}
+      {body && <p className="text-xs whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{body}</p>}
       {card.signIn && <SignInFor name={card.signIn} />}
       <PaneActions className="mt-auto">
         <PaneAction key="open" icon={ArrowUpRight} to={card.route}>

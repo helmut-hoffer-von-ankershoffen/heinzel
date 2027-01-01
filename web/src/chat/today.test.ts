@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SchemaHealthReport, SchemaJobInfo, SchemaNoticeList, SchemaProfile } from "@/api/client";
+import { reportComparison } from "@/heinzel/jobs/ReportComparison";
 import { doctorCards, eventCards, jobCards, outdated, profileCards } from "./today";
 
 const report = (status: string, checks: Record<string, { name: string; status: string }[]>) =>
@@ -216,5 +217,36 @@ describe("The Today cards from notices", () => {
 
   it("has none when the notify module is off", () => {
     expect(eventCards(undefined, now)).toEqual([]);
+  });
+});
+
+describe("the two measurements on a job report", () => {
+  it.each([
+    "Your Mac’s processor is at 92 °C, above the 74 °C limit, at 12:05 on Monday, 5 April 2027, just as it became busy. The fan is running at 64%, and macOS is not slowing it down for heat.",
+    "At 10:39 on Mon 5 Apr 2027 the Mac’s processor reads 92 °C, above your 74 °C limit. It is still busy; the fan runs at 65%.",
+  ])("retains the complete CPU notice and compares only its temperature", (text) => {
+    expect(reportComparison(text)).toMatchObject({ label: "CPU", reading: 92, limit: 74, scale: 92, body: text });
+  });
+
+  it.each([
+    ["Speicher 82,5 % · Grenzwert 80 %", ""],
+    ["Speicher 82,5 % · Grenzwert 80 %. ", ""],
+    ["Speicher 82,5 % · Grenzwert 80 %. Mehr dazu.", "Mehr dazu."],
+    ["Speicher 82,5 % · Grenzwert 80 %\nMehr dazu.", "Mehr dazu."],
+  ])("charts the two labelled values and preserves the remaining report", (text, body) => {
+    expect(reportComparison(text)).toMatchObject({ label: "Speicher", reading: 82.5, limit: 80, scale: 100, body });
+  });
+
+  it.each([
+    "Latency 32 ms · Limit 50 ms.old reading",
+    "No reading. The last report said 92 °C, above the 74 °C limit.",
+    "CPU 92 °C · Limit 74 %",
+    "CPU 92 °C · Limit 74 °C · CPU 80 °C",
+    "Yesterday CPU 92 °C · Limit 74 °C",
+    "CPU 150 % · Limit 80 %",
+    "Your Mac’s processor is at 60 °C, above the 74 °C limit.",
+    "Your Mac’s processor is at 92 °C, above the 74 °C limit. That reading is stale.",
+  ])("keeps an ambiguous report as text", (text) => {
+    expect(reportComparison(text)).toBeNull();
   });
 });

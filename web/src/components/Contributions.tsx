@@ -1110,10 +1110,12 @@ function MachineWidgetBody({ widget, run }: { widget: Widget; run: (effect: Effe
 /** What a card shows, by its shape; `run` does what a press in it means. */
 export function WidgetBody({
   widget: given,
+  jobReport = false,
   active = true,
   run,
 }: {
   widget: Widget;
+  jobReport?: boolean;
   /** False while another view of its card shows. */
   active?: boolean;
   run: (effect: Effect) => void;
@@ -1124,6 +1126,7 @@ export function WidgetBody({
       return (
         <TextCard
           widget={widget}
+          jobReport={jobReport}
           active={active}
           onOpen={() => {
             const chat = chatOf(widget);
@@ -1347,6 +1350,7 @@ function WidgetCard({
   const choice = useViewChoice(current);
   const widget = current.widget;
   if (!widget) return null;
+  const jobReport = current.id === "heinzel:job-reports";
   // The card is named and sized by its first view; its colour, buttons and "Ask" follow the view showing.
   const views = current.views ?? [];
   const shown = drawn(views[choice.index]?.widget ?? widget);
@@ -1391,7 +1395,7 @@ function WidgetCard({
       </PaneChrome>
       {views.length > 1 ? (
         <ViewSwitcher title={title} views={views} index={choice.index} choose={choice.choose}>
-          {(view, active) => <WidgetBody widget={view} active={active} run={run} />}
+          {(view, active) => <WidgetBody widget={view} jobReport={jobReport} active={active} run={run} />}
         </ViewSwitcher>
       ) : current.id === MACHINE_ENTRY ? (
         <MachineGallery
@@ -1402,7 +1406,7 @@ function WidgetCard({
         />
       ) : (
         <div className="min-w-0">
-          <WidgetBody widget={shown} run={run} />
+          <WidgetBody widget={shown} jobReport={jobReport} run={run} />
         </div>
       )}
       {(cardActions.length > 0 || ask) && (

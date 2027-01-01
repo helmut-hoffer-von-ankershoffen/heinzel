@@ -69,6 +69,27 @@ describe("Home", () => {
     };
   };
 
+  it("renders a comparison only for a Heinzel job notice and retains its explanation", async () => {
+    const body = "CPU 92 °C · Limit 74 °C. Fan at 64%.";
+    const notices = [
+      { kind: "heinzel", key: "heinzel-job:sample" },
+      { kind: "heinzel", key: "another" },
+      { kind: "draft", key: "heinzel-job:sample" },
+    ].map(({ kind, key }, n) => ({ ...doctorNotice(String(n), `Report ${n}`, key), kind, body }));
+    mockApi({ ...base, "/api/system/notify/list": { notices } });
+    renderAt("/");
+    for (const [n] of notices.entries()) {
+      const heading = await screen.findByRole("heading", { name: `Report ${n}` });
+      const card = within(heading.closest("li") as HTMLElement);
+      if (n === 0) {
+        expect(card.getAllByRole("definition").map((row) => row.textContent)).toEqual(["92 °C", "74 °C"]);
+        expect(card.getByText("Fan at 64%.")).toBeVisible();
+      } else {
+        expect(card.queryByRole("definition")).toBeNull();
+      }
+    }
+  });
+
   it("hides a warn Doctor card with 11 findings while setup is open, and brings it back on close", async () => {
     const { calls } = mockApi({
       ...base,

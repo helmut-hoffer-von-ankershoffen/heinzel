@@ -1,0 +1,68 @@
+// A job may report one measured value against an explicit limit. Keep the report itself readable on every client.
+import { t } from "@/i18n";
+
+const number = String.raw`\d{1,6}(?:[.,]\d{1,2})?`;
+const unit = "(°C|°F|%|GB|MB|ms)";
+// Job notices flatten whitespace. A full stop or a line break separates the leading comparison from the report.
+const endOfLead = String.raw`\.? *(?:\r?\n|$)|\. +`;
+const header = new RegExp(
+  `^(CPU|GPU|Memory|RAM|Speicher|Fan|Lüfter|Temperature|Temperatur|Latency|Latenz) (${number}) *${unit} · (Limit|Threshold|Grenze|Grenzwert) (${number}) *${unit}(?:${endOfLead})`,
+);
+// The two older CPU notices state what was read at the time. Match their complete forms so a quote, missing
+// reading or correction can never be turned into a measurement by picking numbers out of a longer story.
+const processorReading = String.raw`(?:Your Mac[’']s processor is at|At \d\d:\d\d on [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} \d{4} the Mac[’']s processor reads)`;
+const context = String.raw`(?:, at \d\d:\d\d on [A-Z][a-z]+, \d{1,2} [A-Z][a-z]+ \d{4}, just as it became busy)?`;
+const fan = String.raw`(?: The fan is running at \d{1,3}%, and macOS is not slowing it down for heat\.| It is still busy; the fan runs at \d{1,3}%\.)?`;
+const cpuNotice = new RegExp(
+  `^${processorReading} (${number}) °C, above (?:the|your) (${number}) °C limit${context}\\.${fan}$`,
+);
+
+function comparison(label: string, value: string, limitLabel: string, threshold: string, unit: string, body: string) {
+  const reading = Number(value.replace(",", "."));
+  const limit = Number(threshold.replace(",", "."));
+  const scale = unit === "%" ? 100 : Math.max(reading, limit);
+  if (!scale || reading > scale || limit > scale) return null;
+  return { label, value, reading, limitLabel, threshold, limit, unit, scale, body };
+}
+
+export function reportComparison(text: string) {
+  const fields = header.exec(text);
+  if (fields) {
+    const [, label, value, unit, limitLabel, threshold, otherUnit] = fields;
+    return label && value && unit && limitLabel && threshold && unit === otherUnit
+      ? comparison(label, value, limitLabel, threshold, unit, text.slice(fields[0].length))
+      : null;
+  }
+  const [, value, threshold] = cpuNotice.exec(text.trim()) ?? [];
+  if (!value || !threshold) return null;
+  const result = comparison(t("jobs.reading.cpu"), value, t("jobs.reading.limit"), threshold, "°C", text);
+  return result && result.reading > result.limit ? result : null;
+}
+
+/** Two bars share one zero baseline. Their visible labels and values also carry the comparison for a screen reader. */
+export function ReportComparison({ data }: { data: NonNullable<ReturnType<typeof reportComparison>> }) {
+  const rows = [
+    { label: data.label, value: data.value, amount: data.reading, fill: "bg-primary" },
+    { label: data.limitLabel, value: data.threshold, amount: data.limit, fill: "bg-muted-foreground" },
+  ];
+  return (
+    <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md bg-muted/50 px-3 py-2 text-xs">
+      {rows.map(({ label, value, amount, fill }) => (
+        <div className="contents" key={label}>
+          <dt className="font-medium">{label}</dt>
+          <dd className="col-span-2 grid grid-cols-subgrid items-center">
+            <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-muted">
+              <span
+                className={`block h-full rounded-full ${fill}`}
+                style={{ width: `${(100 * amount) / data.scale}%` }}
+              />
+            </span>
+            <span className="text-right font-medium tabular-nums">
+              {value} {data.unit}
+            </span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
