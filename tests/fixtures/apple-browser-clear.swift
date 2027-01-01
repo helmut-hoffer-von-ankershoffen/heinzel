@@ -160,6 +160,7 @@ struct BrowserClearProbe {
             try await Task.sleep(for: .milliseconds(25))
         }
         precondition(guest.title == "Start" && !guest.isHidden, "the personal tab must be visible")
+        let previous = Set(workspace.subviews.map(ObjectIdentifier.init))
         _ = try await guest.evaluateJavaScript("""
             window.addEventListener("message", e => {
                 if (e.source === window.child && e.origin === "https://provider.example" && e.data === "finished")
@@ -181,7 +182,12 @@ struct BrowserClearProbe {
         precondition(guest.title == "Opened", "window.open should give the site a real child window")
         let active = await send("state")
         precondition((active["tabs"] as? [[String: Any]])?.count == 4 && guest.isHidden)
-        let child = workspace.subviews.compactMap { $0 as? WKWebView }.first { !$0.isHidden }!
+        // The reserved .example host can already have failed DNS and hidden the error page.
+        // Identify the newly attached view independently of that race.
+        let added = workspace.subviews.compactMap { $0 as? WKWebView }.filter { !previous.contains(ObjectIdentifier($0)) }
+        precondition(added.count == 1 && (active["selected"] as? String) != opener)
+        let child = added[0]
+        if initialURL.isEmpty { precondition(!child.isHidden) }
         precondition(child.configuration.websiteDataStore === guest.configuration.websiteDataStore)
         precondition(child.configuration.defaultWebpagePreferences.isLockdownModeEnabled)
         precondition(child.configuration.userContentController === guest.configuration.userContentController)
