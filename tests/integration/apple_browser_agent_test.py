@@ -5,7 +5,6 @@ store kept in memory and a website of this test; what the person does in the pan
 """
 
 import base64
-import contextlib
 import itertools
 import json
 import platform
@@ -243,6 +242,10 @@ class App:
             self.agent(action, tab, **args)
         return refusal.value.code, str(refusal.value)
 
+    def connect(self) -> None:
+        assert self.person(probe="connect") == {"open": True}
+        _until(lambda: self._bridge.available)
+
     def script(self, url: str, script: str) -> object:
         return self.person(probe="page", url=url, script=script)["result"]
 
@@ -253,44 +256,91 @@ def kernel(make_kernel):
 
 
 @pytest.fixture
-def app(probe: Path, kernel, tmp_path: Path) -> Iterator[App]:
+def launched_app(probe: Path, kernel, tmp_path: Path) -> Iterator[tuple[App, list[str]]]:
     slots = _browser_bridge.BridgeSlots(SESSION, None)
-    with contextlib.closing(socket.socket()) as free:
-        free.bind(("127.0.0.1", 0))
-        port = free.getsockname()[1]
-    served = WebHarness(kernel, port=port, token=SESSION, bridge_token=slots).app
-    server = uvicorn.Server(uvicorn.Config(served, host="127.0.0.1", port=port, log_level="error"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    _until(lambda: server.started)
-    bridge = _browser_bridge.kernel_bridge(kernel)
-    assert bridge is not None
-    with website(_pages, tmp_path) as (proxy, asked):
-        process = subprocess.Popen(
-            [str(probe), f"http://127.0.0.1:{port}", SESSION, str(proxy)],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-        )  # fmt: skip
-        assert process.stdin is not None
-        assert process.stdout is not None
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "index.html").write_text("<!doctype html><title>Workspace</title>")
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        port = listener.getsockname()[1]
+        served = WebHarness(kernel, port=port, token=SESSION, static=workspace, bridge_token=slots).app
+        server = uvicorn.Server(uvicorn.Config(served, log_level="error"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
         try:
-            token = process.stdout.readline().strip()
-            assert slots.register(f"app-tabs:{token}") is True
-            application = App(process, bridge)
-            # The very first guest load must already go through this test's proxy.
-            application.person(action="navigate", url=PERSON)
-            _until(lambda: application.person(action="tabs")["tabs"][0]["status"] != "loading")
-            personal = application.person(action="tabs")["tabs"][0]
-            assert (personal["url"], personal["title"], personal["status"]) == (PERSON, "Personal tab", "ready"), asked
-            assert "person.fixture.example:443" in asked
-            assert application.person(probe="connect") == {"open": True}
-            _until(lambda: bridge.available)
-            yield application
+            _until(lambda: server.started)
+            bridge = _browser_bridge.kernel_bridge(kernel)
+            assert bridge is not None
+            with website(_pages, tmp_path) as (proxy, asked):
+                process = subprocess.Popen(
+                    [str(probe), f"http://127.0.0.1:{port}", SESSION, str(proxy)],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                )  # fmt: skip
+                assert process.stdin is not None
+                assert process.stdout is not None
+                try:
+                    token = process.stdout.readline().strip()
+                    assert token
+                    assert slots.register(f"app-tabs:{token}") is True
+                    yield App(process, bridge), asked
+                finally:
+                    process.stdin.close()
+                    process.wait(process_hang())
+                    process.stdout.close()
         finally:
-            process.stdin.close()
-            process.wait(process_hang())
-            process.stdout.close()
             server.should_exit = True
             thread.join(scaled(10))
+
+
+def _first_load(app: App, url: str) -> tuple[dict, list[str]]:
+    app.person(action="navigate", url=url)
+    try:
+        _until(lambda: app.person(action="tabs")["tabs"][0]["status"] != "loading")
+    except AssertionError as error:
+        raise AssertionError(app.person(probe="load-events")) from error
+    return app.person(action="tabs")["tabs"][0], app.person(probe="load-events")["events"]
+
+
+@pytest.fixture
+def app(launched_app: tuple[App, list[str]]) -> App:
+    application, asked = launched_app
+    personal, events = _first_load(application, PERSON)
+    opened = personal["url"], personal["title"], personal["status"]
+    assert opened == (PERSON, "Personal tab", "ready"), (events, asked)
+    assert "person.fixture.example:443" in asked, events
+    application.connect()
+    return application
+
+
+def test_first_load_reports_workspace_authentication_failure(launched_app: tuple[App, list[str]]) -> None:
+    application, asked = launched_app
+    application.person(probe="invalid-session")
+    tab, events = _first_load(application, PERSON)
+    assert tab["status"] == "unavailable"
+    assert events == ["auth started", "auth HTTP 401", "preparation failed NSURLErrorDomain -1013"]
+    assert asked == []
+
+
+def test_first_load_starts_the_broker_without_a_fixture_proxy(launched_app: tuple[App, list[str]]) -> None:
+    application, asked = launched_app
+    application.person(probe="closed-broker")
+    tab, events = _first_load(application, PERSON)
+    assert tab["status"] == "unavailable"
+    assert events == [
+        "auth started", "auth accepted", "rules compiled", "constructing broker", "starting broker",
+        "preparation failed NSURLErrorDomain -999",
+    ]  # fmt: skip
+    assert asked == []
+
+
+def test_first_load_reports_provisional_navigation_failure(launched_app: tuple[App, list[str]]) -> None:
+    application, asked = launched_app
+    # The proxy serves its own site, whose certificate is not trusted for this name.
+    tab, events = _first_load(application, "https://untrusted.example/")
+    assert tab["status"] == "unavailable"
+    assert events[:-1] == ["auth started", "auth accepted", "rules compiled", "fixture proxy", "navigation issued"]
+    assert re.fullmatch(r"provisional failure NSURLErrorDomain -\d+", events[-1])
+    assert "untrusted.example:443" in asked
 
 
 def _tools(kernel, *calls: tuple[str, dict]) -> list[dict]:

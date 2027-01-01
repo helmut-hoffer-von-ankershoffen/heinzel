@@ -5,7 +5,7 @@ import WebKit
 /// The Mac app's browser for agents without the app: its bridge socket, its command engine and its real panes, with a
 /// store kept in memory only and a website of the test behind a proxy of the test.
 ///
-/// `probe ORIGIN SESSION_TOKEN PROXY_PORT [BRIDGE_TOKEN]` prints the token of its attach, then answers one JSON line for
+/// `probe ORIGIN SESSION_TOKEN PROXY_PORT` prints the token of its attach, then answers one JSON line for
 /// each it reads: a command of the browser panel, or, with `probe`, what the test does in the person's place.
 
 // Only here: the certificate of the test's own website, which no authority signed.
@@ -24,8 +24,14 @@ extension IntegratedBrowser {
 
 @MainActor
 private final class Loaded: NSObject, WKNavigationDelegate {
-    var done: CheckedContinuation<Void, Never>?
+    var done: CheckedContinuation<Void, Error>?
     func webView(_: WKWebView, didFinish _: WKNavigation!) { done?.resume(); done = nil }
+    func webView(_: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) {
+        done?.resume(throwing: error); done = nil
+    }
+    func webView(_: WKWebView, didFail _: WKNavigation!, withError error: Error) {
+        done?.resume(throwing: error); done = nil
+    }
 }
 
 @main
@@ -46,9 +52,13 @@ struct BrowserAgentProbe {
         window.contentView = workspace
         let loaded = Loaded()
         workspace.navigationDelegate = loaded
-        await withCheckedContinuation { continuation in
+        try await withCheckedThrowingContinuation { continuation in
             loaded.done = continuation
-            workspace.loadHTMLString("<!doctype html><title>Workspace</title>", baseURL: endpoint.origin)
+            workspace.load(URLRequest(url: endpoint.origin))
+        }
+        guard try await workspace.evaluateJavaScript("document.title") as? String == "Workspace" else {
+            FileHandle.standardError.write(Data("Fixture workspace did not load.\n".utf8))
+            return
         }
         _ = try await workspace.evaluateJavaScript("sessionStorage.setItem('hz.token', '\(arguments[2])')")
 
@@ -56,6 +66,8 @@ struct BrowserAgentProbe {
         var fixture = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: .init(arguments[3])!))
         fixture.allowFailover = false
         browser?.fixtureProxy = fixture
+        // Every ordinary first navigation must work even when constructing the unrelated broker would fail.
+        browser?.fixtureMakeBroker = { _ in throw URLError(.cannotConnectToHost) }
         let taker = BrowserAgentTaker(load: .seconds(8))
         let socket = ChromeCookieSocket(place: "tabs", taker: { taker })
         print(socket.offer())
@@ -68,6 +80,17 @@ struct BrowserAgentProbe {
             var answer: [String: Any] = [:]
             switch request["probe"] as? String {
             case nil: answer = await browser?.handle(request, in: workspace, excluding: endpoint) ?? [:]
+            case "load-events":
+                answer = ["events": browser?.fixtureLoadEvents ?? []]
+            case "invalid-session":
+                _ = try await workspace.evaluateJavaScript("sessionStorage.setItem('hz.token', 'invalid')")
+            case "closed-broker":
+                browser?.fixtureProxy = nil
+                browser?.fixtureMakeBroker = { host in
+                    let broker = try BrowserNetwork(deniedHost: host)
+                    broker.close()
+                    return broker
+                }
             case "connect":
                 socket.connect(origin: endpoint.origin)
                 for _ in 0..<200 where !socket.isOpen { try await Task.sleep(for: .milliseconds(25)) }
