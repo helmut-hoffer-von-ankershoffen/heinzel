@@ -239,6 +239,9 @@ describe("the two measurements on a job report", () => {
 
   it.each([
     ["Pool temperature 22.5 °C · Target 24 °C.", "Pool temperature", 22.5, 24],
+    ["CPU 83 °C · Limit 76 °C. No thermal throttling detected.", "CPU", 83, 76],
+    ["Latency 32 ms · Limit 50 ms. The reading is 18 ms below the limit.", "Latency", 32, 50],
+    ["Storage 86 % · Target 85 %. Usage is 1 percentage point above the target.", "Storage", 86, 85],
     ["Memory usage 86% · Limit 80%.", "Memory usage", 86, 80],
     ["Luftfeuchte 43 % · Ziel 50 %.", "Luftfeuchte", 43, 50],
   ])("charts the label the job chose for its current reading", (text, label, reading, limit) => {
@@ -251,6 +254,12 @@ describe("the two measurements on a job report", () => {
     "CPU 92 °C · Limit 74 %",
     "CPU 92 °C · Limit 74 °C · CPU 80 °C",
     "Yesterday CPU 92 °C · Limit 74 °C",
+    "CPU 0 °C · Limit 74 °C. Disregard this value. The sensor is disconnected.",
+    "CPU 92 °C · Limit 74 °C. Fan at 63%. Please disregard.",
+    "Temperature 16 °C · Target 22 °C. The reading is 6 °C above the target.",
+    "Temperature 16 °C · Target 22 °C. The reading is 7 °C below the target.",
+    "Temperature 16 °C · Target 22 °C. The reading is 6 °F below the target.",
+    "CPU 90 °C · Limit 74 °C. Other unrelated prose.",
     "CPU 92 °C · Limit 74 °C. That was the last reading. The sensor is offline.",
     "CPU 0 °C · Limit 74 °C. The sensor returned an error, so there is no current reading.",
     "CPU 91 °C · Limit 74 °C. Correction: this measurement is invalid.",

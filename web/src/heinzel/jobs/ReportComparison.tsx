@@ -9,10 +9,28 @@ const endOfLead = String.raw`\.? *(?:\r?\n|$)|\. +`;
 const label = String.raw`([\p{L}][\p{L} -]{0,22})`;
 const target = "(Limit|Threshold|Target|Goal|Grenze|Grenzwert|Ziel)";
 const header = new RegExp(`^${label} (${number}) *${unit} · ${target} (${number}) *${unit}(?:${endOfLead})`, "u");
-// A later sentence can withdraw a plausible-looking measurement. If in doubt, keep the full notice as prose.
-const stale = /\b(?:yesterday|last|old|earlier|previous|missing|unavailable|no|gestern|früher|zuletzt|fehlt|kein)\b/iu;
-const withdrawn =
-  /\b(?:offline|invalid|error|failed|stale|outdated|correction|unreliable|unknown|cached|veraltet|ungültig|fehler|korrektur|unbekannt|keine[rmns]?|unzuverlässig|ausgefallen|nicht verfügbar)\b/iu;
+const stale =
+  /\b(?:yesterday|last|old|earlier|previous|missing|unavailable|no|offline|error|stale|invalid|gestern|früher|zuletzt|fehlt|kein|veraltet|fehler)\b/iu;
+
+// Never infer freshness from arbitrary follow-up prose. Only draw a standalone comparison, a known status
+// or a difference we can verify against both values. Otherwise the entire original notice remains readable.
+const fanSpeed =
+  /^(?:(?:The )?Fan (?:was |is )?at (?:\d{1,2}|100) ?%(?:, and the processor was running without throttling)?|(?:Der )?Lüfter (?:lief mit |bei )(?:\d{1,2}|100) ?%(?: Leistung)?)\.?$/iu;
+const simpleStatus =
+  /^(?:All clear|No (?:thermal )?throttling(?: detected)?|Alles in Ordnung|Keine Drosselung|Mehr dazu)\.?$/iu;
+const difference = new RegExp(
+  String.raw`^(?:The \p{L}+|Usage) is (${number}) *(°C|°F|GB|MB|ms|percentage points?) (above|below) (?:the )?(?:limit|threshold|target|goal)\.?$`,
+  "iu",
+);
+
+function supportedDetail(body: string, value: number, limit: number, unit: string) {
+  if (!body || simpleStatus.test(body) || fanSpeed.test(body)) return true;
+  const [, amount, kind, direction] = difference.exec(body) ?? [];
+  if (!amount || !kind || !direction) return false;
+  const delta = Number(amount.replace(",", ".")) * (direction.toLowerCase() === "above" ? 1 : -1);
+  return (unit === "%" ? /^percentage points?$/iu.test(kind) : kind === unit) && Math.abs(value - limit - delta) < 1e-8;
+}
+
 // The two older CPU notices state what was read at the time. Match their complete forms so a quote, missing
 // reading or correction can never be turned into a measurement by picking numbers out of a longer story.
 const processorReading = String.raw`(?:Your Mac[’']s processor is at|At \d\d:\d\d on [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} \d{4} the Mac[’']s processor reads)`;
@@ -34,10 +52,21 @@ export function reportComparison(text: string) {
   const fields = header.exec(text);
   if (fields) {
     const [, label, value, unit, limitLabel, threshold, otherUnit] = fields;
-    if (!label || stale.test(text) || withdrawn.test(text) || label === limitLabel) return null;
-    return value && unit && limitLabel && threshold && unit === otherUnit
-      ? comparison(label, value, limitLabel, threshold, unit, text.slice(fields[0].length))
-      : null;
+    if (
+      !label ||
+      stale.test(label) ||
+      label === limitLabel ||
+      !value ||
+      !unit ||
+      !limitLabel ||
+      !threshold ||
+      unit !== otherUnit
+    ) {
+      return null;
+    }
+    const body = text.slice(fields[0].length);
+    const result = comparison(label, value, limitLabel, threshold, unit, body);
+    return result && supportedDetail(body.trim(), result.reading, result.limit, unit) ? result : null;
   }
   const [, value, threshold] = cpuNotice.exec(text.trim()) ?? [];
   if (!value || !threshold) return null;
