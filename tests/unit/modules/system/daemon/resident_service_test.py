@@ -15,6 +15,8 @@ import pytest
 from rich.console import Console
 
 from heinzel import Config, HeinzelError, JobInactive, JobLet, Module, NothingDue, Status
+from heinzel.kernel import boot
+from heinzel.modules.system.config import ConfigService
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings, _nothing_due, _run_receipts
 from heinzel.modules.system.daemon._alarming import job_checks
 from heinzel.modules.system.daemon._ledger import Ledger
@@ -26,6 +28,7 @@ from heinzel.modules.system.daemon._runtime import lock
 from heinzel.modules.system.daemon._scheduler import EXIT_INACTIVE, EXIT_TIMED_OUT
 from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.modules.system.daemon._units import plist_path
+from heinzel.modules.system.lifecycle._verify import loaded_settings
 from heinzel.services.core._job_start import VARIABLE, JobStart
 from heinzel.services.install import _replaced_files, _start_check
 from heinzel.spec._config import ConfigFile
@@ -125,6 +128,29 @@ def service(make_kernel, settings, tmp_path, jobs, clock) -> DaemonService:
         which=lambda name: f"/bin/{name}",
         quiescence_probe=lambda command: pytest.fail(str(command)),
     )
+
+
+@pytest.mark.parametrize(
+    ("file_limit", "env_limit", "cap"), [(None, None, None), (4, None, 4), (1, None, 1), (6, 4, 4)]
+)
+def test_resident_scheduler_respects_the_configured_limit(tmp_path, monkeypatch, file_limit, env_limit, cap):
+    config = tmp_path / "limits.toml"
+    config.write_text(
+        "[system.daemon]\n# max_children = 4\n"
+        if file_limit is None
+        else f"[system.daemon]\nmax_children = {file_limit}\n"
+    )
+    monkeypatch.setenv("HZ_CONFIG", str(config))
+    if env_limit is not None:
+        monkeypatch.setenv("HZ_SYSTEM_DAEMON__MAX_CHILDREN", str(env_limit))
+    kernel = boot(cwd=tmp_path, builtin_only=True)
+    service = DaemonService.for_user(kernel)
+    scheduler = service._new_scheduler(lambda _task, _slot: Child(1), time.monotonic, [], lambda: None)
+    assert scheduler.max_children == cap
+    setting = ConfigService(kernel).get("system.daemon.max_children")
+    assert setting.value == cap
+    assert setting.default is None
+    assert loaded_settings(kernel)["system.daemon", "max_children"] == json.dumps(cap)
 
 
 # Triggers

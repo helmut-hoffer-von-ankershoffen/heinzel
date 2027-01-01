@@ -209,6 +209,49 @@ def test_max_parallel_lets_runs_of_one_task_overlap(make, clocks, spawner):
     assert len(spawner.live()) == 2
 
 
+@pytest.mark.parametrize(("listeners", "expected"), [(0, (0, 4)), (1, (1, 3)), (4, (4, 2)), (5, (5, 2)), (9, (6, 2))])
+def test_automatic_capacity_keeps_room_for_due_jobs(make, clocks, spawner, listeners, expected):
+    kept, scheduled = expected
+    residents = [Task(id=f"example:listen{i}", trigger="resident") for i in range(listeners)]
+    jobs = [Task(id=f"example:job{i}", trigger="cron", schedule="* * * * *") for i in range(5)]
+    scheduler = make(*residents, *jobs)
+    scheduler.step()
+    assert len(spawner.live()) == kept
+    clocks.advance(30)
+    scheduler.step()
+    assert len(spawner.live()) == kept + scheduled
+    assert len([name for name in spawner.ids() if name.startswith("example:job")]) == scheduled
+    assert scheduler.step() > 0.05, "with every slot busy the next child check sets the wait"
+
+
+@pytest.mark.parametrize("stopped", ["pause", "drain"])
+def test_open_scheduled_slots_do_not_override_pause_or_drain(make, clocks, spawner, stopped):
+    residents = [Task(id=f"example:listen{i}", trigger="resident") for i in range(5)]
+    due = Task(id="example:job", trigger="cron", schedule="* * * * *")
+    scheduler = make(*residents, due)
+    scheduler.step()
+    assert len(spawner.live()) == 5
+    if stopped == "pause":
+        scheduler.paused = True
+    else:
+        scheduler.request_drain()
+    clocks.advance(30)
+    scheduler.step()
+    assert spawner.ids() == [task.id for task in residents]
+
+
+@pytest.mark.parametrize(("cap", "scheduled"), [(1, 0), (4, 0), (6, 1), (12, 4)])
+def test_an_explicit_cap_still_counts_listeners_and_scheduled_children(make, clocks, spawner, cap, scheduled):
+    residents = [Task(id=f"example:listen{i}", trigger="resident") for i in range(5)]
+    jobs = [Task(id=f"example:job{i}", trigger="cron", schedule="* * * * *") for i in range(4)]
+    scheduler = make(*residents, *jobs, max_children=cap)
+    scheduler.step()
+    clocks.advance(30)
+    scheduler.step()
+    assert len(spawner.live()) == min(5, cap) + scheduled
+    assert len([name for name in spawner.ids() if name.startswith("example:job")]) == scheduled
+
+
 def test_the_global_cap_holds_tasks_back_until_a_child_ends(make, clocks, spawner):
     tasks = [Task(id=f"example:t{index}", trigger="cron", schedule="* * * * *") for index in range(3)]
     scheduler = make(*tasks, max_children=2)

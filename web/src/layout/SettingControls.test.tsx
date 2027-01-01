@@ -212,6 +212,36 @@ describe("Schema setting metadata", () => {
     expect(batch).toHaveBeenCalledExactlyOnceWith({ assign: [], unset: ["sample.limit"] });
   });
 
+  it("stages a fixed four from automatic capacity and resets it to automatic", async () => {
+    const automatic = {
+      ...setting("default"),
+      section: "system.daemon",
+      key: "max_children",
+      default: null,
+      value: null,
+      json_schema: {
+        title: "Parallel tasks",
+        anyOf: [{ type: "integer", minimum: 1, maximum: 64 }, { type: "null" }],
+      },
+    };
+    const { rerender } = render(<Row setting={automatic} />);
+    const user = userEvent.setup();
+    const number = screen.getByRole("spinbutton", { name: "Parallel tasks" });
+    expect(number).toHaveValue(null);
+    await user.type(number, "4");
+    await user.tab();
+    expect(screen.getByTestId("expected-settings")).toHaveTextContent('"value":4');
+    await user.click(screen.getByRole("button", { name: /Restart now: Parallel tasks/ }));
+    expect(batch).toHaveBeenLastCalledWith({ assign: ["system.daemon.max_children=4"], unset: [] });
+
+    rerender(<Row setting={{ ...automatic, value: 4, source: "user" }} />);
+    expect(number).toHaveValue(4);
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.getByTestId("expected-settings")).toHaveTextContent('"value":null');
+    await user.click(screen.getByRole("button", { name: /Restart now: Parallel tasks/ }));
+    expect(batch).toHaveBeenLastCalledWith({ assign: [], unset: ["system.daemon.max_children"] });
+  });
+
   it("stages an ordinary switch value until the shared confirmation is pressed", async () => {
     render(
       <Row

@@ -41,12 +41,15 @@ class DaemonSettings(ModuleSettings):
         "starts a short run every few minutes. Applies when the service is installed, restarted or updated.",
         json_schema_extra={"x-expert": True},
     )
-    max_children: int = Field(
-        default=4,
+    max_children: int | None = Field(
+        default=None,
         ge=1,
         le=64,
+        examples=[8],
         title="Parallel tasks",
-        description="How many tasks the resident background service runs at once, each in its own process.",
+        description="Leave unset for automatic capacity. Up to four tasks run at once, rising with active listeners "
+        "to six listeners and two scheduled tasks. Set a number for a fixed total. Start now can exceed either limit. "
+        "Restart the background service to apply changes.",
         json_schema_extra={"x-expert": True},
     )
     load_all_plugins: bool = Field(
