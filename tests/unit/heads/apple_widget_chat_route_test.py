@@ -58,4 +58,4 @@ def test_every_card_that_shows_a_heinzel_is_told_when_a_notice_arrives() -> None
     told = set(re.findall(r'"(Heinzel[A-Za-z]+)"', service.split("for kind in [", 1)[1].split("]", 1)[0]))
     data = (root / "Shared/ActivityWidgetData.swift").read_text(encoding="utf-8")
     kinds = dict(re.findall(r'static let (\w*[kK]ind) = "(\w+)"', data))
-    assert told == {kinds[name] for name in ("kind", "pinnedKind", "rosterKind", "musicChatKind")}
+    assert told == {kinds[name] for name in ("kind", "pinnedKind", "rosterKind", "musicChatKind", "writeKind")}

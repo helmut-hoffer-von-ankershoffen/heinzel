@@ -23,7 +23,7 @@
         var list = people.prefix(count).enumerated().map { index, one in
             WidgetHeinzel(id: "hz-" + String(repeating: "0", count: 24) + String(format: "%02d", index),
                           name: long ? one.long : one.name, state: "awake", activity: calm && ["waiting_for_you", "stuck"].contains(one.activity) ? "idle" : one.activity,
-                          asks: one.wants.isEmpty || calm ? 0 : 1, lastApproved: nil, nextWake: nil,
+                          asks: one.wants.isEmpty || calm ? 0 : 1, lastApproved: nil, nextWake: index == 5 ? now.addingTimeInterval(3600).timeIntervalSince1970 : nil,
                           portrait: faces ? try? Data(contentsOf: URL(fileURLWithPath: facesDirectory + "/\(index)\(calm ? "-calm" : "").png")) : nil,
                           says: calm && one.question ? "Your seat is booked: the train at 9:12, coach 7." : one.says, saidBy: one.by, saidAt: now.addingTimeInterval(-one.minutes * 60 - age).timeIntervalSince1970,
                           wants: calm ? "" : one.wants, question: calm ? false : one.question,
@@ -84,7 +84,7 @@
     static func main() {
         let arguments = CommandLine.arguments
         facesDirectory = arguments[1]
-        let now = Date.now
+        let now = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
         func entry(_ count: Int, age: TimeInterval = 40, long: Bool = false, faces: Bool = true, calm: Bool = false) -> ActivityEntry {
             ActivityEntry(date: now, activity: snapshot(count, now: now, age: age, long: long, faces: faces, calm: calm), fresh: age < 300)
         }
@@ -141,6 +141,35 @@
             add("write-selected-\(letter)", family, WritePromptWidgetView(entry: configured))
             add("write-foreign-\(letter)", family, WritePromptWidgetView(entry: foreign))
         }
+        let sleeping = entry(6)
+        let scheduled = sleeping.addressed(to: scope + "/" + sleeping.activity!.roster[5].id)
+        precondition(scheduled.writeWake == now.addingTimeInterval(3600))
+        var stale = scheduled
+        stale.fresh = false
+        precondition(stale.writeWake == nil)
+        let past = ActivityEntry(date: now.addingTimeInterval(3601), activity: scheduled.activity,
+                                 writeChoice: scheduled.writeChoice, writeRecipient: scheduled.writeRecipient)
+        precondition(past.writeWake == nil)
+        add("write-wake-M", .systemMedium, WritePromptWidgetView(entry: scheduled))
+        for (letter, family) in letters.prefix(2) {
+            add("write-large-type-\(letter)", family,
+                WritePromptWidgetView(entry: entry(6, age: 3600, long: true)).environment(\.dynamicTypeSize, .accessibility5),
+                size: CGSize(width: family == .systemSmall ? 155 : 329, height: 155))
+            add("write-redacted-\(letter)", family, WritePromptWidgetView(entry: configured).redacted(reason: .privacy))
+            add("write-dimmed-\(letter)", family, WritePromptWidgetView(entry: configured).environment(\.isLuminanceReduced, true))
+        }
+        var malformed = available.activity!
+        malformed.workspaceScope = "unknown"
+        add("write-invalid-scope", .systemMedium, WritePromptWidgetView(entry: ActivityEntry(date: now, activity: malformed)))
+        var retired = available.activity!
+        retired.heinzels = [WidgetHeinzel(id: selected, name: "Former recipient", state: "retired", activity: nil,
+                                          asks: nil, lastApproved: nil, nextWake: nil, portrait: nil)]
+        let retiredEntry = ActivityEntry(date: now, activity: retired).addressed(to: scope + "/" + selected)
+        add("write-retired", .systemMedium, WritePromptWidgetView(entry: retiredEntry))
+        var reordered = available.activity!
+        reordered.heinzels?.swapAt(1, 2)
+        add("write-reordered-M", .systemMedium, WritePromptWidgetView(entry: ActivityEntry(date: now, activity: reordered)))
+        add("write-standby-S", .systemSmall, WritePromptWidgetView(entry: available), container: false)
         let absent = entry(0).addressed(to: scope + "/" + selected)
         add("write-removed", .systemSmall, WritePromptWidgetView(entry: absent))
         var partial = ActivityWidgetData(awake: 5, waiting: 3, updatedAt: now, heinzels: [])
@@ -185,6 +214,15 @@
             (.accessoryInline, CGSize(width: 240, height: 26)), (.systemSmall, size(.systemSmall)),
         ]
         let another = available.addressed(to: scope + "/" + available.activity!.roster[1].id)
+        precondition(pixels(WritePromptWidgetView(entry: spoken), .systemMedium, size(.systemMedium), container: true)
+            != pixels(WritePromptWidgetView(entry: silent), .systemMedium, size(.systemMedium), container: true),
+            "An unlocked Write card omits what the Heinzel needs")
+        for (_, family) in letters.prefix(2) {
+            let cards = [configured, another].map { WritePromptWidgetView(entry: $0) }
+            let hidden = cards.map { pixels($0.redacted(reason: .privacy), family, size(family), container: true) }
+            let dimmed = cards.map { pixels($0.environment(\.isLuminanceReduced, true), family, size(family), container: true) }
+            precondition(hidden[0] == hidden[1] && dimmed[0] == dimmed[1], "A private Write card identifies its recipient")
+        }
         for (family, size) in open {
             precondition(pixels(WritePromptWidgetView(entry: configured), family, size, container: false)
                 == pixels(WritePromptWidgetView(entry: another), family, size, container: false),
