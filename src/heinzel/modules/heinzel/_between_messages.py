@@ -179,7 +179,7 @@ class MessageCargo:
             not (to or topic)
             or not message.text
             or kind == "ended"
-            or ((kind == "update" or message.topics) and not everything)
+            or ((kind == "update" or message.topics or message.mark is not None) and not everything)
         ):
             return None
         # A workspace that gets only what is handed over hears of nobody it was not told of.

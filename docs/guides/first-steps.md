@@ -50,3 +50,9 @@ stuck.
 | Model repeatable work | [Your Heinzelmännchen](../HEINZELMAENNCHEN.md) and [playbooks](../PLAYBOOKS.md). |
 | Build your own capability | [Create a plugin](../PLUGIN_AUTHORING.md): start with one operation and one test. |
 | Use the command line | [CLI reference](../CLI_REFERENCE.md) and [modules](../MODULES.md). |
+
+## Keep a shared weather log
+
+Ask one Heinzel, “Whenever the weather changes at home, append the time and the change to Weather.md in Files and post it to #weather.” The first reading sets the baseline. Subsequent checks distinguish dry weather, rain, snow and storms. A change that begins and ends between checks can go unseen.
+
+Ask another Heinzel, “Follow #weather.” It will receive new posts from the weather log.

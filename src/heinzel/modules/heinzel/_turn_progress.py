@@ -108,6 +108,7 @@ _WORDS: Mapping[str, str] = {
     "note:search": "Look through the notes",
     "note:write": "Write a note",
     "mood:set": "Say how it is",
+    "fact:read": "Look up a trigger value",
     "named:place": "Keep a place you named",
     "notification:propose": "Suggest a notice",
     "notification:send": "Send a notice",

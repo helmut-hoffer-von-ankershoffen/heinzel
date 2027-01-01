@@ -13,6 +13,7 @@ from heinzel.modules.heinzel._between_rounds import delivery_lock
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._message_models import Address, HeinzelMessage, Mark
 from heinzel.modules.heinzel._message_tools import TalkTools
+from heinzel.modules.heinzel._run_files import RunFiles
 from tests.unit.modules.heinzel_between_support import Side, Two, two  # noqa: F401
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -668,3 +669,43 @@ def test_an_active_turn_does_not_receive_a_request_after_its_deadline(pair: Pair
         assert not journal.facts().news(pair.helmi)
         reached = journal.facts().reached[key]["", pair.helmi]
         assert reached.state == ("read" if where == "read-before" else "not-delivered")
+
+
+def test_a_weather_observation_in_the_shared_log_reaches_a_subscriber_on_a_sleeping_mac_once(pair: Pair):
+    pair.larch.crew.wants[pair.helmi] = ["weather"]
+    pair.two.off(pair.larch)
+    side = pair.birch
+    line = "- 2026-01-03T13:00:00+00:00 · dry → rain"
+    with side.user.local("cli"):
+        for turn in ("run-first", "run-retry"):
+            tools = TalkTools(side.sessions, pair.nele, side.kernel, turn=turn, run=True)
+            tools.weather_task = "Keep Weather.md and post to #weather"
+            tools.about = f"Read #another in your standing role. {tools.weather_task}"
+            log = RunFiles(
+                side.kernel,
+                side.sessions,
+                pair.nele,
+                turn,
+                heard=lambda: None,
+                strangers=lambda: False,
+                private=lambda: False,
+                observations=(line,),
+                check_topic=tools.check_observation_topic,
+                post=tools.post_observation,
+            )
+            with pytest.raises(HeinzelError, match="named in this task"):
+                log.do({"do": "weather", "file": "Other.md", "topic": "#another"})
+            assert "no “Other.md”" in log.do({"do": "read", "file": "Other.md"})
+            log.do({"do": "weather", "file": "Weather.md", "topic": "#weather"})
+            assert log.do({"do": "read", "file": "Weather.md"}).count(line) == 1
+        with pytest.raises(HeinzelError, match="named in this task"):
+            tools.post_observation("#another", line)
+    assert len(pair.all(side)) == 1
+    BetweenRoad(side.between).nudge()
+    side.round()
+    assert not pair.all(pair.larch)
+    pair.two.on(pair.larch)
+    pair.two.rounds(4)
+    [came] = pair.all(pair.larch)
+    assert (came.text, came.topics) == (line, ["weather"])
+    assert pair.woken["larch"].asked == [pair.helmi]

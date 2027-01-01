@@ -250,11 +250,26 @@ class RuleRuns(OwnRuns):
         by = self._woken_by.get(run.run_id) if at is None else None  # in a folder it hears none of these values
         tools = super()._tools(session, job, run, notice, at)
         tools.keeps_files = job.when.rule is not None and job.job_id.startswith("own-")
+        if by is not None and tools.keeps_files:
+            tools.weather_task = job.task
+            tools.observations = tuple(
+                f"- {change.at.isoformat(timespec='seconds')} · {change.observation}"
+                for change in by[1]
+                if change.observation
+            )
         if by is not None and any(why.outside for change in by[1] for why in change.because):
             tools.repeats_a_stranger()  # somebody else may have written the value that stands in its first words
         if by is not None and any(source_of(each)[1].private for each in by[0].rule.comparisons):
             tools.told_in_private = True  # and that value may be the person's own
         return tools
+
+    @override
+    def _finish(self, session: str, job: HeinzelJob, ended: JobRun, notice: "RunNotice") -> None:
+        tools = self._tools_of.get(ended.run_id)
+        if ended.outcome == "done" and tools is not None and tools.weather_unfinished():
+            ended.outcome = "partly"
+            ended.reason = "Some weather observations still need to be recorded or published."
+        super()._finish(session, job, ended, notice)
 
     @override
     def _said(
@@ -297,6 +312,8 @@ def _line(change: Change, now: datetime) -> str:
     """One change in words; the day stands first, for the times of two clocks may follow it."""
     day = "today" if theirs(change.at).date() == theirs(now).date() else f"on {theirs(change.at):%A, %Y-%m-%d},"
     at = f"{day} at {'the latest at ' if change.late else ''}{clock_of(change.at)}"
+    if change.observation:
+        return f"- Weather changed {at}: {change.observation}."
     said = f"- It {'became true' if change.became else 'stopped being true'} {at}. "
     said += "; ".join(each.text for each in change.because if not each.outside)
     if now - change.at >= timedelta(minutes=10):

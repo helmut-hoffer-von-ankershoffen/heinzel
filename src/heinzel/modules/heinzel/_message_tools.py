@@ -20,6 +20,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_now",
 ]
 
+import hashlib
 import json
 import re
 import time
@@ -228,6 +229,7 @@ class TalkTools(JobTools):
         self._hinted = False
         self.written_to: list[str] = []
         """Whom the last message went to, for the record of the turn."""
+        self.weather_task = ""
         self.about = ""
         """In a run: its job in the person's words. One that is about nobody else goes without these tools: they would
         cost more than the whole of a small job."""
@@ -341,23 +343,51 @@ class TalkTools(JobTools):
         named = list(dict.fromkeys(map(topics.named, into)))
         return [who for who, _ in topics.followers(named) if who.place != ("", self._session)], named
 
+    def check_observation_topic(self, topic: str) -> None:
+        """Check the requested weather topic against this task's own words.
+
+        Raises:
+            HeinzelError: If the task cannot write to this topic.
+        """
+        if (
+            not self._talks()
+            or not re.fullmatch(r"#[\w-]{1,60}", topic)
+            or not re.search(rf"(?<!\w){re.escape(topic)}(?![\w-])", self.weather_task)
+        ):
+            msg = "Use a #topic named in this task"
+            raise HeinzelError(msg)
+
+    def post_observation(self, topic: str, line: str) -> str:
+        """Publish the checked observation with a stable journal receipt."""
+        self.check_observation_topic(topic)
+        identity = json.dumps([self._session, topic.casefold(), line])
+        key = f"msg-{hashlib.sha256(identity.encode()).hexdigest()[:32]}"
+        return self._deliver(_Send(to=[topic], text=line), key=key)
+
     def _send(self, asked: _Send) -> str:
+        return self._deliver(asked, key="")
+
+    def _deliver(self, asked: _Send, *, key: str) -> str:
         if self._sent >= A_TURN:
             msg = f"You have written {A_TURN} messages in this answer; that is all for now"
             raise HeinzelError(msg)
         wakes, facts = self._wakes(), self._messages.facts()
+        if key and key in facts.written:
+            return "This observation is already in the topic."
         to, topics = self._to(asked, facts)
         answer_in = self._answer_in(asked, to, topics)
         paused = self.others.paused(to) if answer_in else []
         if paused and not (to := [each for each in to if each not in paused]):
             msg = f"Nobody was asked: {and_so_on(map(self.others.of, paused))} is paused by your person"
             raise HeinzelError(msg)
-        self._keeps_the_profile(asked.text, to)
         events = self._crud.repository.control_read(self._session).events
+        mark = mark_of(events, self._turn, wakes.company(self._session), read=self._read_data())
+        self._keeps_private(asked.text, to, private=mark is not None)
         message = self._messages.write(
             self.others.me,
             to,
             asked.text,
+            key=key,
             waits=self._awaits and not topics and not answer_in,
             deadline=asked.deadline,
             topics=topics,
@@ -365,7 +395,7 @@ class TalkTools(JobTools):
             own_word=self._own_word(),
             outside=self._outside(),
             answers=asked.answers,
-            mark=mark_of(events, self._turn, wakes.company(self._session), read=self._read_data()),
+            mark=mark,
             turn=self._turn,
         )
         self._sent += 1
@@ -380,11 +410,11 @@ class TalkTools(JobTools):
             return self._asked_into(message, paused)
         return self._answered(message) if self._awaits else self._arrived(message)
 
-    def _keeps_the_profile(self, text: str, to: Sequence[Address]) -> None:
-        """Nothing of the person's private profile goes to a workspace that does not share everything with this one.
+    def _keeps_private(self, text: str, to: Sequence[Address], *, private: bool) -> None:
+        """Keep private reads and the person's profile within their own workspaces.
 
         Raises:
-            HeinzelError: If the text repeats it.
+            HeinzelError: If the turn may repeat private data or the text repeats the profile.
         """
         far, kernel = {each.workspace for each in to if not each.here}, self._kernel
         if not far:
@@ -392,6 +422,9 @@ class TalkTools(JobTools):
         crew = kernel.resolve(MessageRoad).crew() if kernel is not None and kernel.provides(MessageRoad) else ()
         if far <= {each.workspace for each in crew}:
             return
+        if private:
+            msg = "Not sent: this answer may contain private data and can only be shared within your own workspaces."
+            raise HeinzelError(msg)
         if self._repeats(text):
             raise HeinzelError(NOT_SENT)
 

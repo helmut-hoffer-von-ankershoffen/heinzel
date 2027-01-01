@@ -178,7 +178,7 @@ class FileSource(Source):
     # Setting it -------------------------------------------------------------------------------------------------------
 
     @override
-    def agreed(self, look: Look, each: Comparison) -> Comparison:
+    def selected(self, look: Look, each: Comparison) -> Comparison:
         """With the file as it is called from the beginning on, and what is asked in one form.
 
         Raises:
