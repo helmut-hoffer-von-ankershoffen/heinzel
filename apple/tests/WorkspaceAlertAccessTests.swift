@@ -70,7 +70,71 @@ import UserNotifications
         print("PASS: only what the page asked for sounds in front")
     }
 
+    static func enrollmentPersistsWithoutActionEscalation() {
+        let suite = "push-choices-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let choices = PushEnrollmentChoices(defaults: defaults)
+        precondition(!choices.mayEnroll("new"))
+        choices.migrate(known: ["ambiguous", "active"], active: ["active"], resting: ["signed-out"])
+        precondition(choices.mayEnroll("active"))
+        precondition(choices.previous(for: "signed-out").isEmpty)
+        precondition(!choices.mayEnroll("signed-out", unavailable: ["old-id-removed-remotely"]))
+        precondition(choices.mayEnroll("new") && !choices.mayEnroll("ambiguous"))
+        choices.set(.automatic, for: "new")
+        choices.remember("former-device", for: "new")
+        choices.remember("later-key-only", for: "new")
+        let reopened = PushEnrollmentChoices(defaults: UserDefaults(suiteName: suite)!)
+        precondition(!reopened.mayEnroll("new", unavailable: ["former-device"]))
+        precondition(!reopened.mayEnroll("new", unavailable: ["later-key-only"]))
+        precondition(reopened.mayEnroll("new", unavailable: ["another-device"]))
+        precondition(reopened.actionScopes(for: "new", shares: false, widgets: ["widget.edit", "widget.press"])
+            == ["attention", "widget.press"])
+        // The server advertising share later cannot add that permission to a delivery-only enrollment.
+        precondition(reopened.actionScopes(for: "new", shares: true, widgets: []) == ["attention"])
+        choices.set(.automaticWithShares, for: "previously-sharing")
+        precondition(reopened.actionScopes(for: "previously-sharing", shares: true, widgets: []) == ["attention", "share.send"])
+        precondition(reopened.actionScopes(for: "previously-sharing", shares: false, widgets: []) == ["attention"])
+        reopened.set(.stopped, for: "new")
+        choices.initialize(inactive: [])
+        precondition(!choices.mayEnroll("new") && choices.previous(for: "new") == ["former-device", "later-key-only"])
+        precondition(choices.mayEnroll("another"))
+        choices.set(.manual, for: "new")
+        precondition(reopened.mayEnroll("new"))
+    }
+
+    @MainActor static func appleRegistrationAfterStopAndTimeout() async {
+        var requests = 0, stops = 0, refreshes = 0
+        var respond = {}
+        let apple = ApplePushRegistration(register: { requests += 1; respond() },
+                                          unregister: { stops += 1 }, changed: { refreshes += 1 })
+        respond = { Task { @MainActor in apple.received(Data([0xab])) } }
+        let first = await apple.deliveryToken()
+        precondition(first == "ab" && requests == 1)
+        let cached = await apple.deliveryToken()
+        precondition(cached == first && requests == 1)
+
+        apple.stop()
+        apple.received(Data([0xcc])) // In-flight callback from before the last workspace stopped.
+        precondition(stops == 1 && apple.token == nil && refreshes == 1)
+        respond = { Task { @MainActor in apple.received(Data([0xcd])) } }
+        let afterStop = await apple.deliveryToken()
+        precondition(requests == 2 && afterStop == "cd" && refreshes == 2)
+
+        var lateRequests = 0, wakes = 0
+        let late = ApplePushRegistration(timeout: .zero, register: { lateRequests += 1 },
+                                         unregister: {}, changed: { wakes += 1 })
+        let expired = await late.deliveryToken()
+        precondition(expired == nil && wakes == 0)
+        late.received(Data([0xef]))
+        precondition(wakes == 1)
+        let recovered = await late.deliveryToken()
+        precondition(recovered == "ef" && lateRequests == 1)
+    }
+
     @MainActor static func main() async {
+        await appleRegistrationAfterStopAndTimeout()
+        enrollmentPersistsWithoutActionEscalation()
         let decide = PushNotifications.retirement
         precondition(decide("a", nil, true, false) == .unknown)
         precondition(decide("a", nil, false, true) == .unknown)

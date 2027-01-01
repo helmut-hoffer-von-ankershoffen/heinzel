@@ -167,7 +167,8 @@ export const notify = {
   "push.help":
     "The relay receives each device’s Apple push token, an installation ID and encrypted notices. It can’t read the notices.",
   "push.off": "Nothing is sent to the push relay. Turn on push to choose which notifications to send.",
-  "push.here": "Tap Push to this device, then allow notifications.",
+  "push.here":
+    "If you paired directly with a Mac and Heinzel hasn’t recognized the workspace as yours, choose Push to this device. You can also use it to resume delivery.",
   "push.kinds": "Which notices are pushed",
   "push.kind.draft": "Drafts to approve",
   "push.kind.heinzel": "Heinzel notifications",
@@ -187,7 +188,7 @@ export const notify = {
   "push.devices": "Devices",
   "push.none": "No device gets pushes yet.",
   "push.noneHelp":
-    "On your iPhone or iPad, open this workspace in the app, allow notifications for Heinzel, and turn on Push to this device in Settings → Notifications.",
+    "Open the workspace in the paired Heinzel app. When Heinzel recognizes it as yours, including through iCloud, and Apple allows notifications, the device registers automatically. For a direct pairing Heinzel hasn’t recognized, choose Push to this device in Settings → Notifications.",
   "push.platform.ios": "iPhone or iPad",
   "push.platform.macos": "Mac",
   "push.forget": "Stop pushing to {name}",

@@ -252,8 +252,9 @@ struct WorkspaceView: WebRepresentable {
                     } catch {}
                     const share = typeof request.share === "boolean" ? { share: request.share } : {};
                     const widgets = Array.isArray(request.widgets) ? { widgets: request.widgets.map(String) } : {};
+                    const unavailable = Array.isArray(request.unavailable) ? { unavailable: request.unavailable } : {};
                     const device = typeof request.device === "string" ? { device: request.device } : {};
-                    return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share, ...widgets, ...device });
+                    return window.webkit.messageHandlers.heinzelNotices.postMessage({ action: "push-" + request.action, paired, ...share, ...widgets, ...device, ...unavailable });
                 };
                 // `addFiles`: this app opens its file panel for the page. `camera`: it may use the camera.
                 Object.defineProperty(window, "heinzelDesktop", {
@@ -430,6 +431,7 @@ struct WorkspaceView: WebRepresentable {
     private func updateWidgetActivity(_ coordinator: Navigation) {
         coordinator.reportWidgetBackendUnsupported = reportWidgetBackendUnsupported
         coordinator.isWidgetWorkspaceCurrent = isWidgetWorkspaceCurrent
+        coordinator.updatePushReadiness()
         guard isSelected() else { return }
         coordinator.refreshWorkspaceVersion(revision: versionRefreshRevision)
         promptComposer?.navigation = coordinator

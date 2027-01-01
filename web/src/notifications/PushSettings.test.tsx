@@ -125,13 +125,13 @@ describe("PushSettings", () => {
     );
     expect(screen.queryByRole("switch", { name: "Failed runs" })).toBeNull();
     expect(screen.getByText(/Nothing is sent to the push relay/)).toBeInTheDocument();
-    expect(screen.queryByText(/allow notifications for Heinzel/)).toBeNull();
+    expect(screen.queryByText(/the device registers automatically/)).toBeNull();
   });
 
   it("says what a connected phone must do to be listed", async () => {
     show();
     expect(await screen.findByText("No device gets pushes yet.")).toBeInTheDocument();
-    expect(screen.getByText(/allow notifications for Heinzel, and turn on Push to this device/)).toBeInTheDocument();
+    expect(screen.getByText(/the device registers automatically/)).toBeInTheDocument();
     expect(screen.getByText("Devices").compareDocumentPosition(screen.getByText("Heinzel notifications"))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
@@ -186,6 +186,19 @@ describe("PushSettings", () => {
     expect(sent && new URL(sent.url).search).toBe("");
     expect(sent && (await sent.clone().json())).toEqual(registration);
     expect(await screen.findByText("iPhone")).toBeInTheDocument();
+  });
+
+  it("offers manual setup for a direct remote pairing without iCloud or a location choice", async () => {
+    localStorage.setItem("hz.device", "hzd_direct");
+    const push = vi.fn(async ({ action }: { action: string }) => (action === "enable" ? REGISTRATION : null));
+    Object.assign(window, { heinzelDesktop: { push } });
+    const { user, calls } = show({}, { watch: true });
+    await waitFor(() => expect(push).toHaveBeenCalledWith({ action: "candidate", paired: true }));
+    expect(await screen.findByText(/If you paired directly with a Mac/)).toBeInTheDocument();
+    expect(call(calls, "/api/system/notify/push-register")).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "Push to this device" }));
+    await waitFor(() => expect(call(calls, "/api/system/notify/push-register")).toBeDefined());
+    expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "automatic" }));
   });
 
   it("offers retry when only the app has push on for this device", async () => {
@@ -294,7 +307,7 @@ describe("PushSettings", () => {
     const retry = await screen.findByRole("button", { name: "Retry push setup" });
     await waitFor(() => expect(retry).toBeEnabled());
     expect(screen.getByText("Push setup is unfinished on this device.")).toBeInTheDocument();
-    expect(screen.queryByText(/allow notifications for Heinzel, and turn on Push to this device/)).toBeNull();
+    expect(screen.queryByText(/the device registers automatically/)).toBeNull();
     await user.click(retry);
     expect(await screen.findByRole("button", { name: "Stop pushing to this device" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();

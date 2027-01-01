@@ -143,6 +143,14 @@ the relay confirms; this includes routes registered before the switch existed. B
 push status or at the daemon's next tick. The install's enrolment is not withdrawn: the relay has no request for that,
 and an unused install key expires after 90 days.
 
+**First registration.** With push enabled on the workspace, the paired app registers on opening a confirmed personal
+workspace if Apple already allows notifications. The app recognizes its local Mac, a workspace in its iCloud
+directory or one previously identified as the person's own. For a direct link to another Mac without that ownership
+information, the person can choose “Push to this device” in Settings. A fresh registration uses the same action scopes as the app's
+key-only registration. The app remembers a local stop across restarts and sign-ins. Before restoring delivery after
+sign-out it checks that the previous device ID has left the workspace's active list and its removal list. Older
+installs kept no record of a completed stop, so known inactive workspaces on upgrade retain manual setup. This includes a signed-out workspace whose old device ID was discarded.
+
 **Token rotation and unregister.** While a workspace is on, its page registers this device again on every load and
 whenever the app reports a new APNs token; the same device id updates its route. "Stop pushing to this device" (or
 removing this device's row) forgets the workspace's key in the app and unregisters the device at hz, which deletes its

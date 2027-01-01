@@ -9,17 +9,19 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { SchemaPushStatus } from "@/api/client";
 import { keys } from "@/api/keys";
-import { deviceToken } from "@/api/token";
+import { deviceToken, subscribeAuthority } from "@/api/token";
 import { appPlace, tellTheApp } from "@/place/device";
 import { useNamedPlaces } from "@/place/named";
 import {
   askPush,
+  automaticPush,
   changePush,
   isKeyRegistration,
   isRegistration,
   nativePush,
   pendingPushRemoval,
   pushDevice,
+  pushPairing,
   registerPush,
   tellShares,
   WIDGET_SCOPES,
@@ -50,8 +52,14 @@ export function usePushRegistration() {
         try {
           if (withKey) places = await wantsPlaces();
           if (!active) return;
-          const answer = await askPush(bridge, "status");
-          if (!active) return;
+          const pairing = pushPairing();
+          const current = () => active && pushPairing() === pairing;
+          let answer = await askPush(bridge, "status");
+          if (current() && !answer && pairing) {
+            // An unavailable status check leaves the existing countdown/widget key registration independent.
+            answer = await automaticPush(bridge, pairing, current).catch(() => null);
+          }
+          if (!current()) return;
           client.setQueryData(keys.system.notify.thisDevice, pushDevice(answer));
           const cached = client.getQueryData<SchemaPushStatus>(keys.system.notify.push);
           const removed = (id: string) => cached?.removed?.some(({ device }) => device === id);
@@ -60,15 +68,15 @@ export function usePushRegistration() {
             // On load and explicit app refresh, a paired page still registers its action key (ADR 0181).
             if (withKey && deviceToken()) {
               const key = await bridge({ action: "key", paired: true, widgets: WIDGET_SCOPES });
-              if (active && isKeyRegistration(key) && !removed(key.device)) await registerPush(key);
+              if (current() && isKeyRegistration(key) && !removed(key.device)) await registerPush(key, current);
             }
             return;
           }
           if (removed(answer.device)) return;
           if (!withKey && !needsRetry && cached?.devices.some(({ device }) => device === answer.device)) return;
-          const status = await registerPush(answer);
+          const status = await registerPush(answer, current);
           needsRetry = !status.devices.some(({ device }) => device === answer.device);
-          if (!active) return;
+          if (!current()) return;
           client.setQueryData(keys.system.notify.push, status);
           await tellShares(bridge, status.share === true);
         } catch {
@@ -93,6 +101,14 @@ export function usePushRegistration() {
     const onVisible = () => {
       if (document.visibilityState === "visible") onResume();
     };
+    let pairing = pushPairing();
+    const unsubscribe = subscribeAuthority(() => {
+      const next = pushPairing();
+      if (next !== pairing) {
+        pairing = next;
+        onRefresh();
+      }
+    });
     onRefresh();
     window.addEventListener(PUSH_REFRESH, onRefresh);
     window.addEventListener("hz:place-told", onTold);
@@ -101,6 +117,7 @@ export function usePushRegistration() {
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      unsubscribe();
       window.removeEventListener(PUSH_REFRESH, onRefresh);
       window.removeEventListener("hz:place-told", onTold);
       window.removeEventListener("online", onResume);

@@ -168,6 +168,110 @@ describe("usePushRegistration", () => {
     expect(registers(calls)).toHaveLength(1);
   });
 
+  describe("first registration", () => {
+    const status = { feature: true, on: true, devices: [], removed: [] };
+    const accepted = { ...status, devices: [{ device: REGISTRATION.device }] };
+    function first(
+      options: {
+        live?: () => unknown;
+        previous?: readonly string[];
+        eligible?: boolean;
+        token?: string | null;
+        session?: string;
+        ready?: () => unknown;
+      } = {},
+    ) {
+      if (options.token !== null) localStorage.setItem("hz.device", options.token ?? "hzd_paired");
+      sessionStorage.setItem("hz.token", options.session ?? "session");
+      const push = vi.fn(async ({ action }: { action: string }) => {
+        if (action === "candidate" && options.eligible !== false) return { previous: options.previous ?? [] };
+        if (action === "automatic") return options.ready ? options.ready() : REGISTRATION;
+        return null;
+      });
+      Object.assign(window, { heinzelDesktop: { push } });
+      const { calls } = mockApi({
+        "/api/system/notify/push": options.live ?? (() => status),
+        "/api/system/notify/push-register": () => accepted,
+      });
+      const client = queryClient();
+      render(
+        <Providers client={client}>
+          <Probe />
+        </Providers>,
+      );
+      return { push, calls, client };
+    }
+
+    it("registers on first open with a live paired status, without asking for permission", async () => {
+      const { calls, push, client } = first();
+      await waitFor(() => expect(client.getQueryData(keys.system.notify.push)).toEqual(accepted));
+      expect(calls.map((request) => new URL(request.url).pathname)).toEqual([
+        "/api/system/notify/push",
+        "/api/system/notify/push-register",
+      ]);
+      expect(calls.every((request) => request.headers.get("authorization") === "Bearer hzd_paired")).toBe(true);
+      expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "enable" }));
+      expect(await registers(calls)[0]?.clone().json()).toEqual(REGISTRATION);
+    });
+
+    it.each([
+      ["workspace switch is off", { live: () => ({ ...status, on: false }) }],
+      ["feature is off", { live: () => ({ ...status, feature: false }) }],
+      ["removals are unknown", { live: () => ({ ...status, removed: null }) }],
+      [
+        "prior pairing was removed remotely",
+        { previous: ["old"], live: () => ({ ...status, removed: [{ device: "old" }] }) },
+      ],
+      [
+        "prior registration has not retired",
+        { previous: ["old"], live: () => ({ ...status, devices: [{ device: "old" }] }) },
+      ],
+      ["workspace is ineligible or stopped", { eligible: false }],
+    ] as const)("keeps push off when %s", async (_reason, options) => {
+      const { push, calls } = first(options);
+      await waitFor(() => expect(push).toHaveBeenCalledWith(expect.objectContaining({ action: "key" })));
+      expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "automatic" }));
+      expect(registers(calls)).toHaveLength(0);
+    });
+
+    it("uses the phone's paired iCloud sign-in for delivery without a local action key", async () => {
+      const { calls, push } = first({ token: null, session: "hzd_cloud" });
+      await waitFor(() => expect(registers(calls)).toHaveLength(1));
+      expect(calls.every((request) => request.headers.get("authorization") === "Bearer hzd_cloud")).toBe(true);
+      expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ action: "key" }));
+      expect(await registers(calls)[0]?.clone().json()).not.toHaveProperty("action_key");
+    });
+
+    it("waits for pairing and retries on a confirmed workspace", async () => {
+      const { push, calls } = first({ token: null });
+      await waitFor(() => expect(push).toHaveBeenCalledWith({ action: "status" }));
+      expect(calls).toHaveLength(0);
+      localStorage.setItem("hz.device", "hzd_paired");
+      act(() => void window.dispatchEvent(new Event("heinzel-push-refresh")));
+      await waitFor(() => expect(registers(calls)).toHaveLength(1));
+    });
+
+    it("retries when Apple permission or a token becomes available", async () => {
+      const ready = vi.fn(() => REGISTRATION as unknown).mockReturnValueOnce(null);
+      const { push, calls } = first({ ready });
+      await waitFor(() => expect(push).toHaveBeenCalledWith(expect.objectContaining({ action: "key" })));
+      expect(registers(calls)).toHaveLength(0);
+      act(() => void window.dispatchEvent(new Event("online")));
+      await waitFor(() => expect(registers(calls)).toHaveLength(1));
+    });
+
+    it("drops the result when the pairing changes during enrollment", async () => {
+      const { calls, push } = first({
+        ready: () => {
+          localStorage.removeItem("hz.device");
+          return REGISTRATION;
+        },
+      });
+      await waitFor(() => expect(push).toHaveBeenCalledWith(expect.objectContaining({ action: "automatic" })));
+      expect(registers(calls)).toHaveLength(0);
+    });
+  });
+
   describe("without push, the action key alone (ADR 0181)", () => {
     const KEY = {
       device: REGISTRATION.device,

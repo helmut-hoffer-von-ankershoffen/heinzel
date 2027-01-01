@@ -1404,10 +1404,40 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         nativeAudio = nil
     }
 
+    private var pushWasReady = false
+
+    private var personalPushWorkspace: Bool {
+        endpoint.isThisMac || isOwnWorkspace() || WhereIAm.shared.isMine(endpoint.placeName)
+    }
+
+    /// The page can mount before sign-in or iCloud ownership is known. Wake its registration when both arrive.
+    func updatePushReadiness() {
+        let ready = isSelected() && !requiresVerification() && personalPushWorkspace
+        if ready && !pushWasReady { pushTokenChanged() }
+        pushWasReady = ready
+    }
+
+    /// The phone can open with its iCloud pairing in session storage. Only the kind crosses WebKit.
+    private func pushPairing(in view: WKWebView) async -> String? {
+        try? await view.callAsyncJavaScript("""
+            if (location.origin !== new URL(origin).origin) return null;
+            const local = localStorage.getItem('hz.device');
+            const value = local ?? sessionStorage.getItem('hz.token');
+            return typeof value === 'string' && /^hzd_[A-Za-z0-9_-]{32,128}$/.test(value)
+                ? (local === null ? 'cloud' : 'local') : null;
+            """, arguments: ["origin": endpoint.origin.absoluteString], in: nil, contentWorld: .defaultClient) as? String
+    }
+
     private func handleNotice(_ request: [String: Any], in view: WKWebView) async -> Any? {
         let notices = WorkspaceNotifications.shared
         let revision = documentRevision
         let current = { self.isSelected() && self.workspace === view && self.documentRevision == revision }
+        let paired = request["paired"] as? Bool == true
+        let personalPairing = {
+            guard current(), self.personalPushWorkspace, !self.requiresVerification(),
+                  case .idle = self.provisionalLoad else { return false }
+            return view.url.map(self.endpoint.owns) == true
+        }
         let widgets = request["widgets"] as? [String] ?? []
         switch request["action"] as? String {
         case "status": return await notices.status(for: endpoint)
@@ -1422,11 +1452,24 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         case "push-enable":
             guard current() else { return ["problem": "Open this workspace first."] }
             return await PushNotifications.shared.enable(
-                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true, widgets: widgets)
+                scope: notices.scope(for: endpoint), paired: paired, widgets: widgets, current: current)
+        case "push-candidate":
+            guard personalPairing(), await pushPairing(in: view) != nil, personalPairing() else { return nil }
+            return PushNotifications.shared.candidate(scope: notices.scope(for: endpoint))
+        case "push-automatic":
+            guard personalPairing(), let unavailable = request["unavailable"] as? [String],
+                  let pairing = await pushPairing(in: view), personalPairing() else { return nil }
+            return await PushNotifications.shared.automatic(scope: notices.scope(for: endpoint), unavailable: Set(unavailable),
+                                                            pairedLocally: paired && pairing == "local", widgets: widgets,
+                                                            current: personalPairing)
         case "push-status":
             if let on = request["share"] as? Bool { PushNotifications.shared.setShares(on, scope: notices.scope(for: endpoint)) }
-            return await PushNotifications.shared.status(
-                scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true, widgets: widgets)
+            let scope = notices.scope(for: endpoint)
+            let automatic = PushNotifications.shared.isAutomatic(scope: scope)
+            let pairing = automatic && personalPairing() ? await pushPairing(in: view) : nil
+            if automatic && pairing == nil { return nil }
+            return await PushNotifications.shared.status(scope: scope, paired: paired && (!automatic || pairing == "local"),
+                                                         widgets: widgets, current: personalPairing)
         case "push-key":
             return PushNotifications.shared.keyOnly(
                 scope: notices.scope(for: endpoint), paired: request["paired"] as? Bool == true, widgets: widgets)

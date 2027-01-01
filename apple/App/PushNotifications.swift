@@ -6,6 +6,125 @@ import AppKit
 import UIKit
 #endif
 
+/// A workspace's delivery choice outlives its sign-in. Only public, retired device IDs survive key deletion.
+struct PushEnrollmentChoices {
+    private let defaults: UserDefaults
+    private let key = "heinzelPushChoices"
+    private let previousKey = "heinzelPushPreviousDevices"
+    enum Choice: String { case automatic, automaticWithShares, manual, stopped }
+    init(defaults: UserDefaults) { self.defaults = defaults }
+    var initialized: Bool { defaults.object(forKey: key) != nil }
+    private var choices: [String: String] { defaults.dictionary(forKey: key) as? [String: String] ?? [:] }
+
+    func initialize(inactive: Set<String>) {
+        guard !initialized else { return }
+        defaults.set(Dictionary(uniqueKeysWithValues: inactive.map { ($0, Choice.stopped.rawValue) }), forKey: key)
+    }
+
+    func migrate(known: Set<String>, active: Set<String>, resting: Set<String>) {
+        // Old sign-out deleted the identity, so its remote removal status cannot be checked.
+        initialize(inactive: known.subtracting(active).union(resting))
+    }
+
+    func choice(for scope: String) -> Choice? { choices[scope].flatMap(Choice.init(rawValue:)) }
+    func set(_ choice: Choice, for scope: String) {
+        var kept = choices
+        kept[scope] = choice.rawValue
+        defaults.set(kept, forKey: key)
+    }
+
+    private var identities: [String: [String]] { defaults.dictionary(forKey: previousKey) as? [String: [String]] ?? [:] }
+    func remember(_ device: String, for scope: String, replacing: Bool = false) {
+        var kept = identities
+        let previous = replacing ? [] : kept[scope] ?? []
+        let next = Set(previous + [device]).sorted()
+        if kept[scope] != next {
+            kept[scope] = next
+            defaults.set(kept, forKey: previousKey)
+        }
+    }
+
+    func previous(for scope: String) -> [String] { identities[scope] ?? [] }
+    func mayEnroll(_ scope: String, unavailable: Set<String> = []) -> Bool {
+        initialized && choice(for: scope) != .stopped && unavailable.isDisjoint(with: previous(for: scope))
+    }
+
+    func automatic(_ scope: String) -> Bool {
+        let choice = choice(for: scope)
+        return choice == .automatic || choice == .automaticWithShares
+    }
+
+    func actionScopes(for scope: String, shares: Bool, widgets: [String]) -> [String] {
+        let actions = automatic(scope)
+            ? (choice(for: scope) == .automaticWithShares && shares ? ["attention", "share.send"] : ["attention"])
+            : ["attention", "notice.reply", "notice.decide", "share.send"]
+        return actions + PushKeyStore.widgetScopes(widgets)
+    }
+}
+
+/// An APNs token belongs to the current OS registration. Stopping delivery discards both together.
+@MainActor
+final class ApplePushRegistration {
+    private let register: () -> Void
+    private let unregister: () -> Void
+    private let changed: () -> Void
+    private let timeout: Duration
+    private var requested = false
+    private var timer: Task<Void, Never>?
+    private var waiters: [CheckedContinuation<String?, Never>] = []
+    private(set) var token: String?
+
+    init(timeout: Duration = .seconds(20), register: @escaping () -> Void, unregister: @escaping () -> Void,
+         changed: @escaping () -> Void) {
+        (self.timeout, self.register, self.unregister, self.changed) = (timeout, register, unregister, changed)
+    }
+
+    func request() {
+        requested = true
+        register()
+    }
+
+    func deliveryToken() async -> String? {
+        if let token { return token }
+        return await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+            guard waiters.count == 1 else { return }
+            timer = Task { [weak self, timeout] in
+                do { try await Task.sleep(for: timeout) } catch { return }
+                self?.failed()
+            }
+            request()
+        }
+    }
+
+    func stop() {
+        requested = false
+        token = nil
+        finish(nil)
+        unregister()
+    }
+
+    func received(_ data: Data) {
+        guard requested else { return }
+        let value = data.map { String(format: "%02x", $0) }.joined()
+        let newToken = value != token
+        token = value
+        finish(value)
+        // The first workspace may already have timed out and still be visible.
+        if newToken { changed() }
+    }
+
+    func failed() { finish(nil) }
+
+    private func finish(_ value: String?) {
+        timer?.cancel()
+        timer = nil
+        let waiting = waiters
+        waiters = []
+        for waiter in waiting { waiter.resume(returning: value) }
+    }
+}
+
 /// Pushes from each connected workspace's hz install (ADR 0176); nothing is pushed until a workspace has the
 /// preview feature `push_notices` and its page registers this device.
 ///
@@ -31,12 +150,25 @@ final class PushNotifications {
     private lazy var center = UNUserNotificationCenter.current()
     private let defaults = UserDefaults.standard
     private let scopesKey = "heinzelPushWorkspaces"
-    private let tokenKey = "heinzelPushToken"
     private let installKey = "heinzelPushInstall"
     private let shareKey = "heinzelShareWorkspaces"
     private let restingKey = "heinzelPushResting"
+    private let choices = PushEnrollmentChoices(defaults: .standard)
+    private var consentRevision = 0
     private var telling: Task<Void, Never>?
-    private var tokenWaiters: [CheckedContinuation<Data?, Never>] = []
+    private let apple = ApplePushRegistration(register: {
+        #if os(macOS)
+        NSApplication.shared.registerForRemoteNotifications()
+        #else
+        UIApplication.shared.registerForRemoteNotifications()
+        #endif
+    }, unregister: {
+        #if os(macOS)
+        NSApplication.shared.unregisterForRemoteNotifications()
+        #else
+        UIApplication.shared.unregisterForRemoteNotifications()
+        #endif
+    }, changed: { NotificationCenter.default.post(name: PushNotifications.tokenChanged, object: nil) })
     private var replies = PushReplyQueue()
     /// The Mac's own service listens on a new port at each launch: the app says where it is now.
     var localOrigin: () -> URL? = { nil }
@@ -53,23 +185,31 @@ final class PushNotifications {
         set { defaults.set(newValue.sorted(), forKey: scopesKey) }
     }
 
-    private var token: String? {
-        get { defaults.string(forKey: tokenKey) }
-        set { defaults.set(newValue, forKey: tokenKey) }
-    }
-
     /// At launch: categories, a fresh set of keys after a reinstall, and a new token request while any workspace is on.
     func install() {
         guard Self.enabledInBuild, let store = PushKeyStore.current else { return }
+        defaults.removeObject(forKey: "heinzelPushToken") // Earlier builds persisted this across OS registrations.
         if defaults.string(forKey: installKey) == nil {
             // App storage is new (a first launch or a reinstall) but the Keychain may hold an earlier install's keys.
             store.deleteAll()
             scopes = []
-            token = nil
+            choices.initialize(inactive: [])
             defaults.set(UUID().uuidString, forKey: installKey)
+        } else if !choices.initialized {
+            // Old releases kept no receipt for a completed stop. Leave known, inactive workspaces off.
+            struct Address: Decodable { let address: String }
+            let history = defaults.data(forKey: "workspaceHistory") ?? Data()
+            let addresses = (try? JSONDecoder().decode([Address].self, from: history)) ?? []
+            let forgotten = defaults.data(forKey: "forgottenWorkspaces") ?? Data()
+            let removed = (try? JSONDecoder().decode([String: Date].self, from: forgotten)) ?? [:]
+            var known = Set(addresses.map(\.address) + removed.keys + store.all().map(\.workspace))
+            known.insert("local")
+            if let last = defaults.string(forKey: "serverOrigin") { known.insert(last) }
+            let resting = defaults.stringArray(forKey: restingKey) ?? []
+            choices.migrate(known: known, active: scopes, resting: Set(resting))
         }
         installCategories()
-        if !scopes.isEmpty { requestToken() }
+        if !scopes.isEmpty { apple.request() }
     }
 
     private func installCategories() {
@@ -122,7 +262,9 @@ final class PushNotifications {
         ]
         if paired, let key = PushKeyStore.current?.loadOrCreateActionKey(workspace: identity.workspace) {
             registration["action_key"] = key.publicKey.rawRepresentation.base64URL
-            registration["action_scopes"] = ["attention", "notice.reply", "notice.decide", "share.send"] + PushKeyStore.widgetScopes(widgets)
+            // Automatic delivery retains the actions available through the key-only registration.
+            registration["action_scopes"] = choices.actionScopes(for: identity.workspace,
+                shares: takesShares(scope: identity.workspace), widgets: widgets)
         }
         return registration
     }
@@ -141,6 +283,7 @@ final class PushNotifications {
     func keyOnly(scope: String, paired: Bool, widgets: [String] = []) -> Any {
         guard paired, let store = PushKeyStore.current, let identity = store.loadOrCreate(workspace: scope),
               let key = store.loadOrCreateActionKey(workspace: scope) else { return NSNull() }
+        choices.remember(identity.device, for: scope)
         let (platform, name) = Self.deviceKind
         return PushKeyStore.keyOnlyRegistration(
             identity: identity, actionKey: key, name: name, platform: platform, shares: takesShares(scope: scope),
@@ -148,21 +291,59 @@ final class PushNotifications {
     }
 
     /// What the page registers, or `["problem": …]` in words: the person turned push on for this workspace.
-    func enable(scope: String, paired: Bool = false, widgets: [String] = []) async -> [String: Any] {
+    func enable(scope: String, paired: Bool = false, widgets: [String] = [], current: () -> Bool = { true }) async -> [String: Any] {
         guard Self.enabledInBuild, let store = PushKeyStore.current else {
             return ["problem": "This build of Heinzel can't receive pushes."]
         }
+        let revision = consentRevision
         guard (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) == true else {
             return ["problem": "Notifications are off for Heinzel in System Settings."]
         }
-        guard let token = await apnsToken() else {
+        guard let token = await apple.deliveryToken() else {
             return ["problem": "Apple's push service gave this device no token. Try again later."]
         }
+        guard revision == consentRevision, current() else { return ["problem": "Open this workspace first."] }
         guard let identity = store.loadOrCreate(workspace: scope) else {
             return ["problem": "The device key could not be kept."]
         }
+        choices.set(.manual, for: scope)
+        choices.remember(identity.device, for: scope, replacing: true)
+        finishResting(scope)
         scopes.insert(scope)
-        return registration(for: identity, token: token.map { String(format: "%02x", $0) }.joined(), paired: paired, widgets: widgets)
+        return registration(for: identity, token: token, paired: paired, widgets: widgets)
+    }
+
+    /// The page must check its live push switch and remote removals with this pairing before enrolling.
+    func candidate(scope: String) -> [String: Any]? {
+        guard Self.enabledInBuild, choices.mayEnroll(scope), !scopes.contains(scope) else { return nil }
+        return ["previous": choices.previous(for: scope)]
+    }
+
+    func isAutomatic(scope: String) -> Bool { choices.automatic(scope) }
+
+    func automatic(scope: String, unavailable: Set<String>, pairedLocally: Bool, widgets: [String],
+                   current: () -> Bool) async -> Any {
+        let revision = consentRevision
+        func available() -> Bool {
+            current() && revision == consentRevision && !scopes.contains(scope) && choices.mayEnroll(scope, unavailable: unavailable)
+        }
+        guard Self.enabledInBuild, available(), let store = PushKeyStore.current else { return NSNull() }
+        let permission = await center.notificationSettings().authorizationStatus
+        guard Self.permitsDelivery(permission), available(),
+              let identity = store.loadOrCreate(workspace: scope), !unavailable.contains(identity.device) else { return NSNull() }
+        guard let value = await apple.deliveryToken(), Self.permitsDelivery(await center.notificationSettings().authorizationStatus),
+              available(), apple.token == value, store.load(workspace: scope)?.device == identity.device else { return NSNull() }
+        let restoring = defaults.stringArray(forKey: restingKey)?.contains(scope) == true
+        if !restoring { choices.set(takesShares(scope: scope) ? .automaticWithShares : .automatic, for: scope) }
+        choices.remember(identity.device, for: scope, replacing: true)
+        finishResting(scope)
+        scopes.insert(scope)
+        return registration(for: identity, token: value, paired: pairedLocally, widgets: widgets)
+    }
+
+    private func finishResting(_ scope: String) {
+        let resting = defaults.stringArray(forKey: restingKey) ?? []
+        if resting.contains(scope) { defaults.set(resting.filter { $0 != scope }, forKey: restingKey) }
     }
 
     /// What the page says its hz does with `share_to_heinzel`; off until it says so.
@@ -175,24 +356,34 @@ final class PushNotifications {
     func takesShares(scope: String) -> Bool { defaults.stringArray(forKey: shareKey)?.contains(scope) == true }
 
     /// What the page registers again while this workspace is on (each load, a new token); NSNull when it is off.
-    func status(scope: String, paired: Bool = false, widgets: [String] = []) async -> Any {
-        guard Self.enabledInBuild, scopes.contains(scope) else { return NSNull() }
-        let authorization = await center.notificationSettings().authorizationStatus
-        guard scopes.contains(scope),
+    func status(scope: String, paired: Bool = false, widgets: [String] = [], current: () -> Bool = { true }) async -> Any {
+        func permitted() -> Bool { !isAutomatic(scope: scope) || current() }
+        guard Self.enabledInBuild, permitted(), scopes.contains(scope) else { return NSNull() }
+        var authorization = await center.notificationSettings().authorizationStatus
+        if Self.permitsDelivery(authorization), apple.token == nil, permitted(), scopes.contains(scope) {
+            _ = await apple.deliveryToken()
+            authorization = await center.notificationSettings().authorizationStatus
+        }
+        guard permitted(), scopes.contains(scope),
               let identity = PushKeyStore.current?.load(workspace: scope) else { return NSNull() }
+        choices.remember(identity.device, for: scope)
         return Self.status(authorization: authorization, device: identity.device) {
-            guard let token else { return NSNull() }
+            guard let token = apple.token else { return NSNull() }
             return registration(for: identity, token: token, paired: paired, widgets: widgets)
         }
     }
 
     static func status(authorization: UNAuthorizationStatus, device: String, registration: () -> Any) -> Any {
+        permitsDelivery(authorization) ? registration() : ["device": device, "permissionNeeded": true] as [String: Any]
+    }
+
+    static func permitsDelivery(_ authorization: UNAuthorizationStatus) -> Bool {
         switch authorization {
-        case .authorized, .provisional: return registration()
+        case .authorized, .provisional: return true
         #if os(iOS)
-        case .ephemeral: return registration()
+        case .ephemeral: return true
         #endif
-        default: return ["device": device, "permissionNeeded": true] as [String: Any]
+        default: return false
         }
     }
 
@@ -208,26 +399,27 @@ final class PushNotifications {
     }
 
     /// Turn push off for this workspace: its key is forgotten here, and the page unregisters the device id at hz.
-    func disable(scope: String, target: String? = nil) -> [String: Any] {
+    func disable(scope: String, target: String? = nil, stopped: Bool = true) -> [String: Any] {
         let store = PushKeyStore.current
         let device = store?.load(workspace: scope)?.device
         if let target {
             let resting = defaults.stringArray(forKey: restingKey) ?? []
             switch Self.retirement(target: target, device: device, enabled: scopes.contains(scope), resting: resting.contains(scope)) {
-            case .alreadyOff: return ["device": target]
+            case .alreadyOff:
+                if !scopes.contains(scope) { choices.set(.stopped, for: scope) }
+                return ["device": target]
             case .unknown: return [:]
             case .disable: break
             }
         }
+        consentRevision += 1
+        if stopped {
+            choices.set(.stopped, for: scope)
+            finishResting(scope)
+        }
         store?.delete(workspace: scope)
         scopes.remove(scope)
-        if scopes.isEmpty {
-            #if os(macOS)
-            NSApplication.shared.unregisterForRemoteNotifications()
-            #else
-            UIApplication.shared.unregisterForRemoteNotifications()
-            #endif
-        }
+        if scopes.isEmpty { apple.stop() }
         return device.map { ["device": $0] } ?? [:]
     }
 
@@ -255,26 +447,24 @@ final class PushNotifications {
         alsoEnds(scope)
         guard let store = PushKeyStore.current else { return nil }
         if let identity = store.load(workspace: scope), let origin = URL(string: scope), origin.scheme == "https" {
+            choices.remember(identity.device, for: scope)
             let key = store.actionKey(workspace: scope)?.rawRepresentation
             store.keep(PushFarewell(origin: origin, device: identity.device, key: key, since: .now))
+        }
+        if scopes.contains(scope), choices.previous(for: scope).isEmpty {
+            // An unreadable key on an older install leaves no ID against which to check remote removal.
+            choices.set(.stopped, for: scope)
         }
         var resting = Set(defaults.stringArray(forKey: restingKey) ?? [])
         if removed { resting.remove(scope) } else if scopes.contains(scope) { resting.insert(scope) }
         defaults.set(resting.sorted(), forKey: restingKey)
-        _ = disable(scope: scope)
+        _ = disable(scope: scope, stopped: removed)
         return tellHosts(scope: scope, signIn: signIn)
     }
 
     /// The workspace is open again: push comes back where the person had it on before signing out.
     func signedIn(scope: String) {
-        var resting = Set(defaults.stringArray(forKey: restingKey) ?? [])
-        guard resting.remove(scope) != nil else { return }
-        defaults.set(resting.sorted(), forKey: restingKey)
-        guard Self.enabledInBuild, PushKeyStore.current?.loadOrCreate(workspace: scope) != nil else { return }
-        scopes.insert(scope)
-        // Also the same token as before counts as new, so that the page registers it.
-        token = nil
-        requestToken()
+        if choices.choice(for: scope) != .stopped { NotificationCenter.default.post(name: Self.tokenChanged, object: nil) }
     }
 
     /// Tells the hz this device signed out of, as soon as each answers: at once, and whenever a network is there.
@@ -287,7 +477,11 @@ final class PushNotifications {
         let earlier = telling, cloud = Self.cloudSignIn
         let task = Task {
             await earlier?.value
+            let previous = Set(store.farewells().map(\.device))
             await store.tell(signIn: { $0.absoluteString == scope ? signIn ?? cloud($0) : cloud($0) })
+            if !previous.isSubset(of: store.farewells().map(\.device)) {
+                NotificationCenter.default.post(name: Self.tokenChanged, object: nil)
+            }
             #if os(iOS)
             UIApplication.shared.endBackgroundTask(background)
             #endif
@@ -300,41 +494,8 @@ final class PushNotifications {
         return task
     }
 
-    private func requestToken() {
-        #if os(macOS)
-        NSApplication.shared.registerForRemoteNotifications()
-        #else
-        UIApplication.shared.registerForRemoteNotifications()
-        #endif
-    }
-
-    private func apnsToken() async -> Data? {
-        await withCheckedContinuation { continuation in
-            tokenWaiters.append(continuation)
-            requestToken()
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(20))
-                self?.finish(nil)
-            }
-        }
-    }
-
-    /// APNs gave this device a token: remembered, and pages register again when it changed.
-    func received(token data: Data) {
-        let hex = data.map { String(format: "%02x", $0) }.joined()
-        let changed = hex != token
-        token = hex
-        finish(data)
-        if changed && !scopes.isEmpty { NotificationCenter.default.post(name: Self.tokenChanged, object: nil) }
-    }
-
-    func failed() { finish(nil) }
-
-    private func finish(_ token: Data?) {
-        let waiters = tokenWaiters
-        tokenWaiters = []
-        for waiter in waiters { waiter.resume(returning: token) }
-    }
+    func received(token data: Data) { apple.received(data) }
+    func failed() { apple.failed() }
 
     /// A background push: on a Mac the notice to post, anywhere the notices seen elsewhere to remove.
     func received(remote sealed: String, hint: String) async {

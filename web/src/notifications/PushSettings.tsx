@@ -6,7 +6,7 @@ import { useId, useState } from "react";
 import { ApiError, api, type SchemaPushStatus, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import { useSetSetting } from "@/api/queries";
-import { deviceToken } from "@/api/token";
+import { deviceToken, sessionToken } from "@/api/token";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
@@ -56,7 +56,8 @@ type Registration = {
 /** A key-only registration (ADR 0181): the action key for the countdown, no push token, nothing for the relay. */
 export type KeyRegistration = Pick<Registration, "device" | "name" | "platform" | "action_key" | "action_scopes">;
 type PushBridge = (request: {
-  action: "enable" | "disable" | "status" | "key" | "retire";
+  action: "enable" | "disable" | "status" | "key" | "retire" | "candidate" | "automatic";
+  unavailable?: string[];
   device?: string;
   paired?: true;
   share?: boolean;
@@ -84,27 +85,56 @@ export async function wantsPlaces(): Promise<boolean | undefined> {
   );
 }
 
-/**
- * Register this device with this browser's paired device token whenever it has one, also while this tab was opened
- * with `hz ui`'s link: the registration belongs to that paired device, so unpairing it ends its pushes (ADR 0176), and
- * hz takes an action key only from a paired device (ADR 0181).
- */
-export async function registerPush(body: Registration | KeyRegistration) {
-  const device = deviceToken();
-  const asPaired = {
+/** The phone may have its paired iCloud sign-in in this tab alone. An ordinary sign-in link cannot enroll. */
+export function pushPairing() {
+  const credential = deviceToken() ?? sessionToken();
+  return credential?.startsWith("hzd_") ? credential : null;
+}
+
+function asPaired(device: string) {
+  return {
     onRequest({ request }: { request: Request }) {
       request.headers.set("Authorization", `Bearer ${device}`);
       return request;
     },
   };
-  const register = (chosen: ReturnType<typeof chosenScopes<typeof body>> & { places?: boolean }) =>
-    unwrap(
+}
+
+/** A fresh read with the same pairing that will register. A prior sign-in's device must already be gone. */
+export async function automaticPush(bridge: PushBridge, device: string, current: () => boolean) {
+  const candidate = await bridge({ action: "candidate", paired: true });
+  if (!candidate || typeof candidate !== "object" || !("previous" in candidate) || !Array.isArray(candidate.previous))
+    return null;
+  const { data: status, response } = await api.GET("/system/notify/push", {
+    middleware: [asPaired(device)],
+    signal: AbortSignal.timeout(REGISTER_DEADLINE_MS),
+    cache: "no-store",
+  });
+  if (!response.ok || !status) return null;
+  if (status.feature !== true || status.on !== true || !Array.isArray(status.devices) || !Array.isArray(status.removed))
+    return null;
+  const unavailable = [...status.devices, ...status.removed].map(({ device }) => device);
+  if (!current() || candidate.previous.some((id) => unavailable.includes(id))) return null;
+  return bridge({ action: "automatic", paired: true, widgets: WIDGET_SCOPES, unavailable });
+}
+
+/**
+ * Register this device with this browser's paired device token whenever it has one, also while this tab was opened
+ * with `hz ui`'s link: the registration belongs to that paired device, so unpairing it ends its pushes (ADR 0176), and
+ * hz takes an action key only from a paired device (ADR 0181).
+ */
+export async function registerPush(body: Registration | KeyRegistration, current: () => boolean = () => true) {
+  const device = deviceToken() ?? pushPairing();
+  const register = (chosen: ReturnType<typeof chosenScopes<typeof body>> & { places?: boolean }) => {
+    if (!current()) throw new Error(t("push.registerFailed"));
+    return unwrap(
       api.POST("/system/notify/push-register", {
         body: chosen,
         signal: AbortSignal.timeout(REGISTER_DEADLINE_MS),
-        ...(device && { middleware: [asPaired] }),
+        ...(device && { middleware: [asPaired(device)] }),
       }),
     );
+  };
   const chosen = chosenScopes(body);
   const places = chosen.action_key ? await wantsPlaces() : undefined;
   if (places === undefined) return register(chosen);
@@ -270,6 +300,7 @@ export function PushSettings() {
     mutationFn: (device: string) =>
       changePush(async () => {
         update(await unwrap(api.POST("/system/notify/push-allow", { params: { query: { device } } })));
+        window.dispatchEvent(new Event("heinzel-push-refresh"));
       }),
     onMutate: () => {
       register.reset();
@@ -327,7 +358,12 @@ export function PushSettings() {
   const toggle = (key: string, on: boolean) =>
     save.mutate(
       { key: `system.notify.${key}`, value: on ? "true" : "false" },
-      { onSettled: () => client.invalidateQueries({ queryKey: keys.system.notify.push }) },
+      {
+        onSettled: () => {
+          void client.invalidateQueries({ queryKey: keys.system.notify.push });
+          if (key === "push" && on) window.dispatchEvent(new Event("heinzel-push-refresh"));
+        },
+      },
     );
   const busy =
     save.isPending || register.isPending || forget.isPending || allow.isPending || answer.isPending || share.isPending;
