@@ -270,6 +270,7 @@ export const keys = {
     session: (session: string, ...page: string[]) => ["heinzel", "session", session, ...page] as const,
     sessions: ["heinzel", "sessions"],
     neighbours: ["heinzel", "neighbours"],
+    workflow: (connection: string | null, session: string) => ["heinzel", "workflow", connection, session] as const,
     /** Every message that waits for another workspace. */
     allKept: ["heinzel", "kept"],
     kept: (connection: string, heinzel: string) => ["heinzel", "kept", connection, heinzel] as const,

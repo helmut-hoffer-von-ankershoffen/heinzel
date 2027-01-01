@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { SchemaCapabilityReport, SchemaContractGraph, SchemaDiscovery, SchemaPlaybookList } from "@/api/client";
+import { keys } from "@/api/keys";
 import { graph, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -207,5 +208,104 @@ describe("the Workflow screen", () => {
       "href",
       "/contracts/me%3Aweekly-digest",
     );
+  });
+});
+
+describe("personal work on the Contracts screen", () => {
+  const local = "hz-01ARZ3NDEKTSV4RRFFQ69G5FA1";
+  const north = `ws-${"a".repeat(32)}`;
+  const south = `ws-${"b".repeat(32)}`;
+  const when = "2026-03-04T08:30:00Z";
+  const links = (open: boolean) => ({
+    name: "Studio",
+    connections: [
+      {
+        id: north,
+        name: "Workshop",
+        state: "joined",
+        shares: "everything",
+        there: true,
+        heard: when,
+        chats: open ? "open" : "shut",
+      },
+      {
+        id: south,
+        name: "Travel Mac",
+        state: "joined",
+        shares: "everything",
+        there: false,
+        heard: when,
+        chats: "open",
+      },
+      { id: "ws-old", name: "Former Mac", state: "ended" },
+    ],
+  });
+  const neighbours = {
+    heinzels: [
+      {
+        id: local,
+        connection: north,
+        name: "Fern",
+        workspace: "Workshop",
+        chats: true,
+        there: true,
+        jobs: [{ title: "Reported job", runs: "Mondays" }],
+        as_of: when,
+        look: null,
+      },
+      {
+        id: "hz-travel",
+        connection: south,
+        name: "Cedar",
+        workspace: "Travel Mac",
+        chats: true,
+        there: false,
+        jobs: [{ title: "Pack samples", runs: "Fridays" }],
+        as_of: when,
+        look: null,
+      },
+    ],
+  };
+  const evidence = (title: string, file: string) => ({
+    jobs: [{ id: "job-1", title, runs: "Mondays", last_run: when, watches: ["Files/inbox.md"] }],
+    changes: [{ id: "file-1", path: file, what: "changed", at: when, uncertain: true, connected: true }],
+  });
+  it("shows all joined Macs with scoped evidence and dated offline reports, even with no legacy nodes", async () => {
+    let open = true;
+    const remote = `/api/there/${north}/${local}/heinzel/workflow`;
+    const { calls } = mockApi({
+      ...shell,
+      "/api/heinzel/list": noContracts,
+      "/api/heinzel/graph": emptyGraph,
+      "/api/heinzel/workspaces": () => links(open),
+      "/api/heinzel/neighbours": neighbours,
+      "/api/heinzel/sessions": {
+        sessions: [{ session_id: local, name: "Pip", state: "awake", activity: "idle", last_seq: 2, updated_at: when }],
+      },
+      "/api/heinzel/workflow": evidence("Review notebook", "Files/summary.md"),
+      [remote]: evidence("Collect readings", "Files/readings.md"),
+    });
+    const { client } = renderAt("/contracts");
+    const graph = await screen.findByRole("region", { name: "Your Macs at work" });
+    const getMac = (name: string) => within(graph).getByRole("region", { name });
+    await within(graph).findByRole("region", { name: "Studio" });
+    await within(getMac("Studio")).findByText("Review notebook");
+    await within(getMac("Workshop")).findByText("Collect readings");
+    expect(within(getMac("Studio")).getByText("Watches Files/inbox.md")).toBeInTheDocument();
+    expect(within(getMac("Studio")).getByText("Files/summary.md")).toBeInTheDocument();
+    expect(within(getMac("Studio")).getByText(/Connected file · Author uncertain/)).toBeInTheDocument();
+    expect(within(getMac("Studio")).getByText(/Last run /)).toBeInTheDocument();
+    expect(within(getMac("Travel Mac")).getByText("Pack samples")).toBeInTheDocument();
+    expect(within(getMac("Travel Mac")).getByText(/Reported /)).toBeInTheDocument();
+    expect(calls.some((r) => r.url.includes(`/there/${south}/`))).toBe(false);
+    expect(screen.queryByText("Your workflow starts with a contract")).toBeNull();
+    expect(within(graph).queryByText("Former Mac")).toBeNull();
+    await userEvent.click(within(graph).getByRole("button", { name: "Workshop" }));
+    expect(within(graph).queryByRole("region", { name: "Studio" })).toBeNull();
+    open = false;
+    await client.invalidateQueries({ queryKey: keys.heinzel.workspaces });
+    await within(getMac("Workshop")).findByText("Reported job");
+    expect(within(getMac("Workshop")).queryByText("Files/readings.md")).toBeNull();
+    expect(within(getMac("Workshop")).getByText("Run and file evidence unavailable.")).toBeInTheDocument();
   });
 });
