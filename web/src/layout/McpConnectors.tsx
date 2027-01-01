@@ -126,7 +126,7 @@ export function McpConnectors({ words, already }: Readonly<Props>) {
         </div>
       ) : list.isPending ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {t("connectors.loading")}
+          {t("connectors.accountsLoading")}
         </p>
       ) : (
         <>

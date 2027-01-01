@@ -21,7 +21,7 @@ import { FROM_CLAUDE, useClaude } from "./FromClaudeSection";
 import { CONNECTORS, PLUGINS } from "./settingsSections";
 
 /** What a page shows first when it was opened from here: an AI's set-up, or what its own search is about. */
-export type Aim = { ai?: string; find?: string };
+export type Aim = { ai?: string; find?: string; setting?: string };
 
 const STATES: Partial<Record<SchemaConnector["state"], MessageKey>> = {
   connected: "settings.found.ready",
