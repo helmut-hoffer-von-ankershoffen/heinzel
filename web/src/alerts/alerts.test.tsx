@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderPage } from "@/test/heinzelPage";
 import { pip, unsaid } from "@/test/jobs";
@@ -43,6 +44,8 @@ function show(...up: AlertView[]) {
   let now = up;
   let failing = false;
   const answers: { alert_ids: string[]; answer: string }[] = [];
+  // Test the first commit that exposes the page, before deferred effects can catch up.
+  let onShield: (() => void) | undefined;
   const page = {
     ...mockApi({
       "/api/heinzel/alerts": () => {
@@ -64,12 +67,25 @@ function show(...up: AlertView[]) {
     ...renderPage(
       <>
         <button type="button">Under it</button>
-        <AlertScreen />
+        <Profiler
+          id="shield"
+          onRender={() => {
+            if (onShield && screen.queryByTestId("alert-shield")) {
+              onShield();
+              onShield = undefined;
+            }
+          }}
+        >
+          <AlertScreen />
+        </Profiler>
       </>,
     ),
   };
   return {
     ...page,
+    atFirstShield: (probe: () => void) => {
+      onShield = probe;
+    },
     answers,
     come: (...more: AlertView[]) => (now = more),
     fail: (now: boolean) => (failing = now),
@@ -129,18 +145,23 @@ it("chooses no button and takes no press for the first 700 ms", async () => {
 });
 
 it("keeps the page under it from the presses right after it closed", async () => {
-  show(alert());
+  const { atFirstShield } = show(alert());
   await screenUp();
-  await wait(SHIELD_MS);
-  press("Later");
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  expect(screen.getByTestId("alert-shield")).toBeInTheDocument();
   const under = screen.getByText("Under it");
   const swallowed = (key: string) => {
     const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
     under.dispatchEvent(event);
     return event.defaultPrevented;
   };
+  let firstKey: boolean | undefined;
+  atFirstShield(() => {
+    firstKey = swallowed("Enter");
+  });
+  await wait(SHIELD_MS);
+  press("Later");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByTestId("alert-shield")).toBeInTheDocument();
+  expect(firstKey).toBe(true);
   expect(swallowed("Enter")).toBe(true);
   expect(swallowed(" ")).toBe(true);
   expect(swallowed("Tab")).toBe(false);
