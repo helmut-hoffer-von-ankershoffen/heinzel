@@ -318,10 +318,11 @@ fresh signed installation. The
 fallback page reads the workspace address from the URL fragment, which keeps it
 out of the page request.
 
-The **Write to a Heinzel** widget opens a native composer with the keyboard up. The message goes to the Heinzel you
-wrote to last; a tap on another face in the medium card, or on the name in the composer, picks another. A widget cannot
-contain a text editor. Sending uses the signed-in workspace and the existing durable chat API, and waits for the
-workspace's page when you were faster. Once the message is in the Heinzel's inbox the app goes to its chat.
+In **Edit Widget**, choose a Heinzel for each **Write to a Heinzel** widget. A tap opens the app with its message
+field focused and that Heinzel named under **To**. Type your message and press **Send**. With no saved selection,
+the widget opens the last Heinzel you wrote to, and the medium widget also offers other recent faces.
+If the selected workspace changes or the Heinzel disappears, open **Workspaces** or edit the widget to choose again.
+Sending uses the signed-in workspace and the existing durable chat API, and waits for its page to be ready. Once the message is in the Heinzel's inbox the app goes to its chat.
 Unconfirmed sends keep a private copy on this device and retry with the same request ID,
 so a lost acknowledgement does not duplicate the prompt. **Discard** removes that retry copy but does not cancel
 work the host may already have accepted. Prompt text is never saved in shared widget storage or widget links.

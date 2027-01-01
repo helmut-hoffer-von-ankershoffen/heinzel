@@ -52,10 +52,11 @@ struct WidgetChatPanel: Equatable {
     }
 
     /// What VoiceOver reads for one row: name, status and the open asks the badge shows.
-    static func accessibilityLabel(_ item: WidgetHeinzel, fresh: Bool) -> String {
+    static func accessibilityLabel(_ item: WidgetHeinzel, fresh: Bool, includeWords: Bool = true, now: Date = .now) -> String {
         var label = "\(item.name), \(fresh ? item.status : "last known: " + item.status)"
         if let asks = item.asks, asks > 0 { label += asks == 1 ? ", 1 open ask" : ", \(asks) open asks" }
-        if let words = [item.wants, item.line].compactMap({ $0 }).first(where: { !$0.isEmpty }) { label += ". \(words)" }
+        let detail = item.waits(at: now) ? item.recentQuestion(at: now) : item.line
+        if includeWords, let words = [item.wants, detail].compactMap({ $0 }).first(where: { !$0.isEmpty }) { label += ". \(words)" }
         return label
     }
 
@@ -160,9 +161,15 @@ struct WidgetHeinzel: Codable, Identifiable, Equatable, Sendable {
 
     /// Whether it needs the person: hz says so, or it asked something in the chat within the last two days.
     func waits(at now: Date) -> Bool {
-        if widgetPriority == 0 { return true }
-        guard question == true, state != "retired", let saidAt else { return false }
-        return now.timeIntervalSince1970 - saidAt < 2 * 24 * 60 * 60
+        guard state != "retired" else { return false }
+        if widgetPriority == 0 || (asks ?? 0) > 0 || wants?.isEmpty == false { return true }
+        return recentQuestion(at: now) != nil
+    }
+
+    func recentQuestion(at now: Date) -> String? {
+        guard state != "retired", question == true, saidBy != "you", let saidAt,
+              now.timeIntervalSince1970 - saidAt < 2 * 24 * 60 * 60 else { return nil }
+        return line
     }
 
     /// It cannot go on, and has no open question that would say more.
@@ -344,9 +351,11 @@ struct ActivityWidgetData: Codable, Equatable {
 
     var roster: [WidgetHeinzel] { heinzels ?? [] }
     /// Who waits, as every card says it: one by name, several as a number; nil when nobody does.
-    static func waitingSummary(_ names: [String]) -> String? {
-        guard let first = names.first else { return nil }
-        return names.count == 1 ? "\(first) waits for you" : "\(names.count) wait for you"
+    static func waitingSummary(_ names: [String], atLeast reported: Int = 0) -> String? {
+        let count = max(names.count, reported)
+        guard count > 0 else { return nil }
+        if count == 1 { return names.first.map { "\($0) waits for you" } ?? "1 waits for you" }
+        return "\(count) wait for you"
     }
     var menuNeedsAttention: [WidgetHeinzel] { roster.filter { $0.widgetPriority == 0 } }
 
@@ -413,7 +422,8 @@ struct ActivityWidgetData: Codable, Equatable {
     static func save(awake: Int, waiting: Int, heinzels: [WidgetHeinzel], entries: [CatalogHeinzel], workspaceScope: String, expectedToken: Data, now: Date = .now, catalogOverride: ActivityCatalog? = nil) -> Bool {
         guard awake >= 0, waiting >= 0, let catalog = catalogOverride ?? catalog else { return false }
         let generation = UUID().uuidString
-        let snapshot = Self(awake: awake, waiting: waiting, updatedAt: now, heinzels: heinzels, workspaceScope: workspaceScope, generation: generation, catalogUpdatedAt: now)
+        let snapshot = Self(awake: awake, waiting: waiting, updatedAt: now, heinzels: heinzels, workspaceScope: workspaceScope,
+                            generation: generation, catalogUpdatedAt: now, rosterCount: entries.count)
         guard let data = try? JSONEncoder().encode(snapshot) else { return false }
         guard catalog.publish(scope: workspaceScope, generation: generation, snapshot: data, entries: entries, expectedToken: expectedToken) else { return false }
         if catalogOverride == nil { defaults?.removeObject(forKey: "activitySnapshot") }

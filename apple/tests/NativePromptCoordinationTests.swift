@@ -5,6 +5,7 @@ struct WidgetHeinzel {
     var state = "active"
     let id: String
     let name: String
+    var state = "active"
     var widgetHeinzel: Self { self }
 }
 struct ActivityWidgetData {
@@ -48,7 +49,7 @@ enum NativeRoute {
         precondition(!FileManager.default.fileExists(atPath: root.path), "Use a fresh private directory")
         let transport = Transport()
         func store() -> NativePromptDrafts {
-            NativePromptDrafts { NativePromptComposer(storageRoot: root, deliver: transport.send) }
+            NativePromptDrafts { NativePromptComposer(storageRoot: root, widgetTarget: $0, deliver: transport.send) }
         }
         let drafts = store()
         let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)

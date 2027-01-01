@@ -30,19 +30,31 @@ def write(index: int) -> str:
 def test_every_chat_widget_draws_and_each_tap_lands_in_its_chat(tmp_path: Path) -> None:
     command = [sys.executable, str(ROOT / "tests/apple_widget_gallery.py"), str(tmp_path)]
     done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=scaled(280))
-    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+    assert done.returncode == 0, done.stdout[-1500:] + done.stderr[:4500]
     assert "PASS: no words of a chat on the Lock Screen or in StandBy" in done.stdout
     assert "PASS: no state without its age" in done.stdout
     opens = json.loads((tmp_path / "links.json").read_text(encoding="utf-8"))
     picker, prompt, workspace = (f"heinzel://app/{place}" for place in ("choose-heinzel", "write-prompt", "workspace"))
     # Who waits is first: Mika (0) asks, Lea (3) wants a yes, Bruno (7) is stuck, then who is at work.
-    assert opens["list-M-c-five"] == [picker, chat(0), chat(3)]
+    assert opens["list-M-c-five"] == [picker, chat(0), chat(3), picker]
     assert opens["list-L-c-five"] == [picker, prompt, *map(chat, (0, 3, 1, 4, 2))]
     assert opens["list-XL-d-fifteen"][:5] == [picker, prompt, chat(0), chat(3), chat(7)]
-    assert len(opens["list-XL-d-fifteen"]) == 2 + 10
+    assert opens["list-XL-d-fifteen"][-1] == picker
+    assert len(opens["list-XL-d-fifteen"]) == 2 + 10 + 1
     # The last one written to gets the message; a tap on another face writes to that one.
     assert opens["write-M-c-five"] == [write(index) for index in range(5)]
+    for size in ("S", "M"):
+        assert opens[f"write-selected-{size}"] == [write(2)]
+        assert opens[f"write-foreign-{size}"] == ["heinzel://app/workspaces"]
+    assert opens["write-removed"] == ["heinzel://app/workspaces"]
     assert opens["one-M-c-five"] == [chat(2), write(2)]
+    # The attention card reserves the body for the first request. Its second link opens the next waiting chat.
+    assert opens["attention-S-c-five"] == [chat(0)]
+    assert opens["attention-M-c-five"] == [chat(0), chat(3)]
+    assert opens["attention-M-f-nobody-waits"] == [chat(1)]
+    assert opens["attention-M-partial"] == opens["lock-wide-partial"] == [picker]
+    for family in ("circle", "wide", "line"):
+        assert opens[f"lock-{family}-private"] == [picker]
     for state in ("b-one", "c-five", "d-fifteen", "e-long-names", "g-hour-old", "h-no-faces-yet"):
         # A card with one tap is in the chat of the Heinzel it shows, on the Lock Screen and in StandBy too.
         for card in ("list-S", "lock-circle", "lock-wide", "lock-line", "standby"):

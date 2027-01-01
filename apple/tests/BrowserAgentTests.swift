@@ -53,6 +53,9 @@ struct BrowserAgentProbe {
         _ = try await workspace.evaluateJavaScript("sessionStorage.setItem('hz.token', '\(arguments[2])')")
 
         var browser: IntegratedBrowser? = IntegratedBrowser()
+        var fixture = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: .init(arguments[3])!))
+        fixture.allowFailover = false
+        browser?.fixtureProxy = fixture
         let taker = BrowserAgentTaker(load: .seconds(8))
         let socket = ChromeCookieSocket(place: "tabs", taker: { taker })
         print(socket.offer())
@@ -69,11 +72,6 @@ struct BrowserAgentProbe {
                 socket.connect(origin: endpoint.origin)
                 for _ in 0..<200 where !socket.isOpen { try await Task.sleep(for: .milliseconds(25)) }
                 answer = ["open": socket.isOpen]
-            case "website":
-                // The pane has made its own proxy by now, which refuses the test's website for its private address.
-                IntegratedBrowser.guestStore().proxyConfigurations = [
-                    ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: .init(arguments[3])!)),
-                ]
             case "sign-in":
                 // What an import leaves in the browser's store.
                 await IntegratedBrowser.guestStore().httpCookieStore.setCookie(HTTPCookie(properties: [
