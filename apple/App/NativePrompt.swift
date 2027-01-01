@@ -60,9 +60,17 @@ enum NativePromptOutcome: Equatable {
     case rejected
 }
 
+/// A widget tap fixes both values before the app starts looking up the current workspace.
+struct WidgetPromptTarget: Equatable {
+    let scope: String
+    let id: String
+}
+
 /// Draft text stays in the app's private container, never in widget storage or a URL.
 @MainActor @Observable
 final class NativePromptComposer {
+    let widgetTarget: WidgetPromptTarget?
+    @ObservationIgnored fileprivate weak var workspaceComposer: NativePromptComposer?
     var recipientID = ""
     var text = ""
     /// The Heinzel a link named is not here any more: the person says who gets the message, not a guess.
@@ -89,8 +97,9 @@ final class NativePromptComposer {
     typealias StagedDelivery = @MainActor (NativePromptRequest, @escaping @MainActor () -> Void) async -> NativePromptOutcome
     @ObservationIgnored private let deliver: StagedDelivery?
 
-    init(storageRoot: URL? = nil,
+    init(storageRoot: URL? = nil, widgetTarget: WidgetPromptTarget? = nil,
          deliver: (@MainActor (NativePromptRequest) async -> NativePromptOutcome)? = nil) {
+        self.widgetTarget = widgetTarget
         self.storageRoot = storageRoot
         if let deliver {
             self.deliver = { request, _ in await deliver(request) }
@@ -102,11 +111,16 @@ final class NativePromptComposer {
     /// A transport that also reports when the host accepted the request into the inbox, before the reply.
     init(storageRoot: URL? = nil, stagedDelivery: @escaping StagedDelivery) {
         self.storageRoot = storageRoot
+        self.widgetTarget = nil
         self.deliver = stagedDelivery
     }
 
     var canSend: Bool {
-        scope != nil && catalogAvailable && !sending && !accepted &&
+        if let target = widgetTarget {
+            guard scope == target.scope, recipientID == target.id, roster.contains(where: { $0.id == target.id }),
+                  pending.map({ $0.recipientID == target.id && $0.workspaceScope == target.scope }) ?? true else { return false }
+        }
+        return scope != nil && catalogAvailable && !sending && !accepted &&
         (pending != nil || roster.contains { $0.id == recipientID }) &&
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.unicodeScalars.count <= 32_000
     }
@@ -117,7 +131,7 @@ final class NativePromptComposer {
         guard scope != newScope else { return }
         scope = newScope
         pending = nil
-        recipientID = ""
+        recipientID = widgetTarget?.id ?? ""
         mustChoose = false
         text = ""
         message = nil
@@ -131,12 +145,15 @@ final class NativePromptComposer {
             guard let url = files.filter({ $0.pathExtension == "json" })
                 .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }).first else { return }
             let saved = try JSONDecoder().decode(NativePromptRequest.self, from: Data(contentsOf: url))
-            guard saved.isValid, saved.workspaceScope == newScope,
+            guard saved.isValid, saved.workspaceScope == newScope, widgetTarget.map({ $0.id == saved.recipientID }) ?? true,
                   url.deletingPathExtension().lastPathComponent == saved.requestID else { throw CocoaError(.fileReadCorruptFile) }
             pending = saved
             recipientID = saved.recipientID
             text = saved.text
             message = "Delivery wasn’t confirmed. Retry this saved prompt safely, or check the chat."
+        } catch CocoaError.fileReadNoSuchFile {
+            // A new recipient has no retry directory until somebody actually presses Send.
+            return
         } catch {
             message = "The saved prompt could not be read. Open the chat to check its delivery before writing another."
             // Keep a corrupt pending file from being silently replaced by a new request.
@@ -146,13 +163,25 @@ final class NativePromptComposer {
 
     func prepareCatalog(scope newScope: String?, snapshot: ActivityWidgetData?) {
         guard !sending else { return }
+        if let target = widgetTarget, target.scope != newScope {
+            catalogAvailable = false
+            roster = []
+            return
+        }
         if scope != newScope {
             catalogAvailable = false
             prepare(scope: newScope, roster: [])
         }
         guard let newScope, scope == newScope, let snapshot, snapshot.workspaceScope == newScope,
               let generation = snapshot.generation else {
+            if widgetTarget != nil { roster = [] }
             catalogAvailable = false
+            return
+        }
+        if let target = widgetTarget {
+            let item = ActivityWidgetData.find(scope: newScope, generation: generation, id: target.id)?.widgetHeinzel
+            roster = item.flatMap { $0.state == "retired" ? nil : [$0] } ?? []
+            catalogAvailable = true
             return
         }
         var entries = ActivityWidgetData.search(scope: newScope, generation: generation, query: search, offset: page * 50)
@@ -214,7 +243,7 @@ final class NativePromptComposer {
         // Retain the identity even if an atomic write succeeds but a later file operation fails.
         pending = request
         do {
-            let url = try draftDirectory(scope: scope).appendingPathComponent(request.requestID + ".json")
+            let url = try draftDirectory(scope: scope, create: true).appendingPathComponent(request.requestID + ".json")
             let data = try JSONEncoder().encode(request)
             #if os(iOS)
             try data.write(to: url, options: [.atomic, .completeFileProtection])
@@ -269,7 +298,7 @@ final class NativePromptComposer {
     private func sendOnceReady(_ request: NativePromptRequest,
                                onDelivered: @escaping @MainActor () -> Void) async -> NativePromptOutcome {
         for _ in 0..<40 {
-            if let navigation {
+            if let navigation = workspaceComposer?.navigation ?? navigation {
                 let outcome = await navigation.sendPrompt(request, onDelivered: onDelivered)
                 if outcome != .unavailable { return outcome }
             }
@@ -321,12 +350,17 @@ final class NativePromptComposer {
         prepare(scope: previousScope, roster: roster)
     }
 
-    private func draftDirectory(scope: String) throws -> URL {
+    private func draftDirectory(scope: String, create: Bool = false) throws -> URL {
         guard scope.wholeMatch(of: /[a-f0-9]{64}/) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
         var directory = try (storageRoot ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                    appropriateFor: nil, create: true))
+                                                    appropriateFor: nil, create: create))
             .appendingPathComponent("HeinzelPromptDrafts", isDirectory: true)
             .appendingPathComponent(scope, isDirectory: true)
+        if let target = widgetTarget {
+            guard target.scope == scope, NativeRoute.isSessionID(target.id) else { throw CocoaError(.fileWriteInvalidFileName) }
+            directory.appendPathComponent(target.id, isDirectory: true)
+        }
+        guard create else { return directory }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
         var values = URLResourceValues()
@@ -340,17 +374,26 @@ final class NativePromptComposer {
 @MainActor
 final class NativePromptDrafts {
     static let shared = NativePromptDrafts()
-    private let makeComposer: () -> NativePromptComposer
+    private let makeComposer: (WidgetPromptTarget?) -> NativePromptComposer
 
-    init(makeComposer: @escaping () -> NativePromptComposer = { NativePromptComposer() }) {
+    init(makeComposer: @escaping (WidgetPromptTarget?) -> NativePromptComposer = { NativePromptComposer(widgetTarget: $0) }) {
         self.makeComposer = makeComposer
     }
     private var drafts: [String: NativePromptComposer] = [:]
 
     func composer(for scope: String) -> NativePromptComposer {
         if let draft = drafts[scope] { return draft }
-        let draft = makeComposer()
+        let draft = makeComposer(nil)
         drafts[scope] = draft
+        return draft
+    }
+
+    func composer(for target: WidgetPromptTarget) -> NativePromptComposer {
+        let key = target.scope + "/" + target.id
+        if let draft = drafts[key] { return draft }
+        let draft = makeComposer(target)
+        draft.workspaceComposer = composer(for: target.scope)
+        drafts[key] = draft
         return draft
     }
 

@@ -40,12 +40,28 @@ private struct WritePromptWidget: Widget {
     }
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: ActivityWidgetData.writeKind, provider: ActivityProvider()) { entry in
+        AppIntentConfiguration(kind: ActivityWidgetData.writeKind, intent: SelectHeinzelIntent.self,
+                               provider: WritePromptProvider()) { entry in
             WritePromptWidgetView(entry: entry)
         }
         .configurationDisplayName("Write to a Heinzel")
-        .description("One tap and you write to the Heinzel you wrote to last, or to another.")
+        .description("Choose a Heinzel in Edit Widget, or write to the one you messaged last.")
         .supportedFamilies(families)
+    }
+}
+
+/// Keep the same widget kind and default for existing widgets. WidgetKit stores an explicit choice per instance.
+private struct WritePromptProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> ActivityEntry { ActivityProvider().placeholder(in: context) }
+
+    func snapshot(for configuration: SelectHeinzelIntent, in context: Context) async -> ActivityEntry {
+        ActivityProvider().snapshot(in: context).addressed(to: configuration.heinzel?.id)
+    }
+
+    func timeline(for configuration: SelectHeinzelIntent, in context: Context) async -> Timeline<ActivityEntry> {
+        let access: WidgetTimelineAccess = context.isPreview ? .hidden : await WidgetTimelineRefresh.shared.refreshIfConfigured()
+        let timeline = await ActivityProvider().timeline(access: access)
+        return Timeline(entries: timeline.entries.map { $0.addressed(to: configuration.heinzel?.id) }, policy: timeline.policy)
     }
 }
 
@@ -55,8 +71,19 @@ private struct WritePromptWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.redactionReasons) private var redaction
 
-    private var known: Bool { !entry.loading && redaction.isEmpty }
-    private var to: WidgetHeinzel? { known ? WidgetChatPanel.correspondent(entry.activity?.roster ?? []) : nil }
+    @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.isLuminanceReduced) private var dimmed
+    @Environment(\.showsWidgetContainerBackground) private var hasGround
+
+    private var known: Bool { !entry.loading && redaction.isEmpty && !dimmed && mode != .vibrant && hasGround }
+    private var recipient: WidgetHeinzel? {
+        entry.writeChoice == nil ? WidgetChatPanel.correspondent(entry.activity?.roster ?? []) : entry.writeRecipient
+    }
+    private var to: WidgetHeinzel? { known ? recipient : nil }
+    private var destination: URL {
+        if entry.writeChoice != nil, entry.writeRecipient == nil { return NativeRoute.workspaces.url }
+        return address(recipient)
+    }
 
     private func address(_ item: WidgetHeinzel?) -> URL {
         guard let item, let scope = entry.activity?.workspaceScope else { return NativeRoute.writePrompt.url }
@@ -65,9 +92,10 @@ private struct WritePromptWidgetView: View {
 
     var body: some View {
         content
-            .widgetURL(address(to))
+            .widgetURL(destination)
             .accessibilityElement(children: family == .systemMedium ? .contain : .combine)
-            .accessibilityHint("Opens the app with the keyboard ready. Nothing is sent until you press Send.")
+            .accessibilityHint(destination == NativeRoute.workspaces.url
+                ? "Opens Workspaces" : "Opens the app with the keyboard ready. Press Send to send your message.")
     }
 
     @ViewBuilder private var content: some View {
@@ -85,20 +113,28 @@ private struct WritePromptWidgetView: View {
                 Image(systemName: "square.and.pencil").font(.title3).widgetAccentable()
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Write to").font(.caption)
-                    Text(to?.name ?? "a Heinzel").font(.headline).lineLimit(1).privacySensitive()
+                    Text("a Heinzel").font(.headline).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
             .containerBackground(for: .widget) { Color.clear }
-        default: card.paperWidget()
+        default: homeCard.paperWidget()
         }
         #else
-        card.paperWidget()
+        homeCard.paperWidget()
         #endif
     }
 
+    @ViewBuilder private var homeCard: some View {
+        if known, entry.writeChoice != nil, recipient == nil {
+            WidgetLauncher(title: "Heinzel unavailable", detail: "Check Workspaces or edit this widget.", symbol: "person.crop.circle.badge.questionmark")
+        } else {
+            card
+        }
+    }
+
     private var others: [WidgetHeinzel] {
-        guard known else { return [] }
+        guard known, entry.writeChoice == nil else { return [] }
         return Array((entry.activity?.roster ?? []).filter { $0.id != to?.id && $0.state != "retired" }.prefix(5))
     }
 
@@ -116,11 +152,11 @@ private struct WritePromptWidgetView: View {
                 }
                 Spacer(minLength: 0)
                 // The faces wear their state, so an old one says its time here too.
-                if family == .systemMedium { AsOf(entry: entry).frame(maxHeight: .infinity, alignment: .top) }
+                if known, family == .systemMedium { AsOf(entry: entry).frame(maxHeight: .infinity, alignment: .top) }
             }
             .fixedSize(horizontal: false, vertical: true)
             if family == .systemSmall {
-                AsOf(entry: entry)
+                if known { AsOf(entry: entry) }
                 Spacer(minLength: 0)
             }
             HStack(spacing: 6) {
@@ -316,6 +352,23 @@ private struct ActivityEntry: TimelineEntry {
     /// No workspace credential is installed for the widgets, so there is nothing to show until sign-in.
     var signedOut = false
 
+    var writeChoice: String?
+    var writeRecipient: WidgetHeinzel?
+
+    func addressed(to choice: String?) -> Self {
+        var entry = self
+        entry.writeChoice = choice
+        entry.writeRecipient = nil
+        guard let choice, let activity, let scope = activity.workspaceScope, choice.hasPrefix(scope + "/") else { return entry }
+        let id = String(choice.dropFirst(scope.count + 1))
+        guard NativeRoute.writeLink(workspace: scope, id: id) != nil else { return entry }
+        let item = activity.roster.first { $0.id == id } ?? activity.generation.flatMap {
+            ActivityWidgetData.find(scope: scope, generation: $0, id: id)?.widgetHeinzel
+        }
+        if let item, item.state != "retired" { entry.writeRecipient = item }
+        return entry
+    }
+
     var waiting: [WidgetHeinzel] { (activity?.roster ?? []).filter { $0.waits(at: date) } }
     var waitingCount: Int {
         let known = waiting
@@ -340,33 +393,42 @@ private struct ActivityEntry: TimelineEntry {
     }
 }
 
+private struct ActivityTimelinePlan: Sendable {
+    let entries: [ActivityEntry]
+    let refreshAt: Date?
+    var policy: TimelineReloadPolicy { refreshAt.map { .after($0) } ?? .never }
+}
+
 private struct ActivityProvider: TimelineProvider, Sendable {
     func placeholder(in _: Context) -> ActivityEntry {
         ActivityEntry(date: .now, activity: nil, fresh: false, loading: true)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (ActivityEntry) -> Void) {
+        completion(snapshot(in: context))
+    }
+
+    func snapshot(in context: Context) -> ActivityEntry {
         let date = Date.now
         if context.isPreview {
             let example = ActivityWidgetData(awake: 2, waiting: 1, updatedAt: date, heinzels: previewHeinzels(at: date))
-            completion(ActivityEntry(date: date, activity: example))
-        } else if WidgetCredentialStore.enrollmentEnabled {
-            completion(ActivityEntry(date: date, activity: nil, fresh: false, loading: true))
-        } else {
-            completion(current(at: date))
+            return ActivityEntry(date: date, activity: example)
         }
+        if WidgetCredentialStore.enrollmentEnabled { return placeholder(in: context) }
+        return current(at: date)
     }
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<ActivityEntry>) -> Void) {
         let isPreview = context.isPreview
         Task { @MainActor in
             let access: WidgetTimelineAccess = isPreview ? .hidden : await WidgetTimelineRefresh.shared.refreshIfConfigured()
-            completion(timeline(access: access))
+            let plan = timeline(access: access)
+            completion(Timeline(entries: plan.entries, policy: plan.policy))
         }
     }
 
     @MainActor func timeline(access: WidgetTimelineAccess,
-                             read: () -> ActivityWidgetData? = ActivityWidgetData.read) -> Timeline<ActivityEntry> {
+                             read: () -> ActivityWidgetData? = ActivityWidgetData.read) -> ActivityTimelinePlan {
         let observed = WidgetTimelineRefresh.shared.snapshot(access: access, read: read)
         let date = Date.now
         let snapshot = access.mayDisplay(at: date) ? observed : nil
@@ -383,8 +445,8 @@ private struct ActivityProvider: TimelineProvider, Sendable {
             entries.append(ActivityEntry(date: expiry, activity: nil, fresh: false))
             entries.sort { $0.date < $1.date }
         }
-        let policy: TimelineReloadPolicy = access.refreshEnabled ? .after(date.addingTimeInterval(WidgetTimelineRefresh.retryInterval)) : .never
-        return Timeline(entries: entries, policy: policy)
+        return ActivityTimelinePlan(entries: entries,
+                                    refreshAt: access.refreshEnabled ? date.addingTimeInterval(WidgetTimelineRefresh.retryInterval) : nil)
     }
 
     func current(at date: Date, read: () -> ActivityWidgetData? = ActivityWidgetData.read) -> ActivityEntry {
@@ -913,26 +975,34 @@ struct HeinzelChoice: AppEntity {
 }
 
 struct HeinzelChoiceQuery: EntityStringQuery {
+    @MainActor private func permittedSnapshot() async -> ActivityWidgetData? {
+        let access = await WidgetTimelineRefresh.shared.refreshIfConfigured()
+        return WidgetTimelineRefresh.shared.snapshot(access: access)
+    }
+
     func entities(for identifiers: [String]) async throws -> [HeinzelChoice] {
-        guard let snapshot = ActivityWidgetData.read(), let scope = snapshot.workspaceScope, let generation = snapshot.generation else { return [] }
+        let snapshot = await permittedSnapshot()
         return identifiers.prefix(50).compactMap { identifier in
-            let prefix = scope + "/"
-            if ActivityWidgetData.otherWorkspace(identifier, current: scope) != nil {
-                return HeinzelChoice(id: identifier, name: "Another workspace")
+            let parts = identifier.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count == 2, NativeRoute.writeLink(workspace: String(parts[0]), id: String(parts[1])) != nil else { return nil }
+            let scope = String(parts[0])
+            guard snapshot?.workspaceScope == scope, let generation = snapshot?.generation else {
+                return HeinzelChoice(id: identifier, name: String(localized: "Another workspace"))
             }
-            guard identifier.hasPrefix(prefix), let item = ActivityWidgetData.find(scope: scope, generation: generation, id: String(identifier.dropFirst(prefix.count))) else { return nil }
-            return HeinzelChoice(id: identifier, name: item.name)
+            // Keep the configured identity even if its catalog row disappears. A nil selection follows the last chat.
+            let name = ActivityWidgetData.find(scope: scope, generation: generation, id: String(parts[1]))?.name
+            return HeinzelChoice(id: identifier, name: name ?? String(localized: "Heinzel unavailable"))
         }
     }
 
     func suggestedEntities() async throws -> [HeinzelChoice] {
-        guard let snapshot = ActivityWidgetData.read(), let scope = snapshot.workspaceScope, let generation = snapshot.generation else { return [] }
-        return ActivityWidgetData.search(scope: scope, generation: generation).map { HeinzelChoice(id: scope + "/" + $0.id, name: $0.name) }
+        guard let snapshot = await permittedSnapshot(), let scope = snapshot.workspaceScope, let generation = snapshot.generation else { return [] }
+        return ActivityWidgetData.search(scope: scope, generation: generation).filter { $0.state != "retired" }.map { HeinzelChoice(id: scope + "/" + $0.id, name: $0.name) }
     }
 
     func entities(matching string: String) async throws -> [HeinzelChoice] {
-        guard let snapshot = ActivityWidgetData.read(), let scope = snapshot.workspaceScope, let generation = snapshot.generation else { return [] }
-        return ActivityWidgetData.search(scope: scope, generation: generation, query: string).map { HeinzelChoice(id: scope + "/" + $0.id, name: $0.name) }
+        guard let snapshot = await permittedSnapshot(), let scope = snapshot.workspaceScope, let generation = snapshot.generation else { return [] }
+        return ActivityWidgetData.search(scope: scope, generation: generation, query: string).filter { $0.state != "retired" }.map { HeinzelChoice(id: scope + "/" + $0.id, name: $0.name) }
     }
 }
 

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-struct WidgetHeinzel { let id: String; let name: String }
+struct WidgetHeinzel { let id: String; let name: String; var state = "active" }
 struct CatalogEntry {
     let id: String
     var widgetHeinzel: WidgetHeinzel { WidgetHeinzel(id: id, name: id) }
@@ -13,7 +13,9 @@ struct ActivityWidgetData {
     static func search(scope: String, generation: String, query: String, offset: Int) -> [CatalogEntry] {
         [CatalogEntry(id: "heinzel")]
     }
-    static func find(scope: String, generation: String, id: String) -> CatalogEntry? { CatalogEntry(id: id) }
+    static func find(scope: String, generation: String, id: String) -> CatalogEntry? {
+        generation == "gone" ? nil : CatalogEntry(id: id)
+    }
 }
 enum NativeRoute {
     static func isSessionID(_ value: String) -> Bool { !value.isEmpty }
@@ -50,7 +52,7 @@ enum NativeRoute {
         print("PASS: a widget chat link waits for its workspace page and opens once")
         let navigation = Navigation()
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PROMPT_TEST_ROOT"]!)
-        let drafts = NativePromptDrafts { NativePromptComposer(storageRoot: root) }
+        let drafts = NativePromptDrafts { NativePromptComposer(storageRoot: root, widgetTarget: $0) }
         let composer = drafts.composer(for: scope)
         precondition(composer === drafts.composer(for: scope))
         precondition(composer !== drafts.composer(for: String(repeating: "b", count: 64)))
@@ -152,6 +154,46 @@ enum NativeRoute {
         let clean = NativePromptComposer(storageRoot: root)
         clean.prepare(scope: scope, roster: roster)
         precondition(clean.pending == nil)
+        let target = WidgetPromptTarget(scope: scope, id: "selected")
+        let pinned = drafts.composer(for: target)
+        let second = drafts.composer(for: WidgetPromptTarget(scope: scope, id: "another"))
+        precondition(pinned !== composer && pinned !== second && pinned === drafts.composer(for: target))
+        pinned.prepareCatalog(scope: scope, snapshot: snapshot)
+        pinned.text = "For the selected Heinzel only"
+        precondition(pinned.canSend && pinned.recipientID == target.id && second.text.isEmpty)
+        let directory = root.appendingPathComponent("HeinzelPromptDrafts/").appendingPathComponent(scope).appendingPathComponent(target.id)
+        precondition(!FileManager.default.fileExists(atPath: directory.path))
+        let before = navigation.calls
+        pinned.prepareCatalog(scope: otherScope, snapshot: nil)
+        pinned.startSend()
+        pinned.prepareCatalog(scope: scope, snapshot: ActivityWidgetData(workspaceScope: scope, generation: "gone", roster: roster))
+        pinned.startSend()
+        precondition(!pinned.canSend && navigation.calls == before)
+        pinned.prepareCatalog(scope: scope, snapshot: snapshot)
+        precondition(pinned.canSend && pinned.pending == nil && navigation.calls == before)
+        navigation.continuation = nil
+        pinned.startSend()
+        while navigation.continuation == nil { await Task.yield() }
+        let sent = navigation.calls.last!
+        precondition(navigation.calls.count == before.count + 1 && sent.workspaceScope == scope && sent.recipientID == target.id)
+        precondition(sent.text == "For the selected Heinzel only" && composer.text == "And one more")
+        navigation.continuation!.resume(returning: .unconfirmed)
+        while pinned.sending { await Task.yield() }
+        let restored = NativePromptComposer(storageRoot: root, widgetTarget: target)
+        restored.prepareCatalog(scope: scope, snapshot: snapshot)
+        precondition(restored.pending == sent && restored.canSend)
+        navigation.continuation = nil
+        restored.navigation = navigation
+        restored.startSend()
+        while navigation.continuation == nil { await Task.yield() }
+        precondition(navigation.calls.count == before.count + 2 && navigation.calls.last == sent)
+        navigation.continuation!.resume(returning: .accepted)
+        while restored.sending { await Task.yield() }
+        let afterRetry = NativePromptComposer(storageRoot: root, widgetTarget: target)
+        afterRetry.prepareCatalog(scope: scope, snapshot: snapshot)
+        precondition(afterRetry.pending == nil && afterRetry.text.isEmpty)
+        second.prepareCatalog(scope: scope, snapshot: snapshot)
+        precondition(second.pending == nil && second.text.isEmpty)
         print("PASS: a widget's message has its Heinzel, waits for the page and makes room for the next")
     }
 }

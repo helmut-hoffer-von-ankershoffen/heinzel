@@ -128,6 +128,21 @@
             add("standby-\(state)", .systemSmall, ActivityWidgetView(entry: one), container: false)
             #endif
         }
+        let available = entry(5)
+        let scope = available.activity!.workspaceScope!
+        let selected = available.activity!.roster[2].id
+        let write = NativeRoute.writeLink(workspace: scope, id: selected)!
+        precondition(NativeRoute(url: write) == .write(workspace: scope, id: selected))
+        precondition(NativeRoute(url: URL(string: write.absoluteString + "?text=hello")!) == nil)
+        precondition(NativeRoute(url: URL(string: write.absoluteString + "#send")!) == nil)
+        let configured = available.addressed(to: scope + "/" + selected)
+        let foreign = available.addressed(to: String(repeating: "b", count: 64) + "/" + selected)
+        for (letter, family) in letters.prefix(2) {
+            add("write-selected-\(letter)", family, WritePromptWidgetView(entry: configured))
+            add("write-foreign-\(letter)", family, WritePromptWidgetView(entry: foreign))
+        }
+        let absent = entry(0).addressed(to: scope + "/" + selected)
+        add("write-removed", .systemSmall, WritePromptWidgetView(entry: absent))
         var partial = ActivityWidgetData(awake: 5, waiting: 3, updatedAt: now, heinzels: [])
         partial.rosterCount = 5
         let missing = ActivityEntry(date: now, activity: partial)
@@ -169,6 +184,12 @@
             (.accessoryCircular, CGSize(width: 76, height: 76)), (.accessoryRectangular, CGSize(width: 172, height: 76)),
             (.accessoryInline, CGSize(width: 240, height: 26)), (.systemSmall, size(.systemSmall)),
         ]
+        let another = available.addressed(to: scope + "/" + available.activity!.roster[1].id)
+        for (family, size) in open {
+            precondition(pixels(WritePromptWidgetView(entry: configured), family, size, container: false)
+                == pixels(WritePromptWidgetView(entry: another), family, size, container: false),
+                "A private Write widget reveals its configured recipient")
+        }
         for (family, size) in open {
             precondition(pixels(spoken, family, size) == pixels(silent, family, size), "FAIL words of a chat on \(family)")
         }

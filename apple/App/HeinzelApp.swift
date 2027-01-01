@@ -1503,8 +1503,11 @@ struct ConnectionView: View {
     @State private var chatRequest: HeinzelChatRequest?
     @State private var showPromptComposer = false
     @State private var dismissingPromptComposer = false
-    /// The Heinzel a tapped link names, until the workspace is known that can say whether it is here.
-    @State private var tappedRecipient: (scope: String, id: String)?
+    @State private var tappedRecipient: WidgetPromptTarget?
+    private var sheetComposer: NativePromptComposer {
+        if let tappedRecipient { return NativePromptDrafts.shared.composer(for: tappedRecipient) }
+        return promptComposer
+    }
     @State private var disconnectedPromptComposer = NativePromptComposer()
     private var promptComposer: NativePromptComposer {
         guard let scope = widgetWorkspaceScope else { return disconnectedPromptComposer }
@@ -2094,15 +2097,14 @@ struct ConnectionView: View {
             showConnectionHelp = false
             showHeinzelPicker = false
             if endpoint != nil { choosingWorkspace = false }
-            // Before the sheet shows: its field takes the keyboard as it appears.
-            promptComposer.prepareCatalog(scope: widgetWorkspaceScope, snapshot: currentWidgetSnapshot)
-            tappedRecipient = nil
             if case .write(let scope, let id) = shortcut {
-                tappedRecipient = (scope, id)
-                addressTappedRecipient()
-            } else if let last = lastCorrespondent {
-                promptComposer.address(last)
+                tappedRecipient = WidgetPromptTarget(scope: scope, id: id)
+                if scope == widgetWorkspaceScope, sheetComposer.accepted || sheetComposer.delivered { sheetComposer.handOver() }
+            } else {
+                tappedRecipient = nil
+                if let last = lastCorrespondent { promptComposer.address(last) }
             }
+            refreshPromptSheet()
             showPromptComposer = true
         case .chat(let scope, let id):
             if currentWidgetSnapshot?.workspaceScope == scope, ActivityWidgetData.find(scope: scope, id: id) != nil {
@@ -2133,11 +2135,11 @@ struct ConnectionView: View {
         return snapshot
     }
 
-    private func addressTappedRecipient() {
-        guard let tapped = tappedRecipient, let scope = widgetWorkspaceScope else { return }
-        tappedRecipient = nil
-        let here = tapped.scope == scope && ActivityWidgetData.find(scope: scope, id: tapped.id) != nil
-        promptComposer.address(here ? tapped.id : nil)
+    private func refreshPromptSheet() {
+        let snapshot = currentWidgetSnapshot
+        sheetComposer.prepareCatalog(scope: widgetWorkspaceScope,
+                                    snapshot: tappedRecipient == nil ? snapshot : snapshot?.shown(at: .now))
+        if tappedRecipient == nil { sheetComposer.addressIfOpen(lastCorrespondent) }
     }
 
     private var lastCorrespondent: String? { currentWidgetSnapshot.flatMap { WidgetChatPanel.correspondent($0.roster)?.id } }
@@ -2399,21 +2401,21 @@ struct ConnectionView: View {
         }
         .sheet(isPresented: $showHeinzelPicker) { heinzelPicker }
         .sheet(isPresented: $showPromptComposer, onDismiss: { dismissingPromptComposer = false }) {
-            NativePromptSheet(composer: promptComposer, openWorkspace: {
-                showPromptComposer = false
+            NativePromptSheet(composer: sheetComposer, workspaceMatches: tappedRecipient.map { $0.scope == widgetWorkspaceScope } ?? true,
+                              refresh: refreshPromptSheet, openWorkspace: {
+                if tappedRecipient != nil { queueShortcut(.workspaces) } else { showPromptComposer = false }
             }, openChat: { request in
                 showPromptComposer = false
                 if request.workspaceScope == widgetWorkspaceScope {
                     chatRequest = HeinzelChatRequest(id: request.recipientID, workspaceScope: request.workspaceScope)
                 }
             })
+            .id(tappedRecipient.map { $0.scope + "/" + $0.id })
             .presentationBackground(Color("StartupBackground"))
             .task {
                 widgetRefreshRevision += 1
                 while !Task.isCancelled {
-                    promptComposer.prepareCatalog(scope: widgetWorkspaceScope, snapshot: currentWidgetSnapshot)
-                    addressTappedRecipient()
-                    if tappedRecipient == nil { promptComposer.addressIfOpen(lastCorrespondent) }
+                    refreshPromptSheet()
                     do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 }
             }
@@ -4813,6 +4815,8 @@ struct ConnectionView: View {
 
 private struct NativePromptSheet: View {
     @Bindable var composer: NativePromptComposer
+    let workspaceMatches: Bool
+    let refresh: () -> Void
     let openWorkspace: () -> Void
     let openChat: (NativePromptRequest) -> Void
     var inline = false
@@ -4827,7 +4831,11 @@ private struct NativePromptSheet: View {
                 connectionSheetHeader(inline ? "Quick Chat" : "Write to a Heinzel") {
                     connectionIconButton("xmark", label: "Close") { close() }
                 }
-                if composer.scope == nil {
+                if !workspaceMatches {
+                    ContentUnavailableView("Open the widget’s workspace", systemImage: "link",
+                                           description: Text("This widget’s Heinzel belongs to another workspace."))
+                    Button("Open Workspaces", action: openWorkspace).prominentButtonStyle()
+                } else if composer.scope == nil {
                     ContentUnavailableView("Open a workspace first", systemImage: "link",
                                            description: Text(composer.message ?? "Connect to your workspace to choose a Heinzel."))
                     Button("Open Workspace", action: openWorkspace).prominentButtonStyle()
@@ -4878,6 +4886,7 @@ private struct NativePromptSheet: View {
                     } else {
                         Button {
                             editing = false
+                            refresh()
                             composer.startSend()
                         } label: {
                             HStack(spacing: 8) {
@@ -4913,7 +4922,7 @@ private struct NativePromptSheet: View {
             .frame(maxWidth: .infinity)
         }
         // The field is there only once a workspace is known, so the keyboard waits for that, not for the sheet.
-        .onChange(of: composer.scope == nil, initial: true) { _, missing in
+        .onChange(of: composer.scope == nil || !workspaceMatches, initial: true) { _, missing in
             guard !missing, composer.pending == nil else { return }
             editing = true
             Task {
@@ -4960,6 +4969,13 @@ private struct NativePromptSheet: View {
     private var recipient: some View {
         if let request = composer.pending {
             LabeledContent("To", value: request.recipientName)
+        } else if composer.widgetTarget != nil {
+            if let chosen = composer.roster.first {
+                LabeledContent("To", value: chosen.name)
+            } else if composer.catalogAvailable {
+                Text("This Heinzel is unavailable. Edit the widget to choose another.")
+                    .font(.callout).foregroundStyle(ConnectionPalette.warning)
+            }
         } else if composer.roster.isEmpty && composer.search.isEmpty && composer.page == 0 {
             VStack(alignment: .leading, spacing: 8) {
                 Text("No Heinzels available yet").font(.headline)

@@ -30,7 +30,7 @@ def write(index: int) -> str:
 def test_every_chat_widget_draws_and_each_tap_lands_in_its_chat(tmp_path: Path) -> None:
     command = [sys.executable, str(ROOT / "tests/apple_widget_gallery.py"), str(tmp_path)]
     done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=scaled(280))
-    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+    assert done.returncode == 0, done.stdout[-1500:] + done.stderr[:4500]
     assert "PASS: no words of a chat on the Lock Screen or in StandBy" in done.stdout
     assert "PASS: no state without its age" in done.stdout
     opens = json.loads((tmp_path / "links.json").read_text(encoding="utf-8"))
@@ -43,6 +43,10 @@ def test_every_chat_widget_draws_and_each_tap_lands_in_its_chat(tmp_path: Path) 
     assert len(opens["list-XL-d-fifteen"]) == 2 + 10 + 1
     # The last one written to gets the message; a tap on another face writes to that one.
     assert opens["write-M-c-five"] == [write(index) for index in range(5)]
+    for size in ("S", "M"):
+        assert opens[f"write-selected-{size}"] == [write(2)]
+        assert opens[f"write-foreign-{size}"] == ["heinzel://app/workspaces"]
+    assert opens["write-removed"] == ["heinzel://app/workspaces"]
     assert opens["one-M-c-five"] == [chat(2), write(2)]
     # The attention card reserves the body for the first request. Its second link opens the next waiting chat.
     assert opens["attention-S-c-five"] == [chat(0)]
