@@ -545,7 +545,7 @@ def test_a_delivery_cannot_be_cancelled_after_it_arrived(pair: Pair):
     assert pair.far(pair.birch)[0][0] == "arrived"
 
 
-@pytest.mark.parametrize("stop", ["deadline", "cancel", "delay"])
+@pytest.mark.parametrize("stop", ["deadline", "cancel", "delay", "late-retry"])
 def test_a_late_receipt_supersedes_stopped_retries_after_a_lost_answer(pair: Pair, stop: str):
     real = pair.two.cable.ask
 
@@ -559,6 +559,20 @@ def test_a_late_receipt_supersedes_stopped_retries_after_a_lost_answer(pair: Pai
     assert pair.far(pair.birch)[0][0] == "not-delivered-yet"
     assert len(pair.all(pair.larch)) == 1
     cargo = pair.birch.between._cargo
+    if stop == "late-retry":
+        with pair.larch.user.local("cli"):
+            pair.journal(pair.larch).read(pair.helmi, [key], "turn-1")
+        pair.larch.between._cargo._clock = until.timestamp
+        [retry] = cargo.waiting(pair.birch.connection)
+        result = pair.larch.between.take(pair.larch.connection, retry)
+        assert result.fate == "arrived"
+        cargo.took(pair.birch.connection, retry, result)
+        assert pair.far(pair.birch) == [("arrived", "", False)]
+        pair.two.rounds(4)
+        assert pair.far(pair.birch) == [("read", "", False)]
+        assert len(pair.all(pair.larch)) == 1
+        assert pair.woken["larch"].asked == [pair.helmi]
+        return
     cargo._clock = until.timestamp
     if stop == "cancel":
         with pair.birch.user.local("cli"):

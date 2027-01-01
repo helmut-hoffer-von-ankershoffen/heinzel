@@ -72,6 +72,10 @@ _MONTHS: Final = 3
 EXPIRED: Final = "The deadline passed before work began"
 
 
+class DeadlinePassedError(HeinzelError):
+    """The first delivery arrived too late."""
+
+
 def _deadline(written: Written) -> datetime | None:
     value = written.event.data.get("deadline")
     return datetime.fromisoformat(value) if isinstance(value, str) else None
@@ -470,7 +474,7 @@ class MessageJournal:
             if (message, workspace) not in self.facts().carried:
                 writer.append(CARRIED, data={"message": message, "workspace": workspace})
 
-    def receive(self, message: HeinzelMessage) -> bool:
+    def receive(self, message: HeinzelMessage, *, clock: Callable[[], float] | None = None) -> bool:
         """Keep what was written in another workspace, a message or an update; False when it is here already.
 
         The carrier has checked who sent it, and has written both ends as they are seen from here: `by.workspace` and
@@ -478,6 +482,7 @@ class MessageJournal:
         there `written_in` alone says where it is from. The caller wakes the readers (`MessageWakes.look`).
 
         Raises:
+            DeadlinePassedError: If the first delivery reaches this workspace too late.
             HeinzelError: If it seems to come from here, is for nobody here and in no topic, or its chain is too long.
         """
         written_in = message.written_in or (message.by.workspace if message.by is not None else "")
@@ -489,8 +494,13 @@ class MessageJournal:
             msg = "This is no message from another workspace to somebody here"
             raise HeinzelError(msg)
         with self._writer() as writer:
+            # A retry after a lost acknowledgement may be late even when the first copy arrived on time.
             if message.message_id in self.facts().written:
                 return False
+            if message.deadline is not None:
+                now = datetime.fromtimestamp(clock(), UTC) if clock else self.crud.clock()
+                if message.deadline <= now:
+                    raise DeadlinePassedError(EXPIRED)
             text = str(without_unseen(message.text)).strip()
             self._keep(writer, message.model_copy(update={"text": text, "written_in": written_in, "turn": None}))
             return True

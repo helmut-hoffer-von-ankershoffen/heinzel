@@ -29,7 +29,7 @@ from heinzel.modules.heinzel._between_models import MOST_PEOPLE, MOST_TAGS, Reco
 from heinzel.modules.heinzel._between_neighbours import only_a_name
 from heinzel.modules.heinzel._between_rounds import delivery_lock
 from heinzel.modules.heinzel._between_store import Connection
-from heinzel.modules.heinzel._message_journal import EXPIRED, MessageJournal
+from heinzel.modules.heinzel._message_journal import EXPIRED, DeadlinePassedError, MessageJournal
 from heinzel.modules.heinzel._message_models import (
     MAX_TEXT,
     Address,
@@ -286,8 +286,6 @@ class MessageCargo:
                 text = _careful(_read(Text, record), record)
                 if (record.kind == TIMED) != (text.deadline is not None):
                     return Taken(id=record.id, fate="refused", why=UNREADABLE)
-                if text.deadline is not None and text.deadline.timestamp() <= self._clock():
-                    return Taken(id=record.id, fate="refused", why=EXPIRED)
                 return self._receive(connection, record.id, text)
             if record.kind == REACHED:
                 return self._reached(connection, record.id, _read(Told, record))
@@ -334,7 +332,9 @@ class MessageCargo:
             answer_in=text.answer_in or "" if own else "",
         )
         try:
-            new = self._journal.receive(message)
+            new = self._journal.receive(message, clock=self._clock)
+        except DeadlinePassedError:
+            return Taken(id=message_id, fate="refused", why=EXPIRED)
         except HeinzelError:
             return Taken(id=message_id, fate="refused", why="These two have written to each other often enough for now")
         if new and said_there:
