@@ -21,7 +21,7 @@ from typing import Final, Literal
 from pydantic import AwareDatetime, ConfigDict, Field
 
 from heinzel import HeinzelError
-from heinzel.modules.heinzel._alert_models import MAX_PIECES, Alert, Piece
+from heinzel.modules.heinzel._alert_models import MAX_PIECES, Alert, AlertCounts, Piece
 from heinzel.services.core._durable_state import load, lock_exclusive
 from heinzel.services.core._heinzel_news import tell
 from heinzel.spec._model import BaseModel
@@ -60,6 +60,9 @@ class Up(BaseModel):
     shown_from: AwareDatetime | None = None
     """When it last came up, for the ten minutes of its key."""
     answered: AwareDatetime | None = None
+    counts: AlertCounts | None = None
+    layout: str = ""
+    """Which counter definitions the numbers belong to. A new layout starts afresh."""
 
     @property
     def timer(self) -> bool:

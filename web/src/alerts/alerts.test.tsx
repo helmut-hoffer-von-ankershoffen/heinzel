@@ -14,6 +14,7 @@ import { type AlertsUp, type AlertView, nextLook } from "./queries";
 const alert = (more: Partial<AlertView> = {}): AlertView => ({
   alert_id: "alert-1",
   screen: null,
+  counts: null,
   right_id: "right-1",
   session_id: pip,
   name: "Helmi",
@@ -44,12 +45,18 @@ function show(...up: AlertView[]) {
   let now = up;
   let failing = false;
   let hideTitles = false;
+  const presses: unknown[] = [];
   const answers: { alert_ids: string[]; answer: string }[] = [];
   const page = {
     ...mockApi({
       "/api/heinzel/alerts": () => {
         if (failing) throw new TypeError("Failed to fetch");
         return { up: now, next: null, hide_titles: hideTitles } satisfies AlertsUp;
+      },
+      "/api/heinzel/press-alert-button": async (request: Request) => {
+        presses.push(await request.clone().json());
+        now = now.map((item) => ({ ...item, counts: { values: [3], version: 1 } }));
+        return { up: now, next: null, hide_titles: hideTitles };
       },
       "/api/heinzel/answer-alerts": async (request: Request) => {
         const said = (await request.clone().json()) as { alert_ids: string[]; answer: string; also_later?: string[] };
@@ -75,6 +82,7 @@ function show(...up: AlertView[]) {
   return {
     ...page,
     answers,
+    presses,
     come: (...more: AlertView[]) => (now = more),
     fail: (now: boolean) => (failing = now),
     hideTitles: () => {
@@ -150,7 +158,7 @@ it("offers a ten-minute snooze and no subscription controls on a one-off timer",
 });
 
 it("submits a selected snooze only on its own button and resets it with the alert", async () => {
-  const options = { detail: "<b>Stretch now</b>", choose_snooze: true, show_open: false };
+  const options = { detail: "<b>Stretch now</b>", choose_snooze: true, show_open: false, counters: [] };
   const page = show(alert({ alert_id: "one.version", screen: options }));
   const up = await screenUp();
   expect(within(up).getByText(options.detail).tagName).toBe("P");
@@ -173,7 +181,7 @@ it("submits a selected snooze only on its own button and resets it with the aler
 });
 
 it("veils the extra detail and selector when titles are hidden", async () => {
-  const page = show(alert({ screen: { detail: "Stretch now", choose_snooze: true, show_open: false } }));
+  const page = show(alert({ screen: { detail: "Stretch now", choose_snooze: true, show_open: false, counters: [] } }));
   const up = await screenUp();
   expect(within(up).getByText("Stretch now")).toBeVisible();
   page.hideTitles();
@@ -444,4 +452,39 @@ it("lists on the Heinzel's page what it may bring up, and takes it back there", 
   press("Take it back: New in #mood");
   const left = await screen.findByText("To have an alert again, say so in the chat.");
   await waitFor(() => expect(left).toHaveFocus());
+});
+
+it("adds one on the visible alert only after the shield, without dismissing or snoozing it", async () => {
+  const page = show(
+    alert({
+      screen: {
+        detail: "",
+        show_open: true,
+        choose_snooze: false,
+        counters: [
+          {
+            label: "Glasses",
+            start: 2,
+            buttons: [
+              { label: "Drink", mode: "add", by: 1 },
+              { label: "Reset", mode: "set", by: 0 },
+            ],
+          },
+        ],
+      },
+      counts: { version: 0, values: [2] },
+    }),
+  );
+  const up = await screenUp();
+  const drink = within(up).getByRole("button", { name: "Drink +1" });
+  expect(within(up).getByRole("button", { name: "Reset =0" })).toBeVisible();
+  fireEvent.click(drink);
+  expect(page.presses).toEqual([]);
+  await wait(SHIELD_MS);
+  fireEvent.click(drink);
+  await waitFor(() => expect(within(up).getByText("3")).toBeVisible());
+  expect(page.presses).toEqual([{ alert_id: "alert-1", counter: 0, button: 0, version: 0 }]);
+  expect(page.answers).toEqual([]);
+  page.hideTitles();
+  await waitFor(() => expect(within(up).queryByText("Glasses")).toBeNull());
 });

@@ -3967,6 +3967,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/press-alert-button": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change a counter on a visible alert without dismissing or snoozing it.
+         * @description Change a counter on a visible alert without dismissing or snoozing it.
+         */
+        post: operations["heinzel_press_alert_button"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/press-device-card": {
         parameters: {
             query?: never;
@@ -11696,6 +11716,34 @@ export interface components {
             writes?: components["schemas"]["AgentWrite"][];
         };
         /**
+         * AlertCounter
+         * @description One number the person can change while the alert is up.
+         */
+        AlertCounter: {
+            /** Buttons */
+            buttons: components["schemas"]["CounterButton"][];
+            /** Label */
+            label: string;
+            /**
+             * Start
+             * @default 0
+             */
+            start: number;
+        };
+        /**
+         * AlertCounts
+         * @description The numbers for one presentation of the alert, including any snoozes.
+         */
+        AlertCounts: {
+            /** Values */
+            values: number[];
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+        };
+        /**
          * AlertRights
          * @description What a Heinzel may bring up on its person's screen.
          */
@@ -11721,6 +11769,8 @@ export interface components {
              * @default false
              */
             choose_snooze: boolean;
+            /** Counters */
+            counters?: components["schemas"]["AlertCounter"][];
             /**
              * Detail
              * @default
@@ -11755,6 +11805,7 @@ export interface components {
              * @description With a `writer`: what came before under this key, newest first.
              */
             before?: components["schemas"]["Piece"][];
+            counts?: components["schemas"]["AlertCounts"] | null;
             /**
              * Key
              * @description What it is about; another one with this key joins it.
@@ -17384,6 +17435,22 @@ export interface components {
             skip: boolean;
             /** @description What follows the next meeting without a break. */
             then?: components["schemas"]["Chain"] | null;
+        };
+        /**
+         * CounterButton
+         * @description A local change of a number, never a command, callback or approval.
+         */
+        CounterButton: {
+            /** By */
+            by: number;
+            /** Label */
+            label: string;
+            /**
+             * Mode
+             * @default add
+             * @enum {string}
+             */
+            mode: "add" | "set";
         };
         /**
          * CredentialDoc
@@ -41407,6 +41474,29 @@ export interface components {
              */
             suggestion_revision: number;
         };
+        /** heinzel_press_alert_button_Input */
+        heinzel_press_alert_button_Input: {
+            /**
+             * Alert Id
+             * @description The alert as displayed.
+             */
+            alert_id: string;
+            /**
+             * Button
+             * @description Button number, starting at zero.
+             */
+            button: number;
+            /**
+             * Counter
+             * @description Counter number, starting at zero.
+             */
+            counter: number;
+            /**
+             * Version
+             * @description The version of the numbers on the screen.
+             */
+            version: number;
+        };
         /** heinzel_press_device_card_Input */
         heinzel_press_device_card_Input: {
             /**
@@ -43670,6 +43760,8 @@ export type SchemaAgenda = components['schemas']['Agenda'];
 export type SchemaAgentResult = components['schemas']['AgentResult'];
 export type SchemaAgentWrite = components['schemas']['AgentWrite'];
 export type SchemaAgentWrites = components['schemas']['AgentWrites'];
+export type SchemaAlertCounter = components['schemas']['AlertCounter'];
+export type SchemaAlertCounts = components['schemas']['AlertCounts'];
 export type SchemaAlertRights = components['schemas']['AlertRights'];
 export type SchemaAlertScreenOptions = components['schemas']['AlertScreenOptions'];
 export type SchemaAlertView = components['schemas']['AlertView'];
@@ -43820,6 +43912,7 @@ export type SchemaCookieSite = components['schemas']['CookieSite'];
 export type SchemaCookieSites = components['schemas']['CookieSites'];
 export type SchemaCountdown = components['schemas']['Countdown'];
 export type SchemaCountdownRef = components['schemas']['CountdownRef'];
+export type SchemaCounterButton = components['schemas']['CounterButton'];
 export type SchemaCredentialDoc = components['schemas']['CredentialDoc'];
 export type SchemaCredentialInfo = components['schemas']['CredentialInfo'];
 export type SchemaCrewLine = components['schemas']['CrewLine'];
@@ -44526,6 +44619,7 @@ export type SchemaHeinzelPersonProfileUndoInput = components['schemas']['heinzel
 export type SchemaHeinzelPrepareConnectedReadSetReviewInput = components['schemas']['heinzel_prepare_connected_read_set_review_Input'];
 export type SchemaHeinzelPrepareReleaseDraftShareInput = components['schemas']['heinzel_prepare_release_draft_share_Input'];
 export type SchemaHeinzelPrepareSuggestedSourceInput = components['schemas']['heinzel_prepare_suggested_source_Input'];
+export type SchemaHeinzelPressAlertButtonInput = components['schemas']['heinzel_press_alert_button_Input'];
 export type SchemaHeinzelPressDeviceCardInput = components['schemas']['heinzel_press_device_card_Input'];
 export type SchemaHeinzelProfileInput = components['schemas']['heinzel_profile_Input'];
 export type SchemaHeinzelProposeAgentScheduleInput = components['schemas']['heinzel_propose_agent_schedule_Input'];
@@ -50730,6 +50824,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectedGrantProposal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_press_alert_button: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_press_alert_button_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertsUp"];
                 };
             };
             /** @description Validation Error */

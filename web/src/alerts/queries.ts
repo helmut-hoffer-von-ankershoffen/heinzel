@@ -45,11 +45,17 @@ export function useAlerts() {
   });
 }
 
+type AlertAction =
+  | { alert_ids: string[]; answer: Answer; minutes?: SnoozeMinutes; also_later?: string[] }
+  | { alert_id: string; counter: number; button: number; version: number };
+
 export function useAnswerAlerts() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (said: { alert_ids: string[]; answer: Answer; minutes?: SnoozeMinutes; also_later?: string[] }) =>
-      (await unwrap(api.POST("/heinzel/answer-alerts", { body: said }))) as AlertsUp,
+    mutationFn: async (said: AlertAction) =>
+      ("counter" in said
+        ? await unwrap(api.POST("/heinzel/press-alert-button", { body: said }))
+        : await unwrap(api.POST("/heinzel/answer-alerts", { body: said }))) as AlertsUp,
     onSuccess: async (now) => {
       await client.cancelQueries({ queryKey: keys.heinzel.alerts });
       client.setQueryData(keys.heinzel.alerts, now);

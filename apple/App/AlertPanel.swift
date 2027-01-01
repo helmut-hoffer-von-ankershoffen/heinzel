@@ -10,7 +10,26 @@ struct AlertItem: Decodable, Equatable, Identifiable {
         let detail: String
         let show_open: Bool
         let choose_snooze: Bool
+        let counters: [Counter]?
     }
+    struct Counter: Decodable, Equatable {
+        let label: String
+        let buttons: [Change]
+        struct Change: Decodable, Equatable {
+            let label: String
+            let mode: String
+            let by: Int
+            var title: String {
+                let sign = mode == "set" ? "=" : (by >= 0 ? "+" : "")
+                return "\(label) \(sign)\(by)"
+            }
+        }
+    }
+    struct Counts: Decodable, Equatable {
+        let version: Int
+        let values: [Int]
+    }
+    var counts: Counts?
 
     var screen: Screen?
     struct Piece: Decodable, Equatable {
@@ -207,8 +226,12 @@ final class AlertModel {
         var request: [String: Any] = ["alert_ids": ids, "answer": press.rawValue]
         if let minutes { request["minutes"] = minutes }
         if !alsoLater.isEmpty { request["also_later"] = alsoLater }
+        return await submit("/api/heinzel/answer-alerts", request)
+    }
+
+    private func submit(_ path: String, _ request: [String: Any]) async -> Bool {
         let body = try? JSONSerialization.data(withJSONObject: request)
-        guard let body, let data = await wiring.request("/api/heinzel/answer-alerts", String(decoding: body, as: UTF8.self), true),
+        guard let body, let data = await wiring.request(path, String(decoding: body, as: UTF8.self), true),
               let now = try? JSONDecoder().decode(AlertsAnswer.self, from: data) else { return false }
         revision += 1
         keep(now)
@@ -243,6 +266,20 @@ final class AlertModel {
         busy = true
         _ = await answer([alert.id], .later, minutes: minutes)
         busy = false
+    }
+
+    /// Only the server knows what this control does. A duplicate press has the old version.
+    func count(_ alert: AlertItem, counter: Int, button: Int) async {
+        tick()
+        guard ready, windowShown, !veiled, !busy, up.contains(alert), let counts = alert.counts,
+              let controls = alert.screen?.counters, controls.indices.contains(counter),
+              controls[counter].buttons.indices.contains(button) else { return }
+        busy = true
+        let ok = await submit("/api/heinzel/press-alert-button", [
+            "alert_id": alert.id, "counter": counter, "button": button, "version": counts.version
+        ])
+        busy = false
+        if !ok { await refresh() }
     }
 
     /// Goes to one alert's place; the others would cover it, so they are back in ten minutes.
@@ -295,7 +332,7 @@ struct AlertView: View {
                 if !model.shown.isEmpty { list(alone: alone) }
                 HStack(spacing: 6) {
                     if !alone || model.veiled || first.screen?.choose_snooze != true {
-                        button("Later") { await model.say(.later) }.help("It comes back in 10 minutes")
+                        button("Snooze 10 min") { await model.say(.later) }.help("It comes back in 10 minutes")
                     }
                     button("Got it") { await model.say(.gotIt) }
                     if alone && (model.veiled || first.screen?.show_open != false) {
@@ -351,6 +388,9 @@ struct AlertView: View {
                     Text(verbatim: detail).font(.system(size: 13))
                 }
                 small(alone ? alert.moment : "\(alert.name), \(alert.moment)")
+                if let counts = alert.counts, let counters = alert.screen?.counters {
+                    AlertCounters(model: model, alert: alert, counters: counters, values: counts.values)
+                }
                 if alert.screen?.choose_snooze == true {
                     AlertSnooze(model: model, alert: alert).id(alert.id)
                 }
@@ -375,6 +415,42 @@ struct AlertView: View {
             .buttonStyle(CountdownButtonStyle(fill: main ? .countdownHat("") : palette.button,
                                               text: main ? .white : palette.ink))
             .disabled(!model.ready || model.busy)
+    }
+}
+
+private struct AlertCounters: View {
+    let model: AlertModel
+    let alert: AlertItem
+    let counters: [AlertItem.Counter]
+    let values: [Int]
+
+    var body: some View {
+        ForEach(counters.indices, id: \.self) { index in
+            if values.indices.contains(index) {
+                let counter = counters[index]
+                VStack(spacing: 6) {
+                    Text(verbatim: "\(counter.label)  \(values[index])")
+                        .font(.headline).monospacedDigit()
+                    ViewThatFits(in: .horizontal) {
+                        HStack { actions(index, counter) }.fixedSize()
+                        VStack { actions(index, counter) }
+                    }
+                }
+                .padding(8)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                .disabled(!model.ready || model.busy)
+            }
+        }
+    }
+
+    private func actions(_ index: Int, _ counter: AlertItem.Counter) -> some View {
+        ForEach(counter.buttons.indices, id: \.self) { button in
+            Button {
+                Task { await model.count(alert, counter: index, button: button) }
+            } label: {
+                Text(verbatim: counter.buttons[button].title).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 

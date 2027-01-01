@@ -30,11 +30,13 @@ from pydantic import ValidationError
 from heinzel import HeinzelError, Kernel, ModuleSettings, Notice, NoticeKind, Notifications, SessionEvent
 from heinzel.modules.heinzel._alert_board import LATER, OLD, AlertBoard, Board, Up, joined
 from heinzel.modules.heinzel._alert_models import (
+    MAX_COUNT,
     MAX_LINE,
     MAX_RIGHTS,
     MAX_TITLE,
     MAX_WHAT,
     Alert,
+    AlertCounts,
     AlertRight,
     AlertRights,
     AlertScreenOptions,
@@ -98,6 +100,19 @@ def _plain(text: str, most: int) -> str:
 def _inside(text: str) -> str:
     """The words of somebody else, without a quotation mark that could look like the end of theirs."""
     return text.translate({0x201C: "\u2018", 0x201D: "\u2019", 0x22: "'"})
+
+
+def _layout(screen: AlertScreenOptions) -> str:
+    """Changing the sound or snooze options does not change the counters."""
+    return _id(screen.model_dump_json(include={"counters"}))
+
+
+def _counts(each: Up, right: StandingRight) -> AlertCounts | None:
+    if not right.screen or not right.screen.counters:
+        return None
+    if each.layout == _layout(right.screen) and each.counts is not None:
+        return each.counts
+    return AlertCounts(values=[counter.start for counter in right.screen.counters])
 
 
 def _screen_id(each: Up, right: StandingRight) -> str:
@@ -455,6 +470,7 @@ class Alerts:
                     "right_id": right.right_id,
                     "what": right.what,
                     "screen": right.screen,
+                    "counts": _counts(each, right),
                 }
                 found.append(AlertView.model_validate(each.alert.model_dump() | named | more))
         return AlertsUp(up=found, next=board.next_look(now), hide_titles=self._hides_titles())
@@ -466,7 +482,41 @@ class Alerts:
         except (HeinzelError, OSError, ValueError):
             return True  # not known: say only who has something
 
-    def _check_press(self, each: Up, identity: str, minutes: SnoozeMinutes | None) -> None:
+    def press(self, identity: str, counter: int, button: int, version: int) -> AlertsUp:
+        """Press a visible counter button once. Keep the alert and its notice up.
+
+        Raises:
+            HeinzelError: If the displayed alert, controls or values are stale or the button is unavailable.
+        """
+        now = self._clock()
+        with self.board.changed(now) as board:
+            each = next((item for item in board.up(now) if item.alert_id == identity.partition(".")[0]), None)
+            if each is None:
+                msg = "This alert changed; look again"
+                raise HeinzelError(msg)
+            right = self._check_press(each, identity, None)
+            counts = _counts(each, right)
+            if (
+                counts is None
+                or counts.version != version
+                or not right.screen
+                or not 0 <= counter < len(right.screen.counters)
+                or not 0 <= button < len(right.screen.counters[counter].buttons)
+            ):
+                msg = "This counter changed; look again"
+                raise HeinzelError(msg)
+            selected = right.screen.counters[counter].buttons[button]
+            value = (counts.values[counter] if selected.mode == "add" else 0) + selected.by
+            if abs(value) > MAX_COUNT:
+                msg = "That number would be too large"
+                raise HeinzelError(msg)
+            values = counts.values.copy()
+            values[counter] = value
+            each.counts = AlertCounts(values=values, version=version + 1)
+            each.layout = _layout(right.screen)
+        return self.up()
+
+    def _check_press(self, each: Up, identity: str, minutes: SnoozeMinutes | None) -> StandingRight:
         right = next((r for r in self.rights(each.alert.session_id).rights if r.key == each.alert.key), None)
         if right is None or identity != _screen_id(each, right):
             msg = "This alert changed; look again"
@@ -474,6 +524,7 @@ class Alerts:
         if minutes is not None and not (right.screen and right.screen.choose_snooze):
             msg = "This alert has no snooze selector"
             raise HeinzelError(msg)
+        return right
 
     def _pressed(
         self, visible: list[Up], actions: dict[str, Answer], minutes: SnoozeMinutes | None

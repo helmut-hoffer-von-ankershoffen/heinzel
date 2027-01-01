@@ -1040,6 +1040,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `person-profile-undo`: Take the last change of your profile back.
 * `personal-artifacts`: List local principal-submitted file...
 * `playbooks`: (expert) List the playbooks plugins...
+* `press-alert-button`: Change a counter on a visible alert...
 * `press-device-card`: Press a button of one of these widgets: it...
 * `profile`: Save this Heinzel&#x27;s name or look over the...
 * `propose-check-in`: Propose local five-minute check-ins; the...
@@ -3141,6 +3142,29 @@ $ hz heinzel personal-artifacts [OPTIONS] {session_id}
 ```console
 $ hz heinzel playbooks [OPTIONS]
 ```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel press-alert-button`
+
+Change a counter on a visible alert without dismissing or snoozing it.
+
+**Usage**:
+
+```console
+$ hz heinzel press-alert-button [OPTIONS] {alert_id} {counter} {button} {version}
+```
+
+**Arguments**:
+
+* `alert_id <str>`: The alert as displayed.  [required]
+* `counter <int>`: Counter number, starting at zero.  [required]
+* `button <int>`: Button number, starting at zero.  [required]
+* `version <int>`: The version of the numbers on the screen.  [required]
 
 **Options**:
 

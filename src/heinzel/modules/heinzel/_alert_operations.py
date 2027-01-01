@@ -54,6 +54,20 @@ def register_alert_operations(module: Module) -> None:
         owner_only(current)
         return Alerts(kernel, service).answer(alert_ids, answer, minutes, also_later=also_later or ())
 
+    @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
+    def press_alert_button(  # noqa: PLR0913, PLR0917 - a press names just the displayed button and version
+        kernel: Kernel,
+        service: SessionCrud,
+        current: CurrentUser,
+        alert_id: Annotated[str, Field(description="The alert as displayed.")],
+        counter: Annotated[int, Field(ge=0, le=3, description="Counter number, starting at zero.")],
+        button: Annotated[int, Field(ge=0, le=3, description="Button number, starting at zero.")],
+        version: Annotated[int, Field(ge=0, description="The version of the numbers on the screen.")],
+    ) -> AlertsUp:
+        """Change a counter on a visible alert without dismissing or snoozing it."""
+        owner_only(current)
+        return Alerts(kernel, service).press(alert_id, counter, button, version)
+
     @module.operation(private=True, heads=HEADS, audience="everyday")
     def alert_rights(kernel: Kernel, service: SessionCrud, current: CurrentUser, session_id: Identity) -> AlertRights:
         """Show what a Heinzel may alert you to."""

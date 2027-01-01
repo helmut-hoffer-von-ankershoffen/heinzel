@@ -235,6 +235,11 @@ function Screen({ up, veiled }: { up: AlertView[]; veiled: boolean }) {
                 alone={alone}
                 ready={ready && !answer.isPending}
                 onSnooze={(minutes) => snooze(alert, minutes)}
+                onCount={(counter, button) => {
+                  if (ready && !veiled && !answer.isPending && alert.counts) {
+                    answer.mutate({ alert_id: alert.alert_id, counter, button, version: alert.counts.version });
+                  }
+                }}
                 onOpen={() => open(alert)}
               />
             ))}
@@ -330,17 +335,50 @@ function Pieces({ alert, writer }: { alert: AlertView; writer: string }) {
   );
 }
 
+type CounterPress = (counter: number, button: number) => void;
+
+function Counters({ alert, ready, onCount }: { alert: AlertView; ready: boolean; onCount: CounterPress }) {
+  return alert.screen?.counters?.map((counter, index) => (
+    <fieldset key={counter.label} className="my-1 min-w-0 max-w-full rounded-xl border border-border p-2">
+      <legend className="px-2 text-sm [overflow-wrap:anywhere]">
+        {seen(counter.label)}{" "}
+        <output className="ms-1 text-lg font-semibold tabular-nums">{alert.counts?.values[index]}</output>
+      </legend>
+      <div className="flex flex-wrap justify-center gap-2">
+        {counter.buttons.map((action, button) => (
+          <Button
+            key={action.label}
+            type="button"
+            variant="outline"
+            className="h-auto min-h-11 max-w-full whitespace-normal [overflow-wrap:anywhere]"
+            aria-disabled={!ready}
+            onClick={() => ready && onCount(index, button)}
+          >
+            {seen(action.label)}{" "}
+            <span className="shrink-0 tabular-nums">
+              {action.mode === "set" ? "=" : action.by >= 0 ? "+" : ""}
+              {action.by}
+            </span>
+          </Button>
+        ))}
+      </div>
+    </fieldset>
+  ));
+}
+
 function Row({
   alert,
   alone,
   ready,
   onOpen,
+  onCount,
   onSnooze,
 }: {
   alert: AlertView;
   alone: boolean;
   ready: boolean;
   onOpen: () => void;
+  onCount: CounterPress;
   onSnooze: (minutes: SnoozeMinutes) => void;
 }) {
   const end = useEndAlertRight(alert.session_id);
@@ -377,6 +415,7 @@ function Row({
           </Button>
         )}
       </div>
+      {alert.counts && <Counters alert={alert} ready={ready} onCount={onCount} />}
       {!alone && alert.screen?.choose_snooze && <Snooze ready={ready} onSnooze={onSnooze} />}
       {!alert.key.startsWith("timer:") && (
         <Button

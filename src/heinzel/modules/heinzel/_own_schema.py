@@ -60,6 +60,38 @@ def schema(runs: "dict[str, JsonValue]") -> "dict[str, JsonValue]":
             "screen to list their IDs. Then do screen with entry and the complete screen. {} restores defaults.",
             "properties": {
                 "detail": text("Optional extra line shown in the alert.", maxLength=160),
+                "counters": {
+                    "type": "array",
+                    "maxItems": 4,
+                    "description": "Interactive numbers on this alert. A button adds by default, or sets a number. "
+                    'Example: [{"label":"Glasses","buttons":[{"label":"Drink","by":1},'
+                    '{"label":"Reset","mode":"set","by":0}]}]. '
+                    "Counts last through snoozes. No commands or approvals.",
+                    "items": {
+                        "type": "object",
+                        "required": ["label", "buttons"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "label": text("What is counted", maxLength=36),
+                            "start": {"type": "integer", "minimum": -1000000, "maximum": 1000000},
+                            "buttons": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 4,
+                                "items": {
+                                    "type": "object",
+                                    "required": ["label", "by"],
+                                    "additionalProperties": False,
+                                    "properties": {
+                                        "label": text("Short button name", maxLength=36),
+                                        "mode": {"type": "string", "enum": ["add", "set"]},
+                                        "by": {"type": "integer", "minimum": -10000, "maximum": 10000},
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
                 "show_open": {"type": "boolean", "description": "Show Open (default true)."},
                 "choose_snooze": {"type": "boolean", "description": "Offer 5, 10, 15 or 30 minutes (default false)."},
             },

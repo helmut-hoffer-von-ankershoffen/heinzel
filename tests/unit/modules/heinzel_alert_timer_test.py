@@ -334,3 +334,65 @@ def test_open_checks_its_target_and_displayed_siblings_before_acting(desk, chang
     assert not desk.alerts.answer([after["topic:focus"]], "open", also_later=[after["topic:other"]]).up
     desk.later(minutes=10)
     assert [item.key for item in desk.alerts.up().up] == ["topic:other"]
+
+
+def test_press_a_custom_counter_without_ending_the_timer_or_replaying_a_press(desk):
+    assert "alert at" in say(desk)
+    tools = OwnTools(desk.house.crud, desk.helmi, desk.house.kernel, words="Count each glass on my alert")
+    entry = tools.dispatch("wake_me", {"do": "screen"}).split()[0]
+    counter = {
+        "label": "Glasses",
+        "start": 2,
+        "buttons": [
+            {"label": "Drink", "by": 1},
+            {"label": "Undo", "by": -1},
+            {"label": "Reset", "mode": "set", "by": 0},
+        ],
+    }
+    change = {"do": "screen", "entry": entry}
+    for bad in [
+        counter | {"label": " "},
+        counter | {"buttons": []},
+        counter | {"buttons": [counter["buttons"][0]] * 2},
+        counter | {"start": True},
+        counter | {"buttons": [{"label": "More", "by": 1, "url": "https://example.invalid"}]},
+        counter | {"buttons": [{"label": "More", "by": 1, "mode": "call"}]},
+    ]:
+        with pytest.raises(ValidationError):
+            tools.dispatch("wake_me", change | {"screen": {"counters": [bad]}})
+    tools.dispatch(
+        "wake_me",
+        change
+        | {"screen": {"counters": [counter, {"label": "At limit", "start": 1000000, "buttons": counter["buttons"]}]}},
+    )
+    desk.later(minutes=90)
+    desk.alerts.come_back()
+    [first] = desk.alerts.up().up
+    assert first.counts.values == [2, 1000000]
+    assert "Glasses" not in str(payload(desk.notices.recent()[0], first.route, desk.now))
+    press = desk.alerts.press
+    for indices in [(0, 3), (2, 0), (-1, 0), (0, -1), (1, 0)]:
+        with pytest.raises(HeinzelError):
+            press(first.alert_id, *indices, 0)
+    [after] = press(first.alert_id, 0, 0, 0).up
+    assert after.counts.values == [3, 1000000]
+    assert after.notice == first.notice
+    with pytest.raises(HeinzelError):
+        press(first.alert_id, 0, 0, 0)
+    assert press(first.alert_id, 0, 1, 1).up[0].counts.values[0] == 2
+    with pytest.raises(HeinzelError):
+        press(first.alert_id, 0, 0, 0)
+    assert press(first.alert_id, 0, 2, 2).up[0].counts.values[0] == 0
+    desk.alerts.answer([first.alert_id], "later")
+    [right] = desk.alerts.rights(desk.helmi).rights
+    desk.alerts.sound(desk.helmi, right.right_id, on=not right.with_sound)
+    desk.later(minutes=10)
+    desk.alerts.come_back()
+    [again] = desk.alerts.up().up
+    assert again.counts.values == [0, 1000000]
+    with pytest.raises(HeinzelError):
+        press(first.alert_id, 0, 0, 3)
+    assert press(again.alert_id, 0, 0, 3).up[0].counts.values[0] == 1
+    desk.alerts.answer([again.alert_id], "got-it")
+    with pytest.raises(HeinzelError):
+        press(again.alert_id, 0, 0, 4)

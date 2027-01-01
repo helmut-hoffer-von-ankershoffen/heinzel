@@ -28,6 +28,9 @@ final class MadeUpHz {
         let said = body.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
         asked.append((path, said, post))
         guard reachable else { return nil }
+        if path == "/api/heinzel/press-alert-button" {
+            up[0]["counts"] = ["values": [3], "version": 1] as [String: Any]
+        }
         if path == "/api/heinzel/answer-alerts" {
             let ids = (said["alert_ids"] as? [String] ?? []) + (said["also_later"] as? [String] ?? [])
             guard Set(ids).isSubset(of: Set(up.compactMap { $0["alert_id"] as? String })) else { return nil }
@@ -61,6 +64,7 @@ final class MadeUpHz {
 struct AlertPanelTests {
     @MainActor static func main() async throws {
         await shieldAndAnswers()
+        await counterPress()
         await customSnooze()
         await dressed()
         await opening()
@@ -113,6 +117,39 @@ struct AlertPanelTests {
         wake(hz, model)
         await model.say(.gotIt)
         precondition(hz.answers.last == ["got-it", "c"] && !model.windowShown)
+    }
+
+    @MainActor static let water: [String: Any] = [
+        "detail": "", "show_open": true, "choose_snooze": false,
+        "counters": [["label":"Glasses", "buttons":[
+            ["label":"Drink","by":1,"mode":"add"], ["label":"Reset","by":0,"mode":"set"]
+        ]]]
+    ]
+
+    @MainActor static func counterPress() async {
+        let hz = MadeUpHz()
+        let model = hz.model()
+        var one = MadeUpHz.alert("one.version")
+        one["screen"] = water
+        one["counts"] = ["values":[2],"version":0] as [String:Any]
+        hz.up = [one]
+        await model.refresh()
+        let first = model.up[0]
+        precondition(first.screen?.counters?.first?.buttons.map(\.title) == ["Drink +1", "Reset =0"])
+        await model.count(first, counter: 0, button: 0)
+        wake(hz, model)
+        hz.veiled = true
+        await model.count(first, counter: 0, button: 0)
+        hz.veiled = false
+        model.tick()
+        precondition(!model.ready)
+        wake(hz, model)
+        await model.count(first, counter: 1, button: 0)
+        await model.count(first, counter: 0, button: 0)
+        await model.count(first, counter: 0, button: 0)
+        let presses = hz.asked.filter { $0.path.hasSuffix("/press-alert-button") }
+        precondition(presses.count == 1 && presses.first?.body["version"] as? Int == 0)
+        precondition(model.up.first?.counts?.values == [3] && hz.answers.isEmpty)
     }
 
     @MainActor static func customSnooze() async {
@@ -334,7 +371,10 @@ struct AlertPanelTests {
         var custom = MadeUpHz.alert("timer.version", title: "Time's up", line: "Focus time is over.", writer: nil)
         custom["screen"] = ["detail": "Stand up and stretch before your next session.", "show_open": false,
                             "choose_snooze": true] as [String: Any]
-        for (name, alerts, veiled) in [("custom", [custom], false), ("one", one, false), ("two", two, false), ("veiled", one, true)] {
+        var counting = MadeUpHz.alert("timer.count", title: "Time for water", line: "", writer: nil)
+        counting["screen"] = water
+        counting["counts"] = ["values":[2],"version":0] as [String:Any]
+        for (name, alerts, veiled) in [("count", [counting], false), ("custom", [custom], false), ("one", one, false), ("two", two, false), ("veiled", one, true)] {
             for scheme in [ColorScheme.light, .dark] {
                 let hz = MadeUpHz()
                 hz.up = alerts

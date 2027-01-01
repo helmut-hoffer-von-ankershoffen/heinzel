@@ -201,6 +201,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show what all your Heinzels do by themselves in the next days, by day and time. | `hz heinzel coming` | — | — | `GET /api/heinzel/coming` |  |  |
 | Show the alerts on your screen now: what you asked a Heinzel to bring up at once. | `hz heinzel alerts` | — | — | `GET /api/heinzel/alerts` |  |  |
 | Dismiss alerts or snooze them for ten minutes or the duration you selected. | `hz heinzel answer-alerts` | — | — | `POST /api/heinzel/answer-alerts` | yes |  |
+| Change a counter on a visible alert without dismissing or snoozing it. | `hz heinzel press-alert-button` | — | — | `POST /api/heinzel/press-alert-button` | yes |  |
 | Show what a Heinzel may alert you to. | `hz heinzel alert-rights` | — | — | `GET /api/heinzel/alert-rights` |  |  |
 | Take back that a Heinzel may alert you to something; what is on the screen for it goes, too. | `hz heinzel end-alert-right` | — | — | `POST /api/heinzel/end-alert-right` | yes |  |
 | Let what a Heinzel alerts you to make a sound, or none again. | `hz heinzel sound-alert-right` | — | — | `POST /api/heinzel/sound-alert-right` | yes |  |

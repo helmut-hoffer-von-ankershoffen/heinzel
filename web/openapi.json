@@ -2212,6 +2212,62 @@
         "title": "AgentWrites",
         "type": "object"
       },
+      "AlertCounter": {
+        "additionalProperties": false,
+        "description": "One number the person can change while the alert is up.",
+        "properties": {
+          "buttons": {
+            "items": {
+              "$ref": "#/components/schemas/CounterButton"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Buttons",
+            "type": "array"
+          },
+          "label": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "start": {
+            "default": 0,
+            "maximum": 1000000.0,
+            "minimum": -1000000.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "buttons"
+        ],
+        "title": "AlertCounter",
+        "type": "object"
+      },
+      "AlertCounts": {
+        "description": "The numbers for one presentation of the alert, including any snoozes.",
+        "properties": {
+          "values": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "AlertCounts",
+        "type": "object"
+      },
       "AlertRights": {
         "description": "What a Heinzel may bring up on its person's screen.",
         "properties": {
@@ -2244,6 +2300,14 @@
             "default": false,
             "title": "Choose Snooze",
             "type": "boolean"
+          },
+          "counters": {
+            "items": {
+              "$ref": "#/components/schemas/AlertCounter"
+            },
+            "maxItems": 4,
+            "title": "Counters",
+            "type": "array"
           },
           "detail": {
             "default": "",
@@ -2285,6 +2349,16 @@
             },
             "title": "Before",
             "type": "array"
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "key": {
             "description": "What it is about; another one with this key joins it.",
@@ -11774,6 +11848,39 @@
           "skip"
         ],
         "title": "CountdownRef",
+        "type": "object"
+      },
+      "CounterButton": {
+        "additionalProperties": false,
+        "description": "A local change of a number, never a command, callback or approval.",
+        "properties": {
+          "by": {
+            "maximum": 10000.0,
+            "minimum": -10000.0,
+            "title": "By",
+            "type": "integer"
+          },
+          "label": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "mode": {
+            "default": "add",
+            "enum": [
+              "add",
+              "set"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "by"
+        ],
+        "title": "CounterButton",
         "type": "object"
       },
       "CredentialDoc": {
@@ -52816,6 +52923,44 @@
         "title": "heinzel_prepare_suggested_source_Input",
         "type": "object"
       },
+      "heinzel_press_alert_button_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "alert_id": {
+            "description": "The alert as displayed.",
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "button": {
+            "description": "Button number, starting at zero.",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Button",
+            "type": "integer"
+          },
+          "counter": {
+            "description": "Counter number, starting at zero.",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Counter",
+            "type": "integer"
+          },
+          "version": {
+            "description": "The version of the numbers on the screen.",
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alert_id",
+          "counter",
+          "button",
+          "version"
+        ],
+        "title": "heinzel_press_alert_button_Input",
+        "type": "object"
+      },
       "heinzel_press_device_card_Input": {
         "additionalProperties": false,
         "properties": {
@@ -66410,6 +66555,48 @@
           }
         },
         "summary": "Prepare the current exact suggestion for separate human approval without executing the read.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/press-alert-button": {
+      "post": {
+        "description": "Change a counter on a visible alert without dismissing or snoozing it.",
+        "operationId": "heinzel_press_alert_button",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_press_alert_button_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsUp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change a counter on a visible alert without dismissing or snoozing it.",
         "tags": [
           "heinzel"
         ]
