@@ -1026,6 +1026,56 @@ try {
     await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
     await page.waitForFunction(() => !document.getElementById("root")?.hasAttribute("inert"), null, { timeout: 5000 });
     stage(`viewport-${spec.name}-loaded`);
+    if (spec.name === "narrow-portrait" || spec.name === "wide-landscape") {
+      const fixture = {
+        alert_id: "timer.version",
+        right_id: "focus",
+        session_id: "focus",
+        name: "Pip",
+        appearance: {},
+        key: "timer:focus",
+        what: "Focus timer",
+        title: "Time's up",
+        line: "Focus time is over.",
+        writer: null,
+        opens: "chat",
+        route: "/heinzel",
+        at: "2027-01-01T10:00:00Z",
+        notice: null,
+        before: [],
+        more: 0,
+        screen: { detail: "Stand up and stretch before your next session.", show_open: false, choose_snooze: true },
+      };
+      let active = true;
+      const alertsUrl = "**/api/heinzel/alerts";
+      const answerUrl = "**/api/heinzel/answer-alerts";
+      await page.route(alertsUrl, (route) =>
+        route.fulfill({ json: { up: active ? [fixture] : [], next: null, hide_titles: false } }),
+      );
+      await page.route(answerUrl, (route) => {
+        assert.deepEqual(route.request().postDataJSON(), {
+          alert_ids: [fixture.alert_id],
+          answer: "later",
+          minutes: 5,
+        });
+        active = false;
+        return route.fulfill({ json: { up: [], next: null, hide_titles: false } });
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event("hz:notices")));
+      const overlay = page.getByRole("alertdialog");
+      const choose = overlay.getByRole("combobox", { name: "Snooze duration" });
+      await choose.selectOption("5");
+      const snooze = overlay.getByRole("button", { name: "Snooze", exact: true });
+      await assertTouchTarget(choose, "snooze duration", spec.name);
+      await assertContained(page, snooze, spec.name);
+      await assertContained(page, overlay.getByText(fixture.screen.detail), spec.name);
+      assert.equal(await overlay.getByRole("button", { name: "Open", exact: true }).count(), 0);
+      await page.screenshot({ path: join(shots, `mobile-${spec.name}-custom-alert.png`) });
+      await snooze.tap();
+      await overlay.waitFor({ state: "hidden" });
+      await page.unroute(alertsUrl);
+      await page.unroute(answerUrl);
+    }
     const facts = await viewportFacts(page, spec.name);
     if (facts.shellClientHeight !== undefined) {
       assert.ok(facts.shellClientHeight <= facts.height, `${spec.name}: shell exceeds the viewport height`);

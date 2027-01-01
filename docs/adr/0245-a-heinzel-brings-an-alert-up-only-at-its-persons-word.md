@@ -51,6 +51,14 @@ decides who may interrupt, and whoever watches something only says what happened
 - **Three answers.** "Open" leads to the place, and with several the others come back later. "Later" and Escape bring it
   back after ten minutes, also in the evening, for the person asked for that. "Got it" ends it. None of them is a yes to
   anything, and none is written into the chat.
+- **Screen controls.** In a local chat a Heinzel can use `wake_me` with `do: screen` to list its existing rights.
+  Calling it with an ID from that list and a `screen` object changes the presentation for that right. For example,
+  `{"detail":"Stretch before the next session.","show_open":false,"choose_snooze":true}` adds an extra line,
+  hides Open and offers a duration picker. The person selects 5, 10, 15 or 30 minutes and presses Snooze.
+  An empty object restores the default screen. Escape still means ten minutes. Custom controls and detail stay
+  off shared or veiled screens and out of notifications. Selecting a duration never sends a chat message.
+- **A press belongs to the displayed version.** Every answer checks the alert content, right revision and snooze round.
+  Open validates the target and displayed siblings together before opening one and snoozing the others.
 - **No wrong press.** It opens with no button chosen. Its buttons do nothing for 700 ms, and neither does what lies
   under it after it closes. It waits while a card on the screen asks for a yes or another dialog is open.
 - **Quiet hours.** The policy for notices ([ADR 0043](0043-desktop-notifications-one-policy-shown-once.md)) decides: with
@@ -67,7 +75,7 @@ decides who may interrupt, and whoever watches something only says what happened
 - **Over other apps on the Mac** the app shows what is up in a window of its own, built like the countdown's, on every
   screen and space, without a sound and without taking the keyboard. It asks hz through the workspace's page, which the
   app holds also with no window open. There the page shows no screen of its own; a browser, and an app from before, keep
-  it. Its answers are "Later", "Seen" (the "Got it" of the page) and, with one alert or on each line, "Open the talk",
+  it. Its answers are "Later", "Got it" and, with one alert or on each line, "Open the talk",
   or "Open" for what is no talk. Escape means "Later" once the window was clicked. It stays away while the countdown of
   a meeting stands (a card of an invitation does not count) and while the screen is locked. When others see the screen
   it says only who has something; "Hide titles" of the countdown comes with the alerts, so it holds before the countdown

@@ -20,7 +20,7 @@ from pydantic import Field
 
 from heinzel import CurrentUser, Kernel, Module, NothingDue
 from heinzel.modules.heinzel._alert_board import FOLDER
-from heinzel.modules.heinzel._alert_models import AlertRights, AlertsUp, Answer
+from heinzel.modules.heinzel._alert_models import AlertRights, AlertsUp, Answer, SnoozeMinutes
 from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._job_operations import Identity, owner_only
 from heinzel.modules.heinzel._session_crud import SessionCrud
@@ -39,16 +39,20 @@ def register_alert_operations(module: Module) -> None:
         return Alerts(kernel, service).up()
 
     @module.operation(private=True, read_only=False, heads=HEADS, audience="everyday", agents="never")
-    def answer_alerts(
+    def answer_alerts(  # noqa: PLR0913, PLR0917 - the alert and its selected duration
         kernel: Kernel,
         service: SessionCrud,
         current: CurrentUser,
         alert_ids: AlertIds,
-        answer: Annotated[Answer, Field(description="`later` brings them back in ten minutes.")],
+        answer: Annotated[Answer, Field(description="`later` brings them back in ten minutes by default.")],
+        minutes: Annotated[SnoozeMinutes | None, Field(description="The snooze selected on one alert.")] = None,
+        also_later: Annotated[
+            list[str] | None, Field(max_length=50, description="Displayed siblings to snooze with Open.")
+        ] = None,
     ) -> AlertsUp:
-        """Take alerts off your screen, or put them off for ten minutes."""
+        """Dismiss alerts or snooze them for ten minutes or the duration you selected."""
         owner_only(current)
-        return Alerts(kernel, service).answer(alert_ids, answer)
+        return Alerts(kernel, service).answer(alert_ids, answer, minutes, also_later=also_later or ())
 
     @module.operation(private=True, heads=HEADS, audience="everyday")
     def alert_rights(kernel: Kernel, service: SessionCrud, current: CurrentUser, session_id: Identity) -> AlertRights:

@@ -29,7 +29,8 @@ final class MadeUpHz {
         asked.append((path, said, post))
         guard reachable else { return nil }
         if path == "/api/heinzel/answer-alerts" {
-            let ids = said["alert_ids"] as? [String] ?? []
+            let ids = (said["alert_ids"] as? [String] ?? []) + (said["also_later"] as? [String] ?? [])
+            guard Set(ids).isSubset(of: Set(up.compactMap { $0["alert_id"] as? String })) else { return nil }
             up.removeAll { ids.contains($0["alert_id"] as? String ?? "") }
         }
         return try? JSONSerialization.data(withJSONObject: ["up": up, "next": NSNull(), "hide_titles": hidesTitles])
@@ -60,6 +61,7 @@ final class MadeUpHz {
 struct AlertPanelTests {
     @MainActor static func main() async throws {
         await shieldAndAnswers()
+        await customSnooze()
         await dressed()
         await opening()
         await staysAway()
@@ -113,6 +115,34 @@ struct AlertPanelTests {
         precondition(hz.answers.last == ["got-it", "c"] && !model.windowShown)
     }
 
+    @MainActor static func customSnooze() async {
+        let hz = MadeUpHz()
+        let model = hz.model()
+        var one = MadeUpHz.alert("one.version")
+        one["screen"] = ["detail": "Stretch now", "show_open": false, "choose_snooze": true] as [String: Any]
+        hz.up = [one]
+        await model.refresh()
+        let first = model.up[0]
+        precondition(first.screen?.detail == "Stretch now")
+        await model.snooze(first, minutes: 5)
+        wake(hz, model)
+        await model.open(first)
+        await model.snooze(first, minutes: 60)
+        hz.veiled = true
+        await model.snooze(first, minutes: 5)
+        precondition(hz.answers.isEmpty && model.shown.isEmpty)
+        hz.veiled = false
+        one["alert_id"] = "two.version"
+        hz.up = [one]
+        await model.refresh()
+        wake(hz, model)
+        await model.snooze(first, minutes: 5)
+        precondition(hz.answers.isEmpty)
+        await model.snooze(model.up[0], minutes: 15)
+        precondition(hz.answers == [["later", "two.version"]])
+        precondition(hz.asked.last?.body["minutes"] as? Int == 15)
+    }
+
     @MainActor static func opening() async {
         let hz = MadeUpHz()
         let model = hz.model()
@@ -121,8 +151,20 @@ struct AlertPanelTests {
         precondition(model.up[1].openWords == "Open")
         wake(hz, model)
         await model.open(model.up[0])
-        precondition(hz.answers == [["later", "b"], ["open", "a"]] && hz.opened == ["/heinzel/topic/mood"])
+        precondition(hz.answers == [["open", "a"]] && hz.opened == ["/heinzel/topic/mood"])
+        precondition(hz.asked.last?.body["also_later"] as? [String] == ["b"])
         precondition(!model.windowShown)
+        for changed in [0, 1] {
+            hz.up = [MadeUpHz.alert("a"), MadeUpHz.alert("b")]
+            await model.refresh()
+            wake(hz, model)
+            hz.up[changed]["alert_id"] = "new.version"
+            hz.asked.removeAll()
+            hz.opened.removeAll()
+            await model.open(model.up[0])
+            precondition(hz.answers == [["open", "a"]] && hz.opened.isEmpty && hz.up.count == 2)
+            precondition(hz.asked.last?.body["also_later"] as? [String] == ["b"])
+        }
     }
 
     @MainActor static func staysAway() async {
@@ -217,7 +259,9 @@ struct AlertPanelTests {
             return (model.heading, picture(model, .light))
         }
         let one = [MadeUpHz.alert("a")]
-        let other = [MadeUpHz.alert("a", title: "Salaries", line: "a secret", writer: "Somebody")]
+        var secret = MadeUpHz.alert("a", title: "Salaries", line: "a secret", writer: "Somebody")
+        secret["screen"] = ["detail": "Private detail", "show_open": false, "choose_snooze": true] as [String: Any]
+        let other = [secret]
         let two = one + [MadeUpHz.alert("b", title: "Price", writer: nil)]
         let others = other + [MadeUpHz.alert("b", title: "Another", line: "more secrets", writer: nil)]
         for (plain, secret, heading) in [(one, other, "Helmi has something for you"),
@@ -287,7 +331,10 @@ struct AlertPanelTests {
         let art = CountdownArt(script: script ?? "")
         let one = [MadeUpHz.alert("a")]
         let two = one + [MadeUpHz.alert("b", title: "Open pull requests", line: "None merged in the last hour.", writer: nil, opens: "chat")]
-        for (name, alerts, veiled) in [("one", one, false), ("two", two, false), ("veiled", one, true)] {
+        var custom = MadeUpHz.alert("timer.version", title: "Time's up", line: "Focus time is over.", writer: nil)
+        custom["screen"] = ["detail": "Stand up and stretch before your next session.", "show_open": false,
+                            "choose_snooze": true] as [String: Any]
+        for (name, alerts, veiled) in [("custom", [custom], false), ("one", one, false), ("two", two, false), ("veiled", one, true)] {
             for scheme in [ColorScheme.light, .dark] {
                 let hz = MadeUpHz()
                 hz.up = alerts

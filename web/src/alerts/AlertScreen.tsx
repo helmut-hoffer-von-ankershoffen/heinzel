@@ -17,7 +17,14 @@ import { appearanceLook } from "@/heinzel/look";
 import { useNow } from "@/heinzel/news";
 import { t } from "@/i18n";
 import { viewportBounds } from "@/lib/viewport";
-import { type AlertView, type Answer, useAlerts, useAnswerAlerts, useEndAlertRight } from "./queries";
+import {
+  type AlertView,
+  type Answer,
+  type SnoozeMinutes,
+  useAlerts,
+  useAnswerAlerts,
+  useEndAlertRight,
+} from "./queries";
 
 /** So long no press counts: one that was on its way when the screen came or went was meant for something else. */
 export const SHIELD_MS = 700;
@@ -76,7 +83,8 @@ export function AlertScreen() {
 }
 
 function PageScreen() {
-  const up = useAlerts().data?.up ?? NONE;
+  const alerts = useAlerts().data;
+  const up = alerts?.up ?? NONE;
   const stands = useMayStand(up.length > 0);
   const [closing, setClosing] = useState(false);
   const was = useRef(false);
@@ -89,7 +97,7 @@ function PageScreen() {
     const timer = setTimeout(() => setClosing(false), SHIELD_MS);
     return () => clearTimeout(timer);
   }, [closing]);
-  if (stands) return <Screen up={up} />;
+  if (stands) return <Screen up={up} veiled={alerts?.hide_titles === true} />;
   return closing ? <Shield /> : null;
 }
 
@@ -110,7 +118,7 @@ function Shield() {
   );
 }
 
-function Screen({ up }: { up: AlertView[] }) {
+function Screen({ up, veiled }: { up: AlertView[]; veiled: boolean }) {
   const navigate = useNavigate();
   const answer = useAnswerAlerts();
   const title = useId();
@@ -130,8 +138,8 @@ function Screen({ up }: { up: AlertView[] }) {
     };
   }, []);
   // Something new on the screen moves the buttons: then they rest again.
-  const shape = up.map((each) => `${each.alert_id} ${each.at} ${each.before.length}`).join();
-  useEffect(() => {
+  const shape = String(veiled) + up.map((each) => `${each.alert_id} ${each.at} ${each.before.length}`).join();
+  useLayoutEffect(() => {
     void shape;
     setReady(false);
     const timer = setTimeout(() => setReady(true), SHIELD_MS);
@@ -155,6 +163,9 @@ function Screen({ up }: { up: AlertView[] }) {
     element.showModal();
     element.focus();
   };
+  const snooze = (alert: AlertView, minutes: SnoozeMinutes) => {
+    if (ready && !veiled && !answer.isPending) answer.mutate({ alert_ids: [alert.alert_id], answer: "later", minutes });
+  };
   const say = (said: Answer) => {
     if (ready && !answer.isPending) answer.mutate({ alert_ids: ids(up), answer: said });
   };
@@ -163,15 +174,23 @@ function Screen({ up }: { up: AlertView[] }) {
     opened.current = true;
     // The others would cover what opens: they are back in ten minutes.
     const others = ids(up.filter((each) => each !== alert));
-    if (others.length) await answer.mutateAsync({ alert_ids: others, answer: "later" }).catch(() => undefined);
-    answer.mutate({ alert_ids: [alert.alert_id], answer: "open" });
-    navigate(alert.route);
+    try {
+      await answer.mutateAsync({
+        alert_ids: [alert.alert_id],
+        answer: "open",
+        ...(others.length ? { also_later: others } : {}),
+      });
+      navigate(alert.route);
+    } catch {
+      opened.current = false;
+    }
   };
   const [first] = up;
   const { name, look } = useNow(first?.session_id, { name: first?.name, look: first?.appearance });
   if (!first) return null;
   const alone = up.length === 1;
-  const timer = alone && first.key.startsWith("timer:");
+  const chooseSnooze = alone && !veiled && first.screen?.choose_snooze;
+  const timer = alone && !veiled && first.key.startsWith("timer:");
   return createPortal(
     <dialog
       ref={dialog}
@@ -208,21 +227,37 @@ function Screen({ up }: { up: AlertView[] }) {
           </h2>
         </div>
         <ul className="-mx-1 flex min-h-0 flex-col divide-y divide-border overflow-y-auto px-1">
-          {up.map((alert) => (
-            <Row key={alert.alert_id} alert={alert} alone={alone} ready={ready} onOpen={() => open(alert)} />
-          ))}
+          {!veiled &&
+            up.map((alert) => (
+              <Row
+                key={alert.alert_id}
+                alert={alert}
+                alone={alone}
+                ready={ready && !answer.isPending}
+                onSnooze={(minutes) => snooze(alert, minutes)}
+                onOpen={() => open(alert)}
+              />
+            ))}
         </ul>
         <div className="flex flex-wrap items-center justify-center gap-2">
-          <Button
-            type="button"
-            className="min-h-11"
-            aria-disabled={!ready}
-            title={t("alerts.laterHelp")}
-            onClick={() => say("later")}
-          >
-            <AlarmClock aria-hidden />
-            {timer ? t("alerts.snooze") : t("alerts.later")}
-          </Button>
+          {chooseSnooze ? (
+            <Snooze
+              key={first.alert_id}
+              ready={ready && !answer.isPending}
+              onSnooze={(minutes) => snooze(first, minutes)}
+            />
+          ) : (
+            <Button
+              type="button"
+              className="min-h-11"
+              aria-disabled={!ready}
+              title={t("alerts.laterHelp")}
+              onClick={() => say("later")}
+            >
+              <AlarmClock aria-hidden />
+              {timer ? t("alerts.snooze") : t("alerts.later")}
+            </Button>
+          )}
           <Button
             type="button"
             variant={timer ? "solid" : undefined}
@@ -233,7 +268,7 @@ function Screen({ up }: { up: AlertView[] }) {
             <Check aria-hidden />
             {t("alerts.gotIt")}
           </Button>
-          {alone && (
+          {alone && (veiled || first.screen?.show_open !== false) && (
             <Button
               type="button"
               variant={timer ? undefined : "solid"}
@@ -249,6 +284,31 @@ function Screen({ up }: { up: AlertView[] }) {
       </div>
     </dialog>,
     document.body,
+  );
+}
+
+function Snooze({ ready, onSnooze }: { ready: boolean; onSnooze: (minutes: SnoozeMinutes) => void }) {
+  const [minutes, setMinutes] = useState<SnoozeMinutes>(10);
+  return (
+    <div className="flex items-center justify-center gap-2">
+      <select
+        aria-label={t("alerts.snoozeDuration")}
+        className="min-h-11 rounded-md border border-border bg-popover px-2 text-sm"
+        disabled={!ready}
+        value={minutes}
+        onChange={(event) => setMinutes(Number(event.target.value) as SnoozeMinutes)}
+      >
+        {[5, 10, 15, 30].map((value) => (
+          <option key={value} value={value}>
+            {t("alerts.minutes", { count: String(value) })}
+          </option>
+        ))}
+      </select>
+      <Button type="button" className="min-h-11" aria-disabled={!ready} onClick={() => ready && onSnooze(minutes)}>
+        <AlarmClock aria-hidden />
+        {t("alerts.snoozeChoice")}
+      </Button>
+    </div>
   );
 }
 
@@ -275,11 +335,13 @@ function Row({
   alone,
   ready,
   onOpen,
+  onSnooze,
 }: {
   alert: AlertView;
   alone: boolean;
   ready: boolean;
   onOpen: () => void;
+  onSnooze: (minutes: SnoozeMinutes) => void;
 }) {
   const end = useEndAlertRight(alert.session_id);
   const line = seen(alert.line);
@@ -298,11 +360,12 @@ function Row({
             </figure>
           )}
           {line && alert.writer === null && <p className="text-sm">{line}</p>}
+          {alert.screen?.detail && <p className="text-sm">{seen(alert.screen.detail)}</p>}
           <p className="text-xs text-muted-foreground">
             {alone ? momentWords(alert.at, undefined) : `${alert.name}, ${momentWords(alert.at, undefined)}`}
           </p>
         </div>
-        {!alone && (
+        {!alone && alert.screen?.show_open !== false && (
           <Button
             type="button"
             className="min-h-11 shrink-0"
@@ -314,6 +377,7 @@ function Row({
           </Button>
         )}
       </div>
+      {!alone && alert.screen?.choose_snooze && <Snooze ready={ready} onSnooze={onSnooze} />}
       {!alert.key.startsWith("timer:") && (
         <Button
           type="button"

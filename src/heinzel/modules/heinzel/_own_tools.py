@@ -10,6 +10,7 @@ A file of its own, which no published hz has loaded (ADR 0180).
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._alert_word",
+    "heinzel.modules.heinzel._alerts",
     "heinzel.modules.heinzel._answer_said",
     "heinzel.modules.heinzel._job_judged",
     "heinzel.modules.heinzel._job_runs_on",
@@ -42,7 +43,9 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from pydantic import BeforeValidator, ConfigDict, Field
 
 from heinzel import HeinzelError, Kernel
+from heinzel.modules.heinzel._alert_models import AlertScreenOptions
 from heinzel.modules.heinzel._alert_word import asks_sound
+from heinzel.modules.heinzel._alerts import Alerts
 from heinzel.modules.heinzel._answer_said import is_stray
 from heinzel.modules.heinzel._change_models import MAX_WHY, Author
 from heinzel.modules.heinzel._job_judged import Judged
@@ -125,7 +128,8 @@ class Wake(PageWish):
 
     model_config = ConfigDict(extra="forbid")
 
-    do: Literal["add", "change", "pause", "resume", "drop", "list"]
+    do: Literal["add", "change", "pause", "resume", "drop", "list", "screen"]
+    screen: AlertScreenOptions | None = None
     entry: str = ""
     what: str | None = Field(default=None, max_length=MAX_WHAT)
     prompt: str | None = Field(default=None, max_length=MAX_PROMPT)
@@ -388,6 +392,11 @@ class OwnTools(TriesRules):
         if rest.get("do") == "add" or (rest.get("do") == "change" and JUDGED & set(rest)):
             self._runs_on = self._judged.take(rest, self._session)
         said = Wake.model_validate({name: value for name, value in rest.items() if name not in JUDGED})
+        if said.do == "screen" or said.screen is not None:
+            return self._screen(said)
+        return self._schedule(said)
+
+    def _schedule(self, said: Wake) -> str:
         if said.do == "list":
             return self._listed()
         if said.do == "add":
@@ -405,6 +414,19 @@ class OwnTools(TriesRules):
             self._tell_service()
             return "Dropped; it does not come again."
         return self._change(said)
+
+    def _screen(self, said: Wake) -> str:
+        if said.do != "screen" or said.model_fields_set - {"do", "entry", "screen"}:
+            msg = "For an alert screen, use do screen with only entry and screen"
+            raise HeinzelError(msg)
+        if self._kernel is None or not self._watched or not self._words.strip() or self._heard():
+            msg = "Change alert screens in a chat with your person before reading anything from outside"
+            raise HeinzelError(msg)
+        alerts = Alerts(self._kernel, self._crud)
+        if said.screen is None:
+            return "\n".join(alerts.screen_entries(self._session)) or "No authorized alerts or timers."
+        alerts.set_screen(self._session, said.entry, said.screen, self._author(said))
+        return "Alert screen updated."
 
     def came_to[T: Mapping[str, Any]](self, end: T) -> T:
         """Keep how the turn ended, as its answer says it."""

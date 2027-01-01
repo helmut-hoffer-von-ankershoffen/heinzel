@@ -4,12 +4,13 @@ Records only, no effects. A file of its own, which no published hz has loaded (A
 """
 
 from datetime import datetime
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, cast
 
-from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, ConfigDict, Field, StrictBool, StringConstraints, field_validator
 
 from heinzel.modules.heinzel._session_models import HeinzelAppearance, SessionId
 from heinzel.spec._model import BaseModel
+from heinzel.spec._unseen import without_unseen
 
 MAX_TITLE: Final = 60
 MAX_LINE: Final = 160
@@ -40,6 +41,24 @@ Answer = Literal["open", "later", "got-it"]
 """What a person says to an alert. None of them is a yes to anything."""
 
 
+SnoozeMinutes = Literal[5, 10, 15, 30]
+
+
+class AlertScreenOptions(BaseModel):
+    """Plain information and optional controls on an already authorized alert."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    detail: str = Field(default="", max_length=MAX_LINE)
+    show_open: StrictBool = True
+    choose_snooze: StrictBool = False
+
+    @field_validator("detail")
+    @classmethod
+    def _visible(cls, value: str) -> str:
+        return " ".join(cast("str", without_unseen(value)).split())
+
+
 class AlertRight(BaseModel):
     """The person's word "alert me" for one thing; without it this Heinzel brings nothing up."""
 
@@ -54,6 +73,8 @@ class AlertRight(BaseModel):
         default=None, description="Until then it comes up at any hour: the person was there when they asked for it."
     )
     with_sound: bool = Field(default=False, description="Whether it makes a sound, as the person asked for it.")
+
+    screen: AlertScreenOptions | None = None
 
     def holds_at(self, now: datetime) -> bool:
         """Whether the quiet hours count for it now."""
@@ -96,6 +117,7 @@ class Alert(BaseModel):
 class AlertView(Alert):
     """One alert, as the screen shows it."""
 
+    screen: AlertScreenOptions | None = None
     alert_id: str = Field(description="The alert, for an answer.")
     right_id: str = Field(description="The right it came up with, to take that back.")
     what: str = Field(description="What its person asked to be alerted to, in plain words.")
@@ -120,6 +142,7 @@ class AlertsUp(BaseModel):
 class StandingRight(AlertRight):
     """A right as the list of a Heinzel's jobs shows it."""
 
+    revision: int = Field(default=0, exclude=True)
     right_id: str = Field(description="The right, to take it back.")
     since: AwareDatetime = Field(description="When its person said so.")
 

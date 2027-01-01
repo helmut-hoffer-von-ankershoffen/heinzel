@@ -13,6 +13,7 @@ import { type AlertsUp, type AlertView, nextLook } from "./queries";
 
 const alert = (more: Partial<AlertView> = {}): AlertView => ({
   alert_id: "alert-1",
+  screen: null,
   right_id: "right-1",
   session_id: pip,
   name: "Helmi",
@@ -42,17 +43,20 @@ const second = alert({
 function show(...up: AlertView[]) {
   let now = up;
   let failing = false;
+  let hideTitles = false;
   const answers: { alert_ids: string[]; answer: string }[] = [];
   const page = {
     ...mockApi({
       "/api/heinzel/alerts": () => {
         if (failing) throw new TypeError("Failed to fetch");
-        return { up: now, next: null, hide_titles: false } satisfies AlertsUp;
+        return { up: now, next: null, hide_titles: hideTitles } satisfies AlertsUp;
       },
       "/api/heinzel/answer-alerts": async (request: Request) => {
-        const said = (await request.clone().json()) as { alert_ids: string[]; answer: string };
+        const said = (await request.clone().json()) as { alert_ids: string[]; answer: string; also_later?: string[] };
         answers.push(said);
-        now = now.filter((each) => !said.alert_ids.includes(each.alert_id));
+        const ids = [...said.alert_ids, ...(said.also_later ?? [])];
+        if (!ids.every((id) => now.some((each) => each.alert_id === id))) throw new Error("Alert changed");
+        now = now.filter((each) => !ids.includes(each.alert_id));
         return { up: now, next: null };
       },
       "/api/heinzel/end-alert-right": () => {
@@ -73,6 +77,9 @@ function show(...up: AlertView[]) {
     answers,
     come: (...more: AlertView[]) => (now = more),
     fail: (now: boolean) => (failing = now),
+    hideTitles: () => {
+      hideTitles = true;
+    },
   };
 }
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -142,6 +149,43 @@ it("offers a ten-minute snooze and no subscription controls on a one-off timer",
   await waitFor(() => expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "later" }]));
 });
 
+it("submits a selected snooze only on its own button and resets it with the alert", async () => {
+  const options = { detail: "<b>Stretch now</b>", choose_snooze: true, show_open: false };
+  const page = show(alert({ alert_id: "one.version", screen: options }));
+  const up = await screenUp();
+  expect(within(up).getByText(options.detail).tagName).toBe("P");
+  expect(within(up).queryByRole("button", { name: "Open" })).toBeNull();
+  const select = () => within(up).getByRole("combobox", { name: "Snooze duration" });
+  expect(select()).toBeDisabled();
+  await wait(SHIELD_MS);
+  fireEvent.change(select(), { target: { value: "30" } });
+  expect(page.answers).toEqual([]);
+  page.come(alert({ alert_id: "two.version", screen: options }));
+  await act(async () => {
+    window.dispatchEvent(new Event("hz:notices"));
+  });
+  await waitFor(() => expect(select()).toHaveValue("10"));
+  expect(select()).toBeDisabled();
+  await wait(SHIELD_MS);
+  fireEvent.change(select(), { target: { value: "5" } });
+  press("Snooze");
+  await waitFor(() => expect(page.answers).toEqual([{ alert_ids: ["two.version"], answer: "later", minutes: 5 }]));
+});
+
+it("veils the extra detail and selector when titles are hidden", async () => {
+  const page = show(alert({ screen: { detail: "Stretch now", choose_snooze: true, show_open: false } }));
+  const up = await screenUp();
+  expect(within(up).getByText("Stretch now")).toBeVisible();
+  page.hideTitles();
+  await act(async () => {
+    window.dispatchEvent(new Event("hz:notices"));
+  });
+  await waitFor(() => expect(within(up).queryByText("Stretch now")).toBeNull());
+  expect(within(up).queryByRole("combobox")).toBeNull();
+  expect(within(up).queryByText("#mood")).toBeNull();
+  expect(within(up).getByRole("button", { name: "Later" })).toHaveAttribute("aria-disabled", "true");
+});
+
 it("keeps the page under it from the presses right after it closed", async () => {
   show(alert());
   await screenUp();
@@ -162,9 +206,22 @@ it("opens the place of one and puts the others off, so that they do not cover it
   expect(within(up).getAllByRole("listitem")).toHaveLength(2);
   await wait(SHIELD_MS);
   press("Open: #mood");
-  await waitFor(() => expect(answers.map((each) => each.answer)).toEqual(["later", "open"]));
-  expect(answers[0]?.alert_ids).toEqual(["alert-2"]);
+  await waitFor(() => expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "open", also_later: ["alert-2"] }]));
   await waitFor(() => expect(router.state.location.pathname).toBe("/heinzel/topic/mood"));
+});
+
+it.each([0, 1])("keeps both alerts and the current page when displayed item %i has changed", async (index) => {
+  const items = [alert(), second];
+  const { answers, come, router } = show(...items);
+  const path = router.state.location.pathname;
+  await screenUp();
+  await wait(SHIELD_MS);
+  come(...items.map((item, i) => (i === index ? { ...item, alert_id: "new.version", title: "Updated" } : item)));
+  press("Open: #mood");
+  await waitFor(() => expect(screen.getByText("Updated")).toBeVisible());
+  expect(answers).toEqual([{ alert_ids: ["alert-1"], answer: "open", also_later: ["alert-2"] }]);
+  expect(within(await screenUp()).getAllByRole("listitem")).toHaveLength(2);
+  expect(router.state.location.pathname).toBe(path);
 });
 
 it("stays the top one when the browser closes it on a second Escape", async () => {
