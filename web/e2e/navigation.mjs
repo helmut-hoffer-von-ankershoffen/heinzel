@@ -88,7 +88,7 @@ export async function verifyNavigation(page, url, shots) {
   await picker.selectOption(entry.id);
   await dialog.getByLabel("Weather location", { exact: true }).waitFor();
   await picker.focus();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
   const search = dialog.getByRole("searchbox", { name: "Filter settings" });
   if (!(await search.evaluate((element) => element === document.activeElement)))
     throw new Error("Narrow Settings search is not reachable after page selection");

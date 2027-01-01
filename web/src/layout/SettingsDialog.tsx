@@ -1,8 +1,7 @@
-// Settings as a dialog over the screen, as in Claude: search and sections on the left, one row per setting on the
-// right with its control. Every change is `hz system config set|unset` in the user's configuration.
+// Settings opens to grouped pages. Search spans the workspace and app settings from any page.
 
 import { FolderOpen, Monitor, Moon, RotateCw, Sun, Trash2, X } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { SchemaConfigReport, SchemaSettingInfo } from "@/api/client";
 import {
   useConfig,
@@ -20,6 +19,7 @@ import { Loaded } from "@/components/common";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
+import { type Segment, SegmentedControl } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { ScheduledTasks } from "@/heinzel/takeover/ScheduledTasks";
 import { type MessageKey, t } from "@/i18n";
@@ -32,6 +32,7 @@ import { SaveOnClickSettings } from "@/plugins/SaveOnClickSettings";
 import { ViewSlot } from "@/plugins/Views";
 import { SoundSettings } from "@/sound/SoundControls";
 import { WorkspacesSettings } from "@/workspaces/WorkspacesSettings";
+import { useWorkspaces } from "@/workspaces/workspaces";
 import { AiAccessSetting } from "./AiAccessSetting";
 import { AiSettings } from "./AiSettings";
 import { BrowserSettings } from "./BrowserSettings";
@@ -45,17 +46,16 @@ import { ProjectFileNotice } from "./ProjectFileNotice";
 import { pendingSettings, usePendingSettings } from "./pendingSettings";
 import { Row } from "./SettingControls";
 import { type Aim, SettingsFound, useFoundConnectors } from "./SettingsFound";
-import { pendingSentence, SettingsRestartBar } from "./SettingsRestartBar";
+import { matchesSettings, ScopeHeading, SettingsNavigation, SettingsOverview } from "./SettingsNavigation";
+import { PendingSettingNames, SettingsRestartBar } from "./SettingsRestartBar";
 import type { JsonSchema } from "./settingSchema";
 import {
   CONNECTORS,
   FILES,
   group,
-  type Heading,
   inWords,
   loadedPlugins,
   NIGHT_SETTINGS,
-  type Page,
   PLUGINS,
   plainSummary,
   resolvePage,
@@ -79,27 +79,33 @@ type Props = {
 
 export function SettingsDialog({ section, initialQuery, onSection, onClose }: Props) {
   const config = useConfig();
+  const name = useWorkspaces({ follow: false }).data?.name?.trim();
+  const workspace = name || t("settings.scope.workspace");
   const [query, setQuery] = useState(initialQuery);
-  const searchRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const promptId = useId();
   const pending = usePendingSettings();
-  // Closing with changes that wait for a restart asks first: Restart now, Keep for later, or Discard.
+  // Closing with changes that wait for a restart asks first: restart now, use at next restart, or discard.
   const [asking, setAsking] = useState(false);
   const [start, setStart] = useState(0);
+  const [serverWorking, setServerWorking] = useState(false);
   const [closeWhenApplied, setCloseWhenApplied] = useState(false);
   const unsaved = pending.changes.length > 0 && !pending.saved;
   const requestClose = () => {
+    if (serverWorking) return;
     if (unsaved) setAsking(true);
     else onClose();
   };
   const box = useRef<HTMLDivElement>(null);
-  usePaneFocus({ open: true, pane: box, onClose: () => (asking ? setAsking(false) : requestClose()) });
+  const question = useRef<HTMLDivElement>(null);
+  const continueEditing = () => setAsking(false);
+  usePaneFocus({ open: true, pane: box, onClose: requestClose });
+  usePaneFocus({ open: asking, pane: question, into: "none", onClose: continueEditing });
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a click on the backdrop closes it; Escape and the close button do for keyboards
     <div
-      className="viewport-overlay fixed z-(--layer-modal) flex items-center justify-center bg-black/50 p-4"
-      onMouseDown={requestClose}
+      className="viewport-overlay viewport-sheet fixed z-(--layer-modal) flex items-center justify-center bg-black/50"
+      onMouseDown={asking ? continueEditing : requestClose}
     >
       <div
         ref={box}
@@ -107,45 +113,74 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
         aria-modal="true"
         aria-labelledby={titleId}
         onMouseDown={(event) => event.stopPropagation()}
-        className="flex h-[min(52rem,100%)] w-[min(64rem,100%)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
+        className="flex h-[min(52rem,100%)] w-[min(64rem,100%)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl max-sm:rounded-none max-sm:border-0"
       >
-        <header className="flex h-12 shrink-0 items-center border-b border-border pr-2 pl-5">
-          <h2 id={titleId} className="text-ui font-medium">
-            {t("settings.title")}
-          </h2>
-          <div data-pane-chrome="" className="ml-auto">
-            <PaneAction ghost icon={X} onClick={requestClose}>
-              {t("settings.close")}
-            </PaneAction>
+        <header inert={asking || serverWorking} className="shrink-0 border-b border-border bg-card px-4 pb-2 sm:px-5">
+          <div className="flex min-h-12 items-center gap-3">
+            <h2 id={titleId} className="shrink-0 text-ui font-semibold">
+              {t("settings.title")}
+            </h2>
+            <p
+              className="min-w-0 flex-1 truncate border-l border-border pl-3 text-ui-sm text-muted-foreground"
+              title={workspace}
+            >
+              {name ? t("settings.workspaceName", { name }) : workspace}
+            </p>
+            <div data-pane-chrome="" className="shrink-0">
+              <PaneAction ghost icon={X} onClick={requestClose}>
+                {t("settings.close")}
+              </PaneAction>
+            </div>
           </div>
+          <SearchField
+            label={t("settings.filter")}
+            quietFocus={Boolean(initialQuery) || !window.matchMedia?.("(pointer: coarse)").matches}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t("settings.searchPlaceholder")}
+            className="border border-border pointer-coarse:min-h-11"
+          />
         </header>
-        <Loaded query={config}>
-          {(report) => (
-            <>
-              <ProjectFileNotice report={report} />
-              <Body
-                report={report}
-                query={query}
-                setQuery={setQuery}
-                searchRef={searchRef}
-                section={section}
-                onSection={onSection}
-              />
-            </>
-          )}
-        </Loaded>
+        <div inert={asking} className="flex min-h-0 flex-1 flex-col">
+          <Loaded query={config}>
+            {(report) => (
+              <>
+                <ProjectFileNotice report={report} />
+                <Body
+                  report={report}
+                  query={query}
+                  setQuery={setQuery}
+                  workspace={workspace}
+                  serverWorking={serverWorking}
+                  onServerWorking={setServerWorking}
+                  section={section}
+                  onSection={onSection}
+                />
+              </>
+            )}
+          </Loaded>
+        </div>
         {asking && <hr className="shrink-0 border-border" />}
         {asking && (
           <div
+            ref={question}
             role="alertdialog"
-            aria-modal="false"
+            aria-modal="true"
             aria-labelledby={promptId}
-            className="shrink-0 space-y-2 bg-popover px-5 py-3 text-sm max-sm:px-4"
+            className="max-h-[55%] shrink-0 space-y-2 overflow-y-auto bg-popover px-5 py-3 text-sm max-sm:px-4"
           >
-            <p id={promptId} className="text-ui font-medium">
-              {t("settings.pending.closeTitle")}
-            </p>
-            <p className="text-muted-foreground">{pendingSentence(pending.changes)}</p>
+            <div className="flex items-center justify-between gap-2">
+              <p id={promptId} className="text-ui font-medium">
+                {t("settings.pending.closeTitle")}
+              </p>
+              <div data-pane-chrome="">
+                <PaneAction ghost icon={X} onClick={continueEditing}>
+                  {t("settings.pending.continueEditing")}
+                </PaneAction>
+              </div>
+            </div>
+            <p className="text-muted-foreground">{t("settings.pending.target", { workspace })}</p>
+            <PendingSettingNames changes={pending.changes} />
             <PaneActions align="end" words="all">
               <PaneAction
                 key="discard"
@@ -161,6 +196,7 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
               <PaneAction
                 key="keep"
                 icon={X}
+                autoFocus
                 onClick={() => {
                   setAsking(false);
                   onClose();
@@ -172,7 +208,6 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
                 key="restart"
                 icon={RotateCw}
                 primary
-                autoFocus
                 onClick={() => {
                   setAsking(false);
                   setCloseWhenApplied(true);
@@ -185,8 +220,9 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
           </div>
         )}
         <SettingsRestartBar
+          workspace={workspace}
           start={start || undefined}
-          hidden={asking}
+          hidden={asking || serverWorking}
           onApplied={() => {
             if (!closeWhenApplied) return;
             setCloseWhenApplied(false);
@@ -202,12 +238,14 @@ type BodyProps = {
   report: SchemaConfigReport;
   query: string;
   setQuery: (query: string) => void;
-  searchRef: React.RefObject<HTMLInputElement | null>;
+  workspace: string;
+  serverWorking: boolean;
+  onServerWorking: (working: boolean) => void;
   section: string | null;
   onSection: (section: string) => void;
 };
 
-function Body({ report, query, setQuery, searchRef, section, onSection }: BodyProps) {
+function Body({ report, query, setQuery, workspace, serverWorking, onServerWorking, section, onSection }: BodyProps) {
   const plugins = usePlugins();
   const navigation = useNavigation();
   const info = useInfo();
@@ -242,49 +280,51 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
   }, [missing]);
   // A connector's own page is part of Connectors; a section nobody knows (yet: the plugin list may still load) is the
   // first page's.
-  const current = connector ? CONNECTORS : (resolvePage(section, nav.pages) ?? "appearance");
-  const page = nav.pages.find((entry) => entry.id === current) as Page;
+  const current = connector ? CONNECTORS : section ? (resolvePage(section, nav.pages) ?? "appearance") : "";
+  const page = nav.pages.find((entry) => entry.id === current);
   const needle = query.trim().toLowerCase();
   const found = useFoundConnectors(needle, nav.connectors, nav.loading, settings);
   const [aim, setAim] = useState<Aim>({});
-  const text = (s: SchemaSettingInfo) =>
-    `${s.section}.${s.key} ${s.section_title ?? ""} ${(s.json_schema as JsonSchema | null | undefined)?.title ?? ""} ${s.description}`.toLowerCase();
+  const content = useRef<HTMLDivElement>(null);
+  const destination = (setting: SchemaSettingInfo) =>
+    nav.connectors.find((entry) => entry.groups.includes(group(setting.section))) ??
+    settingPage(setting.section, setting.key, nav.pages);
   const matching = needle
-    ? settings.filter((s) => text(s).includes(needle))
+    ? settings.filter((s) =>
+        matchesSettings(
+          needle,
+          `${s.section}.${s.key} ${s.section_title ?? ""} ${s.json_schema?.title ?? ""} ${s.description} ${destination(s)?.title ?? ""}`,
+        ),
+      )
     : settings.filter((s) => settingPage(s.section, s.key, nav.pages)?.id === current);
-  // Pages found by their name or what is on them (the mode, the AI access, the sound), which aren't schema settings.
+  // Custom pages can also be found by the words of their controls that are not in the settings schema.
   const pageHits = needle
-    ? nav.pages.filter((entry) => `${entry.title} ${entry.keywords ?? ""}`.toLowerCase().includes(needle))
+    ? nav.pages.filter((entry) => matchesSettings(needle, `${entry.title} ${entry.keywords ?? ""}`))
     : [];
-  const item = (active: boolean) =>
-    cn(
-      "flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-ui text-foreground/90 transition-colors hover:bg-accent/70 pointer-coarse:min-h-11 [&_svg]:size-(--icon) [&_svg]:shrink-0 [&_svg]:stroke-[1.75] [&_svg]:text-icon",
-      active && !needle && "bg-accent text-accent-foreground [&_svg]:text-accent-foreground",
+  const searching = Boolean(needle);
+  useLayoutEffect(() => {
+    const pane = content.current;
+    if (!pane) return;
+    pane.scrollTop = 0;
+    if (searching) return;
+    if (!aim.setting) {
+      if (current && document.activeElement === document.body) pane.focus({ preventScroll: true });
+      return;
+    }
+    const row = [...pane.querySelectorAll<HTMLElement>("[data-setting]")].find(
+      (item) => item.dataset.setting === aim.setting,
     );
+    if (row) {
+      row.scrollIntoView?.({ block: "nearest" });
+      row.focus({ preventScroll: true });
+    } else pane.focus({ preventScroll: true });
+  }, [aim, current, searching]);
   const go = (id: string, aim: Aim = {}) => {
     setQuery("");
     setAim(aim);
     onSection(id);
   };
-  const entry = (entry: Page) => (
-    <button
-      key={entry.id}
-      type="button"
-      onClick={() => go(entry.id)}
-      aria-current={current === entry.id && !needle ? "page" : undefined}
-      className={item(current === entry.id)}
-    >
-      <entry.icon aria-hidden />
-      {entry.title}
-    </button>
-  );
-  const heading = (id: Heading, label: MessageKey, first = false) => (
-    <>
-      <p className={cn("mb-1 px-2.5 text-ui-sm text-muted-foreground", !first && "mt-4")}>{t(label)}</p>
-      {nav.pages.filter((entry) => entry.heading === id).map(entry)}
-    </>
-  );
-  const header = (
+  const header = page && (
     <ModuleHeader
       title={page.title}
       mark={page.mark}
@@ -296,50 +336,15 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
   );
   return (
     <div className="flex min-h-0 flex-1 max-sm:flex-col">
-      <nav
-        aria-label={t("settings.title")}
-        className="flex w-60 shrink-0 flex-col gap-0.5 overflow-y-auto p-3 max-sm:w-full max-sm:overflow-visible max-sm:border-b max-sm:border-border"
-      >
-        <label className="mb-2 flex flex-col gap-1 text-sm sm:hidden">
-          <span>{t("settings.page")}</span>
-          <select
-            aria-label={t("settings.page")}
-            value={current}
-            onChange={(event) => go(event.target.value)}
-            className="w-full rounded-lg border border-border bg-input px-2 pr-8 text-ui"
-          >
-            {(["preferences", "customize", "organisation", "computer"] as const).flatMap((heading) =>
-              nav.pages
-                .filter((entry) => entry.heading === heading)
-                .map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.title}
-                  </option>
-                )),
-            )}
-          </select>
-        </label>
-        <SearchField
-          ref={searchRef}
-          label={t("settings.filter")}
-          quietFocus
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("search.open")}
-          // One field on a phone, where they would stand below each other: that page finds its connectors by its own.
-          className={cn("mb-3", current === CONNECTORS && !needle && "max-sm:hidden")}
-        />
-        <div className="max-sm:hidden">
-          {heading("preferences", "settings.preferences", true)}
-          {heading("customize", "settings.heinzels")}
-          {heading("organisation", "settings.organisation")}
-          {heading("computer", "settings.thisComputer")}
-        </div>
-      </nav>
+      {!serverWorking && <SettingsNavigation current={current} pages={nav.pages} onOpen={go} searching={searching} />}
       <div
-        key={connector?.id}
+        ref={content}
+        tabIndex={-1}
         data-settings-content
-        className="min-w-0 flex-1 overflow-y-auto [overflow-wrap:anywhere] border-l border-border px-6 pt-5 pb-10 max-sm:border-l-0 max-sm:px-4"
+        className={cn(
+          "min-w-0 flex-1 overflow-y-auto [overflow-wrap:anywhere] px-4 py-4 sm:px-6 sm:py-5",
+          current && "sm:border-l sm:border-border",
+        )}
       >
         {needle ? (
           <>
@@ -360,9 +365,22 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
               </section>
             )}
             {(matching.length > 0 || (!found.looking && pageHits.length + found.count === 0)) && (
-              <Sections settings={matching} heading={t("settings.results")} empty={t("settings.none")} onOpen={go} />
+              <Sections
+                settings={matching}
+                heading={t("settings.results")}
+                empty={t("settings.none")}
+                onOpen={go}
+                location={(setting) => {
+                  const page = destination(setting);
+                  return page
+                    ? { title: page.title, open: () => go(page.id, { setting: `${setting.section}.${setting.key}` }) }
+                    : undefined;
+                }}
+              />
             )}
           </>
+        ) : !page ? (
+          <SettingsOverview pages={nav.pages} onOpen={go} />
         ) : current === PLUGINS ? (
           <>
             <p className="mb-3 text-sm text-muted-foreground">{t("settings.pluginsLead")}</p>
@@ -382,6 +400,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
         ) : current === CONNECTORS ? (
           <ConnectorsSection
             connectors={nav.connectors}
+            workspace={workspace}
             loading={nav.loading}
             open={connector}
             settings={settings}
@@ -393,18 +412,19 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
           <>
             {current === "appearance" && (
               <>
-                <ModuleHeader title={page.title} plugin={undefined} version={info.data?.version} onOpen={() => {}} />
+                <h3 className="text-ui font-semibold">{page.title}</h3>
+                <p className="mt-1 text-ui-sm text-muted-foreground">{t("settings.scope.appearance", { workspace })}</p>
                 <ModeRow />
                 <ThemePreviews />
                 <div className="mt-6">
                   <SoundSettings />
                 </div>
-                <div className="mt-6">
-                  <VisualizationSettings />
-                </div>
-                <div className="mt-6">
-                  <ExpertRow />
-                </div>
+                <details className="mt-4 rounded-lg border border-border p-3">
+                  <summary className="cursor-pointer text-ui font-medium">{t("settings.visualization")}</summary>
+                  <div className="mt-3">
+                    <VisualizationSettings />
+                  </div>
+                </details>
               </>
             )}
             {current === "ai" && (
@@ -413,9 +433,17 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
                 <AiSettings settings={matching} />
               </>
             )}
-            {current === "notifications" && <NotificationSettings />}
+            {current === "notifications" && (
+              <>
+                <ScopeHeading title={t("settings.scope.device")} />
+                <NotificationSettings />
+                <ScopeHeading title={workspace} className="mt-6" />
+              </>
+            )}
             {current === "browser" && <BrowserSettings />}
-            {current === "web-server" && <WebServerSettings />}
+            {current === "web-server" && (
+              <WebServerSettings workspace={workspace} working={serverWorking} onWorkingChange={onServerWorking} />
+            )}
             {current === "mcp" && <McpSettings />}
             {current === "workspaces" && <WorkspacesSettings />}
             {current === "daemon" && (
@@ -423,6 +451,12 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
                 {header}
                 <DaemonSettings />
               </>
+            )}
+            {current === "system" && (
+              <section aria-label={t("settings.advanced")} className="mb-4 rounded-lg border border-border p-3">
+                <h3 className="mb-2 text-ui font-medium">{t("settings.advanced")}</h3>
+                <ExpertRow />
+              </section>
             )}
             {current !== "ai" &&
               (matching.length > 0 ||
@@ -493,10 +527,12 @@ function Sections({
   summary,
   header,
   onOpen,
+  location,
   empty = t("settings.nothingHere"),
 }: {
   settings: SchemaSettingInfo[];
   onOpen?: (section: string) => void;
+  location?: (setting: SchemaSettingInfo) => { title: string; open: () => void } | undefined;
   heading: string;
   summary?: string;
   /** The module's header line (name, kinds, provenance); without it, the heading alone. */
@@ -534,7 +570,7 @@ function Sections({
               {settings
                 .filter((setting) => part(setting) === section)
                 .map((setting) => (
-                  <Row key={setting.key} setting={setting} />
+                  <Row key={setting.key} setting={setting} location={location?.(setting)} />
                 ))}
             </ul>
           </section>
@@ -545,48 +581,36 @@ function Sections({
 }
 
 /** One compact settings row: label (and a line of help) on the left, its control on the right. */
-function SettingRow({ label, help, children }: { label: string; help?: string; children: React.ReactNode }) {
+function SettingRow({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-6 border-b border-border/70 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="text-ui">{label}</p>
-        {help && <p className="mt-0.5 text-sm text-muted-foreground">{help}</p>}
-      </div>
-      <div className="shrink-0">{children}</div>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border/70 py-3">
+      <p id={id} className="text-ui">
+        {label}
+      </p>
+      <div className="max-w-full [&_[role=radio]]:min-w-11">{children}</div>
     </div>
   );
 }
 
-/** System, light or dark, as three icons. */
 function ModeRow() {
+  const id = useId();
   const [mode, setMode] = useMode();
-  const options: [Mode, typeof Sun, string][] = [
-    ["system", Monitor, t("settings.system")],
-    ["light", Sun, t("settings.light")],
-    ["dark", Moon, t("settings.dark")],
+  const segments: Segment<Mode>[] = [
+    { value: "system", icon: Monitor, label: t("settings.system") },
+    { value: "light", icon: Sun, label: t("settings.light") },
+    { value: "dark", icon: Moon, label: t("settings.dark") },
   ];
   return (
-    <SettingRow label={t("settings.mode")}>
-      <div role="radiogroup" aria-label={t("settings.mode")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
-        {options.map(([value, Icon, label]) => (
-          // biome-ignore lint/a11y/useSemanticElements: a segmented control, announced as the radios of its group
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={mode === value}
-            aria-label={label}
-            title={label}
-            onClick={() => setMode(value)}
-            className={cn(
-              "flex size-7 items-center justify-center rounded-md transition-colors",
-              mode === value ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Icon aria-hidden className="size-4" />
-          </button>
-        ))}
-      </div>
+    <SettingRow id={id} label={t("settings.mode")}>
+      <SegmentedControl
+        legend={t("settings.mode")}
+        labelledBy={id}
+        segments={segments}
+        value={mode}
+        onSelect={setMode}
+        selectOnArrow
+        byWords
+      />
     </SettingRow>
   );
 }
@@ -598,7 +622,7 @@ function ExpertRow() {
   const labelId = useId();
   const on = expert.data?.expert ?? false;
   return (
-    <div className="mb-2 flex items-start gap-6 border-b border-border/70 pb-4">
+    <div className="flex items-start gap-6">
       <div className="min-w-0 flex-1">
         <p id={labelId} className="text-ui">
           {t("settings.expert")}

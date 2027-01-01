@@ -10,6 +10,24 @@ from heinzel_plugin_tools import capture
 from heinzel_plugin_tools.planning import DEFINITION, STORY, record_definition, validate_definition
 from heinzel_plugin_tools.privacy import CaptureError, validate_bundle
 
+# Settings shows the workspace even on the Plugins page. Give the toolkit's disposable profile a
+# name before the first request, otherwise a fresh workspace adopts the build machine's hostname.
+BOOTSTRAP = "docs/starter_workspace.py"
+WORKSPACE = """import os
+import runpy
+import sys
+from pathlib import Path
+
+from heinzel.modules.heinzel._this_workspace import name_workspace
+
+state = Path(os.environ["HZ_STATE_DIR"]).resolve()
+if state != Path.home().resolve() / "state_dir" or not Path.home().name.startswith("hz-screenshots-"):
+    raise RuntimeError("The starter fixture needs a disposable screenshot profile")
+name_workspace(state, "Example Studio")
+sys.argv[0] = "hz"
+runpy.run_module("heinzel", run_name="__main__")
+"""
+
 
 def reviewed_plan(destination, preset, authored):
     """Use only reviewed read-only operations present in the two starter presets."""
@@ -25,6 +43,8 @@ def reviewed_plan(destination, preset, authored):
         for step in scene.get("steps", []):
             if step["action"] == "terminal":
                 step["command"] = command
+        if preset == "minimal" and scene.get("plugin_card"):
+            scene.setdefault("steps", []).append({"action": "wait", "text": "Workspace · Example Studio"})
         if preset == "contributions" and scene.get("plugin_card"):
             scene.update(
                 route=f"/?panel={module}:inspector",
@@ -35,7 +55,7 @@ def reviewed_plan(destination, preset, authored):
                     {"action": "wait", "text": "Version 0.0.0"},
                 ],
             )
-    lines = ["format = 1"]
+    lines = ["format = 1", f"bootstrap = {capture.toml_value(BOOTSTRAP)}"]
     for scene in plan["scenes"]:
         lines.append("\n[[scenes]]")
         lines.extend(f"{key} = {capture.toml_value(value)}" for key, value in scene.items())
@@ -47,6 +67,9 @@ def reviewed_plan(destination, preset, authored):
 def draft(project: Path, destination: Path, core: str, preset: str, previous: Path | None) -> None:
     """Capture an isolated source snapshot and verify all source-bound private evidence."""
     shutil.copytree(project, destination, ignore=shutil.ignore_patterns(*capture.IGNORED))
+    bootstrap = destination / BOOTSTRAP
+    bootstrap.parent.mkdir(parents=True, exist_ok=True)
+    bootstrap.write_text(WORKSPACE, encoding="utf-8")
     if previous:
         for relative in (capture.PLAN, DEFINITION, STORY):
             target = destination / relative
