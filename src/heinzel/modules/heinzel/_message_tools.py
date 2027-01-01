@@ -344,8 +344,9 @@ class TalkTools(JobTools):
         if paused and not (to := [each for each in to if each not in paused]):
             msg = f"Nobody was asked: {and_so_on(map(self.others.of, paused))} is paused by your person"
             raise HeinzelError(msg)
-        self._keeps_the_profile(asked.text, to)
         events = self._crud.repository.control_read(self._session).events
+        mark = mark_of(events, self._turn, wakes.company(self._session), read=self._read_data())
+        self._keeps_private(asked.text, to, private=mark is not None)
         message = self._messages.write(
             self.others.me,
             to,
@@ -356,7 +357,7 @@ class TalkTools(JobTools):
             own_word=self._own_word(),
             outside=self._outside(),
             answers=asked.answers,
-            mark=mark_of(events, self._turn, wakes.company(self._session), read=self._read_data()),
+            mark=mark,
             turn=self._turn,
         )
         self._sent += 1
@@ -371,11 +372,11 @@ class TalkTools(JobTools):
             return self._asked_into(message, paused)
         return self._answered(message) if self._awaits else self._arrived(message)
 
-    def _keeps_the_profile(self, text: str, to: Sequence[Address]) -> None:
-        """Nothing of the person's private profile goes to a workspace that does not share everything with this one.
+    def _keeps_private(self, text: str, to: Sequence[Address], *, private: bool) -> None:
+        """Keep private reads and the person's profile within their own workspaces.
 
         Raises:
-            HeinzelError: If the text repeats it.
+            HeinzelError: If the turn may repeat private data or the text repeats the profile.
         """
         far, kernel = {each.workspace for each in to if not each.here}, self._kernel
         if not far:
@@ -383,6 +384,9 @@ class TalkTools(JobTools):
         crew = kernel.resolve(MessageRoad).crew() if kernel is not None and kernel.provides(MessageRoad) else ()
         if far <= {each.workspace for each in crew}:
             return
+        if private:
+            msg = "Not sent: this answer may contain private data and can only be shared within your own workspaces."
+            raise HeinzelError(msg)
         if self._repeats(text):
             raise HeinzelError(NOT_SENT)
 

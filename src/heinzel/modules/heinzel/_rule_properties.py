@@ -96,7 +96,7 @@ class _Placed(Source):
     place = "may"
 
     @override
-    def agreed(self, look: Look, each: Comparison) -> Comparison:
+    def selected(self, look: Look, each: Comparison) -> Comparison:
         """With the id of the place that was named; from outside, never where the person is.
 
         Raises:

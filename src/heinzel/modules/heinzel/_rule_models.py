@@ -218,10 +218,7 @@ def _comparison(said: Mapping[str, object], *, turned: bool) -> Comparison:
         raise ValueError(msg)
     way = cast("Way", ways[0])
     of, spec = _asked(said["of"])
-    at = said.get("at")
-    if at is not None and (not isinstance(at, str) or not at.strip() or len(at) > _TEXT):
-        msg = '"at" is the name of a place, here or workspace'
-        raise ValueError(msg)
+    at = _at(said.get("at"))
     unit = said.get("unit", "")
     if not isinstance(unit, str) or len(unit) > _TEXT:
         msg = '"unit" is a word'
@@ -236,13 +233,30 @@ def _comparison(said: Mapping[str, object], *, turned: bool) -> Comparison:
         of=of,
         way=way,
         value=value,
-        at=at.strip() if isinstance(at, str) else None,
+        at=at,
         back=_back(way, value, said.get("back")),
         unit=unit.strip(),
         within=within,
         every=_minutes(said.get("every"), "every", _EVERY),
         spec=spec,
     )
+
+
+def fact_source(of: object, at: object) -> Comparison:
+    """A source on its own. Its comparison fields are unused by a one-off read.
+
+    Raises:
+        ValueError: If the source or place is malformed.
+    """
+    name, spec = _asked(of)
+    return Comparison(of=name, spec=spec, at=_at(at), way="is", value="")
+
+
+def _at(at: object) -> str | None:
+    if at is not None and (not isinstance(at, str) or not at.strip() or len(at) > _TEXT):
+        msg = '"at" is the name of a place, here or workspace'
+        raise ValueError(msg)
+    return at.strip() if isinstance(at, str) else None
 
 
 def _asked(of: object) -> tuple[str, dict[str, JsonValue]]:
@@ -450,6 +464,7 @@ __all__ = [
     "as_rule",
     "comparisons",
     "counts",
+    "fact_source",
     "holds",
     "minutes_of_day",
     "plain_number",

@@ -29,6 +29,7 @@ from heinzel.services.core._logging import log_event
 if TYPE_CHECKING:
     from heinzel import Kernel
     from heinzel.modules.heinzel._session_crud import SessionCrud
+    from heinzel.spec._private_data import DataRights
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +119,10 @@ class Look:
     """What a source counts for one Heinzel and keeps over a restart, as JSON; it may change it."""
     ended: bool = False
     """Whether a run of this Heinzel has just ended: what it wrote is read at once, however new it is."""
+    rights: "DataRights | None" = None
+    """The active chat rights for profile checks on model-authored tool arguments."""
+    block_tool_args: bool = False
+    """A chat that has read private or outside data may not send new arguments through a fact read."""
 
 
 class Source:
@@ -154,6 +159,10 @@ class Source:
         Raises:
             HeinzelError: If it can't be asked; the text is for the Heinzel, and says how it is right.
         """
+        return self.selected(look, each)
+
+    def selected(self, look: Look, each: Comparison) -> Comparison:
+        """Resolve the source and check access for one read, independently of any comparison."""
         del look
         return each
 
@@ -279,7 +288,7 @@ def rhythm(each: Comparison, source: Source, *, low: bool = False) -> timedelta:
 class NotYet(Source):
     """A kind that hz has a word for and can't look at yet."""
 
-    def agreed(self, look: Look, each: Comparison) -> Comparison:
+    def selected(self, look: Look, each: Comparison) -> Comparison:
         del look, each
         msg = "This hz can't look at that yet; say so to your person"
         raise HeinzelError(msg)
