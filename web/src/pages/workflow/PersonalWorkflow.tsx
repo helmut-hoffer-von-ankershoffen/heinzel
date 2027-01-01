@@ -2,6 +2,7 @@
 import { ChevronDown, Laptop, Layers, Monitor } from "lucide-react";
 import { useState } from "react";
 import { useHeinzelSessions } from "@/api/queries";
+import { Button } from "@/components/ui/button";
 import { ActivityFace } from "@/heinzel/ActivityFace";
 import { format, t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -12,17 +13,18 @@ import { type CrewMember, workspaceCrew } from "./workspaceCrew";
 function CrewBranch({ member, first }: Readonly<{ member: CrewMember; first: boolean }>) {
   const [open, setOpen] = useState(first);
   return (
-    <li className="relative min-w-0 pl-4 before:absolute before:top-6 before:left-0 before:w-4 before:border-t before:border-border">
-      <button
+    <li className="relative min-w-0 pl-4 before:absolute before:top-6 before:left-0 before:h-px before:w-4 before:bg-border">
+      <Button
+        variant="ghost"
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex min-h-12 w-full items-center gap-2 rounded-lg px-2 text-left hover:bg-accent focus-visible:outline-primary"
+        className="flex h-auto min-h-12 w-full items-center gap-2 rounded-lg px-2 text-left hover:bg-accent focus-visible:outline-primary"
       >
-        <ActivityFace appearance={member.look} className="size-9 shrink-0 overflow-hidden rounded-full bg-muted" />
+        <ActivityFace appearance={member.look} className="size-9! shrink-0 overflow-hidden rounded-full bg-muted" />
         <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{member.name}</span>
         <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", !open && "-rotate-90")} />
-      </button>
+      </Button>
       {open && (
         <div className="mt-1 mb-3 ml-4 border-l border-border pl-3">
           <PersonEvidence member={member} />
