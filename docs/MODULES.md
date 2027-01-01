@@ -393,6 +393,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Bring back what a file was before an answer changed or removed it; what is there now is kept too. | — | — | — | `POST /api/heinzel/made-undo` | yes |  |
 | Make a file an earlier version again; every other version and what is there now are kept. | — | — | — | `POST /api/heinzel/made-back` | yes |  |
 | List what a message can point at with an @: files, folders, notes, Heinzels and connectors, by name. | — | — | — | `GET /api/heinzel/point-list` |  |  |
+| Show the jobs, watched files, latest runs and recent file changes of one personal Heinzel. | — | — | — | `GET /api/heinzel/workflow` |  |  |
 | Give your search service the key you typed; it is kept in your keychain and never shown again. | — | — | — | `POST /api/heinzel/set-web-search-key` | yes |  |
 | Remove the key of your search service from your keychain. | — | — | — | `POST /api/heinzel/remove-web-search-key` | yes |  |
 | Try your search key with one paid search for fixed words, and keep nothing of the answer. | — | — | — | `POST /api/heinzel/try-web-search-key` | yes |  |

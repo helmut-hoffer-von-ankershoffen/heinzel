@@ -28,9 +28,14 @@ const view = () => {
       );
     case "tile":
       return (
-        <ul className="grid w-[min(18rem,100%)] gap-3">
-          <MeetingTile onOpen={() => undefined} />
-        </ul>
+        <section className="@container px-4 sm:px-6">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))] gap-3">
+            <MeetingTile onOpen={() => undefined} />
+            <li data-neighbour="" className="rounded border border-border p-3">
+              Next card
+            </li>
+          </ul>
+        </section>
       );
     case "window":
       return (

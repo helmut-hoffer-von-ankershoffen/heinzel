@@ -53,6 +53,7 @@ _WAYS: Final[Mapping[str, _Way]] = {
     "heinzel/changes": _get(),
     "heinzel/answer-done": _get("turn_id"),
     "heinzel/jobs": _get(),
+    "heinzel/workflow": _get(),
     "heinzel/data-rights": _get(),
     "heinzel/web-searches": _get(),
     "heinzel/level": _get(),
