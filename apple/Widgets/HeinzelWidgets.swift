@@ -81,6 +81,8 @@ private struct WritePromptWidgetView: View {
     @Environment(\.isLuminanceReduced) private var dimmed
     @Environment(\.showsWidgetContainerBackground) private var hasGround
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var known: Bool { !entry.loading && redaction.isEmpty && !dimmed && mode != .vibrant && hasGround }
     private var small: Bool { family == .systemSmall }
     private var destination: URL {
@@ -104,7 +106,7 @@ private struct WritePromptWidgetView: View {
                 AccessoryWidgetBackground()
                 Image(systemName: "square.and.pencil").font(.title2).widgetAccentable()
             }
-            .accessibilityLabel("Write to a Heinzel")
+            .accessibilityLabel(String(localized: "Write to a Heinzel"))
             .containerBackground(for: .widget) { Color.clear }
         case .accessoryRectangular:
             HStack(spacing: 8) {
@@ -115,6 +117,8 @@ private struct WritePromptWidgetView: View {
                 }
                 Spacer(minLength: 0)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "Write to a Heinzel"))
             .containerBackground(for: .widget) { Color.clear }
         default: homeCard.paperWidget()
         }
@@ -128,8 +132,10 @@ private struct WritePromptWidgetView: View {
             card(item, write: write)
         } else if known, destination == NativeRoute.workspaces.url {
             WidgetLauncher(title: "Heinzel unavailable", detail: "Check Workspaces or edit this widget.", symbol: "person.crop.circle.badge.questionmark")
+                .accessibilityLabel(String(localized: "Heinzel unavailable. Open Workspaces."))
         } else {
             WidgetLauncher(title: "Write to a Heinzel", detail: "Open the message composer.", symbol: "square.and.pencil")
+                .accessibilityLabel(String(localized: "Write to a Heinzel"))
         }
     }
 
@@ -139,7 +145,7 @@ private struct WritePromptWidgetView: View {
         }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                HeinzelPortrait(item: item, size: small ? 30 : 40)
+                if !typeSize.isAccessibilitySize { HeinzelPortrait(item: item, size: small ? 30 : 40) }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(item.name).font(small ? .headline : .title3.weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.82)
@@ -153,12 +159,14 @@ private struct WritePromptWidgetView: View {
                     AsOf(entry: entry).accessibilityHidden(true)
                 }
             }
-            if small, !entry.fresh { AsOf(entry: entry).accessibilityHidden(true) }
+            if small, let time = AsOf.time(entry) {
+                Text("as of \(time)").font(.caption2).quiet().lineLimit(1).accessibilityHidden(true)
+            }
             if let wake = entry.writeWake, !item.waits(at: entry.date) {
                 Label(WidgetHeinzel.scheduleText(wake, now: entry.date), systemImage: "alarm")
                     .font(.subheadline).lineLimit(small ? 2 : 1).accessibilityHidden(true)
             } else {
-                HeinzelLine(item: item, now: entry.date, lines: small ? 2 : 3)
+                HeinzelLine(item: item, now: entry.date, lines: small && !typeSize.isAccessibilitySize ? 2 : 3)
                     .font(small ? .footnote : .subheadline).accessibilityHidden(true)
             }
             Spacer(minLength: 0)
@@ -167,18 +175,22 @@ private struct WritePromptWidgetView: View {
                     .layoutPriority(1)
             } else {
                 HStack(spacing: 4) {
-                    Text("Write to").font(.caption.weight(.medium)).lineLimit(1).fixedSize().quiet()
-                    ForEach(Array(others.prefix(5).enumerated()), id: \.element.id) { index, other in
+                    if typeSize.isAccessibilitySize {
+                        Image(systemName: "square.and.pencil").font(.caption).quiet().accessibilityHidden(true)
+                    } else {
+                        Text("Write to").font(.caption.weight(.medium)).lineLimit(1).fixedSize().quiet()
+                    }
+                    ForEach(others.prefix(5)) { other in
                         if let url = address(other) {
                             Link(destination: url) {
                                 VStack(spacing: 0) {
-                                    HeinzelPortrait(item: other, size: 23)
-                                    Text(other.name).font(.caption2).lineLimit(1)
+                                    if !typeSize.isAccessibilitySize { HeinzelPortrait(item: other, size: 23) }
+                                    Text(other.name).font(.caption2).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 40)
                                 .contentShape(Rectangle())
                             }
-                            .accessibilityLabel("Write to alternate recipient \(index + 1)")
+                            .accessibilityLabel(String(localized: "Write to \(other.name)"))
                         }
                     }
                 }
@@ -191,17 +203,25 @@ private struct WritePromptWidgetView: View {
     }
 
     private func actions(_ item: WidgetHeinzel, write: URL, expand: Bool) -> some View {
-        HStack(spacing: small ? 4 : 6) {
-            action("Read", icon: "text.bubble", url: entry.chat(item), primary: false,
-                   expand: expand, spoken: "Read conversation")
-            action(item.recentQuestion(at: entry.date) == nil ? "Write" : "Reply",
-                   icon: "square.and.pencil", url: write, primary: true,
-                   expand: expand, spoken: "Write a message")
+        let reply = item.recentQuestion(at: entry.date) != nil
+        let summary: String
+        if let wake = entry.writeWake, !item.waits(at: entry.date) {
+            summary = WidgetHeinzel.scheduleText(wake, now: entry.date)
+        } else {
+            summary = HeinzelLine(item: item, now: entry.date, lines: 1).detail.words
+        }
+        let value = AsOf.time(entry).map { String(localized: "As of \($0). \(summary)") } ?? summary
+        return HStack(spacing: small ? 4 : 6) {
+            action("Read", icon: "text.bubble", url: entry.chat(item), primary: false, expand: expand)
+                .accessibilityLabel(String(localized: "Read conversation with \(item.name)"))
+                .accessibilityValue(value)
+            action(reply ? "Reply" : "Write", icon: "square.and.pencil", url: write, primary: true, expand: expand)
+                .accessibilityLabel(reply ? String(localized: "Reply to \(item.name)") : String(localized: "Write to \(item.name)"))
         }
     }
 
     private func action(_ title: LocalizedStringKey, icon: String, url: URL, primary: Bool,
-                        expand: Bool, spoken: LocalizedStringKey) -> some View {
+                        expand: Bool) -> some View {
         Link(destination: url) {
             ViewThatFits(in: .horizontal) {
                 if !small { Label(title, systemImage: icon).fixedSize() }
@@ -215,7 +235,6 @@ private struct WritePromptWidgetView: View {
             .contentShape(Rectangle())
             .calling(primary)
         }
-        .accessibilityLabel(Text(spoken))
     }
 }
 
@@ -609,21 +628,23 @@ private struct HeinzelLine: View {
 
     private var busy: Bool { item.widgetPriority < 2 || item.state == "retired" || item.activity == "paused" }
 
+    var detail: (symbol: String?, words: String, calls: Bool) {
+        if words, item.state != "retired", let wants = item.wants, !wants.isEmpty {
+            return ("bell.badge.fill", wants, true)
+        }
+        if item.waits(at: now) {
+            if item.troubled { return ("exclamationmark.triangle.fill", item.activity == "stuck" ? "Stuck. Tap to help." : "Has too much to do", true) }
+            return ("bell.badge.fill", words ? item.recentQuestion(at: now) ?? "Waits for you" : "Waits for you", true)
+        }
+        if busy { return (item.activity == "working" ? "hammer.fill" : "pause.circle", working, false) }
+        return (nil, (words ? item.line : nil) ?? (item.activity == "idle" ? "Ready" : item.status), false)
+    }
+
     var body: some View {
-        Group {
-            if words, item.state != "retired", let wants = item.wants, !wants.isEmpty {
-                mark("bell.badge.fill", wants).calling()
-            } else if item.waits(at: now), !item.troubled {
-                mark("bell.badge.fill", words ? item.recentQuestion(at: now) ?? "Waits for you" : "Waits for you").calling()
-            } else if item.waits(at: now) {
-                mark("exclamationmark.triangle.fill", item.activity == "stuck" ? "Stuck. Tap to help." : "Has too much to do").calling()
-            } else if busy {
-                mark(item.activity == "working" ? "hammer.fill" : "pause.circle", working)
-            } else if words, let line = item.line {
-                Text(line).quiet()
-            } else {
-                Text(item.activity == "idle" ? "Ready" : item.status).quiet()
-            }
+        let detail = detail
+        return Group {
+            if let symbol = detail.symbol { mark(symbol, detail.words).calling(detail.calls) }
+            else { Text(detail.words).quiet() }
         }
         .lineLimit(lines)
         .multilineTextAlignment(.leading)

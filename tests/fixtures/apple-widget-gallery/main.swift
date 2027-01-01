@@ -166,6 +166,10 @@
                                           asks: nil, lastApproved: nil, nextWake: nil, portrait: nil)]
         let retiredEntry = ActivityEntry(date: now, activity: retired).addressed(to: scope + "/" + selected)
         add("write-retired", .systemMedium, WritePromptWidgetView(entry: retiredEntry))
+        var reordered = available.activity!
+        reordered.heinzels?.swapAt(1, 2)
+        add("write-reordered-M", .systemMedium, WritePromptWidgetView(entry: ActivityEntry(date: now, activity: reordered)))
+        add("write-standby-S", .systemSmall, WritePromptWidgetView(entry: available), container: false)
         let absent = entry(0).addressed(to: scope + "/" + selected)
         add("write-removed", .systemSmall, WritePromptWidgetView(entry: absent))
         var partial = ActivityWidgetData(awake: 5, waiting: 3, updatedAt: now, heinzels: [])

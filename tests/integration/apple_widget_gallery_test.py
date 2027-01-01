@@ -27,6 +27,24 @@ def write(index: int) -> str:
     return f"heinzel://app/write/{SCOPE}/hz-{index:026d}"
 
 
+def check_write_speech(tmp_path: Path, opens: dict[str, list[str]]) -> None:
+    speech = json.loads((tmp_path / "speech.json").read_text(encoding="utf-8"))
+    question = "Shall I book the train at 9:12, or do you want to sleep in?"
+    primary = {"Read conversation with Mika", "Reply to Mika", question}
+    for name, first in (("write-M-c-five", "Nora"), ("write-reordered-M", "Sam")):
+        assert primary.issubset(speech[name])
+        alternates = [line for line in speech[name] if line.startswith("Write to")]
+        assert alternates[0] == f"Write to {first}"
+        recipients = ["Mika", "Nora", "Sam", "Lea", "Kai"]
+        assert opens[name][3:] == [write(recipients.index(line.removeprefix("Write to "))) for line in alternates]
+        assert len(alternates) == 4
+    assert any(line.startswith("As of ") and question in line for line in speech["write-M-g-hour-old"])
+    assert "Write to Otto" in speech["write-wake-M"]
+    assert any(line.startswith("Scheduled ") and any(c.isdigit() for c in line) for line in speech["write-wake-M"])
+    for private in ("write-redacted-S", "write-redacted-M", "write-dimmed-M", "lock-write-c-five", "write-standby-S"):
+        assert speech[private] == ["Write to a Heinzel"]
+
+
 def test_every_chat_widget_draws_and_each_tap_lands_in_its_chat(tmp_path: Path) -> None:
     command = [sys.executable, str(ROOT / "tests/apple_widget_gallery.py"), str(tmp_path)]
     done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=scaled(280))
@@ -34,6 +52,7 @@ def test_every_chat_widget_draws_and_each_tap_lands_in_its_chat(tmp_path: Path) 
     assert "PASS: no words of a chat on the Lock Screen or in StandBy" in done.stdout
     assert "PASS: no state without its age" in done.stdout
     opens = json.loads((tmp_path / "links.json").read_text(encoding="utf-8"))
+    check_write_speech(tmp_path, opens)
     picker, prompt, workspace = (f"heinzel://app/{place}" for place in ("choose-heinzel", "write-prompt", "workspace"))
     # Who waits is first: Mika (0) asks, Lea (3) wants a yes, Bruno (7) is stuck, then who is at work.
     assert opens["list-M-c-five"] == [picker, chat(0), chat(3), picker]
