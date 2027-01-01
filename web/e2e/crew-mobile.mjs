@@ -96,8 +96,8 @@ export async function installCrew(page) {
 export async function showCrew(page) {
   const section = page.getByRole("region", { name: "Your Macs at work" });
   const macs = section.getByRole("group", { name: "Show workspaces" });
-  await macs.getByRole("button", { name: "All Macs", exact: true }).waitFor();
-  assert.equal(await macs.getByRole("button", { name: "All Macs", exact: true }).getAttribute("aria-pressed"), "true");
+  await macs.getByRole("radio", { name: "All Macs", exact: true }).waitFor();
+  assert.equal(await macs.getByRole("radio", { name: "All Macs", exact: true }).isChecked(), true);
   for (const mac of ["Studio", "Workshop", "Travel Mac"])
     assert.equal(await section.getByRole("region", { name: mac, exact: true }).count(), 1);
   const local = section.getByRole("region", { name: "Studio" });
@@ -112,9 +112,9 @@ export async function showCrew(page) {
   const remoteMac = section.getByRole("region", { name: "Workshop" });
   await remoteMac.getByText("Collect readings", { exact: true }).waitFor();
   await section.getByRole("region", { name: "Travel Mac" }).getByText("Sort receipts", { exact: true }).waitFor();
-  const filter = macs.getByRole("button", { name: "Workshop", exact: true });
+  const filter = macs.getByRole("radio", { name: "Workshop", exact: true });
   const rect = await filter.boundingBox();
-  assert.ok(rect && rect.height >= 44 && rect.width >= 44);
+  assert.ok(rect && rect.height >= 44 && rect.width >= 44, `Workspace filter target: ${JSON.stringify(rect)}`);
   await filter.click();
   assert.equal(await section.getByRole("region", { name: "Studio" }).count(), 0);
   const person = remoteMac.getByRole("button", { name: /Fern/ });
@@ -122,6 +122,6 @@ export async function showCrew(page) {
   assert.equal(await person.getAttribute("aria-expanded"), "false");
   await person.click();
   await remoteMac.getByText("Collect readings", { exact: true }).waitFor();
-  await macs.getByRole("button", { name: "All Macs", exact: true }).click();
+  await macs.getByRole("radio", { name: "All Macs", exact: true }).click();
   await local.getByText("Files/summary.md", { exact: true }).waitFor();
 }

@@ -300,7 +300,7 @@ describe("personal work on the Contracts screen", () => {
     expect(calls.some((r) => r.url.includes(`/there/${south}/`))).toBe(false);
     expect(screen.queryByText("Your workflow starts with a contract")).toBeNull();
     expect(within(graph).queryByText("Former Mac")).toBeNull();
-    await userEvent.click(within(graph).getByRole("button", { name: "Workshop" }));
+    await userEvent.click(within(graph).getByRole("radio", { name: "Workshop" }));
     expect(within(graph).queryByRole("region", { name: "Studio" })).toBeNull();
     open = false;
     await client.invalidateQueries({ queryKey: keys.heinzel.workspaces });

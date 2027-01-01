@@ -51,7 +51,7 @@ export function PersonalWorkflow({ roster }: Readonly<{ roster: ReturnType<typeo
   const visible = selected ? workspaces.filter((mac) => mac.id === selected) : workspaces;
   const filterClass = (on: boolean) =>
     cn(
-      "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm [overflow-wrap:anywhere]",
+      "relative inline-flex min-h-12 min-w-12 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm [overflow-wrap:anywhere] has-focus-visible:outline-2 has-focus-visible:outline-ring",
       on ? "border-primary/50 bg-primary/10 font-medium text-foreground" : "border-border bg-card hover:bg-accent",
     );
   return (
@@ -62,25 +62,19 @@ export function PersonalWorkflow({ roster }: Readonly<{ roster: ReturnType<typeo
       {workspaces.length > 1 && (
         <fieldset className="flex min-w-0 flex-wrap gap-2">
           <legend className="sr-only">{t("workflow.crew.filter")}</legend>
-          <button
-            type="button"
-            aria-pressed={!selected}
-            onClick={() => setChosen(null)}
-            className={filterClass(!selected)}
-          >
-            <Layers aria-hidden className="size-4" />
-            {t("workflow.crew.all")}
-          </button>
-          {workspaces.map((mac) => (
-            <button
-              key={mac.id}
-              type="button"
-              aria-pressed={selected === mac.id}
-              onClick={() => setChosen(mac.id)}
-              className={filterClass(selected === mac.id)}
-            >
-              {mac.name}
-            </button>
+          {[{ id: "", name: t("workflow.crew.all") }, ...workspaces].map((option) => (
+            <label key={option.id} className={filterClass((selected ?? "") === option.id)}>
+              <input
+                type="radio"
+                name="workflow-workspace"
+                value={option.id}
+                checked={(selected ?? "") === option.id}
+                onChange={() => setChosen(option.id || null)}
+                className="absolute inset-0 m-0 size-full cursor-pointer opacity-0"
+              />
+              {!option.id && <Layers aria-hidden className="size-4" />}
+              {option.name}
+            </label>
           ))}
         </fieldset>
       )}
