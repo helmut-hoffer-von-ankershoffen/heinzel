@@ -149,3 +149,71 @@ def test_the_estimated_path_with_every_thread_waiting_is_native(tmp_path: Path) 
     sampler.tick()
 
     assert [(b.name, b.share) for b in sampler.ring.window(60, 1.0).buckets] == [(NATIVE.name, 1.0)]
+
+
+class _Worker:
+    ident = 21
+
+    def __init__(self, tid: int) -> None:
+        self.native_id = tid
+        self.alive = True
+
+    def is_alive(self) -> bool:
+        return self.alive
+
+
+def test_linux_does_not_read_a_replacement_for_a_departed_frame(tmp_path, monkeypatch):
+    first, replacement = _Worker(71), _Worker(72)
+    registry = [first]
+    reads = []
+    monkeypatch.setattr(clocks, "threading", SimpleNamespace(enumerate=lambda: registry))
+    monkeypatch.setattr(clocks, "time", SimpleNamespace(clock_gettime=reads.append))
+
+    def capture():
+        frames = {first.ident: _frame("heinzel.kernel._kernel")}
+        first.alive = False
+        registry[:] = [replacement]
+        return frames
+
+    Sampler("web", tmp_path, clock=LinuxClock(), frames=capture, plugins={}).tick()
+    assert reads == []
+
+
+@pytest.mark.parametrize("old_cpu", [0.125, 0.75])
+def test_linux_a_new_thread_does_not_inherit_the_last_threads_cpu(tmp_path, monkeypatch, old_cpu):
+    state = SimpleNamespace(now=0.0, process=0.0, cpu=old_cpu)
+    registry = [_Worker(71)]
+    monkeypatch.setattr(clocks, "threading", SimpleNamespace(enumerate=lambda: registry))
+    monkeypatch.setattr(clocks, "time", SimpleNamespace(clock_gettime=lambda _clock: state.cpu))
+    sampler = Sampler(
+        "web",
+        tmp_path,
+        clock=LinuxClock(),
+        frames=lambda: {21: _frame("heinzel.kernel._kernel")},
+        monotonic=lambda: state.now,
+        process_time=lambda: state.process,
+        plugins={},
+    )
+    sampler.tick()
+    registry[0].alive = False
+    registry[:] = [_Worker(71)]  # Even the numeric native thread id may be recycled.
+    state.now, state.process, state.cpu = 1.0, 0.5, 0.5
+    sampler.tick()
+    assert [(b.name, b.share) for b in sampler.ring.window(60, 1.0).buckets] == [("hz kernel", 1.0)]
+
+
+def test_linux_a_frame_without_a_managed_thread_is_unattributed(tmp_path, monkeypatch):
+    state = SimpleNamespace(now=0.0, process=0.0)
+    monkeypatch.setattr(clocks, "threading", SimpleNamespace(enumerate=list))
+    sampler = Sampler(
+        "web",
+        tmp_path,
+        clock=LinuxClock(),
+        frames=lambda: {21: _frame("heinzel.kernel._kernel")},
+        monotonic=lambda: state.now,
+        process_time=lambda: state.process,
+        plugins={},
+    )
+    state.now, state.process = 1.0, 0.5
+    sampler.tick()
+    assert [(b.name, b.share) for b in sampler.ring.window(60, 1.0).buckets] == [(NATIVE.name, 1.0)]

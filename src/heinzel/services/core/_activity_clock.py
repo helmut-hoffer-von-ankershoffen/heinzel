@@ -11,7 +11,6 @@ import ctypes
 import sys
 import threading
 import time
-from collections.abc import Callable
 from typing import Protocol
 
 from heinzel.spec._activity import Precision
@@ -49,24 +48,29 @@ class LinuxClock:
         """One reading outside a sampling pass."""
         return self.reader()(ident)
 
-    def reader(self) -> Callable[[int], float | None]:
-        """Resolve Python ids once per sample. No thread handle crosses the system call."""
-        threads = {t.ident: t for t in threading.enumerate()}
+    def reader(self) -> "_LinuxReader":
+        """Resolve Python ids once per sample, before collecting the frames to which CPU is charged."""
+        return _LinuxReader()
 
-        def read(ident: int) -> float | None:
-            thread = threads.get(ident)
-            if thread is None or thread.native_id is None or not thread.is_alive():
-                return None
-            # Linux make_thread_cpuclock(tid, CPUCLOCK_SCHED). An exited tid gives a failed
-            # syscall rather than dereferencing a pointer to a freed pthread structure.
-            clock_id = (~thread.native_id << 3) | _PER_THREAD | _SCHED
-            try:
-                seconds = time.clock_gettime(clock_id)
-            except (AttributeError, OSError, OverflowError, ValueError):
-                return None
-            return seconds if thread.is_alive() else None
 
-        return read
+class _LinuxReader:
+    """Keep the original Thread objects for this pass. Unmanaged frames stay in native/unattributed."""
+
+    def __init__(self) -> None:
+        self.threads = {t.ident: t for t in threading.enumerate() if t.ident is not None}
+
+    def __call__(self, ident: int) -> float | None:
+        thread = self.threads.get(ident)
+        if thread is None or thread.native_id is None or not thread.is_alive():
+            return None
+        # Linux make_thread_cpuclock(tid, CPUCLOCK_SCHED). An exited tid gives a failed
+        # syscall rather than dereferencing a pointer to a freed pthread structure.
+        clock_id = (~thread.native_id << 3) | _PER_THREAD | _SCHED
+        try:
+            seconds = time.clock_gettime(clock_id)
+        except (AttributeError, OSError, OverflowError, ValueError):
+            return None
+        return seconds if thread.is_alive() else None
 
 
 _PER_THREAD = 4
