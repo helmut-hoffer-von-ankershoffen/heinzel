@@ -9,6 +9,7 @@ from heinzel import HeinzelError
 from heinzel.modules.heinzel._about_itself import withheld
 from heinzel.modules.heinzel._between_messages import BetweenRoad, MessageCargo, cancel_delivery
 from heinzel.modules.heinzel._between_models import Record
+from heinzel.modules.heinzel._between_rounds import delivery_lock
 from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._message_models import Address, HeinzelMessage, Mark
 from heinzel.modules.heinzel._message_tools import TalkTools
@@ -485,6 +486,37 @@ def test_who_lives_here_is_what_the_list_of_all_says_and_only_that_one_is_read(t
         )
         assert here.between.lives_here(those["Helmi"])
         assert {*read} == {those["Helmi"]}
+
+
+@pytest.mark.parametrize("when", ["past", "no-zone"])
+def test_a_deadline_must_name_a_future_instant_and_nothing_is_written_otherwise(pair: Pair, when: str):
+    until = datetime.now(UTC) - timedelta(minutes=1) if when == "past" else datetime.now(UTC).replace(tzinfo=None)
+    with pytest.raises(HeinzelError, match="future deadline"):
+        pair.nele_writes(deadline=until)
+    assert not pair.all(pair.birch)
+    assert not pair.all(pair.larch)
+
+
+def test_one_deadline_cannot_address_several_readers(pair: Pair):
+    also = Address(heinzel=pair.nele, name="Nele")
+    with pytest.raises(HeinzelError, match="directly to one Heinzel"):
+        pair.nele_writes(deadline=datetime.now(UTC) + timedelta(hours=1), also=[also])
+    assert not pair.all(pair.birch)
+
+
+def test_cancel_during_a_visit_does_not_claim_to_have_stopped_delivery(pair: Pair):
+    pair.two.off(pair.larch)
+    key = pair.nele_writes()
+    other = pair.birch.connection.id
+    with (
+        pair.birch.user.local("cli"),
+        delivery_lock(pair.birch.between.store, other),
+        pytest.raises(HeinzelError, match="sending now"),
+    ):
+        cancel_delivery(pair.birch.between, other, key)
+    pair.two.on(pair.larch)
+    pair.two.rounds(4)
+    assert [each.message_id for each in pair.all(pair.larch)] == [key]
 
 
 def test_a_delegation_waiting_for_a_sleeping_mac_expires_before_it_goes(pair: Pair):
