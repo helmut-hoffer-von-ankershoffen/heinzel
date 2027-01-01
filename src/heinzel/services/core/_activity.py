@@ -25,7 +25,7 @@ from types import TracebackType
 from typing import Protocol
 
 from heinzel.services.core import _activity_recorder as recorder
-from heinzel.services.core._activity_clock import EstimatedClock, ThreadClock, thread_clock
+from heinzel.services.core._activity_clock import EstimatedClock, LinuxClock, ThreadClock, thread_clock
 from heinzel.services.core._activity_ring import Ring
 from heinzel.services.core._activity_store import (
     own_peak_rss_mb,
@@ -326,6 +326,7 @@ class Sampler:
         exact = self.clock.precision == "exact"
         busy: list[tuple[BucketKey, HeadName | None]] = []
         attributed = 0.0
+        read_cpu = self.clock.reader() if isinstance(self.clock, LinuxClock) else self.clock.cpu
         for ident, frame in frames.items():
             if ident == self._own_ident:
                 # Its own clock works everywhere, so the sampler's cost is exact even when the rest is estimated.
@@ -340,7 +341,7 @@ class Sampler:
                 if label is not None or not _waiting(frame):
                     busy.append((self._key(label) if label else attribute(frame, self._plugins), heads.get(ident)))
                 continue
-            cpu = self.clock.cpu(ident)
+            cpu = read_cpu(ident)
             if cpu is None:
                 continue
             # A thread first seen after the first sample started since the last one: all its time is from now.

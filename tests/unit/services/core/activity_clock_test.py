@@ -40,6 +40,37 @@ def test_a_missing_library_is_refused(tmp_path: Path) -> None:
         MachClock(str(tmp_path / "missing.dylib"))
 
 
+def test_linux_never_asks_posix_to_dereference_an_expired_handle(monkeypatch: pytest.MonkeyPatch) -> None:
+    worker = threading.Thread(target=lambda: None)
+    worker.start()
+    worker.join()
+    assert worker.ident is not None
+
+    def unsafe(ident: int) -> int:
+        pytest.fail(f"looked up a stale POSIX handle {ident}")
+
+    monkeypatch.setattr(time, "pthread_getcpuclockid", unsafe, raising=False)
+    assert LinuxClock().cpu(worker.ident) is None
+
+
+def test_linux_clock_samples_native_ids_once_and_tolerates_a_departing_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[int] = []
+
+    def read(clock_id: int) -> float:
+        seen.append(clock_id)
+        if len(seen) > 1:
+            raise ProcessLookupError
+        return 2.5
+
+    monkeypatch.setattr(time, "clock_gettime", read)
+    sample = LinuxClock().reader()
+    assert sample(threading.get_ident()) == 2.5
+    assert sample(threading.get_ident()) is None
+    assert sample(0) is None
+    assert len(seen) == 2
+    assert all(clock & 7 == 6 and ~(clock >> 3) == threading.get_native_id() for clock in seen)
+
+
 @pytest.mark.skipif(sys.platform not in {"darwin", "linux"}, reason="exact thread clocks on macOS and Linux")
 def test_the_exact_clock_tells_a_busy_thread_from_a_waiting_one() -> None:
     clock = thread_clock()
