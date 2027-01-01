@@ -203,7 +203,7 @@ def probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
     subprocess.run(
         [
             "xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-warnings-as-errors",
-            "-D", "HZ_BROWSER_AGENT_PROBE", "-target", f"{platform.machine()}-apple-macosx15.0",
+            "-D", "BROWSER_AGENT_TEST_FIXTURE", "-target", f"{platform.machine()}-apple-macosx15.0",
             *(str(ROOT / "apple/App" / f"{name}.swift") for name in SOURCES),
             str(ROOT / "apple/tests/BrowserAgentTests.swift"), "-o", str(built),
         ],

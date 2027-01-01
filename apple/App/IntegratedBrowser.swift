@@ -248,7 +248,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var emptyStatus = "empty"
     private var status: String { selected?.status ?? emptyStatus }
 
-    #if HZ_BROWSER_AGENT_PROBE
+    #if BROWSER_AGENT_TEST_FIXTURE
     // Compiled only by the isolated WebKit probe. The app always uses the broker it started.
     var fixtureProxy: ProxyConfiguration?
     #endif
@@ -732,7 +732,7 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         network = broker
         do {
             let started = try await broker.start()
-            #if HZ_BROWSER_AGENT_PROBE
+            #if BROWSER_AGENT_TEST_FIXTURE
             let proxy = fixtureProxy ?? started
             #else
             let proxy = started
