@@ -72,8 +72,6 @@ export function useProfile(snapshot: Snapshot) {
   // The next press can arrive before the query reflects this one. If another snapshot arrives first, keep the
   // newest pending choice on its own parts and take the other parts from that snapshot.
   const [preview, setPreview] = useState<{ snapshot: Snapshot; shown: Profile; sent: Sent } | null>(null);
-  const profile = profileOf(snapshot);
-  const shown = preview ? (preview.snapshot === snapshot ? preview.shown : putOn(profile, preview.sent)) : profile;
   const [steps, setSteps] = useState<readonly Step[]>([]);
   /** Why the last press was not saved, and the revision of the look these words stand beside. */
   const [failure, setFailure] = useState<{ words: string; revision: number } | null>(null);
@@ -130,6 +128,11 @@ export function useProfile(snapshot: Snapshot) {
     },
     refused: () => heinzelChanged(client, [sessionId]),
   });
+  // The save can finish before the page receives its snapshot. Dropping the preview onto the previous
+  // revision would briefly undo the press and lose its Undo history if another press landed then.
+  const saved = press.data;
+  const profile = profileOf(saved?.session_id === sessionId && saved.profile_revision > revision ? saved : snapshot);
+  const shown = preview ? (preview.snapshot === snapshot ? preview.shown : putOn(profile, preview.sent)) : profile;
   // The words go when a newer look is there.
   if (failure && revision > failure.revision) setFailure(null);
   const put = (step: Omit<Sent, "request">) => {
