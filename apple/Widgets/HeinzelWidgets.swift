@@ -45,7 +45,7 @@ private struct WritePromptWidget: Widget {
             WritePromptWidgetView(entry: entry)
         }
         .configurationDisplayName("Write to a Heinzel")
-        .description("Choose a Heinzel in Edit Widget, or write to the one you messaged last.")
+        .description("See what your Heinzel needs, read the chat, or write a message.")
         .supportedFamilies(families)
     }
 }
@@ -61,11 +61,17 @@ private struct WritePromptProvider: AppIntentTimelineProvider {
     func timeline(for configuration: SelectHeinzelIntent, in context: Context) async -> Timeline<ActivityEntry> {
         let access: WidgetTimelineAccess = context.isPreview ? .hidden : await WidgetTimelineRefresh.shared.refreshIfConfigured()
         let timeline = await ActivityProvider().timeline(access: access)
-        return Timeline(entries: timeline.entries.map { $0.addressed(to: configuration.heinzel?.id) }, policy: timeline.policy)
+        var entries = timeline.entries.map { $0.addressed(to: configuration.heinzel?.id) }
+        if let first = entries.first, let wake = first.writeWake,
+           let next = entries.dropFirst().first, wake < next.date {
+            entries.insert(ActivityEntry(date: wake, activity: first.activity, fresh: first.fresh,
+                                         writeChoice: first.writeChoice, writeRecipient: first.writeRecipient), at: 1)
+        }
+        return Timeline(entries: entries, policy: timeline.policy)
     }
 }
 
-/// The field to write in, with the Heinzel it goes to. The widget can't hold a keyboard, so a tap opens the app there.
+/// The glance and both actions belong to the same conversation.
 private struct WritePromptWidgetView: View {
     let entry: ActivityEntry
     @Environment(\.widgetFamily) private var family
@@ -76,26 +82,18 @@ private struct WritePromptWidgetView: View {
     @Environment(\.showsWidgetContainerBackground) private var hasGround
 
     private var known: Bool { !entry.loading && redaction.isEmpty && !dimmed && mode != .vibrant && hasGround }
-    private var recipient: WidgetHeinzel? {
-        entry.writeChoice == nil ? WidgetChatPanel.correspondent(entry.activity?.roster ?? []) : entry.writeRecipient
-    }
-    private var to: WidgetHeinzel? { known ? recipient : nil }
+    private var small: Bool { family == .systemSmall }
     private var destination: URL {
-        if entry.writeChoice != nil, entry.writeRecipient == nil { return NativeRoute.workspaces.url }
-        return address(recipient)
+        if let item = entry.writeTarget { return address(item) ?? NativeRoute.workspaces.url }
+        return entry.writeChoice == nil ? NativeRoute.writePrompt.url : NativeRoute.workspaces.url
     }
 
-    private func address(_ item: WidgetHeinzel?) -> URL {
-        guard let item, let scope = entry.activity?.workspaceScope else { return NativeRoute.writePrompt.url }
-        return NativeRoute.writeLink(workspace: scope, id: item.id) ?? NativeRoute.writePrompt.url
+    private func address(_ item: WidgetHeinzel) -> URL? {
+        entry.activity?.workspaceScope.flatMap { NativeRoute.writeLink(workspace: $0, id: item.id) }
     }
 
     var body: some View {
-        content
-            .widgetURL(destination)
-            .accessibilityElement(children: family == .systemMedium ? .contain : .combine)
-            .accessibilityHint(destination == NativeRoute.workspaces.url
-                ? "Opens Workspaces" : "Opens the app with the keyboard ready. Press Send to send your message.")
+        content.widgetURL(destination)
     }
 
     @ViewBuilder private var content: some View {
@@ -126,69 +124,98 @@ private struct WritePromptWidgetView: View {
     }
 
     @ViewBuilder private var homeCard: some View {
-        if known, entry.writeChoice != nil, recipient == nil {
+        if known, let item = entry.writeTarget, let write = address(item) {
+            card(item, write: write)
+        } else if known, destination == NativeRoute.workspaces.url {
             WidgetLauncher(title: "Heinzel unavailable", detail: "Check Workspaces or edit this widget.", symbol: "person.crop.circle.badge.questionmark")
         } else {
-            card
+            WidgetLauncher(title: "Write to a Heinzel", detail: "Open the message composer.", symbol: "square.and.pencil")
         }
     }
 
-    private var others: [WidgetHeinzel] {
-        guard known, entry.writeChoice == nil else { return [] }
-        return Array((entry.activity?.roster ?? []).filter { $0.id != to?.id && $0.state != "retired" }.prefix(5))
-    }
-
-    private var face: CGFloat { family == .systemSmall ? 44 : 36 }
-
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                if let to { HeinzelPortrait(item: to, size: face) } else { CrewMark(width: face, height: face) }
+    private func card(_ item: WidgetHeinzel, write: URL) -> some View {
+        let others = small || entry.writeChoice != nil ? [] : (entry.activity?.roster ?? []).filter {
+            $0.id != item.id && $0.state != "retired" && address($0) != nil
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                HeinzelPortrait(item: item, size: small ? 30 : 40)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Write to").font(.subheadline).quiet()
-                    Text(to?.name ?? String(localized: "a Heinzel")).font(.headline)
-                        .lineLimit(family == .systemSmall && to != nil ? 2 : 1).minimumScaleFactor(0.8)
-                        .privacySensitive()
+                    Text(item.name).font(small ? .headline : .title3.weight(.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.82)
+                    if !others.isEmpty { AsOf(entry: entry) }
                 }
+                .accessibilityHidden(true)
                 Spacer(minLength: 0)
-                // The faces wear their state, so an old one says its time here too.
-                if known, family == .systemMedium { AsOf(entry: entry).frame(maxHeight: .infinity, alignment: .top) }
+                if !others.isEmpty {
+                    actions(item, write: write, expand: false)
+                } else if !small {
+                    AsOf(entry: entry).accessibilityHidden(true)
+                }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            if family == .systemSmall {
-                if known { AsOf(entry: entry) }
-                Spacer(minLength: 0)
+            if small, !entry.fresh { AsOf(entry: entry).accessibilityHidden(true) }
+            if let wake = entry.writeWake, !item.waits(at: entry.date) {
+                Label(WidgetHeinzel.scheduleText(wake, now: entry.date), systemImage: "alarm")
+                    .font(.subheadline).lineLimit(small ? 2 : 1).accessibilityHidden(true)
+            } else {
+                HeinzelLine(item: item, now: entry.date, lines: small ? 2 : 3)
+                    .font(small ? .footnote : .subheadline).accessibilityHidden(true)
             }
-            HStack(spacing: 6) {
-                Text("Message").quiet()
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(PaperInk.call).widgetAccentable()
-            }
-            .font(.body)
-            .padding(.leading, 14)
-            .padding(.trailing, 6)
-            .frame(height: 36)
-            .background(.primary.opacity(0.07), in: Capsule())
-            .overlay { Capsule().strokeBorder(.primary.opacity(0.18)) }
-            if family == .systemMedium, !others.isEmpty {
-                Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    ForEach(others) { item in
-                        Link(destination: address(item)) {
-                            VStack(spacing: 1) {
-                                HeinzelPortrait(item: item, size: 28)
-                                Text(item.name).font(.caption2).lineLimit(1)
+            Spacer(minLength: 0)
+            if others.isEmpty {
+                actions(item, write: write, expand: true)
+                    .layoutPriority(1)
+            } else {
+                HStack(spacing: 4) {
+                    Text("Write to").font(.caption.weight(.medium)).lineLimit(1).fixedSize().quiet()
+                    ForEach(Array(others.prefix(5).enumerated()), id: \.element.id) { index, other in
+                        if let url = address(other) {
+                            Link(destination: url) {
+                                VStack(spacing: 0) {
+                                    HeinzelPortrait(item: other, size: 23)
+                                    Text(other.name).font(.caption2).lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .contentShape(Rectangle())
                             }
-                            .frame(maxWidth: .infinity)
-                            .contentShape(Rectangle())
+                            .accessibilityLabel("Write to alternate recipient \(index + 1)")
                         }
-                        .accessibilityLabel("Write to \(item.name)")
                     }
                 }
-                .privacySensitive()
+                .layoutPriority(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .privacySensitive()
+        .accessibilityElement(children: .contain)
+    }
+
+    private func actions(_ item: WidgetHeinzel, write: URL, expand: Bool) -> some View {
+        HStack(spacing: small ? 4 : 6) {
+            action("Read", icon: "text.bubble", url: entry.chat(item), primary: false,
+                   expand: expand, spoken: "Read conversation")
+            action(item.recentQuestion(at: entry.date) == nil ? "Write" : "Reply",
+                   icon: "square.and.pencil", url: write, primary: true,
+                   expand: expand, spoken: "Write a message")
+        }
+    }
+
+    private func action(_ title: LocalizedStringKey, icon: String, url: URL, primary: Bool,
+                        expand: Bool, spoken: LocalizedStringKey) -> some View {
+        Link(destination: url) {
+            ViewThatFits(in: .horizontal) {
+                if !small { Label(title, systemImage: icon).fixedSize() }
+                Text(title).fixedSize()
+                Image(systemName: icon)
+            }
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, small ? 4 : 8)
+            .frame(maxWidth: expand ? .infinity : nil, minHeight: 34)
+            .background(.primary.opacity(primary ? 0.12 : 0.06), in: Capsule())
+            .contentShape(Rectangle())
+            .calling(primary)
+        }
+        .accessibilityLabel(Text(spoken))
     }
 }
 
@@ -355,6 +382,16 @@ private struct ActivityEntry: TimelineEntry {
     var writeChoice: String?
     var writeRecipient: WidgetHeinzel?
 
+    var writeTarget: WidgetHeinzel? {
+        writeChoice == nil ? WidgetChatPanel.correspondent(activity?.roster ?? []) : writeRecipient
+    }
+
+    var writeWake: Date? {
+        guard fresh, let timestamp = writeTarget?.nextWake else { return nil }
+        let wake = Date(timeIntervalSince1970: timestamp)
+        return wake > date ? wake : nil
+    }
+
     func addressed(to choice: String?) -> Self {
         var entry = self
         entry.writeChoice = choice
@@ -411,7 +448,8 @@ private struct ActivityProvider: TimelineProvider, Sendable {
     func snapshot(in context: Context) -> ActivityEntry {
         let date = Date.now
         if context.isPreview {
-            let example = ActivityWidgetData(awake: 2, waiting: 1, updatedAt: date, heinzels: previewHeinzels(at: date))
+            var example = ActivityWidgetData(awake: 2, waiting: 1, updatedAt: date, heinzels: previewHeinzels(at: date))
+            example.workspaceScope = String(repeating: "0", count: 64)
             return ActivityEntry(date: date, activity: example)
         }
         if WidgetCredentialStore.enrollmentEnabled { return placeholder(in: context) }
@@ -508,7 +546,9 @@ private struct Calling: ViewModifier {
 
 private extension View {
     func quiet() -> some View { opacity(0.72) }
-    func calling() -> some View { modifier(Calling()) }
+    @ViewBuilder func calling(_ enabled: Bool = true) -> some View {
+        if enabled { modifier(Calling()) } else { self }
+    }
 }
 
 /// The time of a state that is not of now. A fresh one needs no word.
@@ -1460,9 +1500,9 @@ private func previewHeinzels(at date: Date) -> [WidgetHeinzel] {
                       saidAt: date.addingTimeInterval(-minutes * 60).timeIntervalSince1970, question: question)
     }
     return [
-        example("mika", "Mika", "waiting_for_you", "Shall I book the train at 9:12?", minutes: 4, question: true),
-        example("nora", "Nora", "working", "Find three gifts for a six-year-old", by: "you", minutes: 1),
-        example("sam", "Sam", "idle", "Dinner for eight is planned. The list is in your notes.", minutes: 55),
+        example("hz-00000000000000000000000000", "Mika", "waiting_for_you", "Shall I book the train at 9:12?", minutes: 4, question: true),
+        example("hz-00000000000000000000000001", "Nora", "working", "Find three gifts for a six-year-old", by: "you", minutes: 1),
+        example("hz-00000000000000000000000002", "Sam", "idle", "Dinner for eight is planned. The list is in your notes.", minutes: 55),
     ]
 }
 

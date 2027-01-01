@@ -117,6 +117,14 @@ private final class Found {
         guard found.taps.count < 2 else { fatalError("FAIL \(shot.name) has two addresses: \(found.taps)") }
         let card = CGRect(origin: .zero, size: shot.size).insetBy(dx: -0.5, dy: -0.5)
         for link in found.links where !card.contains(link.frame) { fatalError("FAIL \(shot.name): \(link) is outside") }
+        if shot.name.hasPrefix("write-") {
+            for (index, link) in found.links.enumerated() {
+                precondition(link.frame.width >= 24 && link.frame.height >= 30, "Unusable target on \(shot.name): \(link)")
+                for next in found.links.dropFirst(index + 1) {
+                    precondition(!link.frame.intersects(next.frame), "Overlapping targets on \(shot.name)")
+                }
+            }
+        }
         opens[shot.name] = found.taps + found.links.map(\.url)
     }
     do { try JSONEncoder().encode(opens).write(to: out.appendingPathComponent("links.json")) } catch { fatalError("FAIL \(error)") }

@@ -286,9 +286,10 @@ fresh signed installation. The
 fallback page reads the workspace address from the URL fragment, which keeps it
 out of the page request.
 
-In **Edit Widget**, choose a Heinzel for each **Write to a Heinzel** widget. A tap opens the app with its message
-field focused and that Heinzel named under **To**. Type your message and press **Send**. With no saved selection,
-the widget opens the last Heinzel you wrote to, and the medium widget also offers other recent faces.
+In **Edit Widget**, choose a recipient for **Write to a Heinzel**. The Home Screen card shows their question,
+activity or next scheduled wake. **Read** opens the conversation. **Write** or **Reply** opens the composer addressed
+to that same Heinzel. Type your message and press **Send**. With no saved selection, the card shows the last Heinzel
+you wrote to, and the medium size offers shortcuts to write to other Heinzels. The Lock Screen shows a writing shortcut.
 If the selected workspace changes or the Heinzel disappears, open **Workspaces** or edit the widget to choose again.
 Sending uses the signed-in workspace and the existing durable chat API, and waits for its page to be ready. Once the message is in the Heinzel's inbox the app goes to its chat.
 Unconfirmed sends keep a private copy on this device and retry with the same request ID,

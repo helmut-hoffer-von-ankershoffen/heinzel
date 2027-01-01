@@ -42,11 +42,16 @@ def test_every_chat_widget_draws_and_each_tap_lands_in_its_chat(tmp_path: Path) 
     assert opens["list-XL-d-fifteen"][-1] == picker
     assert len(opens["list-XL-d-fifteen"]) == 2 + 10 + 1
     # The last one written to gets the message; a tap on another face writes to that one.
-    assert opens["write-M-c-five"] == [write(index) for index in range(5)]
+    assert opens["write-M-c-five"] == [write(0), chat(0), *map(write, range(5))]
     for size in ("S", "M"):
-        assert opens[f"write-selected-{size}"] == [write(2)]
+        assert opens[f"write-selected-{size}"] == [write(2), chat(2), write(2)]
+        assert opens[f"write-redacted-{size}"] == opens[f"write-dimmed-{size}"] == [write(2)]
+        choices = [] if size == "S" else list(map(write, range(1, 6)))
+        assert opens[f"write-large-type-{size}"] == [write(0), chat(0), write(0), *choices]
         assert opens[f"write-foreign-{size}"] == ["heinzel://app/workspaces"]
-    assert opens["write-removed"] == ["heinzel://app/workspaces"]
+    assert opens["write-wake-M"] == [write(5), chat(5), write(5)]
+    for case in ("removed", "retired", "invalid-scope"):
+        assert opens[f"write-{case}"] == ["heinzel://app/workspaces"]
     assert opens["one-M-c-five"] == [chat(2), write(2)]
     # The attention card reserves the body for the first request. Its second link opens the next waiting chat.
     assert opens["attention-S-c-five"] == [chat(0)]
@@ -59,8 +64,8 @@ def test_every_chat_widget_draws_and_each_tap_lands_in_its_chat(tmp_path: Path) 
         # A card with one tap is in the chat of the Heinzel it shows, on the Lock Screen and in StandBy too.
         for card in ("list-S", "lock-circle", "lock-wide", "lock-line", "standby"):
             assert opens[f"{card}-{state}"] == [chat(0)], (card, state)
-        for card in ("write-S", "lock-write"):
-            assert opens[f"{card}-{state}"] == [write(0)], (card, state)
+        assert opens[f"write-S-{state}"] == [write(0), chat(0), write(0)]
+        assert opens[f"lock-write-{state}"] == [write(0)]
     # Nobody waits: the small card shows who is at work, the Lock Screen names nobody.
     assert opens["list-S-f-nobody-waits"] == [chat(1)]
     assert opens["lock-wide-f-nobody-waits"] == [picker]
