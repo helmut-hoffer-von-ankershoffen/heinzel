@@ -203,6 +203,8 @@ export const settings = {
   "settings.pending.turnOff": "Turn off",
   "settings.pending.reset": "Reset to default",
   "settings.pending.review": "Review changes",
+  "settings.pending.reviewAgain": "The waiting settings changed. Review them again.",
+  "settings.pending.overlap": "Review the waiting setting for this provider before restarting.",
   "settings.pending.remove": "Discard change to {title}",
   "settings.live.saving": "Saving…",
   "settings.live.saved": "Saved",

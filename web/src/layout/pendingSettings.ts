@@ -197,14 +197,17 @@ export function batchOf(changes: PendingSetting[]): { assign: string[]; unset: s
   };
 }
 
-// A restart asked for elsewhere (plugins, an install, an update) writes the waiting changes first, so none is lost.
+/** Save the waiting batch once, whether the requested restart came from Settings or another control. */
+export async function savePendingSettings() {
+  if (state.saved) return;
+  await pendingSettings.save((changes) =>
+    unwrap(api.POST("/system/config/set-many", { params: { query: { ...batchOf(changes), scope: "user" } } })),
+  );
+}
+
+// A restart asked for elsewhere (plugins, an install, an update) writes the waiting changes first.
 carryAcrossRestarts({
-  async save() {
-    if (state.saved) return;
-    await pendingSettings.save((changes) =>
-      unwrap(api.POST("/system/config/set-many", { params: { query: { ...batchOf(changes), scope: "user" } } })),
-    );
-  },
+  save: savePendingSettings,
   done() {
     // A change staged after the write still waits.
     if (state.saved) pendingSettings.applied();

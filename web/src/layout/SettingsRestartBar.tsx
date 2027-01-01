@@ -77,11 +77,14 @@ export function PendingSettingNames({
 export function PendingRestartPreview({
   workspace,
   conditional = false,
+  reviewed,
 }: {
   workspace?: string;
   conditional?: boolean;
+  reviewed?: readonly PendingSetting[];
 }) {
-  const { changes } = usePendingSettings();
+  const pending = usePendingSettings();
+  const changes = reviewed ?? pending.changes;
   const data = useWorkspaces({ follow: false, enabled: !workspace && changes.length > 0 }).data;
   if (changes.length === 0) return null;
   const target = workspace || data?.name?.trim() || t("settings.scope.workspace");

@@ -53,7 +53,8 @@ const report = {
 
 let instance = "first",
   restarts = 0,
-  writes = [];
+  writes = [],
+  provider = "waiting";
 const unexpected = [];
 const handler = (req, res, next) => {
   const url = requestUrl(req.url);
@@ -64,6 +65,35 @@ const handler = (req, res, next) => {
     res.end(JSON.stringify(body));
   };
   const path = url.pathname;
+  if (path === "/api/system/ui/status") {
+    return send([
+      {
+        id: "org:example",
+        module: "org",
+        refresh: 0,
+        slots: {},
+        item: {
+          text: "Fixture status",
+          toggle: {
+            label: "Share this service",
+            checked: provider === "ready",
+            requested: provider === "waiting",
+            enable: { call: { path: "/org/fixture-share", method: "POST", query: {}, read_only: false } },
+            disable: {},
+            apply_settings: provider === "waiting" ? { "org.fixture_share": true } : {},
+          },
+        },
+      },
+    ]);
+  }
+  if (path === "/api/org/fixture-share") {
+    if (provider === "fail-once") {
+      provider = "off";
+      return send({ error: "Try the fixture again." }, 409);
+    }
+    provider = "waiting";
+    return send(true);
+  }
   if (path === "/api/system/config/show") return send(report);
   if (path === "/api/heinzel/workspaces") return send({ name: "Lisbon Studio", connections: [] });
   if (path === "/api/system/expert") return send({ expert: false, operations: {}, next: [] });
@@ -77,6 +107,7 @@ const handler = (req, res, next) => {
   if (path === "/api/lifecycle") return send({ instance, version: "1.0.0", restartable: true });
   if (path === "/api/restart") {
     restarts++;
+    if (provider === "waiting") provider = "ready";
     const retired = instance;
     instance = `${instance}-next`;
     return send({ restarting: true, instance: retired });
@@ -138,6 +169,7 @@ try {
       instance = "first";
       restarts = 0;
       writes = [];
+      provider = "off";
       const browser = await engine.launch();
       const context = await browser.newContext(options);
       const page = await context.newPage();
@@ -279,6 +311,36 @@ try {
         assert.deepEqual(writes, [["system.notify.draft=false", "system.notify.failed=false"]]);
         assert.equal(restarts, 1);
         await shot("applied");
+        if (size === "desktop" || size === "phone" || size === "ipad") {
+          provider = size === "desktop" ? "waiting" : size === "phone" ? "off" : "fail-once";
+          await open("notifications", "Notifications");
+          await dialog.getByRole("switch", { name: "Drafts ready for review" }).click();
+          await open("you", "You");
+          const providerRestart = dialog.getByRole("button", { name: "Restart hz", exact: true });
+          if (size === "desktop") await providerRestart.click();
+          else {
+            await dialog.getByRole("switch", { name: "Share this service" }).click();
+            if (size === "ipad") await dialog.getByRole("button", { name: "Try again", exact: true }).click();
+          }
+          const question = page.getByRole("dialog", { name: "Restart now?", exact: true });
+          await question.getByText("Changes for Lisbon Studio").waitFor();
+          assert.equal(await question.getByText("Drafts ready for review", { exact: true }).count(), 1);
+          assert.equal(await question.getByText("Notifications · Turn off", { exact: true }).count(), 1);
+          assert.equal(writes.length, 1, "the provider confirmation has not written the next batch");
+          assert.equal(restarts, 1, "the provider confirmation has not restarted again");
+          await shot("provider-restart-confirmation");
+          await question.getByRole("button", { name: "Cancel", exact: true }).click();
+          assert.equal(writes.length, 1, "cancel leaves the batch waiting");
+          assert.equal(restarts, 1, "cancel leaves the server running");
+          await providerRestart.click();
+          await question.getByRole("button", { name: "Restart hz", exact: true }).click();
+          await page.getByRole("dialog", { name: "Done. Your changes are in effect.", exact: true }).waitFor();
+          assert.deepEqual(writes, [
+            ["system.notify.draft=false", "system.notify.failed=false"],
+            ["system.notify.draft=false"],
+          ]);
+          assert.equal(restarts, 2, "provider confirmation restarts exactly once");
+        }
         assert.deepEqual(guards.blocked, []);
         assert.deepEqual(guards.errors, []);
         outcomes.push({ browser: name, size, writes: writes.length, restarts });
