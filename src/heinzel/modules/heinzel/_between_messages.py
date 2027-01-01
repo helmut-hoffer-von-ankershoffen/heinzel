@@ -9,8 +9,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel",
     "heinzel.modules.heinzel._between_neighbours",
-    "heinzel.modules.heinzel._between_rounds",
     "heinzel.modules.heinzel._message_journal",
 ]
 
@@ -24,12 +24,12 @@ from typing import Annotated, Final, Literal, Protocol, Self, override
 from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
 from heinzel import HeinzelError
+from heinzel.modules.heinzel import _between_rounds, _message_journal
 from heinzel.modules.heinzel._between import Between
 from heinzel.modules.heinzel._between_models import MOST_PEOPLE, MOST_TAGS, Record, Tag, Taken, Wire
 from heinzel.modules.heinzel._between_neighbours import only_a_name
-from heinzel.modules.heinzel._between_rounds import delivery_lock
 from heinzel.modules.heinzel._between_store import Connection
-from heinzel.modules.heinzel._message_journal import EXPIRED, DeadlinePassedError, MessageJournal
+from heinzel.modules.heinzel._message_journal import MessageJournal
 from heinzel.modules.heinzel._message_models import (
     MAX_TEXT,
     Address,
@@ -150,7 +150,7 @@ class MessageCargo:
         """The messages for that workspace, and how far its own have come here, oldest first."""
         with self._between.as_owner(connection.id):
             journal = self._journal
-            waits = {}
+            waits: dict[str, HeinzelMessage] = {}
             now = datetime.fromtimestamp(self._clock(), UTC)
             for each in journal.outbox():
                 if each.deadline is not None and each.deadline <= now:
@@ -211,7 +211,7 @@ class MessageCargo:
         told = Told(
             message=message,
             heinzel=reached.to.heinzel,
-            state=reached.state if reached.state in {"read", "not-delivered"} else "arrived",
+            state=reached.state if reached.state in ("read", "not-delivered") else "arrived",
             at=reached.at,
             why=reached.why[:1_000],
             over=reached.over,
@@ -333,8 +333,8 @@ class MessageCargo:
         )
         try:
             new = self._journal.receive(message, clock=self._clock)
-        except DeadlinePassedError:
-            return Taken(id=message_id, fate="refused", why=EXPIRED)
+        except _message_journal.DeadlinePassedError:
+            return Taken(id=message_id, fate="refused", why=_message_journal.EXPIRED)
         except HeinzelError:
             return Taken(id=message_id, fate="refused", why="These two have written to each other often enough for now")
         if new and said_there:
@@ -379,10 +379,10 @@ class MessageCargo:
                 or not before
                 or before.state == "read"
                 or not told.over
-                or told.why != EXPIRED
+                or told.why != _message_journal.EXPIRED
             ):
                 return Taken(id=record, fate="refused", why=UNREADABLE)
-            why = EXPIRED
+            why = _message_journal.EXPIRED
         self._journal.reach(told.message, place, told.state, why, over=told.over)
         return Taken(id=record, fate="arrived")
 
@@ -402,7 +402,7 @@ def cancel_delivery(between: Between, connection: str, message: str) -> None:
     """
     peer = between.store.connection(connection)
     if peer is not None and peer.joined:
-        with delivery_lock(between.store, peer.id, wait=False), between.as_owner(peer.id):
+        with _between_rounds.delivery_lock(between.store, peer.id, wait=False), between.as_owner(peer.id):
             journal = MessageJournal(between.sessions)
             for item in journal.outbox():
                 if item.message_id != message or item.kind != "message" or item.topics:

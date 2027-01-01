@@ -404,6 +404,7 @@ Your Heinzelmännchen: durable Heinzels that draft your team's recurring work fo
 | Show which workspace made a code and what it wants to share; nothing is sent. | — | — | — | `POST /api/heinzel/workspace-code-read` | yes |  |
 | Connect to the workspace that made this code; it still needs your press there. | — | — | — | `POST /api/heinzel/workspace-join` | yes |  |
 | Say yes to the workspace that used your code. | — | — | — | `POST /api/heinzel/workspace-accept` | yes |  |
+| Stop further attempts to deliver a message waiting for a Mac. | — | — | — | `POST /api/heinzel/message-cancel` | yes |  |
 | End a connection: nothing goes over from then on, and the copies of notes that are here stay. | — | — | — | `POST /api/heinzel/workspace-cut` | yes |  |
 | Hand a note or a Heinzel over to a workspace that gets only what you hand over. | — | — | — | `POST /api/heinzel/workspace-hand-over` | yes |  |
 | Switch on or off that a workspace has the same skills as this one, or that Heinzels move there. | — | — | — | `POST /api/heinzel/workspace-allow` | yes |  |

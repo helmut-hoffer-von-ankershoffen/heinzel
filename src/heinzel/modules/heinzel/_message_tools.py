@@ -543,7 +543,7 @@ class TalkTools(JobTools):
     def _hear(self, messages: list[HeinzelMessage]) -> str:
         """Hand messages to the model: they are read then, and what may be in them counts for this turn."""
         company = self._wakes().company(self._session)
-        active = []
+        active: list[HeinzelMessage] = []
         place = ("", self._session)
         for each in messages:
             mine = any(to.place == place for to in each.to)
