@@ -109,9 +109,13 @@ function start() {
   windows.push({ line, done });
   return window_;
 }
+// Only pass() advances the election clock. While waiting for real channel traffic, leave it where it is.
+const poll = { interval: 0 };
 async function open() {
+  const previous = opened.length;
   const window_ = start();
-  await settled();
+  // A reader opens its own stream. A follower gets a targeted update in reply to its hello.
+  await vi.waitUntil(() => opened.length > previous || window_.update > 0, poll);
   return window_;
 }
 const last = () => opened[opened.length - 1] as Line;
@@ -176,7 +180,7 @@ it("takes over sooner in the window the person comes back to", async () => {
 it("tells a window that opens later what a stream of its own would have begun with, and only that one", async () => {
   const first = await open();
   last().say(`event: update\ndata: {}\n\n`);
-  await settled();
+  await expect.poll(() => first.update, poll).toBe(1);
   const second = await open();
   expect([first.update, second.update]).toEqual([1, 1]);
 });
@@ -243,12 +247,12 @@ it("opens a stream for each window where a browser has no locks", async () => {
 it("tells a window that opens the news of the last minute, for its first reads may be from before", async () => {
   const first = await open();
   last().say(news(1001));
-  await settled();
+  await expect.poll(() => first.heard, poll).toEqual([1001]);
   await pass(5_000);
   last().say(news(1002));
-  await settled();
+  await expect.poll(() => first.heard, poll).toEqual([1001, 1002]);
   const second = await open();
-  expect([first.heard, second.heard]).toEqual([
+  await expect.poll(() => [first.heard, second.heard], poll).toEqual([
     [1001, 1002],
     [1001, 1002],
   ]);
