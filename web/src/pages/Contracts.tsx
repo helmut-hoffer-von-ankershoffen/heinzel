@@ -18,6 +18,7 @@ import { EmptyWorkflow } from "./workflow/EmptyWorkflow";
 import { kindIcons, layoutWorkflow } from "./workflow/layout";
 import { buildWorkflow, isEmpty } from "./workflow/model";
 import { NodePanel } from "./workflow/NodePanel";
+import { PersonalWorkflow, useWorkspaceCrew } from "./workflow/PersonalWorkflow";
 
 /** `hz system capability list`: the systems you connected are the graph's sources, even before anything reads them. */
 const useCapabilities = () =>
@@ -41,6 +42,7 @@ const legend: LegendItem[] = [
 ];
 
 export function Contracts() {
+  const roster = useWorkspaceCrew();
   const graph = useGraph();
   const contracts = useContracts();
   const playbooks = usePlaybooks();
@@ -63,15 +65,16 @@ export function Contracts() {
   const placed = useMemo(() => layoutWorkflow(workflow, selected), [workflow, selected]);
   const node = workflow.nodes.find((candidate) => candidate.id === selected) ?? null;
   const suggestions = workflow.nodes.filter((candidate) => candidate.kind === "template").length;
+  const showSuggestions = suggestions > 0 && (contracts.data?.heinzelmaennchen.length ?? 0) === 0;
+  const discovered = discovery.data?.candidates.length;
   const discover = () => (asked ? void discovery.refetch() : setAsked(true));
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 pt-4 pb-16 sm:px-8">
+      <h1 className="sr-only">{t("contracts.title")}</h1>
+      <PersonalWorkflow roster={roster} />
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="sr-only">{t("contracts.title")}</h1>
-          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{t("workflow.intro")}</p>
-        </div>
+        <h2 className="text-xl font-semibold tracking-tight">{t("workflow.contractGraph")}</h2>
         <Button variant="outline" onClick={discover} disabled={discovery.isFetching}>
           <Radar aria-hidden />
           {discovery.isFetching ? t("workflow.discovering") : t("workflow.discover")}
@@ -84,9 +87,16 @@ export function Contracts() {
               {t("workflow.discoverFailed", { problem: discovery.error.message })}
             </p>
           )}
-          {discovery.data && (
+          {discovered !== undefined && (
             <p className="text-muted-foreground">
-              {t("workflow.discovered", { count: discovery.data.candidates.length })}
+              {t(
+                discovered === 0
+                  ? "workflow.discovered.zero"
+                  : discovered === 1
+                    ? "workflow.discovered.one"
+                    : "workflow.discovered.many",
+                { count: discovered },
+              )}
             </p>
           )}
           {discovery.data?.problems.map((problem) => (
@@ -99,9 +109,17 @@ export function Contracts() {
       <Loaded query={graph}>
         {(data) => (
           <>
-            {isEmpty(workflow) && <EmptyWorkflow hasSources={workflow.nodes.length > 0} />}
-            {!isEmpty(workflow) && suggestions > 0 && (contracts.data?.heinzelmaennchen.length ?? 0) === 0 && (
-              <p className="text-sm text-muted-foreground">{t("workflow.suggestionsHint", { count: suggestions })}</p>
+            {isEmpty(workflow) && !roster.workspaces.some((mac) => mac.members.length) && (
+              <EmptyWorkflow hasSources={workflow.nodes.length > 0} />
+            )}
+            {workflow.nodes.length > 0 && (
+              <p className="text-sm text-muted-foreground">
+                {showSuggestions
+                  ? t(suggestions === 1 ? "workflow.suggestionsHint.one" : "workflow.suggestionsHint.many", {
+                      count: suggestions,
+                    })
+                  : t("workflow.graphHint")}
+              </p>
             )}
             {workflow.nodes.length > 0 && (
               <div className="flex flex-col gap-4 lg:flex-row">

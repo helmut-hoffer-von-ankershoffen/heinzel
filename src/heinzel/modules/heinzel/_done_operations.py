@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._step_ends",
     "heinzel.modules.heinzel._turn_progress",
+    "heinzel.modules.heinzel._workflow",
 ]
 
 from typing import Annotated, Final
@@ -35,6 +36,8 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionId
 from heinzel.modules.heinzel._step_ends import commands_as
 from heinzel.modules.heinzel._turn_progress import Titles
+from heinzel.modules.heinzel._workflow import PersonalWorkflow, personal_workflow
+from heinzel.services.core._identity import PRIVATE_READ
 
 HEADS: Final = frozenset({"cli", "web", "api-private"})
 """Not MCP: what an agent may read of a chat it reads through its own tools."""
@@ -57,8 +60,25 @@ def _works(kernel: Kernel, crud: SessionCrud, session: str) -> Works:
     return Works(crud, session, kernel.settings.state_dir, hands)
 
 
+def _workflow_reader(current: CurrentUser) -> None:
+    _person_only(current)
+    if PRIVATE_READ not in current.context().permissions:
+        msg = "Reading this Heinzel's work needs private read access"
+        raise HeinzelError(msg)
+
+
+def _register_workflow(module: Module) -> None:
+
+    @module.operation(private=True, heads={"web"}, audience="everyday")
+    def workflow(kernel: Kernel, service: SessionCrud, current: CurrentUser, session_id: One) -> PersonalWorkflow:
+        """Show the jobs, watched files, latest runs and recent file changes of one personal Heinzel."""
+        _workflow_reader(current)
+        return personal_workflow(kernel, service, session_id)
+
+
 def register_done_operations(module: Module) -> None:
-    """Declare the three lists of what a Heinzel has done."""
+    """Declare the lists of what a Heinzel has done and the graph drawn from them."""
+    _register_workflow(module)
 
     @module.operation(private=True, heads=HEADS, audience="everyday")
     def done_files(  # noqa: PLR0913, PLR0917 - whose, which part, and which one

@@ -11,7 +11,7 @@ import {
   PanelTopClose,
   Trash2,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { SIZES } from "@/components/Contributions";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -20,11 +20,12 @@ import { Button } from "@/components/ui/button";
 import { appearanceLook } from "@/heinzel/look";
 import { useNow } from "@/heinzel/news";
 import { t } from "@/i18n";
+import { useSearchParams } from "@/lib/address";
 import { useOpenChat } from "@/lib/chatIntent";
 import { cn } from "@/lib/utils";
 import { MadeFigure } from "./MadeFigure";
 import { MadeGoesOn } from "./MadeGoesOn";
-import { type Change, type Made, type Size, useChangeMade, useMadeAt } from "./queries";
+import { type Change, type Made, type Size, useChangeMade, useMade } from "./queries";
 
 const STEPS: Size[] = ["small", "medium", "wide"];
 
@@ -115,15 +116,25 @@ export function MadeBy({ made: { session_id, after_reading, ...then } }: { made:
   );
 }
 
-function MadeCard({ made, all }: { made: Made; all: Made[] }) {
+function MadeCard({ made, all, focused }: { made: Made; all: Made[]; focused: boolean }) {
   const { artifact } = made;
+  const item = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!focused) return;
+    item.current?.scrollIntoView?.({ block: "center" });
+    item.current?.focus({ preventScroll: true });
+  }, [focused]);
   return (
     <li
+      ref={item}
+      tabIndex={focused ? -1 : undefined}
+      aria-current={focused || undefined}
       data-made={artifact.artifact_id}
       data-size={artifact.size}
       className={cn(
         "relative flex min-w-0 flex-col gap-1 rounded-lg border-l-4 border-l-border bg-card p-3 text-sm shadow-sm",
         SIZES[artifact.size],
+        focused && "ring-2 ring-ring",
       )}
     >
       <PaneChrome>
@@ -139,6 +150,31 @@ function MadeCard({ made, all }: { made: Made; all: Made[] }) {
 }
 
 export function MadeCards() {
-  const all = useMadeAt("today");
-  return all.map((made) => <MadeCard key={made.artifact.artifact_id} made={made} all={all} />);
+  const [params] = useSearchParams();
+  const maker = params.get("maker");
+  const widget = params.get("widget");
+  const query = useMade();
+  const all = (query.data ?? []).filter(({ artifact }) => artifact.places.includes("today"));
+  const selected =
+    maker && widget && !query.isError
+      ? all.find((row) => row.session_id === maker && row.artifact.artifact_id === widget)
+      : undefined;
+  const missing = maker && widget && !query.isPending && !selected;
+  return (
+    <>
+      {missing && (
+        <li className="text-sm text-muted-foreground" role="status">
+          {t("workflow.widget.missing")}
+        </li>
+      )}
+      {all.map((made) => (
+        <MadeCard
+          key={JSON.stringify([made.session_id, made.artifact.artifact_id])}
+          made={made}
+          all={all}
+          focused={selected === made}
+        />
+      ))}
+    </>
+  );
 }
