@@ -366,6 +366,7 @@ extend-glob = [
   "heinzel-page.mjs",
   "heinzel-page-rules.mjs",
   "rule.test.tsx",
+  "today.test.ts",
   "web/src/messages/rule.ts",
   "_answer_language.py",
   "_artifact_sentence.py",
